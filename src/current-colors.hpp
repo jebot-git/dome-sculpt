@@ -48,8 +48,10 @@ inline std::vector<PolygonRgba> current_vertex_colors(
     const CreatorAppearance *appearance, const SourceMaterialBindings *binding,
     const TextureMaps *textures, const std::function<bool()> &cancelled = {}) {
   if (binding && binding->normal_frames && binding->normal_frames->vertex_colors) {
-    if (appearance || current || (textures && textures->color_projection))
+    if (appearance || current)
       throw std::invalid_argument("Refined vertex colors conflict with another current color owner");
+    if (prepared_color_state(binding,textures,false))
+      return {};
     return refined_vertex_colors(mesh, *binding, cancelled);
   }
   if (!current) {

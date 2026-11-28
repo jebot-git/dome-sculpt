@@ -3,8 +3,10 @@
 #include "atlas-detail.hpp"
 #include "uv-overlap.hpp"
 #include "xatlas.h"
+#include <bit>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <exception>
 #include <atomic>
 namespace dome {
@@ -47,8 +49,132 @@ double paint_uv_area(const std::array<float,2> &a,const std::array<float,2> &b,
                      const std::array<float,2> &c) {
   return double(b[1]-c[1])*(a[0]-c[0])+double(c[0]-b[0])*(a[1]-c[1]);
 }
+
+std::vector<uint32_t> color_chart_materials(const Mesh &mesh,
+    std::span<const std::array<float,4>> colors,size_t max_bytes,
+    const std::function<bool()> &cancelled) {
+  if(colors.empty())return {};
+  const auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Color seam atlas cancelled");};
+  stop();
+  const size_t corners=mesh.indices.size(),faces=corners/3;
+  if(colors.size()!=mesh.positions.size()||colors.size()>2'000'000||corners>6'000'000)
+    throw std::invalid_argument("Color seam atlas requires complete ordered source geometry");
+  if(std::ranges::all_of(colors,[&](const auto &rgba){return rgba==colors.front();}))return {};
+  struct Position {
+    std::array<uint32_t,3> bits;
+    uint32_t vertex;
+    auto operator<=>(const Position &)const=default;
+  };
+  struct Edge {
+    uint32_t start,end,corner;
+    auto operator<=>(const Edge &)const=default;
+  };
+  const auto vertex_bytes=colors.size()*(sizeof(Position)+sizeof(colors.front())+sizeof(uint32_t));
+  const auto edge_bytes=corners*(sizeof(Edge)+2*sizeof(uint32_t))+
+      faces*(4*sizeof(uint32_t)+sizeof(uint8_t));
+  if(vertex_bytes>max_bytes)
+    throw std::length_error("Color seam atlas exceeds its working budget");
+  std::vector<uint32_t> coincident(colors.size());
+  bool distinct_coincident_colors=false;
+  {
+    std::vector<Position> ordered;
+    ordered.reserve(colors.size());
+    const auto bits=[](float x){return x==0?0u:std::bit_cast<uint32_t>(x);};
+    for(size_t v=0;v<mesh.positions.size();++v){
+      if((v&1023)==0)stop();
+      const auto p=mesh.positions[v];
+      ordered.push_back({{bits(p.x),bits(p.y),bits(p.z)},uint32_t(v)});
+    }
+    std::ranges::sort(ordered);
+    uint32_t owner=0;
+    for(size_t v=0;v<ordered.size();++v){
+      if((v&1023)==0)stop();
+      if(v){
+        if(ordered[v].bits!=ordered[v-1].bits)++owner;
+        else distinct_coincident_colors|=colors[ordered[v].vertex]!=colors[ordered[v-1].vertex];
+      }
+      coincident[ordered[v].vertex]=owner;
+    }
+  }
+  if(!distinct_coincident_colors)return {};
+  if(edge_bytes>max_bytes-vertex_bytes)
+    throw std::length_error("Color seam atlas exceeds its working budget");
+  const auto endpoints=[&](uint32_t c){
+    auto a=mesh.indices[c],b=mesh.indices[c-c%3+(c+1)%3];
+    if(coincident[a]>coincident[b])std::swap(a,b);
+    return std::array{a,b};
+  };
+  std::vector<Edge> edges;
+  edges.reserve(corners);
+  for(uint32_t c=0;c<corners;++c){
+    if((c&1023)==0)stop();
+    const auto [a,b]=endpoints(c);
+    edges.push_back({coincident[a],coincident[b],c});
+  }
+  std::ranges::sort(edges);
+  std::vector<uint32_t> groups(faces),sizes(faces,1);
+  std::iota(groups.begin(),groups.end(),0u);
+  const auto root=[&](uint32_t f){
+    while(groups[f]!=f){groups[f]=groups[groups[f]];f=groups[f];}
+    return f;
+  };
+  const auto same_color=[&](const Edge &a,const Edge &b){
+    const auto [a0,a1]=endpoints(a.corner);
+    const auto [b0,b1]=endpoints(b.corner);
+    return colors[a0]==colors[b0]&&colors[a1]==colors[b1];
+  };
+  // Each geometric edge's color signature is affine between its endpoints.
+  // Connected faces with matching endpoint colors may share a chart.
+  std::vector<std::array<uint32_t,2>> seams;
+  for(uint32_t begin=0;begin<edges.size();){
+    uint32_t end=begin+1;
+    bool different=false;
+    while(end<edges.size()&&edges[end].start==edges[begin].start&&edges[end].end==edges[begin].end){
+      if((end&1023)==0)stop();
+      different|=!same_color(edges[begin],edges[end]);
+      ++end;
+    }
+    if(different)seams.push_back({begin,end});
+    else for(uint32_t i=begin+1;i<end;++i){
+      if((i&1023)==0)stop();
+      auto a=root(edges[begin].corner/3),b=root(edges[i].corner/3);
+      if(a==b)continue;
+      if(sizes[a]<sizes[b])std::swap(a,b);
+      groups[b]=a;sizes[a]+=sizes[b];
+    }
+    begin=end;
+    stop();
+  }
+  if(seams.empty())return {};
+  std::vector<uint32_t> seen(faces,UINT32_MAX),materials(faces);
+  std::vector<uint8_t> separate(faces);
+  // A color seam can end inside a connected region. If faces on its two
+  // sides rejoin around that endpoint, isolate the incident faces so the
+  // chart builder still cannot weld over the discontinuity.
+  for(const auto [begin,end]:seams){
+    stop();
+    bool connected=false;
+    for(uint32_t i=begin;i<end;++i){
+      if((i&1023)==0)stop();
+      auto &previous=seen[root(edges[i].corner/3)];
+      if(previous==UINT32_MAX||previous<begin)previous=i;
+      else connected|=!same_color(edges[previous],edges[i]);
+    }
+    if(connected)for(uint32_t i=begin;i<end;++i){
+      if((i&1023)==0)stop();
+      separate[edges[i].corner/3]=1;
+    }
+  }
+  for(uint32_t f=0;f<faces;++f){
+    if((f&1023)==0)stop();
+    materials[f]=separate[f]?uint32_t(faces)+f:root(f);
+  }
+  return materials;
 }
-AtlasInfo detail::unwrap_atlas(Mesh &mesh, uint32_t resolution, uint32_t padding,AtlasDiagnostics *diagnostics,const std::function<bool()> &cancelled) {
+}
+static AtlasInfo unwrap_with_materials(Mesh &mesh,uint32_t resolution,uint32_t padding,
+    detail::AtlasDiagnostics *diagnostics,const std::function<bool()> &cancelled,
+    std::span<const uint32_t> chart_materials) {
   AtlasCancellation cancellation(cancelled);
   cancellation.checkpoint();
   mesh.validate();
@@ -106,6 +232,7 @@ AtlasInfo detail::unwrap_atlas(Mesh &mesh, uint32_t resolution, uint32_t padding
   input.indexCount = uint32_t(mesh.indices.size());
   input.indexData = mesh.indices.data();
   input.indexFormat = xatlas::IndexFormat::UInt32;
+  input.faceMaterialData = chart_materials.empty()?nullptr:chart_materials.data();
   auto error = xatlas::AddMesh(atlas.get(), input);
   cancellation.checkpoint();
   if (error != xatlas::AddMeshError::Success)
@@ -271,7 +398,7 @@ AtlasInfo detail::unwrap_atlas(Mesh &mesh, uint32_t resolution, uint32_t padding
   output.validate();
   AtlasInfo info{atlas->width, atlas->height, chart_count,
                  separated?float(std::clamp(occupied,0.,1.)):atlas->utilization[0]};
-  AtlasDiagnostics report;
+  detail::AtlasDiagnostics report;
   if(diagnostics) {
     report.internal_padding=pack.padding;report.band_width=band;report.u_scale=u_scale;report.u_offset=u_offset;
     report.repaired_faces=separate;report.face_charts.resize(faces);uint32_t next=generated->chartCount;
@@ -282,6 +409,16 @@ AtlasInfo detail::unwrap_atlas(Mesh &mesh, uint32_t resolution, uint32_t padding
   mesh = std::move(output);
   if(diagnostics)*diagnostics=std::move(report);
   return info;
+}
+AtlasInfo detail::unwrap_atlas(Mesh &mesh,uint32_t resolution,uint32_t padding,
+    AtlasDiagnostics *diagnostics,const std::function<bool()> &cancelled) {
+  return unwrap_with_materials(mesh,resolution,padding,diagnostics,cancelled,{});
+}
+AtlasInfo detail::unwrap_source_color_atlas(Mesh &mesh,std::span<const std::array<float,4>> colors,
+    uint32_t resolution,uint32_t padding,size_t max_bytes,const std::function<bool()> &cancelled) {
+  mesh.validate();
+  const auto materials=color_chart_materials(mesh,colors,max_bytes,cancelled);
+  return unwrap_with_materials(mesh,resolution,padding,nullptr,cancelled,materials);
 }
 AtlasInfo detail::unwrap_atlas(Mesh &mesh,uint32_t resolution,uint32_t padding,AtlasDiagnostics *diagnostics) {
   return detail::unwrap_atlas(mesh,resolution,padding,diagnostics,{});

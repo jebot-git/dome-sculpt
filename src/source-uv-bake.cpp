@@ -1083,7 +1083,7 @@ struct SourceUvBakeAccess {
     if(!u||u->before_paint!=result.original_paint||u->before_material!=result.original_material||u->before_deformation!=result.original_deformation||u->before_appearance!=result.original_appearance||u->layout->source_vertices!=result.source_vertices)
       throw std::invalid_argument("Current colour UV adoption lost its exact detached source lease");
     result.color_reprojection->validate();result.color_reprojection->validate_current(paint->mesh(),result.appearance.get(),cancelled);paint->color_projection_=result.color_reprojection->projection;
-   }else{auto colors=result.original_material->color_preparation->vertex_field(paint->mesh().positions.size(),result.appearance.get(),cancelled);
+   }else{auto colors=result.original_material->color_preparation->vertex_field(paint->mesh(),result.appearance.get(),cancelled);
     paint->color_projection_=SourceColorPreparationAccess::project(*paint,colors,options).projection;}
 
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "mirror-host-allocation-fault.hpp"
 namespace allocation=mirror_failure;
+#include "atlas-detail.hpp"
 #include "key-mirror-refinement.hpp"
 #include "bake-cage.hpp"
 #include "cgltf.h"
@@ -13,6 +14,7 @@ namespace allocation=mirror_failure;
 #include "dome/rig-edit.hpp"
 #include "dome/rig-rest.hpp"
 #include "dome/skin-authoring.hpp"
+#include "dome/source-uv-bake.hpp"
 #include "dome/tangents.hpp"
 #include "import-authoring-fixtures.hpp"
 #include "import-skin-fixtures.hpp"
@@ -24,6 +26,7 @@ namespace allocation=mirror_failure;
 #include <png.h>
 #include <cmath>
 #include <iostream>
+#include <numeric>
 #include <set>
 using namespace dome;
 using namespace dome::detail;
@@ -992,6 +995,197 @@ void refined_color_workflow(const std::filesystem::path &out){
   check_refined_color_triangles(emitted,samples);
 }
 
+Scene refined_color_bake_fixture(const std::filesystem::path &glb,bool spatial=false){
+  auto scene=imported_fixture(glb,true,true,true);
+  const auto id=scene.active().id;
+  ShapeKeyEdit mirror;
+  mirror.action=ShapeKeyAction::Mirror;
+  mirror.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  mirror.name="Opposite lift";
+  author_shapekey(scene,id,mirror);
+  auto &target=scene.active();
+  if(spatial)target.transform.position={-.38f,1.2f,-1.1f};
+  RigEdit rest;rest.morph=MorphWeightEdit{0,0};
+  edit_rig(scene,id,rest);
+  const auto world=scene.world_matrix(id);
+  auto donor_mesh=scene.active().painted->mesh();
+  for(auto &p:donor_mesh.positions){
+    const auto placed=world.point({p.x,p.y,p.z});
+    p={float(placed[0]),float(placed[1]),float(placed[2])+.012f};
+  }
+  const auto donor=scene.add("Bake color donor",Volume{});
+  auto &high=scene.object(donor);
+  high.mesh_active=true;
+  high.painted=PaintedMesh::from_mesh(std::move(donor_mesh),64,{});
+  high.material.color={.28f,.6f,.74f,1};
+  high.visible=false;
+  for(const auto &part:scene.objects())
+    if(part.id!=id)scene.object(part.id).visible=false;
+  scene.select(id);
+  ObjectBakeSettings settings;
+  settings.prepare_colors=true;
+  settings.front_mm=32;
+  settings.back_mm=24;
+  settings.ao_samples=0;
+  settings.corresponding_topology=true;
+  scene.active().bake_recipe=capture_bake_recipe(scene,donor,settings);
+  scene.validate();
+  return scene;
+}
+
+void check_prepared_refined_color(const SculptObject &before,const SculptObject &after){
+  const auto &recipe=*after.material_bindings->color_preparation;
+  check(recipe.receipt.source_field==SourceColorField::RefinedRest&&recipe.receipt.version==3&&
+        !recipe.original_appearance&&!recipe.polygon_colors&&
+        recipe.original_material->uv_origin->paint->source_maps()->normal.texcoord==2,
+        "The receipt owns the original indexed RGBA and its archived original sampler coordinates");
+  check(!after.painted->source_sampling_prepared()&&after.painted->source_maps()->normal.texcoord==0&&
+        after.painted->source_maps()->metal_rough.texcoord==0&&
+        after.painted->source_maps()->color.uv_transform==std::array<float,6>{1,0,0,1,0,0},
+        "The selected backend resolves transformed UV0, UV1 and UV2 into the existing writable atlas");
+  const auto &a=before.painted->layers(),&b=after.painted->layers();
+  bool layers_equal=a.size()==b.size();
+  for(size_t i=0;i<a.size()&&layers_equal;++i){
+    layers_equal=a[i].id==b[i].id&&a[i].name==b[i].name&&a[i].visible==b[i].visible&&
+                 a[i].opacity==b[i].opacity&&a[i].tiles.size()==b[i].tiles.size()&&
+                 a[i].pbr_tiles.empty()&&b[i].pbr_tiles.size()==b[i].tiles.size();
+    for(size_t tile=0;tile<a[i].tiles.size()&&layers_equal;++tile){
+      const auto &old=a[i].tiles[tile],&current=b[i].tiles[tile];
+      layers_equal=bool(old)==bool(current)&&bool(current)==bool(b[i].pbr_tiles[tile])&&
+          (!old||old->pixels==current->pixels);
+    }
+  }
+  check(layers_equal,"Color preparation preserves all original layer pixels, ordering and visibility");
+  check_refined_color_triangles(after.painted->mesh(),recipe.vertex_field(after.painted->mesh(),nullptr));
+  check(recipe.projection->maximum_error[3]<=recipe.receipt.accepted_projection_error&&
+        after.material.alpha==before.material.alpha&&after.material.alpha_cutoff==before.material.alpha_cutoff,
+        "The derived atlas enforces its measured RGBA bound and keeps material alpha settings");
+  const auto textures=after.painted->preview(after.material);
+  check(!textures->pbr_color.rgba.empty()&&current_vertex_colors(after.painted->mesh(),nullptr,nullptr,
+        after.material_bindings.get(),textures.get()).empty(),
+        "The resolved PBR atlas suppresses a second vertex tint in the viewport and export");
+}
+
+void refined_color_bake_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  Mesh fan;
+  fan.positions={{0,0,0},{1,0,0},{0,1,0},{-1,0,0},{0,-1,0},{1,0,0}};
+  fan.normals.assign(fan.positions.size(),{0,0,1});
+  fan.indices={0,1,2, 0,2,3, 0,3,4, 0,4,5};
+  std::vector<Rgba> fan_colors(fan.positions.size(),{.5f,.6f,.7f,1});
+  fan_colors.back()[3]=.25f;
+  unwrap_source_color_atlas(fan,fan_colors,128,4,8*1024*1024,{});
+  check(fan.uv[fan.indices[0]]!=fan.uv[fan.indices[9]]&&
+        fan.uv[fan.indices[1]]!=fan.uv[fan.indices[11]]&&
+        fan.uv[fan.indices[3]]==fan.uv[fan.indices[6]],
+        "The atlas separates a color seam that ends inside a connected region");
+  const auto source=refined_color_bake_fixture(out/"source.glb");
+  const auto &object=source.active();
+  const auto encoded=source.encode();
+  const auto donor=object.bake_recipe->source.object;
+  const auto settings=object.bake_recipe->settings;
+  ColorPreparationOptions options;options.max_projection_error=settings.color_error;
+  const ColorPreparationInput input{object.painted,object.appearance,object.material_bindings,
+                                    object.deformation,object.material,{}};
+  auto strict=options;strict.max_projection_error=0;
+  check(refuses([&]{(void)prepare_source_colors(input,strict);},"declared error bound")&&source.encode()==encoded,
+        "An unrepresentable projection tolerance leaves the refined source exact");
+  const auto prepared=prepare_source_colors(input,options);
+  check(prepared.converted,"Native preparation accepts refined source vertex colors");
+  auto staged=source;
+  staged.active().painted=prepared.paint;
+  staged.active().material_bindings=prepared.material_bindings;
+  check_prepared_refined_color(object,staged.active());
+  const auto staged_json=staged.encode();
+  const auto cold=Scene::decode(staged_json);
+  check_prepared_refined_color(object,cold.active());
+  check(*prepared.material_bindings->color_preparation->original_material->uv_origin->paint->source_maps()->uv1==
+        *object.material_bindings->uv_origin->paint->source_maps()->uv1,
+        "The pre-conversion native state retains the exact independent authored UV1 table");
+  auto mislabeled=staged_json;
+  for(auto &recipe:mislabeled.at("source_materials").at("color_preparations")){
+    recipe["receipt"]["source_field"]=1;
+    recipe["receipt"]["version"]=1;
+  }
+  check(refuses([&]{(void)Scene::decode(mislabeled);},"original rest field"),
+        "A refined receipt cannot relabel its native field as identity");
+
+  Document document;document.replace(staged);
+  const auto standard=out/"prepared.glb";
+  document.export_asset(standard).get();
+  cgltf_options gltf_options{};
+  cgltf_data *gltf=nullptr;
+  const auto parsed=cgltf_parse_file(&gltf_options,standard.c_str(),&gltf);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(gltf,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&gltf_options,gltf,standard.c_str())==cgltf_result_success&&
+        cgltf_validate(gltf)==cgltf_result_success,"Independent glTF validates the prepared material export");
+  const cgltf_primitive *primitive=nullptr;
+  for(size_t m=0;m<gltf->meshes_count;++m)for(size_t p=0;p<gltf->meshes[m].primitives_count;++p)
+    if(gltf->meshes[m].primitives[p].targets_count==2)primitive=&gltf->meshes[m].primitives[p];
+  check(primitive&&primitive->material->alpha_mode==cgltf_alpha_mode_mask&&
+        primitive->material->pbr_metallic_roughness.base_color_texture.texture&&
+        !cgltf_find_accessor(primitive,cgltf_attribute_type_color,0),
+        "Prepared Standard GLB emits the masked PBR atlas without a duplicate COLOR_0");
+
+  SourceUvBakeInput uv;
+  uv.paint=staged.active().painted;
+  uv.current_material=staged.active().material_bindings;
+  uv.current_deformation=staged.active().deformation;
+  uv.target=uv.paint->mesh();
+  uv.source_vertices.resize(uv.target.positions.size());
+  std::iota(uv.source_vertices.begin(),uv.source_vertices.end(),0u);
+  const auto duplicated=std::ranges::find_if(uv.target.indices,[&](uint32_t v){return std::ranges::count(uv.target.indices,v)>1;});
+  if(duplicated==uv.target.indices.end())throw std::runtime_error("The UV fixture needs a shared indexed corner");
+  const auto copied=*duplicated;
+  *duplicated=uint32_t(uv.target.positions.size());
+  uv.target.positions.push_back(uv.target.positions[copied]);
+  uv.target.normals.push_back(uv.target.normals[copied]);
+  uv.target.uv.push_back(uv.target.uv[copied]);
+  if(!uv.target.uv_pins.empty())uv.target.uv_pins.push_back(uv.target.uv_pins[copied]);
+  uv.source_vertices.push_back(copied);
+  for(auto &q:uv.target.uv)for(auto &t:q)t=.9f*t+.05f;
+  auto moved=adopt_source_uv_bake(bake_source_uv(uv));
+  auto changed=staged;
+  changed.active().painted=moved.paint;
+  changed.active().material_bindings=moved.material_bindings;
+  changed.active().deformation=moved.deformation;
+  const auto uv_open=Scene::decode(changed.encode());
+  const auto field=uv_open.active().material_bindings->color_preparation;
+  const auto values=field->vertex_field(uv_open.active().painted->mesh(),nullptr);
+  check(values.back()==values[copied]&&field->projection!=field->initial_projection,
+        "UV adoption rebuilds the projection from exact rest colors after an indexed split");
+  check_refined_color_triangles(uv_open.active().painted->mesh(),values);
+
+  document.replace(source);
+  document.bake_from_object(donor,settings);
+  const auto file=out/"refined-bake.dsculpt";
+  document.save_async(file).get();
+  if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Refined color Bake failed: "+document.frame().state->error);
+  const auto baked=Scene::load(file);
+  check_prepared_refined_color(object,baked.active());
+  const auto output=baked.active().painted->baked();
+  check(output&&output->color_interpretation==BakedColorInterpretation::ResolvedPbr&&
+        !output->maps.pbr_color.rgba.empty()&&std::ranges::any_of(output->coverage,[](uint8_t c){return c==255;}),
+        "Bake places a separate resolved PBR contribution below the editable paint");
+  check(document.undo()&&document.copy_scene().encode()==encoded&&document.redo()&&
+        document.copy_scene().encode()==baked.encode(),
+        "The normal Bake worker commits preparation and projection in one undoable transaction");
+  auto portable_settings=settings;
+  portable_settings.prepare_normals=true;
+  document.replace(source);
+  document.bake_from_object(donor,portable_settings);
+  if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Refined portable color and normal Bake failed: "+document.frame().state->error);
+  const auto portable=document.copy_scene();
+  check(portable.active().painted->normal_projection()&&portable.active().painted->color_projection(),
+        "Color preparation composes with the explicit portable normal target");
+  const auto package=out/"baked-editable.glb";
+  document.export_asset(package,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(package).encode()==portable.encode(),
+        "Editable GLB retains the baked prepared target and the original glTF Restore state");
+}
+
 void imported_workflow(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto source=imported_fixture(out/"original.glb",true,true);
@@ -1346,6 +1540,15 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--baked-authoring"){baked_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--refined-color-authoring"){refined_color_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--refined-color-bake"){refined_color_bake_workflow(argv[2]);return 0;}
+  if(argc==4&&std::string_view(argv[1])=="--refined-color-bake-ui"){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    auto scene=refined_color_bake_fixture(source,true);
+    scene.save(argv[2]);
+    const auto recipe=scene.active().bake_recipe;
+    bake_object(scene,recipe->source.object,recipe->settings);
+    scene.save(argv[3]);return 0;
+  }
   if(argc==3&&std::string_view(argv[1])=="--imported-skin-authoring"){imported_skin_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-rest-authoring"){imported_rest_workflow(argv[2]);return 0;}
   if(argc==3&&(std::string_view(argv[1])=="--ui-refined-rest-fixture"||std::string_view(argv[1])=="--xr-refined-rest-fixture")){

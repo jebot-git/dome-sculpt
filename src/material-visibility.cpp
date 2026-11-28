@@ -170,7 +170,7 @@ struct Visibility {
       if(prepared){color=derived_view(maps,maps->pbr_color);color.wrap_s=color.wrap_t=33071;color.min_filter=color.mag_filter=9729;}
       const bool refined=r.material_bindings&&r.material_bindings->normal_frames&&
           r.material_bindings->normal_frames->vertex_colors;
-      if(refined&&(!explicit_colors||packed_colors.empty()))
+      if(refined&&!prepared&&(!explicit_colors||packed_colors.empty()))
         throw std::invalid_argument("Visibility needs its packed refined vertex colors");
       if(explicit_colors) {
         if(!packed_colors.empty()&&!r.texture_set_proof) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/mesh.hpp"
+#include <span>
 namespace dome::detail {
 // Optional worker-side diagnostics used to verify packing independently. This
 // is not document state or a public Mesh/AtlasInfo layout change.
@@ -12,5 +13,8 @@ struct AtlasDiagnostics {
 };
 AtlasInfo unwrap_atlas(Mesh &,uint32_t resolution,uint32_t padding,AtlasDiagnostics *);
 AtlasInfo unwrap_atlas(Mesh &,uint32_t resolution,uint32_t padding,AtlasDiagnostics *,
+                       const std::function<bool()> &cancelled);
+AtlasInfo unwrap_source_color_atlas(Mesh &,std::span<const std::array<float,4>>,
+                       uint32_t resolution,uint32_t padding,size_t max_bytes,
                        const std::function<bool()> &cancelled);
 }

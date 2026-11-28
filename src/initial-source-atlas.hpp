@@ -4,6 +4,8 @@
 #include "dome/source-paint.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "normal-frame-runtime.hpp"
+#include "atlas-detail.hpp"
+#include "source-colors.hpp"
 #include <algorithm>
 namespace dome::detail {
 // Genuine first-source preparation shared by native import and the private
@@ -24,7 +26,8 @@ inline void prepare_initial_source_atlas(
     throw std::invalid_argument("Initial source atlas requires its complete native source owners");
   const auto &before=object.painted->mesh();
   auto atlas=before;
-  unwrap(atlas,resolution,4,options.cancelled);
+  const auto colors=source_vertex_colors(object.appearance.get(),before.positions.size(),options.cancelled);
+  unwrap_source_color_atlas(atlas,colors,resolution,4,options.max_working_bytes,options.cancelled);
   if(atlas.indices.size()!=before.indices.size())
     throw std::runtime_error("Editable atlas changed original triangle count");
   std::vector<uint32_t> vertices(atlas.positions.size(),UINT32_MAX);

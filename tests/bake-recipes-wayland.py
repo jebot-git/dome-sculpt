@@ -16,10 +16,13 @@ supersample=os.environ.get('DOME_CAGE_SUPERSAMPLE')=='1'
 masked=os.environ.get('DOME_CAGE_MASK')=='1'
 grouped=os.environ.get('DOME_CAGE_GROUP')=='1'
 refined=os.environ.get('DOME_CAGE_REFINED')=='1'
+refined_color=os.environ.get('DOME_REFINED_COLOR_BAKE')=='1'
 if texture_set and supersample:raise ValueError('Use the primary cage fixture for supersampling')
 if masked and (supersample or texture_set):raise ValueError('Use the primary cage fixture for the mask')
 if grouped and (supersample or texture_set or masked):raise ValueError('Use the overlapping source fixture for group selection')
 if refined and (supersample or texture_set or masked or grouped):raise ValueError('Use the refined cage fixture on its own')
+if refined_color and (refined or supersample or texture_set or masked or grouped):raise ValueError('Use the refined color fixture on its own')
+native_reference=refined or refined_color
 def check(ok,label):
  checks.append({'passed':bool(ok),'check':label});(out/'report.json').write_text(json.dumps({'checks':checks,'complete':False},indent=2)+'\n');print(('PASS ' if ok else 'FAIL ')+label,flush=True);assert ok,label
 async def wait(fn,seconds=60):
@@ -50,11 +53,12 @@ async def main():
   if masked:fixture=['--ui-mask-fixture',str(project),str(reference)]
   if grouped:fixture=['--ui-group-fixture',str(project),str(reference)]
   if refined:fixture=['--xr-cage-recipe-fixture',str(project),str(reference)]
+  if refined_color:fixture=['--refined-color-bake-ui',str(project),str(reference)]
   subprocess.run([str(helper),*fixture],env=env,check=True)
   if supersample:subprocess.run([str(helper),'--ui-supersample-reference',str(project),str(reference)],env=env,check=True)
   original_bytes=project.read_bytes()
   def inspect():return json.loads(subprocess.check_output([str(helper),'--inspect',str(project)],env=env))
-  original=None if refined else inspect()['scene'];report=Path(home,'widgets.json');client=start([os.environ['DOME_CAGE_APP'],str(project)],'client',{**env,'WAYLAND_DISPLAY':wayland,'FLTK_BACKEND':'wayland','LD_PRELOAD':os.environ['DOME_CAGE_PROBE'],'LD_LIBRARY_PATH':os.environ.get('DOME_CAGE_CLIENT_LD_LIBRARY_PATH',env.get('LD_LIBRARY_PATH','')),'DOME_CAGE_WIDGET_REPORT':str(report)},cwd=home)
+  original=None if native_reference else inspect()['scene'];report=Path(home,'widgets.json');client=start([os.environ['DOME_CAGE_APP'],str(project)],'client',{**env,'WAYLAND_DISPLAY':wayland,'FLTK_BACKEND':'wayland','LD_PRELOAD':os.environ['DOME_CAGE_PROBE'],'LD_LIBRARY_PATH':os.environ.get('DOME_CAGE_CLIENT_LD_LIBRARY_PATH',env.get('LD_LIBRARY_PATH','')),'DOME_CAGE_WIDGET_REPORT':str(report)},cwd=home)
   def named(title):return next((w for w in scene()['windows'] if title in w['title']),None)
   window=await wait(lambda:named('cage.dsculpt'));(out/'runtime-maps.txt').write_text(Path('/proc/'+str(client.pid)+'/maps').read_text());check(window['app_id']=='org.domed.Sculpt','Native Wayland cage client publishes the Dome Sculpt identity')
   d=display.Display(screen);host=await wait(lambda:next((w for w in d.screen().root.query_tree().children if 'Dome' in str(w.get_wm_name() or '')),None));host.set_input_focus(X.RevertToParent,X.CurrentTime);d.sync();action({'op':'focus','id':window['id']});await asyncio.sleep(.4)
@@ -104,7 +108,14 @@ async def main():
    raise TimeoutError('DomeD keyboard navigation could not focus '+label)
   await open_bake()
   cage_choice=1 if refined else 2
-  if grouped:
+  if refined_color:
+   label='Prepare source colors'
+   await focus_widget(label)
+   check(widget(label)['checked'],'The saved recipe enables refined source color preparation')
+   await key('space');await wait(lambda:not widget(label)['checked'])
+   await focus_widget('Use last bake');await key('space')
+   check(await wait(lambda:widget(label)['checked']),'Native FLTK Recall restores the refined color preparation policy')
+  elif grouped:
    await wait(lambda:widget('Source'))
    check(widget('Source')['selected']=='Saved sources (2)' and not widget('Match source triangles')['active'],
          'The saved group restores both sources and disables matching topology')
@@ -119,7 +130,7 @@ async def main():
    check(widget('Bake beneath editable paint in Right set. Bounds use world mm.') is not None,'FLTK dialog identifies the active texture field')
    policies=['Prepare source colors','Color error (0..1)','Author portable normal targets','Rest error (deg)']
    check(all(widget(label) is not None and not widget(label)['active'] for label in policies),'Texture-set Bake keeps whole-mesh preparation inputs inactive')
-  if not grouped:
+  if not grouped and not refined_color:
    await focus_widget('Cage mesh')
    check(widget('Cage mesh')['focused'],'Actual compositor keyboard input focuses the native cage chooser')
    await key('space');await key('Up');await key('Up');await key('Return');choice=await wait(lambda:widget('Cage mesh') if widget('Cage mesh') and widget('Cage mesh')['choice']==0 else None)
@@ -130,7 +141,7 @@ async def main():
    expected_front=450 if refined else 80 if texture_set else 100
    check(expected_title in widget('Cage mesh')['selected'] and abs(widget('Front (mm)')['value']-math.log1p(expected_front/.01)/math.log1p(100000/.01))<1e-6,'Actual native Wayland Recall restores the custom cage and saved projection range')
   await chord('Control_L','w');await wait(lambda:named('Bake surface') is None);await command('Save')
-  check(project.read_bytes()==original_bytes if refined else inspect()['scene']==original,'Native Ctrl+W cancels staging and ordered Save preserves the complete scene')
+  check(project.read_bytes()==original_bytes if native_reference else inspect()['scene']==original,'Native Ctrl+W cancels staging and ordered Save preserves the complete scene')
   if grouped:
    title='Select objects'
    await command('Select objects...');hierarchy=await wait(lambda:named(title));action({'op':'focus','id':hierarchy['id']})
@@ -138,7 +149,9 @@ async def main():
     await focus_widget(donor,title);await key('space');await wait(lambda:widget(donor,title)['checked'])
    await focus_widget('Select',title);await key('space');await wait(lambda:named(title) is None)
   await open_bake()
-  if grouped:
+  if refined_color:
+   check(await wait(lambda:widget('Prepare source colors')['checked']),'Reopened Wayland options keep the saved color preparation policy')
+  elif grouped:
    source=await wait(lambda:widget('Source'))
    check(source['selected']=='Selected objects (2)','The native hierarchy supplies both donors while leaving the target active')
   else:
@@ -163,12 +176,12 @@ async def main():
    await wait(lambda:widget(label)['selected']=='Whole field')
    check(widget(label)['choice']==0,'Recall restores the saved mask choice')
    await select_mask()
-  if texture_set or supersample or masked or grouped or refined:
+  if texture_set or supersample or masked or grouped or native_reference:
    await focus_widget('Bake')
    await key('space');await wait(lambda:named('Bake surface - complete'))
    await chord('Control_L','w');await wait(lambda:named('Bake surface') is None);await command('Save')
    check(project.read_bytes()==reference.read_bytes(),'FLTK Bake and ordered Save match the entire expected native project')
-   if supersample or masked or grouped or refined:
+   if supersample or masked or grouped or native_reference:
     await command('Undo');await command('Save')
     check(project.read_bytes()==original_bytes,'Universal Undo restores the exact pre-bake project and recipe')
     await command('Redo');await command('Save')

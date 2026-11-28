@@ -4038,6 +4038,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-color COMMAND dome-sculpt-key-mirror-refinement-test
     --refined-color-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-color")
   set_tests_properties(key-mirror-refinement-color PROPERTIES TIMEOUT 120)
+  add_test(NAME key-mirror-refinement-color-bake COMMAND dome-sculpt-key-mirror-refinement-test
+    --refined-color-bake "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-color-bake")
+  set_tests_properties(key-mirror-refinement-color-bake PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)
@@ -4339,6 +4342,12 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime)
     $<TARGET_FILE:dome-sculpt-key-mirror-refinement-test>
     ${CMAKE_CURRENT_BINARY_DIR}/refined-cage-bake-xr --refined-cage)
   set_tests_properties(refined-cage-bake-openxr PROPERTIES TIMEOUT 600)
+  add_test(NAME refined-color-bake-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/bake-recipes-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-key-mirror-refinement-test>
+    ${CMAKE_CURRENT_BINARY_DIR}/refined-color-bake-xr --refined-color)
+  set_tests_properties(refined-color-bake-openxr PROPERTIES TIMEOUT 600)
   add_test(NAME bake-supersample-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/bake-recipes-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

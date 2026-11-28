@@ -3,7 +3,7 @@
 #include "material-bindings.hpp"
 #include "scene.hpp"
 namespace dome {
-enum class SourceColorField { OriginalAccessor, Identity, PolygonCorners };
+enum class SourceColorField { OriginalAccessor, Identity, PolygonCorners, RefinedRest };
 struct PolygonColorSurface;
 struct SourceColorUvReprojection;
 class SourceColorPaintSampling;
@@ -29,6 +29,13 @@ struct ColorPreparationReceipt {
   // Observed complete base-color errors are explicit LOD0 samples; they do
   // not establish equality for all filtering derivatives or camera poses.
   void validate() const;
+  static constexpr uint32_t field_version(SourceColorField field) noexcept {
+    switch(field) {
+    case SourceColorField::PolygonCorners: return 2;
+    case SourceColorField::RefinedRest: return 3;
+    default: return 1;
+    }
+  }
   nlohmann::json encode() const;
   static ColorPreparationReceipt decode(const nlohmann::json &);
 };
@@ -57,7 +64,7 @@ struct SourceColorPreparation {
   void validate(bool deep=true) const;
   void validate_current(const Mesh &,const CreatorAppearance *,
                         const std::function<bool()> &cancelled={}) const;
-  std::vector<std::array<float,4>> vertex_field(size_t,const CreatorAppearance *,
+  std::vector<std::array<float,4>> vertex_field(const Mesh &,const CreatorAppearance *,
                          const std::function<bool()> &cancelled={}) const;
 };
 struct ColorUvReprojectionReceipt {

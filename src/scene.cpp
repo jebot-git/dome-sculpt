@@ -363,7 +363,7 @@ void Scene::validate(bool deep_sources) const {
       source_materials.add(binding,deep_sources);
       if(deep_sources && binding->normal_frames)detail::normal_frame_current_authority(*binding,paint->mesh(),deformation.get());
       if(binding->normal_frames&&binding->normal_frames->vertex_colors){
-        if(appearance||(polygon&&polygon->colors)||projection)
+        if(appearance||(polygon&&polygon->colors))
           throw std::invalid_argument("Refined vertex colors already own this surface's current colors");
         if(deep_sources)(void)detail::refined_vertex_colors(paint->mesh(),*binding);
       }
