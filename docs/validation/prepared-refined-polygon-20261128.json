@@ -1,0 +1,134 @@
+{
+  "date": "2026-11-28",
+  "product": "16ab70d33b5d97c3eefdb55bc7d02454b888865e",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Explicit native polygon conversion of unbaked refined core PBR with prepared vertex color and optional version 1 portable normal projection.",
+  "data_integrity": {
+    "color": "The selected GPU samples the intrinsic base role and prepared RGBA factor. The converted base uses their product. Each editable layer keeps its prepared PBR color and all other sparse channels.",
+    "normal": "Sample the actual posed source normal field on the selected GPU and encode in the polygon geometric UV0 frame.",
+    "kept": [
+      "Material factors and alpha mode",
+      "Layer order, mask, coverage, opacity and visibility",
+      "Exact preconversion color and normal preparation and both layer planes in Polygon Restore"
+    ],
+    "atlas_resolution": 64,
+    "sample_domain": "Interior centers on the original charts under nonuniform affine placement.",
+    "prepared_color": {
+      "sampled_rgba_centers": 1030,
+      "maximum_color_byte_error": 1,
+      "alpha_mask_disagreements": 0,
+      "sampled_normal_centers": 1030,
+      "maximum_normal_error_radians": 0.00627978,
+      "maximum_normal_error_degrees": 0.35980489027066415
+    },
+    "prepared_color_and_normals": {
+      "sampled_rgba_centers": 1030,
+      "maximum_color_byte_error": 1,
+      "alpha_mask_disagreements": 0,
+      "sampled_normal_centers": 1030,
+      "maximum_normal_error_radians": 0.0060993,
+      "maximum_normal_error_degrees": 0.34946414798414305
+    },
+    "standard_glb": "Independent cgltf validates base and normal textures and alpha mask in both variants. The resolved texture material has no second vertex-color modulation."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "41c58a1d64e457102c79b411b4d14d833ae3a8e8a021667fb26c6094c6076512",
+    "release_tests": [
+      "application-missing-gpu",
+      "color-preparation",
+      "initial-source-uv",
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-missing-gpu",
+      "key-mirror-refinement-polygon",
+      "key-mirror-refinement-prepared-polygon",
+      "key-mirror-refinement-rigged",
+      "key-mirror-topology-bake",
+      "polygon-affine",
+      "polygon-authoring",
+      "polygon-color-current",
+      "polygon-color-document",
+      "polygon-color-openxr",
+      "polygon-color-scene",
+      "polygon-color-source",
+      "polygon-controller",
+      "polygon-document",
+      "polygon-openxr",
+      "polygon-paint-authority",
+      "polygon-paint-policy",
+      "polygon-retopo-affine",
+      "polygon-uv",
+      "prepared-polygon-openxr",
+      "refined-polygon-openxr",
+      "source-uv-adopt",
+      "source-uv-bake"
+    ],
+    "release_log_sha256": "df4dd02a10b1674a0321a8f5544432fa0c94a1e6ad02e0df515fe079c6ba5d9a",
+    "nested_wayland": {
+      "checks": 13,
+      "hardware_compositor": "Vulkan through Zink on Intel Arc A770",
+      "toolkit": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "workflow": "FLTK retained-source dialog, keyboard confirmation, universal-menu subdivision, cancel, Apply, ordered Save and exact Undo/Redo.",
+      "report_sha256": "abd147b0b45910e2d320cec51a47dfa9495d5b2330686d6fbe1599f1b3dae2e7",
+      "trace_sha256": "749277bd508ca64a060068bfcf92af8984d39a6fce100086fb5d57e1831e47c8"
+    },
+    "synthetic_openxr": {
+      "checks": 15,
+      "workflow": "Tracked pressure selection and joystick extrusion, Apply, Cancel and exact Restore.",
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "accept_frames_ended": 41,
+      "accept_acquires": 72,
+      "accept_nonblank_frames_per_eye": [
+        35,
+        35
+      ],
+      "physical_headset": false,
+      "report_sha256": "731d8216d1f37ee552b6bddb33539c408e03c8530e667c115793b689adac3bbb"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-polygon",
+      "key-mirror-refinement-prepared-polygon",
+      "key-mirror-topology-bake"
+    ],
+    "log_sha256": "7979a8ac29a7f64b730c20f93300689b6ea303233b16d43577ac1ee824493570"
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "key-mirror-refinement test",
+      "polygon-conversion",
+      "source-uv-bake",
+      "emission-bake-source",
+      "polygon-surface-transfer"
+    ],
+    "headless_asan_ubsan_lsan_including_paint": "passed",
+    "headless_log_sha256": "885ffbcfad86a77b96f7da26cbb56306888cf1c6d8ac89040a60d96e6fab6bc2",
+    "arc_asan_ubsan": "passed with leak detection disabled",
+    "arc_lsan": {
+      "bytes": 832,
+      "allocations": 6,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "log_sha256": "2622740d5a152ff18c7db862e3a5bb80ec5c4a1a04f42081cdb306dd178fe371"
+    }
+  },
+  "remaining": [
+    "Active and independently clearable Bake contributions",
+    "Separate retained normal sampling domains",
+    "Refined MToon and retopology",
+    "Physical headset and positive CUDA and ROCm hardware"
+  ]
+}

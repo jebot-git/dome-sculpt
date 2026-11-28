@@ -338,9 +338,27 @@ Nested DomeD Wayland and synthetic OpenXR cover the native controls and saved
 endpoints. All 32 selected Arc Release tests and seven headless reference
 tests pass. The largest of 1,030 sampled normal errors is 0.36°. Scoped Arc
 ASan and UBSan pass with leak detection disabled. LeakSanitizer reports
-832 bytes in the Level Zero adapter. Prepared and baked color transfer,
-refined MToon and retopology remain open.
+832 bytes in the Level Zero adapter.
 [Refined polygon evidence](validation/refined-polygon-color-20261128.json)
+
+The same explicit conversion now accepts unbaked prepared RGBA, including
+an optional portable normal projection in the current UV0 atlas. The GPU
+samples the intrinsic base texture and prepared color factor. The new
+polygon material uses the resolved base and each layer's prepared RGBA.
+The layer's mask, channel coverage and other channels remain exact.
+The source record retains both paint planes, the preparation receipts
+and the original rig and morphs. Apply encodes posed normals for polygon
+UV0. Standard GLB carries the prepared PBR result and alpha mask.
+The 64² fixture differs by at most one byte per color channel at 1,030
+interior sample points, with no alpha-mask disagreements in that sample.
+All 34 selected Arc Release tests and eight headless reference tests pass.
+Nested DomeD Wayland and synthetic OpenXR exercise the combined prepared
+material. The instrumented headless paint path passes ASan, UBSan and
+LeakSanitizer. Scoped Arc ASan and UBSan pass with leak detection disabled.
+LeakSanitizer again reports 832 bytes in the Level Zero adapter.
+Separate baked normal detail and Clear Bake, independent normal domains,
+refined MToon and refined retopology remain open.
+[Prepared polygon evidence](validation/prepared-refined-polygon-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one
