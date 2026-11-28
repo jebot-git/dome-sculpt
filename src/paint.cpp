@@ -3125,35 +3125,63 @@ std::shared_ptr<PaintedMesh> adopt_key_paint_geometry(const PaintedMesh &paint,c
 std::shared_ptr<PaintedMesh> adopt_key_source_geometry(const PaintedMesh &paint,const SourceMaterialBindings &binding,const CreatorAppearance *appearance,const DeformationState *deformation,const std::function<bool()> &cancelled){return SourceKeyPaintAccess::source(paint,binding,appearance,deformation,cancelled);}
 }
 struct PolygonPaintAccess {
-  static std::shared_ptr<PaintedMesh> rebuild(const PaintedMesh &source, Mesh target,
-      const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={}) {
+  static void validate(const PaintedMesh &source,const std::function<bool()> &cancelled) {
     if(source.editing_)throw std::logic_error("Finish the paint stroke before rebuilding polygon geometry");
     if(source.paint_sampling_domain())throw std::logic_error("Polygon topology changes require an explicit retained paint-domain adapter");
     if(source.color_projection_)throw std::logic_error("Polygon topology changes cannot yet preserve this mesh's prepared source colors");
     if(source.normal_projection_)throw std::logic_error("Polygon topology changes require explicit prepared-normal frame transport");
     if(source.revision_==UINT64_MAX)throw std::overflow_error("Paint geometry identity exhausted");
-    if(options.cancelled&&options.cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
-    auto surface=std::make_shared<PaintedMesh::SurfaceMap>(std::move(target),source.resolution(),options);
-    if(!parent_faces.empty()){
-      const auto &before=*source.surface_;
-      if(before.diagnostics.policy!=PaintUvPolicy::Strict||options.policy!=PaintUvPolicy::Strict||
-         parent_faces.size()!=surface->mesh.indices.size()/3||before.texels.size()!=surface->texels.size())
-        throw std::invalid_argument("Mirror refinement requires its exact writable UV domain");
-      for(size_t i=0;i<before.texels.size();++i){
-        if((i&1023)==0&&options.cancelled&&options.cancelled())throw std::runtime_error("Mirror paint refinement cancelled");
-        const auto a=before.texels[i],b=surface->texels[i];
-        if(a.covered()!=b.covered()||(a.covered()&&a.face!=parent_faces[b.face])||
-           before.padding[i]!=surface->padding[i])
-          throw std::invalid_argument("Mirror refinement changes the writable texel or its source face");
-      }
+    if(cancelled&&cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
+  }
+  static void verify_grid(const PaintedMesh::SurfaceMap &before,const PaintedMesh::SurfaceMap &after,
+      std::span<const uint32_t> parents,const std::function<bool()> &cancelled) {
+    if(before.diagnostics.policy!=PaintUvPolicy::Strict||after.diagnostics.policy!=PaintUvPolicy::Strict||
+       parents.empty()||parents.size()!=after.mesh.indices.size()/3||before.texels.size()!=after.texels.size())
+      throw std::invalid_argument("Mirror refinement requires its exact writable UV domain");
+    for(size_t i=0;i<before.texels.size();++i){
+      if((i&1023)==0&&cancelled&&cancelled())throw std::runtime_error("Mirror paint refinement cancelled");
+      const auto a=before.texels[i],b=after.texels[i];
+      if(a.covered()!=b.covered()||(a.covered()&&a.face!=parents[b.face])||before.padding[i]!=after.padding[i])
+        throw std::invalid_argument("Mirror refinement changes the writable texel or its source face");
     }
+  }
+  static std::shared_ptr<PaintedMesh> publish(const PaintedMesh &source,
+      std::shared_ptr<const PaintedMesh::SurfaceMap> surface,std::shared_ptr<const PaintSourceMaps> maps,
+      const std::function<bool()> &cancelled) {
     auto result=source.snapshot();
     result->surface_=std::move(surface);
+    result->source_maps_=std::move(maps);
     result->composite_cache_=std::make_shared<PaintedMesh::CompositeCache>();
     result->composite_token_=next_composite_token();
     ++result->revision_;
-    if(options.cancelled&&options.cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
+    if(cancelled&&cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
     return result;
+  }
+  static std::shared_ptr<PaintedMesh> rebuild(const PaintedMesh &source, Mesh target,
+      const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={}) {
+    validate(source,options.cancelled);
+    auto surface=std::make_shared<PaintedMesh::SurfaceMap>(std::move(target),source.resolution(),options);
+    if(!parent_faces.empty())verify_grid(*source.surface_,*surface,parent_faces,options.cancelled);
+    return publish(source,std::move(surface),source.source_maps_,options.cancelled);
+  }
+  static std::shared_ptr<PaintedMesh> rebuild_source(const PaintedMesh &source,const PaintedMesh &prepared,
+      const SourcePaintOptions &options,std::span<const uint32_t> parents) {
+    validate(source,options.cancelled);
+    if(!source.source_sampling_prepared()||!source.valid_source_sampling_attachment()||
+       !prepared.source_sampling_prepared()||!prepared.valid_source_sampling_attachment()||source.baked())
+      throw std::invalid_argument("Refined source paint requires two authenticated unbaked source grids");
+    verify_grid(*source.surface_,*prepared.surface_,parents,options.cancelled);
+    const auto original=prepared.source_sampling_original();
+    auto current=SourcePaintAccess::footprint(prepared);
+    current.tiles=SourcePaintAccess::footprint(source).tiles;
+    const auto raw=SourcePaintAccess::footprint(*original);
+    const auto remap=prepared.source_sampling_vertices().size_bytes();
+    const auto uv1=prepared.source_sampling_authored_uv1();
+    const auto authored=uv1?std::span(*uv1).size_bytes():0;
+    if(SourcePaintAccess::working_bytes(raw,current,remap,authored)>options.max_working_bytes||
+       SourcePaintAccess::retained_bytes(raw,current,remap,authored)>128*1024*1024)
+      throw std::length_error("Refined source paint and retained layers exceed their working budget");
+    return publish(source,prepared.surface_,prepared.source_maps_,options.cancelled);
   }
 };
 std::shared_ptr<PaintedMesh> polygon_paint_geometry(const PaintedMesh &source,Mesh target,const PaintSurfaceOptions &options) {
@@ -3163,6 +3191,10 @@ std::shared_ptr<PaintedMesh> refined_paint_geometry(const PaintedMesh &source,Me
     std::span<const uint32_t> parent_faces,const PaintSurfaceOptions &options) {
   if(parent_faces.empty())throw std::invalid_argument("Mirror refinement has no original face map");
   return PolygonPaintAccess::rebuild(source,std::move(target),options,parent_faces);
+}
+std::shared_ptr<PaintedMesh> refined_source_paint_geometry(const PaintedMesh &source,
+    const PaintedMesh &prepared,const SourcePaintOptions &options,std::span<const uint32_t> parent_faces) {
+  return PolygonPaintAccess::rebuild_source(source,prepared,options,parent_faces);
 }
 void PaintNormalProjection::validate(uint32_t resolution) const {
   validate(resolution,true);

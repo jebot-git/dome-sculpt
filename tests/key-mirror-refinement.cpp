@@ -11,6 +11,7 @@ namespace allocation=mirror_failure;
 #include "dome/rig-rest.hpp"
 #include "dome/skin-authoring.hpp"
 #include "dome/tangents.hpp"
+#include "import-authoring-fixtures.hpp"
 #include <nlohmann/json.hpp>
 #include <png.h>
 #include <cmath>
@@ -694,6 +695,179 @@ void workflow(const std::filesystem::path &out,bool rigged){
   }
   source.save(out/"source.dsculpt");
 }
+
+Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false){
+  import_fixture::Fixture fixture;
+  while(fixture.bin.size()%4)fixture.bin.push_back(0);
+  auto &primitive=fixture.j["meshes"][0]["primitives"][0];
+  auto &attributes=primitive["attributes"];
+  if(!colors)attributes.erase("COLOR_0");
+  attributes["TANGENT"]=fixture.values({1,0,0,1, 1,0,0,1, 1,0,0,1, 1,0,0,1},4,"VEC4");
+  attributes["TEXCOORD_0"]=fixture.values({-.25f,0, 1.25f,0, 1.25f,1, -.25f,1},2,"VEC2");
+  attributes["TEXCOORD_2"]=fixture.values({.125f,.25f, .875f,.25f, .875f,.75f, .125f,.75f},2,"VEC2");
+  const auto delta=fixture.values({0,0,0, 0,0,.02f, 0,0,-.03f, 0,0,.04f},3,"VEC3");
+  fixture.j["accessors"][delta]["min"]={0,0,-.03f};
+  fixture.j["accessors"][delta]["max"]={0,0,.04f};
+  primitive["targets"][0]["POSITION"]=delta;
+  auto &material=fixture.j["materials"][0];
+  material.erase("extensions");
+  auto &pbr=material["pbrMetallicRoughness"];
+  pbr["baseColorTexture"]["extensions"]["KHR_texture_transform"]={{"offset",{.125f,.25f}},{"scale",{.5f,2.f}}};
+  pbr["metallicRoughnessTexture"]={{"index",0},{"texCoord",1}};
+  material["normalTexture"]={{"index",0},{"texCoord",2},{"scale",.8f}};
+  material["occlusionTexture"]={{"index",0},{"texCoord",1},{"strength",.75f}};
+  fixture.j["extensionsUsed"]={"KHR_texture_transform"};
+  fixture.j["nodes"][0]["children"]={1};
+  fixture.j["nodes"][1]["scale"]={1.3f,.85f,1.f};
+  fixture.save(file);
+  ImportAuthoringOptions options;options.paint_resolution=64;options.prepare_texture_atlas=atlas;
+  auto imported=prepare_authoring_import(Scene{},file,options);
+  auto &scene=imported.scene;
+  scene.select(imported.objects.at(0));
+  if(paint){
+    auto &surface=*scene.active().painted;
+    Brush brush;brush.from=brush.to={-.04f,-.03f,0};brush.radius=.055f;brush.normal={0,0,1};
+    PaintSettings ink;ink.color={.1f,.65f,.4f,.9f};
+    surface.begin_stroke();surface.stamp(brush,ink);surface.end_stroke();
+    surface.add_layer("Hidden PBR paint");
+    brush.from=brush.to={.04f,.03f,0};ink.color={.6f,.2f,.95f,1.f};
+    surface.begin_stroke();surface.stamp(brush,ink);surface.end_stroke();
+    surface.layer_properties("Hidden PBR paint",false,.37f);
+  }
+  return std::move(imported.scene);
+}
+
+void check_imported(const Scene &before,const Scene &after){
+  const auto &a=before.active(),&b=after.active();
+  const auto &mesh=b.painted->mesh();
+  const auto original=b.painted->source_sampling_original();
+  check(!b.appearance&&b.shape_source&&b.shape_source->appearance&&
+        *b.shape_source->appearance->original_bytes==*a.appearance->original_bytes&&
+        b.painted->valid_source_sampling_attachment()&&original&&
+        mesh.indices.size()>a.painted->mesh().indices.size()&&before.world_matrix(a.id).matrix()==after.world_matrix(b.id).matrix(),
+        "Imported Mirror retains the original GLB and affine placement while publishing new native indices");
+  const auto &samples=*original->source_maps();
+  const auto &old_maps=*(a.painted->source_sampling_prepared()?a.painted->source_sampling_original():a.painted)->source_maps();
+  check(samples.color.image->rgba==old_maps.color.image->rgba&&samples.normal.image->rgba==old_maps.normal.image->rgba&&
+        samples.color.uv_transform==old_maps.color.uv_transform&&samples.color.wrap_s==33648&&samples.color.wrap_t==33071&&
+        samples.color.min_filter==9986&&samples.color.mag_filter==9728&&samples.normal.texcoord==2&&samples.normal_scale==.8f&&
+        samples.metal_rough.texcoord==1&&samples.occlusion_strength==.75f,
+        "Original PBR pixels, sampler modes, transforms and factors survive on their logical coordinates");
+  const auto &keys=*b.deformation->morphs;
+  check(keys.targets.size()==2&&b.deformation->morph_weights==std::vector<float>({.7f,0}),
+        "Original and mirrored morph weights keep their native slots");
+  auto oracle=[](double u,double v){return v<=u?.02*(u-v)-.03*v:-.03*u+.04*(v-u);};
+  bool interior=false;
+  for(size_t v=0;v<mesh.positions.size();++v){
+    const auto p=mesh.positions[v];const double u=5.*p.x+.5,w=5.*p.y+.5;
+    const auto uv0=original->mesh().uv[v],uv1=samples.uv1->at(v),uv2=samples.extra_uv_sets.at(2)->at(v);
+    interior|=std::abs(p.x)<.09f&&std::abs(p.y)<.09f;
+    if(std::abs(uv0[0]-(1.5*u-.25))>1e-6||std::abs(uv0[1]-w)>1e-6||
+       std::abs(uv1[0]-(.5*u+.2))>1e-6||std::abs(uv1[1]-(.5*w+.3))>1e-6||
+       std::abs(uv2[0]-(.75*u+.125))>1e-6||std::abs(uv2[1]-(.5*w+.25))>1e-6||
+       std::abs(keys.targets[0].delta[v].z-oracle(u,w))>1e-7||
+       std::abs(keys.targets[1].delta[v].z-oracle(1-u,w))>1e-7)
+      throw std::runtime_error("Refined imported triangle disagrees with its independent source UV or morph oracle");
+  }
+  check(interior,"Wrapped UV0 and separate UV1 and UV2 match the independent field oracle at new vertices");
+  const auto &frames=*b.material_bindings->normal_frames;
+  const auto &old_frames=*a.material_bindings->normal_frames->pbr;
+  const auto &refined_frames=*frames.pbr;
+  check(refined_frames.source_corners.empty()&&!frames.targets[0].source_target&&
+        refined_frames.targets[0].normals.size()==mesh.indices.size()&&
+        refined_frames.targets[0].tangents.size()==mesh.indices.size()&&old_frames.targets[0].id==refined_frames.targets[0].id,
+        "Native frame targets preserve original attribute fields without borrowing old accessor IDs");
+  for(size_t c=0;c<mesh.indices.size();++c){
+    const auto p=mesh.positions[mesh.indices[c]];
+    const double u=5.*p.x+.5,v=5.*p.y+.5;
+    const float expected=float(v<=u?.1+.1*(u+v):.1-.1*u+.3*v);
+    if(length(refined_frames.normals[c]-Vec3{0,0,1})>1e-7||
+       refined_frames.tangents[c]!=std::array<float,4>{1,0,0,1}||
+       length(refined_frames.targets[0].normals[c]-Vec3{expected,0,0})>1e-7||
+       length(refined_frames.targets[0].tangents[c]-Vec3{0,expected,0})>1e-7)
+      throw std::runtime_error("Refined artist frame disagrees with the independent corner-field oracle");
+  }
+  check(true,"Imported authored rest and keyed normal and tangent fields survive at new corners");
+  if(a.painted->source_sampling_prepared()){
+    PaintImageArchive images;
+    const auto initial=a.painted->encode(&images),current=b.painted->encode(&images);
+    check(paint_fields(initial).at("layers")==paint_fields(current).at("layers"),
+          "All editable paint layers keep exact tiles, settings and visibility");
+  }
+  auto restored=after;
+  ShapeKeyEdit restore;restore.action=ShapeKeyAction::Restore;
+  author_shapekey(restored,b.id,restore);
+  check(restored.encode()==before.encode(),"Restore reopens the original imported object, materials and paint exactly");
+}
+
+void imported_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  auto source=imported_fixture(out/"original.glb",true,true);
+  const auto id=source.active().id;
+  ShapeKeyEdit edit;edit.action=ShapeKeyAction::Mirror;edit.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  edit.name="Reflected Lift";
+  auto direct=source;
+  size_t polls=0;
+  check(refuses([&]{author_shapekey(direct,id,edit,[&]{return ++polls>32;});},"cancelled")&&
+        direct.encode()==source.encode(),"A cancelled imported refinement preserves all source and paint owners");
+  author_shapekey(direct,id,edit);
+  check_imported(source,direct);
+  Document document;document.replace(source);
+  document.author_shape(edit);
+  const auto file=out/"refined-import.dsculpt";
+  document.save_async(file).get();
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty()&&
+        Scene::load(file).encode()==direct.encode()&&document.undo()&&document.copy_scene().encode()==source.encode()&&
+        document.redo()&&document.copy_scene().encode()==direct.encode(),
+        "Imported Mirror has an ordered native Save and exactly one Undo/Redo step");
+  auto reopened=Scene::load(file);
+  ShapeKeyEdit replace;replace.action=ShapeKeyAction::Replace;replace.target=1;
+  replace.positions=reopened.active().painted->mesh().positions;
+  const auto &mirrored=reopened.active().deformation->morphs->targets[1].delta;
+  for(size_t v=0;v<mirrored.size();++v)replace.positions[v]+=mirrored[v];
+  replace.positions[0].z+=.001f;
+  check(author_shapekey(reopened,id,replace).changed&&Scene::decode(reopened.encode()).encode()==reopened.encode(),
+        "Cold-opened imported refinement supports reauthoring its mirrored endpoint");
+  document.replace(direct);
+  const auto standard_paint=out/"refined-import-standard-painted.glb";
+  std::filesystem::remove(standard_paint);
+  check(refuses([&]{document.export_asset(standard_paint).get();},"portable material bake")&&
+        !std::filesystem::exists(standard_paint)&&document.copy_scene().encode()==direct.encode(),
+        "Standard export rejects an unrepresentable independent paint/source mixture without altering the project");
+  const auto painted_glb=out/"refined-import-editable.glb";
+  document.export_asset(painted_glb,AssetExportFormat::EditableGlb256).get();
+  cgltf_options painted_options{};cgltf_data *painted_data=nullptr;
+  const auto parsed=cgltf_parse_file(&painted_options,painted_glb.c_str(),&painted_data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> painted_owner(painted_data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&painted_options,painted_data,painted_glb.c_str())==cgltf_result_success&&
+        cgltf_validate(painted_data)==cgltf_result_success,
+        "Editable GLB compiles visible paint and has an independently readable portable mesh");
+  const auto reopened_package=Scene::load(painted_glb);
+  check(reopened_package.encode()==direct.encode(),"Editable GLB retains the full native project and original import authority");
+  const auto raw=imported_fixture(out/"wrapped.glb",false,false);
+  auto unpainted=raw;
+  author_shapekey(unpainted,raw.active().id,edit);
+  check_imported(raw,unpainted);
+  auto colored=imported_fixture(out/"colored.glb",true,false,true);
+  const auto colored_before=colored.encode();
+  check(refuses([&]{author_shapekey(colored,colored.active().id,edit);},"vertex-color adapter")&&colored.encode()==colored_before,
+        "Nonneutral imported vertex color fails atomically before its separate adapter exists");
+  document.replace(unpainted);
+  const auto glb=out/"refined-import.glb";
+  document.export_asset(glb).get();
+  cgltf_options options{};cgltf_data *data=nullptr;
+  check(cgltf_parse_file(&options,glb.c_str(),&data)==cgltf_result_success,"Independent glTF reader opens the refined textured mesh");
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  check(cgltf_load_buffers(&options,data,glb.c_str())==cgltf_result_success&&cgltf_validate(data)==cgltf_result_success,
+        "Independent glTF validation accepts the exported buffers and attributes");
+  const cgltf_primitive *primitive=nullptr;
+  for(size_t i=0;i<data->meshes_count;++i)for(size_t p=0;p<data->meshes[i].primitives_count;++p)
+    if(data->meshes[i].primitives[p].targets_count==2)primitive=&data->meshes[i].primitives[p];
+  check(primitive&&cgltf_find_accessor(primitive,cgltf_attribute_type_texcoord,0)&&
+        cgltf_find_accessor(primitive,cgltf_attribute_type_texcoord,1)&&cgltf_find_accessor(primitive,cgltf_attribute_type_texcoord,2)&&
+        primitive->material->normal_texture.texcoord==2&&primitive->material->pbr_metallic_roughness.base_color_texture.has_transform,
+        "Standard GLB exports both keys and the independent sampler coordinates and transform");
+}
 } // namespace
 int main(int argc,char **argv) try {
   const auto source = square();
@@ -717,6 +891,16 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--ui-rig-fixture"){rigged_fixture().save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--ui-baked-fixture"){baked_fixture().save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--baked-authoring"){baked_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
+  if(argc==3&&(std::string_view(argv[1])=="--ui-imported-fixture"||std::string_view(argv[1])=="--xr-imported-fixture")){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    auto scene=imported_fixture(source,true,true);
+    if(std::string_view(argv[1])=="--xr-imported-fixture"){
+      scene.active().transform.position={-.38f,1.2f,-1.1f};
+      if(scene.objects().front().id!=scene.active().id)scene.object(scene.objects().front().id).visible=false;
+    }
+    scene.save(argv[2]);return 0;
+  }
   if(argc==3&&std::string_view(argv[1])=="--topology-bake"){topology_bake_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--ui-cage-fixture"){baked_fixture(true,BakeDependency::Cage).save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--xr-baked-fixture"){
@@ -731,6 +915,9 @@ int main(int argc,char **argv) try {
   }
   if(argc==4&&std::string_view(argv[1])=="--verify-ui"){
     check_authored(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-imported-ui"){
+    check_imported(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
   }
   if(argc==2&&std::string_view(argv[1])=="--require-device"){
     try{refine_reflected_key(source,1e-6f);}

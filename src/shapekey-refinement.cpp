@@ -3,14 +3,18 @@
 #include "bake-canonical-frame.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/source-paint.hpp"
+#include "initial-source-atlas.hpp"
 #include "refined-mirror-topology.hpp"
 #include "normal-bake-frames.hpp"
 #include "normal-frame-runtime.hpp"
 #include "polygon-conversion.hpp"
 #include "polygon-paint.hpp"
 #include "shapekey-attributes.hpp"
+#include "shapekey-source-uv.hpp"
 #include <bit>
 #include <map>
+#include <numeric>
 
 namespace dome::detail {
 namespace {
@@ -127,24 +131,50 @@ SkinWeights refine_skin(const DeformationState &before,const KeyMirrorRefinement
   return result;
 }
 
-void admit(const SculptObject &source){
+bool admit(const SculptObject &source,const std::function<bool()> &cancelled){
   const auto &paint=*source.painted;
   const auto binding=source.material_bindings;
-  if(source.appearance||source.polygon||source.texture_sets||source.retopology||
-     paint.in_stroke()||paint.source_maps()||paint.paint_sampling_domain()||
-     paint.normal_projection()||paint.color_projection()||paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
+  const bool sampled=source.appearance||paint.source_sampling_prepared();
+  if(source.polygon||source.texture_sets||source.retopology||
+     paint.in_stroke()||paint.paint_sampling_domain()||paint.normal_projection()||paint.color_projection()||
      source.deformation->source_skin_instance||
      (binding&&(binding->has_mtoon||binding->sampling_reparameterized||binding->key_derivation||binding->canonical_attributes||binding->canonical_uv||
        binding->normal_preparation||binding->color_preparation||binding->native_paint_sampling||
        binding->native_paint_frames||binding->canonical_paint_sampling||binding->polygon_surface_transfer||
-       (binding->uv_origin&&(!binding->uv_origin->paint||binding->uv_origin->appearance||!binding->uv_origin->creator_kind.empty()||
-                            binding->uv_origin->paint->source_maps())))))
-    throw std::invalid_argument("Refined surface Mirror requires a native mesh with writable UVs");
+       (binding->normal_frames&&binding->normal_frames->position_domain))))
+    throw std::invalid_argument("Refined surface Mirror needs a compatible native or imported PBR mesh");
+  if(!sampled){
+    if(paint.source_maps()||paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
+       (binding&&binding->uv_origin&&(!binding->uv_origin->paint||binding->uv_origin->appearance||
+         !binding->uv_origin->creator_kind.empty()||binding->uv_origin->paint->source_maps())))
+      throw std::invalid_argument("Refined surface Mirror requires a native mesh with writable UVs");
+    return false;
+  }
+  if(!binding||!binding->normal_frames||!binding->uv_origin||!binding->uv_origin->paint||
+     !binding->uv_origin->creator_kind.empty()||!paint.source_maps()||paint.baked()||
+     (paint.source_sampling_prepared()&&!paint.valid_source_sampling_attachment()))
+    throw std::invalid_argument("Refined surface Mirror requires the original unbaked PBR sampling and frame owners");
+  if(const auto &appearance=source.appearance){
+    if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None||source.deformation->skin)
+      throw std::invalid_argument("Refined surface Mirror currently requires an unskinned imported PBR primitive");
+    const auto match=[&](const ImportedPrimitive &p){return p.source_mesh==appearance->source_mesh&&
+      p.source_primitive==appearance->source_primitive;};
+    const auto &primitives=appearance->asset->primitives;
+    const auto primitive=std::ranges::find_if(primitives,match);
+    if(primitive==primitives.end()||std::find_if(std::next(primitive),primitives.end(),match)!=primitives.end())
+      throw std::invalid_argument("Refined surface Mirror requires its exact imported source primitive");
+    for(size_t v=0;v<primitive->colors.size();++v){
+      if((v&1023)==0)stop(cancelled);
+      if(primitive->colors[v]!=std::array<float,4>{1,1,1,1})
+        throw std::invalid_argument("Refined surface Mirror requires an explicit imported vertex-color adapter");
+    }
+  }
+  return true;
 }
 
 std::shared_ptr<NormalFrames> refine_frame(const NormalFrames &before,const KeyMirrorRefinement &refined,
-    const Mesh &mesh,const std::function<bool()> &cancelled){
-  if(before.source_vertex_count||before.source_corner_count)
+    const Mesh &mesh,bool sampled,const std::function<bool()> &cancelled){
+  if(!sampled&&(before.source_vertex_count||before.source_corner_count))
     throw std::invalid_argument("Refined surface Mirror requires native artist-frame coordinates");
   auto after=std::make_shared<NormalFrames>();
   after->transport=before.transport;
@@ -175,6 +205,53 @@ std::shared_ptr<NormalFrames> refine_frame(const NormalFrames &before,const KeyM
   for(const auto &target:before.targets)after->targets.push_back({target.id,sample(target.normals),sample(target.tangents)});
   after->validate();
   return after;
+}
+
+std::shared_ptr<PaintedMesh> refine_source_sampling(const PaintedMesh &source,
+    const KeyMirrorRefinement &refined,Mesh atlas,std::span<const uint32_t> parents,
+    std::span<const uint32_t> representatives,const PaintSurfaceOptions &surface_options){
+  const auto raw=source.source_sampling_original();
+  if(!raw||!raw->source_maps()||!source.valid_source_sampling_attachment())
+    throw std::invalid_argument("Refined Mirror lacks its original imported surface coordinates");
+  const auto &mesh=raw->mesh();
+  const auto &rest=*refined.source;
+  const auto vertices=source.source_sampling_vertices();
+  // Source sampler coordinates follow the current face, including at seams
+  // where an equal position on the reflected face can have different UVs.
+  if(rest.indices.size()!=mesh.indices.size()||vertices.size()!=rest.positions.size())
+    throw std::invalid_argument("Refined Mirror source sampling has a different ordered surface");
+  const auto &cancelled=surface_options.cancelled;
+  for(size_t c=0;c<rest.indices.size();++c){
+    if((c&1023)==0)stop(cancelled);
+    if(vertices[rest.indices[c]]!=mesh.indices[c])
+      throw std::invalid_argument("Refined Mirror source sampling has a different ordered corner owner");
+  }
+  auto transport=[&](std::span<const std::array<float,2>> field){
+    std::vector<std::array<float,2>> values;
+    if(field.size()!=mesh.positions.size())throw std::invalid_argument("Refined Mirror source UV size differs");
+    values.reserve(representatives.size());
+    for(const auto c:representatives){
+      if((values.size()&1023)==0)stop(cancelled);
+      values.push_back(interpolate<std::array<float,2>>(refined.corners[c].current,
+          [&](size_t corner){return field[mesh.indices[corner]];}));
+    }
+    return values;
+  };
+  using Coordinates=std::vector<std::array<float,2>>;
+  const auto authored=source.source_sampling_authored_uv1();
+  auto maps=std::make_shared<PaintSourceMaps>(*raw->source_maps());
+  if(maps->uv1)maps->uv1=std::make_shared<const Coordinates>(transport(*maps->uv1));
+  for(auto &[ordinal,field]:maps->extra_uv_sets)field=std::make_shared<const Coordinates>(transport(*field));
+  auto original_uv1=authored?(maps->uv1?maps->uv1:std::make_shared<const Coordinates>(transport(*authored))):nullptr;
+  auto coordinates=atlas;
+  coordinates.uv=transport(mesh.uv);
+  coordinates.uv_pins.clear();coordinates.uv_seams.clear();
+  auto original=capture_source_sampling(std::move(coordinates),std::move(maps),source.resolution(),surface_options);
+  std::vector<uint32_t> remap(representatives.size());
+  std::iota(remap.begin(),remap.end(),0);
+  SourcePaintOptions options;options.cancelled=cancelled;
+  auto prepared=prepare_source_paint(std::move(original),std::move(atlas),remap,std::move(original_uv1),options);
+  return refined_source_paint_geometry(source,*prepared,options,parents);
 }
 }
 
@@ -211,8 +288,25 @@ IndexedMirrorRefinement index_mirror_refinement(const KeyMirrorRefinement &refin
 
 ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &edit,
     std::string name,const std::function<bool()> &cancelled){
-  const auto &source=scene.object(object);
-  admit(source);
+  const auto &original=scene.object(object);
+  const bool sampled=admit(original,cancelled);
+  std::optional<SculptObject> prepared;
+  if(sampled&&!original.painted->source_sampling_prepared()){
+    prepared=original;
+    std::shared_ptr<const std::vector<std::array<float,2>>> authored_uv1;
+    const auto &binding=*original.material_bindings;
+    if(!original.painted->source_maps()->uv1){
+      const auto &appearance=*original.appearance;
+      for(const auto &primitive:appearance.asset->primitives)
+        if(primitive.source_mesh==appearance.source_mesh&&primitive.source_primitive==appearance.source_primitive&&
+           !primitive.uv1.empty())
+          authored_uv1=std::make_shared<const std::vector<std::array<float,2>>>(
+              shapekey_frame_coordinates(binding,1,cancelled));
+    }
+    SourcePaintOptions options;options.cancelled=cancelled;
+    prepare_initial_source_atlas(*prepared,original.painted->resolution(),std::move(authored_uv1),options);
+  }
+  const auto &source=prepared?*prepared:original;
   const auto &rest=source.painted->mesh();
   const auto &before=*source.deformation->morphs;
   const auto slot=before.targets.size();
@@ -237,14 +331,15 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   const auto skin_bytes=original_deformation.skin?sizeof(VertexWeights)+
       sizeof(Influence)*std::min(size_t(32),original_deformation.skeleton->bones.size()):0;
   const size_t indexing_bytes=sizeof(RefinedVertex)+sizeof(uint32_t)+4*sizeof(void *);
-  if(corners>(128*1024*1024)/(sizeof(MirrorRefinementCorner)+indexing_bytes+64+
+  if(corners>(128*1024*1024)/(sizeof(MirrorRefinementCorner)+indexing_bytes+64+(sampled?192:0)+
                             (slot+1)*sizeof(Vec3)*10+skin_bytes*2))
     throw std::length_error("Refined Mirror mesh and key data exceed the authoring quota");
 
   auto [mesh,parents,representatives]=index_mirror_refinement(refined,cancelled);
   refine_uv_flags(rest,refined,mesh,cancelled);
   PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
-  auto paint=refined_paint_geometry(*source.painted,std::move(mesh),parents,paint_options);
+  auto paint=sampled?refine_source_sampling(*source.painted,refined,std::move(mesh),parents,representatives,paint_options):
+                     refined_paint_geometry(*source.painted,std::move(mesh),parents,paint_options);
   const auto &basis=paint->mesh();
 
   auto deformation=std::make_shared<DeformationState>(*source.deformation);
@@ -266,7 +361,7 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   for(const auto &target:before.targets)deformation->morphs->targets.push_back(transfer(target,false,target.name));
   auto binding=source.material_bindings?std::make_shared<SourceMaterialBindings>(*source.material_bindings):std::make_shared<SourceMaterialBindings>();
   auto origin=std::make_shared<SourceUvOrigin>();
-  origin->paint=paint->snapshot();
+  origin->paint=sampled?paint->source_sampling_original():paint->snapshot();
   origin->deformation=std::make_shared<const DeformationState>(*deformation);
   binding->uv_origin=origin;
   binding->has_mtoon=false;
@@ -282,6 +377,7 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   for(auto &identity:frames->targets){
     const auto inherited=std::ranges::find(frames->current_targets,identity.id)-frames->current_targets.begin();
     identity.positions=deformation->morphs->targets.at(size_t(inherited)).delta;
+    if(sampled)identity.source_target.reset();
   }
   const auto id=frames->next_target++;
   auto mirrored=transfer(before.targets.at(edit.target),true,std::move(name));
@@ -295,13 +391,18 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   const auto source_pbr=frames->pbr,source_mtoon=frames->mtoon,source_canonical=frames->canonical;
   auto role=[&](const std::shared_ptr<const NormalFrames> &source_frame)->std::shared_ptr<const NormalFrames>{
     if(!source_frame)return {};
-    auto frame=old?refine_frame(*source_frame,refined,basis,cancelled):std::make_shared<NormalFrames>(*source_frame);
+    auto frame=old?refine_frame(*source_frame,refined,basis,sampled,cancelled):std::make_shared<NormalFrames>(*source_frame);
     // Captured Bake frames own constant authored directions with zero key
     // deltas. Reflect zero exactly and keep the texture's tangent basis.
     if(baked_normals&&(source_frame==old->canonical||
        constant_bake_frame(*source_frame,rest,source.deformation.get(),false,cancelled)))
       frame->targets.push_back({id,{},{}});
-    else frame->targets.push_back(author_key_attributes(basis,*frame,nullptr,basis.positions,endpoint,id,cancelled));
+    else if(sampled&&!frame->tangents.empty()){
+      auto geometry=origin->paint->mesh();
+      const auto coordinate=shapekey_frame_coordinate(*binding,*frame,ShapeFrameRole::Pbr);
+      if(coordinate)geometry.uv=shapekey_frame_coordinates(*binding,coordinate,cancelled);
+      frame->targets.push_back(author_key_attributes(geometry,*frame,nullptr,basis.positions,endpoint,id,cancelled));
+    }else frame->targets.push_back(author_key_attributes(basis,*frame,nullptr,basis.positions,endpoint,id,cancelled));
     frame->validate();
     return frame;
   };
@@ -327,6 +428,9 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
     output.bake_recipe=std::move(recipe);
   }
   output.painted=std::move(paint);
+  // New vertices own native attributes. The exact imported accessors remain
+  // in the Shape Restore checkpoint.
+  if(sampled)output.appearance.reset();
   output.material_bindings=std::move(binding);
   output.deformation=std::move(deformation);
   next.validate();

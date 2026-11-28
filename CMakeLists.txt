@@ -4032,6 +4032,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-baked COMMAND dome-sculpt-key-mirror-refinement-test
     --baked-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-baked")
   set_tests_properties(key-mirror-refinement-baked PROPERTIES TIMEOUT 120)
+  add_test(NAME key-mirror-refinement-imported COMMAND dome-sculpt-key-mirror-refinement-test
+    --imported-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported")
+  set_tests_properties(key-mirror-refinement-imported PROPERTIES TIMEOUT 120)
   add_test(NAME key-mirror-topology-bake COMMAND dome-sculpt-key-mirror-refinement-test
     --topology-bake "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-topology-bake")
   set_tests_properties(key-mirror-topology-bake PROPERTIES TIMEOUT 120)
