@@ -261,9 +261,9 @@ surface. The live result uses native vertex IDs, and Shape Restore keeps the
 original GLB and imported accessor identities. Standard GLB passes for the
 unpainted case. Editable GLB preserves the full painted project with a portable
 material preview. Standard export still requires a portable bake for painted
-materials that combine independent varying source and paint fields. Imported
-vertex colors, VRM and MToon materials, and nonrepresentable
-interpolated frames remain open. Arc LeakSanitizer reports allocations in the
+materials that combine independent varying source and paint fields. VRM,
+MToon materials, and interpolated frames outside the native format remain
+open. Arc LeakSanitizer reports allocations in the
 oneAPI Level Zero program creation path. Exporting the unrefined painted
 input reproduces that allocation path.
 [Imported Mirror evidence](validation/key-mirror-imported-20261128.json)
@@ -289,6 +289,22 @@ before publication if its saved rig lacks a joint with live weights. A
 standard GLB with representable materials retains the fitted hierarchy and
 the original joint metadata.
 [Refined rest fitting evidence](validation/refined-source-rest-20261128.json)
+
+Refined surface Mirror interpolates imported linear RGBA on the original
+face of each new vertex. Coincident vertices keep their separate RGB and
+alpha across seams. The native rest mesh owns the new samples, and Shape
+Restore recovers the original import and its exact accessor identities.
+The viewport and picking use the same samples. Standard GLB exports an
+unpainted refined mesh with float `COLOR_0` and its material alpha mode.
+Editable GLB restores the RGBA field and the independent paint layers on
+cold Open. All 18 selected Arc Release tests pass, including the missing-GPU
+checks. Nested DomeD Wayland and synthetic OpenXR both author and save the
+same color-seam fixture through their normal controls.
+Scoped ASan and UBSan pass. The headless reference also passes LeakSanitizer.
+On Arc, LeakSanitizer reports 1,664 bytes in the Level Zero program path.
+Polygon conversion, retopology transfer and writable color projection for
+these refined fields still need adapters.
+[Refined vertex color evidence](validation/refined-vertex-color-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

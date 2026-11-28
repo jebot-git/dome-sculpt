@@ -1,0 +1,110 @@
+{
+  "date": "2026-11-28",
+  "product": "5292530f29704fd4394d37e519079abd82e30a62",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Native Refined Surface Mirror with masked Core PBR linear vertex RGBA and an independently editable paint atlas.",
+  "native_geometry": {
+    "source_faces": 2,
+    "source_corner_rgba_owners": 6,
+    "independent_affine_oracle_on_each_face": true,
+    "coincident_interior_rgba_seam_preserved": true,
+    "viewport_packs_both_seam_values": true,
+    "alpha_aware_picking": true,
+    "restore_original_imported_accessors_and_source_bytes": true,
+    "save_open_undo_redo_and_later_endpoint_edit": true,
+    "rejects_malformed_rgba_buffer": true
+  },
+  "interoperability": {
+    "standard_glb": "Independent cgltf validates the float COLOR_0 VEC4 accessor, both seam values and alpha mask/cutoff.",
+    "editable_glb": "Cold Open restores complete native scene and independent visible and hidden paint layers."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "d21c9a218ebb0626c04b0de341a51d39f04d3eee34c0b3e7fc3c49b58d0d9384",
+    "release_tests": [
+      "refined-cage-bake-openxr",
+      "source-rest-document",
+      "refined-source-rest-openxr",
+      "source-rest-scene",
+      "key-mirror-refinement-imported",
+      "source-rest-export-graph",
+      "source-rest-plan",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement",
+      "key-mirror-topology-bake",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-missing-gpu",
+      "application-missing-gpu",
+      "shapekey-mirror-openxr"
+    ],
+    "release_log_sha256": "b992c4e7d15ddd9ea05c16c4407a6a59b59796a4550c040e739ac884f638804c",
+    "nested_wayland": {
+      "checks": 9,
+      "report_sha256": "89664fb52d4a6e790276be95b58f914db4adae3f16dbc22a7632e49da0a4bd1d",
+      "log_sha256": "ea2aa2912f30cb6133cab6b4cb73437a3b4c3b680cf776e5f6e5e5734354ae23"
+    },
+    "synthetic_openxr": {
+      "all_mirror_checks": 76,
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "color_case_frames_ended": 126,
+      "color_case_acquires": 216,
+      "color_case_nonblank_frames_per_eye": [
+        108,
+        108
+      ],
+      "color_case_report_sha256": "35e0e269c8352b7ad29a4cc742a27ab4f3aef38563d321ae2e4df763b82d1af7",
+      "physical_headset": false
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-color",
+      "key-mirror-topology-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-baked"
+    ],
+    "log_sha256": "6b996c5f71de08c810a87aca4cb21bda56d15c04ce3be16e0cf360ceed773623"
+  },
+  "scoped_sanitizers": {
+    "instrumented_units": [
+      "shapekey-refinement.cpp",
+      "normal-frames.cpp",
+      "key-frame-archive.cpp",
+      "normal-key-derivation.cpp",
+      "material-visibility.cpp",
+      "test fixture"
+    ],
+    "headless_asan_ubsan_lsan_pass": true,
+    "headless_log_sha256": "e324438342b1ea8893a31d645d59828636fe37b635065543512aea9c255f8087",
+    "arc_asan_ubsan_pass_without_lsan": true,
+    "arc_log_sha256": "e324438342b1ea8893a31d645d59828636fe37b635065543512aea9c255f8087",
+    "arc_lsan": {
+      "reported_bytes": 1664,
+      "reported_allocations": 12,
+      "allocation_path": "Level Zero urProgramCreateWithBinary through SYCL ProgramManager",
+      "log_sha256": "c7df072149e76ec3c418995567478d38903cdc3dc52db4ad6cadb5b972b28cea",
+      "symbolization_sha256": "b84ff20909e2bf2dde37cb1ca6412ec911db7cefce4249727f629ccab5b6cc2e"
+    }
+  },
+  "artifacts_matching_arc_reference_and_scoped_sanitizers_sha256": {
+    "refined-color.dsculpt": "067dfee6bff5b6c3e2c9ddae06ddb018159a49d3e998b0999a9d25d39910a256",
+    "refined-color.glb": "627bacee5d46a9d6709d779b2f2a3c200251b3b60164b0dcc3965d2f6960d143",
+    "refined-color-editable.glb": "d2d66c80438792c76525a1ac225afd03d12d846d4f1a90b712ec7893109466d0"
+  },
+  "remaining": [
+    "Refined VRM and MToon",
+    "Polygon conversion, retopology transfer and writable projection of refined RGBA",
+    "Positive AMD and NVIDIA execution",
+    "Physical OpenXR"
+  ]
+}
