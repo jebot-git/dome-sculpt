@@ -52,7 +52,9 @@ SourceRestPlan plan_source_rest(const SourceRestGraph &g,uint64_t selected,std::
   result.skeleton.inverse_bind_override=std::move(binds);bool neutral=true;for(auto node:result.source_nodes)neutral&=plan.pose_local[node]==plan.rest_local[node];if(result.pose.empty()&&!neutral)for(const auto &bone:result.skeleton.bones)result.pose.push_back(bone.rest);else if(!result.pose.empty())for(size_t slot=result.pose.size();slot<result.skeleton.bones.size();++slot)result.pose.push_back(result.skeleton.bones[slot].rest);
   if(!result.pose.empty()){const auto initial=result.skeleton.local_matrices(result.pose);for(size_t slot=0;slot<result.source_nodes.size();++slot)if(initial[slot]!=plan.pose_local[result.source_nodes[slot]])result.pose[slot].full_local_matrix=plan.pose_local[result.source_nodes[slot]];}
   const auto current=result.skeleton.skin_matrices(result.pose);for(size_t slot=0;slot<before.bones.size();++slot){stop(cancelled);close(part.world*AffineTransform(old_skin[slot]),part.world*AffineTransform(current[slot]),options.maximum_world_error,"Per-part actual WORLD skin product could not be retained");}
-  auto deformed=*part.deformation;deformed.skeleton=result.skeleton;deformed.pose=result.pose;deformed.validate(*part.mesh);plan.skins.push_back(std::move(result));
+  auto deformed=*part.deformation;deformed.skeleton=result.skeleton;deformed.pose=result.pose;
+  if(deformed.refined_skin_source)deformed.refined_skin_source->joint_nodes=result.source_nodes;
+  deformed.validate(*part.mesh);plan.skins.push_back(std::move(result));
  }
  plan.changed=true;stop(cancelled);return plan;
 }

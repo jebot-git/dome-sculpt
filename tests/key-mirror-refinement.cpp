@@ -15,6 +15,7 @@ namespace allocation=mirror_failure;
 #include "import-authoring-fixtures.hpp"
 #include "import-skin-fixtures.hpp"
 #include "source-rigid-pose.hpp"
+#include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
 #include "dome/weight-authoring.hpp"
 #include <nlohmann/json.hpp>
@@ -701,7 +702,7 @@ void workflow(const std::filesystem::path &out,bool rigged){
   source.save(out/"source.dsculpt");
 }
 
-Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false){
+Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false,bool split_skin=false){
   auto fixture=skin?import_fixture::skinned(true):import_fixture::Fixture{};
   while(fixture.bin.size()%4)fixture.bin.push_back(0);
   auto &primitive=fixture.j["meshes"][0]["primitives"][0];
@@ -726,8 +727,19 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
   fixture.j["nodes"][1]["scale"]={1.3f,.85f,1.f};
   if(skin){
     attributes["WEIGHTS_0"]=fixture.values({.85f,.15f,0,0, .65f,.35f,0,0, .55f,.45f,0,0, .75f,.25f,0,0},4,"VEC4");
-    const auto sibling=primitive;
-    fixture.j["meshes"][0]["primitives"].push_back(sibling);
+    if(split_skin){
+      fixture.j["nodes"][0]["children"]={1,2,3};
+      fixture.j["nodes"][3]["children"].push_back(5);
+      fixture.j["nodes"].push_back({{"name","Alternate branch"},{"translation",{-.08f,.025f,0}}});
+      fixture.j["nodes"][4]["extras"]={{"retainedFixtureJoint",17}};
+      const auto alternate=fixture.j["skins"][0];
+      fixture.j["skins"].push_back(alternate);
+      fixture.j["skins"][1]["joints"]={3,5};
+      fixture.j["nodes"][2]["skin"]=1;
+    }else{
+      const auto sibling=primitive;
+      fixture.j["meshes"][0]["primitives"].push_back(sibling);
+    }
   }
   fixture.save(file);
   ImportAuthoringOptions options;options.paint_resolution=64;options.prepare_texture_atlas=atlas;
@@ -1016,6 +1028,133 @@ void imported_skin_workflow(const std::filesystem::path &out){
   }
   check(true,"Independent glTF evaluation matches every exported posed and morphed refined vertex");
 }
+
+void check_rest_preserves_surface(const Scene &before,const Scene &after,bool same_owner=true){
+  const auto a=before.preview_surfaces(),b=after.preview_surfaces();
+  bool skinned=false;
+  for(const auto &surface:a){
+    if(!surface.deformation||!surface.deformation->skin)continue;
+    const auto other=std::ranges::find(b,surface.id,&ObjectSurface::id);
+    if(other==b.end())throw std::runtime_error("A source rig edit dropped a skinned part");
+    const auto original=source_skin_world_positions(surface),current=source_skin_world_positions(*other);
+    if(!original||!current||original->size()!=current->size())throw std::runtime_error("A source rig edit lost its exact world skin");
+    for(size_t v=0;v<original->size();++v)
+      if(length(original->at(v)-current->at(v))>2e-5f)throw std::runtime_error("Rest fitting moved the currently posed refined surface");
+    const auto &old=before.object(surface.id),&now=after.object(surface.id);
+    if(same_owner&&(old.painted->mesh_owner()!=now.painted->mesh_owner()||old.material_bindings!=now.material_bindings))
+      throw std::runtime_error("A rest edit replaced the live mesh, paint or material owner");
+    if(!same_owner){
+      PaintImageArchive a,b;
+      if(old.painted->encode(&a)!=now.painted->encode(&b)||a.encode()!=b.encode())
+        throw std::runtime_error("A rest edit changed the saved painted surface");
+    }
+    if(old.deformation->morphs->topology!=now.deformation->morphs->topology||
+       old.deformation->morph_weights!=now.deformation->morph_weights)
+      throw std::runtime_error("A rest edit changed the live morph field");
+    skinned=true;
+  }
+  check(skinned,"Refined rest fitting preserves the actual posed surface and its paint and key authority");
+}
+
+void imported_rest_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  const auto original=imported_fixture(out/"source.glb",true,true,false,true,true);
+  const auto id=original.active().id;
+  const auto base=capture_source_rest_graph(original,id);
+  if(base.parts.size()!=2||base.parents.at(4)!=3||base.parts[0].joint_nodes.size()!=3)
+    throw std::runtime_error("Expected two distinct imported skin palettes sharing one source rig");
+  ShapeKeyEdit mirror;mirror.action=ShapeKeyAction::Mirror;mirror.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  mirror.name="Fitted counterpart";
+  const SourceRestParentEdit reparent{4,5};
+  auto refined=original;
+  author_shapekey(refined,id,mirror);
+  auto fitted=refined;
+  check(author_source_rig_rest(fitted,id,{}, {}, {},std::span(&reparent,1)),
+        "Linked original-node rest fitting works on a refined primitive");
+  check_rest_preserves_surface(refined,fitted);
+  const auto &deformation=*fitted.active().deformation;
+  const auto &promoted=deformation.refined_skin_source->joint_nodes;
+  const auto graph=capture_source_rest_graph(fitted,id);
+  check(promoted.size()==4&&promoted.back()==5&&graph.parents.at(4)==5&&
+        deformation.skin->encode()==refined.active().deformation->skin->encode(),
+        "A cross-skin reparent promotes the exact source joint and retains all old influence slots");
+  const auto file=out/"fitted-refined.dsculpt";fitted.save(file);
+  check(Scene::load(file).encode()==fitted.encode(),"Promoted source nodes and both original histories survive a cold Open");
+  auto portable=imported_fixture(out/"portable-source.glb",true,false,false,true,true);
+  author_shapekey(portable,portable.active().id,mirror);
+  author_source_rig_rest(portable,portable.active().id,{}, {}, {},std::span(&reparent,1));
+  Document document;
+  document.replace(portable);
+  const auto glb=out/"fitted-refined.glb";document.export_asset(glb).get();
+  cgltf_options options{};cgltf_data *data=nullptr;
+  const auto status=cgltf_parse_file(&options,glb.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  if(status!=cgltf_result_success||cgltf_load_buffers(&options,data,glb.c_str())!=cgltf_result_success||cgltf_validate(data)!=cgltf_result_success)
+    throw std::runtime_error("An independent reader could not validate the fitted refined GLB");
+  const cgltf_skin *exported=nullptr;
+  for(size_t n=0;n<data->nodes_count;++n){
+    const auto &node=data->nodes[n];
+    if(node.skin&&node.mesh&&node.mesh->primitives[0].targets_count==2)exported=node.skin;
+  }
+  const cgltf_node *child=nullptr,*parent=nullptr;
+  if(!exported||exported->joints_count!=4)throw std::runtime_error("GLB dropped the promoted refined joint table");
+  for(size_t n=0;n<exported->joints_count;++n){
+    const auto *joint=exported->joints[n];
+    if(joint->name&&std::string_view(joint->name).starts_with("joint child ["))child=joint;
+    if(joint->name&&std::string_view(joint->name).starts_with("Alternate branch ["))parent=joint;
+  }
+  const auto *ancestor=child?child->parent:nullptr;
+  while(ancestor&&ancestor!=parent)ancestor=ancestor->parent;
+  check(ancestor&&child->extras.data&&nlohmann::json::parse(child->extras.data).at("retainedFixtureJoint")==17,
+        "Independent GLB validation finds the promoted parent and the original joint's opaque metadata");
+  auto pose=Scene::load(file);
+  RigEdit joint;joint.joint=JointAdjustment{3,{1,8,15},{.003f,.005f,0}};
+  edit_rig(pose,id,joint);
+  check(capture_source_rest_graph(pose,id).pose_agreement(5).agreement==SourcePoseAgreement::Shared,
+        "Pose editing from the promoted helper follows its original identity into the other skin");
+  const auto fitted_table=capture_source_rest_graph(pose,id);
+  ShapeKeyEdit restore;restore.action=ShapeKeyAction::Restore;
+  author_shapekey(pose,id,restore);
+  const auto after_shape=capture_source_rest_graph(pose,id);
+  check(pose.active().appearance&&pose.active().rig_source&&
+        pose.active().painted->mesh().indices==original.active().painted->mesh().indices&&
+        after_shape.parents==fitted_table.parents&&source_rest_pose(after_shape).local==source_rest_pose(fitted_table).local,
+        "Shape Restore returns original vertices and retains the fitted hierarchy, live pose and rig history");
+  restore_rig_source(pose,id);
+  check(pose.encode()==original.encode(),"Restoring the rig after restoring the shape recovers the complete original scene");
+  auto before_refining=original;
+  author_source_rig_rest(before_refining,id,{}, {}, {},std::span(&reparent,1));
+  author_shapekey(before_refining,id,mirror);
+  check(source_rig_nodes(before_refining.active().deformation.get(),*source_rig_appearance(before_refining.active())).size()==4,
+        "Refinement also accepts existing fitted rest rigs with enlarged source palettes");
+  auto weighted=before_refining;
+  auto changed=std::make_shared<DeformationState>(*weighted.active().deformation);
+  auto &row=changed->skin->vertices[0];row[0].weight-=.1f;row.push_back({3,.1f});
+  weighted.active().deformation=std::move(changed);
+  const auto marked=weighted.encode();
+  check(refuses([&]{restore_rig_source(weighted,id);},"still carrying live skin weights")&&weighted.encode()==marked,
+        "Rig Restore refuses atomically when a promoted joint carries live weights");
+  restore_rig_source(before_refining,id);
+  check(before_refining.active().deformation->morphs->topology==refined.active().deformation->morphs->topology&&
+        before_refining.active().deformation->morphs->targets.size()==2&&
+        before_refining.active().painted->mesh_owner()!=original.active().painted->mesh_owner()&&
+        source_rig_nodes(before_refining.active().deformation.get(),*source_rig_appearance(before_refining.active())).size()==3,
+        "Rig Restore keeps refined topology, morphs and paint when the rig was fitted before refining");
+  author_shapekey(before_refining,id,restore);
+  check(before_refining.encode()==original.encode(),"Later Shape Restore keeps the earlier restored original rig");
+  document.replace(refined);
+  document.begin_rig_fit();auto view=*document.frame().state->rig_fit;
+  view.bone_heads.at(2).x+=.018f;
+  document.configure_rig_fit(view);document.accept_rig_fit();
+  const auto pivot=out/"pivot-refined.dsculpt";document.save_async(pivot).get();
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),"The document publishes fitted refined skin before the ordered Save");
+  const auto edited=document.copy_scene();
+  check_rest_preserves_surface(refined,edited);
+  check(Scene::load(pivot).encode()==edited.encode()&&edited.active().rig_source&&
+        document.undo()&&document.copy_scene().encode()==refined.encode()&&
+        document.redo()&&document.copy_scene().encode()==edited.encode(),
+        "Refined pivot fitting is exactly one native Undo step after Save and Open");
+}
 } // namespace
 int main(int argc,char **argv) try {
   const auto source = square();
@@ -1041,6 +1180,34 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--baked-authoring"){baked_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-skin-authoring"){imported_skin_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--imported-rest-authoring"){imported_rest_workflow(argv[2]);return 0;}
+  if(argc==3&&(std::string_view(argv[1])=="--ui-refined-rest-fixture"||std::string_view(argv[1])=="--xr-refined-rest-fixture")){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    auto scene=imported_fixture(source,true,true,false,true,true);
+    ShapeKeyEdit edit;edit.action=ShapeKeyAction::Mirror;edit.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+    edit.name="Fitted counterpart";
+    author_shapekey(scene,scene.active().id,edit);
+    if(std::string_view(argv[1])=="--xr-refined-rest-fixture"){
+      for(const auto &part:scene.objects()){
+        if(part.deformation)scene.object(part.id).transform.position={-.38f,1.2f,-1.1f};
+        else scene.object(part.id).visible=false;
+      }
+    }
+    scene.save(argv[2]);return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--inspect-refined-rest"){
+    const auto scene=Scene::load(argv[2]);
+    std::cout<<nlohmann::json{{"scene",scene.encode()},{"rig_source",bool(scene.active().rig_source)}}.dump()<<'\n';
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-rest-ui"){
+    const auto initial=Scene::load(argv[2]),fitted=Scene::load(argv[3]);
+    check_rest_preserves_surface(initial,fitted,false);
+    const auto a=capture_source_rest_graph(initial,initial.active().id),b=capture_source_rest_graph(fitted,fitted.active().id);
+    check(fitted.active().rig_source&&fitted.active().shape_source&&b.rest_local!=a.rest_local,
+          "The public fit actually updates original rest joints and retains both histories");
+    return 0;
+  }
   if(argc==3&&(std::string_view(argv[1])=="--ui-imported-skin-fixture"||std::string_view(argv[1])=="--xr-imported-skin-fixture")){
     auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
     auto scene=imported_fixture(source,true,true,false,true);

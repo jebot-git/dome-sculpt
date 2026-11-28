@@ -296,14 +296,7 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
     const auto original_rig=source_rig_instance(scene,original);
     if(!original_rig||original_rig->model->asset->nodes.at(original_rig->source_node).skin<0)
       throw std::invalid_argument("Refined Mirror needs the exact imported skin instance and mesh node");
-    for(const auto &object:scene.objects()){
-      stop(cancelled);
-      if(!object.rig_source)continue;
-      const auto member=source_rig_instance(scene,object);
-      if(member&&member->source_instance==original_rig->source_instance&&member->model==original_rig->model)
-        throw std::invalid_argument("Refined Mirror requires the original imported rest rig. Restore it before refining");
-    }
-    refined_skin=RefinedSkinSource{original_rig->source_instance,original_rig->source_node};
+    refined_skin=RefinedSkinSource{original_rig->source_instance,original_rig->source_node,{}};
   }
   std::optional<SculptObject> prepared;
   if(sampled&&!original.painted->source_sampling_prepared()){

@@ -1247,7 +1247,7 @@ Scene Scene::decode_owning(const nlohmann::json &j,
   if(version>=4)for(const auto &o:objects)if(!o.at("deformation").is_null()) {
     const auto &d=o.at("deformation");
     detail::require_deformation_scene_version(d,version,"Explicit inverse binds require scene version eleven");
-    preflight_deformation+=d.at("pose").size()+d.at("morph_weights").size()+detail::encoded_pose_matrix_entries(d);
+    preflight_deformation+=d.at("pose").size()+d.at("morph_weights").size()+detail::encoded_pose_matrix_entries(d)+detail::encoded_refined_skin_entries(d);
     if(!d.at("skin").is_null())for(const auto &v:d.at("skin").at("vertices"))preflight_deformation+=v.size();
     if(!d.at("morphs").is_null())for(const auto &t:d.at("morphs").at("targets"))preflight_deformation+=t.at("delta").size();
     if(preflight_deformation>8'000'000)throw std::length_error("Scene original and current deformation allocations exceed budget");
@@ -1391,7 +1391,7 @@ Scene Scene::decode_owning(const nlohmann::json &j,
       if (!o.painted || (!o.mesh_active && !dormant_deformation))
         throw std::runtime_error("Dormant deformation requires a retained rest mesh and source-material scene schema");
       const auto &d = v.at("deformation");
-      deformation_entries += d.at("pose").size() + d.at("morph_weights").size()+detail::encoded_pose_matrix_entries(d);
+      deformation_entries += d.at("pose").size() + d.at("morph_weights").size()+detail::encoded_pose_matrix_entries(d)+detail::encoded_refined_skin_entries(d);
       if (!d.at("skin").is_null())
         for (const auto &row : d.at("skin").at("vertices"))
           deformation_entries += row.size();

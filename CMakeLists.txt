@@ -4038,6 +4038,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)
+  add_test(NAME key-mirror-refinement-imported-rest COMMAND dome-sculpt-key-mirror-refinement-test
+    --imported-rest-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-rest")
+  set_tests_properties(key-mirror-refinement-imported-rest PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-topology-bake COMMAND dome-sculpt-key-mirror-refinement-test
     --topology-bake "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-topology-bake")
   set_tests_properties(key-mirror-topology-bake PROPERTIES TIMEOUT 120)
@@ -4214,6 +4217,13 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime)
     ${CMAKE_CURRENT_BINARY_DIR}/shapekey-mirror-xr
     --refinement-helper $<TARGET_FILE:dome-sculpt-key-mirror-refinement-test>)
   set_tests_properties(shapekey-mirror-openxr PROPERTIES TIMEOUT 600)
+  add_test(NAME refined-source-rest-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/rig-rest-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-key-mirror-refinement-test>
+    ${CMAKE_CURRENT_BINARY_DIR}/refined-source-rest-xr --refined)
+  set_tests_properties(refined-source-rest-openxr PROPERTIES TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:fltk::fltk-shared>")
 endif()
 
 if(BUILD_TESTING)

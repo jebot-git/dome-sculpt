@@ -78,26 +78,41 @@ source_rig_instance(const Scene &scene, const SculptObject &object) {
   return p;
 }
 
-std::shared_ptr<const CreatorAppearance> source_rig_appearance(const SculptObject &object) {
-  if(!object.deformation||!object.deformation->refined_skin_source)return object.appearance;
-  if(object.appearance||!object.deformation->skeleton)return {};
-  const auto &identity=*object.deformation->refined_skin_source;
-  const auto joints=object.deformation->skeleton->bones.size();
-  auto checkpoint=object.shape_source;
+std::span<const uint32_t> source_rig_nodes(const DeformationState *deformation,const CreatorAppearance &appearance) {
+  if(deformation&&deformation->refined_skin_source&&!deformation->refined_skin_source->joint_nodes.empty())
+    return deformation->refined_skin_source->joint_nodes;
+  return appearance.source_joint_nodes;
+}
+namespace {
+std::shared_ptr<const CreatorAppearance> rig_appearance(const DeformationState *deformation,
+    const std::shared_ptr<const CreatorAppearance> &live,std::shared_ptr<const PolygonOrigin> checkpoint) {
+  if(!deformation||!deformation->refined_skin_source)return live;
+  if(live||!deformation->skeleton)return {};
+  const auto &identity=*deformation->refined_skin_source;
+  const auto joints=deformation->skeleton->bones.size();
   for(size_t depth=0;checkpoint&&depth<128;++depth,checkpoint=checkpoint->shape_source){
     if(!checkpoint->appearance)continue;
     const auto &appearance=checkpoint->appearance;
     if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None||
-       appearance->source_node!=int(identity.node)||appearance->source_joint_nodes.size()!=joints||
+       appearance->source_node!=int(identity.node)||source_rig_nodes(deformation,*appearance).size()!=joints||
        !checkpoint->deformation||!checkpoint->deformation->skeleton||!checkpoint->deformation->skin||
        !checkpoint->placement||checkpoint->placement->groups.empty())return {};
     const auto &saved=checkpoint->placement->groups.back().source_placement;
     if(!saved||saved->source_instance!=identity.instance||saved->source_node!=identity.node||
        !saved->model||saved->model->asset!=appearance->asset||saved->model->original_bytes!=appearance->original_bytes)
       return {};
+    if(std::ranges::any_of(source_rig_nodes(deformation,*appearance),[&](uint32_t node){return node>=appearance->asset->nodes.size();}))
+      return {};
     return appearance;
   }
   return {};
+}
+}
+std::shared_ptr<const CreatorAppearance> source_rig_appearance(const SculptObject &object) {
+  return rig_appearance(object.deformation.get(),object.appearance,object.shape_source);
+}
+std::shared_ptr<const CreatorAppearance> source_rig_appearance(const PolygonOrigin &origin) {
+  return rig_appearance(origin.deformation.get(),origin.appearance,origin.shape_source);
 }
 
 bool attach_source_accessory(Scene &scene, uint64_t accessory, uint64_t rig,
@@ -191,13 +206,14 @@ std::vector<SceneGroup> source_rigid_groups(
       continue;
     const auto &d = *candidate.deformation;
     const auto &a = *source_rig_appearance(candidate);
+    const auto joints=source_rig_nodes(&d,a);
     const auto &s = *d.skeleton;
-    if (a.source_joint_nodes.size() != s.bones.size() || !s.space_matrix ||
+    if (joints.size() != s.bones.size() || !s.space_matrix ||
         *s.space_matrix != imported_inverse(asset.nodes.at(other->source_node).world))
       throw std::invalid_argument("Rigid source pose requires exact imported joint/bind-space authority");
     const auto local = s.local_matrices(d.pose);
-    for (size_t bone = 0; bone < a.source_joint_nodes.size(); ++bone) {
-      auto source = a.source_joint_nodes[bone];
+    for (size_t bone = 0; bone < joints.size(); ++bone) {
+      auto source = joints[bone];
       auto found = pose.find(source);
       if (found == pose.end())
         continue;

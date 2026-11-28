@@ -10,4 +10,6 @@ void restore_source_rig_rest(Scene &,uint64_t,RigRestOptions,
  const std::function<bool()> &);
 void edit_source_rest_pose(Scene &,uint64_t,const RigEdit &,
  const std::function<bool()> &);
+void retain_source_rig_on_shape_restore(const SculptObject &,SculptObject &,
+ const std::function<bool()> &);
 }

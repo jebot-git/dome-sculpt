@@ -6,6 +6,9 @@ namespace dome {
 struct RefinedSkinSource {
   uint64_t instance=0;
   uint32_t node=0;
+  // Empty uses the original Shape Restore joint table. Rest fitting can
+  // promote source ancestors into the live palette without changing vertices.
+  std::vector<uint32_t> joint_nodes;
 };
 // Detached editable value. Scene owns only const instances, so history and
 // worker snapshots can share authoring data without exposing mutable aliases.
@@ -27,7 +30,7 @@ struct DeformationState {
   uint32_t source_skin_node = 0;
   std::vector<uint32_t> source_skin_joints;
   // A refined original skin still owns its imported mesh-node rig. Its joint
-  // table comes from the exact imported Shape Restore checkpoint.
+  // provenance comes from the exact imported Shape Restore checkpoint.
   std::optional<RefinedSkinSource> refined_skin_source;
   DeformationState() = default;
   explicit DeformationState(const Mesh &rest);

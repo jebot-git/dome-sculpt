@@ -16,7 +16,7 @@ JointIdentity joint_identity(const Scene &scene,const SculptObject &object) {
   if(!shape.source_skin_joints.empty())
     return {source_skin_link(scene.group_path(object.group),shape),shape.source_skin_joints};
   if(auto placement=source_rig_instance(scene,object))
-    return {std::move(placement),source_rig_appearance(object)->source_joint_nodes};
+    return {std::move(placement),source_rig_nodes(&shape,*source_rig_appearance(object))};
   return {};
 }
 

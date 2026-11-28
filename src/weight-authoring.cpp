@@ -11,7 +11,7 @@ namespace dome {
 namespace {
 std::span<const uint32_t> joint_nodes(const SculptObject &object) {
   if (!object.deformation->source_skin_joints.empty()) return object.deformation->source_skin_joints;
-  if (const auto appearance=detail::source_rig_appearance(object))return appearance->source_joint_nodes;
+  if (const auto appearance=detail::source_rig_appearance(object))return detail::source_rig_nodes(object.deformation.get(),*appearance);
   return {};
 }
 auto source_placement(const Scene &scene, const SculptObject &object) {

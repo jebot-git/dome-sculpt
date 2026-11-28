@@ -67,12 +67,13 @@ static SourceRestGraph capture_source_rest_inputs(std::span<const SourceRestInpu
   ++skins;const auto &d=*object.deformation;require(bool(d.skeleton),"Source skin has no skeleton");d.validate(*part.mesh);const auto &s=*d.skeleton;
   require(s.space_matrix&&*s.space_matrix==imported_inverse(raw.world),"Source rest requires the actual original mesh inverse space");
   require(s.inverse_bind_override&&s.inverse_bind_override->size()==s.bones.size(),"Source skin lacks explicit bone-aligned bind authority");
-  require(appearance.source_joint_nodes.size()==s.bones.size(),"Source joint table differs from the current native skeleton");
-  part.joint_nodes=appearance.source_joint_nodes;part.rest_local=s.local_matrices();part.pose_local=s.local_matrices(d.pose);part.rest_world=s.world();part.pose_world=s.world(d.pose);
+  const auto joints=source_rig_nodes(&d,appearance);
+  require(joints.size()==s.bones.size(),"Source joint table differs from the current native skeleton");
+  part.joint_nodes.assign(joints.begin(),joints.end());part.rest_local=s.local_matrices();part.pose_local=s.local_matrices(d.pose);part.rest_world=s.world();part.pose_world=s.world(d.pose);
   std::set<uint32_t> unique;for(auto source:part.joint_nodes)require(source<asset.nodes.size()&&unique.insert(source).second,"Invalid or repeated original joint node identity");
   const auto &original_skin=asset.skins.at(size_t(raw.skin));for(auto joint:original_skin.joints)require(unique.contains(joint),"Current native table discarded an authored skin joint");
   const auto *origin=object.rig_source.get();
-  if(origin){require(origin->appearance&&owner(origin->appearance->asset,graph.model->asset)&&owner(origin->appearance->original_bytes,graph.model->original_bytes)&&origin->appearance->source_node==appearance.source_node&&origin->deformation&&origin->deformation->skeleton,"First rig source cannot authenticate the current original-node view");}
+  if(origin){const auto original=source_rig_appearance(*origin);require(original&&owner(original->asset,graph.model->asset)&&owner(original->original_bytes,graph.model->original_bytes)&&original->source_node==appearance.source_node&&origin->deformation&&origin->deformation->skeleton,"First rig source cannot authenticate the current original-node view");}
   for(size_t slot=0;slot<s.bones.size();++slot){
    stop(cancelled);if(++work>50000000)throw std::length_error("Source rest metadata work budget exceeded");const auto source=part.joint_nodes[slot];const auto parent=s.bones[slot].parent<0?-1:int(part.joint_nodes.at(size_t(s.bones[slot].parent)));
    require(s.bones[slot].rest_matrix.has_value(),"Original joint lost its exact REST local authority");

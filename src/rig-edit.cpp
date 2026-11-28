@@ -132,7 +132,7 @@ void edit_rig(Scene &scene, uint64_t object, const RigEdit &edit,
         if (!o.deformation || !o.deformation->skeleton || !o.deformation->skin) {
           // A locked rigid descendant is protected even though it has no skin.
           if (o.locked && edit.joint) {
-            auto joint = rig_appearance->source_joint_nodes.at(edit.joint->joint);
+            auto joint = detail::source_rig_nodes(&old,*rig_appearance)[edit.joint->joint];
             for (const auto &g : scene.group_path(o.group))
               if (g.source_placement && g.source_placement->model == imported->model &&
                   g.source_placement->source_node == joint)
@@ -159,8 +159,8 @@ void edit_rig(Scene &scene, uint64_t object, const RigEdit &edit,
     if (pose_edit) {
       if (imported && !selected) {
         const auto recipient=detail::source_rig_appearance(o);
-        const auto &from = rig_appearance->source_joint_nodes;
-        const auto &to = recipient->source_joint_nodes;
+        const auto from = detail::source_rig_nodes(&old,*rig_appearance);
+        const auto to = detail::source_rig_nodes(o.deformation.get(),*recipient);
         if (to.size() != next->skeleton->bones.size())
           throw std::invalid_argument("Linked source-rig joint identity table is stale");
         const auto before_local = old.skeleton->local_matrices(old.pose);
