@@ -252,6 +252,22 @@ can acquire it by restoring the original shape and applying Refined surface
 again.
 [Topology-dependent Bake evidence](validation/key-mirror-topology-bake-20261128.json)
 
+Refined surface Mirror now handles unskinned imported PBR primitives. A
+pristine raw source gains a writable atlas. An existing writable atlas keeps
+the exact editable layer tiles, visibility and padding ownership. Each new
+vertex samples its own original face for wrapped UV0 and separate texture-role
+coordinates. Representable artist normal and tangent fields follow the old
+surface. The live result uses native vertex IDs, and Shape Restore keeps the
+original GLB and imported accessor identities. Standard GLB passes for the
+unpainted case. Editable GLB preserves the full painted project with a portable
+material preview. Standard export still requires a portable bake for painted
+materials that combine independent varying source and paint fields. Imported
+vertex colors, VRM and MToon materials, linked skins and nonrepresentable
+interpolated frames remain open. Arc LeakSanitizer reports allocations in the
+oneAPI Level Zero program creation path. Exporting the unrefined painted
+input reproduces that allocation path.
+[Imported Mirror evidence](validation/key-mirror-imported-20261128.json)
+
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one
 blocked-ray count per projected texel. Long traversals resume on the device

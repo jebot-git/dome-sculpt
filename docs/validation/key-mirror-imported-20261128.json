@@ -1,0 +1,95 @@
+{
+  "date": "2026-11-28",
+  "product": "4f52b401851f002848d88321887e3f3c632cb3b6",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Refined Surface Mirror of an unskinned imported PBR primitive with representable native frames. Editable paint keeps its original writable atlas texels. Source PBR UV0 wrapping, material transforms, UV1 and UV2 roles, original morphs, authored normal and tangent targets, and Shape Restore survive.",
+  "arc_a770": {
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "feb32f358ad1c0cb87dc4846970eca6407e213130579294ddef927eaf9b22074",
+    "release_tests": [
+      "refined-cage-bake-openxr",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement",
+      "key-mirror-topology-bake",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-missing-gpu",
+      "application-missing-gpu",
+      "shapekey-mirror-openxr"
+    ],
+    "release_log_sha256": "f02d37512dd88810d98154450fc47b4d8efeaccb10749f4b6e5af58a43b9749b",
+    "nested_wayland": {
+      "checks": 9,
+      "report_sha256": "89664fb52d4a6e790276be95b58f914db4adae3f16dbc22a7632e49da0a4bd1d",
+      "compute_trace_sha256": "5175edd47bff59488b40e112daee5a41d7d960f5491522130696558a0de1fb99"
+    },
+    "synthetic_openxr": {
+      "checks": 64,
+      "additional_imported_case_checks": 6,
+      "imported_frames_ended": 126,
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "physical_headset": false,
+      "report_sha256": "dcf9ee8c4ffee2418ac88087d9c2eeb0b547ed826972bbde6ed9bdf913ceafca",
+      "saved_imported_sha256": "c1c9c818da6236bdce631271b87a3c5ec0945083dc1e1660669d79a87ab007f9"
+    }
+  },
+  "headless_reference_tests": [
+    "key-mirror-refinement",
+    "key-mirror-refinement-authoring",
+    "key-mirror-refinement-rigged",
+    "key-mirror-refinement-baked",
+    "key-mirror-refinement-imported",
+    "key-mirror-topology-bake"
+  ],
+  "headless_reference_log_sha256": "6dad0537af66e68597c34a228454455c9d37ba2b47708660fc1ee4c16fcf5e08",
+  "scoped_sanitizers": {
+    "instrumented_host_units": [
+      "key-mirror-refinement.cpp",
+      "shapekey-refinement.cpp",
+      "paint.cpp",
+      "bake-recipe.cpp",
+      "test fixture"
+    ],
+    "arc_asan_ubsan_pass_lsan_disabled": true,
+    "unrefined_editable_export_strict_arc": {
+      "reported_bytes": 1248,
+      "reported_allocations": 9,
+      "allocation_path": "Level Zero program creation through SYCL ProgramManager",
+      "log_sha256": "958e71a37ad7e2310704bdd75033e1592e66308918c1924f294ead88aa3db353"
+    },
+    "arc_log_sha256": "0c7f96c12cfd06c19d40fe117e1cab854d3d116686e26c07c41ffe88d36256a4",
+    "headless_asan_ubsan_lsan_pass": true,
+    "headless_log_sha256": "0c7f96c12cfd06c19d40fe117e1cab854d3d116686e26c07c41ffe88d36256a4",
+    "persistent_cache_disabled_strict_arc": {
+      "reported_bytes": 440020,
+      "reported_allocations": 16,
+      "allocation_path": "Level Zero urProgramCreateWithIL",
+      "log_sha256": "bb1588c875b772b032cd4519a561a883723440fe6e89108512fbf1225de481bf"
+    },
+    "persistent_cache_run": {
+      "reported_bytes": 1664,
+      "reported_allocations": 12,
+      "allocation_path": "Level Zero urProgramCreateWithBinary through SYCL ProgramManager",
+      "log_sha256": "d5ad57a6c9f43a70122a990a39aa5063f4cf945ff008a1c51614e978e508ca14"
+    }
+  },
+  "matching_arc_reference_and_sanitizer_artifacts_sha256": {
+    "refined-import.dsculpt": "8ef5126913b04358dc28a6c0d0ecda38d31b6df08d5687b1c2a63e6924d5b00d",
+    "refined-import.glb": "fc5278a170a793fa9a56918687e05eb8ce0bc700c0859f847820df6b1b788d40",
+    "refined-import-editable.glb": "ed677611871ad14a93bf050595e4c01024880abe31fa54d0c10f193a965d59bc"
+  },
+  "export": {
+    "standard_glb_unpainted_independent_validation": true,
+    "editable_glb_painted_independent_validation": true,
+    "editable_glb_cold_open_matches_complete_native_project": true,
+    "unrepresentable_standard_painted_export_refuses_atomically": true
+  },
+  "remaining": [
+    "Nonneutral imported vertex colors",
+    "Imported linked skins",
+    "VRM and MToon source materials",
+    "Nonrepresentable interpolated artist frames",
+    "Physical OpenXR and positive AMD/NVIDIA execution"
+  ]
+}
