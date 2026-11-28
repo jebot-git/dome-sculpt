@@ -19,6 +19,10 @@ namespace allocation=mirror_failure;
 #include "import-authoring-fixtures.hpp"
 #include "import-skin-fixtures.hpp"
 #include "source-rigid-pose.hpp"
+#include "affine-interaction.hpp"
+#include "polygon-conversion.hpp"
+#include "polygon-surface-transfer.hpp"
+#include "source-bake-normal.hpp"
 #include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
 #include "dome/weight-authoring.hpp"
@@ -1186,6 +1190,147 @@ void refined_color_bake_workflow(const std::filesystem::path &out){
         "Editable GLB retains the baked prepared target and the original glTF Restore state");
 }
 
+Scene refined_polygon_fixture(const std::filesystem::path &path,bool immersive=false){
+  auto scene=imported_fixture(path,true,true,true);
+  const auto id=scene.active().id;
+  ShapeKeyEdit edit;
+  edit.action=ShapeKeyAction::Mirror;
+  edit.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  edit.name="Refined polygon source";
+  author_shapekey(scene,id,edit);
+  if(immersive){
+    scene.active().transform.position={-.35f,-.10f,0};
+    scene.active().transform.scale=2.5f;
+  }
+  for(const auto &part:scene.objects())if(part.id!=id)scene.object(part.id).visible=false;
+  return scene;
+}
+
+void check_polygon_normal_samples(const Scene &before,const Scene &after){
+  const auto &source=before.active();
+  const auto &mesh=source.painted->mesh();
+  const auto pose=source.deformation->preview(mesh);
+  const auto world=before.world_matrix(source.id);
+  const auto frame=AffineInteractionFrame(world);
+  SourceBakeNormalOptions work;work.placement=&frame;
+  const auto original=source_bake_normals(source,{},work);
+  const auto &image=*after.active().painted->source_maps()->normal.image;
+  unsigned checked=0;
+  double worst=0;
+  for(size_t c=0;c<mesh.indices.size();c+=3){
+    std::array<Vec3,3> positions;
+    std::array<std::array<float,2>,3> uv;
+    for(size_t k=0;k<3;++k){positions[k]=pose.positions[mesh.indices[c+k]];uv[k]=mesh.uv[mesh.indices[c+k]];}
+    const auto basis=polygon_geometry_frame(positions,uv,world).basis;
+    const float ux=uv[1][0]-uv[0][0],uy=uv[1][1]-uv[0][1],vx=uv[2][0]-uv[0][0],vy=uv[2][1]-uv[0][1];
+    const float det=ux*vy-uy*vx;
+    for(uint32_t y=0;y<image.height;++y)for(uint32_t x=0;x<image.width;++x){
+      const float s=(x+.5f)/image.width-uv[0][0],t=(y+.5f)/image.height-uv[0][1];
+      const float b=(s*vy-t*vx)/det,d=(t*ux-s*uy)/det,a=1-b-d;
+      if(std::min({a,b,d})<.08f)continue;
+      const auto at=(size_t(y)*image.width+x)*4;
+      const Vec3 actual=normal_bake_evaluate(basis,{image.rgba[at],image.rgba[at+1],image.rgba[at+2],image.rgba[at+3]});
+      const Vec3 expected=original(uint32_t(c/3),{a,b,d})[0];
+      worst=std::max(worst,std::atan2(double(length(cross(actual,expected))),double(dot(actual,expected))));
+      ++checked;
+    }
+  }
+  std::cout<<"POLYGON_NORMAL samples="<<checked<<" maximum_radians="<<worst<<std::endl;
+  check(checked>100&&worst<.02,"Resampled polygon normals match the posed artist normals at covered texel centers under affine placement");
+}
+
+void check_refined_polygon(const Scene &before,const Scene &after){
+  const auto &source=before.active(),&target=after.active();
+  check(target.polygon&&target.polygon->colors&&target.polygon->origin&&
+        !target.appearance&&!target.deformation&&!target.material_bindings&&
+        target.painted->mesh().indices.size()>source.painted->mesh().indices.size(),
+        "Converted polygon owns editable corner colors and new topology");
+  check(target.painted->source_maps()->color.image&&target.painted->source_maps()->normal.image&&
+        target.painted->source_maps()->metal_rough.image&&target.painted->source_maps()->occlusion.image&&
+        !target.painted->source_maps()->uses_alternate_uv()&&target.painted->source_maps()->normal_scale==1&&
+        !target.painted->source_sampling_prepared()&&target.material.alpha==source.material.alpha&&
+        target.material.alpha_cutoff==source.material.alpha_cutoff,
+        "Converted PBR roles use writable UV0 and retain the alpha mask");
+  PaintImageArchive before_images,after_images;
+  const auto a=source.painted->encode(&before_images),b=target.painted->encode(&after_images);
+  check(paint_fields(a).at("layers")==paint_fields(b).at("layers"),
+        "Visible and hidden paint tiles are byte-identical after conversion");
+  const auto seeded=prepare_polygon_workspace_source(source,true);
+  check(std::ranges::equal(seeded.colors->sources(),target.polygon->colors->sources(),
+        [](const auto &a,const auto &b){return a.corner==b.corner&&a.value==b.value;}),
+        "Edited polygon retains the full original per-corner RGBA as its interpolation authority");
+  const auto published=target.polygon->colors->packed(target.polygon->topology);
+  check(std::ranges::any_of(published,[&](Rgba value){return equal_rgba(value,expected_refined_color({},false));})&&
+        std::ranges::any_of(published,[&](Rgba value){return equal_rgba(value,expected_refined_color({},true));}),
+        "Both RGBA sides of the refined seam survive as separate logical polygon corners");
+  check_polygon_normal_samples(before,after);
+  auto restored=after;
+  restore_polygon_origin(restored,target.id);
+  check(restored.encode()==before.encode(),
+        "Polygon Restore recovers the exact refined source including artist frames, pose, morphs and paint");
+}
+
+void refined_polygon_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  const auto source=refined_polygon_fixture(out/"source.glb");
+  const auto encoded=source.encode();
+  Document document;
+  document.replace(source);
+  const auto ready=[&]{
+    if(!document.wait_polygon()||!document.frame().state->error.empty())
+      throw std::runtime_error("Refined polygon edit: "+document.frame().state->error);
+  };
+  check(refuses([&]{document.begin_polygon(false);},"Convert with retained source"),
+        "Refined polygon conversion requires the ordinary explicit user consent");
+  const auto begin=[&]{document.begin_polygon(true);ready();};
+  const auto cut=[&]{
+    document.edit_polygon(PolygonAction::Edges);ready();
+    document.edit_polygon(PolygonAction::SelectAll);ready();
+    document.edit_polygon(PolygonAction::CutEdges);ready();
+  };
+  begin();
+  const auto view=document.frame().state->polygon;
+  const auto pose=source.active().deformation->preview(source.active().painted->mesh());
+  const auto geometry=view->topology->triangulate();
+  check(geometry.mesh.indices.size()==pose.indices.size()&&
+        std::equal(geometry.mesh.indices.begin(),geometry.mesh.indices.end(),pose.indices.begin(),
+        [&](uint32_t a,uint32_t b){return length(geometry.mesh.positions[a]-pose.positions[b])<1e-8f;}),
+        "Conversion drafts the actual visible morph pose with the original ordered triangles");
+  cut();
+  check(document.frame().state->polygon->changed&&
+        document.frame().state->polygon->colors->source_owner()==view->colors->source_owner(),
+        "Polygon edge cuts author interpolated colors from the retained seam sides");
+  document.end_polygon(false);
+  ready();
+  check(document.copy_scene().encode()==encoded&&!document.frame().state->can_undo,
+        "Cancel leaves the original refined project exact");
+  begin();cut();
+  document.end_polygon(true);
+  const auto file=out/"refined-polygons.dsculpt";
+  document.save_async(file).get();
+  ready();
+  if(!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Refined polygon viewport: "+document.frame().state->error);
+  const auto accepted=Scene::load(file);
+  check_refined_polygon(source,accepted);
+  check(document.undo()&&document.copy_scene().encode()==encoded&&
+        document.redo()&&document.copy_scene().encode()==accepted.encode(),
+        "Apply and ordered Save create one exact global Undo and Redo step");
+  document.open_async(file).get();
+  const auto glb=out/"refined-polygons.glb";
+  document.export_asset(glb).get();
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  const auto parsed=cgltf_parse_file(&options,glb.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,glb.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success,"Independent glTF opens the converted polygon material");
+  const auto &primitive=data->meshes[0].primitives[0];
+  check(cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0)&&
+        primitive.material->normal_texture.texture&&primitive.material->alpha_mode==cgltf_alpha_mode_mask,
+        "Standard GLB retains polygon COLOR_0, the rebased normal map and alpha mask");
+}
+
 void imported_workflow(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto source=imported_fixture(out/"original.glb",true,true);
@@ -1541,6 +1686,16 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--refined-color-authoring"){refined_color_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--refined-color-bake"){refined_color_bake_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--refined-polygon-authoring"){refined_polygon_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--refined-polygon-xr-fixture"){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    refined_polygon_fixture(source,true).save(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-polygon-ui"){
+    check_refined_polygon(Scene::load(argv[2]),Scene::load(argv[3]));
+    return 0;
+  }
   if(argc==4&&std::string_view(argv[1])=="--refined-color-bake-ui"){
     auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
     auto scene=refined_color_bake_fixture(source,true);

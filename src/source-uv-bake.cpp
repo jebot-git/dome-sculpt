@@ -27,11 +27,16 @@
 #include "corner-uv-domain.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/polygon-color.hpp"
+#include "affine-interaction.hpp"
+#include "polygon-paint.hpp"
+#include "polygon-surface-transfer.hpp"
+#include "source-bake-normal.hpp"
 #include <algorithm>
 #include <bit>
 #include <deque>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 namespace dome {
 namespace {
@@ -344,7 +349,8 @@ bool same_normal_detail(const NormalDetailAuthority *expected,const BakedTexture
     same(baked->maps.mtoon_normal,*expected->mtoon);
 }
 } // namespace detail
-SourceUvBakeResult bake_source_uv(const SourceUvBakeInput&i,const SourceUvBakeOptions&requested){
+static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const SourceUvBakeOptions&requested,
+                                             bool resolve_normal){
  validate(i,requested);auto limits=requested;
  if(const auto &bake=i.paint->baked();bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
     !bake->maps.mtoon_normal.rgba.empty())
@@ -609,7 +615,14 @@ SourceUvBakeResult bake_source_uv(const SourceUvBakeInput&i,const SourceUvBakeOp
   result.image_bytes+=bytes;completed.push_back({p,image});auto out=p.view;out.image=std::move(image);out.texcoord=0;out.uv_transform={1,0,0,1,0,0};out.wrap_s=out.wrap_t=33071;return out;
  };
  auto maps=std::make_shared<PaintSourceMaps>();if(auto source=i.paint->source_maps()){
-  *maps=*source;PaintSourceTexture *dest[]={&maps->color,&maps->metal_rough,&maps->emission,&maps->normal,&maps->occlusion};int role=0;for(auto slot:dest){Plan p;p.view=*slot;p.coord=slot->texcoord;p.srgb=role==0||role==2;p.normal=role==3 && !result.normal_frames;p.transform=slot->uv_transform;*slot=bake(p);++role;}
+  *maps=*source;
+  PaintSourceTexture *dest[]={&maps->color,&maps->metal_rough,&maps->emission,&maps->normal,&maps->occlusion};
+  for(size_t role=0;role<std::size(dest);++role){
+   auto &slot=*dest[role];
+   if(role==3&&!resolve_normal){slot={};continue;}
+   Plan p;p.view=slot;p.coord=slot.texcoord;p.srgb=role==0||role==2;
+   p.normal=role==3&&!result.normal_frames;p.transform=slot.uv_transform;slot=bake(p);
+  }
   maps->uv1.reset();maps->extra_uv_sets.clear();
  }
  if(result.mtoon){auto original=*result.mtoon;for(size_t role=0;role<size_t(MToonSlot::Count);++role){Plan p;p.view=original_role(int(role));if(!p.view.image)continue;p.role=int(role);p.logical=true;auto &t=original.textures[role];p.coord=role==size_t(MToonSlot::Matcap)?0:coordinate(t);p.srgb=t.encoding==MToonEncoding::Srgb;p.normal=role==size_t(MToonSlot::Normal) && !result.normal_frames;p.check_backface=p.normal&&original.version()==MToonVersion::V1&&original.parameters.normal_enabled&&original.parameters.normal_scale!=0&&(original.parameters.cull!=MToonCull::Back||(original.parameters.outline!=MToonOutline::None&&original.parameters.outline_width>0));
@@ -700,6 +713,97 @@ SourceUvBakeResult bake_source_uv(const SourceUvBakeInput&i,const SourceUvBakeOp
   if(result.sample_operations>o.max_sample_operations)throw std::length_error("Current colour UV cumulative work exceeds policy");
  }
  budget.cancel();result.diagnostics.push_back("Original images/material IDs/raw avatar retained; derived RGBA8 textures resampled without material-factor flattening");result.diagnostics.push_back(result.normal_frames?"Raw source/canonical normal vectors retain original attribute frames through the sampling-atlas change":"Normal conversion matches current UV-derivative preview frames; original authored tangent4 remains retained");return result;
+}
+SourceUvBakeResult bake_source_uv(const SourceUvBakeInput &input,const SourceUvBakeOptions &options) {
+  return bake_source_uv_impl(input,options,true);
+}
+std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
+    const SculptObject &source,const AffineTransform &world,const std::function<bool()> &cancelled) {
+  const auto &rest=source.painted->mesh();
+  const auto &raw=*source.painted->source_maps();
+  SourceUvBakeOptions options;
+  options.cancelled=cancelled;
+  SourceUvBakeResult samples;
+  auto maps=[&]{
+    SourceUvBakeInput input;
+    input.paint=source.painted;
+    input.current_material=source.material_bindings;
+    input.current_deformation=source.deformation;
+    input.target=rest;
+    input.source_vertices.resize(rest.positions.size());
+    std::iota(input.source_vertices.begin(),input.source_vertices.end(),0u);
+    const auto resolved=bake_source_uv_impl(input,options,false);
+    samples.image_bytes=resolved.image_bytes;
+    samples.raster_samples=resolved.raster_samples;
+    samples.sample_operations=resolved.sample_operations;
+    return std::make_shared<PaintSourceMaps>(*resolved.maps);
+  }();
+
+  // The polygon normal basis is the visible triangle's geometric UV0 frame.
+  // Evaluate the original posed artist frame in the same placement, using
+  // the original normal image and UV set, before encoding in that basis.
+  auto resolution=source.painted->resolution();
+  if(raw.normal.image)resolution=std::max({resolution,raw.normal.image->width,raw.normal.image->height});
+  const auto pixel_count=size_t(resolution)*resolution;
+  if(pixel_count>options.max_image_pixels||pixel_count*4>options.max_output_bytes-samples.image_bytes)
+    throw std::length_error("Polygon sampled normal conversion exceeds its output budget");
+  const size_t fixed=samples.image_bytes+pixel_count*4+
+      rest.indices.size()/3*sizeof(NormalBakeBasis)+
+      rest.positions.size()*(2*sizeof(Vec3)+sizeof(std::array<float,2>))+
+      rest.indices.size()*sizeof(uint32_t)+rest.uv_pins.size()+rest.uv_seams.size();
+  const size_t raster_bytes=pixel_count*(sizeof(Hit)+2*sizeof(int32_t));
+  if(fixed>=options.max_working_bytes||raster_bytes>=options.max_working_bytes-fixed)
+    throw std::length_error("Polygon sampled normal conversion exceeds its working budget");
+  const size_t normal_budget=(options.max_working_bytes-fixed-raster_bytes)/2;
+  const auto placement=AffineInteractionFrame(world);
+  const auto normal=source_bake_normals(source,{},SourceBakeNormalOptions{
+      normal_budget,cancelled,&placement});
+  if(!normal||(raw.normal.image&&!normal.accepts_filtered_textures()))
+    throw std::invalid_argument("Polygon normal conversion lost its actual posed artist frame");
+  options.max_working_bytes-=fixed+normal_budget;
+  Budget budget{options,samples};
+  auto layout=raster(rest,resolution,false,true,budget);
+  const auto evaluated=source.deformation?std::optional{source.deformation->preview(rest)}:std::nullopt;
+  const auto &pose=evaluated?*evaluated:rest;
+  std::vector<NormalBakeBasis> bases;
+  bases.reserve(rest.indices.size()/3);
+  for(size_t c=0;c<rest.indices.size();c+=3){
+    budget.cancel();
+    std::array<Vec3,3> positions;
+    std::array<std::array<float,2>,3> coordinates;
+    for(size_t k=0;k<3;++k){
+      const auto v=rest.indices[c+k];
+      positions[k]=pose.positions[v];
+      coordinates[k]=rest.uv[v];
+    }
+    bases.push_back(polygon_geometry_frame(positions,coordinates,world).basis);
+  }
+  Image projected{resolution,resolution,std::vector<uint8_t>(pixel_count*4)};
+  constexpr std::array<uint8_t,4> neutral{128,128,255,255};
+  for(size_t i=0;i<pixel_count;++i)
+    std::copy(neutral.begin(),neutral.end(),projected.rgba.begin()+i*4);
+  const std::array roles{RasterImageRole{&raw.normal,false}};
+  sample_material_raster(rest,raw,layout,roles,budget,[&](size_t at,const auto &values){
+    budget.work();
+    const auto &hit=layout.hits[at];
+    const auto direction=raw.normal.image
+        ?normal.with_filtered_textures(hit.face,hit.bary,{values[0],{}})[0]
+        :normal(hit.face,hit.bary)[0];
+    const auto encoded=encode_normal_bake(bases[hit.face],direction);
+    if(!encoded||encoded->quantized_angle_radians>.02)
+      throw std::invalid_argument("Polygon normal conversion exceeds the atlas encoding tolerance");
+    std::copy(encoded->rgba.begin(),encoded->rgba.end(),projected.rgba.begin()+at*4);
+  });
+  visit_material_padding(layout,budget,[&](size_t at,size_t owner){
+    std::copy_n(projected.rgba.begin()+owner*4,4,projected.rgba.begin()+at*4);
+  });
+  maps->normal.image=std::make_shared<const Image>(std::move(projected));
+  maps->normal.wrap_s=maps->normal.wrap_t=33071;
+  maps->normal.min_filter=maps->normal.mag_filter=9729;
+  maps->normal_scale=1;
+  maps->validate_surface(rest);
+  budget.cancel();
+  return maps;
 }
 SourcePaintBakeResult bake_source_paint(const SourceUvBakeInput &input,const Material &material,const SourceUvBakeOptions &options){
  material.validate();validate(input,options);

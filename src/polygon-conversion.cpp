@@ -10,6 +10,7 @@
 #include "dome/source-placement.hpp"
 #include "polygon-color-source.hpp"
 #include "polygon-paint.hpp"
+#include "current-colors.hpp"
 #include "source-colors.hpp"
 #include <map>
 namespace dome {
@@ -19,15 +20,26 @@ void check(const std::function<bool()> &cancelled) {
     throw std::runtime_error("Polygon conversion cancelled");
 }
 bool equal(Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+bool refined_color_source(const SculptObject &source) {
+  const auto &binding=source.material_bindings;
+  return binding&&binding->normal_frames&&binding->normal_frames->vertex_colors;
+}
 void transport_policy(const SculptObject &source,
                       const std::function<bool()> &cancelled,
                       bool current_colors = false) {
   check(cancelled);
   if (!source.mesh_active)
     return;
-  if(source.material_bindings&&source.material_bindings->normal_frames&&
-     source.material_bindings->normal_frames->vertex_colors)
-    throw std::logic_error("Polygon conversion needs a transfer for the refined vertex color seams");
+  if(refined_color_source(source)) {
+    const auto &paint=source.painted;
+    if(!current_colors||!paint||!paint->source_maps()||paint->baked()||paint->color_projection()||
+       paint->normal_projection()||paint->paint_sampling_domain()||
+       !paint->valid_source_sampling_attachment()||paint->surface_diagnostics().policy!=PaintUvPolicy::Strict||
+       (source.polygon&&source.polygon->active)||source.texture_sets||source.appearance||
+       source.material_bindings->has_mtoon)
+      throw std::logic_error("Refined polygon conversion requires an unbaked core PBR source color field and its writable atlas");
+    return;
+  }
   if (source.mesh_active && source.painted && source.painted->source_maps()) {
     const auto &maps = *source.painted->source_maps();
     for (auto slot : {&maps.color, &maps.metal_rough, &maps.emission,
@@ -287,6 +299,32 @@ bool polygon_conversion_required(const SculptObject &object) {
   return bool(object.deformation) || bool(object.appearance) ||
          bool(object.material_bindings);
 }
+static PolygonWorkspaceSource capture_refined_polygon(const SculptObject &source,
+    const PolygonLimits &limits) {
+  const auto &rest=source.painted->mesh();
+  auto geometry=prepare_polygon_topology(rest,nullptr,limits);
+  const auto packed=geometry.topology.triangulate(limits);
+  const auto values=detail::refined_vertex_colors(rest,*source.material_bindings,limits.cancelled);
+  if(packed.corners.size()!=geometry.source_vertices.size()||
+     packed.mesh.indices.size()!=rest.indices.size())
+    throw std::invalid_argument("Refined polygon colors lost their ordered corner correspondence");
+  std::vector<PolygonCornerRgba> corners;
+  corners.reserve(packed.corners.size());
+  for(size_t i=0;i<packed.corners.size();++i){
+    check(limits.cancelled);
+    corners.push_back({packed.corners[i],values.at(geometry.source_vertices[i])});
+  }
+  for(size_t c=0;c<packed.mesh.indices.size();++c){
+    check(limits.cancelled);
+    if(geometry.source_vertices.at(packed.mesh.indices[c])!=rest.indices[c])
+      throw std::invalid_argument("Refined polygon triangulation changed the original color field");
+  }
+  if(source.deformation)
+    geometry.topology=PolygonConversionAccess::evaluated_source(geometry.topology,rest,
+        source.deformation->preview(rest),geometry.source_vertices,limits);
+  auto colors=PolygonColorField::from_corners(geometry.topology,std::move(corners),limits);
+  return {std::move(geometry.topology),std::make_shared<const PolygonColorField>(std::move(colors))};
+}
 PolygonMesh
 prepare_polygon_workspace_topology(const SculptObject &source, bool convert,
                                    const std::function<bool()> &cancelled) {
@@ -320,6 +358,11 @@ PolygonWorkspaceSource
 prepare_polygon_workspace_source(const SculptObject &source, bool convert,
                                  const std::function<bool()> &cancelled) {
   check(cancelled);
+  if(source.mesh_active&&refined_color_source(source)){
+    if(!convert)throw std::logic_error("Convert with retained source before editing refined vertex colors");
+    transport_policy(source,cancelled,true);
+    return capture_refined_polygon(source,PolygonLimits{.cancelled=cancelled});
+  }
   if (source.polygon && source.polygon->active && source.polygon->colors) {
     auto topology =
         prepare_polygon_workspace_topology(source, convert, cancelled);
@@ -402,6 +445,13 @@ static void adopt_polygon_edit_impl(Scene &scene,uint64_t id,const PolygonMesh &
         colors->source_owner() != current.polygon->colors->source_owner())
       throw std::invalid_argument("Polygon edit must preserve its current "
                                   "immutable corner color basis");
+  } else if (colors && refined_color_source(current)) {
+    const auto captured=capture_refined_polygon(current,limits);
+    const auto &authored=colors->sources(),&original_colors=captured.colors->sources();
+    if(!std::ranges::equal(authored,original_colors,[](const auto &a,const auto &b){
+      return a.corner==b.corner&&a.value==b.value;
+    }))
+      throw std::invalid_argument("Polygon edit changed its original refined corner color field");
   } else if (colors && current.mesh_active && current.painted &&
              current.appearance) {
     auto captured = prepare_polygon_source_colors(*current.painted,
@@ -438,10 +488,14 @@ static void adopt_polygon_edit_impl(Scene &scene,uint64_t id,const PolygonMesh &
     options.cancelled = cancelled;
     options.policy =
         retain_paint ? PaintUvPolicy::PolygonAuthored : PaintUvPolicy::Strict;
-    target.painted =
-        retain_paint
-            ? polygon_paint_geometry(*current.painted, std::move(mesh), options)
-            : PaintedMesh::from_mesh(std::move(mesh), 512, options);
+    if(conversion&&refined_color_source(current)){
+      auto maps=detail::resolve_polygon_source_maps(current,scene.world_matrix(id),cancelled);
+      target.painted=polygon_paint_geometry(*current.painted,std::move(mesh),std::move(maps),options);
+    } else if (retain_paint) {
+      target.painted=polygon_paint_geometry(*current.painted,std::move(mesh),options);
+    } else {
+      target.painted=PaintedMesh::from_mesh(std::move(mesh),512,options);
+    }
     target.mesh_active = true;
     if (conversion) {
       target.appearance.reset();

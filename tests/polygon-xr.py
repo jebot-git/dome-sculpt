@@ -16,8 +16,15 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
  root=Path(directory);manifest=root/'runtime.json';manifest.write_text(json.dumps({'file_format_version':'1.0.0','runtime':{'library_path':str(runtime)}}))
  env={**hardware_environment(),'XR_RUNTIME_JSON':str(manifest),'LP_NUM_THREADS':'2','HOME':directory,'XDG_RUNTIME_DIR':directory,'XDG_CONFIG_HOME':directory+'/config','XDG_STATE_HOME':directory+'/state'}
  colored=os.environ.get('DOME_POLYGON_XR_COLOR')=='1'
- helper=binary.parent/'dome-sculpt-polygon-document-test';fixture=root/'source.dsculpt';fixture_helper=binary.parent/'dome-sculpt-polygon-color-document-test' if colored else helper;subprocess.run([str(fixture_helper),'--xr-fixture',str(fixture)],env=env,check=True)
- if colored:env['DOME_XR_FIXTURE_POLYGON_COLOR']='1'
+ refined=os.environ.get('DOME_POLYGON_XR_REFINED')=='1'
+ helper=binary.parent/'dome-sculpt-polygon-document-test';fixture=root/'source.dsculpt'
+ fixture_helper=binary.parent/'dome-sculpt-polygon-color-document-test' if colored else helper
+ fixture_option='--xr-fixture'
+ if refined:
+  fixture_helper=binary.parent/'dome-sculpt-key-mirror-refinement-test'
+  fixture_option='--refined-polygon-xr-fixture'
+ subprocess.run([str(fixture_helper),fixture_option,str(fixture)],env=env,check=True)
+ if colored or refined:env['DOME_XR_FIXTURE_POLYGON_COLOR']='1'
  def inspect(path):
   scene=json.loads(subprocess.check_output([str(helper),'--inspect',str(path)],env=env))
   volumes=[o['volume'] for o in scene['objects']]+scene.get('polygon_sources',{}).get('volumes',[])
@@ -39,7 +46,12 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
   check(r.get('polygon_initial_ready') is True and r.get('polygon_script_step',0)>=36 and not r.get('polygon_gate_exhausted') and r.get('tracking_losses',0)==0,'Polygon '+mode+' reaches actual enabled controls without tracking/timeline shortcuts')
   if not mode.startswith('restore'):
    check(r.get('polygon_source_ready') is True and r.get('polygon_selection_ready') is True,'Polygon '+mode+' waits for the actual prepared workspace and its enabled operation control')
-  if mode=='accept':
+  if mode=='accept' and refined:
+   accepted=after
+   verified=subprocess.run([str(fixture_helper),'--verify-refined-polygon-ui',str(fixture),str(target)],env=env)
+   check(verified.returncode==0,'Tracked polygon extrusion preserves refined RGBA sides, paint, sampled normals and the complete Restore source')
+   check(r.get('polygon_edit_ready') is True and r.get('polygon_pressure_samples',0)>0,'Actual enabled Apply follows completed topology preparation and real pressure selection')
+  elif mode=='accept':
    accepted=after;obj=after['objects'][0];authority=after['polygon_sources']['authorities'][obj['polygon']]
    check(after['version']==(14 if colored else 12) and len(authority['topology']['faces'])==(5 if colored else 10) and obj['painted']['uv_policy']=='polygon-authored','Actual tracked aim/pressure plus joystick Extrude/Apply stores real N-gons and new side faces')
    old=dict(original['objects'][0]);new=dict(obj)

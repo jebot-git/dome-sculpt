@@ -3158,11 +3158,17 @@ struct PolygonPaintAccess {
     return result;
   }
   static std::shared_ptr<PaintedMesh> rebuild(const PaintedMesh &source, Mesh target,
-      const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={}) {
+      const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={},
+      std::shared_ptr<const PaintSourceMaps> resolved={}) {
     validate(source,options.cancelled);
+    if(resolved){
+      if(resolved->uses_alternate_uv()||source.baked())
+        throw std::invalid_argument("Polygon source conversion requires resolved UV0 texture roles and an unbaked paint grid");
+      resolved->validate_surface(target);
+    }
     auto surface=std::make_shared<PaintedMesh::SurfaceMap>(std::move(target),source.resolution(),options);
     if(!parent_faces.empty())verify_grid(*source.surface_,*surface,parent_faces,options.cancelled);
-    return publish(source,std::move(surface),source.source_maps_,options.cancelled);
+    return publish(source,std::move(surface),resolved?std::move(resolved):source.source_maps_,options.cancelled);
   }
   static std::shared_ptr<PaintedMesh> rebuild_source(const PaintedMesh &source,const PaintedMesh &prepared,
       const SourcePaintOptions &options,std::span<const uint32_t> parents) {
@@ -3186,6 +3192,11 @@ struct PolygonPaintAccess {
 };
 std::shared_ptr<PaintedMesh> polygon_paint_geometry(const PaintedMesh &source,Mesh target,const PaintSurfaceOptions &options) {
   return PolygonPaintAccess::rebuild(source,std::move(target),options);
+}
+std::shared_ptr<PaintedMesh> polygon_paint_geometry(const PaintedMesh &source,Mesh target,
+    std::shared_ptr<const PaintSourceMaps> resolved,const PaintSurfaceOptions &options) {
+  if(!resolved)throw std::invalid_argument("Polygon source conversion requires explicit resolved texture roles");
+  return PolygonPaintAccess::rebuild(source,std::move(target),options,{},std::move(resolved));
 }
 std::shared_ptr<PaintedMesh> refined_paint_geometry(const PaintedMesh &source,Mesh target,
     std::span<const uint32_t> parent_faces,const PaintSurfaceOptions &options) {
