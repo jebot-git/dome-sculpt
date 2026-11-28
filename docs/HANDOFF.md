@@ -322,9 +322,25 @@ the expected saved project. Scoped Arc ASan and UBSan pass with leak
 detection disabled. LeakSanitizer reports 2,496 bytes in the Level Zero
 program path, and the headless reference passes all three sanitizers.
 Previously combined charts need enough atlas separation to pass the
-same error proof. Polygon conversion and retopology transfer of refined
-RGBA remain open.
+same error proof.
 [Refined writable color evidence](validation/refined-color-bake-20261128.json)
+
+Start polygon editing now converts the visible pose of an unbaked, refined
+glTF core PBR mesh after explicit consent. Both sides of each RGB and alpha
+seam seed the editable corner field. Edge subdivision and face extrusion
+carry that field into new topology. Apply keeps the sparse paint tiles
+unchanged and samples the original texture roles into the existing writable
+UV0 atlas on the selected GPU. It encodes the posed artist normals in the
+polygon's geometric UV frame. The captured source retains the original
+rig, morphs, material samplers and paint for Restore. Standard GLB includes
+`COLOR_0`, the rebased normal map and the original material alpha mode.
+Nested DomeD Wayland and synthetic OpenXR cover the native controls and saved
+endpoints. All 32 selected Arc Release tests and seven headless reference
+tests pass. The largest of 1,030 sampled normal errors is 0.36°. Scoped Arc
+ASan and UBSan pass with leak detection disabled. LeakSanitizer reports
+832 bytes in the Level Zero adapter. Prepared and baked color transfer,
+refined MToon and retopology remain open.
+[Refined polygon evidence](validation/refined-polygon-color-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

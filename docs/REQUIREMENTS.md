@@ -132,9 +132,18 @@ A UV edit and indexed split regenerate the field from the same rest
 authority. Standard GLB exports the prepared masked atlas, and a Bake
 with Author portable normal targets also round-trips through Editable GLB.
 Previously combined charts need enough atlas separation to pass the
-same error proof. Polygon conversion and retopology transfer of refined
-RGBA remain open.
+same error proof.
 [Refined writable color evidence](validation/refined-color-bake-20261128.json)
+
+Explicit polygon conversion of unbaked refined glTF core PBR keeps both
+RGBA seam sides, the editable paint grid and a restorable copy of the
+original source. The visible pose becomes editable polygon geometry.
+Apply resamples the texture roles on the selected GPU and re-encodes the
+posed normal field against the polygon UV0 derivatives. Native history,
+standard GLB, nested Wayland and synthetic OpenXR cover the conversion.
+Prepared and baked color transport, refined MToon and retopology still need
+implementation.
+[Refined polygon evidence](validation/refined-polygon-color-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive
@@ -4081,7 +4090,7 @@ These extend the original matrix; all unfinished original rows stay required.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Wings3D-referenced polygonal edit mode | Shared native/controller vertex/edge/face workspace, practical topology tools, stable N-gons, ordered worker acceptance, exact local/global history, sculpt/evaluated conversion and Scene12 source retention are integrated. Complete combined qualification is recorded in POLYGON-COLOR-INTEGRATION.md; arbitrary COLOR/prepared-color topology transport, richer primitives/nonplanar operations and physical production workflow remain incomplete | Editable vertex/edge/polygon topology, practical topology tools, persistence, exact history/data handling and FLTK/XR workflows |
+| Wings3D-referenced polygonal edit mode | Shared native/controller vertex/edge/face workspace, stable N-gons, ordered worker acceptance, exact local/global history, and retained sculpt and evaluated source are integrated. Unbaked refined glTF core PBR converts with its editable RGB and alpha seams and original paint. Prepared and baked color, richer primitives, nonplanar operations and physical production workflow remain incomplete | Editable vertex/edge/polygon topology, practical topology tools, persistence, exact history/data handling and FLTK/XR workflows |
 | Individual mesh hiding and held-mesh ghosts | Native visibility, physical holding, GPU ghost transforms and exclusive edit authority are integrated. Direct touch/ray multiselection and an XR hierarchy retain18% unselected opacity;250 Release/nine selected sanitizer suites,24 native menu and separate Arc/loader checks pass. The user accepted the physical selection interface on2026-10-31; full holding/authoring production workflows and device evidence remain required | Correct translucent view plus mutation/input guards, preserved object visibility/material/locks, controller/desktop holding and cancellation/stale-job checks |
 | VRoid-only humanoid bases | Only verified CC0 VRoid female/male bases are offered/shipped; compiled MakeHuman geometry/converter removed and legacy command disabled. Existing authored legacy projects retain load/export; native creator/compact GUI and legacy preservation fixtures pass in the integration candidate | Only VRoid base meshes shipped/offered, native creator workflows and independently verified legacy project load/export without the removed mesh data |
 | Standard FBX and OBJ import options | Native ufbx static OBJ/FBX conversion and immutable original/resource capture are integrated with Scene11; supported textured OBJ worker transactions preserve exact source/pixels/history. Shared FLTK/XR options, large-mm metre conversion and atomic browser/chooser admission now integrated and tested. Private generated flat/smooth FBX morph-normal endpoints now have matching native/GUI/consumer proof (FBX-MORPH-GENERATED-NORMALS.md); broader affine/skin/morph/material cases remain required | Format-aware options, units/axes/materials/UV/deformation conversion, original-source provenance, undo/cancel and independent native/GUI/interoperability fixtures |

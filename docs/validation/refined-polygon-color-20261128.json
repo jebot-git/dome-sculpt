@@ -1,0 +1,118 @@
+{
+  "date": "2026-11-28",
+  "product": "07988816cf7698c0f0c3dd077a8c8fe769e070a5",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Explicit conversion of the visible pose of an unbaked refined glTF core PBR mesh for native polygon editing.",
+  "data_integrity": {
+    "genuine_ordered_corner_rgba_with_distinct_rgb_and_alpha_sides": true,
+    "visible_and_hidden_paint_tiles_byte_identical": true,
+    "source_role_sampling": "Resolve base color, material, emission and occlusion to their writable UV0 charts where present. Sample the original normal role using its declared UV set, sampler and scale before evaluating the posed artist field.",
+    "normal_sample_check": {
+      "count": 1030,
+      "maximum_error_radians": 0.00627978,
+      "maximum_error_degrees": 0.35980489027066415,
+      "accepted_error_radians": 0.02,
+      "atlas_resolution": 64,
+      "placement": "Imported nonuniform affine"
+    },
+    "scope_of_error_check": "Interior texel centers on the original charts. This is a sampled angular result.",
+    "recovery": "Cancel leaves the scene exact. Apply followed by immediate Save persists the accepted result. Global Undo, Redo and Restore reproduce the expected exact native endpoints.",
+    "standard_glb": "Independent cgltf reopens and validates the converted mesh and finds COLOR_0, normal texture and the original material alpha mode."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "e5d205869e234ff7ff2a83db3f217fa7146cbd9f0f6516720e4fea8f0ef4965a",
+    "release_tests": [
+      "application-missing-gpu",
+      "color-preparation",
+      "initial-source-uv",
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-missing-gpu",
+      "key-mirror-refinement-polygon",
+      "key-mirror-refinement-rigged",
+      "key-mirror-topology-bake",
+      "polygon-affine",
+      "polygon-authoring",
+      "polygon-color-current",
+      "polygon-color-document",
+      "polygon-color-openxr",
+      "polygon-color-scene",
+      "polygon-color-source",
+      "polygon-controller",
+      "polygon-document",
+      "polygon-openxr",
+      "polygon-paint-authority",
+      "polygon-paint-policy",
+      "polygon-retopo-affine",
+      "polygon-uv",
+      "refined-polygon-openxr",
+      "source-uv-adopt",
+      "source-uv-bake"
+    ],
+    "release_log_sha256": "3f26a39de0067cbcc7361a4083be815071c27aa7b3a9b638cbba2d1057bed5b8",
+    "nested_wayland": {
+      "checks": 13,
+      "hardware_compositor": "Vulkan through Zink on Intel Arc A770",
+      "toolkit": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "actions": "Universal menu, FLTK Cancel-default dialog, explicit conversion, edge subdivision, Apply, ordered Save, Undo and Redo.",
+      "report_sha256": "dd4ba03480a2ec1f66cd6a947743dff174636c1f96094d1ecca0bbc38a39c72c",
+      "trace_sha256": "63e51b0437b43c08c591844a493889bdaa46c7841011703df9908adadc2f4a4f"
+    },
+    "synthetic_openxr": {
+      "checks": 15,
+      "actions": "Tracked pressure picking, joystick face extrusion, Apply, Cancel and exact Restore.",
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "accept_frames_ended": 41,
+      "accept_acquires": 72,
+      "accept_nonblank_frames_per_eye": [
+        35,
+        35
+      ],
+      "physical_headset": false,
+      "report_sha256": "9f4f7dd1c6bf490d4ffc2c61ecaa49ca2bc6ceca024bc9234de87630f6200ac3"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-polygon",
+      "key-mirror-topology-bake"
+    ],
+    "log_sha256": "9cdc9324754661669af76e0a7fb03544a4796945780c1f24cbe74015bd7205fd"
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "key-mirror-refinement test",
+      "polygon-conversion",
+      "source-uv-bake",
+      "polygon-color-source",
+      "polygon-surface-transfer"
+    ],
+    "headless_asan_ubsan_lsan": "passed",
+    "arc_asan_ubsan": "passed with leak detection disabled",
+    "arc_lsan": {
+      "bytes": 832,
+      "allocations": 6,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "log_sha256": "306f97f06aff4baa7c17fefcddc501c101183200c99d2a87ee8ed88817b29d9d"
+    }
+  },
+  "remaining": [
+    "Prepared and baked refined color and normal fields",
+    "Refined MToon conversion",
+    "Refined retopology transfer",
+    "Physical headset and positive CUDA and ROCm execution"
+  ]
+}
