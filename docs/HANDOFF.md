@@ -277,8 +277,18 @@ skin of both parts. Shape Restore recovers the imported accessors and keeps
 the live shared pose. Native project append remaps the rig instance along with
 its history. An independent GLB evaluator matches the posed, morphed refined
 surface and verifies the shared skin for primitives on the same mesh node.
-Imported VRM and MToon bindings and fitted or reordered rest rigs remain open.
+Imported VRM and MToon bindings remain open.
 [Imported skin Mirror evidence](validation/key-mirror-imported-skin-20261128.json)
+
+Linked rest fitting now works before or after refining a skinned glTF PBR
+part. Reparenting across two skin palettes adds the required original helper
+joint and keeps the existing influence slots. The worker verifies the posed
+world-space skin while publishing the rest edit. Shape Restore keeps the live
+rig and pose. Rig Restore keeps refined mesh, paint and morphs, and refuses
+before publication if its saved rig lacks a joint with live weights. A
+standard GLB with representable materials retains the fitted hierarchy and
+the original joint metadata.
+[Refined rest fitting evidence](validation/refined-source-rest-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

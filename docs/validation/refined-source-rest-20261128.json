@@ -1,0 +1,113 @@
+{
+  "date": "2026-11-28",
+  "product": "86210a8c16b395e74d64d0474f991b1e3f4e223f",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Linked original-node rest fitting and independent Shape and Rig Restore on refined skinned glTF PBR primitives.",
+  "rest_edit": {
+    "cross_skin_parent": {
+      "original_node": 4,
+      "new_parent": 5
+    },
+    "palette_expansion": [
+      3,
+      4
+    ],
+    "old_influence_slots_preserved": true,
+    "posed_world_error_bound_metres": 2e-05,
+    "pose_from_promoted_joint_updates_both_skins": true,
+    "fitting_before_and_after_refinement": true
+  },
+  "native_persistence": {
+    "cold_open_promoted_joints_and_both_histories": true,
+    "ordered_save_and_undo_redo": true,
+    "shape_restore_keeps_live_fitted_rig_and_pose": true,
+    "rig_restore_keeps_live_refined_mesh_paint_and_morphs": true,
+    "weighted_promoted_joint_blocks_restore_atomically": true
+  },
+  "standard_glb": {
+    "independent_cgltf_validation": true,
+    "promoted_parent_and_joint_metadata_retained": true,
+    "surface_materials": "unpainted original PBR samplers"
+  },
+  "arc_a770": {
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "760856adad4ebe7802a2015dee0e2c8aa664abe4e2ff3e9d4f29445bd6eb8793",
+    "release_tests": [
+      "key-mirror-refinement-imported-rest",
+      "refined-source-rest-openxr",
+      "source-rest-scene",
+      "source-rest-export-graph",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement",
+      "key-mirror-topology-bake",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-missing-gpu",
+      "application-missing-gpu",
+      "rig-rest-openxr",
+      "source-rest-plan",
+      "source-rest-document",
+      "shapekey-mirror-openxr"
+    ],
+    "release_log_sha256": "2ac984cf09228afca4790f63ccea0178a1c5857a4eac028ca07da00fb461c283",
+    "nested_wayland": {
+      "checks": 9,
+      "report_sha256": "1aebd96adc8f00f656148c09a70800622a31e3dd14c54822899b51869d5a3a46",
+      "log_sha256": "4871195968a624783534da5c53229ca23a3b3deda0d8037d9ca372ead89e3078"
+    },
+    "synthetic_openxr": {
+      "checks": 9,
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames_ended": 96,
+      "focus_cancel_preserves_source": true,
+      "physical_headset": false,
+      "report_sha256": "1e916a23ac18bf84f1cb634e1f91547fab1bb03911d5c439a4bff4f56227a295"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-topology-bake"
+    ],
+    "log_sha256": "8b77280b7133b0d698792923fb2d485b7dab8c4826e540d49c5d762d34d44bc1"
+  },
+  "scoped_sanitizers": {
+    "instrumented_units": [
+      "source-rest-graph.cpp",
+      "source-rest-plan.cpp",
+      "source-rest-scene.cpp",
+      "deformation.cpp",
+      "shapekey-authoring.cpp",
+      "test fixture"
+    ],
+    "headless_asan_ubsan_lsan_pass": true,
+    "headless_log_sha256": "3e70c46641300224f5fe40a76a78d98d513e6d48a9051cffa75d71500be38af3",
+    "arc_asan_ubsan_pass_lsan_disabled": true,
+    "arc_log_sha256": "3e70c46641300224f5fe40a76a78d98d513e6d48a9051cffa75d71500be38af3",
+    "arc_lsan": {
+      "reported_bytes": 416,
+      "reported_allocations": 3,
+      "allocation_path": "Level Zero urProgramCreateWithBinary through SYCL ProgramManager",
+      "log_sha256": "5810ea7998508deb69239f7b1293e0b261e5537c3bfda2ad2c0f8419021ce0f9"
+    }
+  },
+  "artifacts_matching_arc_reference_and_scoped_sanitizers_sha256": {
+    "fitted-refined.dsculpt": "7eb1329983cc39cb7dd93a1eef65b47ef8414fcf73fcc101a0af94090ab0b74a",
+    "fitted-refined.glb": "073323bdc439147c1e41ba8fdd4bcfb892853e5cf29c5e72266716b981bb897e",
+    "pivot-refined.dsculpt": "401bddb8ca0f6a4233ebc4f800cfc92d7e2fdf47b0ff8c48aa3d6fbb77a0f7bc"
+  },
+  "remaining": [
+    "Refined VRM and MToon source materials",
+    "Nonneutral imported vertex colors",
+    "Positive AMD/NVIDIA execution",
+    "Physical OpenXR"
+  ]
+}

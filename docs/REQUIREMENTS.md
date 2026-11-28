@@ -100,9 +100,15 @@ imported rig. The new skin rows follow the original weight field. Pose edits
 and weight brushing follow the original source joint IDs across the refined
 and untouched parts. The original instance identity survives native Save,
 Open and project append. Standard GLB preserves the tested shared skin and
-inverse binds. Refined VRM skins and rest fitting across refined parts still
-need qualification and authoring support.
+inverse binds. Refined VRM skins still need authoring support.
 [Imported skin Mirror evidence](validation/key-mirror-imported-skin-20261128.json)
+
+The original-node rest solver now accepts refined skinned glTF PBR meshes.
+It preserves the current posed skin while moving or reparenting the rest rig.
+Cross-skin reparenting retains the original weights and records the promoted
+joint's source identity. Shape and Rig Restore preserve the other live domain.
+Rig Restore refuses atomically if a removed palette entry still owns weights.
+[Refined rest fitting evidence](validation/refined-source-rest-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive
