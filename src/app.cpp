@@ -115,7 +115,7 @@ struct Canvas : Fl_Gl_Window {
   std::string capture;
   std::function<void()> changed,view_boundary;
   bool view_focused=false,mouse_navigation=false;
-  bool require_accelerated_viewport=false;
+  bool require_accelerated_viewport=true;
   Canvas(int x, int y, int w, int h) : Fl_Gl_Window(x, y, w, h) {
     mode(FL_RGB | FL_DOUBLE | FL_DEPTH | FL_OPENGL3);
     end();
@@ -1774,7 +1774,6 @@ int main(int argc, char **argv) try {
   Fl_Window::default_xclass("org.domed.Sculpt");
   dx::init();
   App app;
-  app.canvas.require_accelerated_viewport=true;
   if (argc == 3 && std::string(argv[1]) == "--smoke-test")
     app.canvas.capture = argv[2];
   else if (argc == 2) {

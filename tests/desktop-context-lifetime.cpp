@@ -20,6 +20,7 @@ int main() try {
   }
   {
     App app;
+    app.canvas.require_accelerated_viewport=false;
     const auto original=app.canvas.document.copy_scene().encode();
     const auto path=std::filesystem::temp_directory_path()/("dome-context-projection-"+std::to_string(getpid())+".png");
     struct Remove {std::filesystem::path p;~Remove(){std::error_code ec;std::filesystem::remove(p,ec);}} remove{path};

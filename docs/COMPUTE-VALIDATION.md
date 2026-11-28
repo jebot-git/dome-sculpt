@@ -9,7 +9,10 @@ documented in the [README](../README.md) and refuse installation. The
 `application-missing-gpu` test exercises the desktop, OpenXR and both command-line
 export entry points with GPU devices hidden. The `cpu-reference-install-refused`
 test verifies that the reference build rejects ordinary and component installs
-before staging files.
+before staging files. The `native-fontconfig-desktop-exit` and
+`native-fontconfig-xr-exit` tests exercise successful hardware rendering and
+then force llvmpipe while keeping the compute GPU available. They require a
+graphics-specific error and verify that no smoke image or XR project was written.
 
 The November 28 check rejected CPU configuration with either frontend enabled,
 with testing disabled, and without explicit reference-test opt-in. The staged
