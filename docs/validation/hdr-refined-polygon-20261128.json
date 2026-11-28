@@ -1,0 +1,220 @@
+{
+  "date": "2026-11-28",
+  "product": "e3bb60d1e4e2306c7c68f3c0141c04b9ab08a628",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Native refined core PBR polygon conversion and successive topology edits on the existing writable UV0 atlas, with editable FLOAT emission, explicit absolute material emission, and optional independent FLOAT Bake.",
+  "float_evidence": {
+    "atlas_resolution": 64,
+    "compared_channels": [
+      "resolved radiance RGB",
+      "premultiplied legacy RGB",
+      "premultiplied absolute RGB",
+      "FLOAT coverage"
+    ],
+    "samples": {
+      "unbaked": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 9.46488,
+        "min_positive_cd_m2": 9e-06
+      },
+      "canonical_bake": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 18.9108,
+        "min_positive_cd_m2": 9.1275e-06
+      },
+      "canonical_cleared": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 9.46488,
+        "min_positive_cd_m2": 9e-06
+      },
+      "canonical_second_edit": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 18.9108,
+        "min_positive_cd_m2": 9.1275e-06
+      },
+      "portable_bake": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 18.9108,
+        "min_positive_cd_m2": 9.1275e-06
+      },
+      "portable_cleared": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 9.46488,
+        "min_positive_cd_m2": 9e-06
+      },
+      "portable_second_edit": {
+        "texel_centers": 1832,
+        "max_channel_error": 0.0,
+        "peak_cd_m2": 18.9108,
+        "min_positive_cd_m2": 9.1275e-06
+      }
+    },
+    "fractional_bake_coverage_factor": 0.0025,
+    "openxr_extrusion": {
+      "texel_centers": 1832,
+      "max_channel_error": 0.0,
+      "peak_cd_m2": 18.9375,
+      "min_positive_cd_m2": 5.2739e-05
+    },
+    "owners": "Visible and hidden sparse FLOAT paint tiles, material background, baked coefficients and independent Bake coverage retain their exact values.",
+    "negative_controls": [
+      "Changed UV layout is refused",
+      "Adoption of a detached transfer missing hidden FLOAT paint is refused"
+    ]
+  },
+  "interoperability": {
+    "standard_glb": "Independent cgltf validates the standard representation. Dome Sculpt cold Open recovers the native FLOAT package exactly with or without an active Bake.",
+    "editable_glb": "Cold Open recovers active Bake, editable paint, polygon topology and the Restore source exactly."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "4506ceae4c7f82ad61bb96c2639aa21b31408cd38bb12c14314d4f3c49dcca8b",
+    "release_tests": {
+      "passed": [
+        "application-missing-gpu",
+        "bake-polygon-cage",
+        "bake-projection-policy",
+        "bake-recipes",
+        "baked-emission",
+        "baked-emission-exr",
+        "baked-emission-fallback",
+        "baked-emission-native",
+        "baked-emission-source",
+        "baked-emission-uv1-worker",
+        "baked-emission-workflow",
+        "baked-polygon-openxr",
+        "color-preparation",
+        "hdr-polygon-openxr",
+        "initial-source-uv",
+        "key-mirror-refinement",
+        "key-mirror-refinement-authoring",
+        "key-mirror-refinement-baked",
+        "key-mirror-refinement-baked-polygon",
+        "key-mirror-refinement-color",
+        "key-mirror-refinement-color-bake",
+        "key-mirror-refinement-hdr-polygon",
+        "key-mirror-refinement-imported",
+        "key-mirror-refinement-imported-rest",
+        "key-mirror-refinement-imported-skin",
+        "key-mirror-refinement-missing-gpu",
+        "key-mirror-refinement-polygon",
+        "key-mirror-refinement-prepared-polygon",
+        "key-mirror-refinement-rigged",
+        "key-mirror-topology-bake",
+        "polygon-affine",
+        "polygon-authoring",
+        "polygon-color-current",
+        "polygon-color-document",
+        "polygon-color-openxr",
+        "polygon-color-scene",
+        "polygon-color-source",
+        "polygon-controller",
+        "polygon-document",
+        "polygon-openxr",
+        "polygon-paint-authority",
+        "polygon-paint-policy",
+        "polygon-retopo-affine",
+        "polygon-uv",
+        "prepared-polygon-openxr",
+        "refined-polygon-openxr",
+        "source-uv-adopt",
+        "source-uv-bake"
+      ],
+      "sha256": "338776a305342cd977200ad631e8a738070dd1d1de29ee47d6be359da90535de"
+    },
+    "standard_float_reopen": {
+      "passed": [
+        "key-mirror-refinement-hdr-polygon"
+      ],
+      "sha256": "ca57494dff6ac3c5965eccb3c339f460b65e52b86b6d1812081990381f822c44"
+    },
+    "nested_wayland": {
+      "report": {
+        "passed": 16,
+        "sha256": "b3710918353e6a1066f6ee6bf1859901b90bb3008526addca7c8736a2b48a5d3"
+      },
+      "compositor": "DomeD Vulkan renderer through Zink on Arc A770, nested on Xvfb",
+      "toolkit": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "workflow": "Universal menu, retained-source dialog, subdivision, Cancel, Apply, ordered Save, Clear Bake, Undo and Redo",
+      "client_trace_sha256": "a5aa14441ffb1abe1c477d37bee2a5d501779978e56da418b8cbb2a84d7f41ff"
+    },
+    "synthetic_openxr": {
+      "report": {
+        "passed": 15,
+        "sha256": "11a5d3d4fb61b1739ee685df842d03dc95ec1fe28abddc6cdab5bbc160e148e8"
+      },
+      "workflow": "OpenXR loader, pressure selection, joystick extrusion, Apply, Cancel and exact Restore",
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "accept_frames_ended": 41,
+      "accept_acquires": 72,
+      "accept_nonblank_frames_per_eye": [
+        35,
+        35
+      ],
+      "physical_headset": false
+    }
+  },
+  "headless_test_only": {
+    "reference": {
+      "passed": [
+        "bake-polygon-cage",
+        "bake-projection-policy",
+        "bake-recipes",
+        "key-mirror-refinement-baked-polygon",
+        "key-mirror-refinement-color",
+        "key-mirror-refinement-color-bake",
+        "key-mirror-refinement-hdr-polygon",
+        "key-mirror-refinement-imported",
+        "key-mirror-refinement-imported-rest",
+        "key-mirror-refinement-imported-skin",
+        "key-mirror-refinement-polygon",
+        "key-mirror-refinement-prepared-polygon",
+        "key-mirror-topology-bake"
+      ],
+      "sha256": "2e0096a7a7f75bfca927f8a6f66151d2a18c0fabde0185ff7057936f7189775d"
+    },
+    "standard_float_reopen": {
+      "passed": [
+        "key-mirror-refinement-hdr-polygon"
+      ],
+      "sha256": "d38c4da663b912413435199762614cf4be9703e18ac03d4dcad80dd3b5a3568a"
+    },
+    "production_and_install_gates": {
+      "passed": [
+        "cpu-production-config-refused",
+        "cpu-reference-install-refused"
+      ],
+      "sha256": "fc43811cd0e9eb40eac5ea25272c4215df0c061b4ee46ef574c442f84c1b0ca6"
+    }
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "key-mirror-refinement test",
+      "polygon-conversion",
+      "source-uv-bake",
+      "emission-bake-source",
+      "polygon-surface-owner"
+    ],
+    "headless_asan_ubsan_lsan_including_paint_sha256": "206d0f504c4f7323d2abae933732fd2cc47cd11f9e853ab603aa1a6be33c0337",
+    "arc_asan_ubsan_leak_detection_disabled_sha256": "206d0f504c4f7323d2abae933732fd2cc47cd11f9e853ab603aa1a6be33c0337",
+    "arc_lsan": {
+      "bytes": 3744,
+      "allocations": 27,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "sha256": "37b3bcfcb1ab06079aa07003c5f02ca7281af93ee6e2ea4659c7829f4fac211d"
+    }
+  },
+  "remaining": [
+    "FLOAT resampling for changes to the writable atlas",
+    "Independent normal sampling domains",
+    "Refined MToon polygon conversion and refined retopology",
+    "Physical headset and positive CUDA and ROCm qualification"
+  ]
+}

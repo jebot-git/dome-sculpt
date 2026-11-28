@@ -153,9 +153,17 @@ Conversion also preserves active core PBR Bake contributions on the
 refined prepared atlas. Conventional Mikk and version 1 portable normal
 detail stay separate from intrinsic normals and editable paint below
 polygon editing. Clear Bake, native history, Restore and Editable GLB keep
-their distinct endpoints. Retained independent normal domains, FLOAT
-emission, refined MToon and refined retopology still need transport.
+their distinct endpoints.
 [Baked polygon evidence](validation/baked-refined-polygon-20261128.json)
+
+Refined core PBR polygon edits preserve visible and hidden FLOAT emission
+paint, the explicit absolute material background and the independent FLOAT
+Bake field on the same writable UV0 grid. The resulting polygons remain
+editable. Clear Bake removes the Bake contribution, and Restore recovers
+the original source. Standard and Editable GLB preserve native FLOAT
+records on reopen. UV layout changes that need FLOAT resampling, independent
+normal domains, refined MToon and refined retopology remain open.
+[FLOAT polygon evidence](validation/hdr-refined-polygon-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive

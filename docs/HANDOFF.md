@@ -375,9 +375,29 @@ at most one byte per channel, with no alpha-mask disagreements before or
 after Clear. The largest sampled baked-normal difference is 0.64°. Arc
 ASan and UBSan pass with leak detection disabled. LeakSanitizer reports
 2,496 bytes allocated in the Level Zero adapter.
-Independent normal domains, FLOAT emission, refined MToon and refined
-retopology still need transport.
 [Baked polygon evidence](validation/baked-refined-polygon-20261128.json)
+
+The same refined core PBR polygon workflow now retains editable FLOAT
+emission paint and active FLOAT Bake on its existing writable UV0 grid.
+Unbaked conversion samples the imported roles on the selected GPU and
+keeps the sparse FLOAT tiles on that grid. Prepared color conversion
+keeps the absolute material background and both visible and hidden
+emission layers. Converting the prepared Bake keeps its immutable FLOAT
+coefficients and coverage separate from intrinsic paint and rebased normal
+detail. Clear Bake, Undo, Redo and Restore preserve their exact endpoints.
+Successive polygon edits preserve the original Restore source. The native
+FLOAT export path agrees across all ten channels at 1,832 shared texel
+centers in each tested case, including low radiance and fractional Bake
+coverage. Native DomeD Wayland confirms history and Clear Bake. Synthetic
+OpenXR confirms pressure selection, joystick extrusion, Cancel and Restore.
+Standard and Editable GLB reopen the active FLOAT result in Dome Sculpt.
+All 48 selected Arc Release tests and 13 headless reference tests pass.
+Both CPU production gates pass. Scoped ASan and UBSan pass on Arc, whose
+Level Zero adapter reports 3,744 bytes under LeakSanitizer. The instrumented
+headless paint path passes ASan, UBSan and LeakSanitizer.
+True HDR UV layout changes, independent normal domains, refined MToon and
+refined retopology remain open.
+[FLOAT polygon evidence](validation/hdr-refined-polygon-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one
