@@ -91,9 +91,18 @@ vertex's sampler coordinates. The writable atlas stays independent and keeps
 its texel ownership and editable paint layers. Shape Restore keeps the exact
 original import. Standard GLB preserves the original samplers for unpainted
 surfaces. Editable GLB retains the full painted project and includes a portable
-material preview. Imported vertex colors, VRM and MToon bindings, linked skins,
-and normal or tangent fields outside the native frame contract remain open.
+material preview. Imported vertex colors, VRM and MToon bindings, and normal
+or tangent fields outside the native frame contract remain open.
 [Imported Mirror evidence](validation/key-mirror-imported-20261128.json)
+
+Refined surface Mirror retains skinned glTF PBR primitives on their original
+imported rig. The new skin rows follow the original weight field. Pose edits
+and weight brushing follow the original source joint IDs across the refined
+and untouched parts. The original instance identity survives native Save,
+Open and project append. Standard GLB preserves the tested shared skin and
+inverse binds. Refined VRM skins and rest fitting across refined parts still
+need qualification and authoring support.
+[Imported skin Mirror evidence](validation/key-mirror-imported-skin-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive

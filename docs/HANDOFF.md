@@ -262,11 +262,23 @@ original GLB and imported accessor identities. Standard GLB passes for the
 unpainted case. Editable GLB preserves the full painted project with a portable
 material preview. Standard export still requires a portable bake for painted
 materials that combine independent varying source and paint fields. Imported
-vertex colors, VRM and MToon materials, linked skins and nonrepresentable
+vertex colors, VRM and MToon materials, and nonrepresentable
 interpolated frames remain open. Arc LeakSanitizer reports allocations in the
 oneAPI Level Zero program creation path. Exporting the unrefined painted
 input reproduces that allocation path.
 [Imported Mirror evidence](validation/key-mirror-imported-20261128.json)
+
+Refined surface Mirror also keeps a skinned glTF PBR primitive on its
+original imported node and rig. New vertices inherit the original triangle's
+weight field, while the Shape Restore record carries the original joint table.
+Linked posing works from the original or refined part, including projects in
+which both primitives were refined. Weight brushing uses the evaluated affine
+skin of both parts. Shape Restore recovers the imported accessors and keeps
+the live shared pose. Native project append remaps the rig instance along with
+its history. An independent GLB evaluator matches the posed, morphed refined
+surface and verifies the shared skin for primitives on the same mesh node.
+Imported VRM and MToon bindings and fitted or reordered rest rigs remain open.
+[Imported skin Mirror evidence](validation/key-mirror-imported-skin-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

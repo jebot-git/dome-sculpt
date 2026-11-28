@@ -1,0 +1,108 @@
+{
+  "date": "2026-11-28",
+  "product": "51dfc1a239027d84ea6816d8975fd94bfc0ab3cd",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Refined Surface Mirror with original, linked, skinned glTF PBR primitives and representable artist frames.",
+  "retained": [
+    "Exact source instance and mesh node",
+    "Joint table, original bind and rest axes",
+    "Joint weight field at authored and new interior vertices",
+    "Shared poses edited from either primitive",
+    "Linked weight brush through evaluated affine skin",
+    "Original accessors through Shape Restore",
+    "Live shared pose after Shape Restore",
+    "Native project append with remapped instance and history"
+  ],
+  "native_transaction": {
+    "ordered_save": true,
+    "cold_open": true,
+    "undo_redo": true,
+    "locked_sibling_rejects_pose_atomically": true,
+    "wrong_source_instance_rejected": true,
+    "pose_works_when_both_parts_refined": true
+  },
+  "arc_a770": {
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "aca8a9ee98a93e660c6b34eb3ba59828d50eceb9c86555d17aee66dde7bf98d0",
+    "release_tests": [
+      "refined-cage-bake-openxr",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement",
+      "key-mirror-topology-bake",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-missing-gpu",
+      "application-missing-gpu",
+      "import-source-chain",
+      "import-authoring",
+      "source-rest-scene",
+      "source-rest-export-graph",
+      "shapekey-mirror-openxr"
+    ],
+    "release_log_sha256": "ab9b472939f6c0501f188f019f29734171b2a18d2765aa2b76492aaa945f620d",
+    "nested_wayland": {
+      "checks": 9,
+      "report_sha256": "89664fb52d4a6e790276be95b58f914db4adae3f16dbc22a7632e49da0a4bd1d",
+      "compute_trace_sha256": "cda38fe95505f9bf26bf5b16830197dd8e5b545b46241efdcfbe4ace080170ea"
+    },
+    "synthetic_openxr": {
+      "checks": 70,
+      "additional_imported_skin_checks": 6,
+      "imported_skin_frames_ended": 126,
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "physical_headset": false,
+      "report_sha256": "4a50e81fee24ef18fd815c253bd48f2110ca78157e4d1e649e4469d97c8cbc8c",
+      "saved_imported_skin_sha256": "00ecc3f9dc546d2bd0276418032a86f45b0d897590e85c83f1473cd134c18287"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-rigged",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-topology-bake"
+    ],
+    "log_sha256": "76809be04eab062f2ba75a9fd1175233c5450266c2d4347ca3cc327fdcaabe8f"
+  },
+  "scoped_sanitizers": {
+    "instrumented_units": [
+      "shapekey-refinement.cpp",
+      "source-rigid-pose.cpp",
+      "rig-edit.cpp",
+      "deformation.cpp",
+      "native-scene-append.cpp",
+      "test fixture"
+    ],
+    "headless_asan_ubsan_lsan_pass": true,
+    "headless_log_sha256": "ea0f3f3676534af231f754d24c15a4f0947d3af097d19a30a2d5f9bb34cec2dd",
+    "arc_asan_ubsan_pass_lsan_disabled": true,
+    "arc_log_sha256": "ea0f3f3676534af231f754d24c15a4f0947d3af097d19a30a2d5f9bb34cec2dd",
+    "arc_lsan": {
+      "reported_bytes": 832,
+      "reported_allocations": 6,
+      "allocation_path": "Level Zero urProgramCreateWithBinary through SYCL ProgramManager",
+      "log_sha256": "608fa0ca01be6913d4f2a9c4a9eb42ea86ed8ea53f7f97b252d8e67b095c932b"
+    }
+  },
+  "standard_glb": {
+    "independently_validated": true,
+    "one_skin_for_both_primitives_on_the_same_original_mesh_node": true,
+    "posed_morph_vertex_world_error_bound_m": 2e-06
+  },
+  "artifacts_matching_arc_reference_and_both_sanitizer_runs_sha256": {
+    "imported-skin.dsculpt": "dab746bdea6e40da06a26f535a8fbaf340208878bec6ccf6242cfebd0bc34cd1",
+    "imported-skin.glb": "493c615854b451b8cda3ee0e21468ba43f628e0180cb7e87e6dc449ec2204356"
+  },
+  "remaining": [
+    "Imported VRM and MToon",
+    "Nonneutral vertex colors",
+    "Fitted or reordered rest rigs",
+    "Positive AMD/NVIDIA execution",
+    "Physical XR"
+  ]
+}
