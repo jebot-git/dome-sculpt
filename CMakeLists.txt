@@ -4035,6 +4035,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-imported COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported")
   set_tests_properties(key-mirror-refinement-imported PROPERTIES TIMEOUT 120)
+  add_test(NAME key-mirror-refinement-color COMMAND dome-sculpt-key-mirror-refinement-test
+    --refined-color-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-color")
+  set_tests_properties(key-mirror-refinement-color PROPERTIES TIMEOUT 120)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)

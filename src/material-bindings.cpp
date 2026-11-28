@@ -260,6 +260,10 @@ void SourceMaterialBindings::validate(bool deep) const {
     if(normal_frame!=SourceMaterialNormalFrame::OriginalAttributes)throw std::invalid_argument("Original frame payload cannot reinterpret legacy converted normal pixels");
     normal_frames->validate(deep);
     if(!uv_origin || !uv_origin->paint)throw std::invalid_argument("Normal frames require retained native rest authority");
+    if(normal_frames->vertex_colors&&(has_mtoon||color_preparation||uv_origin->appearance||
+       !uv_origin->paint->source_maps()||
+       normal_frames->vertex_colors->size()!=uv_origin->paint->mesh().positions.size()))
+      throw std::invalid_argument("Refined vertex colors require their original native PBR frame origin");
     if(normal_frames->position_domain){const auto &root=normal_frames->position_domain->source_frame_basis();const auto original=uv_origin->paint->mesh_owner();if(root!=original||root.owner_before(original)||original.owner_before(root))throw std::invalid_argument("Derived native POSITION basis borrowed another original attribute-coordinate owner");}
     const auto &mesh=detail::frame_position_basis(*this);
     for(const auto &f:{normal_frames->pbr,normal_frames->mtoon,normal_frames->canonical})if(f) {

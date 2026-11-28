@@ -46,6 +46,9 @@ struct NormalFrameSet {
   std::vector<uint64_t> current_targets; // Current native slot -> stable frame ID.
   uint64_t next_target=1;
   std::shared_ptr<const detail::FramePositionDomain> position_domain;
+  // Linear RGBA on the binding's retained UV origin. This native stream
+  // shares the ordered rest corners with the artist attributes.
+  std::shared_ptr<const std::vector<std::array<float,4>>> vertex_colors;
   void validate(bool deep=true) const;
   size_t storage_bytes() const;
 };

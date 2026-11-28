@@ -37,6 +37,13 @@ void vectors(const std::vector<Vec3> &values,size_t count,bool optional=false) {
   for(auto v:values)if(!finite(v) || std::max({std::abs(v.x),std::abs(v.y),std::abs(v.z)})>1e6f)throw std::invalid_argument("Normal frame direction is nonfinite or outside native limits");
 }
 void checked_add(size_t &sum,size_t bytes) {if(bytes>max_bytes-sum)throw std::length_error("Native normal frame payload exceeds 128 MiB");sum+=bytes;}
+void preflight_colors(const nlohmann::json &value,size_t &bytes) {
+  constexpr size_t stride=sizeof(std::array<float,4>);
+  if(!value.is_binary()||value.get_binary().empty()||
+     value.get_binary().size()%stride||value.get_binary().size()/stride>max_vertices)
+    throw std::invalid_argument("Invalid refined vertex color buffer");
+  checked_add(bytes,value.get_binary().size());
+}
 }
 size_t NormalFrames::storage_bytes() const {
   size_t sum=0;for(const auto *v:{&origin_vertices,&source_vertices,&source_corners})checked_add(sum,v->size()*sizeof(uint32_t));
@@ -103,11 +110,21 @@ void NormalFrameSet::validate(bool deep) const {
   for(const auto &target:targets){if(!target.id || target.id>=next_target || !ids.insert(target.id).second || (!target.origin_slot && target.positions.empty()))throw std::invalid_argument("Invalid frame target authority");if(target.origin_slot && *target.origin_slot>=max_targets)throw std::invalid_argument("Frame origin target slot is out of range");if(!target.positions.empty() && target.positions.size()!=*count)throw std::invalid_argument("Frame POSITION authority size differs");if(deep)vectors(target.positions,*count,true);}
   for(auto id:current_targets)if(!ids.contains(id)||!active.insert(id).second)throw std::invalid_argument("Current native morph slots have ambiguous or unknown frame IDs");
   if(position_domain){position_domain->validate(deep);if(*count!=position_domain->basis()->positions.size())throw std::invalid_argument("Derived frame POSITION count differs from its actual native basis");for(const auto &frame:{pbr,mtoon,canonical})if(frame&&frame->origin_vertices!=position_domain->basis()->indices)throw std::invalid_argument("Derived frame origin corners differ from their native POSITION basis");}
+  if(vertex_colors) {
+    if(vertex_colors->empty()||vertex_colors->size()>max_vertices||
+       (!position_domain&&vertex_colors->size()!=*count)||
+       (position_domain&&vertex_colors->size()!=position_domain->source_frame_basis()->positions.size()))
+      throw std::invalid_argument("Refined vertex colors differ from their original frame domain");
+    if(deep)for(const auto &rgba:*vertex_colors)for(const float channel:rgba)
+      if(!std::isfinite(channel)||channel<0||channel>1)
+        throw std::invalid_argument("Refined vertex colors must contain finite linear unit RGBA");
+  }
   storage_bytes();
 }
 size_t NormalFrameSet::storage_bytes() const {
   size_t bytes=0;if(position_domain)checked_add(bytes,position_domain->storage_bytes());std::set<const NormalFrames*> seen;for(const auto &f:{pbr,mtoon,canonical})if(f && seen.insert(f.get()).second)checked_add(bytes,f->storage_bytes());
   for(const auto &t:targets)checked_add(bytes,t.positions.size()*sizeof(Vec3));
+  if(vertex_colors)checked_add(bytes,vertex_colors->size()*sizeof(vertex_colors->front()));
   return bytes;
 }
 uint32_t NormalFrameArchive::add(std::shared_ptr<const NormalFrameSet> set,bool deep) {
@@ -117,7 +134,7 @@ uint32_t NormalFrameArchive::add(std::shared_ptr<const NormalFrameSet> set,bool 
 const std::shared_ptr<const NormalFrameSet> &NormalFrameArchive::at(uint32_t id) const {return sets_.at(id);}
 size_t NormalFrameArchive::storage_bytes() const {
   size_t bytes=0;std::set<const NormalFrames*> frames;std::set<const detail::FramePositionDomain*> domains;std::set<const Mesh*> meshes;
-  for(const auto &s:sets_){if(s->position_domain)s->position_domain->charge_storage(bytes,max_bytes,domains,meshes);for(const auto &f:{s->pbr,s->mtoon,s->canonical})if(f && frames.insert(f.get()).second)checked_add(bytes,f->storage_bytes());for(const auto &t:s->targets)checked_add(bytes,t.positions.size()*sizeof(Vec3));}return bytes;
+  for(const auto &s:sets_){if(s->position_domain)s->position_domain->charge_storage(bytes,max_bytes,domains,meshes);for(const auto &f:{s->pbr,s->mtoon,s->canonical})if(f && frames.insert(f.get()).second)checked_add(bytes,f->storage_bytes());for(const auto &t:s->targets)checked_add(bytes,t.positions.size()*sizeof(Vec3));if(s->vertex_colors)checked_add(bytes,s->vertex_colors->size()*sizeof(s->vertex_colors->front()));}return bytes;
 }
 nlohmann::json NormalFrameArchive::encode() const {return encode_impl({});}
 nlohmann::json NormalFrameArchive::encode_impl(const std::function<uint32_t(std::shared_ptr<const detail::FramePositionDomain>)> &domain_id) const {
@@ -125,7 +142,27 @@ nlohmann::json NormalFrameArchive::encode_impl(const std::function<uint32_t(std:
   nlohmann::json j={{"version",1},{"frames",nlohmann::json::array()},{"sets",nlohmann::json::array()}};std::vector<std::shared_ptr<const NormalFrames>> frames;
   auto add=[&](auto frame)->nlohmann::json{if(!frame)return nullptr;auto it=std::find(frames.begin(),frames.end(),frame);if(it==frames.end()){frames.push_back(frame);return frames.size()-1;}return size_t(it-frames.begin());};
   size_t bytes=0;
-  for(const auto &set:sets_){set->validate();nlohmann::json value={{"canonical_evaluation",int(set->canonical_evaluation)},{"skin_policy",int(set->skin_policy)},{"pbr",add(set->pbr)},{"mtoon",add(set->mtoon)},{"canonical",add(set->canonical)},{"next_target",set->next_target},{"current_targets",set->current_targets},{"targets",nlohmann::json::array()}};for(const auto &t:set->targets){checked_add(bytes,t.positions.size()*sizeof(Vec3));value["targets"].push_back({{"id",t.id},{"origin_slot",t.origin_slot?nlohmann::json(*t.origin_slot):nlohmann::json(nullptr)},{"source_target",t.source_target?nlohmann::json(*t.source_target):nlohmann::json(nullptr)},{"positions",binary(t.positions)}});}if(domain_id)value["position_domain"]=set->position_domain?nlohmann::json(domain_id(set->position_domain)):nlohmann::json(nullptr);j["sets"].push_back(std::move(value));}
+  for(const auto &set:sets_){
+    set->validate();
+    nlohmann::json value={{"canonical_evaluation",int(set->canonical_evaluation)},
+      {"skin_policy",int(set->skin_policy)},{"pbr",add(set->pbr)},{"mtoon",add(set->mtoon)},
+      {"canonical",add(set->canonical)},{"next_target",set->next_target},
+      {"current_targets",set->current_targets},{"targets",nlohmann::json::array()}};
+    for(const auto &t:set->targets){
+      checked_add(bytes,t.positions.size()*sizeof(Vec3));
+      value["targets"].push_back({{"id",t.id},
+        {"origin_slot",t.origin_slot?nlohmann::json(*t.origin_slot):nlohmann::json(nullptr)},
+        {"source_target",t.source_target?nlohmann::json(*t.source_target):nlohmann::json(nullptr)},
+        {"positions",binary(t.positions)}});
+    }
+    if(domain_id)value["position_domain"]=set->position_domain
+        ?nlohmann::json(domain_id(set->position_domain)):nlohmann::json(nullptr);
+    if(set->vertex_colors) {
+      checked_add(bytes,set->vertex_colors->size()*sizeof(set->vertex_colors->front()));
+      value["refined_vertex_colors"]=binary(*set->vertex_colors);
+    }
+    j["sets"].push_back(std::move(value));
+  }
   for(const auto &f:frames){checked_add(bytes,f->storage_bytes());j["frames"].push_back(f->encode());}return j;
 }
 NormalFrameArchive NormalFrameArchive::decode(const nlohmann::json &j) {return decode_impl(j,false);}
@@ -133,8 +170,60 @@ NormalFrameArchive NormalFrameArchive::decode_impl(const nlohmann::json &j,bool 
   const bool derived=owning_context&&j.is_object()&&j.contains("version")&&j.at("version").is_number_integer()&&j.at("version")==2;
   if(!j.is_object() || j.size()!=(derived?4u:3u) || !j.at("version").is_number_integer() || j.at("version")!=(derived?2:1) || !j.at("frames").is_array() || j.at("frames").size()>768 || !j.at("sets").is_array() || j.at("sets").size()>256)throw std::runtime_error("Invalid native frame archive");
   size_t bytes=0;for(const auto &f:j.at("frames")){for(auto key:{"origin_vertices","source_vertices","source_corners","normals","tangents"}){const auto &b=f.at(key);if(!b.is_binary())throw std::runtime_error("Invalid frame archive buffer");checked_add(bytes,b.get_binary().size());}if(!f.at("targets").is_array() || f.at("targets").size()>max_targets)throw std::runtime_error("Invalid frame target count");for(const auto &t:f.at("targets"))for(auto key:{"normals","tangents"}){const auto &b=t.at(key);if(!b.is_binary())throw std::runtime_error("Invalid frame target buffer");checked_add(bytes,b.get_binary().size());}}
-  for(const auto &s:j.at("sets")){if(!s.is_object() || s.size()!=(derived?9u:8u) || !s.at("canonical_evaluation").is_number_integer() || s.at("canonical_evaluation")!=1 || !s.at("skin_policy").is_number_integer() || s.at("skin_policy")!=1 || !s.at("current_targets").is_array() || s.at("current_targets").size()>max_targets)throw std::runtime_error("Invalid frame set fields or transport policy");identity(s.at("next_target"));for(auto key:{"pbr","mtoon","canonical"})if(!s.at(key).is_null())index(s.at(key),j.at("frames").size());if(!s.at("targets").is_array()||s.at("targets").size()>max_targets)throw std::runtime_error("Invalid frame registry count");for(const auto &t:s.at("targets")){if(!t.is_object() || t.size()!=4)throw std::runtime_error("Invalid frame target authority fields");const auto &b=t.at("positions");if(!b.is_binary())throw std::runtime_error("Invalid frame position authority");checked_add(bytes,b.get_binary().size());}}
-  std::vector<std::shared_ptr<const NormalFrames>> frames;for(const auto &f:j.at("frames"))frames.push_back(std::make_shared<const NormalFrames>(NormalFrames::decode(f)));
-  NormalFrameArchive archive;for(const auto &value:j.at("sets")){auto s=std::make_shared<NormalFrameSet>();if(!value.at("skin_policy").is_number_integer() || value.at("skin_policy")!=1)throw std::runtime_error("Unsupported native normal skin policy");s->skin_policy=NormalFrameSkinPolicy::WeightedJointInverseTranspose;if(!value.at("canonical_evaluation").is_number_integer() || value.at("canonical_evaluation")!=1)throw std::runtime_error("Unsupported native canonical normal evaluation");s->canonical_evaluation=NativeCanonicalNormalEvaluation::RawInterpolatedVertexTbn;auto get=[&](const char *key){return value.at(key).is_null()?std::shared_ptr<const NormalFrames>{}:frames.at(index(value.at(key),frames.size()));};s->pbr=get("pbr");s->mtoon=get("mtoon");s->canonical=get("canonical");s->next_target=identity(value.at("next_target"));if(!value.at("current_targets").is_array()||value.at("current_targets").size()>max_targets)throw std::runtime_error("Invalid current frame target map");for(const auto &v:value.at("current_targets"))s->current_targets.push_back(identity(v));for(const auto &t:value.at("targets")){FrameTargetIdentity record;record.id=identity(t.at("id"));if(!t.at("origin_slot").is_null())record.origin_slot=u32(t.at("origin_slot"),max_targets-1);if(!t.at("source_target").is_null())record.source_target=u32(t.at("source_target"),4095);record.positions=unbinary<Vec3>(t.at("positions"),max_vertices);s->targets.push_back(std::move(record));}s->validate();archive.sets_.push_back(std::move(s));}return archive;
+  for(const auto &s:j.at("sets")){
+    const bool colored=s.contains("refined_vertex_colors");
+    if(!s.is_object()||s.size()!=(derived?9u:8u)+size_t(colored)||
+       !s.at("canonical_evaluation").is_number_integer()||s.at("canonical_evaluation")!=1||
+       !s.at("skin_policy").is_number_integer()||s.at("skin_policy")!=1||
+       !s.at("current_targets").is_array()||s.at("current_targets").size()>max_targets)
+      throw std::runtime_error("Invalid frame set fields or transport policy");
+    if(colored)preflight_colors(s.at("refined_vertex_colors"),bytes);
+    identity(s.at("next_target"));
+    for(auto key:{"pbr","mtoon","canonical"})
+      if(!s.at(key).is_null())index(s.at(key),j.at("frames").size());
+    if(!s.at("targets").is_array()||s.at("targets").size()>max_targets)
+      throw std::runtime_error("Invalid frame registry count");
+    for(const auto &t:s.at("targets")){
+      if(!t.is_object()||t.size()!=4)throw std::runtime_error("Invalid frame target authority fields");
+      const auto &positions=t.at("positions");
+      if(!positions.is_binary())throw std::runtime_error("Invalid frame position authority");
+      checked_add(bytes,positions.get_binary().size());
+    }
+  }
+  std::vector<std::shared_ptr<const NormalFrames>> frames;
+  for(const auto &f:j.at("frames"))frames.push_back(std::make_shared<const NormalFrames>(NormalFrames::decode(f)));
+  NormalFrameArchive archive;
+  for(const auto &value:j.at("sets")){
+    auto set=std::make_shared<NormalFrameSet>();
+    auto frame=[&](const char *key){
+      const auto &v=value.at(key);
+      return v.is_null()?std::shared_ptr<const NormalFrames>{}:frames.at(index(v,frames.size()));
+    };
+    set->pbr=frame("pbr");
+    set->mtoon=frame("mtoon");
+    set->canonical=frame("canonical");
+    set->next_target=identity(value.at("next_target"));
+    for(const auto &v:value.at("current_targets"))set->current_targets.push_back(identity(v));
+    for(const auto &t:value.at("targets")){
+      FrameTargetIdentity record;
+      record.id=identity(t.at("id"));
+      if(!t.at("origin_slot").is_null())record.origin_slot=u32(t.at("origin_slot"),max_targets-1);
+      if(!t.at("source_target").is_null())record.source_target=u32(t.at("source_target"),4095);
+      record.positions=unbinary<Vec3>(t.at("positions"),max_vertices);
+      set->targets.push_back(std::move(record));
+    }
+    if(!value.contains("refined_vertex_colors"))set->validate();
+    else {
+      const bool needs_owner=derived&&!value.at("position_domain").is_null();
+      if(needs_owner)set->validate();
+      set->vertex_colors=std::make_shared<const std::vector<std::array<float,4>>>(
+          unbinary<std::array<float,4>>(value.at("refined_vertex_colors"),max_vertices));
+      // KeyFrameArchive validates the colors against the actual origin
+      // after rebinding the independently expanded position domain.
+      if(!needs_owner)set->validate();
+    }
+    archive.sets_.push_back(std::move(set));
+  }
+  return archive;
 }
 } // namespace dome

@@ -788,6 +788,8 @@ public:
                 const std::shared_ptr<const TextureSetCollection> &old_sets,
                 const std::shared_ptr<const ObjectBakeRecipe> &recipe) {
     stop(budget_.cancelled());
+    if(old_material&&old_material->normal_frames&&old_material->normal_frames->vertex_colors)
+      throw std::invalid_argument("Retopology needs a transfer for the refined vertex color seams");
     const auto &old_paint = *primary;
     auto &projection = query(old_paint);
     std::shared_ptr<const DeformationState> deformation;

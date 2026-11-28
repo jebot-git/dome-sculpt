@@ -25,6 +25,9 @@ void transport_policy(const SculptObject &source,
   check(cancelled);
   if (!source.mesh_active)
     return;
+  if(source.material_bindings&&source.material_bindings->normal_frames&&
+     source.material_bindings->normal_frames->vertex_colors)
+    throw std::logic_error("Polygon conversion needs a transfer for the refined vertex color seams");
   if (source.mesh_active && source.painted && source.painted->source_maps()) {
     const auto &maps = *source.painted->source_maps();
     for (auto slot : {&maps.color, &maps.metal_rough, &maps.emission,

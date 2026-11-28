@@ -167,6 +167,8 @@ size_t replay_frame_bytes(const SourceKeyDerivation &node,ReplayMirror &mirrors,
 std::string new_name(const MorphSet &m,const std::string &requested){auto used=[&](const std::string&s){return std::any_of(m.targets.begin(),m.targets.end(),[&](const auto&t){return t.name==s;});};if(!requested.empty()){if(requested.size()>256||requested.find('\0')!=std::string::npos||!text::valid_utf8(requested)||used(requested))throw std::invalid_argument("Choose a unique UTF-8 shapekey name (1..256 bytes)");return requested;}for(size_t i=1;i<=129;++i){auto name="Shape "+std::to_string(i);if(!used(name))return name;}throw std::length_error("Shapekey name budget exceeded");}
 bool same_frames(const NormalFrameSet&a,const NormalFrameSet&b){
   if(!own(a.position_domain,b.position_domain)||a.skin_policy!=b.skin_policy||a.canonical_evaluation!=b.canonical_evaluation||a.current_targets!=b.current_targets||a.next_target!=b.next_target||a.targets.size()!=b.targets.size())return false;
+  if(bool(a.vertex_colors)!=bool(b.vertex_colors)||
+     (a.vertex_colors&&a.vertex_colors!=b.vertex_colors&&!bytes(*a.vertex_colors,*b.vertex_colors)))return false;
   for(size_t i=0;i<a.targets.size();++i){const auto&x=a.targets[i],&y=b.targets[i];if(x.id!=y.id||x.origin_slot!=y.origin_slot||x.source_target!=y.source_target||!bytes(x.positions,y.positions))return false;}
   for(auto roles:{std::pair{a.pbr,b.pbr},std::pair{a.mtoon,b.mtoon},std::pair{a.canonical,b.canonical}})if(bool(roles.first)!=bool(roles.second)||(roles.first&&!role_bytes(*roles.first,*roles.second)))return false;
   return (a.pbr==a.mtoon)==(b.pbr==b.mtoon)&&(a.pbr==a.canonical)==(b.pbr==b.canonical)&&(a.mtoon==a.canonical)==(b.mtoon==b.canonical);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "shapekey-refinement.hpp"
 #include "bake-canonical-frame.hpp"
+#include "current-colors.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/source-paint.hpp"
@@ -132,7 +133,7 @@ SkinWeights refine_skin(const DeformationState &before,const KeyMirrorRefinement
   return result;
 }
 
-bool admit(const SculptObject &source,const std::function<bool()> &cancelled){
+bool admit(const SculptObject &source){
   const auto &paint=*source.painted;
   const auto binding=source.material_bindings;
   const bool sampled=source.appearance||paint.source_sampling_prepared();
@@ -164,11 +165,6 @@ bool admit(const SculptObject &source,const std::function<bool()> &cancelled){
     const auto primitive=std::ranges::find_if(primitives,match);
     if(primitive==primitives.end()||std::find_if(std::next(primitive),primitives.end(),match)!=primitives.end())
       throw std::invalid_argument("Refined surface Mirror requires its exact imported source primitive");
-    for(size_t v=0;v<primitive->colors.size();++v){
-      if((v&1023)==0)stop(cancelled);
-      if(primitive->colors[v]!=std::array<float,4>{1,1,1,1})
-        throw std::invalid_argument("Refined surface Mirror requires an explicit imported vertex-color adapter");
-    }
   }
   return true;
 }
@@ -290,7 +286,7 @@ IndexedMirrorRefinement index_mirror_refinement(const KeyMirrorRefinement &refin
 ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &edit,
     std::string name,const std::function<bool()> &cancelled){
   const auto &original=scene.object(object);
-  const bool sampled=admit(original,cancelled);
+  const bool sampled=admit(original);
   auto refined_skin=original.deformation->refined_skin_source;
   if(original.appearance&&original.deformation->skin){
     const auto original_rig=source_rig_instance(scene,original);
@@ -321,6 +317,8 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   const auto old=source.material_bindings?source.material_bindings->normal_frames:nullptr;
   if(old)normal_frame_current_authority(*source.material_bindings,rest,source.deformation.get(),cancelled);
   else source.deformation->validate(rest);
+  const auto colors=current_vertex_colors(rest,nullptr,source.appearance.get(),
+      source.material_bindings.get(),nullptr,cancelled);
   bool baked_normals=false;
   if(const auto baked=source.painted->baked()){
     if(baked->normal_interpretation!=BakedNormalInterpretation::CanonicalMikk||
@@ -338,9 +336,10 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   const auto &original_deformation=*source.deformation;
   const auto skin_bytes=original_deformation.skin?sizeof(VertexWeights)+
       sizeof(Influence)*std::min(size_t(32),original_deformation.skeleton->bones.size()):0;
+  const auto color_bytes=colors.empty()?0:sizeof(colors.front());
   const size_t indexing_bytes=sizeof(RefinedVertex)+sizeof(uint32_t)+4*sizeof(void *);
   if(corners>(128*1024*1024)/(sizeof(MirrorRefinementCorner)+indexing_bytes+64+(sampled?192:0)+
-                            (slot+1)*sizeof(Vec3)*10+skin_bytes*2))
+                            (slot+1)*sizeof(Vec3)*10+skin_bytes*2+color_bytes))
     throw std::length_error("Refined Mirror mesh and key data exceed the authoring quota");
 
   auto [mesh,parents,representatives]=index_mirror_refinement(refined,cancelled);
@@ -381,6 +380,16 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   }
   const auto frames=std::make_shared<NormalFrameSet>(old?*old:*normal_bake_frame_candidate(basis,deformation.get(),nullptr,
       {128*1024*1024,128*1024*1024,cancelled}).frames);
+  if(!colors.empty()){
+    auto values=std::make_shared<std::vector<std::array<float,4>>>();
+    values->reserve(representatives.size());
+    for(const auto c:representatives){
+      if((values->size()&1023)==0)stop(cancelled);
+      values->push_back(interpolate<std::array<float,4>>(refined.corners[c].current,
+          [&](size_t corner){return colors[rest.indices[corner]];}));
+    }
+    frames->vertex_colors=std::move(values);
+  }
   if(frames->targets.size()!=slot||frames->next_target==UINT64_MAX)
     throw std::invalid_argument("Refined Mirror needs an editable native key registry");
   for(auto &identity:frames->targets){

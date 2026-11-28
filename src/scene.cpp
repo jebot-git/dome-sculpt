@@ -58,6 +58,7 @@
 #include "dome/normal-preparation.hpp"
 #include "normal-projection-identity.hpp"
 #include "normal-frame-runtime.hpp"
+#include "current-colors.hpp"
 #include "dome/retopo-authoring.hpp"
 #include "text-utf8.hpp"
 #include "volume-archive.hpp"
@@ -361,6 +362,11 @@ void Scene::validate(bool deep_sources) const {
       if(!paint)throw std::invalid_argument("Resolved material has no persisted painting mesh");
       source_materials.add(binding,deep_sources);
       if(deep_sources && binding->normal_frames)detail::normal_frame_current_authority(*binding,paint->mesh(),deformation.get());
+      if(binding->normal_frames&&binding->normal_frames->vertex_colors){
+        if(appearance||(polygon&&polygon->colors)||projection)
+          throw std::invalid_argument("Refined vertex colors already own this surface's current colors");
+        if(deep_sources)(void)detail::refined_vertex_colors(paint->mesh(),*binding);
+      }
     }
     pair_domain(paint,binding,appearance.get(),source_view);
   };

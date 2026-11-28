@@ -7,12 +7,51 @@
 #include "source-colors.hpp"
 #include "polygon-color-target.hpp"
 namespace dome::detail {
+inline std::vector<PolygonRgba> refined_vertex_colors(
+    const Mesh &mesh, const SourceMaterialBindings &binding,
+    const std::function<bool()> &cancelled = {}) {
+  if(!binding.uv_origin||!binding.uv_origin->paint)
+    throw std::invalid_argument("Refined vertex colors require their retained rest owner");
+  const auto &origin = binding.uv_origin->paint->mesh();
+  const auto &colors = *binding.normal_frames->vertex_colors;
+  if (colors.size() != origin.positions.size() ||
+      mesh.positions.size() > 2'000'000 ||
+      mesh.indices.size() != origin.indices.size())
+    throw std::invalid_argument("Refined vertex colors require their ordered rest domain");
+  std::vector<uint32_t> owners(mesh.positions.size(), UINT32_MAX);
+  for (size_t c = 0; c < mesh.indices.size(); ++c) {
+    if ((c & 1023) == 0 && cancelled && cancelled())
+      throw std::runtime_error("Refined vertex color mapping cancelled");
+    const auto vertex = mesh.indices[c], source = origin.indices[c];
+    const auto p = mesh.positions.at(vertex), q = origin.positions.at(source);
+    if (p.x != q.x || p.y != q.y || p.z != q.z ||
+        (owners[vertex] != UINT32_MAX && owners[vertex] != source))
+      throw std::invalid_argument("Refined vertex color corner identity changed");
+    owners[vertex] = source;
+  }
+  std::vector<PolygonRgba> result;
+  result.reserve(owners.size());
+  for (const auto source : owners) {
+    if ((result.size() & 1023) == 0 && cancelled && cancelled())
+      throw std::runtime_error("Refined vertex color mapping cancelled");
+    if (source == UINT32_MAX)
+      throw std::invalid_argument("Refined vertex color mapping omitted a current vertex");
+    result.push_back(colors.at(source));
+  }
+  return result;
+}
+
 // All matching happens against ordered REST geometry. Evaluated pose positions
 // are deliberately not an alternative identity for source/corner attributes.
 inline std::vector<PolygonRgba> current_vertex_colors(
     const Mesh &mesh, const PolygonColorSurface *current,
     const CreatorAppearance *appearance, const SourceMaterialBindings *binding,
     const TextureMaps *textures, const std::function<bool()> &cancelled = {}) {
+  if (binding && binding->normal_frames && binding->normal_frames->vertex_colors) {
+    if (appearance || current || (textures && textures->color_projection))
+      throw std::invalid_argument("Refined vertex colors conflict with another current color owner");
+    return refined_vertex_colors(mesh, *binding, cancelled);
+  }
   if (!current) {
     if (prepared_color_state(binding, textures, false))
       return {};

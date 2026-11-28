@@ -514,6 +514,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   auto target_colors=current_target?detail::current_vertex_colors(target.painted->mesh(),target_current.get(),
       target.appearance.get(),target.material_bindings.get(),target_maps.get(),cancelled)
       :detail::source_vertex_colors(target.appearance.get(),target.painted->mesh().positions.size(),cancelled);
+  if(!current_target&&target.material_bindings&&target.material_bindings->normal_frames&&
+     target.material_bindings->normal_frames->vertex_colors)
+    target_colors=detail::refined_vertex_colors(target.painted->mesh(),*target.material_bindings,cancelled);
   const bool target_prepared=bool(target.painted->color_projection());
   const bool separate=target_prepared||settings.prepare_colors;
   if(!separate&&has_vertex_colors(target_colors))

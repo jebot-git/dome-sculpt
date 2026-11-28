@@ -248,6 +248,9 @@ ColorPreparationResult prepare_source_colors(const ColorPreparationInput &input,
      !std::isfinite(options.max_projection_error) || options.max_projection_error<0 || options.max_projection_error>1)
     throw std::invalid_argument("Invalid color preparation work or quality limits");
   if(input.material_bindings)input.material_bindings->validate();
+  if(input.material_bindings&&input.material_bindings->normal_frames&&
+     input.material_bindings->normal_frames->vertex_colors)
+    throw std::invalid_argument("Color preparation needs a projection of the refined vertex color seams");
   if(input.paint->color_projection()) {
     if(input.paint->surface_diagnostics().policy==PaintUvPolicy::PolygonAuthored)
       throw std::invalid_argument("Prepared polygon paint requires explicit strict conversion with its owning authority");

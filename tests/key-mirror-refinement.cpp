@@ -4,9 +4,11 @@ namespace allocation=mirror_failure;
 #include "key-mirror-refinement.hpp"
 #include "bake-cage.hpp"
 #include "cgltf.h"
+#include "current-colors.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/material-visibility.hpp"
 #include "dome/native-scene-append.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/rig-rest.hpp"
@@ -715,6 +717,30 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
   fixture.j["accessors"][delta]["min"]={0,0,-.03f};
   fixture.j["accessors"][delta]["max"]={0,0,.04f};
   primitive["targets"][0]["POSITION"]=delta;
+  if(colors){
+    // Each face has its own RGBA values on the shared physical diagonal.
+    const auto position=fixture.values({-.1f,-.1f,0, .1f,-.1f,0, .1f,.1f,0,
+                                        -.1f,-.1f,0, .1f,.1f,0, -.1f,.1f,0},3,"VEC3");
+    fixture.j["accessors"][position]["min"]={-.1f,-.1f,0};
+    fixture.j["accessors"][position]["max"]={.1f,.1f,0};
+    attributes["POSITION"]=position;
+    attributes["NORMAL"]=fixture.values({0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1, 0,0,1},3,"VEC3");
+    attributes["TANGENT"]=fixture.values({1,0,0,1, 1,0,0,1, 1,0,0,1, 1,0,0,1, 1,0,0,1, 1,0,0,1},4,"VEC4");
+    attributes["TEXCOORD_0"]=fixture.values({-.25f,0, 1.25f,0, 1.25f,1, -.25f,0, 1.25f,1, -.25f,1},2,"VEC2");
+    attributes["TEXCOORD_1"]=fixture.values({.2f,.3f, .7f,.3f, .7f,.8f, .2f,.3f, .7f,.8f, .2f,.8f},2,"VEC2");
+    attributes["TEXCOORD_2"]=fixture.values({.125f,.25f, .875f,.25f, .875f,.75f, .125f,.25f, .875f,.75f, .125f,.75f},2,"VEC2");
+    attributes["COLOR_0"]=fixture.values({.2f,.25f,.5f,.8f, .4f,.35f,.4f,1, .5f,.55f,.3f,.8f,
+                                        .7f,.1f,.2f,.2f, .8f,.4f,.5f,.4f, .6f,.3f,.4f,.3f},4,"VEC4");
+    auto &indices=fixture.j["bufferViews"][fixture.j["accessors"][primitive["indices"].get<int>()]["bufferView"].get<int>()];
+    const auto offset=indices["byteOffset"].get<size_t>();
+    for(uint8_t i=0;i<6;++i)fixture.bin[offset+size_t(i)*4]=i;
+    const auto dp=fixture.values({0,0,0, 0,0,.02f, 0,0,-.03f, 0,0,0, 0,0,-.03f, 0,0,.04f},3,"VEC3");
+    fixture.j["accessors"][dp]["min"]={0,0,-.03f};
+    fixture.j["accessors"][dp]["max"]={0,0,.04f};
+    primitive["targets"][0]={{"POSITION",dp},
+        {"NORMAL",fixture.values({.1f,0,0, .2f,0,0, .3f,0,0, .1f,0,0, .3f,0,0, .4f,0,0},3,"VEC3")},
+        {"TANGENT",fixture.values({0,.1f,0, 0,.2f,0, 0,.3f,0, 0,.1f,0, 0,.3f,0, 0,.4f,0},3,"VEC3")}};
+  }
   auto &material=fixture.j["materials"][0];
   material.erase("extensions");
   auto &pbr=material["pbrMetallicRoughness"];
@@ -822,6 +848,150 @@ void check_imported(const Scene &before,const Scene &after){
   check(restored.encode()==before.encode(),"Restore reopens the original imported object, materials and paint exactly");
 }
 
+using Rgba=std::array<float,4>;
+Rgba expected_refined_color(Vec3 p,bool upper){
+  const float u=5*p.x+.5f,v=5*p.y+.5f;
+  if(upper)return {.7f+.2f*u-.1f*v,.1f+.1f*u+.2f*v,.2f+.1f*u+.2f*v,.2f+.1f*u+.1f*v};
+  return {.2f+.2f*u+.1f*v,.25f+.1f*u+.2f*v,.5f-.1f*u-.1f*v,.8f+.2f*u-.2f*v};
+}
+bool equal_rgba(Rgba a,Rgba b) {
+  for(size_t i=0;i<a.size();++i)if(std::abs(a[i]-b[i])>1e-6f)return false;
+  return true;
+}
+void check_refined_color_triangles(const Mesh &mesh,std::span<const Rgba> colors){
+  check(mesh.positions.size()==colors.size()&&mesh.indices.size()>6,
+        "Refinement publishes one RGBA per actual new indexed vertex");
+  std::array<std::optional<uint32_t>,2> centers;
+  for(size_t face=0;face<mesh.indices.size();face+=3){
+    const auto tri=std::span(mesh.indices).subspan(face,3);
+    Vec3 sum{};
+    for(auto v:tri)sum+=mesh.positions[v];
+    const bool upper=sum.y>sum.x;
+    for(auto v:tri){
+      const auto point=mesh.positions[v];
+      if(!equal_rgba(colors[v],expected_refined_color(point,upper)))
+        throw std::runtime_error("Refined RGBA disagrees with the independent affine color of its current face");
+      if(length(point)<1e-7f)centers[upper]=v;
+    }
+  }
+  check(centers[0]&&centers[1]&&centers[0]!=centers[1]&&
+        !equal_rgba(colors[*centers[0]],colors[*centers[1]]),
+        "New coincident vertices retain independent RGB and opacity across the original seam");
+}
+void check_refined_colors(const Scene &before,const Scene &after){
+  check_imported(before,after);
+  const auto &object=after.active();
+  check(object.material_bindings->normal_frames->vertex_colors&&
+        object.material.alpha==Material::AlphaMode::Mask&&object.material.alpha_cutoff==.3f,
+        "Refined color has a native rest owner and retains the glTF alpha mask");
+  const auto &mesh=object.painted->mesh();
+  const auto colors=current_vertex_colors(mesh,nullptr,nullptr,object.material_bindings.get(),nullptr);
+  check_refined_color_triangles(mesh,colors);
+}
+void refined_color_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  const auto original=imported_fixture(out/"raw-color.glb",false,false,true);
+  const auto painted=imported_fixture(out/"painted-color.glb",true,true,true);
+  ShapeKeyEdit edit;
+  edit.action=ShapeKeyAction::Mirror;
+  edit.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  edit.name="Reflected lift";
+  auto refined=original;
+  author_shapekey(refined,refined.active().id,edit);
+  check_refined_colors(original,refined);
+
+  Document document;
+  document.replace(painted);
+  document.author_shape(edit);
+  const auto file=out/"refined-color.dsculpt";
+  document.save_async(file).get();
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
+        "The painted color refinement publishes an immutable viewport snapshot");
+  auto saved=Scene::load(file);
+  check_refined_colors(painted,saved);
+  const auto viewport=document.frame().surface;
+  const auto &packed=viewport->source_colors;
+  const auto has=[&](Rgba expected){return std::ranges::any_of(packed,[&](Rgba rgba){return equal_rgba(expected,rgba);});};
+  check(has(expected_refined_color({},false))&&has(expected_refined_color({},true)),
+        "The viewport receives both seam-center RGBA values through normal-frame packing");
+  check(document.undo()&&document.copy_scene().encode()==painted.encode()&&
+        document.redo()&&document.copy_scene().encode()==saved.encode(),
+        "Refined vertex colors and paint are included in the exact single Undo and Redo step");
+  const auto encoded=saved.encode();
+  const auto edit_glb=out/"refined-color-editable.glb";
+  document.export_asset(edit_glb,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(edit_glb).encode()==encoded,
+        "Editable GLB cold open recovers both the source RGBA and the independent paint layers");
+  auto invalid=encoded;
+  for(auto &set:invalid.at("source_materials").at("normal_frames").at("sets"))
+    if(set.contains("refined_vertex_colors"))set["refined_vertex_colors"]=nlohmann::json::binary({1,2,3});
+  check(refuses([&]{(void)Scene::decode(invalid);},"refined vertex color buffer"),
+        "Native decoding rejects an invalid RGBA buffer before allocation");
+
+  const auto &surface=saved.active();
+  ShapeKeyEdit replace;
+  replace.action=ShapeKeyAction::Replace;
+  replace.target=1;
+  replace.positions=surface.painted->mesh().positions;
+  const auto &deltas=surface.deformation->morphs->targets[1].delta;
+  for(size_t v=0;v<replace.positions.size();++v)replace.positions[v]+=deltas[v];
+  replace.positions[0].z+=.001f;
+  const auto colors=surface.material_bindings->normal_frames->vertex_colors;
+  check(author_shapekey(saved,surface.id,replace).changed,"Refined color remains editable while reauthoring a mesh endpoint");
+  const auto reauthored=Scene::decode(saved.encode());
+  check(*reauthored.active().material_bindings->normal_frames->vertex_colors==*colors,
+        "Cold open after later shapekey editing keeps the same linear RGBA samples");
+
+  document.replace(refined);
+  check(document.wait_mesh()&&document.frame().state->error.empty(),"Unpainted viewport is ready for alpha-aware picking");
+  const auto snapshot=document.frame().surface;
+  const auto id=refined.active().id;
+  const auto range=std::ranges::find(snapshot->ranges,id,&SurfaceRange::object);
+  if(range==snapshot->ranges.end()||!snapshot->picking)
+    throw std::runtime_error("Refined viewport has no packed picking range");
+  bool masked=false,visible=false;
+  for(size_t c=range->first;c<range->first+range->count;c+=3){
+    const auto &mesh=snapshot->mesh;
+    const auto a=mesh.indices[c],b=mesh.indices[c+1],d=mesh.indices[c+2];
+    const float alpha=(snapshot->source_colors[a][3]+snapshot->source_colors[b][3]+snapshot->source_colors[d][3])/3;
+    const auto p=(mesh.positions[a]+mesh.positions[b]+mesh.positions[d])/3;
+    const auto hit=snapshot->picking->raycast(p+Vec3{0,0,.5f},{0,0,-1},1,0,id);
+    if(alpha<.5f){
+      if(hit)throw std::runtime_error("Refined picking ignores vertex alpha at a masked face");
+      masked=true;
+    }else if(hit)visible=true;
+  }
+  check(masked&&visible,"Alpha-aware picking sees the opaque side and passes through the low-alpha side");
+  const auto glb=out/"refined-color.glb";
+  document.export_asset(glb).get();
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  check(cgltf_parse_file(&options,glb.c_str(),&data)==cgltf_result_success,"Independent glTF opens refined RGBA output");
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  check(cgltf_load_buffers(&options,data,glb.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success,"Independent glTF validates refined RGBA export");
+  const cgltf_primitive *primitive=nullptr;
+  for(size_t m=0;m<data->meshes_count;++m)for(size_t p=0;p<data->meshes[m].primitives_count;++p)
+    if(data->meshes[m].primitives[p].targets_count==2)primitive=&data->meshes[m].primitives[p];
+  check(primitive&&primitive->indices&&primitive->material->alpha_mode==cgltf_alpha_mode_mask&&
+        primitive->material->alpha_cutoff==.3f,"Standard GLB preserves the material mask and threshold");
+  const auto *rgba=cgltf_find_accessor(primitive,cgltf_attribute_type_color,0);
+  const auto *positions=cgltf_find_accessor(primitive,cgltf_attribute_type_position,0);
+  check(rgba&&positions&&rgba->type==cgltf_type_vec4&&rgba->count==positions->count,
+        "Standard GLB emits an independently readable linear COLOR_0 VEC4 stream");
+  Mesh emitted;
+  std::vector<Rgba> samples(rgba->count);
+  for(size_t v=0;v<rgba->count;++v){
+    float p[3];
+    if(!cgltf_accessor_read_float(positions,v,p,3)||!cgltf_accessor_read_float(rgba,v,samples[v].data(),4))
+      throw std::runtime_error("Cannot read the exported COLOR_0 or POSITION accessor");
+    emitted.positions.push_back({p[0],p[1],p[2]});
+  }
+  for(size_t c=0;c<primitive->indices->count;++c)
+    emitted.indices.push_back(uint32_t(cgltf_accessor_read_index(primitive->indices,c)));
+  check_refined_color_triangles(emitted,samples);
+}
+
 void imported_workflow(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto source=imported_fixture(out/"original.glb",true,true);
@@ -870,10 +1040,6 @@ void imported_workflow(const std::filesystem::path &out){
   auto unpainted=raw;
   author_shapekey(unpainted,raw.active().id,edit);
   check_imported(raw,unpainted);
-  auto colored=imported_fixture(out/"colored.glb",true,false,true);
-  const auto colored_before=colored.encode();
-  check(refuses([&]{author_shapekey(colored,colored.active().id,edit);},"vertex-color adapter")&&colored.encode()==colored_before,
-        "Nonneutral imported vertex color fails atomically before its separate adapter exists");
   document.replace(unpainted);
   const auto glb=out/"refined-import.glb";
   document.export_asset(glb).get();
@@ -1179,6 +1345,7 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--ui-baked-fixture"){baked_fixture().save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--baked-authoring"){baked_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--refined-color-authoring"){refined_color_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-skin-authoring"){imported_skin_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-rest-authoring"){imported_rest_workflow(argv[2]);return 0;}
   if(argc==3&&(std::string_view(argv[1])=="--ui-refined-rest-fixture"||std::string_view(argv[1])=="--xr-refined-rest-fixture")){
@@ -1228,6 +1395,15 @@ int main(int argc,char **argv) try {
     }
     scene.save(argv[2]);return 0;
   }
+  if(argc==3&&(std::string_view(argv[1])=="--ui-refined-color-fixture"||std::string_view(argv[1])=="--xr-refined-color-fixture")){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    auto scene=imported_fixture(source,true,true,true);
+    if(std::string_view(argv[1])=="--xr-refined-color-fixture"){
+      scene.active().transform.position={-.38f,1.2f,-1.1f};
+      for(const auto &object:scene.objects())if(object.id!=scene.active().id)scene.object(object.id).visible=false;
+    }
+    scene.save(argv[2]);return 0;
+  }
   if(argc==3&&std::string_view(argv[1])=="--topology-bake"){topology_bake_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--ui-cage-fixture"){baked_fixture(true,BakeDependency::Cage).save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--xr-baked-fixture"){
@@ -1245,6 +1421,9 @@ int main(int argc,char **argv) try {
   }
   if(argc==4&&std::string_view(argv[1])=="--verify-imported-ui"){
     check_imported(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-color-ui"){
+    check_refined_colors(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
   }
   if(argc==4&&std::string_view(argv[1])=="--verify-imported-skin-ui"){
     check_imported_binding(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
