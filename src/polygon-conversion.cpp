@@ -22,9 +22,11 @@ void check(const std::function<bool()> &cancelled) {
     throw std::runtime_error("Polygon conversion cancelled");
 }
 bool equal(Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
-bool refined_color_source(const SculptObject &source) {
-  const auto &binding=source.material_bindings;
+bool has_refined_colors(const SourceMaterialBindings *binding) {
   return binding&&binding->normal_frames&&binding->normal_frames->vertex_colors;
+}
+bool refined_color_source(const SculptObject &source) {
+  return has_refined_colors(source.material_bindings.get());
 }
 void transport_policy(const SculptObject &source,
                       const std::function<bool()> &cancelled,
@@ -37,7 +39,7 @@ void transport_policy(const SculptObject &source,
     if(!paint||!paint->source_maps()||paint->paint_sampling_domain()||
        !paint->valid_source_sampling_attachment()||paint->surface_diagnostics().policy!=PaintUvPolicy::Strict||
        (source.polygon&&source.polygon->active)||source.texture_sets||source.appearance||
-       source.material_bindings->has_mtoon||paint->has_physical_emission())
+       source.material_bindings->has_mtoon)
       throw std::logic_error("Refined polygon conversion requires a core PBR source color field and its writable atlas");
     if(paint->color_projection()){
       const auto &binding=*source.material_bindings;
@@ -112,8 +114,17 @@ converted_material(const SculptObject &source,
   if (!source.mesh_active)
     return {};
   if (source.material_bindings) {
-    if (!source.material_bindings->has_mtoon)
-      return {};
+    if (!source.material_bindings->has_mtoon) {
+      if(!source.material_bindings->physical_emission)return {};
+      // Absolute background radiance remains an editable material property.
+      // The original sampler and conversion receipts remain in PolygonOrigin.
+      auto material=std::make_shared<SourceMaterialBindings>();
+      material->has_mtoon=false;
+      material->native_reference=source.material_bindings->native_reference;
+      material->physical_emission=source.material_bindings->physical_emission;
+      material->validate();
+      return material;
+    }
     auto binding =
         std::make_shared<SourceMaterialBindings>(*source.material_bindings);
     // This is an explicit canonical conversion, never a relabelled original
@@ -312,6 +323,16 @@ PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &source,
 }
 PolygonMesh evaluate_polygon_source_topology(const PolygonAuthority&authority,const Mesh&rest,const Mesh&posed,const PolygonLimits&limits){
  return PolygonConversionAccess::evaluated(authority.topology,rest,posed,limits);
+}
+bool polygon_refined_paint_atlas(const SculptObject &object) {
+  if(!object.mesh_active||!object.painted||!object.painted->source_maps()||object.texture_sets||
+     object.painted->paint_sampling_domain())
+    return false;
+  if(refined_color_source(object))return true;
+  return object.polygon&&object.polygon->active&&object.polygon->origin&&
+      has_refined_colors(object.polygon->origin->material_bindings.get())&&
+      !object.painted->source_maps()->uses_alternate_uv()&&
+      !object.painted->color_projection()&&!object.painted->normal_projection();
 }
 bool polygon_conversion_required(const SculptObject &object) {
   const bool current_polygon = object.polygon && object.polygon->active;

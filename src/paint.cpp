@@ -3167,7 +3167,7 @@ struct PolygonPaintAccess {
                                                         BakedNormalInterpretation::CanonicalMikk;
     if(prior.color_interpretation!=BakedColorInterpretation::ResolvedPbr||
        prior.normal_interpretation!=interpretation||
-       prior.normal_authority||prior.normal_field||prior.emission_field||
+       prior.normal_authority||prior.normal_field||
        !source.color_projection_||
        (source.normal_projection_?source.normal_projection_->version!=1:!prior.maps.mtoon_normal.rgba.empty()))
       throw std::invalid_argument("Polygon Bake transfer needs the prepared PBR channels on the original writable grid");
@@ -3176,6 +3176,7 @@ struct PolygonPaintAccess {
     bake->maps.color=prior.maps.pbr_color;
     bake->maps.metal_rough=prior.maps.metal_rough;
     bake->maps.emission=prior.maps.emission;
+    bake->emission_field=prior.emission_field;
     if(!prior.maps.normal.rgba.empty()){
       if(conversion.baked_directions.size()!=surface.texels.size()||!conversion.maps->normal.image)
         throw std::invalid_argument("Polygon Bake transfer lost its sampled UV0 detail");

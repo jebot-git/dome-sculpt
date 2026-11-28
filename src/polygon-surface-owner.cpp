@@ -110,7 +110,12 @@ std::shared_ptr<const PolygonSurfaceOwner> PolygonSurfaceOwner::rebase_before(
  return rebased;
 }
 bool PolygonSurfaceOwner::valid_owner(const std::shared_ptr<const PolygonSurfaceOwner>&p)const noexcept{return p.get()==this&&!self_.expired()&&!self_.owner_before(p)&&!p.owner_before(self_);}
-bool polygon_surface_transfer_required(const SculptObject&o){return o.mesh_active&&o.painted&&(o.painted->paint_sampling_domain()||o.painted->has_physical_emission()||(o.painted->baked()&&o.painted->baked()->normal_field)||(o.material_bindings&&o.material_bindings->polygon_surface_transfer));}
+bool polygon_surface_transfer_required(const SculptObject&o){
+ return o.mesh_active&&o.painted&&(o.painted->paint_sampling_domain()||
+    (o.painted->has_physical_emission()&&!polygon_refined_paint_atlas(o))||
+    (o.painted->baked()&&o.painted->baked()->normal_field)||
+    (o.material_bindings&&o.material_bindings->polygon_surface_transfer));
+}
 void validate_polygon_surface_model(bool active,const PaintedMesh*paint,
  const PolygonAuthority*polygon,const SourceMaterialBindings*binding,
  const DeformationState*deformation,const CreatorAppearance*appearance,bool retained_texture_set){

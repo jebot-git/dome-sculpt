@@ -14,6 +14,9 @@ std::shared_ptr<const PolygonOrigin> capture_polygon_origin(const SculptObject &
 PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &,uint32_t,
     const std::function<bool()> & = {});
 bool polygon_conversion_required(const SculptObject &);
+// Refined sources and their accepted polygon derivatives share a writable
+// paint grid. The detached conversion authenticates the actual source roles.
+bool polygon_refined_paint_atlas(const SculptObject &);
 struct PolygonWorkspaceSource {
   PolygonMesh topology;
   std::shared_ptr<const PolygonColorField> colors;

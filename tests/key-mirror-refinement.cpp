@@ -25,6 +25,8 @@ namespace allocation=mirror_failure;
 #include "polygon-surface-transfer.hpp"
 #include "source-bake-normal.hpp"
 #include "normal-frame-runtime.hpp"
+#include "emission-export.hpp"
+#include "emission-paint-access.hpp"
 #include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
 #include "dome/weight-authoring.hpp"
@@ -1208,6 +1210,83 @@ Scene refined_polygon_fixture(const std::filesystem::path &path,bool immersive=f
   return scene;
 }
 
+void add_polygon_hdr_paint(SculptObject &object){
+  auto binding=std::make_shared<SourceMaterialBindings>(*object.material_bindings);
+  binding->physical_emission=std::array{.65f,.000009f,.2f};
+  object.material_bindings=std::move(binding);
+  object.material.emissive={.025f,.22f,.01f};
+  auto &paint=*object.painted;
+  PaintSettings ink;
+  ink.channel=PaintChannel::Emission;
+  ink.emission_units=PaintEmissionUnits::Physical;
+  ink.emission={31.f,.000035f,2.f};
+  ink.front_only=false;
+  Brush brush;
+  brush.normal={0,0,1};
+  brush.radius=.061f;
+  brush.strength=.41f;
+  for(bool visible:{true,false}){
+    const auto name=visible?"Visible FLOAT paint":"Hidden FLOAT paint";
+    paint.add_layer(name);
+    const float x=visible?-.045f:.046f;
+    brush.from=brush.to={x,x*.65f,0};
+    paint.begin_stroke();paint.stamp(brush,ink);
+    check(paint.end_stroke(),"Refined writable atlas accepts actual FLOAT paint");
+    paint.layer_properties(name,visible,.71f);
+  }
+}
+
+void check_polygon_hdr(const SculptObject &before,const SculptObject &after){
+  const auto &a=*before.painted,&b=*after.painted;
+  const auto &binding=after.material_bindings;
+  check(binding&&binding->physical_emission==before.material_bindings->physical_emission&&
+        binding->physical_emission&& !binding->normal_frames&&!binding->uv_origin,
+        "Native polygon keeps the explicit absolute background and its own material owner");
+  check(a.has_physical_emission()&&b.has_physical_emission()&&a.layers().size()==b.layers().size(),
+        "Native polygon retains its FLOAT emission authority");
+  for(size_t l=0;l<a.layers().size();++l){
+    const auto &old=a.layers()[l],&current=b.layers()[l];
+    check(old.emission_tiles.size()==current.emission_tiles.size(),"FLOAT layer grid remains intact");
+    for(size_t k=0;k<old.emission_tiles.size();++k){
+      const auto &expected=old.emission_tiles[k],&actual=current.emission_tiles[k];
+      if(bool(expected)!=bool(actual))
+        throw std::runtime_error("Polygon conversion changed an editable FLOAT tile");
+      if(expected)for(size_t p=0;p<PaintTile::size*PaintTile::size;++p)
+        if(expected->texel(p)!=actual->texel(p))
+          throw std::runtime_error("Polygon conversion changed editable FLOAT coefficients");
+    }
+  }
+  const auto old=a.baked()?a.baked()->emission_field:nullptr;
+  const auto next=b.baked()?b.baked()->emission_field:nullptr;
+  if(old){
+    check(next&&old->encode()==next->encode()&&b.baked()->maps.emission.rgba.empty(),
+          "Independent FLOAT Bake coverage and coefficients retain their exact field without an RGB8 plane");
+  }else check(!next,"Intrinsic and painted emission remain independently owned");
+
+  auto before_grid=export_emission_raster(before,{},false,a.source_sampling_prepared());
+  auto after_grid=export_emission_raster(after,{},false);
+  const auto r=before_grid.resolution;
+  check(r==after_grid.resolution&&before_grid.version==after_grid.version,"FLOAT export uses the same grid and interpretation");
+  std::vector<EmissionExrPixel> before_samples(size_t(r)*r),after_samples(size_t(r)*r);
+  before_grid.read(0,before_samples);
+  after_grid.read(0,after_samples);
+  const auto pa=EmissionExportAccess::writable_padding(a),pb=EmissionExportAccess::writable_padding(b);
+  size_t samples=0;
+  double maximum_error=0;
+  float brightest=0,smallest=1;
+  for(size_t i=0;i<pa.size();++i){
+    if(pa[i]!=int32_t(i)||pb[i]!=int32_t(i))continue;
+    for(size_t k=0;k<10;++k)maximum_error=std::max(maximum_error,std::abs(double(before_samples[i][k])-after_samples[i][k]));
+    brightest=std::max(brightest,after_samples[i][0]);
+    if(after_samples[i][1]>0)smallest=std::min(smallest,after_samples[i][1]);
+    ++samples;
+  }
+  std::cout<<"POLYGON_HDR samples="<<samples<<" maximum_error="<<maximum_error
+           <<" peak="<<brightest<<" minimum_positive="<<smallest<<std::endl;
+  check(samples>100&&maximum_error==0&&brightest>1&&smallest<1e-4f,
+        "Resolved radiance and all native FLOAT coefficients agree exactly at shared writable texel centers");
+}
+
 void check_polygon_normal_samples(const Scene &before,const Scene &after){
   auto source=before.active();
   if(source.painted->baked()){
@@ -1249,7 +1328,8 @@ void check_polygon_normal_samples(const Scene &before,const Scene &after){
 void check_refined_polygon(const Scene &before,const Scene &after){
   const auto &source=before.active(),&target=after.active();
   check(target.polygon&&target.polygon->colors&&target.polygon->origin&&
-        !target.appearance&&!target.deformation&&!target.material_bindings&&
+        !target.appearance&&!target.deformation&&
+        (!target.material_bindings||target.material_bindings->physical_emission)&&
         target.painted->mesh().indices.size()>source.painted->mesh().indices.size(),
         "Converted polygon owns editable corner colors and new topology");
   check(target.painted->source_maps()->color.image&&target.painted->source_maps()->normal.image&&
@@ -1258,9 +1338,7 @@ void check_refined_polygon(const Scene &before,const Scene &after){
         !target.painted->source_sampling_prepared()&&target.material.alpha==source.material.alpha&&
         target.material.alpha_cutoff==source.material.alpha_cutoff,
         "Converted PBR roles use writable UV0 and retain the alpha mask");
-  PaintImageArchive before_images,after_images;
-  const auto a=source.painted->encode(&before_images),b=target.painted->encode(&after_images);
-  check(paint_fields(a).at("layers")==paint_fields(b).at("layers"),
+  check(paint_fields(source.painted->encode()).at("layers")==paint_fields(target.painted->encode()).at("layers"),
         "Visible and hidden paint tiles are byte-identical after conversion");
   const auto seeded=prepare_polygon_workspace_source(source,true);
   check(std::ranges::equal(seeded.colors->sources(),target.polygon->colors->sources(),
@@ -1271,16 +1349,35 @@ void check_refined_polygon(const Scene &before,const Scene &after){
         std::ranges::any_of(published,[&](Rgba value){return equal_rgba(value,expected_refined_color({},true));}),
         "Both RGBA sides of the refined seam survive as separate logical polygon corners");
   check_polygon_normal_samples(before,after);
+  if(source.painted->has_physical_emission())check_polygon_hdr(source,target);
   auto restored=after;
   restore_polygon_origin(restored,target.id);
   check(restored.encode()==before.encode(),
         "Polygon Restore recovers the exact refined source including artist frames, pose, morphs and paint");
 }
 
-void refined_polygon_workflow(const std::filesystem::path &out){
+void refined_polygon_workflow(const std::filesystem::path &out,bool hdr=false){
   std::filesystem::create_directories(out);
-  const auto source=refined_polygon_fixture(out/"source.glb");
+  auto source=refined_polygon_fixture(out/"source.glb");
+  if(hdr)add_polygon_hdr_paint(source.active());
   const auto encoded=source.encode();
+  if(hdr){
+    SourceUvBakeInput atlas;
+    atlas.paint=source.active().painted;
+    atlas.current_material=source.active().material_bindings;
+    atlas.current_deformation=source.active().deformation;
+    atlas.target=atlas.paint->mesh();
+    atlas.source_vertices.resize(atlas.target.positions.size());
+    std::iota(atlas.source_vertices.begin(),atlas.source_vertices.end(),0u);
+    auto moved=atlas;
+    moved.target.uv[0][0]+=.001f;
+    check(refuses([&]{(void)bake_source_uv(moved);},"exact UV transfer adapter")&&source.encode()==encoded,
+          "A changed layout cannot borrow the exact same-grid FLOAT transport");
+    auto sample=bake_source_uv(atlas);
+    sample.layers.back().emission_tiles.clear();
+    check(refuses([&]{(void)adopt_source_uv_bake(sample);},"FLOAT paint owners")&&source.encode()==encoded,
+          "A detached result cannot discard hidden FLOAT layer owners");
+  }
   Document document;
   document.replace(source);
   const auto ready=[&]{
@@ -1336,6 +1433,8 @@ void refined_polygon_workflow(const std::filesystem::path &out){
   check(cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0)&&
         primitive.material->normal_texture.texture&&primitive.material->alpha_mode==cgltf_alpha_mode_mask,
         "Standard GLB retains polygon COLOR_0, the rebased normal map and alpha mask");
+  if(hdr)check(Scene::load(glb).encode()==accepted.encode(),
+              "The FLOAT emission package recovers the native polygon and its Restore source");
 }
 
 Scene prepared_polygon_fixture(const std::filesystem::path &path,bool normal,bool immersive=false){
@@ -1359,13 +1458,17 @@ Scene prepared_polygon_fixture(const std::filesystem::path &path,bool normal,boo
   return scene;
 }
 
-Scene baked_polygon_fixture(const std::filesystem::path &path,bool immersive=false,bool fractional=false,bool portable=true){
+Scene baked_polygon_fixture(const std::filesystem::path &path,bool immersive=false,bool fractional=false,bool portable=true,bool hdr=false){
   auto scene=refined_color_bake_fixture(path);
   const auto donor=scene.active().bake_recipe->source.object;
   auto &high=scene.object(donor);
   auto mesh=high.painted->mesh();
   mesh.normals.assign(mesh.positions.size(),normalized(Vec3{-.32f,.27f,1}));
   high.painted=PaintedMesh::from_mesh(std::move(mesh),64,{});
+  if(hdr){
+    high.material.emissive={14.f,.00006f,1.7f};
+    add_polygon_hdr_paint(scene.active());
+  }
   auto settings=scene.active().bake_recipe->settings;
   settings.prepare_normals=portable;
   bake_object(scene,donor,settings);
@@ -1373,10 +1476,22 @@ Scene baked_polygon_fixture(const std::filesystem::path &path,bool immersive=fal
   check(target.painted->color_projection()&&bool(target.painted->normal_projection())==portable&&target.painted->baked()&&
         !target.painted->baked()->maps.normal.rgba.empty(),
         "Ordinary Bake owns distinct prepared PBR material and detail");
+  if(hdr)check(bool(target.painted->baked()->emission_field),"The actual Bake produces independent FLOAT emission");
   if(fractional){
     auto layer=*target.painted->baked();
     for(size_t at=0;at<layer.coverage.size();++at)
       if(layer.coverage[at]&&at%3!=0)layer.coverage[at]=at%3==1?64:153;
+    if(hdr){
+      const auto radiance=layer.emission_field;
+      layer.emission_field=BakedEmissionField::generate_compact(target.painted->resolution(),[&](size_t at){
+        auto value=radiance->texel(at);
+        const float weight=at%3==1?.0025f:at%3==2?.59f:1.f;
+        value.coverage*=weight;
+        for(auto &k:value.legacy)k*=weight;
+        for(auto &k:value.absolute)k*=weight;
+        return value;
+      });
+    }
     target.painted=target.painted->snapshot();
     target.painted->clear_bake();
     target.painted->install_bake(std::move(layer));
@@ -1525,7 +1640,8 @@ void check_prepared_polygon_color(const SculptObject &a,const SculptObject &b){
 
 void check_prepared_polygon(const Scene &before,const Scene &after){
   const auto &a=before.active(),&b=after.active();
-  check(b.polygon&&b.polygon->origin&&!b.polygon->colors&&!b.material_bindings&&!b.deformation&&
+  check(b.polygon&&b.polygon->origin&&!b.polygon->colors&&!b.deformation&&
+        (!b.material_bindings||b.material_bindings->physical_emission)&&
         !b.painted->color_projection()&&!b.painted->normal_projection()&&
         b.painted->mesh().indices.size()>a.painted->mesh().indices.size(),
         "Accepted prepared material owns edited polygons and a single active PBR color path");
@@ -1559,6 +1675,7 @@ void check_prepared_polygon(const Scene &before,const Scene &after){
   check_prepared_polygon_color(a,b);
   check_polygon_normal_samples(before,after);
   if(a.painted->baked()) check_baked_polygon_normals(before,after);
+  if(a.painted->has_physical_emission())check_polygon_hdr(a,b);
   auto restored=after;
   restore_polygon_origin(restored,b.id);
   check(restored.encode()==before.encode(),"Restore recovers the original color projection, both layer planes and live pose");
@@ -1572,11 +1689,12 @@ void check_cleared_polygon(const Scene &source,const Scene &accepted,const Scene
   intrinsic.active().painted->clear_bake();
   check_prepared_polygon_color(intrinsic.active(),cleared.active());
   check_polygon_normal_samples(source,cleared);
+  if(intrinsic.active().painted->has_physical_emission())check_polygon_hdr(intrinsic.active(),cleared.active());
 }
 
-void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool baked=false,bool extrude=false){
+void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool baked=false,bool extrude=false,bool hdr=false){
   std::filesystem::create_directories(out);
-  const auto source=baked?baked_polygon_fixture(out/"source.glb",extrude,!extrude,normal):
+  const auto source=baked?baked_polygon_fixture(out/"source.glb",extrude,!extrude,normal,hdr):
                           prepared_polygon_fixture(out/"source.glb",normal);
   const auto original=source.encode();
   Document document;
@@ -1627,6 +1745,8 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool
         "Standard GLB uses the resolved PBR atlas, normal and alpha mask without a second vertex modulation");
   if(baked){
     const auto endpoint_bytes=endpoint.encode();
+    if(hdr)check(Scene::load(glb).encode()==endpoint_bytes,
+                 "The standard GLB FLOAT package reopens the edited polygon and its active Bake exactly");
     const auto package=out/"baked-editable.glb";
     document.export_asset(package,AssetExportFormat::EditableGlb256).get();
     check(Scene::load(package).encode()==endpoint_bytes,
@@ -1642,6 +1762,28 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool
     check(document.undo()&&document.copy_scene().encode()==endpoint_bytes&&
           document.redo()&&document.copy_scene().encode()==cleared.encode(),
           "Clear Bake has exact Undo and Redo");
+    if(hdr){
+      Document repeated;
+      repeated.replace(endpoint.snapshot());
+      repeated.begin_polygon(false);
+      const auto wait=[&]{
+        if(!repeated.wait_polygon()||!repeated.frame().state->error.empty())
+          throw std::runtime_error("Second FLOAT polygon edit: "+repeated.frame().state->error);
+      };
+      wait();
+      repeated.edit_polygon(PolygonAction::Edges);wait();
+      repeated.edit_polygon(PolygonAction::SelectAll);wait();
+      repeated.edit_polygon(PolygonAction::CutEdges);wait();
+      repeated.end_polygon(true);wait();
+      const auto second=repeated.copy_scene();
+      check(second.active().painted->mesh().indices.size()>endpoint.active().painted->mesh().indices.size(),
+            "The converted FLOAT material can be edited again on its ordinary polygon workspace");
+      check_polygon_hdr(endpoint.active(),second.active());
+      repeated.restore_polygon_source();
+      check(repeated.wait_asset()&&repeated.wait_mesh()&&repeated.frame().state->error.empty()&&
+            repeated.copy_scene().encode()==original,
+            "A second HDR topology edit retains the same complete first Restore source");
+    }
     document.restore_polygon_source();
     check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty()&&
           document.copy_scene().encode()==original,
@@ -2016,6 +2158,18 @@ int main(int argc,char **argv) try {
     prepared_polygon_workflow(out/"canonical",false,true);
     prepared_polygon_workflow(out/"portable",true,true);
     prepared_polygon_workflow(out/"extruded",true,true,true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--hdr-polygon-authoring"){
+    const auto out=std::filesystem::path(argv[2]);
+    refined_polygon_workflow(out/"unbaked",true);
+    prepared_polygon_workflow(out/"canonical",false,true,false,true);
+    prepared_polygon_workflow(out/"portable",true,true,false,true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--hdr-polygon-xr-fixture"){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    baked_polygon_fixture(source,true,false,true,true).save(argv[2]);
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--baked-polygon-xr-fixture"){

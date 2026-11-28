@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
  refined=os.environ.get('DOME_POLYGON_XR_REFINED')=='1'
  prepared=os.environ.get('DOME_POLYGON_XR_PREPARED')=='1'
  baked=os.environ.get('DOME_POLYGON_XR_BAKED')=='1'
+ hdr=os.environ.get('DOME_POLYGON_XR_HDR')=='1'
  helper=binary.parent/'dome-sculpt-polygon-document-test';fixture=root/'source.dsculpt'
  fixture_helper=binary.parent/'dome-sculpt-polygon-color-document-test' if colored else helper
  fixture_option='--xr-fixture'
@@ -26,11 +27,13 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
   fixture_helper=binary.parent/'dome-sculpt-key-mirror-refinement-test'
   fixture_option='--prepared-polygon-xr-fixture' if prepared else '--refined-polygon-xr-fixture'
   if baked:fixture_option='--baked-polygon-xr-fixture'
+  if hdr:fixture_option='--hdr-polygon-xr-fixture'
  subprocess.run([str(fixture_helper),fixture_option,str(fixture)],env=env,check=True)
  if colored or refined:env['DOME_XR_FIXTURE_POLYGON_COLOR']='1'
  def inspect(path):
   scene=json.loads(subprocess.check_output([str(helper),'--inspect',str(path)],env=env))
-  volumes=[o['volume'] for o in scene['objects']]+scene.get('polygon_sources',{}).get('volumes',[])
+  payload=scene.get('payload',scene)
+  volumes=[o['volume'] for o in payload['objects']]+payload.get('polygon_sources',{}).get('volumes',[])
   for volume in volumes:
    volume['samples'].sort()
    for layer in volume.get('sculpt_layers',[]):layer['delta'].sort()
@@ -55,6 +58,7 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
    verified=subprocess.run([str(fixture_helper),verify_option,str(fixture),str(target)],env=env)
    appearance='prepared color, paint and normal detail' if prepared else 'refined RGBA sides, paint and sampled normals'
    if baked:appearance='separate baked color, paint and normal detail'
+   if hdr:appearance='editable FLOAT paint and independent baked radiance'
    check(verified.returncode==0,'Tracked polygon extrusion preserves '+appearance+' and the complete Restore source')
    check(r.get('polygon_edit_ready') is True and r.get('polygon_pressure_samples',0)>0,'Actual enabled Apply follows completed topology preparation and real pressure selection')
   elif mode=='accept':
