@@ -7,11 +7,13 @@ namespace dome::paint_compute {class MaterialAtlas;}
 namespace dome::detail {
 class AffineInteractionFrame;
 class PaintOverlayPacket;
+enum class SourceBakeNormalPurpose { Bake, PolygonConversion };
 struct SourceBakeNormalOptions {
  size_t max_working_bytes=256*1024*1024;
  std::function<bool()> cancelled;
  const AffineInteractionFrame *placement=nullptr;
  std::shared_ptr<const std::vector<std::array<float,2>>> authored_mtoon_uv1{};
+ SourceBakeNormalPurpose purpose=SourceBakeNormalPurpose::Bake;
 };
 // Actual artist-frame roles after morph, skin and placement evaluation.
 // Only the capture function can pair a resolver with prepared material data.

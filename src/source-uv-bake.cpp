@@ -717,6 +717,42 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
 SourceUvBakeResult bake_source_uv(const SourceUvBakeInput &input,const SourceUvBakeOptions &options) {
   return bake_source_uv_impl(input,options,true);
 }
+static PaintSourceTexture resolve_polygon_base_color(const Mesh &mesh,const PaintSourceMaps &source,
+    const PaintColorProjection &projection,Budget &budget) {
+  auto resolution=projection.vertex_rgba->width;
+  if(source.color.image)resolution=std::max({resolution,source.color.image->width,source.color.image->height});
+  const auto pixels=size_t(resolution)*resolution;
+  if(pixels>budget.o.max_image_pixels||pixels*4>budget.o.max_output_bytes-budget.r.image_bytes||
+     pixels*4>=budget.o.max_working_bytes)
+    throw std::length_error("Prepared polygon color conversion exceeds its output budget");
+
+  auto bounded=budget.o;
+  bounded.max_working_bytes-=pixels*4;
+  Budget work{bounded,budget.r};
+  auto layout=raster(mesh,resolution,false,true,work);
+  auto image=std::make_shared<Image>(Image{resolution,resolution,std::vector<uint8_t>(pixels*4)});
+  PaintSourceTexture vertex;
+  vertex.image=projection.vertex_rgba;
+  vertex.wrap_s=vertex.wrap_t=33071;
+  vertex.min_filter=vertex.mag_filter=9729;
+  const std::array roles{RasterImageRole{&source.color,true},RasterImageRole{&vertex,false}};
+  sample_material_raster(mesh,source,layout,roles,work,[&](size_t texel,const auto &samples){
+    work.work();
+    for(size_t channel=0;channel<4;++channel){
+      const float linear=samples[0][channel]*samples[1][channel];
+      image->rgba[texel*4+channel]=byte(channel<3?linear_to_srgb(linear):linear);
+    }
+  });
+  visit_material_padding(layout,work,[&](size_t texel,size_t owner){
+    std::copy_n(image->rgba.begin()+owner*4,4,image->rgba.begin()+texel*4);
+  });
+  budget.r.image_bytes+=pixels*4;
+  PaintSourceTexture result;
+  result.image=std::move(image);
+  result.wrap_s=result.wrap_t=33071;
+  result.min_filter=result.mag_filter=9729;
+  return result;
+}
 std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
     const SculptObject &source,const AffineTransform &world,const std::function<bool()> &cancelled) {
   const auto &rest=source.painted->mesh();
@@ -725,6 +761,15 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   options.cancelled=cancelled;
   SourceUvBakeResult samples;
   auto maps=[&]{
+    if(const auto &projection=source.painted->color_projection()){
+      // Prepared UV0 roles already own the editable atlas. Fold the prepared
+      // vertex factor into just the intrinsic PBR color, below all paint.
+      auto result=std::make_shared<PaintSourceMaps>(raw);
+      Budget budget{options,samples};
+      result->color=resolve_polygon_base_color(rest,raw,*projection,budget);
+      result->normal={};
+      return result;
+    }
     SourceUvBakeInput input;
     input.paint=source.painted;
     input.current_material=source.material_bindings;
@@ -742,8 +787,16 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   // The polygon normal basis is the visible triangle's geometric UV0 frame.
   // Evaluate the original posed artist frame in the same placement, using
   // the original normal image and UV set, before encoding in that basis.
+  auto normal_role=raw.normal;
+  if(const auto &prepared=source.painted->normal_projection()){
+    // Unbaked projection version 1 addresses the current writable UV0.
+    normal_role={};
+    normal_role.image=prepared->pbr;
+    normal_role.wrap_s=normal_role.wrap_t=33071;
+    normal_role.min_filter=normal_role.mag_filter=9729;
+  }
   auto resolution=source.painted->resolution();
-  if(raw.normal.image)resolution=std::max({resolution,raw.normal.image->width,raw.normal.image->height});
+  if(normal_role.image)resolution=std::max({resolution,normal_role.image->width,normal_role.image->height});
   const auto pixel_count=size_t(resolution)*resolution;
   if(pixel_count>options.max_image_pixels||pixel_count*4>options.max_output_bytes-samples.image_bytes)
     throw std::length_error("Polygon sampled normal conversion exceeds its output budget");
@@ -757,8 +810,8 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   const size_t normal_budget=(options.max_working_bytes-fixed-raster_bytes)/2;
   const auto placement=AffineInteractionFrame(world);
   const auto normal=source_bake_normals(source,{},SourceBakeNormalOptions{
-      normal_budget,cancelled,&placement});
-  if(!normal||(raw.normal.image&&!normal.accepts_filtered_textures()))
+      normal_budget,cancelled,&placement,{},SourceBakeNormalPurpose::PolygonConversion});
+  if(!normal||(normal_role.image&&!normal.accepts_filtered_textures()))
     throw std::invalid_argument("Polygon normal conversion lost its actual posed artist frame");
   options.max_working_bytes-=fixed+normal_budget;
   Budget budget{options,samples};
@@ -782,11 +835,11 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   constexpr std::array<uint8_t,4> neutral{128,128,255,255};
   for(size_t i=0;i<pixel_count;++i)
     std::copy(neutral.begin(),neutral.end(),projected.rgba.begin()+i*4);
-  const std::array roles{RasterImageRole{&raw.normal,false}};
+  const std::array roles{RasterImageRole{&normal_role,false}};
   sample_material_raster(rest,raw,layout,roles,budget,[&](size_t at,const auto &values){
     budget.work();
     const auto &hit=layout.hits[at];
-    const auto direction=raw.normal.image
+    const auto direction=normal_role.image
         ?normal.with_filtered_textures(hit.face,hit.bary,{values[0],{}})[0]
         :normal(hit.face,hit.bary)[0];
     const auto encoded=encode_normal_bake(bases[hit.face],direction);

@@ -1213,6 +1213,7 @@ void check_polygon_normal_samples(const Scene &before,const Scene &after){
   const auto world=before.world_matrix(source.id);
   const auto frame=AffineInteractionFrame(world);
   SourceBakeNormalOptions work;work.placement=&frame;
+  work.purpose=SourceBakeNormalPurpose::PolygonConversion;
   const auto original=source_bake_normals(source,{},work);
   const auto &image=*after.active().painted->source_maps()->normal.image;
   unsigned checked=0;
@@ -1329,6 +1330,141 @@ void refined_polygon_workflow(const std::filesystem::path &out){
   check(cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0)&&
         primitive.material->normal_texture.texture&&primitive.material->alpha_mode==cgltf_alpha_mode_mask,
         "Standard GLB retains polygon COLOR_0, the rebased normal map and alpha mask");
+}
+
+Scene prepared_polygon_fixture(const std::filesystem::path &path,bool normal,bool immersive=false){
+  auto scene=refined_polygon_fixture(path,immersive);
+  auto &actor=scene.active();
+  auto prepared=prepare_source_colors({actor.painted,actor.appearance,
+      actor.material_bindings,actor.deformation,actor.material,{}});
+  check(prepared.converted&&prepared.paint->color_projection(),
+        "Fixture owns a real refined PBR preparation on the writable atlas");
+  actor.painted=std::move(prepared.paint);
+  actor.material_bindings=std::move(prepared.material_bindings);
+  if(normal){
+    auto framed=prepare_source_normals({actor.painted,actor.appearance,
+        actor.material_bindings,actor.deformation,actor.material,{}});
+    check(framed.converted&&framed.paint->normal_projection()&&framed.paint->normal_projection()->version==1,
+          "Fixture owns its unbaked portable normal preparation");
+    actor.painted=std::move(framed.paint);
+    actor.material_bindings=std::move(framed.material_bindings);
+  }
+  scene.validate();
+  return scene;
+}
+
+void check_prepared_polygon(const Scene &before,const Scene &after){
+  const auto &a=before.active(),&b=after.active();
+  check(b.polygon&&b.polygon->origin&&!b.polygon->colors&&!b.material_bindings&&!b.deformation&&
+        !b.painted->color_projection()&&!b.painted->normal_projection()&&
+        b.painted->mesh().indices.size()>a.painted->mesh().indices.size(),
+        "Accepted prepared material owns edited polygons and a single active PBR color path");
+  check(b.material.color==a.material.color&&b.material.alpha==a.material.alpha&&
+        b.material.alpha_cutoff==a.material.alpha_cutoff&&
+        b.painted->active_layer()==a.painted->active_layer()&&
+        b.painted->layers().size()==a.painted->layers().size(),
+        "Material factors, mask policy and layer selection survive");
+  size_t painted=0;
+  for(size_t l=0;l<a.painted->layers().size();++l){
+    const auto &old=a.painted->layers()[l],&current=b.painted->layers()[l];
+    check(old.id==current.id&&old.name==current.name&&old.visible==current.visible&&old.opacity==current.opacity&&
+          current.pbr_tiles.empty()&&current.tiles.size()==old.tiles.size(),
+          "Prepared layer keeps its ID, order, opacity and visibility");
+    for(size_t t=0;t<old.tiles.size();++t){
+      if(bool(old.tiles[t])!=bool(current.tiles[t]))
+        throw std::runtime_error("Prepared polygon conversion changed sparse tile allocation");
+      if(!old.tiles[t])continue;
+      for(size_t p=0;p<old.tiles[t]->pixels.size();++p){
+        auto expected=old.tiles[t]->pixels[p];
+        if(old.pbr_tiles[t])
+          std::copy(old.pbr_tiles[t]->pixels[p].begin(),old.pbr_tiles[t]->pixels[p].end(),expected.data.begin());
+        if(expected!=current.tiles[t]->pixels[p])
+          throw std::runtime_error("Prepared polygon conversion changed a layer channel");
+        if(expected.data[9])++painted;
+      }
+    }
+  }
+  check(painted>20,"Visible and hidden layers retain their exact prepared RGBA, channels, masks and coverage");
+
+  const auto original=a.painted->preview(a.material);
+  const auto current=b.painted->preview(b.material);
+  const auto &rest=a.painted->mesh();
+  const auto &expected=original->pbr_color;
+  const auto &actual=current->color;
+  check(actual.width==expected.width&&actual.height==expected.height,"Prepared color uses the same writable grid");
+  unsigned samples=0,mask_disagreements=0;
+  int maximum_byte_error=0;
+  for(size_t c=0;c<rest.indices.size();c+=3){
+    const auto u=rest.uv[rest.indices[c]],v=rest.uv[rest.indices[c+1]],w=rest.uv[rest.indices[c+2]];
+    const float ux=v[0]-u[0],uy=v[1]-u[1],vx=w[0]-u[0],vy=w[1]-u[1];
+    const float determinant=ux*vy-uy*vx;
+    for(uint32_t y=0;y<actual.height;++y)for(uint32_t x=0;x<actual.width;++x){
+      const float s=(x+.5f)/actual.width-u[0],t=(y+.5f)/actual.height-u[1];
+      const float q=(s*vy-t*vx)/determinant,r=(ux*t-uy*s)/determinant;
+      if(std::min({q,r,1-q-r})<.08f)continue;
+      const auto off=(size_t(y)*actual.width+x)*4;
+      for(size_t k=0;k<4;++k)
+        maximum_byte_error=std::max(maximum_byte_error,std::abs(int(actual.rgba[off+k])-expected.rgba[off+k]));
+      mask_disagreements+=(actual.rgba[off+3]/255.f>=a.material.alpha_cutoff)!=
+                          (expected.rgba[off+3]/255.f>=a.material.alpha_cutoff);
+      ++samples;
+    }
+  }
+  std::cout<<"PREPARED_POLYGON_COLOR samples="<<samples<<" max_byte_error="<<maximum_byte_error
+           <<" mask_disagreements="<<mask_disagreements<<std::endl;
+  check(samples>100&&maximum_byte_error<=2&&!mask_disagreements,
+        "Converted PBR RGBA and mask agree with the prepared viewport at covered texel centers");
+  check_polygon_normal_samples(before,after);
+  auto restored=after;
+  restore_polygon_origin(restored,b.id);
+  check(restored.encode()==before.encode(),"Restore recovers the original color projection, both layer planes and live pose");
+}
+
+void prepared_polygon_workflow(const std::filesystem::path &out,bool normal){
+  std::filesystem::create_directories(out);
+  const auto source=prepared_polygon_fixture(out/"source.glb",normal);
+  const auto original=source.encode();
+  Document document;
+  document.replace(source);
+  check(refuses([&]{document.begin_polygon(false);},"Convert with retained source"),
+        "Prepared polygon conversion requires the retained-source consent");
+  const auto ready=[&]{
+    if(!document.wait_polygon()||!document.frame().state->error.empty())
+      throw std::runtime_error("Prepared polygon edit: "+document.frame().state->error);
+  };
+  const auto cut=[&]{
+    document.begin_polygon(true);ready();
+    document.edit_polygon(PolygonAction::Edges);ready();
+    document.edit_polygon(PolygonAction::SelectAll);ready();
+    document.edit_polygon(PolygonAction::CutEdges);ready();
+    check(document.frame().state->polygon->changed,"Prepared material supports native edge subdivision");
+  };
+  cut();document.end_polygon(false);ready();
+  check(document.copy_scene().encode()==original&&!document.frame().state->can_undo,
+        "Cancelling a changed prepared draft preserves the project exactly");
+  cut();document.end_polygon(true);
+  const auto project=out/"prepared-polygons.dsculpt";
+  document.save_async(project).get();ready();
+  if(!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Prepared polygon viewport: "+document.frame().state->error);
+  const auto endpoint=Scene::load(project);
+  check_prepared_polygon(source,endpoint);
+  check(document.undo()&&document.copy_scene().encode()==original&&document.redo()&&
+        document.copy_scene().encode()==endpoint.encode(),
+        "Apply and ordered Save commit a single exact global history step");
+  const auto glb=out/"prepared-polygons.glb";
+  document.export_asset(glb).get();
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  auto parsed=cgltf_parse_file(&options,glb.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,glb.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success,"Independent glTF validates the converted prepared material");
+  const auto &p=data->meshes[0].primitives[0];
+  check(p.material->alpha_mode==cgltf_alpha_mode_mask&&p.material->normal_texture.texture&&
+        p.material->pbr_metallic_roughness.base_color_texture.texture&&
+        !cgltf_find_accessor(&p,cgltf_attribute_type_color,0),
+        "Standard GLB uses the resolved PBR atlas, normal and alpha mask without a second vertex modulation");
 }
 
 void imported_workflow(const std::filesystem::path &out){
@@ -1687,6 +1823,21 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--refined-color-authoring"){refined_color_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--refined-color-bake"){refined_color_bake_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--refined-polygon-authoring"){refined_polygon_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--prepared-polygon-authoring"){
+    const auto out=std::filesystem::path(argv[2]);
+    prepared_polygon_workflow(out/"color",false);
+    prepared_polygon_workflow(out/"color-normal",true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--prepared-polygon-xr-fixture"){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    prepared_polygon_fixture(source,true,true).save(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-prepared-polygon-ui"){
+    check_prepared_polygon(Scene::load(argv[2]),Scene::load(argv[3]));
+    return 0;
+  }
   if(argc==3&&std::string_view(argv[1])=="--refined-polygon-xr-fixture"){
     auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
     refined_polygon_fixture(source,true).save(argv[2]);

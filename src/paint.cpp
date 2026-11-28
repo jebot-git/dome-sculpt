@@ -3125,11 +3125,13 @@ std::shared_ptr<PaintedMesh> adopt_key_paint_geometry(const PaintedMesh &paint,c
 std::shared_ptr<PaintedMesh> adopt_key_source_geometry(const PaintedMesh &paint,const SourceMaterialBindings &binding,const CreatorAppearance *appearance,const DeformationState *deformation,const std::function<bool()> &cancelled){return SourceKeyPaintAccess::source(paint,binding,appearance,deformation,cancelled);}
 }
 struct PolygonPaintAccess {
-  static void validate(const PaintedMesh &source,const std::function<bool()> &cancelled) {
+  static void validate(const PaintedMesh &source,const std::function<bool()> &cancelled,
+                       bool resolve_color=false) {
     if(source.editing_)throw std::logic_error("Finish the paint stroke before rebuilding polygon geometry");
     if(source.paint_sampling_domain())throw std::logic_error("Polygon topology changes require an explicit retained paint-domain adapter");
-    if(source.color_projection_)throw std::logic_error("Polygon topology changes cannot yet preserve this mesh's prepared source colors");
-    if(source.normal_projection_)throw std::logic_error("Polygon topology changes require explicit prepared-normal frame transport");
+    if(source.color_projection_&&!resolve_color)throw std::logic_error("Polygon topology changes cannot yet preserve this mesh's prepared source colors");
+    if(source.normal_projection_&&(!resolve_color||source.normal_projection_->version!=1))
+      throw std::logic_error("Polygon topology changes require explicit prepared-normal frame transport");
     if(source.revision_==UINT64_MAX)throw std::overflow_error("Paint geometry identity exhausted");
     if(cancelled&&cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
   }
@@ -3160,7 +3162,8 @@ struct PolygonPaintAccess {
   static std::shared_ptr<PaintedMesh> rebuild(const PaintedMesh &source, Mesh target,
       const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={},
       std::shared_ptr<const PaintSourceMaps> resolved={}) {
-    validate(source,options.cancelled);
+    const bool resolve_color=resolved&&source.color_projection_;
+    validate(source,options.cancelled,resolve_color);
     if(resolved){
       if(resolved->uses_alternate_uv()||source.baked())
         throw std::invalid_argument("Polygon source conversion requires resolved UV0 texture roles and an unbaked paint grid");
@@ -3168,7 +3171,32 @@ struct PolygonPaintAccess {
     }
     auto surface=std::make_shared<PaintedMesh::SurfaceMap>(std::move(target),source.resolution(),options);
     if(!parent_faces.empty())verify_grid(*source.surface_,*surface,parent_faces,options.cancelled);
-    return publish(source,std::move(surface),resolved?std::move(resolved):source.source_maps_,options.cancelled);
+    auto result=publish(source,std::move(surface),
+        resolved?std::move(resolved):source.source_maps_,options.cancelled);
+    if(!resolve_color)return result;
+
+    // This portable PBR surface has a single color plane. The origin keeps
+    // both prepared and unmodulated planes for each layer, including hidden ones.
+    for(auto &layer:result->layers_){
+      if(layer.pbr_tiles.size()!=layer.tiles.size())
+        throw std::invalid_argument("Prepared polygon paint has an incomplete PBR layer grid");
+      for(size_t t=0;t<layer.tiles.size();++t){
+        if(options.cancelled&&options.cancelled())
+          throw std::runtime_error("Prepared polygon paint conversion cancelled");
+        if(!layer.pbr_tiles[t])continue; // Same fallback used by PBR compositing.
+        if(!layer.tiles[t])throw std::invalid_argument("Prepared PBR tile has no editable layer owner");
+        auto tile=std::make_shared<PaintTile>(*layer.tiles[t]);
+        for(size_t p=0;p<tile->pixels.size();++p)
+          std::copy(layer.pbr_tiles[t]->pixels[p].begin(),layer.pbr_tiles[t]->pixels[p].end(),
+                    tile->pixels[p].data.begin());
+        layer.tiles[t]=std::move(tile);
+      }
+      layer.pbr_tiles.clear();
+    }
+    result->color_projection_.reset();
+    result->normal_projection_.reset();
+    result->allocated_color_tiles_=0;
+    return result;
   }
   static std::shared_ptr<PaintedMesh> rebuild_source(const PaintedMesh &source,const PaintedMesh &prepared,
       const SourcePaintOptions &options,std::span<const uint32_t> parents) {

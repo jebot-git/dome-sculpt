@@ -17,12 +17,13 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
  env={**hardware_environment(),'XR_RUNTIME_JSON':str(manifest),'LP_NUM_THREADS':'2','HOME':directory,'XDG_RUNTIME_DIR':directory,'XDG_CONFIG_HOME':directory+'/config','XDG_STATE_HOME':directory+'/state'}
  colored=os.environ.get('DOME_POLYGON_XR_COLOR')=='1'
  refined=os.environ.get('DOME_POLYGON_XR_REFINED')=='1'
+ prepared=os.environ.get('DOME_POLYGON_XR_PREPARED')=='1'
  helper=binary.parent/'dome-sculpt-polygon-document-test';fixture=root/'source.dsculpt'
  fixture_helper=binary.parent/'dome-sculpt-polygon-color-document-test' if colored else helper
  fixture_option='--xr-fixture'
  if refined:
   fixture_helper=binary.parent/'dome-sculpt-key-mirror-refinement-test'
-  fixture_option='--refined-polygon-xr-fixture'
+  fixture_option='--prepared-polygon-xr-fixture' if prepared else '--refined-polygon-xr-fixture'
  subprocess.run([str(fixture_helper),fixture_option,str(fixture)],env=env,check=True)
  if colored or refined:env['DOME_XR_FIXTURE_POLYGON_COLOR']='1'
  def inspect(path):
@@ -48,8 +49,10 @@ with tempfile.TemporaryDirectory(prefix='dome-polygon-xr-') as directory:
    check(r.get('polygon_source_ready') is True and r.get('polygon_selection_ready') is True,'Polygon '+mode+' waits for the actual prepared workspace and its enabled operation control')
   if mode=='accept' and refined:
    accepted=after
-   verified=subprocess.run([str(fixture_helper),'--verify-refined-polygon-ui',str(fixture),str(target)],env=env)
-   check(verified.returncode==0,'Tracked polygon extrusion preserves refined RGBA sides, paint, sampled normals and the complete Restore source')
+   verify_option='--verify-prepared-polygon-ui' if prepared else '--verify-refined-polygon-ui'
+   verified=subprocess.run([str(fixture_helper),verify_option,str(fixture),str(target)],env=env)
+   appearance='prepared color, paint and normal detail' if prepared else 'refined RGBA sides, paint and sampled normals'
+   check(verified.returncode==0,'Tracked polygon extrusion preserves '+appearance+' and the complete Restore source')
    check(r.get('polygon_edit_ready') is True and r.get('polygon_pressure_samples',0)>0,'Actual enabled Apply follows completed topology preparation and real pressure selection')
   elif mode=='accept':
    accepted=after;obj=after['objects'][0];authority=after['polygon_sources']['authorities'][obj['polygon']]

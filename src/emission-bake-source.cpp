@@ -182,11 +182,14 @@ struct ImportedBakedNormal {
   }
 };
 
-const char *source_normal_domain_error(const SculptObject &object,bool prepared,bool writable) noexcept {
+const char *source_normal_domain_error(const SculptObject &object,bool prepared,bool writable,
+    SourceBakeNormalPurpose purpose=SourceBakeNormalPurpose::Bake) noexcept {
   const auto &binding=object.material_bindings;
   const auto canonical=binding->canonical_attributes;
   const auto event=object.painted?object.painted->baked():nullptr;
   const auto field=event?event->normal_field:nullptr;
+  const bool prepared_polygon=purpose==SourceBakeNormalPurpose::PolygonConversion&&
+      object.painted&&object.painted->color_projection()&&!event&&!binding->has_mtoon;
   if(canonical&&(binding->has_mtoon||object.appearance||binding->normal_preparation||
       !canonical->valid_owner(canonical)||(field&&field->origin()!=canonical)||
       (binding->canonical_uv&&binding->canonical_uv->origin()!=canonical)))
@@ -196,14 +199,19 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
     if(normal.canonical_conversion||
        (!writable&&normal.sampling_domain&&normal.sampling_domain->metadata_sampling_domain))
       return "Prepared source normal fields require their actual material authority";
-    if(binding->sampling_reparameterized&&!normal.uv_reprojection&&!normal.sampling_domain)
-      return "Prepared source UV reparameterization lost its owning normal/material recipe";
+    if(binding->sampling_reparameterized&&!normal.uv_reprojection&&!normal.sampling_domain){
+      // Color resolution can precede normal preparation in the same UV0
+      // atlas. The normal recipe itself witnesses that atlas in this case.
+      if(!prepared_polygon||!binding->color_preparation||!normal.original_material||
+         normal.original_material->color_preparation!=binding->color_preparation)
+        return "Prepared source UV reparameterization lost its owning normal/material recipe";
+    }
   }
   if(!object.mesh_active||!object.painted||!object.painted->valid_source_sampling_attachment()||
      (binding->canonical_uv&&!canonical)||(object.painted->paint_sampling_domain()&&!writable)||
      (binding->native_paint_frames&&!binding->native_paint_sampling)||
      bool(binding->normal_preparation)!=bool(object.painted->normal_projection())||
-     (!canonical&&!writable&&object.painted->color_projection())||
+     (!canonical&&!writable&&object.painted->color_projection()&&!prepared_polygon)||
      (event&&((!prepared&&!framed_source_bake(object)&&!event->maps.normal.rgba.empty()&&
        event->normal_interpretation!=BakedNormalInterpretation::NativeAttributes)||(field&&!canonical)||
       (!prepared&&event->normal_authority))))
@@ -472,7 +480,9 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     return {};
   }
   const bool prepared=object.painted&&object.painted->normal_projection()&&binding->normal_preparation;
-  if(const auto error=source_normal_domain_error(object,prepared,bool(domain)))throw std::invalid_argument(error);
+  if(const auto error=source_normal_domain_error(object,prepared,bool(domain),options.purpose))throw std::invalid_argument(error);
+  if(options.purpose==SourceBakeNormalPurpose::PolygonConversion&&object.painted->color_projection())
+    source_paint_pairing(object.painted.get(),binding.get(),object.appearance.get(),false);
   const auto preparation=prepared?binding->normal_preparation:nullptr;
   const auto retained=prepared?object.painted->normal_projection()->sampling_domain:nullptr;
   const auto canonical_uv=canonical?binding->canonical_uv:nullptr;
@@ -599,7 +609,11 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   stop();std::shared_ptr<const std::array<std::vector<NormalBakeVertex>,2>> immutable=std::move(vertices);
   const auto packet=coordinates.packet;
   SourceBakeNormalResolver::TextureUv texture_uv;
-  if(!prepared&&!field&&!native_normal.image&&(!source8||!typed)) {
+  if(prepared&&!retained&&!typed&&options.purpose==SourceBakeNormalPurpose::PolygonConversion){
+    texture_uv=[coordinates](unsigned,uint32_t triangle,std::array<float,3> bary) {
+      return coordinates.coordinates(triangle,bary,0,false);
+    };
+  }else if(!prepared&&!field&&!native_normal.image&&(!source8||!typed)) {
     texture_uv=[coordinates,typed,derivative=bool(source8)](unsigned role,uint32_t triangle,std::array<float,3> bary) {
       if(derivative)
         return source_texture_uv(*coordinates.mesh,*coordinates.maps,coordinates.maps->normal.texcoord,triangle,bary);

@@ -3,6 +3,7 @@
 #include "polygon-conversion.hpp"
 #include "document-authority.hpp"
 #include "dome/humanoid-creator.hpp"
+#include "dome/color-preparation.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/polygon-source.hpp"
@@ -12,6 +13,7 @@
 #include "polygon-paint.hpp"
 #include "current-colors.hpp"
 #include "source-colors.hpp"
+#include "source-paint-pairing.hpp"
 #include <map>
 namespace dome {
 namespace {
@@ -32,12 +34,23 @@ void transport_policy(const SculptObject &source,
     return;
   if(refined_color_source(source)) {
     const auto &paint=source.painted;
-    if(!current_colors||!paint||!paint->source_maps()||paint->baked()||paint->color_projection()||
-       paint->normal_projection()||paint->paint_sampling_domain()||
+    if(!paint||!paint->source_maps()||paint->baked()||paint->paint_sampling_domain()||
        !paint->valid_source_sampling_attachment()||paint->surface_diagnostics().policy!=PaintUvPolicy::Strict||
        (source.polygon&&source.polygon->active)||source.texture_sets||source.appearance||
-       source.material_bindings->has_mtoon)
+       source.material_bindings->has_mtoon||paint->has_physical_emission())
       throw std::logic_error("Refined polygon conversion requires an unbaked core PBR source color field and its writable atlas");
+    if(paint->color_projection()){
+      const auto &binding=*source.material_bindings;
+      if(current_colors||!binding.color_preparation||
+         binding.color_preparation->receipt.source_field!=SourceColorField::RefinedRest||
+         paint->source_sampling_prepared()||paint->source_maps()->uses_alternate_uv()||
+         (paint->normal_projection()&&paint->normal_projection()->version!=1))
+        throw std::logic_error("Prepared polygon conversion requires the resolved refined PBR atlas");
+      detail::source_paint_pairing(paint.get(),&binding,nullptr,false);
+      binding.color_preparation->validate_current(paint->mesh(),nullptr,cancelled);
+    }else if(!current_colors||paint->normal_projection()){
+      throw std::logic_error("Refined polygon conversion requires its current corner colors");
+    }
     return;
   }
   if (source.mesh_active && source.painted && source.painted->source_maps()) {
@@ -360,6 +373,8 @@ prepare_polygon_workspace_source(const SculptObject &source, bool convert,
   check(cancelled);
   if(source.mesh_active&&refined_color_source(source)){
     if(!convert)throw std::logic_error("Convert with retained source before editing refined vertex colors");
+    if(source.painted&&source.painted->color_projection())
+      return {prepare_polygon_workspace_topology(source,convert,cancelled),{}};
     transport_policy(source,cancelled,true);
     return capture_refined_polygon(source,PolygonLimits{.cancelled=cancelled});
   }

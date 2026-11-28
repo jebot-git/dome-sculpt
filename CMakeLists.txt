@@ -1341,6 +1341,9 @@ if(DOME_BUILD_UI OR DOME_BUILD_XR OR BUILD_TESTING)
         add_test(NAME refined-polygon-openxr COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/polygon-xr.py $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/refined-polygon-xr)
         set_tests_properties(refined-polygon-openxr PROPERTIES TIMEOUT 360
           ENVIRONMENT "DOME_POLYGON_XR_REFINED=1;DOME_POLYGON_XR_MODES=accept,cancel,restore")
+        add_test(NAME prepared-polygon-openxr COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/polygon-xr.py $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/prepared-polygon-xr)
+        set_tests_properties(prepared-polygon-openxr PROPERTIES TIMEOUT 360
+          ENVIRONMENT "DOME_POLYGON_XR_REFINED=1;DOME_POLYGON_XR_PREPARED=1;DOME_POLYGON_XR_MODES=accept,cancel,restore")
         add_test(NAME bake-policy-openxr COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/bake-policy-xr.py $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/bake-policy-xr)
         add_test(NAME procedural-openxr COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/procedural-xr.py $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/procedural-xr)
         add_test(NAME resolution-openxr COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/resolution-xr.py $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/resolution-xr)
@@ -1546,7 +1549,7 @@ endif()
 # A login session can inherit older same-SONAME FLTK libraries. Exercise the
 # toolkit selected at configure time, not the login session's installation.
 if(BUILD_TESTING AND TARGET dome-sculpt AND DOME_BUILD_XR)
-  set_tests_properties(corner-color-uv23-xr import-atlas-openxr openxr-client resolution-openxr procedural-openxr bake-policy-openxr polygon-openxr polygon-color-openxr refined-polygon-openxr PROPERTIES ENVIRONMENT_MODIFICATION
+  set_tests_properties(corner-color-uv23-xr import-atlas-openxr openxr-client resolution-openxr procedural-openxr bake-policy-openxr polygon-openxr polygon-color-openxr refined-polygon-openxr prepared-polygon-openxr PROPERTIES ENVIRONMENT_MODIFICATION
     "LD_LIBRARY_PATH=path_list_prepend:$<TARGET_FILE_DIR:fltk::fltk-shared>")
 endif()
 if(TARGET dome-sculpt)
@@ -4047,6 +4050,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-polygon COMMAND dome-sculpt-key-mirror-refinement-test
     --refined-polygon-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-polygon")
   set_tests_properties(key-mirror-refinement-polygon PROPERTIES TIMEOUT 180)
+  add_test(NAME key-mirror-refinement-prepared-polygon COMMAND dome-sculpt-key-mirror-refinement-test
+    --prepared-polygon-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-prepared-polygon")
+  set_tests_properties(key-mirror-refinement-prepared-polygon PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)
