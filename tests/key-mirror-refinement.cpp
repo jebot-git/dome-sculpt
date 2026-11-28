@@ -20,9 +20,11 @@ namespace allocation=mirror_failure;
 #include "import-skin-fixtures.hpp"
 #include "source-rigid-pose.hpp"
 #include "affine-interaction.hpp"
+#include "affine-surface.hpp"
 #include "polygon-conversion.hpp"
 #include "polygon-surface-transfer.hpp"
 #include "source-bake-normal.hpp"
+#include "normal-frame-runtime.hpp"
 #include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
 #include "dome/weight-authoring.hpp"
@@ -1207,7 +1209,11 @@ Scene refined_polygon_fixture(const std::filesystem::path &path,bool immersive=f
 }
 
 void check_polygon_normal_samples(const Scene &before,const Scene &after){
-  const auto &source=before.active();
+  auto source=before.active();
+  if(source.painted->baked()){
+    source.painted=source.painted->snapshot();
+    source.painted->clear_bake();
+  }
   const auto &mesh=source.painted->mesh();
   const auto pose=source.deformation->preview(mesh);
   const auto world=before.world_matrix(source.id);
@@ -1353,6 +1359,170 @@ Scene prepared_polygon_fixture(const std::filesystem::path &path,bool normal,boo
   return scene;
 }
 
+Scene baked_polygon_fixture(const std::filesystem::path &path,bool immersive=false,bool fractional=false,bool portable=true){
+  auto scene=refined_color_bake_fixture(path);
+  const auto donor=scene.active().bake_recipe->source.object;
+  auto &high=scene.object(donor);
+  auto mesh=high.painted->mesh();
+  mesh.normals.assign(mesh.positions.size(),normalized(Vec3{-.32f,.27f,1}));
+  high.painted=PaintedMesh::from_mesh(std::move(mesh),64,{});
+  auto settings=scene.active().bake_recipe->settings;
+  settings.prepare_normals=portable;
+  bake_object(scene,donor,settings);
+  auto &target=scene.active();
+  check(target.painted->color_projection()&&bool(target.painted->normal_projection())==portable&&target.painted->baked()&&
+        !target.painted->baked()->maps.normal.rgba.empty(),
+        "Ordinary Bake owns distinct prepared PBR material and detail");
+  if(fractional){
+    auto layer=*target.painted->baked();
+    for(size_t at=0;at<layer.coverage.size();++at)
+      if(layer.coverage[at]&&at%3!=0)layer.coverage[at]=at%3==1?64:153;
+    target.painted=target.painted->snapshot();
+    target.painted->clear_bake();
+    target.painted->install_bake(std::move(layer));
+  }
+  if(immersive){
+    target.transform.position={-.35f,-.10f,0};
+    target.transform.scale=2.5f;
+  }
+  scene.validate();
+  return scene;
+}
+
+void check_baked_polygon_normals(const Scene &before,const Scene &after){
+  auto source=before.active();
+  const auto &target=after.active();
+  const auto bake=source.painted->baked(),output=target.painted->baked();
+  check(output&&output->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+        output->coverage==bake->coverage&&output->maps.color.rgba==bake->maps.pbr_color.rgba&&
+        output->maps.metal_rough.rgba==bake->maps.metal_rough.rgba&&
+        output->maps.emission.rgba==bake->maps.emission.rgba&&output->maps.pbr_color.rgba.empty(),
+        "Converted Bake retains exact coverage, resolved color, ORM and emission under the editable layers");
+  const auto baked_image=source.painted->preview(source.material);
+  const auto converted_image=target.painted->preview(target.material);
+  source.painted=source.painted->snapshot();
+  source.painted->clear_bake();
+  const auto source_world=AffineInteractionFrame(before.world_matrix(source.id));
+  const auto target_world=AffineInteractionFrame(after.world_matrix(target.id));
+  SourceBakeNormalOptions work;
+  work.placement=&source_world;
+  work.purpose=SourceBakeNormalPurpose::PolygonConversion;
+  const auto model=source_bake_normals(source,{},work);
+  const auto &a=source.painted->mesh(),&b=target.painted->mesh();
+  const auto tangents=tangent_corners(b);
+  const bool portable=bool(source.painted->normal_projection());
+  const auto pose=source.deformation->preview(a);
+  PosedNormalFrames original_columns;
+  const auto frames=source.material_bindings->normal_frames;
+  std::vector<Tangent> original_tangents;
+  if(!portable){
+    if(frames->canonical){
+      NormalFrameLayout layout;
+      layout.vertices=a.indices;
+      layout.corners.resize(a.indices.size());
+      std::iota(layout.corners.begin(),layout.corners.end(),0u);
+      original_columns=normal_frame_preview(*frames,layout,source.deformation.get(),{},4);
+      original_tangents=original_columns.tangents[2];
+    }else original_tangents=tangent_corners(pose);
+  }
+  const auto r=target.painted->resolution();
+  const auto bary=[](const Mesh &m,size_t face,float x,float y){
+    const auto u=m.uv[m.indices[face*3]],v=m.uv[m.indices[face*3+1]],w=m.uv[m.indices[face*3+2]];
+    const float ux=v[0]-u[0],uy=v[1]-u[1],vx=w[0]-u[0],vy=w[1]-u[1],det=ux*vy-uy*vx;
+    if(std::abs(det)<1e-9f)return std::array{-1.f,-1.f,-1.f};
+    const float s=x-u[0],t=y-u[1],q=(s*vy-t*vx)/det,d=(ux*t-uy*s)/det;
+    return std::array{1-q-d,q,d};
+  };
+  const auto filtered=[](const Image &image,size_t offset){
+    const auto at=offset*4;
+    return std::array{image.rgba.at(at)/255.f,image.rgba.at(at+1)/255.f,image.rgba.at(at+2)/255.f,1.f};
+  };
+  double worst=0,largest_effect=0;
+  size_t samples=0,fractional_samples=0;
+  for(size_t y=0;y<r;++y)for(size_t x=0;x<r;++x){
+    const auto at=y*r+x;
+    if(!bake->coverage[at])continue;
+    const float u=(x+.5f)/r,v=(y+.5f)/r;
+    for(size_t f=0;f<a.indices.size()/3;++f){
+      const auto bs=bary(a,f,u,v);
+      if(std::ranges::min(bs)<.06f)continue;
+      for(size_t g=0;g<b.indices.size()/3;++g){
+        const auto bt=bary(b,g,u,v);
+        if(std::ranges::min(bt)<.06f)continue;
+        std::array<NormalBakeVertex,3> columns;
+        for(size_t k=0;k<3;++k){
+          const auto c=g*3+k;
+          const auto n=placed_normal(target_world,b.normals[b.indices[c]]);
+          const auto t=placed_tangent(target_world,tangents[c]);
+          columns[k]=normal_bake_vertex(n,{t[0],t[1],t[2]},t[3],NormalVertexBitangent::RawCross);
+        }
+        const auto basis=normal_bake_basis(columns,{bt[0],bt[1],bt[2]},NormalFragmentBasis::RawColumns);
+        const auto rgb=filtered(converted_image->normal,at);
+        const auto actual=normalized(basis.t*(rgb[0]*2-1)+basis.b*(rgb[1]*2-1)+basis.n*(rgb[2]*2-1));
+        const auto intrinsic=model(uint32_t(f),bs)[0];
+        Vec3 expected;
+        if(portable){
+          expected=model.with_filtered_textures(uint32_t(f),bs,{filtered(baked_image->normal,at),{}})[0];
+        }else{
+          for(size_t k=0;k<3;++k){
+            const auto c=f*3+k;
+            const auto n=frames->canonical?original_columns.normals[2][c]:pose.normals[a.indices[c]];
+            const auto t=placed_tangent(source_world,original_tangents[c]);
+            columns[k]=normal_bake_vertex(placed_normal(source_world,n),{t[0],t[1],t[2]},t[3],
+                                          NormalVertexBitangent::RawCross);
+          }
+          const auto old=normal_bake_basis(columns,{bs[0],bs[1],bs[2]},NormalFragmentBasis::RawColumns);
+          const auto detail=filtered(bake->maps.normal,at);
+          const auto baked_normal=normalized(old.t*(detail[0]*2-1)+old.b*(detail[1]*2-1)+old.n*(detail[2]*2-1));
+          const auto weight=bake->coverage[at]/255.f;
+          expected=normalized(intrinsic*(1-weight)+baked_normal*weight);
+        }
+        worst=std::max(worst,std::atan2(double(length(cross(actual,expected))),double(dot(actual,expected))));
+        largest_effect=std::max(largest_effect,double(length(expected-intrinsic)));
+        fractional_samples+=bake->coverage[at]<255;
+        ++samples;
+        break;
+      }
+      break;
+    }
+  }
+  std::cout<<"BAKED_POLYGON_NORMAL samples="<<samples<<" fractional="<<fractional_samples
+           <<" maximum_radians="<<worst<<" largest_effect="<<largest_effect<<std::endl;
+  check(samples>100&&worst<.03&&largest_effect>.12,
+        "The converted Bake retains visibly distinct normal detail at covered texel centers");
+}
+
+void check_prepared_polygon_color(const SculptObject &a,const SculptObject &b){
+  const auto original=a.painted->preview(a.material);
+  const auto current=b.painted->preview(b.material);
+  const auto &rest=a.painted->mesh();
+  const auto &expected=original->pbr_color;
+  const auto &actual=current->color;
+  check(actual.width==expected.width&&actual.height==expected.height,"Prepared color uses the same writable grid");
+  unsigned samples=0,mask_disagreements=0;
+  int maximum_byte_error=0;
+  for(size_t c=0;c<rest.indices.size();c+=3){
+    const auto u=rest.uv[rest.indices[c]],v=rest.uv[rest.indices[c+1]],w=rest.uv[rest.indices[c+2]];
+    const float ux=v[0]-u[0],uy=v[1]-u[1],vx=w[0]-u[0],vy=w[1]-u[1];
+    const float determinant=ux*vy-uy*vx;
+    for(uint32_t y=0;y<actual.height;++y)for(uint32_t x=0;x<actual.width;++x){
+      const float s=(x+.5f)/actual.width-u[0],t=(y+.5f)/actual.height-u[1];
+      const float q=(s*vy-t*vx)/determinant,r=(ux*t-uy*s)/determinant;
+      if(std::min({q,r,1-q-r})<.08f)continue;
+      const auto off=(size_t(y)*actual.width+x)*4;
+      for(size_t k=0;k<4;++k)
+        maximum_byte_error=std::max(maximum_byte_error,std::abs(int(actual.rgba[off+k])-expected.rgba[off+k]));
+      mask_disagreements+=(actual.rgba[off+3]/255.f>=a.material.alpha_cutoff)!=
+                          (expected.rgba[off+3]/255.f>=a.material.alpha_cutoff);
+      ++samples;
+    }
+  }
+  std::cout<<"PREPARED_POLYGON_COLOR samples="<<samples<<" max_byte_error="<<maximum_byte_error
+           <<" mask_disagreements="<<mask_disagreements<<std::endl;
+  check(samples>100&&maximum_byte_error<=2&&!mask_disagreements,
+        "Converted PBR RGBA and mask agree with the prepared viewport at covered texel centers");
+}
+
 void check_prepared_polygon(const Scene &before,const Scene &after){
   const auto &a=before.active(),&b=after.active();
   check(b.polygon&&b.polygon->origin&&!b.polygon->colors&&!b.material_bindings&&!b.deformation&&
@@ -1386,43 +1556,28 @@ void check_prepared_polygon(const Scene &before,const Scene &after){
   }
   check(painted>20,"Visible and hidden layers retain their exact prepared RGBA, channels, masks and coverage");
 
-  const auto original=a.painted->preview(a.material);
-  const auto current=b.painted->preview(b.material);
-  const auto &rest=a.painted->mesh();
-  const auto &expected=original->pbr_color;
-  const auto &actual=current->color;
-  check(actual.width==expected.width&&actual.height==expected.height,"Prepared color uses the same writable grid");
-  unsigned samples=0,mask_disagreements=0;
-  int maximum_byte_error=0;
-  for(size_t c=0;c<rest.indices.size();c+=3){
-    const auto u=rest.uv[rest.indices[c]],v=rest.uv[rest.indices[c+1]],w=rest.uv[rest.indices[c+2]];
-    const float ux=v[0]-u[0],uy=v[1]-u[1],vx=w[0]-u[0],vy=w[1]-u[1];
-    const float determinant=ux*vy-uy*vx;
-    for(uint32_t y=0;y<actual.height;++y)for(uint32_t x=0;x<actual.width;++x){
-      const float s=(x+.5f)/actual.width-u[0],t=(y+.5f)/actual.height-u[1];
-      const float q=(s*vy-t*vx)/determinant,r=(ux*t-uy*s)/determinant;
-      if(std::min({q,r,1-q-r})<.08f)continue;
-      const auto off=(size_t(y)*actual.width+x)*4;
-      for(size_t k=0;k<4;++k)
-        maximum_byte_error=std::max(maximum_byte_error,std::abs(int(actual.rgba[off+k])-expected.rgba[off+k]));
-      mask_disagreements+=(actual.rgba[off+3]/255.f>=a.material.alpha_cutoff)!=
-                          (expected.rgba[off+3]/255.f>=a.material.alpha_cutoff);
-      ++samples;
-    }
-  }
-  std::cout<<"PREPARED_POLYGON_COLOR samples="<<samples<<" max_byte_error="<<maximum_byte_error
-           <<" mask_disagreements="<<mask_disagreements<<std::endl;
-  check(samples>100&&maximum_byte_error<=2&&!mask_disagreements,
-        "Converted PBR RGBA and mask agree with the prepared viewport at covered texel centers");
+  check_prepared_polygon_color(a,b);
   check_polygon_normal_samples(before,after);
+  if(a.painted->baked()) check_baked_polygon_normals(before,after);
   auto restored=after;
   restore_polygon_origin(restored,b.id);
   check(restored.encode()==before.encode(),"Restore recovers the original color projection, both layer planes and live pose");
 }
 
-void prepared_polygon_workflow(const std::filesystem::path &out,bool normal){
+void check_cleared_polygon(const Scene &source,const Scene &accepted,const Scene &cleared){
+  auto expected=accepted.snapshot();
+  expected.active().painted->clear_bake();
+  check(cleared.encode()==expected.encode(),"Clear Bake changes only the independently owned contribution");
+  auto intrinsic=source.snapshot();
+  intrinsic.active().painted->clear_bake();
+  check_prepared_polygon_color(intrinsic.active(),cleared.active());
+  check_polygon_normal_samples(source,cleared);
+}
+
+void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool baked=false,bool extrude=false){
   std::filesystem::create_directories(out);
-  const auto source=prepared_polygon_fixture(out/"source.glb",normal);
+  const auto source=baked?baked_polygon_fixture(out/"source.glb",extrude,!extrude,normal):
+                          prepared_polygon_fixture(out/"source.glb",normal);
   const auto original=source.encode();
   Document document;
   document.replace(source);
@@ -1434,10 +1589,15 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal){
   };
   const auto cut=[&]{
     document.begin_polygon(true);ready();
-    document.edit_polygon(PolygonAction::Edges);ready();
-    document.edit_polygon(PolygonAction::SelectAll);ready();
-    document.edit_polygon(PolygonAction::CutEdges);ready();
-    check(document.frame().state->polygon->changed,"Prepared material supports native edge subdivision");
+    if(extrude){
+      document.polygon_pointer({0,0,.75f},{0,0,-1},PolygonAction::Pick);ready();
+      document.edit_polygon(PolygonAction::Extrude);ready();
+    }else{
+      document.edit_polygon(PolygonAction::Edges);ready();
+      document.edit_polygon(PolygonAction::SelectAll);ready();
+      document.edit_polygon(PolygonAction::CutEdges);ready();
+    }
+    check(document.frame().state->polygon->changed,"Prepared material supports native polygon topology edits");
   };
   cut();document.end_polygon(false);ready();
   check(document.copy_scene().encode()==original&&!document.frame().state->can_undo,
@@ -1465,6 +1625,28 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal){
         p.material->pbr_metallic_roughness.base_color_texture.texture&&
         !cgltf_find_accessor(&p,cgltf_attribute_type_color,0),
         "Standard GLB uses the resolved PBR atlas, normal and alpha mask without a second vertex modulation");
+  if(baked){
+    const auto endpoint_bytes=endpoint.encode();
+    const auto package=out/"baked-editable.glb";
+    document.export_asset(package,AssetExportFormat::EditableGlb256).get();
+    check(Scene::load(package).encode()==endpoint_bytes,
+          "Editable GLB retains the active bake and the original baked source on cold Open");
+    check(document.frame().state->can_clear_bake,"Converted topology enables the ordinary Clear Bake command");
+    document.clear_bake();
+    const auto cleared_path=out/"cleared.dsculpt";
+    document.save_async(cleared_path).get();
+    if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+      throw std::runtime_error("Clear Bake: "+document.frame().state->error);
+    const auto cleared=Scene::load(cleared_path);
+    check_cleared_polygon(source,endpoint,cleared);
+    check(document.undo()&&document.copy_scene().encode()==endpoint_bytes&&
+          document.redo()&&document.copy_scene().encode()==cleared.encode(),
+          "Clear Bake has exact Undo and Redo");
+    document.restore_polygon_source();
+    check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty()&&
+          document.copy_scene().encode()==original,
+          "Restore after Clear Bake recovers the exact original baked project");
+  }
 }
 
 void imported_workflow(const std::filesystem::path &out){
@@ -1827,6 +2009,22 @@ int main(int argc,char **argv) try {
     const auto out=std::filesystem::path(argv[2]);
     prepared_polygon_workflow(out/"color",false);
     prepared_polygon_workflow(out/"color-normal",true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--baked-polygon-authoring"){
+    const auto out=std::filesystem::path(argv[2]);
+    prepared_polygon_workflow(out/"canonical",false,true);
+    prepared_polygon_workflow(out/"portable",true,true);
+    prepared_polygon_workflow(out/"extruded",true,true,true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--baked-polygon-xr-fixture"){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    baked_polygon_fixture(source,true).save(argv[2]);
+    return 0;
+  }
+  if(argc==5&&std::string_view(argv[1])=="--verify-cleared-polygon-ui"){
+    check_cleared_polygon(Scene::load(argv[2]),Scene::load(argv[3]),Scene::load(argv[4]));
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--prepared-polygon-xr-fixture"){

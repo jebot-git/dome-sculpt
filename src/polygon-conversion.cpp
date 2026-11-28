@@ -34,11 +34,11 @@ void transport_policy(const SculptObject &source,
     return;
   if(refined_color_source(source)) {
     const auto &paint=source.painted;
-    if(!paint||!paint->source_maps()||paint->baked()||paint->paint_sampling_domain()||
+    if(!paint||!paint->source_maps()||paint->paint_sampling_domain()||
        !paint->valid_source_sampling_attachment()||paint->surface_diagnostics().policy!=PaintUvPolicy::Strict||
        (source.polygon&&source.polygon->active)||source.texture_sets||source.appearance||
        source.material_bindings->has_mtoon||paint->has_physical_emission())
-      throw std::logic_error("Refined polygon conversion requires an unbaked core PBR source color field and its writable atlas");
+      throw std::logic_error("Refined polygon conversion requires a core PBR source color field and its writable atlas");
     if(paint->color_projection()){
       const auto &binding=*source.material_bindings;
       if(current_colors||!binding.color_preparation||
@@ -48,7 +48,16 @@ void transport_policy(const SculptObject &source,
         throw std::logic_error("Prepared polygon conversion requires the resolved refined PBR atlas");
       detail::source_paint_pairing(paint.get(),&binding,nullptr,false);
       binding.color_preparation->validate_current(paint->mesh(),nullptr,cancelled);
-    }else if(!current_colors||paint->normal_projection()){
+      if(const auto bake=paint->baked()){
+        const auto interpretation=paint->normal_projection()?BakedNormalInterpretation::PreparedAttributes:
+                                                               BakedNormalInterpretation::CanonicalMikk;
+        if(bake->color_interpretation!=BakedColorInterpretation::ResolvedPbr||
+           bake->normal_interpretation!=interpretation||bake->normal_authority||bake->normal_field||
+           (!paint->normal_projection()&&!bake->maps.mtoon_normal.rgba.empty()))
+          throw std::logic_error("Refined polygon Bake transfer requires prepared core PBR color and supported normals on the writable atlas");
+        bake->validate(paint->resolution());
+      }
+    }else if(!current_colors||paint->normal_projection()||paint->baked()){
       throw std::logic_error("Refined polygon conversion requires its current corner colors");
     }
     return;
@@ -504,8 +513,8 @@ static void adopt_polygon_edit_impl(Scene &scene,uint64_t id,const PolygonMesh &
     options.policy =
         retain_paint ? PaintUvPolicy::PolygonAuthored : PaintUvPolicy::Strict;
     if(conversion&&refined_color_source(current)){
-      auto maps=detail::resolve_polygon_source_maps(current,scene.world_matrix(id),cancelled);
-      target.painted=polygon_paint_geometry(*current.painted,std::move(mesh),std::move(maps),options);
+      auto material=detail::resolve_polygon_source_maps(current,scene.world_matrix(id),cancelled);
+      target.painted=polygon_paint_geometry(*current.painted,std::move(mesh),std::move(material),options);
     } else if (retain_paint) {
       target.painted=polygon_paint_geometry(*current.painted,std::move(mesh),options);
     } else {

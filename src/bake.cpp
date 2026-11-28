@@ -414,24 +414,6 @@ void pad_texel(BakeResult &result,const BakeOptions &o,std::vector<std::array<fl
 }
 
 void pad(BakeResult &result,const BakeOptions &o,std::vector<std::array<float,3>> &emission) {
-#ifdef DOME_BAKE_RAY_REFERENCE
-  auto n=o.resolution; std::deque<std::pair<uint32_t,uint32_t>> queue;
-  for (uint32_t i=0;i<result.coverage.size();++i) if (result.coverage[i]==1) queue.push_back({i,0});
-  uint64_t visited=0;
-  while (!queue.empty()) {
-    auto [at,distance]=queue.front(); queue.pop_front();
-    if (!(visited++%256)) cancel(o);
-    if (distance>=o.padding) continue;
-    int x=int(at%n),y=int(at/n);
-    for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
-      if ((!dx&&!dy)||x+dx<0||x+dx>=int(n)||y+dy<0||y+dy>=int(n)) continue;
-      auto target=uint32_t((y+dy)*int(n)+x+dx);
-      if (result.coverage[target]) continue; // Never cover a miss or another island.
-      pad_texel(result,o,emission,at,target);
-      queue.push_back({target,distance+1});
-    }
-  }
-#else
   if(result.projected==result.coverage.size())return;
   detail::bake_padding::resolve(o.resolution,o.padding,result.coverage,[&](auto pairs){
     for(const auto [target,source]:pairs){
@@ -441,9 +423,40 @@ void pad(BakeResult &result,const BakeOptions &o,std::vector<std::array<float,3>
       pad_texel(result,o,emission,source,target);
     }
   },o.cancelled);
-#endif
 }
 } // namespace
+#ifdef DOME_BAKE_RAY_REFERENCE
+void detail::bake_padding::resolve(uint32_t resolution,uint32_t radius,
+    std::span<const uint8_t> coverage,const Apply &apply,const std::function<bool()> &cancelled){
+  if(resolution<8||resolution>4096||radius>64||coverage.size()!=size_t(resolution)*resolution||!apply)
+    throw std::invalid_argument("Invalid Bake padding request");
+  if(!radius)return;
+  const auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Mesh baking cancelled");};
+  auto visited=std::vector<uint8_t>(coverage.begin(),coverage.end());
+  struct Entry {uint32_t at,source,distance;};
+  std::deque<Entry> queue;
+  for(uint32_t at=0;at<coverage.size();++at)
+    if(coverage[at]==1)queue.push_back({at,at,0});
+  uint64_t samples=0;
+  while(!queue.empty()){
+    const auto [at,source,distance]=queue.front();
+    queue.pop_front();
+    if((samples++%256)==0)stop();
+    if(distance>=radius)continue;
+    const int n=int(resolution),x=int(at%resolution),y=int(at/resolution);
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+      if((!dx&&!dy)||x+dx<0||x+dx>=n||y+dy<0||y+dy>=n)continue;
+      const auto target=uint32_t((y+dy)*n+x+dx);
+      if(visited[target])continue;
+      visited[target]=2;
+      const Pixel pixel{target,source};
+      apply(std::span(&pixel,1));
+      queue.push_back({target,source,distance+1});
+    }
+  }
+  stop();
+}
+#endif
 std::vector<uint8_t> detail::map_bake_writability(const Mesh &paint,const Mesh &normal,
     uint32_t paint_resolution,std::span<const uint8_t> writable,const BakeOptions &o,
     std::span<const uint32_t> faces,uint64_t &raster_samples){

@@ -3159,20 +3159,92 @@ struct PolygonPaintAccess {
     if(cancelled&&cancelled())throw std::runtime_error("Polygon paint preparation cancelled");
     return result;
   }
+  static std::shared_ptr<const BakedTextures> rebase_bake(const PaintedMesh &source,
+      const PaintedMesh::SurfaceMap &surface,const detail::PolygonPaintConversion &conversion,
+      const std::function<bool()> &cancelled) {
+    const auto &prior=*source.baked_;
+    const auto interpretation=source.normal_projection_?BakedNormalInterpretation::PreparedAttributes:
+                                                        BakedNormalInterpretation::CanonicalMikk;
+    if(prior.color_interpretation!=BakedColorInterpretation::ResolvedPbr||
+       prior.normal_interpretation!=interpretation||
+       prior.normal_authority||prior.normal_field||prior.emission_field||
+       !source.color_projection_||
+       (source.normal_projection_?source.normal_projection_->version!=1:!prior.maps.mtoon_normal.rgba.empty()))
+      throw std::invalid_argument("Polygon Bake transfer needs the prepared PBR channels on the original writable grid");
+    auto bake=std::make_shared<BakedTextures>();
+    bake->coverage=prior.coverage;
+    bake->maps.color=prior.maps.pbr_color;
+    bake->maps.metal_rough=prior.maps.metal_rough;
+    bake->maps.emission=prior.maps.emission;
+    if(!prior.maps.normal.rgba.empty()){
+      if(conversion.baked_directions.size()!=surface.texels.size()||!conversion.maps->normal.image)
+        throw std::invalid_argument("Polygon Bake transfer lost its sampled UV0 detail");
+      bake->maps.normal=blank_image(source.resolution(),true);
+      const auto &mesh=surface.mesh;
+      const auto corners=tangent_corners(mesh,cancelled);
+      for(size_t at=0;at<surface.texels.size();++at){
+        if((at&1023)==0)paint_compute::checkpoint(cancelled);
+        const auto &texel=surface.texels[at];
+        if(!texel.covered()||!bake->coverage[at])continue;
+        const auto value=conversion.baked_directions[at];
+        const auto magnitude=length(value);
+        if(magnitude<1e-8f)
+          throw std::invalid_argument("Polygon Bake transfer lacks a source frame at a covered texel");
+        const auto unit=value/magnitude;
+        const float rgba[]={unit.x*.5f+.5f,unit.y*.5f+.5f,unit.z*.5f+.5f,1};
+        const auto target_basis=[&](const auto &candidate){
+          const std::array bary{candidate.bary[0],candidate.bary[1],1-candidate.bary[0]-candidate.bary[1]};
+          return std::pair{tangent_frame(mesh,corners,candidate.face,bary),
+              detail::source_sampled_normal(mesh,*conversion.maps,candidate.face,bary,1,rgba)};
+        };
+        const auto [frame,direction]=target_basis(texel);
+        const auto tangent=frame.to_tangent(direction)*magnitude;
+        auto *encoded=bake->maps.normal.rgba.data()+at*4;
+        encoded[0]=byte(tangent.x*.5f+.5f);
+        encoded[1]=byte(tangent.y*.5f+.5f);
+        encoded[2]=byte(tangent.z*.5f+.5f);
+        const Vec3 decoded{encoded[0]*(2.f/255)-1,encoded[1]*(2.f/255)-1,encoded[2]*(2.f/255)-1};
+        const auto verify=[&](const TangentFrame &basis,Vec3 expected){
+          const auto actual=basis.to_world(decoded);
+          if(std::atan2(length(cross(expected,actual)),dot(expected,actual))>.02f)
+            throw std::invalid_argument("Polygon baked normal conversion exceeds the atlas encoding tolerance");
+        };
+        verify(frame,direction);
+        // Extrusion can move one face away from its old UV edge. Test every
+        // recipient of that texel before retaining a common encoded sample.
+        const auto linked=surface.linked.find(uint32_t(at));
+        if(linked!=surface.linked.end()){
+          for(auto node=linked->second.first;node!=UINT32_MAX;node=surface.extra[node].next){
+            const auto [basis,expected]=target_basis(surface.extra[node].texel);
+            verify(basis,expected);
+          }
+        }
+      }
+      for(size_t at=0;at<surface.padding.size();++at){
+        if((at&1023)==0)paint_compute::checkpoint(cancelled);
+        const auto owner=surface.padding[at];
+        if(owner>=0&&size_t(owner)!=at)
+          std::copy_n(bake->maps.normal.rgba.data()+size_t(owner)*4,4,bake->maps.normal.rgba.data()+at*4);
+      }
+    }
+    bake->validate(source.resolution());
+    return bake;
+  }
   static std::shared_ptr<PaintedMesh> rebuild(const PaintedMesh &source, Mesh target,
       const PaintSurfaceOptions &options,std::span<const uint32_t> parent_faces={},
-      std::shared_ptr<const PaintSourceMaps> resolved={}) {
-    const bool resolve_color=resolved&&source.color_projection_;
+      detail::PolygonPaintConversion conversion={}) {
+    const bool resolve_color=conversion.maps&&source.color_projection_;
     validate(source,options.cancelled,resolve_color);
-    if(resolved){
-      if(resolved->uses_alternate_uv()||source.baked())
-        throw std::invalid_argument("Polygon source conversion requires resolved UV0 texture roles and an unbaked paint grid");
-      resolved->validate_surface(target);
+    if(conversion.maps){
+      if(conversion.maps->uses_alternate_uv()||(source.baked()&&!resolve_color))
+        throw std::invalid_argument("Polygon source conversion requires resolved UV0 texture roles");
+      conversion.maps->validate_surface(target);
     }
     auto surface=std::make_shared<PaintedMesh::SurfaceMap>(std::move(target),source.resolution(),options);
     if(!parent_faces.empty())verify_grid(*source.surface_,*surface,parent_faces,options.cancelled);
+    auto baked=resolve_color&&source.baked_?rebase_bake(source,*surface,conversion,options.cancelled):source.baked_;
     auto result=publish(source,std::move(surface),
-        resolved?std::move(resolved):source.source_maps_,options.cancelled);
+        conversion.maps?std::move(conversion.maps):source.source_maps_,options.cancelled);
     if(!resolve_color)return result;
 
     // This portable PBR surface has a single color plane. The origin keeps
@@ -3196,6 +3268,7 @@ struct PolygonPaintAccess {
     result->color_projection_.reset();
     result->normal_projection_.reset();
     result->allocated_color_tiles_=0;
+    result->baked_=std::move(baked);
     return result;
   }
   static std::shared_ptr<PaintedMesh> rebuild_source(const PaintedMesh &source,const PaintedMesh &prepared,
@@ -3222,9 +3295,9 @@ std::shared_ptr<PaintedMesh> polygon_paint_geometry(const PaintedMesh &source,Me
   return PolygonPaintAccess::rebuild(source,std::move(target),options);
 }
 std::shared_ptr<PaintedMesh> polygon_paint_geometry(const PaintedMesh &source,Mesh target,
-    std::shared_ptr<const PaintSourceMaps> resolved,const PaintSurfaceOptions &options) {
-  if(!resolved)throw std::invalid_argument("Polygon source conversion requires explicit resolved texture roles");
-  return PolygonPaintAccess::rebuild(source,std::move(target),options,{},std::move(resolved));
+    detail::PolygonPaintConversion conversion,const PaintSurfaceOptions &options) {
+  if(!conversion.maps)throw std::invalid_argument("Polygon source conversion requires explicit resolved texture roles");
+  return PolygonPaintAccess::rebuild(source,std::move(target),options,{},std::move(conversion));
 }
 std::shared_ptr<PaintedMesh> refined_paint_geometry(const PaintedMesh &source,Mesh target,
     std::span<const uint32_t> parent_faces,const PaintSurfaceOptions &options) {

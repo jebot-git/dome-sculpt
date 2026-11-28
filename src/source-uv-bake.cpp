@@ -3,6 +3,7 @@
 #include "dome/source-uv-bake.hpp"
 #include "dome/tangents.hpp"
 #include "normal-frame-runtime.hpp"
+#include "bake-padding-device.hpp"
 #include "canonical-normal-uv.hpp"
 #include "source-paint-pairing.hpp"
 #include "dome/color-preparation.hpp"
@@ -28,9 +29,11 @@
 #include "dome/polygon-scene.hpp"
 #include "dome/polygon-color.hpp"
 #include "affine-interaction.hpp"
+#include "affine-surface.hpp"
 #include "polygon-paint.hpp"
 #include "polygon-surface-transfer.hpp"
 #include "source-bake-normal.hpp"
+#include "normal-frame-runtime.hpp"
 #include <algorithm>
 #include <bit>
 #include <deque>
@@ -717,8 +720,11 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
 SourceUvBakeResult bake_source_uv(const SourceUvBakeInput &input,const SourceUvBakeOptions &options) {
   return bake_source_uv_impl(input,options,true);
 }
-static PaintSourceTexture resolve_polygon_base_color(const Mesh &mesh,const PaintSourceMaps &source,
+static PaintSourceTexture resolve_polygon_base_color(const SculptObject &object,
     const PaintColorProjection &projection,Budget &budget) {
+  const auto &paint=*object.painted;
+  const auto &mesh=paint.mesh();
+  const auto &source=*paint.source_maps();
   auto resolution=projection.vertex_rgba->width;
   if(source.color.image)resolution=std::max({resolution,source.color.image->width,source.color.image->height});
   const auto pixels=size_t(resolution)*resolution;
@@ -736,11 +742,51 @@ static PaintSourceTexture resolve_polygon_base_color(const Mesh &mesh,const Pain
   vertex.wrap_s=vertex.wrap_t=33071;
   vertex.min_filter=vertex.mag_filter=9729;
   const std::array roles{RasterImageRole{&source.color,true},RasterImageRole{&vertex,false}};
+  const auto mask=object.material.alpha==Material::AlphaMode::Mask?
+      detail::PaintOverlayFactory::capture(paint,work.o.cancelled):nullptr;
+  const auto mask_alpha=[&](size_t texel,const auto &samples,uint8_t rounded){
+    if(!mask)return rounded;
+    const auto r=paint.resolution();
+    const size_t x=(2*(texel%resolution)+1)*r/(2*resolution);
+    const size_t y=(2*(texel/resolution)+1)*r/(2*resolution);
+    const auto owner=mask->padding()->at(y*r+x);
+    const auto covers=[&](float base){
+      std::array values{base,base};
+      if(owner>=0){
+        const auto at=size_t(owner);
+        if(const auto &bake=mask->baked()){
+          const float weight=bake->coverage.at(at)/255.f;
+          values[1]=values[1]*(1-weight)+bake->maps.pbr_color.rgba.at(at*4+3)/255.f*weight;
+        }
+        for(const auto &layer:paint.layers())if(layer.visible&&layer.opacity>0){
+          work.work();
+          const auto &pixel=paint.pixel(layer.id,uint32_t(at%r),uint32_t(at/r));
+          if(!pixel.data[9]||!pixel.data[13])continue;
+          const float weight=(pixel.data[13]/255.f*layer.opacity)*(pixel.data[9]/255.f);
+          const float alpha=paint.pbr_pixel(layer.id,uint32_t(at%r),uint32_t(at/r))[3]/255.f;
+          for(auto &value:values)value=value*(1-weight)+alpha*weight;
+        }
+      }
+      const auto threshold=object.material.alpha_cutoff;
+      return std::array{byte(values[0])/255.f>=threshold,byte(values[1])/255.f>=threshold};
+    };
+    const float factor=object.material.color[3];
+    const auto expected=covers((factor*samples[0][3])*samples[1][3]);
+    const auto matches=[&](int value){
+      return value>=0&&value<=255&&covers(factor*(value/255.f))==expected;
+    };
+    // Match both endpoints: leaving the Bake enabled and clearing it later
+    // must agree with the source mask at covered texel centers.
+    if(matches(rounded))return rounded;
+    if(matches(rounded-1))return uint8_t(rounded-1);
+    if(matches(rounded+1))return uint8_t(rounded+1);
+    throw std::invalid_argument("Polygon color quantization cannot preserve both the intrinsic and baked alpha mask");
+  };
   sample_material_raster(mesh,source,layout,roles,work,[&](size_t texel,const auto &samples){
     work.work();
     for(size_t channel=0;channel<4;++channel){
       const float linear=samples[0][channel]*samples[1][channel];
-      image->rgba[texel*4+channel]=byte(channel<3?linear_to_srgb(linear):linear);
+      image->rgba[texel*4+channel]=channel<3?byte(linear_to_srgb(linear)):mask_alpha(texel,samples,byte(linear));
     }
   });
   visit_material_padding(layout,work,[&](size_t texel,size_t owner){
@@ -753,7 +799,31 @@ static PaintSourceTexture resolve_polygon_base_color(const Mesh &mesh,const Pain
   result.min_filter=result.mag_filter=9729;
   return result;
 }
-std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
+static std::vector<detail::NormalBakeVertex> polygon_bake_corners(const SculptObject &source,
+    const Mesh &pose,const detail::AffineInteractionFrame &placement,const Budget &budget) {
+  const auto &frames=*source.material_bindings->normal_frames;
+  detail::PosedNormalFrames evaluated;
+  if(frames.canonical){
+    detail::NormalFrameLayout layout;
+    layout.vertices=pose.indices;
+    layout.corners.resize(layout.vertices.size());
+    std::iota(layout.corners.begin(),layout.corners.end(),0u);
+    evaluated=detail::normal_frame_preview(frames,layout,source.deformation.get(),budget.o.cancelled,4);
+  }
+  const auto tangents=frames.canonical?std::move(evaluated.tangents[2]):
+                                      tangent_corners(pose,budget.o.cancelled);
+  std::vector<detail::NormalBakeVertex> corners;
+  corners.reserve(pose.indices.size());
+  for(size_t c=0;c<pose.indices.size();++c){
+    if((c&1023)==0)budget.cancel();
+    const auto normal=frames.canonical?evaluated.normals[2].at(c):pose.normals.at(pose.indices[c]);
+    const auto t=detail::placed_tangent(placement,tangents.at(c));
+    corners.push_back(detail::normal_bake_vertex(detail::placed_normal(placement,normal),
+        {t[0],t[1],t[2]},t[3],detail::NormalVertexBitangent::RawCross));
+  }
+  return corners;
+}
+detail::PolygonPaintConversion detail::resolve_polygon_source_maps(
     const SculptObject &source,const AffineTransform &world,const std::function<bool()> &cancelled) {
   const auto &rest=source.painted->mesh();
   const auto &raw=*source.painted->source_maps();
@@ -766,7 +836,7 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
       // vertex factor into just the intrinsic PBR color, below all paint.
       auto result=std::make_shared<PaintSourceMaps>(raw);
       Budget budget{options,samples};
-      result->color=resolve_polygon_base_color(rest,raw,*projection,budget);
+      result->color=resolve_polygon_base_color(source,*projection,budget);
       result->normal={};
       return result;
     }
@@ -788,19 +858,33 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   // Evaluate the original posed artist frame in the same placement, using
   // the original normal image and UV set, before encoding in that basis.
   auto normal_role=raw.normal;
-  if(const auto &prepared=source.painted->normal_projection()){
-    // Unbaked projection version 1 addresses the current writable UV0.
+  const auto bake=source.painted->baked();
+  const auto &prepared=source.painted->normal_projection();
+  if(prepared){
+    // The intrinsic projection version 1 addresses the current writable UV0.
     normal_role={};
     normal_role.image=prepared->pbr;
     normal_role.wrap_s=normal_role.wrap_t=33071;
     normal_role.min_filter=normal_role.mag_filter=9729;
   }
-  auto resolution=source.painted->resolution();
+  const auto paint_resolution=source.painted->resolution();
+  auto resolution=paint_resolution;
   if(normal_role.image)resolution=std::max({resolution,normal_role.image->width,normal_role.image->height});
   const auto pixel_count=size_t(resolution)*resolution;
+  PaintSourceTexture detail_role;
+  if(bake&&!bake->maps.normal.rgba.empty()){
+    detail_role.image=std::shared_ptr<const Image>(bake,&bake->maps.normal);
+    detail_role.wrap_s=detail_role.wrap_t=33071;
+    detail_role.min_filter=detail_role.mag_filter=9729;
+  }
   if(pixel_count>options.max_image_pixels||pixel_count*4>options.max_output_bytes-samples.image_bytes)
     throw std::length_error("Polygon sampled normal conversion exceeds its output budget");
-  const size_t fixed=samples.image_bytes+pixel_count*4+
+  const size_t detail_count=detail_role.image?size_t(paint_resolution)*paint_resolution:0;
+  const size_t detail_bytes=detail_count*(sizeof(Vec3)+2*sizeof(uint32_t)+sizeof(uint8_t));
+  const size_t canonical_bytes=detail_count&&!prepared?rest.indices.size()*
+      (sizeof(NormalBakeVertex)+5*sizeof(Tangent)+3*sizeof(Vec3)+2*sizeof(uint32_t)):0;
+  const size_t fixed=samples.image_bytes+pixel_count*4+detail_bytes+
+      canonical_bytes+
       rest.indices.size()/3*sizeof(NormalBakeBasis)+
       rest.positions.size()*(2*sizeof(Vec3)+sizeof(std::array<float,2>))+
       rest.indices.size()*sizeof(uint32_t)+rest.uv_pins.size()+rest.uv_seams.size();
@@ -809,7 +893,15 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
     throw std::length_error("Polygon sampled normal conversion exceeds its working budget");
   const size_t normal_budget=(options.max_working_bytes-fixed-raster_bytes)/2;
   const auto placement=AffineInteractionFrame(world);
-  const auto normal=source_bake_normals(source,{},SourceBakeNormalOptions{
+  auto intrinsic=source;
+  if(bake){
+    // The original prepared columns are identical with or without the
+    // Bake. Capture them against the intrinsic plane and sample both roles
+    // separately so Clear Bake can still expose the intrinsic result.
+    intrinsic.painted=source.painted->snapshot();
+    intrinsic.painted->clear_bake();
+  }
+  const auto normal=source_bake_normals(intrinsic,{},SourceBakeNormalOptions{
       normal_budget,cancelled,&placement,{},SourceBakeNormalPurpose::PolygonConversion});
   if(!normal||(normal_role.image&&!normal.accepts_filtered_textures()))
     throw std::invalid_argument("Polygon normal conversion lost its actual posed artist frame");
@@ -850,13 +942,67 @@ std::shared_ptr<const PaintSourceMaps> detail::resolve_polygon_source_maps(
   visit_material_padding(layout,budget,[&](size_t at,size_t owner){
     std::copy_n(projected.rgba.begin()+owner*4,4,projected.rgba.begin()+at*4);
   });
+  std::vector<Vec3> baked_directions(detail_count);
+  if(detail_count){
+    if(resolution!=paint_resolution){
+      layout={};
+      layout=raster(rest,paint_resolution,false,true,budget);
+    }
+    const auto canonical=prepared?std::vector<NormalBakeVertex>{}:
+                                  polygon_bake_corners(source,pose,placement,budget);
+    const auto capture_detail=[&](const Hit &hit,const std::array<float,4> &sample){
+      const Vec3 vector{sample[0]*2-1,sample[1]*2-1,sample[2]*2-1};
+      const auto &basis=bases[hit.face];
+      Vec3 direction;
+      if(prepared){
+        direction=normal.with_filtered_textures(hit.face,hit.bary,{sample,{}})[0];
+      }else{
+        const auto c=size_t(hit.face)*3;
+        const auto frame=normal_bake_basis({canonical[c],canonical[c+1],canonical[c+2]},
+            {hit.bary[0],hit.bary[1],hit.bary[2]},NormalFragmentBasis::RawColumns);
+        direction=normalized(frame.t*vector.x+frame.b*vector.y+frame.n*vector.z);
+      }
+      // Preserve the encoded vector's magnitude for fractional coverage.
+      return Vec3{dot(basis.t,direction),dot(basis.b,direction),
+                  dot(basis.n,direction)}*length(vector);
+    };
+    const std::array detail_roles{RasterImageRole{&detail_role,false}};
+    sample_material_raster(rest,raw,layout,detail_roles,budget,[&](size_t at,const auto &values){
+      budget.work();
+      baked_directions[at]=capture_detail(layout.hits[at],values[0]);
+    });
+    visit_material_padding(layout,budget,[&](size_t at,size_t owner){
+      baked_directions[at]=baked_directions[owner];
+    });
+    // Bake padding has its own coverage and can extend past editable chart
+    // padding. A topology edit can expose those previously hidden texels.
+    // Resolve their frame from the same ordered, bounded Bake padding rule.
+    std::vector<uint8_t> padding(detail_count,3);
+    bool has_padding=false;
+    for(size_t at=0;at<detail_count;++at){
+      if((at&1023)==0)budget.cancel();
+      if(!bake->coverage[at])continue;
+      const bool on_chart=layout.hits[at].face!=UINT32_MAX;
+      padding[at]=on_chart?1:0;
+      has_padding|=!on_chart;
+    }
+    if(has_padding)detail::bake_padding::resolve(paint_resolution,64,padding,[&](auto pairs){
+      for(const auto [target,source]:pairs){
+        budget.work();
+        const auto offset=size_t(target)*4;
+        const auto &rgba=detail_role.image->rgba;
+        const std::array value{rgba[offset]/255.f,rgba[offset+1]/255.f,rgba[offset+2]/255.f,1.f};
+        baked_directions.at(target)=capture_detail(layout.hits.at(source),value);
+      }
+    },cancelled);
+  }
   maps->normal.image=std::make_shared<const Image>(std::move(projected));
   maps->normal.wrap_s=maps->normal.wrap_t=33071;
   maps->normal.min_filter=maps->normal.mag_filter=9729;
   maps->normal_scale=1;
   maps->validate_surface(rest);
   budget.cancel();
-  return maps;
+  return {std::move(maps),std::move(baked_directions)};
 }
 SourcePaintBakeResult bake_source_paint(const SourceUvBakeInput &input,const Material &material,const SourceUvBakeOptions &options){
  material.validate();validate(input,options);
