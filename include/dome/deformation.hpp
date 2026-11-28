@@ -3,6 +3,10 @@
 #include "avatar.hpp"
 #include <optional>
 namespace dome {
+struct RefinedSkinSource {
+  uint64_t instance=0;
+  uint32_t node=0;
+};
 // Detached editable value. Scene owns only const instances, so history and
 // worker snapshots can share authoring data without exposing mutable aliases.
 struct DeformationState {
@@ -22,6 +26,9 @@ struct DeformationState {
   uint64_t source_skin_instance = 0;
   uint32_t source_skin_node = 0;
   std::vector<uint32_t> source_skin_joints;
+  // A refined original skin still owns its imported mesh-node rig. Its joint
+  // table comes from the exact imported Shape Restore checkpoint.
+  std::optional<RefinedSkinSource> refined_skin_source;
   DeformationState() = default;
   explicit DeformationState(const Mesh &rest);
   void validate(const Mesh &rest) const;

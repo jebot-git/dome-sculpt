@@ -30,6 +30,7 @@ inline std::shared_ptr<const DeformationState> normal_frame_remap_deformation(
   out->source_skin_joints=input->source_skin_joints;
   out->source_skin_instance=input->source_skin_instance;
   out->source_skin_node=input->source_skin_node;
+  out->refined_skin_source=input->refined_skin_source;
   if(input->skin){out->skin=SkinWeights{};out->skin->vertices.reserve(vertices.size());for(size_t n=0;n<vertices.size();++n){if((n&1023)==0 && cancelled && cancelled())throw std::runtime_error("Deformation remap cancelled");out->skin->vertices.push_back(input->skin->vertices[vertices[n]]);}}
   if(input->morphs){out->morphs=MorphSet(target);for(const auto &old:input->morphs->targets){MorphTarget t;t.name=old.name;t.delta.reserve(vertices.size());for(size_t n=0;n<vertices.size();++n){if((n&1023)==0 && cancelled && cancelled())throw std::runtime_error("Deformation remap cancelled");t.delta.push_back(old.delta[vertices[n]]);}out->morphs->targets.push_back(std::move(t));}}
   out->validate(target);return out;

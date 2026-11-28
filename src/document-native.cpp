@@ -5,6 +5,7 @@
 #include "dome/normal-preview.hpp"
 #include "affine-surface.hpp"
 #include "source-skin-world.hpp"
+#include "source-rigid-pose.hpp"
 #include "document-held-affine.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/mesh-processing.hpp"
@@ -27,13 +28,16 @@ bool same(CanvasTransform a,CanvasTransform b){return a.position.x==b.position.x
 std::optional<std::vector<Vec3>> source_world_positions(const Scene &scene,
     const SculptObject &object,const ShapeSculptDraft *shape,
     const std::function<bool()> &cancelled) {
-  if(!object.painted||!object.deformation||!object.deformation->skin||!object.appearance)return {};
+  if(!object.painted||!object.deformation||!object.deformation->skin)return {};
+  const auto appearance=detail::source_rig_appearance(object);
+  if(!appearance)return {};
   const auto &rest=object.painted->mesh();constexpr size_t limit=256u*1024u*1024u;
   size_t bytes=0;auto charge=[&](size_t count,size_t stride){if(count>(limit-bytes)/stride)throw std::length_error("Native source world snapshot budget exceeded");bytes+=count*stride;};
   charge(rest.positions.size(),sizeof(Vec3));charge(rest.normals.size(),sizeof(Vec3));charge(rest.indices.size(),sizeof(uint32_t));charge(rest.uv.size(),sizeof(std::array<float,2>));charge(rest.uv_pins.size(),1);charge(rest.uv_seams.size(),1);
   ObjectSurface surface;surface.id=object.id;surface.transform=object.transform;
   surface.mesh=rest;surface.deformation=object.deformation;surface.groups=scene.group_path(object.group);
   surface.appearance=object.appearance;surface.affine_edit=object.affine_edit;surface.rig_source=object.rig_source;
+  if(!object.appearance)surface.refined_skin_appearance=appearance;
   if(shape){
     auto deformation=std::make_shared<DeformationState>(*object.deformation);
     MorphSet draft(rest);draft.set_target(rest,"Sculpt draft",shape->positions());

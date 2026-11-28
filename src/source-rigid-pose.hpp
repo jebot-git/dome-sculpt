@@ -24,6 +24,7 @@ std::shared_ptr<const SourceNodePlacement>
 source_accessory_attachment(std::span<const SceneGroup>);
 bool attach_source_accessory(Scene &, uint64_t accessory, uint64_t rig,
                              uint32_t joint, const std::function<bool()> &);
+std::shared_ptr<const CreatorAppearance> source_rig_appearance(const SculptObject &);
 // Immutable imported identity, never reconstructed from names or JSON text.
 std::shared_ptr<const SourceNodePlacement>
 source_rig_instance(const Scene &, const SculptObject &);

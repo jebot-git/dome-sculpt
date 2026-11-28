@@ -118,6 +118,14 @@ ShapeKeyResult author_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &
   o.volume=std::make_shared<Volume>(origin.volume->geometry_snapshot());o.painted=origin.paint?origin.paint->snapshot():nullptr;
   o.mesh_active=origin.mesh_active;o.material=origin.material;o.deformation=origin.deformation;o.appearance=origin.appearance;
   o.material_bindings=origin.material_bindings;o.retopology=origin.retopology;o.polygon=origin.polygon;o.shape_source=origin.shape_source;o.rig_source=origin.rig_source;o.bake_recipe=origin.bake_recipe;o.texture_sets=origin.texture_sets;
+  if(source.deformation&&source.deformation->refined_skin_source&&o.deformation&&o.deformation->skin){
+   // Restore mesh and morph identity without reverting a shared pose edited
+   // after the refinement. The opposite parts keep their existing poses.
+   auto restored=std::make_shared<DeformationState>(*o.deformation);
+   restored->pose=source.deformation->pose;
+   restored->validate(o.painted->mesh());
+   o.deformation=std::move(restored);
+  }
   detail::synchronize_restored_source_skin(next,object,cancelled);
   next.validate();stop(cancelled);scene=std::move(next);return {0,true};
  }

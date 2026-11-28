@@ -9,11 +9,21 @@ inline size_t encoded_pose_matrix_entries(const nlohmann::json &deformation){
  const auto &pose=deformation.at("pose");if(!pose.is_array()||pose.size()>256)throw std::invalid_argument("Invalid pose matrix table dimensions");
  size_t entries=0;bool found=false;
  for(const auto &joint:pose){if(!joint.is_object())throw std::invalid_argument("Invalid pose joint record");if(!joint.contains("full_local_matrix"))continue;
-  if(deformation.at("version")!=2&&deformation.at("version")!=3)throw std::invalid_argument("Exact pose-local matrix requires deformation version two or three");
+  if(deformation.at("version")!=2&&deformation.at("version")!=3&&deformation.at("version")!=4)throw std::invalid_argument("Exact pose-local matrix requires an owning deformation version");
   const auto &m=joint.at("full_local_matrix");if(!m.is_array()||m.size()!=16)throw std::invalid_argument("Invalid exact pose-local matrix dimensions");for(const auto &v:m)if(!v.is_number())throw std::invalid_argument("Invalid exact pose-local matrix component");entries+=16;found=true;
  }
  if(deformation.at("version")==2&&!found)throw std::invalid_argument("Deformation version two requires exact pose-local authority");
  return entries;
+}
+inline void require_refined_skin_source(const nlohmann::json &deformation){
+ if(deformation.is_null())return;
+ const bool refined=deformation.at("version")==4;
+ if(refined!=deformation.contains("refined_skin_source"))throw std::invalid_argument("Incomplete refined skin source");
+ if(!refined)return;
+ const auto &record=deformation.at("refined_skin_source");
+ if(!record.is_object()||record.size()!=2||!record.at("instance").is_number_integer()||record.at("instance")<=0||
+    !record.at("node").is_number_integer()||record.at("node")<0||record.at("node")>=100000)
+   throw std::invalid_argument("Invalid refined skin source instance or node");
 }
 inline size_t encoded_source_skin_entries(const nlohmann::json &deformation){
  if(deformation.is_null())return 0;

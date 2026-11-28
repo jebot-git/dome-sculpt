@@ -31,6 +31,7 @@
 #include "emission-paint-access.hpp"
 #include "affine-surface.hpp"
 #include "source-skin-world.hpp"
+#include "source-rigid-pose.hpp"
 #include "deformation-active.hpp"
 #include <set>
 namespace dome {
@@ -318,7 +319,8 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
     }
     const auto transform=target_affine?metric_from_world*source_to_bake:source_to_bake;
     std::optional<std::vector<Vec3>> source_positions;
-    if(placement&&source.mesh_active&&source.appearance&&source.deformation&&source.deformation->skin){
+    if(placement&&source.mesh_active&&source.deformation&&source.deformation->skin&&
+       (source.appearance||source.deformation->refined_skin_source)){
       // The retained mesh node and original joint graph can have different
       // spaces. Use the same authenticated evaluation as the viewport, and
       // center the result before converting the skin positions to float.
@@ -326,6 +328,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
       surface.id=source.id;surface.transform=source.transform;surface.mesh=source.painted->mesh();
       surface.deformation=source.deformation;surface.groups=scene.group_path(source.group);
       surface.appearance=source.appearance;surface.affine_edit=source.affine_edit;surface.rig_source=source.rig_source;
+      if(!source.appearance)surface.refined_skin_appearance=detail::source_rig_appearance(source);
       auto matrix=affine_similarity(target_inverse).matrix();
       for(size_t axis=0;axis<3;++axis)matrix[12+axis]-=bake_origin[axis];
       const auto output_from_world=target_affine?metric_from_world:AffineTransform(matrix);

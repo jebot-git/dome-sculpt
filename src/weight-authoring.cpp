@@ -11,7 +11,7 @@ namespace dome {
 namespace {
 std::span<const uint32_t> joint_nodes(const SculptObject &object) {
   if (!object.deformation->source_skin_joints.empty()) return object.deformation->source_skin_joints;
-  if (object.appearance) return object.appearance->source_joint_nodes;
+  if (const auto appearance=detail::source_rig_appearance(object))return appearance->source_joint_nodes;
   return {};
 }
 auto source_placement(const Scene &scene, const SculptObject &object) {
@@ -127,11 +127,12 @@ PreparedWeightStroke::PreparedWeightStroke(const Scene &scene,uint64_t object,ui
     vertices += rest.positions.size();
     const bool exact = affine || scene.has_affine_placement(id);
     std::optional<std::vector<Vec3>> posed;
-    if (exact && part.appearance) {
+    if (exact && (part.appearance||part.deformation->refined_skin_source)) {
       ObjectSurface surface;
       surface.id = id; surface.mesh = rest; surface.transform = part.transform;
       surface.groups = scene.group_path(part.group); surface.affine_edit = part.affine_edit;
       surface.appearance = part.appearance; surface.deformation = part.deformation;
+      if(!part.appearance)surface.refined_skin_appearance=detail::source_rig_appearance(part);
       surface.rig_source = part.rig_source;
       posed = detail::source_skin_world_positions(surface, cancelled, 256u*1024u*1024u, &brush_from_world);
     }

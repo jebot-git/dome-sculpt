@@ -13,6 +13,10 @@ void admission(const Scene &scene,uint64_t selected,const RigRestOptions &option
  std::set<uint64_t> expected,actual;for(const auto id:source_rest_targets(scene,selected)){expected.insert(id);const auto &object=scene.object(id);require(!object.locked&&object.mesh_active&&object.painted,"A linked source part is locked or has no original mesh");if(id==selected)require(object.visible,"Select a visible original source rig");}
  if(!options.linked_objects.empty()){for(auto id:options.linked_objects)require(actual.insert(id).second,"Repeated linked source target identity");require(actual==expected,"Captured linked targets must include exactly this original model/instance, including its rigid parts");}
 }
+void require_unrefined_rest(const SourceRestGraph &graph){
+ for(const auto &part:graph.parts)if(part.deformation&&part.deformation->refined_skin_source)
+   throw std::invalid_argument("Restore the original shape on all refined source parts before fitting their shared rest rig");
+}
 void update_landmarks(DeformationState &deformation){if(deformation.landmarks&&deformation.humanoid){const auto segments=deformation.skeleton->segments();for(auto &[role,point]:deformation.landmarks->points){auto at=deformation.humanoid->joints.find(role);if(at!=deformation.humanoid->joints.end())point=segments.at(at->second)[0];}}}
 AffineTransform frame(const Scene &scene,const SourceRestGraph &graph,const SourceRestPose &pose,uint64_t object,uint32_t node,const std::function<bool()> &cancelled){
  AffineTransform value;std::optional<AffineTransform> source_node;
@@ -64,7 +68,7 @@ void restore(SculptObject &object,const PolygonOrigin &origin){
 Quat rotation(Vec3 d){auto axis=[](Vec3 a,float degrees){const auto v=degrees*.008726646259971648f;return Quat{std::cos(v),a.x*std::sin(v),a.y*std::sin(v),a.z*std::sin(v)};};return axis({0,0,1},d.z)*axis({0,1,0},d.y)*axis({1,0,0},d.x);}
 }
 bool author_source_rig_rest(Scene &scene,uint64_t selected,std::span<const RigRestJointEdit> edits,RigRestOptions options,const std::function<bool()> &cancelled,std::span<const SourceRestParentEdit> parents){
- stop(cancelled);const auto graph=capture_source_rest_graph(scene,selected,cancelled);admission(scene,selected,options);const auto old_pose=source_rest_pose(graph,cancelled);const auto plan=plan_source_rest(graph,selected,edits,options,cancelled,parents);if(!plan.changed)return false;
+ stop(cancelled);const auto graph=capture_source_rest_graph(scene,selected,cancelled);require_unrefined_rest(graph);admission(scene,selected,options);const auto old_pose=source_rest_pose(graph,cancelled);const auto plan=plan_source_rest(graph,selected,edits,options,cancelled,parents);if(!plan.changed)return false;
  Scene next=scene;for(const auto &part:graph.parts){stop(cancelled);if(!next.object(part.object).rig_source)next.object(part.object).rig_source=capture_polygon_origin(scene,part.object);}
  for(const auto &skin:plan.skins){stop(cancelled);auto &target=next.object(skin.object);auto deformation=std::make_shared<DeformationState>(*target.deformation);deformation->skeleton=skin.skeleton;deformation->pose=skin.pose;update_landmarks(*deformation);deformation->validate(target.painted->mesh());target.deformation=std::move(deformation);
   if(target.appearance->source_joint_nodes!=skin.source_nodes){auto appearance=std::make_shared<CreatorAppearance>(*target.appearance);appearance->source_joint_nodes=skin.source_nodes;target.appearance=std::move(appearance);}
@@ -82,7 +86,7 @@ bool author_source_rig_rest(Scene &scene,uint64_t selected,std::span<const RigRe
  next.validate();stop(cancelled);scene=std::move(next);return true;
 }
 void restore_source_rig_rest(Scene &scene,uint64_t selected,RigRestOptions options,const std::function<bool()> &cancelled){
- stop(cancelled);const auto graph=capture_source_rest_graph(scene,selected,cancelled);admission(scene,selected,options);const auto old_pose=source_rest_pose(graph,cancelled);Scene next=scene;
+ stop(cancelled);const auto graph=capture_source_rest_graph(scene,selected,cancelled);require_unrefined_rest(graph);admission(scene,selected,options);const auto old_pose=source_rest_pose(graph,cancelled);Scene next=scene;
  for(const auto &part:graph.parts){stop(cancelled);const auto &object=scene.object(part.object);require(bool(object.rig_source),"A linked source part has no first rig-fitting source");restore(next.object(part.object),*object.rig_source);}
  const auto restored=capture_source_rest_graph(next,selected,cancelled);const auto restored_pose=source_rest_pose(restored,cancelled);rigid_delta(scene,next,graph,old_pose,restored,restored_pose,cancelled,options.maximum_world_error);
  update_native_source_skins(scene,next,*source_rest_identity(scene,scene.object(selected)),cancelled);

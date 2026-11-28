@@ -12,6 +12,7 @@
 #include "polygon-paint.hpp"
 #include "shapekey-attributes.hpp"
 #include "shapekey-source-uv.hpp"
+#include "source-rigid-pose.hpp"
 #include <bit>
 #include <map>
 #include <numeric>
@@ -155,8 +156,8 @@ bool admit(const SculptObject &source,const std::function<bool()> &cancelled){
      (paint.source_sampling_prepared()&&!paint.valid_source_sampling_attachment()))
     throw std::invalid_argument("Refined surface Mirror requires the original unbaked PBR sampling and frame owners");
   if(const auto &appearance=source.appearance){
-    if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None||source.deformation->skin)
-      throw std::invalid_argument("Refined surface Mirror currently requires an unskinned imported PBR primitive");
+    if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None)
+      throw std::invalid_argument("Refined surface Mirror currently requires an imported PBR primitive");
     const auto match=[&](const ImportedPrimitive &p){return p.source_mesh==appearance->source_mesh&&
       p.source_primitive==appearance->source_primitive;};
     const auto &primitives=appearance->asset->primitives;
@@ -290,6 +291,20 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
     std::string name,const std::function<bool()> &cancelled){
   const auto &original=scene.object(object);
   const bool sampled=admit(original,cancelled);
+  auto refined_skin=original.deformation->refined_skin_source;
+  if(original.appearance&&original.deformation->skin){
+    const auto original_rig=source_rig_instance(scene,original);
+    if(!original_rig||original_rig->model->asset->nodes.at(original_rig->source_node).skin<0)
+      throw std::invalid_argument("Refined Mirror needs the exact imported skin instance and mesh node");
+    for(const auto &object:scene.objects()){
+      stop(cancelled);
+      if(!object.rig_source)continue;
+      const auto member=source_rig_instance(scene,object);
+      if(member&&member->source_instance==original_rig->source_instance&&member->model==original_rig->model)
+        throw std::invalid_argument("Refined Mirror requires the original imported rest rig. Restore it before refining");
+    }
+    refined_skin=RefinedSkinSource{original_rig->source_instance,original_rig->source_node};
+  }
   std::optional<SculptObject> prepared;
   if(sampled&&!original.painted->source_sampling_prepared()){
     prepared=original;
@@ -343,6 +358,7 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   const auto &basis=paint->mesh();
 
   auto deformation=std::make_shared<DeformationState>(*source.deformation);
+  deformation->refined_skin_source.reset(); // The material frame snapshot owns geometry, not a live rig link.
   deformation->morphs=MorphSet(basis);
   deformation->source=deformation->morphs->topology;
   if(original_deformation.skin)deformation->skin=refine_skin(original_deformation,refined,representatives,cancelled);
@@ -431,6 +447,7 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   // New vertices own native attributes. The exact imported accessors remain
   // in the Shape Restore checkpoint.
   if(sampled)output.appearance.reset();
+  deformation->refined_skin_source=refined_skin;
   output.material_bindings=std::move(binding);
   output.deformation=std::move(deformation);
   next.validate();

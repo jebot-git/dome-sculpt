@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "source-rigid-pose.hpp"
 #include "import-skin.hpp"
+#include "dome/polygon-scene.hpp"
 #include <algorithm>
 #include <map>
 #include <ranges>
@@ -61,16 +62,42 @@ source_accessory_attachment(std::span<const SceneGroup> groups) {
 
 std::shared_ptr<const SourceNodePlacement>
 source_rig_instance(const Scene &scene, const SculptObject &object) {
-  if (!object.mesh_active || !object.painted || !object.appearance ||
-      !object.appearance->asset || !object.group)
+  const auto appearance=source_rig_appearance(object);
+  if (!object.mesh_active || !object.painted || !appearance || !appearance->asset || !object.group)
     return {};
   const auto &p = scene.group(object.group).source_placement;
-  const auto &a = *object.appearance;
+  const auto &a = *appearance;
   if (!p || !p->model || p->model->asset != a.asset ||
       p->model->original_bytes != a.original_bytes ||
       a.source_node < 0 || p->source_node != uint32_t(a.source_node))
     return {};
+  if(object.deformation&&object.deformation->refined_skin_source){
+    const auto &identity=*object.deformation->refined_skin_source;
+    if(p->source_instance!=identity.instance||p->source_node!=identity.node)return {};
+  }
   return p;
+}
+
+std::shared_ptr<const CreatorAppearance> source_rig_appearance(const SculptObject &object) {
+  if(!object.deformation||!object.deformation->refined_skin_source)return object.appearance;
+  if(object.appearance||!object.deformation->skeleton)return {};
+  const auto &identity=*object.deformation->refined_skin_source;
+  const auto joints=object.deformation->skeleton->bones.size();
+  auto checkpoint=object.shape_source;
+  for(size_t depth=0;checkpoint&&depth<128;++depth,checkpoint=checkpoint->shape_source){
+    if(!checkpoint->appearance)continue;
+    const auto &appearance=checkpoint->appearance;
+    if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None||
+       appearance->source_node!=int(identity.node)||appearance->source_joint_nodes.size()!=joints||
+       !checkpoint->deformation||!checkpoint->deformation->skeleton||!checkpoint->deformation->skin||
+       !checkpoint->placement||checkpoint->placement->groups.empty())return {};
+    const auto &saved=checkpoint->placement->groups.back().source_placement;
+    if(!saved||saved->source_instance!=identity.instance||saved->source_node!=identity.node||
+       !saved->model||saved->model->asset!=appearance->asset||saved->model->original_bytes!=appearance->original_bytes)
+      return {};
+    return appearance;
+  }
+  return {};
 }
 
 bool attach_source_accessory(Scene &scene, uint64_t accessory, uint64_t rig,
@@ -82,13 +109,14 @@ bool attach_source_accessory(Scene &scene, uint64_t accessory, uint64_t rig,
   const auto &object = scene.object(accessory);
   const auto &source = scene.object(rig);
   const auto identity = source_rig_instance(scene, source);
+  const auto appearance=source_rig_appearance(source);
   if (!native_texture_set_accessory(object) || !object.visible || object.locked)
     throw std::invalid_argument("Select an unlocked native texture-set accessory");
   if (!source.visible || !identity || !source.deformation || !source.deformation->skin || !source.deformation->skeleton ||
       identity->model->asset->avatar_version != ImportedAvatarVersion::Vrm1 ||
-      joint >= source.appearance->source_joint_nodes.size())
+      joint >= appearance->source_joint_nodes.size())
     throw std::invalid_argument("Select an original joint of a visible VRM 1.0 avatar");
-  const auto joint_node = source.appearance->source_joint_nodes[joint];
+  const auto joint_node = appearance->source_joint_nodes[joint];
   const auto &nodes = identity->model->asset->nodes;
   if (joint_node >= nodes.size()) throw std::invalid_argument("Invalid original avatar joint");
   const auto source_path = scene.group_path(source.group);
@@ -162,7 +190,7 @@ std::vector<SceneGroup> source_rigid_groups(
         other->source_instance != identity->source_instance)
       continue;
     const auto &d = *candidate.deformation;
-    const auto &a = *candidate.appearance;
+    const auto &a = *source_rig_appearance(candidate);
     const auto &s = *d.skeleton;
     if (a.source_joint_nodes.size() != s.bones.size() || !s.space_matrix ||
         *s.space_matrix != imported_inverse(asset.nodes.at(other->source_node).world))

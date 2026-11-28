@@ -27,7 +27,9 @@ std::shared_ptr<const SourceNodePlacement> identity_for(std::span<const SceneGro
 }
 }
 std::shared_ptr<const SourceNodePlacement> source_rest_identity(const Scene &scene,const SculptObject &object){
- if(!object.mesh_active||!object.painted)return {};const auto groups=scene.group_path(object.group);return identity_for(groups,object.appearance.get());
+ if(!object.mesh_active||!object.painted)return {};
+ if(object.deformation&&object.deformation->refined_skin_source)return source_rig_instance(scene,object);
+ return identity_for(scene.group_path(object.group),object.appearance.get());
 }
 std::vector<uint64_t> source_rest_targets(const Scene &scene,uint64_t selected){
  const auto identity=source_rest_identity(scene,scene.object(selected));require(bool(identity),"Select an authenticated original source instance for rest editing");std::vector<uint64_t> targets;
@@ -100,16 +102,17 @@ static SourceRestGraph capture_source_rest_inputs(std::span<const SourceRestInpu
 }
 SourceRestGraph capture_source_rest_graph(const Scene &scene,uint64_t selected,const std::function<bool()> &cancelled){
  stop(cancelled);const auto identity=source_rest_identity(scene,scene.object(selected));require(bool(identity),"Rest editing has no authenticated original model/instance");std::vector<SourceRestInput> inputs;
- for(const auto &object:scene.objects()){stop(cancelled);const auto placement=source_rest_identity(scene,object);if(!member(identity,placement))continue;if(inputs.size()==256)throw std::length_error("Source rest part count exceeded");inputs.push_back({object.id,object.appearance,object.deformation,object.rig_source,object.painted->mesh_owner(),scene.world_matrix(object.id),placement});}
+ for(const auto &object:scene.objects()){stop(cancelled);const auto placement=source_rest_identity(scene,object);if(!member(identity,placement))continue;if(inputs.size()==256)throw std::length_error("Source rest part count exceeded");inputs.push_back({object.id,source_rig_appearance(object),object.deformation,object.rig_source,object.painted->mesh_owner(),scene.world_matrix(object.id),placement});}
  return capture_source_rest_inputs(inputs,selected,cancelled);
 }
 SourceRestGraph capture_source_rest_graph(std::span<const ObjectSurface> objects,uint64_t selected,size_t max_snapshot_bytes,const std::function<bool()> &cancelled){
- stop(cancelled);const auto picked=std::find_if(objects.begin(),objects.end(),[&](const auto &object){return object.id==selected;});require(picked!=objects.end()&&!picked->source_dormant,"Selected original export rig is missing or dormant");const auto identity=identity_for(picked->groups,picked->appearance.get());require(bool(identity),"Export rig lacks original model/instance authority");std::vector<SourceRestInput> inputs;size_t bytes=0;require(max_snapshot_bytes>0,"Original rig export needs an explicit caller snapshot budget");auto add_bytes=[&](size_t count,size_t stride){if(count>(max_snapshot_bytes-bytes)/stride)throw std::length_error("Original rig export REST snapshots exceed the caller byte budget");bytes+=count*stride;};
- for(const auto &object:objects){stop(cancelled);const auto placement=identity_for(object.groups,object.appearance.get());if(!member(identity,placement))continue;require(!object.source_dormant,"A source rig export member is dormant");if(inputs.size()==256)throw std::length_error("Source rig export part count exceeded");add_bytes(1,sizeof(Mesh));add_bytes(object.mesh.positions.size(),sizeof(Vec3));add_bytes(object.mesh.normals.size(),sizeof(Vec3));add_bytes(object.mesh.uv.size(),sizeof(std::array<float,2>));add_bytes(object.mesh.indices.size(),sizeof(uint32_t));add_bytes(object.mesh.uv_pins.size(),1);add_bytes(object.mesh.uv_seams.size(),1);
+ const auto rig_appearance=[](const ObjectSurface &o){return o.appearance?o.appearance:o.refined_skin_appearance;};
+ stop(cancelled);const auto picked=std::find_if(objects.begin(),objects.end(),[&](const auto &object){return object.id==selected;});require(picked!=objects.end()&&!picked->source_dormant,"Selected original export rig is missing or dormant");const auto identity=identity_for(picked->groups,rig_appearance(*picked).get());require(bool(identity),"Export rig lacks original model/instance authority");std::vector<SourceRestInput> inputs;size_t bytes=0;require(max_snapshot_bytes>0,"Original rig export needs an explicit caller snapshot budget");auto add_bytes=[&](size_t count,size_t stride){if(count>(max_snapshot_bytes-bytes)/stride)throw std::length_error("Original rig export REST snapshots exceed the caller byte budget");bytes+=count*stride;};
+ for(const auto &object:objects){stop(cancelled);const auto appearance=rig_appearance(object);const auto placement=identity_for(object.groups,appearance.get());if(!member(identity,placement))continue;require(!object.source_dormant,"A source rig export member is dormant");if(inputs.size()==256)throw std::length_error("Source rig export part count exceeded");add_bytes(1,sizeof(Mesh));add_bytes(object.mesh.positions.size(),sizeof(Vec3));add_bytes(object.mesh.normals.size(),sizeof(Vec3));add_bytes(object.mesh.uv.size(),sizeof(std::array<float,2>));add_bytes(object.mesh.indices.size(),sizeof(uint32_t));add_bytes(object.mesh.uv_pins.size(),1);add_bytes(object.mesh.uv_seams.size(),1);
   // This is detached file-worker metadata work. Keep actual REST geometry and
   // current attribute correspondence owned; never borrow a temporary surface
   // or reconstruct original vertex identities from transformed coordinates.
-  inputs.push_back({object.id,object.appearance,object.deformation,object.rig_source,std::make_shared<const Mesh>(object.mesh),object.world_matrix(),placement});
+  inputs.push_back({object.id,appearance,object.deformation,object.rig_source,std::make_shared<const Mesh>(object.mesh),object.world_matrix(),placement});
  }
  return capture_source_rest_inputs(inputs,selected,cancelled);
 }

@@ -547,8 +547,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if (d.skeleton) {
         const auto &s = *d.skeleton;
         const detail::SourceBoneMetadata *source_bones=nullptr;
-        if(o.appearance&&!o.appearance->source_joint_nodes.empty()){
-          const auto &appearance=*o.appearance;
+        const auto rig_appearance=o.appearance?o.appearance:o.refined_skin_appearance;
+        if(rig_appearance&&!rig_appearance->source_joint_nodes.empty()){
+          const auto &appearance=*rig_appearance;
           if(!appearance.asset||appearance.source_joint_nodes.size()!=s.bones.size())
             throw std::invalid_argument("Bone authoring metadata requires the actual current source joint identity table");
           auto at=bone_metadata.find(appearance.asset.get());
@@ -560,7 +561,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         }
         if(!d.skin){
           bool authored=false;for(size_t k=0;k<s.bones.size();++k)
-            authored|=s.bones[k].length!=Bone{}.length||(source_bones&&source_bones->lengths[o.appearance->source_joint_nodes[k]].has_value());
+            authored|=s.bones[k].length!=Bone{}.length||(source_bones&&source_bones->lengths[rig_appearance->source_joint_nodes[k]].has_value());
           if(authored)throw std::invalid_argument("Unbound skeleton bone-length export needs an explicit mesh/rig association; save the native project");
         }
         // Keep the skinned surface under its exact object/group chain. glTF
@@ -592,7 +593,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           if(!d.source_skin_joints.empty())identity["nativeSourceJointSlots"]=d.source_skin_joints;
           if(source_bones){
             auto extras=nlohmann::json::array();bool present=false;
-            for(auto source:o.appearance->source_joint_nodes){
+            for(auto source:rig_appearance->source_joint_nodes){
               const auto &value=source_bones->extras[source];present|=value.has_value();
               extras.push_back(value?nlohmann::json{{"present",true},{"value",*value}}
                                     :nlohmann::json{{"present",false}});
@@ -624,7 +625,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
                {"rotation",
                 {t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w}},
                {"scale", {t.scale.x, t.scale.y, t.scale.z}}});
-          if(source_bones){const auto &extra=source_bones->extras[o.appearance->source_joint_nodes[index]];
+          if(source_bones){const auto &extra=source_bones->extras[rig_appearance->source_joint_nodes[index]];
             if(extra)j["nodes"].back()["extras"]=*extra;
           }
           detail::write_bone_length(j["nodes"].back(),b.length);

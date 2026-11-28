@@ -7,11 +7,16 @@ namespace allocation=mirror_failure;
 #include "dome/bake-recipe.hpp"
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/native-scene-append.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/rig-rest.hpp"
 #include "dome/skin-authoring.hpp"
 #include "dome/tangents.hpp"
 #include "import-authoring-fixtures.hpp"
+#include "import-skin-fixtures.hpp"
+#include "source-rigid-pose.hpp"
+#include "source-skin-world.hpp"
+#include "dome/weight-authoring.hpp"
 #include <nlohmann/json.hpp>
 #include <png.h>
 #include <cmath>
@@ -696,8 +701,8 @@ void workflow(const std::filesystem::path &out,bool rigged){
   source.save(out/"source.dsculpt");
 }
 
-Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false){
-  import_fixture::Fixture fixture;
+Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false){
+  auto fixture=skin?import_fixture::skinned(true):import_fixture::Fixture{};
   while(fixture.bin.size()%4)fixture.bin.push_back(0);
   auto &primitive=fixture.j["meshes"][0]["primitives"][0];
   auto &attributes=primitive["attributes"];
@@ -717,8 +722,13 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
   material["normalTexture"]={{"index",0},{"texCoord",2},{"scale",.8f}};
   material["occlusionTexture"]={{"index",0},{"texCoord",1},{"strength",.75f}};
   fixture.j["extensionsUsed"]={"KHR_texture_transform"};
-  fixture.j["nodes"][0]["children"]={1};
+  fixture.j["nodes"][0]["children"]=skin?import_fixture::Json{1,3}:import_fixture::Json{1};
   fixture.j["nodes"][1]["scale"]={1.3f,.85f,1.f};
+  if(skin){
+    attributes["WEIGHTS_0"]=fixture.values({.85f,.15f,0,0, .65f,.35f,0,0, .55f,.45f,0,0, .75f,.25f,0,0},4,"VEC4");
+    const auto sibling=primitive;
+    fixture.j["meshes"][0]["primitives"].push_back(sibling);
+  }
   fixture.save(file);
   ImportAuthoringOptions options;options.paint_resolution=64;options.prepare_texture_atlas=atlas;
   auto imported=prepare_authoring_import(Scene{},file,options);
@@ -868,6 +878,144 @@ void imported_workflow(const std::filesystem::path &out){
         primitive->material->normal_texture.texcoord==2&&primitive->material->pbr_metallic_roughness.base_color_texture.has_transform,
         "Standard GLB exports both keys and the independent sampler coordinates and transform");
 }
+
+void check_imported_binding(const Scene &before,const Scene &after){
+  check_imported(before,after);
+  const auto &a=before.active(),&b=after.active();
+  const auto &d=*b.deformation;
+  const auto original=source_rig_instance(before,a),current=source_rig_instance(after,b);
+  check(d.refined_skin_source&&original&&current&&original->source_instance==current->source_instance&&
+        original->source_node==current->source_node&&
+        source_rig_appearance(b)->source_joint_nodes==a.appearance->source_joint_nodes&&
+        d.skeleton->encode()==a.deformation->skeleton->encode(),
+        "Derived skin retains the original joint IDs, node placement, rest rig and inverse binds");
+  const auto &vertices=b.painted->mesh().positions;
+  const auto &nodes=a.appearance->source_joint_nodes;
+  const auto bone=uint32_t(std::ranges::find(nodes,4u)-nodes.begin());
+  for(size_t v=0;v<vertices.size();++v){
+    const auto p=vertices[v];const double u=5.*p.x+.5,w=5.*p.y+.5;
+    const auto &row=d.skin->vertices[v];
+    const auto entry=std::ranges::find(row,bone,&Influence::joint);
+    if(row.size()!=2||entry==row.end()||std::abs(entry->weight-(.15+.2*u+.1*w))>1e-7)
+      throw std::runtime_error("Refined imported skin weights differ from the original piecewise-linear oracle");
+  }
+  check(true,"New triangles carry the original continuous joint weight field at authored and interior points");
+}
+
+void imported_skin_workflow(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  const auto source=imported_fixture(out/"source.glb",true,false,false,true);
+  const auto id=source.active().id;
+  uint64_t sibling=0;
+  for(const auto &part:source.objects())if(part.id!=id&&part.appearance)sibling=part.id;
+  if(!sibling)throw std::runtime_error("Fixture requires a second primitive on the same imported skin node");
+  ShapeKeyEdit mirror;mirror.action=ShapeKeyAction::Mirror;mirror.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  mirror.name="Imported skin counterpart";
+  auto result=source;
+  author_shapekey(result,id,mirror);
+  check_imported_binding(source,result);
+  check(result.object(sibling).deformation==source.object(sibling).deformation&&
+        weight_objects(result,id,true)==std::vector<uint64_t>({id,sibling}),
+        "Refinement retains the unchanged other primitive and the linked weight-paint boundary");
+  const auto saved=out/"imported-skin.dsculpt";
+  Document document;document.replace(source);document.author_shape(mirror);document.save_async(saved).get();
+  check(document.wait_mesh()&&document.copy_scene().encode()==result.encode()&&Scene::load(saved).encode()==result.encode()&&
+        document.undo()&&document.copy_scene().encode()==source.encode()&&document.redo()&&document.copy_scene().encode()==result.encode(),
+        "The linked topology transaction is one native Undo step with exact ordered Save and cold Open");
+  auto posed=Scene::load(saved);
+  auto locked=posed;
+  locked.object(sibling).locked=true;
+  const auto before_locked=locked.encode();
+  RigEdit pose;pose.linked_pose=true;pose.joint=JointAdjustment{2,{3,13,6},{.003f,-.007f,.01f}};
+  check(refuses([&]{edit_rig(locked,id,pose);},"linked rig part is locked")&&locked.encode()==before_locked,
+        "A locked original sibling refuses the linked pose atomically");
+  edit_rig(posed,id,pose);
+  pose.joint=JointAdjustment{1,{-4,0,17},{0,.008f,.003f}};
+  edit_rig(posed,sibling,pose);
+  const auto &edited=*posed.active().deformation;
+  const auto &peer=*posed.object(sibling).deformation;
+  check(!edited.pose.empty()&&edited.skeleton->local_matrices(edited.pose)==peer.skeleton->local_matrices(peer.pose),
+        "Pose edits from either primitive update both parts through original source joints");
+  auto both=posed;
+  author_shapekey(both,sibling,mirror);
+  edit_rig(both,sibling,pose);
+  const auto &first=*both.active().deformation;
+  const auto &second=*both.object(sibling).deformation;
+  check(!both.active().appearance&&!both.object(sibling).appearance&&second.refined_skin_source&&
+        first.skeleton->local_matrices(first.pose)==second.skeleton->local_matrices(second.pose)&&
+        Scene::decode(both.encode()).encode()==both.encode(),
+        "Shared pose and native archive survive after every original skin primitive has been refined");
+  auto restored=posed;
+  ShapeKeyEdit restore;restore.action=ShapeKeyAction::Restore;author_shapekey(restored,id,restore);
+  check(restored.active().appearance&&restored.active().painted->mesh().indices==source.active().painted->mesh().indices&&
+        restored.active().deformation->skeleton->local_matrices(restored.active().deformation->pose)==peer.skeleton->local_matrices(peer.pose),
+        "Shape Restore recovers original accessors while keeping the live shared pose");
+  auto foreign=posed;
+  auto bad=*foreign.active().deformation;
+  ++bad.refined_skin_source->instance;foreign.active().deformation=std::make_shared<const DeformationState>(std::move(bad));
+  check(refuses([&]{foreign.validate();},"exact original rig checkpoint"),"A wrong imported instance is refused by the native validator");
+  Scene host;host.add_group("Existing boundary");host.add_group("Existing source namespace");
+  auto appended=append_native_scene(host,posed);
+  check(appended.scene.active().deformation->refined_skin_source->instance!=edited.refined_skin_source->instance&&
+        source_rig_instance(appended.scene,appended.scene.active())&&
+        Scene::decode(appended.scene.encode()).encode()==appended.scene.encode(),
+        "Appending a native project remaps the live original rig and Shape Restore ancestry together");
+  document.replace(posed);
+  const auto file=out/"imported-skin.glb";document.export_asset(file).get();
+  cgltf_options options{};cgltf_data *data=nullptr;
+  const auto status=cgltf_parse_file(&options,file.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,&cgltf_free);
+  check(status==cgltf_result_success&&cgltf_load_buffers(&options,data,file.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success&&data->skins_count==1,
+        "Standard GLB exposes a single shared skin across the original and refined parts");
+  const auto surface=posed.preview_surfaces();
+  const auto snapshot=std::ranges::find(surface,id,&ObjectSurface::id);
+  if(snapshot==surface.end())throw std::runtime_error("Refined preview lost its mesh snapshot");
+  const auto world=source_skin_world_positions(*snapshot);
+  check(world&&world->size()==snapshot->mesh.positions.size(),"Posed picking can evaluate the refined surface through the original affine bind");
+  const auto start=std::ranges::find_if(snapshot->mesh.positions,[](Vec3 p){return p.x==-.1f&&p.y==-.1f;});
+  if(start==snapshot->mesh.positions.end())throw std::runtime_error("Missing common authored corner for linked brushing");
+  auto painted=posed;
+  WeightBrush brush;brush.from=brush.to=world->at(size_t(start-snapshot->mesh.positions.begin()));
+  brush.radius=.007f;brush.joint=2;brush.strength=1;
+  WeightToolSettings brush_settings;brush_settings.linked=true;
+  const auto stroke=paint_scene_weights(painted,id,std::span(&brush,1),brush_settings);
+  check(stroke.surfaces.size()==2&&std::ranges::all_of(stroke.surfaces,[](const auto &part){return part.changed>0;})&&
+        painted.active().deformation->refined_skin_source&&source_rig_instance(painted,painted.active()),
+        "One linked brush uses the same posed authored corner in both parts and keeps the source rig");
+  const cgltf_node *node=nullptr;
+  for(size_t n=0;n<data->nodes_count;++n)if(data->nodes[n].skin&&data->nodes[n].mesh&&
+      data->nodes[n].mesh->primitives[0].targets_count==2)node=&data->nodes[n];
+  if(!node)throw std::runtime_error("GLB lost the refined mesh node or morph channels");
+  const auto &primitive=node->mesh->primitives[0];
+  const auto *positions=cgltf_find_accessor(&primitive,cgltf_attribute_type_position,0);
+  const auto *joints=cgltf_find_accessor(&primitive,cgltf_attribute_type_joints,0);
+  const auto *weights=cgltf_find_accessor(&primitive,cgltf_attribute_type_weights,0);
+  const cgltf_accessor *morph=nullptr;
+  for(size_t at=0;at<primitive.targets[0].attributes_count;++at)
+    if(primitive.targets[0].attributes[at].type==cgltf_attribute_type_position)morph=primitive.targets[0].attributes[at].data;
+  if(!positions||!morph||!joints||!weights)throw std::runtime_error("GLB lost a refined position, morph or skin accessor");
+  for(size_t v=0;v<positions->count;++v){
+    float p[3],delta[3],slots[4],values[4];
+    if(!cgltf_accessor_read_float(positions,v,p,3)||!cgltf_accessor_read_float(morph,v,delta,3)||
+       !cgltf_accessor_read_float(joints,v,slots,4)||!cgltf_accessor_read_float(weights,v,values,4))
+      throw std::runtime_error("Independent glTF skin or morph accessor read failed");
+    const Vec3 morphed{p[0]+.7f*delta[0],p[1]+.7f*delta[1],p[2]+.7f*delta[2]};
+    Vec3 actual{};
+    for(size_t k=0;k<4;++k)if(values[k]!=0){
+      const auto joint=size_t(slots[k]);ImportedMatrix bind{},transform{};
+      if(!cgltf_accessor_read_float(node->skin->inverse_bind_matrices,joint,bind.data(),16))
+        throw std::runtime_error("GLB discarded an original inverse bind");
+      cgltf_node_transform_world(node->skin->joints[joint],transform.data());
+      actual+=import_fixture::transformed(transform,import_fixture::transformed(bind,morphed))*values[k];
+    }
+    const Vec3 original{p[0],p[1],p[2]};
+    const auto vertex=std::ranges::find_if(snapshot->mesh.positions,[&](Vec3 candidate){return length(original-candidate)<1e-7f;});
+    if(vertex==snapshot->mesh.positions.end()||length(actual-world->at(size_t(vertex-snapshot->mesh.positions.begin())))>2e-6f)
+      throw std::runtime_error("Independent GLB evaluator and refined native skin disagree in world space");
+  }
+  check(true,"Independent glTF evaluation matches every exported posed and morphed refined vertex");
+}
 } // namespace
 int main(int argc,char **argv) try {
   const auto source = square();
@@ -892,6 +1040,18 @@ int main(int argc,char **argv) try {
   if(argc==3&&std::string_view(argv[1])=="--ui-baked-fixture"){baked_fixture().save(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--baked-authoring"){baked_workflow(argv[2]);return 0;}
   if(argc==3&&std::string_view(argv[1])=="--imported-authoring"){imported_workflow(argv[2]);return 0;}
+  if(argc==3&&std::string_view(argv[1])=="--imported-skin-authoring"){imported_skin_workflow(argv[2]);return 0;}
+  if(argc==3&&(std::string_view(argv[1])=="--ui-imported-skin-fixture"||std::string_view(argv[1])=="--xr-imported-skin-fixture")){
+    auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
+    auto scene=imported_fixture(source,true,true,false,true);
+    if(std::string_view(argv[1])=="--xr-imported-skin-fixture"){
+      for(const auto &part:scene.objects()){
+        if(part.appearance)scene.object(part.id).transform.position={-.38f,1.2f,-1.1f};
+        if(part.id!=scene.active().id)scene.object(part.id).visible=false;
+      }
+    }
+    scene.save(argv[2]);return 0;
+  }
   if(argc==3&&(std::string_view(argv[1])=="--ui-imported-fixture"||std::string_view(argv[1])=="--xr-imported-fixture")){
     auto source=std::filesystem::path(argv[2]);source.replace_extension(".glb");
     auto scene=imported_fixture(source,true,true);
@@ -918,6 +1078,9 @@ int main(int argc,char **argv) try {
   }
   if(argc==4&&std::string_view(argv[1])=="--verify-imported-ui"){
     check_imported(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-imported-skin-ui"){
+    check_imported_binding(Scene::load(argv[2]),Scene::load(argv[3]));return 0;
   }
   if(argc==2&&std::string_view(argv[1])=="--require-device"){
     try{refine_reflected_key(source,1e-6f);}

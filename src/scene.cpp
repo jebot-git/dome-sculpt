@@ -48,6 +48,7 @@
 #include "dome/source-placement.hpp"
 #include "source-placement-archive.hpp"
 #include "source-skin-link.hpp"
+#include "source-rigid-pose.hpp"
 #include "dome/import-source.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "dome/source-maps.hpp"
@@ -399,6 +400,11 @@ void Scene::validate(bool deep_sources) const {
       if (!o.painted)
         throw std::invalid_argument("Deformation has no retained rest mesh");
       o.deformation->validate(o.painted->mesh());
+      if(o.deformation->refined_skin_source){
+        const auto identity=detail::source_rig_instance(*this,o);
+        if(!identity||identity->model->asset->nodes.at(identity->source_node).skin<0)
+          throw std::invalid_argument("Refined skin lost its exact original rig checkpoint or mesh node");
+      }
       if (!o.deformation->source_skin_joints.empty()) {
         if (!o.mesh_active || o.appearance || !o.texture_sets)
           throw std::invalid_argument("A linked source skin requires a native texture-set mesh");
@@ -1551,6 +1557,8 @@ std::vector<ObjectSurface> Scene::surfaces_impl(bool atlas, bool preview, const 
            source_is_dormant(o)});
       result.back().affine_edit=o.affine_edit;
       result.back().rig_source=o.mesh_active?o.rig_source:nullptr;
+      if(o.mesh_active&&o.deformation&&o.deformation->refined_skin_source)
+        result.back().refined_skin_appearance=detail::source_rig_appearance(o);
       if(!preview&&o.mesh_active&&o.painted->source_sampling_prepared())
         detail::source_paint_export(*o.painted,result.back(),cancelled);
       if(o.mesh_active&&o.painted->paint_sampling_domain()){

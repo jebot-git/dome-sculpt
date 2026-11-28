@@ -53,6 +53,9 @@ void DeformationState::validate(const Mesh &rest) const {
   if (bool(source_skin_instance) != !source_skin_joints.empty() ||
       (!source_skin_instance && source_skin_node) || source_skin_node >= 100000)
     fail("Invalid source skin instance or mesh node");
+  if(refined_skin_source&&(!refined_skin_source->instance||refined_skin_source->node>=100000||
+      source_skin_instance||!skin||!skeleton||!skeleton->space_matrix||!skeleton->inverse_bind_override))
+    fail("Refined original skin requires an explicit imported bind and mesh node");
   if (!source_skin_joints.empty()) {
     if (!skin || !skeleton || !skeleton->space_matrix || !skeleton->inverse_bind_override ||
         source_skin_joints.size() != skeleton->bones.size() || source_skin_joints.size() > 256)
@@ -114,7 +117,7 @@ Mesh DeformationState::preview(const Mesh &rest) const {
 nlohmann::json DeformationState::encode(const Mesh &rest) const {
   validate(rest);
   const bool exact_pose=std::any_of(pose.begin(),pose.end(),[](const auto &t){return bool(t.full_local_matrix);});
-  auto json = nlohmann::json{{"version", source_skin_joints.empty()?(exact_pose?2:1):3},
+  auto json = nlohmann::json{{"version", refined_skin_source?4:source_skin_joints.empty()?(exact_pose?2:1):3},
                              {"source", source},
                              {"pose", nlohmann::json::array()},
                              {"morph_weights", morph_weights}};
@@ -137,11 +140,12 @@ nlohmann::json DeformationState::encode(const Mesh &rest) const {
     json["source_skin_node"] = source_skin_node;
     json["source_skin_joints"] = source_skin_joints;
   }
+  if(refined_skin_source)json["refined_skin_source"]={{"instance",refined_skin_source->instance},{"node",refined_skin_source->node}};
   return json;
 }
 DeformationState DeformationState::decode(const nlohmann::json &j,
                                           const Mesh &rest) {
-  if (!j.is_object() || !j.at("version").is_number_integer() || (j.at("version") != 1 && j.at("version") != 2 && j.at("version") != 3) ||
+  if (!j.is_object() || !j.at("version").is_number_integer() || (j.at("version") != 1 && j.at("version") != 2 && j.at("version") != 3 && j.at("version") != 4) ||
       (!j.at("source").is_number_unsigned() &&
        (!j.at("source").is_number_integer() ||
         j.at("source").get<int64_t>() < 0)))
@@ -158,6 +162,11 @@ DeformationState DeformationState::decode(const nlohmann::json &j,
   size_t entries = pose.size() + values.size() + detail::encoded_pose_matrix_entries(j);
   const auto link_entries = detail::encoded_source_skin_entries(j);
   entries += link_entries;
+  detail::require_refined_skin_source(j);
+  if(j.at("version")==4){
+    const auto &record=j.at("refined_skin_source");
+    result.refined_skin_source=RefinedSkinSource{record.at("instance").get<uint64_t>(),record.at("node").get<uint32_t>()};
+  }
   if(link_entries) {
     result.source_skin_instance = j.at("source_skin_instance").get<uint64_t>();
     result.source_skin_node = j.at("source_skin_node").get<uint32_t>();

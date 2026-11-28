@@ -12,7 +12,8 @@ inline std::optional<std::vector<Vec3>> source_skin_world_positions(
     const ObjectSurface &surface,const std::function<bool()> &cancelled={},
     size_t maximum_bytes=256u*1024u*1024u,
     const AffineTransform *output_from_world=nullptr) {
-  const auto &d=surface.deformation;const auto &appearance=surface.appearance;
+  const auto &d=surface.deformation;
+  const auto &appearance=surface.appearance?surface.appearance:surface.refined_skin_appearance;
   if(!d||!d->skin||!d->skeleton||!appearance||!appearance->asset||
       appearance->source_node<0||!d->skeleton->space_matrix||!d->skeleton->inverse_bind_override)return {};
   const auto &asset=*appearance->asset;const auto node=uint32_t(appearance->source_node);
@@ -26,6 +27,9 @@ inline std::optional<std::vector<Vec3>> source_skin_world_positions(
       group.source_placement->model->original_bytes==appearance->original_bytes)
     identity=group.source_placement;
   if(!identity)return {};
+  if(d->refined_skin_source&&(identity->source_instance!=d->refined_skin_source->instance||
+     identity->source_node!=d->refined_skin_source->node))
+    throw std::invalid_argument("Refined skin world placement differs from its original rig instance");
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Source skin world evaluation cancelled");};stop();
   std::vector<uint32_t> ancestry;int parent=int(node);
   while(parent>=0){stop();if(ancestry.size()==256||size_t(parent)>=asset.nodes.size())throw std::invalid_argument("Source skin world ancestry is cyclic or excessive");ancestry.push_back(uint32_t(parent));parent=asset.nodes[size_t(parent)].parent;}

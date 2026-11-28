@@ -27,6 +27,7 @@ inline unsigned minimum_scene_version(const DeformationState *d) {
   if (!d || !d->skeleton)
     return 0;
   if(!d->source_skin_joints.empty())return 40u;
+  if(d->refined_skin_source)return 28u;
   if(std::any_of(d->pose.begin(),d->pose.end(),[](const auto&t){return bool(t.full_local_matrix);}))return 25u;
   const auto &s = *d->skeleton;
   return s.inverse_bind_override || s.space_matrix ||
@@ -120,6 +121,7 @@ inline unsigned minimum_scene_version(const PolygonOrigin *p){return source_feat
 inline unsigned minimum_deformation_scene_version(const nlohmann::json &d) {
   if(!d.is_null()){
     if(d.contains("source_skin_joints")||(d.contains("version")&&d.at("version")==3))return 40;
+    if(d.contains("refined_skin_source")||(d.contains("version")&&d.at("version")==4))return 28;
     if(d.contains("version")&&d.at("version")==2)return 25;
     if(d.contains("pose")&&d.at("pose").is_array())for(const auto&t:d.at("pose"))if(t.is_object()&&t.contains("full_local_matrix"))return 25;
   }
@@ -161,6 +163,7 @@ inline unsigned minimum_scene_version(const Scene &scene){
 inline void require_deformation_scene_version(const nlohmann::json &value,unsigned version,const char *legacy_message){
  const auto required=minimum_deformation_scene_version(value);if(required<=version)return;
  if(required==25)throw std::runtime_error("Exact pose-local matrices require Scene25");
+ if(required==28)throw std::runtime_error("Refined original skin identities require Scene28");
  throw std::runtime_error(legacy_message);
 }
 

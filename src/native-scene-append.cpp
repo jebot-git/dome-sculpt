@@ -162,12 +162,13 @@ struct Append {
     authorities.emplace(p.get(),n);return n;
   }
   std::shared_ptr<const DeformationState> deformation(const std::shared_ptr<const DeformationState> &p){
-    stop();if(!p||!p->source_skin_instance)return p;
+    stop();if(!p||(!p->source_skin_instance&&!p->refined_skin_source))return p;
     if(auto at=deformations.find(p.get());at!=deformations.end())return at->second;
-    const auto root=groups.find(p->source_skin_instance);
+    const auto root=groups.find(p->refined_skin_source?p->refined_skin_source->instance:p->source_skin_instance);
     if(root==groups.end())throw std::invalid_argument("Native package lost its linked skin instance root");
     auto n=std::make_shared<DeformationState>(*p);
-    n->source_skin_instance=root->second;
+    if(n->refined_skin_source)n->refined_skin_source->instance=root->second;
+    else n->source_skin_instance=root->second;
     deformations.emplace(p.get(),n);return n;
   }
   std::shared_ptr<const PolygonOrigin> origin(const std::shared_ptr<const PolygonOrigin> &p){

@@ -90,6 +90,8 @@ struct ObjectSurface {
   // Export-only snapshot of the projected typed material before Core PBR
   // fallback preparation changes the preview material or emission maps.
   std::shared_ptr<const detail::RetopoMToonExport> retopo_mtoon_export{};
+  // Rig-only original IDs. Refined render vertices have their own topology.
+  std::shared_ptr<const CreatorAppearance> refined_skin_appearance{};
 };
 // Scene copies retain object volumes for command history. Use snapshot() for
 // detached immutable geometry on meshing and file workers.
