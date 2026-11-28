@@ -118,9 +118,23 @@ The viewport and picking use the same samples. Standard GLB exports an
 unpainted refined mesh with float `COLOR_0` and its material alpha mode.
 Editable GLB restores the RGBA field and the independent paint layers on
 cold Open. Native Wayland and synthetic OpenXR cover the authoring controls.
-Polygon conversion, retopology transfer and writable color projection for
-these refined fields still need adapters.
 [Refined vertex color evidence](validation/refined-vertex-color-20261128.json)
+
+New imported paint atlases separate discontinuous RGBA edges, including
+seams with an endpoint inside a connected region. Bake's Prepare source
+colors action now resolves the original texture roles on the selected GPU
+into the refined writable atlas. Native preparation retains the visible
+and hidden paint tiles and derives a separate PBR color field. The receipt
+binds that field to the exact refined rest corners. It certifies the
+vertex RGBA projection and carries the original source sampler data in
+the project. The source texture resampling has its own filtering limits.
+A UV edit and indexed split regenerate the field from the same rest
+authority. Standard GLB exports the prepared masked atlas, and a Bake
+with Author portable normal targets also round-trips through Editable GLB.
+Previously combined charts need enough atlas separation to pass the
+same error proof. Polygon conversion and retopology transfer of refined
+RGBA remain open.
+[Refined writable color evidence](validation/refined-color-bake-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive

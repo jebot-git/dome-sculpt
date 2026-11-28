@@ -302,9 +302,29 @@ checks. Nested DomeD Wayland and synthetic OpenXR both author and save the
 same color-seam fixture through their normal controls.
 Scoped ASan and UBSan pass. The headless reference also passes LeakSanitizer.
 On Arc, LeakSanitizer reports 1,664 bytes in the Level Zero program path.
-Polygon conversion, retopology transfer and writable color projection for
-these refined fields still need adapters.
 [Refined vertex color evidence](validation/refined-vertex-color-20261128.json)
+
+New imported paint atlases separate discontinuous RGBA edges, including
+seams with an endpoint inside a connected region. Bake's Prepare source
+colors action now resolves the original texture roles on the selected GPU
+into the refined writable atlas. Native preparation retains the visible
+and hidden paint tiles and derives a separate PBR color field. The receipt
+binds that field to the exact refined rest corners. It certifies the
+vertex RGBA projection and carries the original source sampler data in
+the project. The source texture resampling has its own filtering limits.
+A UV edit and indexed split regenerate the field from the same rest
+authority. Standard GLB exports the prepared masked atlas, and a Bake
+with Author portable normal targets also round-trips through Editable GLB.
+The same 64² fixture has a maximum RGBA projection error bound below 0.008
+at the default 0.04 tolerance. All 23 selected Arc Release tests and 15
+headless reference tests pass. Nested Wayland and synthetic OpenXR produce
+the expected saved project. Scoped Arc ASan and UBSan pass with leak
+detection disabled. LeakSanitizer reports 2,496 bytes in the Level Zero
+program path, and the headless reference passes all three sanitizers.
+Previously combined charts need enough atlas separation to pass the
+same error proof. Polygon conversion and retopology transfer of refined
+RGBA remain open.
+[Refined writable color evidence](validation/refined-color-bake-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

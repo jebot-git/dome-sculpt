@@ -1,0 +1,136 @@
+{
+  "date": "2026-11-28",
+  "product": "48d12f8e606a0c08122b235996c6949113d510a3",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Seam-aware imported atlas generation and native writable PBR preparation/Bake from refined glTF vertex RGBA.",
+  "atlas": {
+    "packs_discontinuous_geometric_edges_as_separate_charts": true,
+    "connected_seam_endpoint_regression": true,
+    "texture_roles": "Transformed logical UV0, UV1 and UV2 resolved using the selected GPU.",
+    "common_editable_layer_pixels_preserved": true,
+    "original_sampler_and_rgba_authority_preserved": true,
+    "uv_reprojection_with_index_split": true
+  },
+  "projection": {
+    "resolution": 64,
+    "accepted_error": 0.03999999910593033,
+    "continuous_rgba_bound": [
+      0.006402145605534315,
+      0.006071253679692745,
+      0.007844135165214539,
+      0.004588426556438208
+    ],
+    "tested_quality_cells": 6786,
+    "observed_mask_disagreements_against_resolved_source_atlas": 0,
+    "observed_samples": 1880,
+    "strict_tolerance_rejects_atomically": true,
+    "rest_receipt_rejects_identity_relabel": true
+  },
+  "interoperability": {
+    "standard_glb": "Independent cgltf validates the alpha mask and prepared PBR image, without additive COLOR_0.",
+    "editable_glb": "Cold Open reproduces the complete baked project with both explicit color preparation and portable normal targets."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "39f8fb4470b75415612e678e1bf8334e7c54f52d807cdae825b9d38fe955b7cd",
+    "release_tests": [
+      "application-missing-gpu",
+      "atlas-authoring-cancellation",
+      "atlas-cancellation",
+      "bake-color-controls",
+      "color-preparation",
+      "initial-source-uv",
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-missing-gpu",
+      "key-mirror-refinement-rigged",
+      "key-mirror-topology-bake",
+      "refined-cage-bake-openxr",
+      "refined-color-bake-openxr",
+      "shapekey-mirror-openxr",
+      "source-paint-authoring",
+      "source-uv-adopt",
+      "source-uv-bake"
+    ],
+    "release_log_sha256": "825fd2982bc59aa3e908ad9f255cb01d23887c9990cf76922eb862de11692aea",
+    "nested_wayland": {
+      "checks": 10,
+      "report_sha256": "b0a588b9caa8d28e4284566ebe99680c397d9622318f990d2270a92eb6c70867",
+      "log_sha256": "d3425923336dbd3e539719dd719e77b276b9df7a27a46f94bce8b59dc024cd77"
+    },
+    "synthetic_openxr": {
+      "checks": 19,
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "accept_frames_ended": 100,
+      "accept_acquires": 172,
+      "accept_nonblank_frames_per_eye": [
+        86,
+        86
+      ],
+      "accept_matches_native_reference": true,
+      "cancel_and_focus_preserve_source": true,
+      "physical_headset": false,
+      "report_sha256": "49d48b846a7e3331993b67cff7a8066da278737ac1dc109f75946981e67c9644"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "atlas-authoring-cancellation",
+      "atlas-cancellation",
+      "bake-color-controls",
+      "color-preparation",
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-rigged",
+      "key-mirror-topology-bake",
+      "source-uv-adopt"
+    ],
+    "log_sha256": "98127bcb956cf3c12258787a520a181e96ce5dffc88f2b6054b72e583d45bc86"
+  },
+  "scoped_sanitizers": {
+    "instrumented_units": [
+      "atlas.cpp",
+      "color-preparation.cpp",
+      "source-uv-bake.cpp",
+      "material-bindings.cpp",
+      "test fixture"
+    ],
+    "headless_asan_ubsan_lsan_pass": true,
+    "headless_log_sha256": "b7387b7b45c64002e3987a4a69b2ba4252636a890c939549b5cef40e0ea1e5b2",
+    "arc_asan_ubsan_pass_without_lsan": true,
+    "arc_log_sha256": "b7387b7b45c64002e3987a4a69b2ba4252636a890c939549b5cef40e0ea1e5b2",
+    "arc_lsan": {
+      "reported_bytes": 2496,
+      "reported_allocations": 18,
+      "allocation_path": "Level Zero urProgramCreateWithBinary through SYCL ProgramManager",
+      "log_sha256": "efe4b9740e7aaff31531c4bdffcb45b8ae976a79b5aa9fe193b82c5a1b7479a8",
+      "symbolization_sha256": "b84ff20909e2bf2dde37cb1ca6412ec911db7cefce4249727f629ccab5b6cc2e"
+    }
+  },
+  "artifacts_matching_arc_reference_and_scoped_sanitizers_sha256": {
+    "prepared.glb": "82283cf6b1cda50763bfff7449fc5d2198d5b1f6e8d10d1b0a76d4dc8e464016",
+    "refined-bake.dsculpt": "4c60d0381be0e803078a0ac48a59bdfbcc45a74fb318d4c991f7cfc3640e908e",
+    "baked-editable.glb": "328c69654bc806c64ec604db9da7d7c02565d4b500ba392488659d0ffc487062"
+  },
+  "remaining": [
+    "Color and alpha filtering limits when resampling original texture roles",
+    "Older layouts with unseparated color edges need adequate seam clearance for the projection bound",
+    "Polygon conversion and retopology transfer of refined RGBA",
+    "Refined VRM and MToon",
+    "Positive AMD and NVIDIA execution",
+    "Physical OpenXR"
+  ]
+}
