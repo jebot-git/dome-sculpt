@@ -1,0 +1,152 @@
+{
+  "date": "2026-11-28",
+  "product": "3d3276ab99c10650f661f3d8e33fc4c6bedd7cc6",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Polygon conversion of refined core PBR with prepared color and a separate active Bake. Supports conventional Mikk and version 1 portable baked normals on the native writable UV0 grid.",
+  "active_bake": {
+    "exact": [
+      "Resolved PBR color bytes",
+      "Metallic Roughness Occlusion and emission bytes",
+      "Bake coverage bytes",
+      "Prepared sparse layer RGBA, masks, coverage and other channels"
+    ],
+    "transport": "Intrinsic normals and Bake detail are sampled separately on the selected GPU. The Bake contribution is encoded in the edited mesh's Mikk frame. Existing GPU Bake padding resolves the source frame for newly visible padded samples.",
+    "clear": "Native Clear Bake removes the independent contribution and keeps the edited topology, intrinsic look and paint. Undo and Redo preserve exact endpoints. Polygon Restore recovers the original complete baked project.",
+    "atlas_resolution": 64,
+    "sample_domain": "Interior texel centers on original charts, compared against native source and target shader frame models under nonuniform affine placement.",
+    "sampled_color_centers_per_case": 1030,
+    "maximum_sampled_color_byte_error": 1,
+    "alpha_mask_disagreements_enabled_or_cleared": 0,
+    "subdivision_canonical_fractional_coverage": {
+      "normal_centers": 941,
+      "fractional_coverage_centers": 632,
+      "maximum_normal_error_radians": 0.00586074,
+      "maximum_normal_error_degrees": 0.3357956668235021
+    },
+    "subdivision_portable_fractional_coverage": {
+      "normal_centers": 941,
+      "fractional_coverage_centers": 632,
+      "maximum_normal_error_radians": 0.0111649,
+      "maximum_normal_error_degrees": 0.6397016486856129
+    },
+    "extrusion_portable_full_coverage": {
+      "normal_centers": 1208,
+      "fractional_coverage_centers": 0,
+      "maximum_normal_error_radians": 0.00402852,
+      "maximum_normal_error_degrees": 0.23081719368404238
+    }
+  },
+  "interoperability": {
+    "standard_glb": "Independent cgltf opens and validates the resulting base color, normal texture and alpha mask.",
+    "editable_glb": "Cold Open reproduces active baked data, the edited geometry, layers, and original baked Restore source."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "81a894c0b4bf93811323fb63f57cf62463e670c6859c49eb9bbc13c67eb87b34",
+    "release_tests": [
+      "application-missing-gpu",
+      "bake-polygon-cage",
+      "bake-projection-policy",
+      "bake-recipes",
+      "baked-polygon-openxr",
+      "color-preparation",
+      "initial-source-uv",
+      "key-mirror-refinement",
+      "key-mirror-refinement-authoring",
+      "key-mirror-refinement-baked",
+      "key-mirror-refinement-baked-polygon",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-missing-gpu",
+      "key-mirror-refinement-polygon",
+      "key-mirror-refinement-prepared-polygon",
+      "key-mirror-refinement-rigged",
+      "key-mirror-topology-bake",
+      "polygon-affine",
+      "polygon-authoring",
+      "polygon-color-current",
+      "polygon-color-document",
+      "polygon-color-openxr",
+      "polygon-color-scene",
+      "polygon-color-source",
+      "polygon-controller",
+      "polygon-document",
+      "polygon-openxr",
+      "polygon-paint-authority",
+      "polygon-paint-policy",
+      "polygon-retopo-affine",
+      "polygon-uv",
+      "prepared-polygon-openxr",
+      "refined-polygon-openxr",
+      "source-uv-adopt",
+      "source-uv-bake"
+    ],
+    "release_log_sha256": "8cbbc92e658b6902f32cd53e1efe417c71e7bffaf56e0ff6470a3b00a6ebf2e0",
+    "nested_wayland": {
+      "checks": 16,
+      "hardware_compositor": "Vulkan through Zink on Intel Arc A770",
+      "toolkit": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "workflow": "Universal menu and FLTK retained-source confirmation, subdivision, cancel, Apply, ordered Save, Clear Bake and exact Undo/Redo.",
+      "report_sha256": "29b8ea28140355a65a3067df1339e18b98d46ded57fadae16e9392f0461cebf6",
+      "trace_sha256": "741b52c9529dc1773360b83fc729df6b934bc4515a27d9f7a53cb295ab567104"
+    },
+    "synthetic_openxr": {
+      "checks": 15,
+      "workflow": "Tracked pressure selection and joystick extrusion with active Bake, Apply, Cancel and exact Restore.",
+      "hardware_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "accept_frames_ended": 41,
+      "accept_acquires": 72,
+      "accept_nonblank_frames_per_eye": [
+        35,
+        35
+      ],
+      "physical_headset": false,
+      "report_sha256": "dbc01b8e1b30f0ff2c0461e692d7f5a73615e625bba123ea70e72a4e873d8c39"
+    }
+  },
+  "headless_reference": {
+    "tests": [
+      "bake-polygon-cage",
+      "bake-projection-policy",
+      "bake-recipes",
+      "key-mirror-refinement-baked-polygon",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-color-bake",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-imported-rest",
+      "key-mirror-refinement-imported-skin",
+      "key-mirror-refinement-polygon",
+      "key-mirror-refinement-prepared-polygon",
+      "key-mirror-topology-bake"
+    ],
+    "log_sha256": "6cd74a97c6031e445473112eac4ac04f4c3d80a0f2241490fba9838d742b0ae6"
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "key-mirror-refinement test",
+      "polygon-conversion",
+      "source-uv-bake",
+      "emission-bake-source",
+      "bake"
+    ],
+    "headless_asan_ubsan_lsan_including_paint": "passed",
+    "headless_log_sha256": "5df7e03d6b550cbb6d4d7828527d98c11032b24f4b8083b73923277b9507c00d",
+    "arc_asan_ubsan": "passed with leak detection disabled",
+    "arc_lsan": {
+      "bytes": 2496,
+      "allocations": 18,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "log_sha256": "57840f03245ec6a809ae23ce62e915d7a13927af004980912eb1ddba02ea8f9a"
+    }
+  },
+  "remaining": [
+    "Independent normal sampling domains",
+    "Baked FLOAT emission in refined conversion",
+    "Refined MToon and retopology",
+    "Physical headset and positive CUDA and ROCm hardware"
+  ]
+}

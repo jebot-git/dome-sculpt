@@ -356,9 +356,28 @@ Nested DomeD Wayland and synthetic OpenXR exercise the combined prepared
 material. The instrumented headless paint path passes ASan, UBSan and
 LeakSanitizer. Scoped Arc ASan and UBSan pass with leak detection disabled.
 LeakSanitizer again reports 832 bytes in the Level Zero adapter.
-Separate baked normal detail and Clear Bake, independent normal domains,
-refined MToon and refined retopology remain open.
 [Prepared polygon evidence](validation/prepared-refined-polygon-20261128.json)
+
+Refined core PBR with prepared color and an active Bake can use the same
+polygon conversion. Both conventional Mikk and version 1 portable normal
+bakes keep their color, metal/roughness, occlusion, emission and coverage
+under the editable layers. The GPU samples intrinsic and baked normals
+separately. The worker rebases the latter into the edited mesh's Mikk
+frame and checks every face that shares a texel. A newly exposed padding
+texel keeps its stored sample and uses the frame assigned by Bake's GPU
+padding resolver. Clear baked surface removes only the Bake contribution.
+Ordered Save, Undo, Redo and Polygon Restore preserve the appropriate
+native endpoints. Standard and Editable GLB cover the converted Bake.
+All 39 selected Arc Release and 12 headless reference tests pass. Native
+Wayland confirms Clear Bake and its history. Synthetic OpenXR confirms
+pressure selection, extrusion and Restore. The sampled color differs by
+at most one byte per channel, with no alpha-mask disagreements before or
+after Clear. The largest sampled baked-normal difference is 0.64°. Arc
+ASan and UBSan pass with leak detection disabled. LeakSanitizer reports
+2,496 bytes allocated in the Level Zero adapter.
+Independent normal domains, FLOAT emission, refined MToon and refined
+retopology still need transport.
+[Baked polygon evidence](validation/baked-refined-polygon-20261128.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one

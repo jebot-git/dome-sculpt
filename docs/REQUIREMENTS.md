@@ -147,9 +147,15 @@ Unbaked prepared refined PBR also enters this workflow. Conversion uses the
 resolved base color and each layer's prepared PBR plane and retains the
 original two-plane material and paint in Restore. Posed normals can come
 from an unbaked version 1 portable normal preparation on the same UV0 atlas.
-Active Bake contributions, retained independent normal domains, refined
-MToon and refined retopology still need transport.
 [Prepared polygon evidence](validation/prepared-refined-polygon-20261128.json)
+
+Conversion also preserves active core PBR Bake contributions on the
+refined prepared atlas. Conventional Mikk and version 1 portable normal
+detail stay separate from intrinsic normals and editable paint below
+polygon editing. Clear Bake, native history, Restore and Editable GLB keep
+their distinct endpoints. Retained independent normal domains, FLOAT
+emission, refined MToon and refined retopology still need transport.
+[Baked polygon evidence](validation/baked-refined-polygon-20261128.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive
@@ -4096,7 +4102,7 @@ These extend the original matrix; all unfinished original rows stay required.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Wings3D-referenced polygonal edit mode | Shared native/controller vertex/edge/face workspace, stable N-gons, ordered worker acceptance, exact local/global history, and retained sculpt and evaluated source are integrated. Unbaked refined glTF core PBR converts with either editable corner colors or resolved prepared material and editable prepared layers. Active Bake contributions, richer primitives, nonplanar operations and physical production workflow remain incomplete | Editable vertex/edge/polygon topology, practical topology tools, persistence, exact history/data handling and FLTK/XR workflows |
+| Wings3D-referenced polygonal edit mode | Shared native/controller vertex/edge/face workspace, stable N-gons, ordered worker acceptance, exact local/global history, and retained sculpt and evaluated source are integrated. Refined glTF core PBR converts with editable corner colors or prepared layers and conventional baked contributions that Clear Bake can remove. Independently sampled materials, richer primitives, nonplanar operations and physical production workflow remain incomplete | Editable vertex/edge/polygon topology, practical topology tools, persistence, exact history/data handling and FLTK/XR workflows |
 | Individual mesh hiding and held-mesh ghosts | Native visibility, physical holding, GPU ghost transforms and exclusive edit authority are integrated. Direct touch/ray multiselection and an XR hierarchy retain18% unselected opacity;250 Release/nine selected sanitizer suites,24 native menu and separate Arc/loader checks pass. The user accepted the physical selection interface on2026-10-31; full holding/authoring production workflows and device evidence remain required | Correct translucent view plus mutation/input guards, preserved object visibility/material/locks, controller/desktop holding and cancellation/stale-job checks |
 | VRoid-only humanoid bases | Only verified CC0 VRoid female/male bases are offered/shipped; compiled MakeHuman geometry/converter removed and legacy command disabled. Existing authored legacy projects retain load/export; native creator/compact GUI and legacy preservation fixtures pass in the integration candidate | Only VRoid base meshes shipped/offered, native creator workflows and independently verified legacy project load/export without the removed mesh data |
 | Standard FBX and OBJ import options | Native ufbx static OBJ/FBX conversion and immutable original/resource capture are integrated with Scene11; supported textured OBJ worker transactions preserve exact source/pixels/history. Shared FLTK/XR options, large-mm metre conversion and atomic browser/chooser admission now integrated and tested. Private generated flat/smooth FBX morph-normal endpoints now have matching native/GUI/consumer proof (FBX-MORPH-GENERATED-NORMALS.md); broader affine/skin/morph/material cases remain required | Format-aware options, units/axes/materials/UV/deformation conversion, original-source provenance, undo/cancel and independent native/GUI/interoperability fixtures |
