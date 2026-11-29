@@ -150,7 +150,7 @@ reveals its intrinsic maps with the original editable paint intact. Undo,
 retopology reapply, native Save/Open and Editable GLB preserve both normal
 planes. Retopology adapters for prepared or tinted Bake and arbitrary
 back-face frame conversion remain incomplete. Portable export of the
-combined Bake and use of a paired native patch as a Bake donor remain open.
+combined Bake remains open.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
@@ -162,6 +162,18 @@ Resize preserves the Bake recipe, guide, underlying paint and native history.
 Resizing the original authored-source Bake grid and prepared paired-normal
 reprojection still require their own adapters.
 [Paired Bake resize evidence](validation/paired-mtoon-resize-20261129.json)
+
+A standalone native patch with static MToon 1.0 and a canonical paired
+Bake can serve as an ordinary Bake donor. The selected GPU samples both
+intrinsic normal images and filters both baked directions with shared
+coverage. The worker blends each pair in the donor's placed frame and
+encodes the result in the recipient's frame. Ordered multi-donor projection
+keeps each hit bound to its own material. A single-role recipient refuses
+the edit if the normal directions differ. Native Save/Open, Editable GLB,
+Undo, Redo and cancellation preserve the donor and its editable paint.
+Back-face qualification and paired native material-set donors and recipients
+remain open.
+[Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source

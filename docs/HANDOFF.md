@@ -356,9 +356,8 @@ and exact unconfirmed-draft shutdown. The Arc sample had less than 0.35 degrees
 maximum normal error across 708 interior texels. All 32 selected Arc tests
 passed, including bitwise agreement for both GPU filtering paths. Scoped
 ASan and UBSan passed. The headless reference also passed LeakSanitizer.
-The shared kernel compiles for CUDA and ROCm. Using the new native patch as
-a two-role Bake donor and portable baked MToon export for the combined Core
-and typed textures remain open.
+The shared kernel compiles for CUDA and ROCm. Portable MToon export for the
+combined Core and typed Bake remains open.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
@@ -375,6 +374,19 @@ Level Zero dispatch trace on Arc A770. All 19 selected GPU Release tests and
 with LeakSanitizer enabled for the headless reference.
 The authored-source grid and prepared paired-normal reprojection remain open.
 [Paired Bake resize evidence](validation/paired-mtoon-resize-20261129.json)
+
+Bake can use that native patch as a donor for both normal roles. The selected
+GPU filters the donor's static Core PBR and MToon 1.0 intrinsic and baked
+normals in the existing material batch. Both detail planes share coverage and
+padding. The worker blends each role in the placed donor frame and preserves
+the standalone recipient's independent normals and FLOAT radiance. The
+Arc fixture checked 2,840 interior texels with zero, partial and full coverage
+and a maximum normal error of 0.00655 radians. It also passed ordered
+multi-donor projection and atomic refusal on a single-role recipient.
+Native DomeD Wayland and synthetic OpenXR saved the same complete project.
+Back-face qualification, paired material-set Bake and portable Standard GLB
+export of the combined painted Bake remain open.
+[Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
