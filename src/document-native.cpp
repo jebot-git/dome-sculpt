@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/paint-sampling.hpp"
+#include "native-paint-sampling.hpp"
 #include "dome/normal-preview.hpp"
 #include "affine-surface.hpp"
 #include "source-skin-world.hpp"
@@ -221,11 +222,13 @@ void Document::native_loop(){
           detail::shape_sculpt_preview(preview,o.id,*session->shape_target);
           query=texture_set_query(preview,preview.object(o.id),session->pbr_view,cancelled);
         }else if(session->affine_world) {
-          auto placed=std::make_shared<Mesh>(shape?shape->preview():o.deformation?o.deformation->preview(o.painted->mesh()):o.painted->mesh());
+          auto placed=std::make_shared<Mesh>(shape?shape->preview():detail::native_paint_pose(o,cancelled));
           auto frame=detail::placement_frame(working,o.id);detail::place_mesh(*placed,frame,cancelled);
           if(auto positions=source_world_positions(working,o,shape.get(),cancelled))placed->positions=std::move(*positions);
           reflected=frame.orientation()==AffineOrientation::Reversing;geometry=std::move(placed);
-        } else geometry=shape?std::make_shared<const Mesh>(shape->preview()):o.deformation?std::make_shared<const Mesh>(o.deformation->preview(o.painted->mesh())):std::shared_ptr<const Mesh>(o.painted,&o.painted->mesh());
+        } else geometry=shape?std::make_shared<const Mesh>(shape->preview()):o.deformation?
+            std::make_shared<const Mesh>(detail::native_paint_pose(o,cancelled)):
+            std::shared_ptr<const Mesh>(o.painted,&o.painted->mesh());
         if(cancelled())throw std::runtime_error("Desktop stroke cancelled");
         if(!shape&&(o.deformation||session->affine_world))evaluation=paint_target->evaluate(geometry,cancelled);
         if(session->texture_set){

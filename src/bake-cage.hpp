@@ -29,7 +29,7 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
                        sample_target.indices!=target.indices))
     throw std::invalid_argument("Evaluated bake target changed its cage vertex identities");
   std::optional<Mesh> posed;
-  if(object.deformation){stop();posed=object.deformation->preview(rest);stop();}
+  if(object.deformation)posed=native_paint_pose(object,cancelled);
   const auto &visible=posed?*posed:rest;
   if(visible.positions.size()!=rest.positions.size()||visible.indices!=rest.indices)
     throw std::invalid_argument("Evaluated bake cage changed its vertex identities");

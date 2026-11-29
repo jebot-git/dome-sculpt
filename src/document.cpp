@@ -2079,7 +2079,8 @@ void Document::mesh_loop() {
           }
         }
         const auto source_world_positions=detail::source_skin_world_positions(o,cancelled);
-        if (o.deformation) o.mesh = o.preview_mesh();
+        if(o.deformation)o.mesh=detail::native_paint_pose(o.mesh,*o.deformation,o.material_bindings.get(),
+            paint_attachment,cancelled);
         const auto current_tangents=[&]{
           if(paint_attachment&&o.material_bindings&&o.material_bindings->native_paint_sampling)
             return tangent_corners(detail::native_paint_bake_mesh(o.mesh,*paint_attachment->domain(),cancelled),cancelled);

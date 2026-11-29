@@ -3,6 +3,8 @@
 #include "dome/rig.hpp"
 
 namespace dome::detail {
+Mesh evaluate_morph(const MorphSet &,const Mesh &,std::span<const float> weights,
+    std::span<const uint32_t> normal_origins,const SkinWeights *,const std::function<bool()> &);
 
 enum class MorphNormalBasis { Geometry, PreserveRestForUnchanged };
 

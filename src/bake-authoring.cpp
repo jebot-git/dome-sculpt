@@ -293,8 +293,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const bool source_prepared=source.mesh_active&&!source.texture_sets&&source.painted->color_projection();
   const bool requires_colors=source_prepared||has_vertex_colors(source_colors);
   if (source.mesh_active) {
-    high.mesh = source.deformation ? source.deformation->preview(source.painted->mesh())
-                                   : source.painted->mesh();
+    high.mesh=detail::native_paint_pose(source,cancelled);
     if(detail::retains_mtoon_sampling(source.material_bindings.get()))
       high.mesh=detail::native_paint_bake_mesh(high.mesh,*source.painted->paint_sampling_domain(),cancelled);
     high.materials[0].maps = std::move(source_maps);
@@ -526,7 +525,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   if(retained_target||posed_native){
     if(detail::evaluates_geometry(target.deformation.get())){
       check();
-      posed_target=target.deformation->preview(target.painted->mesh());
+      posed_target=detail::native_paint_pose(target,cancelled);
       check();
     }
   }else if (target.deformation) {

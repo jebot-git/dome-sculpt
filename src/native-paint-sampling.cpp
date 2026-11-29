@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "native-paint-model.hpp"
 #include "native-paint-bake.hpp"
+#include "deformation-active.hpp"
 #include "native-writable-grid.hpp"
 #include "native-paint-frame-source.hpp"
 #include "canonical-paint-sampling.hpp"
@@ -90,6 +91,46 @@ bool NativePaintSampling::typed() const noexcept {
 bool retains_mtoon_sampling(const SourceMaterialBindings *binding) noexcept {
   return binding&&binding->has_mtoon&&binding->native_paint_sampling&&
          binding->native_paint_sampling->typed();
+}
+Mesh native_paint_pose(const Mesh &rest,const DeformationState &model,
+    const SourceMaterialBindings *binding,const std::shared_ptr<const PaintSamplingAttachment> &attachment,
+    const std::function<bool()> &cancelled) {
+  if(!retains_mtoon_sampling(binding)||!model.morphs||
+     std::ranges::none_of(model.morph_weights,[](float value){return value!=0;}))
+    return evaluate_deformation(model,rest,{},cancelled);
+
+  PaintSamplingLimits limits;limits.cancelled=cancelled;stop(limits);
+  const auto &owner=binding->native_paint_sampling;
+  const auto &expected=owner->attachment();
+  if(!owner->valid_owner(owner)||!attachment||expected!=attachment||
+     expected.owner_before(attachment)||attachment.owner_before(expected))
+    throw std::invalid_argument("Posed paint lost its exact retained UV attachment");
+  if(&rest!=attachment->authored_geometry().get())owner->validate_mesh(rest,limits);
+  const auto &basis=*owner->domain()->basis();
+  if(rest.indices==basis.indices&&rest.positions.size()==basis.positions.size())
+    return evaluate_deformation(model,rest,{},cancelled);
+
+  // An authored UV seam may duplicate a vertex without changing which
+  // original vertices own its smooth normals. Recover IDs from the exact
+  // ordered corners. Coincident vertices from different roots stay separate.
+  const auto corners=owner->domain()->source_corners();
+  if(corners.size()!=rest.indices.size())
+    throw std::invalid_argument("Posed paint lost its ordered UV corner correspondence");
+  std::vector<uint32_t> origins(rest.positions.size(),UINT32_MAX);
+  for(size_t c=0;c<corners.size();++c){
+    if((c&1023)==0)stop(limits);
+    auto &root=origins.at(rest.indices[c]);
+    const auto source=basis.indices.at(corners[c]);
+    if(root!=UINT32_MAX&&root!=source)
+      throw std::invalid_argument("Posed paint vertex has more than one normal origin");
+    root=source;
+  }
+  return evaluate_deformation(model,rest,origins,cancelled);
+}
+Mesh native_paint_pose(const SculptObject &object,const std::function<bool()> &cancelled) {
+  const auto &rest=object.painted->mesh();
+  return object.deformation?native_paint_pose(rest,*object.deformation,object.material_bindings.get(),
+      object.painted->paint_sampling_attachment(),cancelled):rest;
 }
 bool NativePaintSampling::matches_current(const PaintedMesh &paint) const noexcept {
   return native_grid_state(paint,typed())&&attachment_&&before_&&paint.valid_paint_sampling_attachment()&&attachment_->matches(paint.mesh_owner(),paint.paint_sampling_domain());

@@ -4628,7 +4628,11 @@ if(BUILD_TESTING)
     add_test(NAME deformable-paired-bake-uv-render COMMAND dome-sculpt-native-paint32-render-test --retained-paired
       ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-paired-source.dsculpt
       ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-paired-rotated.dsculpt)
-    set_tests_properties(deformable-paired-bake-uv-render PROPERTIES FIXTURES_REQUIRED deformable_paired_bake_uv TIMEOUT 180)
+    add_test(NAME curved-retained-paint-seam-render COMMAND dome-sculpt-native-paint32-render-test --retained-paired
+      ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/smooth-seam-before.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-rebake-input.dsculpt)
+    set_tests_properties(deformable-paired-bake-uv-render curved-retained-paint-seam-render
+      PROPERTIES FIXTURES_REQUIRED deformable_paired_bake_uv TIMEOUT 180)
   endif()
 endif()
 

@@ -3,6 +3,7 @@
 #include "humanoid-placement.hpp"
 #include "deformation-json.hpp"
 #include "deformation-active.hpp"
+#include "morph-normal-basis.hpp"
 #include <nlohmann/json.hpp>
 #include <set>
 namespace dome {
@@ -115,12 +116,21 @@ void DeformationState::validate(const Mesh &rest) const {
   }
 }
 Mesh DeformationState::preview(const Mesh &rest) const {
-  validate(rest);
-  Mesh result = rest;
-  if (morphs && !morph_weights.empty())
-    result = morphs->evaluate(rest, morph_weights);
-  if (detail::evaluates_skin(*this))
-    result = deform_mesh(result, *skin, *skeleton, pose);
+  return detail::evaluate_deformation(*this,rest,{},{});
+}
+Mesh detail::evaluate_deformation(const DeformationState &model,const Mesh &rest,
+    std::span<const uint32_t> normal_origins,const std::function<bool()> &cancelled) {
+  const auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Deformation evaluation cancelled");};
+  stop();
+  model.validate(rest);
+  const bool skinning=evaluates_skin(model);
+  Mesh result=model.morphs&&!model.morph_weights.empty()?
+      evaluate_morph(*model.morphs,rest,model.morph_weights,normal_origins,skinning?&*model.skin:nullptr,cancelled):rest;
+  if(skinning){
+    stop();
+    result=deform_mesh(result,*model.skin,*model.skeleton,model.pose);
+  }
+  stop();
   return result;
 }
 nlohmann::json DeformationState::encode(const Mesh &rest) const {

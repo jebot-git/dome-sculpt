@@ -878,7 +878,7 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  model.pose[1].rotation={std::cos(.18f),0,std::sin(.18f),0};
  model.pose[1].scale={1.31f,.74f,1.1f};
  model.morphs=MorphSet(mesh);
- model.morphs->targets={{"Lift and flex",{{0,0,.4f},{0,0,.48f},{0,0,.5f},{0,0,.42f}}}};
+ model.morphs->targets={{"Lift and flex",{{0,0,.4f},{0,0,.48f},{0,0,.54f},{0,0,.42f}}}};
  model.morph_weights={1};
 
  const auto solid=[](const std::array<uint8_t,4> &rgba){
@@ -888,12 +888,15 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  };
  const std::array<uint8_t,4> donor_core{181,104,239,255},donor_toon{76,171,241,255};
  BakedTextures base;
- base.maps.color=solid({80,115,143,255});
+ base.maps.color=solid({205,92,35,255});
  base.maps.metal_rough=solid({255,179,34,255});
  base.maps.emission=solid({0,0,0,255});
  base.maps.normal=solid({128,128,255,255});
  base.maps.mtoon_normal=solid({150,111,251,255});
  base.coverage.assign(64*64,0);
+ // Give Clear Bake a visible color control away from the protected region.
+ for(size_t y=0;y<64;++y)
+  std::fill_n(base.coverage.begin()+y*64,27,uint8_t(255));
  base.resolved_normal_override=true;
  auto incoming=base;
  incoming.maps.color=solid({62,140,191,255});
@@ -923,6 +926,9 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  scene.active().painted->install_bake(std::move(incoming));
  scene.set_deformation(source,model);
  scene.select(target);
+ const auto before_uv=folder/"smooth-seam-before.dsculpt";
+ scene.save(before_uv);
+ check(Scene::load(before_uv).encode()==scene.encode(),"A native paired Bake round-trips before UV retention adds a material history");
 
  Document document;
  document.replace(scene.snapshot());
@@ -951,6 +957,44 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  check(domain&&domain->basis()->indices==mesh.indices&&paint.mesh().positions.size()==6&&
        !detail::same_bake_order(paint.mesh(),mesh)&&Scene::load(fixture).encode()==expected,
        "A cold Open retains the split layout and the original shared donor topology");
+ const auto original_pose=model.preview(mesh);
+ const auto split_pose=before.active().deformation->preview(paint.mesh());
+ const auto pose=before.preview_surfaces().front().preview_mesh();
+ const auto raster=detail::native_paint_bake_mesh(pose,*domain,{});
+ const auto original_tangents=tangent_corners(original_pose);
+ const auto raster_tangents=tangent_corners(raster);
+ const auto snapshot=document.frame().surface;
+ const auto range=std::ranges::find(snapshot->ranges,target,&SurfaceRange::object);
+ check(range!=snapshot->ranges.end(),"The render worker publishes the authored seam range");
+ double raw_error=0,normal_error=0;
+ bool matching_frames=raster_tangents==original_tangents;
+ for(size_t c=0;c<mesh.indices.size();++c){
+  const auto original=mesh.indices[c],edited=pose.indices[c];
+  const auto vertex=snapshot->mesh.indices.at(range->first+c);
+  raw_error=std::max(raw_error,double(length(split_pose.normals[edited]-original_pose.normals[original])));
+  normal_error=std::max(normal_error,double(length(pose.normals[edited]-original_pose.normals[original])));
+  matching_frames&=length(pose.positions[edited]-original_pose.positions[original])==0&&
+      length(snapshot->mesh.normals[vertex]-original_pose.normals[original])<1e-6f&&
+      snapshot->tangents[vertex]==original_tangents[c];
+ }
+ std::cout<<"SMOOTH_UV_SEAM previous_component_delta="<<raw_error<<" current_component_delta="<<normal_error<<'\n';
+ check(raw_error>.02&&normal_error<1e-6&&matching_frames,
+       "Curved shape and blended skin retain the original smooth normal and tangent frame through the real render worker");
+ const auto duplicate=paint.mesh().indices[4],first_copy=paint.mesh().indices[2];
+ check(first_copy!=duplicate,"The diagonal's copies have separate editable current vertices");
+ for(bool weights:{false,true}){
+  auto separate=before.snapshot();
+  auto changed=*separate.active().deformation;
+  if(weights)changed.skin->vertices[duplicate]={{1,1}};
+  else changed.morphs->targets[0].delta[duplicate].z+=.06f;
+  separate.set_deformation(target,std::move(changed));
+  const auto fallback=separate.active().deformation->preview(paint.mesh());
+  const auto retained=separate.preview_surfaces().front().preview_mesh();
+  check(length(retained.positions[first_copy]-retained.positions[duplicate])>.01f&&
+        length(retained.normals[first_copy]-fallback.normals[first_copy])==0&&
+        length(retained.normals[duplicate]-fallback.normals[duplicate])==0,
+        "Independently edited shape positions and skin weights keep the detached seam branches separate");
+ }
  ObjectBakeSettings settings;
  settings.corresponding_topology=true;
  settings.supersample=true;
@@ -980,7 +1024,7 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  const auto padding=detail::EmissionExportAccess::writable_padding(paint);
  const auto high_geometry=model.preview(mesh);
  const auto high_tangents=tangent_corners(high_geometry);
- const auto low_geometry=detail::native_paint_bake_mesh(before.active().deformation->preview(paint.mesh()),*domain,{});
+ const auto &low_geometry=raster;
  const auto low_tangents=tangent_corners(low_geometry);
  const auto decode_normal=[](const uint8_t *rgba){
   return Vec3{rgba[0]/127.5f-1,rgba[1]/127.5f-1,rgba[2]/127.5f-1};

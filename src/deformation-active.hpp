@@ -4,6 +4,8 @@
 #include <algorithm>
 
 namespace dome::detail {
+Mesh evaluate_deformation(const DeformationState &,const Mesh &,
+    std::span<const uint32_t> normal_origins,const std::function<bool()> &);
 inline bool evaluates_skin(const DeformationState &state) noexcept {
   return state.skeleton && state.skin && (!state.pose.empty() || state.skeleton->inverse_bind_override);
 }

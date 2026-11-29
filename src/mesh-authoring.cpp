@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/mesh-authoring.hpp"
+#include "native-paint-sampling.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/remesh.hpp"
 #include "dome/polygon-scene.hpp"
@@ -66,8 +67,7 @@ uint64_t create_voxel_sculpt(Scene &scene, float world_voxel_mm,
   if (source.mesh_active) {
     if (!source.painted)
       throw std::logic_error("The source has no prepared mesh");
-    mesh = source.deformation ? source.deformation->preview(source.painted->mesh())
-                              : source.painted->mesh();
+    mesh=detail::native_paint_pose(source,cancelled);
   } else
     mesh = surface_mesh(*source.volume, cancelled);
   if (mesh.indices.empty())
@@ -102,7 +102,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   Mesh mesh;
   if(source.mesh_active){
     if(!source.painted)throw std::logic_error("The source has no prepared mesh");
-    mesh=source.deformation?source.deformation->preview(source.painted->mesh()):source.painted->mesh();
+    mesh=detail::native_paint_pose(source,cancelled);
   }else mesh=surface_mesh(*source.volume,cancelled);
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   RemeshOptions options;options.target_length=world_edge_mm*.001f;

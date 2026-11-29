@@ -18,6 +18,7 @@
 #include <numeric>
 #include <queue>
 #include <set>
+#include <tuple>
 namespace dome {
 namespace {
 constexpr RigMatrix identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -120,23 +121,82 @@ float segment_distance(Vec3 p, Vec3 a, Vec3 b) {
       p -
       (a + d * (q > 1e-20f ? std::clamp(dot(p - a, d) / q, 0.f, 1.f) : 0.f)));
 }
-void normals(Mesh &m, const std::function<bool()> &cancelled = {}) {
+void normals(Mesh &m, const std::function<bool()> &cancelled = {},
+             std::span<const uint32_t> groups = {}) {
   m.normals.assign(m.positions.size(), {});
+  const auto representative=[&](uint32_t v){return groups.empty()?v:groups[v];};
   for (size_t t = 0; t < m.indices.size(); t += 3) {
     if (((t / 3) & 1023) == 0 && cancelled && cancelled())
       throw std::runtime_error("Morph normal evaluation cancelled");
     auto a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
     auto n =
         cross(m.positions[b] - m.positions[a], m.positions[c] - m.positions[a]);
-    m.normals[a] += n;
-    m.normals[b] += n;
-    m.normals[c] += n;
+    m.normals[representative(a)] += n;
+    m.normals[representative(b)] += n;
+    m.normals[representative(c)] += n;
   }
   for (size_t v = 0; v < m.normals.size(); ++v) {
     if ((v & 1023) == 0 && cancelled && cancelled())
       throw std::runtime_error("Morph normal evaluation cancelled");
-    m.normals[v] = normalized(m.normals[v]);
+    // Group representatives are the lowest current vertex ID. In the
+    // original triangle order each face contributes once per original corner.
+    const auto r=representative(uint32_t(v));
+    m.normals[v]=r==v?normalized(m.normals[v]):m.normals[r];
   }
+}
+
+std::vector<uint32_t> morph_normal_groups(const Mesh &mesh,std::span<const uint32_t> origins,
+    const SkinWeights *skin,const std::function<bool()> &cancelled){
+ if(origins.empty())return {};
+ if(origins.size()!=mesh.positions.size()||(skin&&skin->vertices.size()!=origins.size()))
+  throw std::invalid_argument("Morph normal correspondence differs from the evaluated mesh");
+ constexpr uint32_t maximum_vertices=2'000'000;
+ size_t root_count=0;
+ for(size_t v=0;v<origins.size();++v){
+  if((v&1023)==0)stop(cancelled);
+  if(origins[v]==UINT32_MAX)continue;
+  if(origins[v]>=maximum_vertices)throw std::invalid_argument("Morph normal origin is outside its vertex budget");
+  root_count=std::max(root_count,size_t(origins[v])+1);
+ }
+ std::vector<uint8_t> copies(root_count);
+ size_t candidates=0;
+ for(size_t v=0;v<origins.size();++v){
+  if((v&1023)==0)stop(cancelled);
+  const auto root=origins[v];
+  if(root==UINT32_MAX)continue;
+  auto &count=copies[root];
+  candidates+=count==0?0:count==1?2:1;
+  count=std::min(int(count)+1,2);
+ }
+ if(!candidates)return {};
+ std::vector<uint32_t> order;
+ order.reserve(candidates);
+ for(size_t v=0;v<origins.size();++v){
+  if((v&1023)==0)stop(cancelled);
+  if(origins[v]!=UINT32_MAX&&copies[origins[v]]>1)order.push_back(uint32_t(v));
+ }
+ const auto location=[&](uint32_t v){
+  const auto p=mesh.positions[v];
+  return std::tuple{origins[v],p.x,p.y,p.z};
+ };
+ size_t comparisons=0;
+ std::sort(order.begin(),order.end(),[&](uint32_t a,uint32_t b){
+  if((++comparisons&2047)==0)stop(cancelled);
+  const auto left=location(a),right=location(b);
+  if(left!=right)return left<right;
+  if(skin&&skin->vertices[a]!=skin->vertices[b])return skin->vertices[a]<skin->vertices[b];
+  return a<b;
+ });
+ std::vector<uint32_t> groups(origins.size());
+ std::iota(groups.begin(),groups.end(),0u);
+ uint32_t first=order.front();
+ for(size_t i=1;i<order.size();++i){
+  if((i&1023)==0)stop(cancelled);
+  const auto v=order[i];
+  if(location(first)==location(v)&&(!skin||skin->vertices[first]==skin->vertices[v]))groups[v]=first;
+  else first=v;
+ }
+ return groups;
 }
 struct SurfaceIndex {
   const Mesh &mesh;
@@ -948,7 +1008,12 @@ void MorphSet::mirror_target(const Mesh &m, size_t index, std::string name,
   set_target(m, std::move(name), edited);
 }
 Mesh MorphSet::evaluate(const Mesh &m, std::span<const float> weights) const {
-  validate(m);
+  return detail::evaluate_morph(*this,m,weights,{},nullptr,{});
+}
+Mesh detail::evaluate_morph(const MorphSet &morphs,const Mesh &m,std::span<const float> weights,
+    std::span<const uint32_t> normal_origins,const SkinWeights *skin,const std::function<bool()> &cancelled) {
+  morphs.validate(m);
+  const auto &targets=morphs.targets;
   if (weights.size() != targets.size())
     throw std::invalid_argument("Morph value count mismatch");
   Mesh out = m;
@@ -961,12 +1026,16 @@ Mesh MorphSet::evaluate(const Mesh &m, std::span<const float> weights) const {
     if (weights[t] == 0)
       continue;
     active = true;
-    for (size_t v = 0; v < m.positions.size(); v++)
+    for (size_t v = 0; v < m.positions.size(); v++) {
+      if((v&1023)==0)stop(cancelled);
       out.positions[v] += targets[t].delta[v] * weights[t];
+    }
   }
   if (active && !std::equal(out.positions.begin(), out.positions.end(), m.positions.begin(),
-                           [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }))
-    normals(out);
+                           [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; })){
+    if(!normal_origins.empty())out.validate();
+    normals(out,cancelled,morph_normal_groups(out,normal_origins,skin,cancelled));
+  }
   out.validate();
   return out;
 }

@@ -46,6 +46,10 @@ std::shared_ptr<const SourceMaterialBindings> bind_native_paint(
     const std::shared_ptr<const NativePaintSampling> &,std::shared_ptr<const SourceMaterialBindings>);
 bool native_paint_retention_supported(const SculptObject &) noexcept;
 bool retains_mtoon_sampling(const SourceMaterialBindings *) noexcept;
+Mesh native_paint_pose(const Mesh &,const DeformationState &,
+    const SourceMaterialBindings *,const std::shared_ptr<const PaintSamplingAttachment> &,
+    const std::function<bool()> & = {});
+Mesh native_paint_pose(const SculptObject &,const std::function<bool()> & = {});
 bool native_paint_source_restorable(const SculptObject &) noexcept;
 void restore_native_paint(Scene &,uint64_t,const std::function<bool()> & = {});
 std::shared_ptr<const PaintSamplingAttachment> material_paint_attachment(const SourceMaterialBindings *);

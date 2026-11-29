@@ -25,6 +25,7 @@
 #include "polygon-paint-authority.hpp"
 #include "scene-feature-version.hpp"
 #include "native-paint-frame-source.hpp"
+#include "native-paint-sampling.hpp"
 #include "baked-normal-field.hpp"
 #include "baked-normal-archive.hpp"
 #include "canonical-normal-uv.hpp"
@@ -170,7 +171,8 @@ uint64_t Scene::duplicate(uint64_t id) {
 }
 Mesh ObjectSurface::preview_mesh() const {
   if(texture_set_surface)throw std::logic_error("A texture-set bundle needs its complete per-material geometry consumer");
-  return deformation ? deformation->preview(mesh) : mesh;
+  return deformation?detail::native_paint_pose(mesh,*deformation,material_bindings.get(),
+      paint_sampling_attachment):mesh;
 }
 void Scene::set_deformation(uint64_t id, DeformationState state) {
   auto &o = object(id);
@@ -1362,7 +1364,10 @@ Scene Scene::decode_owning(const nlohmann::json &j,
     if (j.at("version") >= 3) {
       o.mesh_active = v.at("mesh_active").get<bool>();
       if (!v.at("painted").is_null()) {
-        if(version<10) {
+        // Scene7 and later already preflight every paint payload. The legacy
+        // check serves files that predate that scan. Native paired Bake is
+        // admitted by the Scene8 preflight in its own canonical interpretation.
+        if(version<7) {
           const auto &paint=v.at("painted");
           if(paint.contains("color_projection") || (paint.contains("baked") && paint.at("baked").at("version")!=1))throw std::runtime_error("Prepared paint requires scene10");
           for(const auto &layer:paint.at("layers"))if(layer.contains("pbr_color_tiles"))throw std::runtime_error("Prepared PBR layers require scene10");

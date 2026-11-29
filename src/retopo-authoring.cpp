@@ -14,6 +14,7 @@
 #include "baked-normal-field.hpp"
 #include "canonical-normal-uv.hpp"
 #include "deformation-active.hpp"
+#include "native-paint-sampling.hpp"
 #include "paint-normal-access.hpp"
 #include "polygon-paint.hpp"
 #include "retopo-transfer.hpp"
@@ -299,8 +300,7 @@ RetopoWorkspace::RetopoWorkspace(const Scene &scene, const std::function<bool()>
   // An affine workspace uses actual world metres, so its existing similarity
   // view can remain identity. No approximate TRS factorization is permitted.
   view_.transform = affine ? CanvasTransform{} : scene.world_transform(active.id);
-  auto mesh = source.mesh_active ? (source.deformation ? source.deformation->preview(source.painted->mesh())
-                                                      : source.painted->mesh())
+  auto mesh = source.mesh_active ? detail::native_paint_pose(source,cancelled)
                                 : surface_mesh(*source.volume, cancelled);
   if (mesh.indices.empty()) throw std::runtime_error("The retopology source has no surface");
   // Both projection and editable points use the active object's local space,
