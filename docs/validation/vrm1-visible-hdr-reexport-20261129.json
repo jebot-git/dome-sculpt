@@ -1,0 +1,93 @@
+{
+  "date": "2026-11-29",
+  "product": "5f6c2720847a0ef5af12367c474ca114adc9b295",
+  "scope": "Archive-free VRM 1.0 with one shared original Core/MToon HDR emission role, visible emission-only FLOAT paint on an existing writable atlas, and static or portable emission-color response.",
+  "source_fixture_sha256": "3411dab983ede683cf2971c4dd0550a7c1bf0f918c8bb25d98e781fbdf8f2b7b",
+  "portable_exports_on_intel_uhd_770": {
+    "painted-hdr-static-standard.vrm": {
+      "sha256": "cf939b808d1078aa8a87bb01b13ce62c5a4ad0cce4188060139c1c9e424d5acc",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "max_neutral_texel_linear_error": 0.0302577,
+      "max_expression_target_texel_linear_error": null,
+      "glTF_validator_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-static-editable.vrm": {
+      "sha256": "6f42f57d7ea30ffe379dc668c25881d83f25d409262acdccd9f55cea80dc85aa",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "max_neutral_texel_linear_error": 0.0302577,
+      "max_expression_target_texel_linear_error": null,
+      "glTF_validator_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-expression-standard.vrm": {
+      "sha256": "857b1ff8e956b42632c7b085955385a1e3cc78bf13446f70b1f2a7ab9b27e841",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "max_neutral_texel_linear_error": 0.0302577,
+      "max_expression_target_texel_linear_error": 0.0302577,
+      "glTF_validator_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-expression-editable.vrm": {
+      "sha256": "c3f77c38cecd993e02dffef1f3567ac21fcecb9302f2721ebab612fada6676dd",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "max_neutral_texel_linear_error": 0.0302577,
+      "max_expression_target_texel_linear_error": 0.0302577,
+      "glTF_validator_warnings": 4,
+      "VRM_schema_checks": 6
+    }
+  },
+  "comparison": "Decoded linear radiance sampled at exported atlas texels against the original image and independent FLOAT paint reference. The result is local to the fixture and atlas samples.",
+  "material_domains": {
+    "painted_emission": "UV4",
+    "authored_transformed_normal": "UV3, original image and tangent frame"
+  },
+  "regressions": {
+    "oneapi_release_arc_a770_ctest": 9,
+    "oneapi_release_uhd_770_focused": 66,
+    "headless_cpu_reference_ctest": 7,
+    "scoped_asan_ubsan_lsan": {
+      "focused_checks": 66,
+      "instrumented_export_translation_units": [
+        "emission-export.cpp",
+        "export.cpp",
+        "vrm1-export.cpp",
+        "vrm1-authoring.cpp"
+      ]
+    },
+    "unsupported_or_moving_uv_and_independent_animated_terms_preserve_prior_destination": true
+  },
+  "gltf_validation_errors": 0,
+  "domed_nested_wayland_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export writes one composed HDR atlas with its own UV channel",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}

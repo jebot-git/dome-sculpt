@@ -117,9 +117,15 @@ attributes and retains the prior destination on refusal. The same two
 export modes preserve archive-free authored HDR emission when the visible
 surface has its original emission source. They retain the encoded image,
 sampler, UV transform, factors, strength and expression targets. Editable
-also recovers hidden FLOAT paint exactly. Explicit HDR raster transfer and
-portable composition of visible FLOAT paint on the original HDR MToon source
-require further work. Motion in a varying, folded source texture, moving cutouts,
+also recovers hidden FLOAT paint exactly. On an existing writable atlas, the
+selected GPU can also compose visible emission-only paint with the original
+authored HDR source. Standard and Editable carry the composed emission in
+its own UV channel and keep the authored normal frame and other material
+roles. Editable keeps the native FLOAT layers exactly. An emission-color
+binding is preserved when the painted and original contributions in that
+channel share one spatial response. UV motion on the painted material,
+explicit HDR raster transfer and simultaneous paint on other material roles
+remain open. Motion in a varying, folded source texture, moving cutouts,
 independent fixed and animated terms within one color or emission channel,
 outline lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
@@ -139,6 +145,7 @@ placement and later pose changes require further work.
 [Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 [VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
 [VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
+[VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

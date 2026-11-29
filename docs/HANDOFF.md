@@ -213,12 +213,20 @@ tracking exercises Editable export and cancellation. Archive-free Standard
 and Editable VRM re-export now retain the exact HDR emission image, sampler,
 authored coordinates and transform, factor, strength and expression targets.
 Both import layouts use the original emission source. Editable restores
-hidden FLOAT paint from its native project. Visible paint contributions and
-explicit HDR raster transfer still need a precision-qualified composition or
-transfer. Independent fixed and animated terms
-in the same base or emission channel, moving cutouts, transfers to new UVs
-or topology, arbitrary affine placements, later poses and outline lighting
-remain open.
+hidden FLOAT paint from its native project. Visible emission-only paint
+can also be exported from an existing writable atlas. The selected GPU
+composes the source radiance and paint on that atlas. Standard and Editable
+emit the resulting texture in an independent UV channel and keep the
+original normal frame and other material roles. Editable restores the live
+FLOAT paint exactly. An emission-color channel keeps its expression
+bindings when its painted and original contributions share one spatial
+response. The four tested portable outputs differed by at most `0.0302577`
+linear radiance at the sampled atlas texels, with peak radiance 8.
+Independent fixed and animated terms within a channel and UV motion on
+the painted material preserve the existing destination on refusal. Explicit
+HDR transfer to a new atlas, simultaneous painting of other roles, moving
+cutouts, topology changes, arbitrary affine placements, later poses and
+outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -235,6 +243,7 @@ remain open.
 [Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 [VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
 [VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
+[VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
