@@ -154,6 +154,8 @@ void verify_bake_export(Document &document,const Scene &authored,const std::file
   const auto normals=image(core.at("normalTexture")),mtoon=image(toon.at("normalTexture"));
   check(normals.width==64&&mtoon.width==64&&normals.rgba!=mtoon.rgba,
         "The portable normal textures contain visibly distinct baked directions on the authored grid");
+  const auto &painted=*authored.active().painted;
+  const auto srgb=[](double value){return value<=.04045?value/12.92:std::pow((value+.055)/1.055,2.4);};
   if(prepared_colors){
     const auto &attributes=primitive.at("attributes");
     const auto pbr=image(core.at("pbrMetallicRoughness").at("baseColorTexture"));
@@ -172,13 +174,31 @@ void verify_bake_export(Document &document,const Scene &authored,const std::file
           "Core and MToon each receive their own emission raster");
     if(shared_shade_ldr){
       const auto &typed=toon.at("extensions").at("VRMC_materials_mtoon");
+      const auto shade=image(typed.at("shadeMultiplyTexture"));
       check(typed.at("shadeColorFactor")==Json::array({1,1,1})&&
-            image(typed.at("shadeMultiplyTexture")).rgba!=common.rgba,
+            shade.rgba!=common.rgba,
             "The painted shared shade exports its own composite with the shade color applied once");
+      const auto factor=authored.active().material_bindings->material.parameters.shade_color;
+      const std::array shade_factor{factor.x,factor.y,factor.z};
+      PaintSourceTexture base;
+      base.image=std::make_shared<const Image>(common);
+      base.wrap_s=base.wrap_t=33071;
+      base.min_filter=base.mag_filter=9729;
+      double shade_error=0;
+      for(size_t i=0;i<painted.baked()->coverage.size();++i){
+        if(painted.baked()->coverage[i]!=255||!shade.rgba.at(4*i+3))continue;
+        const auto rgb=sample_source_texture(base,(float(i%shade.width)+.5f)/shade.width,
+            (float(i/shade.width)+.5f)/shade.height,true);
+        for(size_t k=0;k<3;++k){
+          const double linear=double(rgb[k])*shade_factor[k]/authored.active().material.color[k];
+          const double encoded=linear<=.0031308?linear*12.92:1.055*std::pow(linear,1/2.4)-.055;
+          shade_error=std::max(shade_error,std::abs(encoded*255-shade.rgba.at(4*i+k)));
+        }
+      }
+      std::cout<<"LINKED_SHARED_SHADE_MAX_CODE_ERROR "<<shade_error<<std::endl;
+      check(shade_error<2,"Shared shade uses the untinted common Bake on covered image samples");
     }
   }
-  const auto &painted=*authored.active().painted;
-  const auto srgb=[](double value){return value<=.04045?value/12.92:std::pow((value+.055)/1.055,2.4);};
   double error=0;
   for(const auto *material:{&core,&toon}){
     const auto emission=image(material->at("emissiveTexture"));

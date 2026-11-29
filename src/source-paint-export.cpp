@@ -617,7 +617,7 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
         const auto q=EmissionExportAccess::writable_source_uv(paint,uv[role],at);
         return sample_source_texture(resolved[role],q[0],q[1],srgb);
       };
-      const auto [value,operations]=sample_overlay_texel_owner(packet,at,true);
+      const auto [value,operations]=sample_overlay_texel_owner(packet,at,!common_color);
       work.charge(operations);
       const auto color=source(0,true),orm=source(1,false),ao=source(3,false);
       paint_compute::Output pixel;
