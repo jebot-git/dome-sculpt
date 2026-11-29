@@ -25,6 +25,16 @@ corner-frame evaluation remain independent host work. Concurrent color or
 normal preparation on an imported writable Bake target remains open.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
+Native morph geometry blends active shape keys in authored order and
+calculates area-weighted geometric normals on the selected GPU. The worker
+builds ordered face incidence from authenticated seam groups. Under the
+canonical native preview, these groups follow the original topology through
+editable UV seams. The device retains blended positions through the normal
+passes, and a high-valence vertex sums its incidences in bounded continuations.
+The host still resolves seam identity, authored artist corner frames and
+high-precision original graph placement.
+[GPU morph geometry evidence](validation/gpu-morph-geometry-20261129.json)
+
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
 the donor index resident and returns ordered donor IDs. The worker preserves

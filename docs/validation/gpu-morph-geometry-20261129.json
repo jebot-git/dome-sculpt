@@ -1,0 +1,189 @@
+{
+  "product_commit": "206169c436bee42175c68530be826e45c1053269",
+  "dome_d_fltk_commit": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "GPU weighted morph positions and ordered geometric normals for native preview, skinned shape-key sculpt preview, target evaluation, canonical native pose and posed Bake. Original imported graph placement keeps its higher-precision host transport and requests positions only.",
+  "normal_recipe": "Ordered triangle incidence with 4096-entry continuations per high-valence group. Authenticated seam groups and authored rest normal policy.",
+  "intel_arc_a770_oneapi": {
+    "release_regression_tests_passed": 106,
+    "focused_tests_passed": 7,
+    "missing_gpu_rejected": true,
+    "fixtures": [
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": true,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 1.33488e-07
+      },
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": false,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 1.33488e-07
+      }
+    ],
+    "openxr_level_zero_kernel_launches": {
+      "BlendPositions": 8,
+      "FaceNormals": 4,
+      "AccumulateNormals": 4,
+      "VertexNormals": 4
+    }
+  },
+  "headless_reference": {
+    "focused_tests_passed": 4,
+    "fixtures": [
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": true,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 0.0
+      },
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": false,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 0.0
+      }
+    ],
+    "linked_hdr_project_sha256": "78a0765d07421db89784341f7e09cb0f5f57b248ed393fcf356f434d4306f718",
+    "linked_hdr_editable_glb_sha256": "8cf22890db79b8bb891e2faf6b6978f4ce0a67dfd5944afd967929aac32e18fc",
+    "linked_hdr_bytes_match_preceding_checkpoint": true
+  },
+  "nested_domed_wayland": {
+    "checks": [
+      {
+        "passed": true,
+        "check": "Native Wayland Bake client publishes the Dome Sculpt identity"
+      },
+      {
+        "passed": true,
+        "check": "Actual native Wayland client exports the universal Bake command"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "The FLTK chooser lists and recalls the paired native donor"
+      },
+      {
+        "passed": true,
+        "check": "The dialog recalls the stored Bake settings"
+      },
+      {
+        "passed": true,
+        "check": "Keyboard navigation reaches the Bake sample count"
+      },
+      {
+        "passed": true,
+        "check": "Ctrl+W discards the draft sample-count change exactly"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "Reopening Bake retains the saved paired donor"
+      },
+      {
+        "passed": true,
+        "check": "DomeD keyboard navigation reaches the native Bake button"
+      },
+      {
+        "passed": true,
+        "check": "Wayland Bake and ordered Save reproduce the complete paired native result"
+      },
+      {
+        "passed": true,
+        "check": "Universal Undo restores the complete recipient and donor Scene"
+      },
+      {
+        "passed": true,
+        "check": "Universal Redo restores the exact paired Bake"
+      },
+      {
+        "passed": true,
+        "check": "Native Wayland client closes through normal worker and graphics/font release"
+      }
+    ],
+    "complete": true
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    }
+  },
+  "scoped_host_asan_ubsan": {
+    "shared_units": [
+      "rig.cpp",
+      "morph-geometry.cpp",
+      "tests/zero-morph-rest.cpp"
+    ],
+    "arc_additional_unit": "morph-geometry-sycl.cpp",
+    "assertions_per_build": 14,
+    "leak_detection": "Enabled in the headless reference. Disabled for the Arc vendor runtime."
+  },
+  "cuda_and_rocm": {
+    "cuda": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable morph GPU: CUDA driver version is insufficient for CUDA runtime version",
+      "positive_device_execution": "Pending"
+    },
+    "rocm": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable morph GPU: no ROCm-capable device is detected",
+      "positive_device_execution": "Pending"
+    }
+  },
+  "remaining": [
+    "Physical headset and controller testing",
+    "Positive CUDA and ROCm device execution",
+    "Resident handoff to skinning and device-side exact imported placement",
+    "Original artist corner-frame transport and concurrent imported Bake preparation"
+  ],
+  "intel_uhd_770_oneapi": {
+    "isolated_render_node": "renderD128",
+    "fixtures": [
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": true,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 1.33488e-07
+      },
+      {
+        "faces": 8213,
+        "terms": 70,
+        "shared_seam": false,
+        "exact_positions": true,
+        "maximum_normal_vector_error": 1.33488e-07
+      }
+    ],
+    "level_zero_kernel_launches": {
+      "BlendPositions": 10,
+      "FaceNormals": 5,
+      "AccumulateNormals": 9,
+      "VertexNormals": 5
+    }
+  }
+}

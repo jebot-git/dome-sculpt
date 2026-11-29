@@ -88,6 +88,20 @@ corner-frame evaluation remain separate host stages. Positive ROCm and CUDA
 device runs and physical headset checks are pending.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
+Native weighted shape-key positions and geometric normals now run on the
+selected GPU. The worker authenticates seam groups by their evaluated
+positions, original vertex identities and skin rows. The GPU keeps the
+blended positions resident through face normal calculation and sums each
+group in original triangle order. High-valence groups continue in bounded
+chunks. Zero weights and terms that cancel preserve the authored rest normals.
+Canonical native preview uses the original topology's smoothing groups.
+Imported graph placement asks only for the blended positions it consumes.
+The qualified 70-target fixture preserves bit-exact positions at an
+8,213-face seam and stays within `1.34e-7` of the normal reference on both
+Arc A770 and UHD 770. Arc passes 106 Release tests, nested DomeD Wayland
+and synthetic OpenXR. CUDA and ROCm compile and reject missing devices.
+[GPU morph geometry evidence](validation/gpu-morph-geometry-20261129.json)
+
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
 shared source node IDs, declared humanoid roles or exact names. The matching
