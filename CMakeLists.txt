@@ -267,6 +267,11 @@ if(BUILD_TESTING)
     --retopology ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-mtoon-retopology)
   add_test(NAME source-retained-bake-retopology COMMAND dome-sculpt-source-prepared-normal-bake-test
     --retained-bake-retopology ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology)
+  set_tests_properties(source-retained-bake-retopology PROPERTIES FIXTURES_SETUP retained_bake_retopology)
+  add_test(NAME source-resolved-bake-editing COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --resolved-bake-editing ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology/retained-patch.dsculpt
+    ${CMAKE_CURRENT_BINARY_DIR}/source-resolved-bake-editing)
+  set_tests_properties(source-resolved-bake-editing PROPERTIES FIXTURES_REQUIRED retained_bake_retopology TIMEOUT 900)
   set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
     source-prepared-mtoon-retopology source-retained-bake-retopology PROPERTIES TIMEOUT 900)
   add_executable(dome-sculpt-source-advanced-normal-bake-test tests/source-advanced-normal-bake.cpp)

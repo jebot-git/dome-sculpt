@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "bake-save-gate.hpp"
+#include "bake-mask.hpp"
 #include "source-prepared-normal-oracle.hpp"
 #include "affine-surface.hpp"
 #include "emission-bake-source.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/retopo-authoring.hpp"
 #include "dome/source-uv-bake.hpp"
+#include "dome/texture-sets.hpp"
 #include "emission-paint-access.hpp"
+#include "texture-set-resample.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
 namespace {
@@ -502,6 +505,122 @@ void retained_bake_retopology(const std::filesystem::path &folder){
        "Clear Bake reveals intrinsic normals and Undo restores the complete independently resolved event");
 }
 
+void resolved_bake_editing(const std::filesystem::path &input,const std::filesystem::path &folder){
+ auto scene=Scene::load(input);
+ const auto patch=scene.active().id;
+ const auto &paint=*scene.active().painted;
+ const auto &original=*paint.baked();
+ check(original.resolved_normal_override,"The fixture opens the actual retained-guide retopology result");
+ const auto donor=scene.add("Resolved rebake donor",Volume{});
+ auto &source=scene.active();
+ source.mesh_active=true;source.visible=false;
+ source.material_bindings=scene.object(patch).material_bindings;
+ source.painted=std::make_shared<PaintedMesh>(paint.mesh(),64);
+ BakedTextures incoming;
+ const auto solid=[](std::array<uint8_t,4> value){
+  Image image{64,64,std::vector<uint8_t>(64*64*4)};
+  for(size_t i=0;i<image.rgba.size();i+=4)std::ranges::copy(value,image.rgba.begin()+i);
+  return image;
+ };
+ incoming.maps.color=solid({62,140,191,255});
+ incoming.maps.metal_rough=solid({255,99,33,255});
+ incoming.maps.emission=solid({0,0,0,255});
+ incoming.maps.normal=solid({181,104,239,255});
+ incoming.maps.mtoon_normal=solid({76,171,241,255});
+ incoming.coverage.assign(64*64,255);
+ source.painted->install_bake(std::move(incoming));
+ scene.select(patch);
+ const auto mask=paint.layers().back().id;
+ const auto writable=detail::bake_layer_writability(paint,mask,[]{});
+ check(!writable.empty(),"The projected protection layer blocks an actual subset of the patch");
+ const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+ ObjectBakeSettings settings;
+ settings.corresponding_topology=true;
+ settings.ao_samples=settings.padding=0;
+ auto wholesale=scene.snapshot();
+ check(bake_object(wholesale,donor,settings).projected>500,"Whole-field Bake supplies the unmasked two-role reference");
+ settings.mask_layer=mask;
+ scene.active().bake_recipe=capture_bake_recipe(scene,donor,settings);
+ scene.save(folder/"rebake-interactive.dsculpt");
+ const auto before=scene.encode();
+ auto cancelled=scene.snapshot();
+ bool cancelling=false;
+ check(refuses([&]{bake_object(cancelled,donor,settings,[&]{return cancelling;},[&](float p){cancelling|=p>=.9f;});})&&
+       cancelling&&cancelled.encode()==before,"A late cancellation preserves both maps, material coverage and the saved recipe");
+ Document document;
+ document.replace(scene.snapshot());
+ check(document.wait_mesh(),"Native Document opens the masked rebake fixture");
+ document.bake_from_object(donor,settings);
+ const auto path=folder/"rebaked.dsculpt";
+ document.save_async(path).get();
+ check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
+       "Masked Bake publishes through the real worker and ordered Save");
+ const auto baked_scene=document.copy_scene();
+ const auto &baked=*baked_scene.active().painted->baked();
+ const auto &full=*wholesale.active().painted->baked();
+ const auto equal_cell=[](const Image &a,const Image &b,size_t i){
+  return std::equal(a.rgba.data()+4*i,a.rgba.data()+4*i+4,b.rgba.data()+4*i);
+ };
+ size_t edited=0,protected_cells=0,protected_uncovered=0;
+ for(size_t i=0;i<padding.size();++i){
+  if(padding[i]!=int32_t(i))continue;
+  const auto &expected=writable[i]?full:original;
+  if(!equal_cell(expected.maps.normal,baked.maps.normal,i)||!equal_cell(expected.maps.mtoon_normal,baked.maps.mtoon_normal,i)||
+     !equal_cell(expected.maps.color,baked.maps.color,i)||expected.coverage[i]!=baked.coverage[i])
+    throw std::runtime_error("Masked Bake differs from its authorized two-plane and material endpoint");
+  edited+=writable[i]&&!equal_cell(original.maps.normal,baked.maps.normal,i);
+  protected_cells+=!writable[i];
+  protected_uncovered+=!writable[i]&&!original.coverage[i];
+ }
+ std::cout<<"RESOLVED_REBAKE edited="<<edited<<" protected="<<protected_cells<<" protected_uncovered="<<protected_uncovered<<'\n';
+ check(baked.resolved_normal_override&&edited>500&&protected_cells>20&&protected_uncovered>0,
+       "Masked Bake replaces both normal roles on writable texels and keeps the complete protected payload");
+ const auto exact=baked_scene.encode();
+ check(Scene::load(path).encode()==exact&&document.undo()&&document.copy_scene().encode()==before&&
+       document.redo()&&document.copy_scene().encode()==exact,"Cold Open and one Undo/Redo reproduce both masked Bake endpoints");
+ const auto resize=[&](uint32_t resolution){
+  check(document.wait_mesh()&&document.can_resize_native_paint(),"The actual paint resolution control admits the resolved pair");
+  TextureSetEdit edit;edit.action=TextureSetAction::Resolution;edit.resolution=resolution;
+  document.edit_texture_set(edit);
+  const auto file=folder/("resized-"+std::to_string(resolution)+".dsculpt");
+  document.save_async(file).get();
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),"Resize completes through the normal worker");
+  const auto value=document.copy_scene();
+  check(value.active().painted->resolution()==resolution&&value.active().painted->baked()->resolved_normal_override&&
+        value.active().bake_recipe==baked_scene.active().bake_recipe&&Scene::load(file).encode()==value.encode(),
+        "Resize preserves the independently resolved model, Bake recipe and exact native save");
+  return value;
+ };
+ const auto enlarged=resize(128);
+ const auto reduced=resize(64);
+ const auto &small=*reduced.active().painted->baked();
+ check(small.maps.normal.rgba==baked.maps.normal.rgba&&small.maps.mtoon_normal.rgba==baked.maps.mtoon_normal.rgba&&
+       small.coverage==baked.coverage&&document.undo()&&document.copy_scene().encode()==enlarged.encode(),
+       "Enlargement and GPU reduction preserve the complete pair and material coverage exactly");
+ auto controlled=enlarged.snapshot();
+ auto &edited_paint=*controlled.active().painted;
+ auto mixed=*edited_paint.baked();
+ const auto cell=size_t(std::ranges::find_if(padding,[n=size_t(0)](int32_t owner) mutable {return owner==int32_t(n++);})-padding.begin());
+ check(cell<padding.size(),"The controlled reduction uses a real writable footprint");
+ const auto first=(cell/64)*2*128+(cell%64)*2;
+ const std::array<size_t,4> footprint{first,first+1,first+128,first+129};
+ for(size_t k=0;k<footprint.size();++k){
+  const auto i=footprint[k];mixed.coverage[i]=k?0:255;
+  mixed.maps.normal.rgba[4*i]=uint8_t(100+20*k);
+  mixed.maps.mtoon_normal.rgba[4*i]=uint8_t(180-20*k);
+ }
+ edited_paint.clear_bake();edited_paint.install_bake(std::move(mixed));
+ TextureSetResolutionOptions reduction;
+ reduction.resolution=64;reduction.maximum_component_error=reduction.maximum_rms_error=1;
+ resample_native_texture_grid(controlled,patch,reduction);
+ const auto &independent=*controlled.active().painted->baked();
+ check(independent.resolved_normal_override&&independent.coverage[cell]==64&&independent.maps.normal.rgba[4*cell]==130&&
+       independent.maps.mtoon_normal.rgba[4*cell]==150,
+       "Reduction averages all four samples in both normal maps and applies material coverage independently");
+ document.export_asset(folder/"rebake-resized.glb",AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(folder/"rebake-resized.glb").encode()==enlarged.encode(),"Editable GLB restores the enlarged rebaked patch exactly");
+}
+
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
  auto f=fixture(legacy,posed);auto mesh=f.scene.object(f.source).deformation->preview(f.scene.object(f.source).painted->mesh());
  const auto first=target(f.scene,mesh,legacy);ObjectBakeSettings options;options.prepare_normals=true;options.normal_error=.03f;options.front_mm=options.back_mm=300;options.ao_samples=0;options.padding=0;
@@ -548,6 +667,12 @@ void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
 }
 #include "source-prepared-normal-public.hpp"
 int main(int argc,char **argv)try{
+ if(argc==4&&std::string_view(argv[1])=="--resolved-bake-editing"){
+  std::filesystem::create_directories(argv[3]);
+  resolved_bake_editing(argv[2],argv[3]);
+  std::cout<<"PASS "<<checks<<" resolved Bake editing controls\n";
+  return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--retained-bake-retopology"){
   std::filesystem::create_directories(argv[2]);
   retained_bake_retopology(argv[2]);

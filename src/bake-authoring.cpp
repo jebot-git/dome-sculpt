@@ -943,7 +943,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   if(painting->source_sampling_prepared()){
     SourcePaintOptions source_options;source_options.cancelled=cancelled;
     painting=detail::install_source_bake(*painting,std::move(textures),source_options);
-  }else painting->install_bake(std::move(textures));
+  }else detail::install_native_bake(*painting,std::move(textures),BakedNormalWrite::Replace,cancelled);
   auto next = scene;
   auto recipe=multiple?capture_bake_recipe(scene,source_ids,settings):capture_bake_recipe(scene,source_id,settings);
   if(refined_cage||matching_refinement){

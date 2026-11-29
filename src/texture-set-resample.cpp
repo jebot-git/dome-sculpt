@@ -1279,6 +1279,7 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
   auto after=std::make_shared<BakedTextures>();
   after->color_interpretation=before.color_interpretation;
   after->normal_interpretation=before.normal_interpretation;
+  after->resolved_normal_override=before.resolved_normal_override;
   after->normal_field=before.normal_field;
   after->maps.transparent=before.maps.transparent;
   const bool paired=!before.maps.mtoon_normal.rgba.empty();
@@ -1288,9 +1289,8 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
     bool srgb_rgb;
     bool signed_rgb;
   };
-  // Canonical paired normals use vertex-component color. Reuse the absent
-  // prepared PBR color slot, so both normals share a single GPU dispatch,
-  // coverage calculation and FLOAT coefficient pass.
+  // Canonical paired normals use the absent PBR color slot. Resolved pairs
+  // use a second coverage group in the same device pass as material and FLOAT.
   const std::array roles{
     Plane{before.maps.color,after->maps.color,true,false},
     Plane{paired?before.maps.mtoon_normal:before.maps.pbr_color,
@@ -1310,6 +1310,7 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
   // mask. Use mask-weighted linear values when reducing. Normal RGB stores a
   // signed tangent vector, and the native shader normalizes after blending.
   const auto srgb=[&](size_t role,size_t k){return roles[role].srgb_rgb&&k<3;};
+  const auto resolved_normal=[&](size_t role){return before.resolved_normal_override&&roles[role].signed_rgb;};
   const auto decode=[&](uint8_t v,size_t role,size_t k){return srgb(role,k)?linear(v):v/255.;};
   const auto prior_cell=[&](uint32_t x,uint32_t y){return size_t(y/(to/from))*from+x/(to/from);};
   const bool accelerated=!enlarge&&compute_backend()!="CPU";
@@ -1317,9 +1318,11 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
   if(accelerated) {
     charge(report.peak_bytes,1,GridFilter::peak_bytes,limits);
     paint_grid::Layout layout;
+    if(before.resolved_normal_override)layout.groups=2;
     for(size_t role=0;role<roles.size();++role)if(!roles[role].source.rgba.empty()) {
       layout.active|=15u<<(4*role);
       if(srgb(role,0))layout.srgb|=7u<<(4*role);
+      if(resolved_normal(role))std::fill_n(layout.group+4*role,4,uint8_t(1));
     }
     const auto &emission=before.emission_field;
     if(emission) {
@@ -1334,6 +1337,7 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
         const size_t src=size_t(y)*from+x;
         paint_grid::Pixel p;
         p.coverage[0]=before.coverage[src];
+        if(before.resolved_normal_override)p.coverage[1]=255;
         for(size_t role=0;role<roles.size();++role)if(!roles[role].source.rgba.empty())
           std::copy_n(roles[role].source.rgba.data()+4*src,4,p.values+4*role);
         if(emission) {
@@ -1386,7 +1390,7 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
       after->coverage[dst]=byte(coverage);
       for(size_t role=0;role<roles.size();++role)if(!roles[role].target.rgba.empty())
         for(size_t k=0;k<4;++k){
-          const auto value=coverage>0?visible[role][k]/coverage:raw[role][k];
+          const auto value=!resolved_normal(role)&&coverage>0?visible[role][k]/coverage:raw[role][k];
           roles[role].target.rgba[dst*4+k]=byte(srgb(role,k)?encoded(value):value);
         }
     }
@@ -1449,7 +1453,10 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
           const auto old=decode(roles[role].source.rgba[src*4+k],role,k);
           const auto now=decode(roles[role].target.rgba[dst*4+k],role,k);
           const bool direction=roles[role].signed_rgb&&k<3;
-          const auto error=std::abs(direction?a*(2*old-1)-b*(2*now-1):a*old-b*now);
+          const double old_coverage=resolved_normal(role)?1.:a;
+          const double new_coverage=resolved_normal(role)?1.:b;
+          const auto error=std::abs(direction?old_coverage*(2*old-1)-new_coverage*(2*now-1):
+                                             old_coverage*old-new_coverage*now);
           measure(error);
           if(paired&&direction)normal_squares[role]+=error*error;
         }

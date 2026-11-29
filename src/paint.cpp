@@ -5265,10 +5265,14 @@ std::shared_ptr<const detail::BakedNormalField> detail::TextureSetPaintAccess::r
   return result;
 }
 void PaintedMesh::install_bake(BakedTextures incoming,BakedNormalWrite normal_write) {
-  if(source_sampling_prepared())throw std::logic_error("Independent source paint requires its own source-aware bake adapter");
-  if(source_maps_&&source_maps_->uses_alternate_uv())
+  detail::install_native_bake(*this,std::move(incoming),normal_write);
+}
+void detail::install_native_bake(PaintedMesh &paint,BakedTextures incoming,BakedNormalWrite normal_write,
+    const std::function<bool()> &cancelled) {
+  if(paint.source_sampling_prepared())throw std::logic_error("Independent source paint requires its own source-aware bake adapter");
+  if(paint.source_maps()&&paint.source_maps()->uses_alternate_uv())
     throw std::logic_error("Prepare genuine source atlas ownership before installing baked data on original coordinates");
-  SourcePaintAccess::merge_bake(*this,std::move(incoming),normal_write);
+  SourcePaintAccess::merge_bake(paint,std::move(incoming),normal_write,cancelled);
 }
 void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,BakedNormalWrite normal_write,const std::function<bool()> &cancelled) {
   paint_compute::checkpoint(cancelled);
@@ -5304,8 +5308,8 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
       incoming.color_interpretation!=BakedColorInterpretation::VertexComponent))
     throw std::invalid_argument("Paired Mikk normals require their strict writable atlas");
   const bool preserve_normal=normal_write==BakedNormalWrite::PreserveRetained;
-  if(paint.baked_&&(paint.baked_->resolved_normal_override||incoming.resolved_normal_override))
-    throw std::invalid_argument("Clear the independently resolved Bake before applying another Bake");
+  if(paint.baked_&&incoming.resolved_normal_override)
+    throw std::invalid_argument("An incoming resolved surface needs a detached Bake target");
   if(preserve_normal&&(!retained||!incoming.maps.normal.rgba.empty()||!incoming.maps.mtoon_normal.rgba.empty()))
     throw std::invalid_argument("Color-only normal preservation requires an explicit retained field and no incoming normal payload");
   if(retained&&!preserve_normal&&!incoming.maps.normal.rgba.empty()&&
@@ -5329,6 +5333,7 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
     if(paint.baked_->normal_interpretation!=incoming.normal_interpretation)
       throw std::invalid_argument("Different normal interpretations require explicit source-retaining conversion");
     auto merged = *paint.baked_;
+    const bool resolved=merged.resolved_normal_override;
     merged.normal_field=incoming.normal_field;
     if(canonical_pair&&merged.maps.mtoon_normal.rgba.empty())
       merged.maps.mtoon_normal=merged.maps.normal.rgba.empty()?blank_image(paint.resolution(),true):merged.maps.normal;
@@ -5367,11 +5372,26 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
         const float value=(x*a+y*b*(1-a))/coverage;
         merged.maps.pbr_color.rgba[at]=byte(c<3?linear_to_srgb(value):value);
       }
-      for (int c = 0; c < (preserve_normal?10:13); ++c) {
+      for (int c = 0; c < (preserve_normal||resolved?10:13); ++c) {
         next[c] = (next[c] * a + prior[c] * b * (1 - a)) / coverage;
       }
-      baked_pixel(merged, i, next,!preserve_normal);
-      if(!merged.maps.mtoon_normal.rgba.empty()&&!incoming.maps.normal.rgba.empty()){
+      baked_pixel(merged, i, next,!preserve_normal&&!resolved);
+      if(resolved&&paint.surface_->padding[i]==int32_t(i)){
+        // Bake already returns the encoded directions on the host. Apply the
+        // write mask directly at the authored texel, with full prior normal
+        // coverage even when the same material cell was empty.
+        const unsigned written=incoming.coverage[i];
+        const auto &toon=incoming.maps.mtoon_normal.rgba.empty()?incoming.maps.normal:incoming.maps.mtoon_normal;
+        const std::array<std::pair<Image *,const Image *>,2> roles{{
+          {&merged.maps.normal,&incoming.maps.normal},{&merged.maps.mtoon_normal,&toon}}};
+        for(const auto &role:roles){
+          for(size_t c=0;c<4;++c){
+            const auto at=i*4+c;
+            auto &value=role.first->rgba[at];
+            value=uint8_t((role.second->rgba[at]*written+value*(255-written)+127)/255);
+          }
+        }
+      }else if(!resolved&&!merged.maps.mtoon_normal.rgba.empty()&&!incoming.maps.normal.rgba.empty()){
         const auto &toon=incoming.maps.mtoon_normal.rgba.empty()?incoming.maps.normal:incoming.maps.mtoon_normal;
         for(size_t c=0;c<3;++c){const auto at=i*4+c;const float x=unit(toon.rgba[at])*2-1,y=unit(merged.maps.mtoon_normal.rgba[at])*2-1;
           merged.maps.mtoon_normal.rgba[at]=byte(((x*a+y*b*(1-a))/coverage)*.5f+.5f);
@@ -5379,6 +5399,13 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
         if(canonical_pair)merged.maps.mtoon_normal.rgba[i*4+3]=255;
       }
       merged.coverage[i] = byte(coverage);
+    }
+    if(resolved)for(size_t at=0;at<merged.coverage.size();++at){
+      if((at&1023)==0)paint_compute::checkpoint(cancelled);
+      const auto owner=paint.surface_->padding[at];
+      if(owner<0||size_t(owner)==at||!incoming.coverage[size_t(owner)])continue;
+      for(auto *image:{&merged.maps.normal,&merged.maps.mtoon_normal})
+        std::copy_n(image->rgba.data()+size_t(owner)*4,4,image->rgba.data()+at*4);
     }
     incoming = std::move(merged);
   }
