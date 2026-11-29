@@ -83,9 +83,9 @@ weighted positions and normalized authored normals. Rig preview, posed
 Bake and skinned shapekey sculpting share this path. Cancellation still
 discards the detached pose. Native project and linked HDR Editable GLB
 fixtures match the headless reference and the previous HDR checkpoint.
-The original imported graph's higher-precision placement and artist
-corner-frame evaluation remain separate host stages. Positive ROCm and CUDA
-device runs and physical headset checks are pending.
+The original imported graph's higher-precision placement remains a separate
+host stage. Positive ROCm and CUDA device runs and physical headset checks
+are pending.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
 Native weighted shape-key positions and geometric normals now run on the
@@ -101,6 +101,18 @@ The qualified 70-target fixture preserves bit-exact positions at an
 Arc A770 and UHD 770. Arc passes 106 Release tests, nested DomeD Wayland
 and synthetic OpenXR. CUDA and ROCm compile and reject missing devices.
 [GPU morph geometry evidence](validation/gpu-morph-geometry-20261129.json)
+
+Retained artist corner frames now blend authored normal and tangent deltas
+and apply ordered skin influences on the selected GPU. One joint palette
+and each batch's influence rows serve the requested PBR, MToon and canonical
+roles. The preview and Bake consumers receive raw directions and their
+authored handedness. N-only roles carry only normals. The worker authenticates
+the split layout, prepares the joint palette and rejects singular outputs.
+The 17,013-corner fixture matches its independent oracle bit for bit on Arc
+A770 and UHD 770 and covers masked roles and cancellation. Arc passes 115
+Release tests, nested Wayland and synthetic OpenXR. All 23 saved projects
+and exports match the preceding evaluator in the same Arc pipeline.
+[GPU corner-frame evidence](validation/gpu-corner-frame-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

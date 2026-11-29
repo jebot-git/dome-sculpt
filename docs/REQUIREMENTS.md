@@ -20,9 +20,9 @@ Native skin deformation evaluates ordered weighted positions and authored
 inverse-transpose normals on the selected GPU. The worker uploads joint
 palettes once per detached pose and checks cancellation between bounded
 batches. The 32-influence limit, split UV topology and singular-normal
-rejection still apply. Original graph placement and retained artist
-corner-frame evaluation remain independent host work. Concurrent color or
-normal preparation on an imported writable Bake target remains open.
+rejection still apply. Higher-precision original graph placement remains
+independent host work. Concurrent color or normal preparation on an imported
+writable Bake target remains open.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
 Native morph geometry blends active shape keys in authored order and
@@ -31,9 +31,17 @@ builds ordered face incidence from authenticated seam groups. Under the
 canonical native preview, these groups follow the original topology through
 editable UV seams. The device retains blended positions through the normal
 passes, and a high-valence vertex sums its incidences in bounded continuations.
-The host still resolves seam identity, authored artist corner frames and
-high-precision original graph placement.
+The host still resolves seam identity and high-precision original graph
+placement.
 [GPU morph geometry evidence](validation/gpu-morph-geometry-20261129.json)
+
+Retained PBR, MToon and canonical corner frames now evaluate active normal and
+tangent deltas and weighted skin transforms on the selected GPU. Only the
+requested roles enter the device. Tangents use weighted joint directions and
+normals use weighted joint inverse transposes. Each consumer retains its own
+normalization and interpolation policy. Original corner identity, joint
+palette construction and singularity checks remain on the host.
+[GPU corner-frame evidence](validation/gpu-corner-frame-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

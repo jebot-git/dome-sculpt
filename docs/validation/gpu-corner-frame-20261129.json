@@ -1,0 +1,175 @@
+{
+  "product_commit": "b9814bcd606a0c378a46d44035620b33776debf7",
+  "dome_d_fltk_commit": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "GPU evaluation of retained PBR, MToon and canonical raw normal and tangent corner frames with active shape keys, mixed skin influences, N-only channels and role masks.",
+  "fixture": {
+    "corners": 17013,
+    "registered_targets": 24,
+    "bit_exact_directions": true,
+    "maximum_raw_direction_error": 0.0,
+    "runtime_assertions": 33
+  },
+  "device_policy": {
+    "joint_palette_uploads_per_capture": 1,
+    "skin_row_uploads_per_batch": 1,
+    "maximum_corner_batch": 8192,
+    "maximum_staged_direction_delta_bytes": 3145728,
+    "raw_directions_and_handedness_preserved": true
+  },
+  "intel_arc_a770_oneapi": {
+    "release_regression_tests_passed": 115,
+    "focused_tests_passed": 5,
+    "missing_gpu_rejected": true,
+    "openxr_level_zero_corner_frame_launches": 2
+  },
+  "intel_uhd_770_oneapi": {
+    "isolated_render_node": "renderD128",
+    "runtime_fixture_passed": true,
+    "level_zero_corner_frame_launches": 23
+  },
+  "headless_reference": {
+    "focused_tests_passed": 5,
+    "runtime_fixture_passed": true
+  },
+  "same_arc_pipeline_before_after": {
+    "preceding_corner_evaluator_from": "ab40eb24",
+    "method": "Link the actual preceding host frame evaluator into the same optimized fixture binaries. Run each pair with the same inputs and output path on the isolated Arc GPU.",
+    "matching_projects_and_exports": {
+      "source-artist-normal-bake": {
+        "00.dsculpt": "1621e4d0813ebfa22fb11c86a118a954e10e5636f2e10b6714ea13d3f439b96c",
+        "00.dsculpt.ordered.dsculpt": "1621e4d0813ebfa22fb11c86a118a954e10e5636f2e10b6714ea13d3f439b96c",
+        "00.dsculpt.target.glb": "96dadd00f8954160b10d9c0b4d29579ee9f021cb61f9bea01e065ba65a50484a",
+        "01.dsculpt": "aad01b54bb236c86bb886656ed4bcda361203bc209944c629a215026bcfed696",
+        "01.dsculpt.ordered.dsculpt": "aad01b54bb236c86bb886656ed4bcda361203bc209944c629a215026bcfed696",
+        "01.dsculpt.target.glb": "7073fddbdfdbcef5743b20dee515795c8e4ba23a0e0be9ac66a2df79a1b0a189",
+        "10.dsculpt": "44d7017d2cb77c5674afb7aa7ad8ff859c346130fa299e8f94f3fddfe77fb5cf",
+        "10.dsculpt.ordered.dsculpt": "44d7017d2cb77c5674afb7aa7ad8ff859c346130fa299e8f94f3fddfe77fb5cf",
+        "10.dsculpt.target.glb": "96dadd00f8954160b10d9c0b4d29579ee9f021cb61f9bea01e065ba65a50484a",
+        "11.dsculpt": "85d2f39636421828e056be600d603df459688c2f2ee142c422a7e6abfc000847",
+        "11.dsculpt.ordered.dsculpt": "85d2f39636421828e056be600d603df459688c2f2ee142c422a7e6abfc000847",
+        "11.dsculpt.target.glb": "7073fddbdfdbcef5743b20dee515795c8e4ba23a0e0be9ac66a2df79a1b0a189",
+        "authored-affine.dsculpt": "7779ceafd801ca85a47e5c92fe60b41d4165a60bad83361638b50619bcdf387b",
+        "authored-affine.dsculpt.before.dsculpt": "f37a6ea6a6ddc65543a85771b0675aa33e2c915a3a7e06fd7bd9755044544f8e",
+        "vrm0-affine.dsculpt": "4fc6172a8838726a794e9b40bbed3903526df102cc253ac5ffb0642b3ec78237",
+        "vrm0-affine.dsculpt.before.dsculpt": "7b284c4acc506df2beda54415fa7fe358ea497dc3ae2d6c04d4a4f65026504a0",
+        "vrm1-affine.dsculpt": "59c801d54a6557d033e2db44385ea7c3f13d0c76f0b90ad2bbe949302169820c",
+        "vrm1-affine.dsculpt.before.dsculpt": "82b4ae9fe5662e06afe34f8892f20f557aafc0caba9e2a2df598b18d484eb66a"
+      },
+      "source-rig-bake": {
+        "linked-rig-accessory.dsculpt": "ffbd0b2265e9bc692be047a20a6e1a4822d546ee7fbefc03ad0709c0e651cab5",
+        "linked-rig-imported-editable.glb": "8cf22890db79b8bb891e2faf6b6978f4ce0a67dfd5944afd967929aac32e18fc",
+        "linked-rig-imported.dsculpt": "78a0765d07421db89784341f7e09cb0f5f57b248ed393fcf356f434d4306f718",
+        "linked-rig-interactive-result.dsculpt": "78a0765d07421db89784341f7e09cb0f5f57b248ed393fcf356f434d4306f718",
+        "linked-rig-interactive.dsculpt": "d093d792269d5b20df970540717755c883bb86274155aaac8dc1b4f68698c0db"
+      }
+    }
+  },
+  "nested_domed_wayland": {
+    "checks": [
+      {
+        "passed": true,
+        "check": "Native Wayland Bake client publishes the Dome Sculpt identity"
+      },
+      {
+        "passed": true,
+        "check": "Actual native Wayland client exports the universal Bake command"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "The FLTK chooser lists and recalls the paired native donor"
+      },
+      {
+        "passed": true,
+        "check": "The dialog recalls the stored Bake settings"
+      },
+      {
+        "passed": true,
+        "check": "Keyboard navigation reaches the Bake sample count"
+      },
+      {
+        "passed": true,
+        "check": "Ctrl+W discards the draft sample-count change exactly"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "Reopening Bake retains the saved paired donor"
+      },
+      {
+        "passed": true,
+        "check": "DomeD keyboard navigation reaches the native Bake button"
+      },
+      {
+        "passed": true,
+        "check": "Wayland Bake and ordered Save reproduce the complete paired native result"
+      },
+      {
+        "passed": true,
+        "check": "Universal Undo restores the complete recipient and donor Scene"
+      },
+      {
+        "passed": true,
+        "check": "Universal Redo restores the exact paired Bake"
+      },
+      {
+        "passed": true,
+        "check": "Native Wayland client closes through normal worker and graphics/font release"
+      }
+    ],
+    "complete": true
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    }
+  },
+  "scoped_host_asan_ubsan": {
+    "shared_units": [
+      "rig.cpp",
+      "normal-frame-pose.cpp",
+      "tests/normal-frame-runtime.cpp"
+    ],
+    "arc_additional_unit": "normal-frame-pose-sycl.cpp",
+    "assertions_per_build": 33,
+    "leak_detection": "Enabled in the headless reference. Disabled for the Arc vendor runtime."
+  },
+  "cuda_and_rocm": {
+    "cuda": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable corner-frame GPU: CUDA driver version is insufficient for CUDA runtime version",
+      "positive_device_execution": "Pending"
+    },
+    "rocm": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable corner-frame GPU: no ROCm-capable device is detected",
+      "positive_device_execution": "Pending"
+    }
+  },
+  "remaining": [
+    "High-precision original graph placement and resident handoff to render and Bake consumers",
+    "Concurrent color or normal preparation on imported writable Bake targets",
+    "Physical headset/controller checks and positive AMD/NVIDIA execution"
+  ]
+}
