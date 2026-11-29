@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/vrm.hpp"
+#include "vrm1-prepared-uv.hpp"
 namespace dome::detail {
 struct EmissionExportPrepared;
 class Vrm1AuthoringCompilation;
@@ -10,12 +11,18 @@ void prepare_vrm1_source_emission_view(const SculptObject &,ObjectSurface &,cons
 class Vrm1SourceEmission final {
   const ObjectSurface *surface_;
   const Mesh *writable_;
-  Vrm1SourceEmission(const ObjectSurface &surface,const Mesh *writable):surface_(&surface),writable_(writable){}
+  unsigned resolution_;
+  std::optional<PreparedVrm1Uv> uv_;
+  Vrm1SourceEmission(const ObjectSurface &surface,const Mesh *writable,unsigned resolution,
+      std::optional<PreparedVrm1Uv> uv):surface_(&surface),writable_(writable),resolution_(resolution),uv_(uv){}
 public:
   static Vrm1SourceEmission authenticate(const SculptObject &,const ObjectSurface &,
+                                         std::optional<PreparedVrm1Uv>,std::span<const std::array<float,3>>,
                                          const std::function<bool()> &);
   bool matches(const ObjectSurface &surface) const {return surface_==&surface;}
   const Mesh *writable_mesh() const {return writable_;}
+  unsigned resolution() const {return resolution_;}
+  const std::optional<PreparedVrm1Uv> &uv() const {return uv_;}
 };
 VrmExportReport export_vrm1_authoring(const Vrm1AuthoringCompilation &,
     const std::filesystem::path &,const VrmExportOptions &);

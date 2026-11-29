@@ -95,6 +95,8 @@ void prepare_vrm1_source_emission_view(const SculptObject &owner,ObjectSurface &
 }
 
 Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,const ObjectSurface &surface,
+                                                    std::optional<PreparedVrm1Uv> uv,
+                                                    std::span<const std::array<float,3>> emission_targets,
                                                     const std::function<bool()> &cancelled) {
   constexpr auto message="HDR material requires unchanged original VRM1 emission authority";
   const auto mode=vrm1_source_emission_mode(owner,cancelled);
@@ -149,8 +151,11 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
     }
   }
   const auto *writable=mode==Vrm1SourceEmissionMode::Painted?&owner.painted->mesh():nullptr;
-  if(writable)require(writable->indices==surface.mesh.indices&&writable->positions.size()==surface.mesh.positions.size(),message);
-  return Vrm1SourceEmission(surface,writable);
+  if(writable){
+    require(writable->indices==surface.mesh.indices&&writable->positions.size()==surface.mesh.positions.size(),message);
+    if(uv)require_painted_vrm1_emission_uv_source(owner,*uv,emission_targets,cancelled);
+  }else uv.reset();
+  return Vrm1SourceEmission(surface,writable,owner.painted->resolution(),uv);
 }
 
 static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &objects,
@@ -210,6 +215,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   std::map<uint64_t,EmissionExportImage::Expression> baked_emission_expressions;
   struct EmissionTargets { std::array<float,3> low, high;std::vector<std::array<float,3>> targets; };
   std::map<int,EmissionTargets> emission_targets;
+  const auto source_emission_targets=[&](int material)->std::span<const std::array<float,3>> {
+    const auto entry=emission_targets.find(material);
+    return entry==emission_targets.end()?std::span<const std::array<float,3>>{}:
+        std::span<const std::array<float,3>>(entry->second.targets);
+  };
   struct EmissionResponse {std::array<float,3> initial,factor;std::array<double,3> response;};
   std::map<int,EmissionResponse> source_emission_responses;
   std::set<int> uv_expression_materials, color_expression_materials;
@@ -265,10 +275,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           physical&&options.emission?options.emission->scene.get():nullptr;
       require(scene,"physical emission requires its owning VRM1 export adapter");
       const auto &owner=scene->object(object.id);
-      auto proof=Vrm1SourceEmission::authenticate(owner,object,options.cancelled);
+      const auto uv=uv_expression_materials.contains(appearance.source_material)?
+          prepared_vrm1_uv(original,appearance.source_material,options.cancelled):std::nullopt;
+      auto proof=Vrm1SourceEmission::authenticate(owner,object,uv,
+          source_emission_targets(appearance.source_material),options.cancelled);
       if(proof.writable_mesh()){
-        require(!uv_expression_materials.contains(appearance.source_material),
-                "painted HDR UV expressions need a source-domain adapter");
         const size_t pixels=size_t(owner.painted->resolution())*owner.painted->resolution();
         require(pixels<=emission_stream_pixels-source_emission_pixels,"painted HDR exceeds aggregate atlas limits");
         source_emission_pixels+=pixels;
@@ -796,14 +807,17 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     if(keep_emission&&source_emission->writable_mesh()){
       const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
-      const auto targets=emission_targets.find(a.source_material);
-      const auto values=targets==emission_targets.end()?std::span<const std::array<float,3>>{}:
-          std::span<const std::array<float,3>>(targets->second.targets);
+      const auto values=source_emission_targets(a.source_material);
       const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
       const auto atlas=compile_vrm1_source_emission_atlas(scene.object(object.id),values,working_limit,options.cancelled);
       const auto coordinate=emitted.prepared_emission_texcoord.value();
+      const auto &uv=source_emission->uv();
+      if(uv)require_prepared_vrm1_uv_image(*atlas.texture.image,*uv,options.cancelled);
       value["emissiveTexture"]={{"index",role_texture(atlas.texture,false)}};
-      if(coordinate)value["emissiveTexture"]["texCoord"]=coordinate;
+      if(uv){
+        bind_prepared_vrm1_uv(value["emissiveTexture"],*uv,coordinate,emitted.prepared_uv_carrier.value_or(coordinate));
+        prepared_uv_materials.insert(emitted.material);
+      }else if(coordinate)value["emissiveTexture"]["texCoord"]=coordinate;
       value["emissiveFactor"]=atlas.factor;
       if(atlas.strength>1)value["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",atlas.strength}};
       else value["extensions"].erase("KHR_materials_emissive_strength");
@@ -1017,7 +1031,9 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (const auto &extension : original.value("extensionsUsed", J::array()))
     use(extension);
   use("VRMC_vrm");
-  if(!expression_layers.empty())use("KHR_texture_transform");
+  if(!expression_layers.empty()||std::ranges::any_of(retained_emission,[](const auto &proof){
+      return proof.uv()&&!proof.uv()->identity();
+    }))use("KHR_texture_transform");
   if (original.contains("extensionsRequired"))
     j["extensionsRequired"] = original.at("extensionsRequired");
   if (original.contains("extras"))

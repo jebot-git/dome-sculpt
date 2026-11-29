@@ -1295,6 +1295,45 @@ void require_prepared_vrm1_uv_sources(const SculptObject &owner,const nlohmann::
   if(!emission_covered&&!binding.physical_emission)typed(MToonSlot::Emission,emission,"emission");
 }
 
+void require_painted_vrm1_emission_uv_source(const SculptObject &owner,const PreparedVrm1Uv &uv,
+    std::span<const std::array<float,3>> emission_targets,const std::function<bool()> &cancelled){
+  const auto &binding=*owner.material_bindings;
+  constexpr auto role=size_t(MToonSlot::Emission);
+  const auto &texture=binding.roles[role];
+  if(!texture.image)return;
+  const auto &transform=binding.material.textures[role];
+  const auto &factors=binding.material.parameters.emission;
+  std::array active={factors.x!=0,factors.y!=0,factors.z!=0};
+  for(const auto &target:emission_targets){
+    if(cancelled&&cancelled())throw std::runtime_error("VRM1 source UV qualification cancelled");
+    for(size_t channel=0;channel<active.size();++channel)active[channel]|=target[channel]!=0;
+  }
+  const std::array scale_changes={uv.invariant[0]||uv.scale[0]!=transform.scale[0],
+      uv.invariant[1]||uv.scale[1]!=transform.scale[1]};
+  const bool x=scale_changes[0]||uv.offset[0]!=transform.offset[0];
+  const bool y=scale_changes[1]||uv.offset[1]!=transform.offset[1];
+  if(!x&&!y)return;
+  // Rotation mixes the source axes. A change to the scale can also change
+  // mip choice along the other axis, even if the image is uniform along
+  // the scaled axis at every mip.
+  const bool mips=texture.min_filter!=9728&&texture.min_filter!=9729;
+  const bool both=transform.rotation!=0||(mips&&(scale_changes[0]||scale_changes[1]));
+  const bool columns=x||both,rows=y||both;
+  ProofWork work{cancelled};
+  const auto &image=*texture.image;
+  work.charge(size_t(image.width)*image.height*4);
+  for(size_t row=0;row<image.height;++row){
+    work.stop();
+    for(size_t column=0;column<image.width;++column){
+      const size_t offset=(row*image.width+column)*4;
+      const size_t sample=((rows?0:row)*image.width+(columns?0:column))*4;
+      for(size_t channel=0;channel<active.size();++channel)
+        if(active[channel]&&image.rgba[offset+channel]!=image.rgba[sample+channel])
+          throw std::invalid_argument("VRM1 painted HDR UV expressions move varying original emission");
+    }
+  }
+}
+
 void require_prepared_vrm1_uv_image(const Image &image,const PreparedVrm1Uv &uv,
     const std::function<bool()> &cancelled){
   if(!uv.invariant[0]&&!uv.invariant[1])return;
@@ -1304,7 +1343,7 @@ void require_prepared_vrm1_uv_image(const Image &image,const PreparedVrm1Uv &uv,
       const auto pixel=(y*image.width+x)*4;
       const auto first=(uv.invariant[1]?0:y)*image.width*4+(uv.invariant[0]?0:x)*4;
       if(!std::equal(image.rgba.data()+pixel,image.rgba.data()+pixel+4,image.rgba.data()+first))
-        throw std::invalid_argument("VRM1 UV targets move a varying axis of the fixed Bake atlas");
+        throw std::invalid_argument("VRM1 UV targets move a varying axis of the fixed atlas");
     }
   }
 }

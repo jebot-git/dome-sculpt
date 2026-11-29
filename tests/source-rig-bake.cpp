@@ -668,21 +668,18 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
               emission_record(hidden_json,hidden_bytes,entry)==expected_emission;
         });
         check(preserved==2,"Hidden FLOAT paint leaves the portable original HDR image and strength intact");
-        paint->layer_properties("Hidden physical paint",true,.375f);
-        document.replace(hidden);settled(document);
-        bool visible_refused=false;
-        try{document.export_asset(hidden_path,AssetExportFormat::EditableAvatar256).get();}
-        catch(const std::exception &error){
-          visible_refused=std::string_view(error.what()).find("painted HDR UV expressions")!=std::string_view::npos;
-        }
-        std::ifstream untouched(hidden_path,std::ios::binary);
-        const std::vector<uint8_t> after{std::istreambuf_iterator<char>(untouched),{}};
-        check(visible_refused&&after==hidden_bytes,"Moving source UV expressions refuse painted HDR and preserve the prior file");
       }
     }
   }
 
-  for(const bool animated:{false,true}){
+  enum class PaintCase { Static, Color, SharedUv, StripedUv, MovingSource, ConflictingUv };
+  for(const auto test:{PaintCase::Static,PaintCase::Color,PaintCase::SharedUv,PaintCase::StripedUv,PaintCase::MovingSource,PaintCase::ConflictingUv}){
+    const bool animated=test!=PaintCase::Static;
+    const bool expression_uv=test>=PaintCase::SharedUv;
+    const char *label=test==PaintCase::Static?"static":test==PaintCase::Color?"expression":
+        test==PaintCase::SharedUv?"shared-uv":test==PaintCase::StripedUv?"striped-uv":
+        test==PaintCase::MovingSource?"moving-uv":"conflicting-uv";
+    const std::string file_prefix="painted-hdr-"+std::string(label);
     fixture.j=gltf;
     fixture.j.erase("extras");
     auto &material_source=fixture.j.at("materials").at(front);
@@ -722,7 +719,41 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     target[2]=.21875f;
     if(animated)expressions["custom"]["paintedHDR"]={{"isBinary",false},{"materialColorBinds",{{
         {"material",front},{"type","emissionColor"},{"targetValue",{target[0],target[1],target[2],1}}}}}};
-    const auto source=out/(animated?"painted-hdr-expression-source.vrm":"painted-hdr-static-source.vrm");
+    using Uv=std::array<float,2>;
+    const auto &transform=material_source.at("emissiveTexture").at("extensions").at("KHR_texture_transform");
+    const auto source_scale=transform.value("scale",Uv{1,1}),source_offset=transform.value("offset",Uv{});
+    auto requested_offset=source_offset;
+    if(test>=PaintCase::StripedUv){
+      // Make motion on X harmless for the striped source, but not for the
+      // genuinely two-dimensional image. Conflicting targets use a uniform
+      // source to isolate movement of the compiled paint.
+      const std::array<uint8_t,4> a{255,171,255,255},b{145,89,190,255};
+      Image image{2,2,{}};
+      for(const auto &texel:test==PaintCase::StripedUv?std::array{a,a,b,b}:
+          test==PaintCase::MovingSource?std::array{a,b,b,a}:std::array{a,a,a,a})
+        image.rgba.insert(image.rgba.end(),texel.begin(),texel.end());
+      const auto png=image.png();
+      auto &views=fixture.j.at("bufferViews");
+      auto &images=fixture.j.at("images");
+      auto &textures=fixture.j.at("textures");
+      auto texture=textures.at(material_source.at("emissiveTexture").at("index").get<size_t>());
+      views.push_back({{"buffer",0},{"byteOffset",fixture.bin.size()},{"byteLength",png.size()}});
+      fixture.bin.insert(fixture.bin.end(),png.begin(),png.end());
+      images.push_back({{"bufferView",views.size()-1},{"mimeType","image/png"}});
+      texture["source"]=images.size()-1;
+      material_source["emissiveTexture"]["index"]=textures.size();
+      textures.push_back(std::move(texture));
+      requested_offset[0]+=.3125f;
+    }
+    if(expression_uv){
+      expressions["preset"]["happy"]["textureTransformBinds"].push_back(
+          {{"material",front},{"scale",source_scale},{"offset",requested_offset}});
+      auto custom_offset=requested_offset;
+      if(test==PaintCase::ConflictingUv)custom_offset[0]-=.25f;
+      expressions["custom"]["uvAgain"]["textureTransformBinds"].push_back(
+          {{"material",front},{"scale",source_scale},{"offset",custom_offset}});
+    }
+    const auto source=out/(file_prefix+"-source.vrm");
     fixture.save(source);
     auto imported=prepare_authoring_import(empty,source,options);
     const auto part=std::ranges::find_if(imported.objects,[&](uint64_t id){
@@ -742,8 +773,24 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     const auto subset=detail::emission_export_subset(imported.scene,imported.objects);
     Document document;document.replace(imported.scene);settled(document);
     for(const bool editable:{false,true}){
-      const auto output=out/(std::string(animated?"painted-hdr-expression-":"painted-hdr-static-")+(editable?"editable.vrm":"standard.vrm"));
-      document.export_asset(output,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();
+      const auto output=out/(file_prefix+(editable?"-editable.vrm":"-standard.vrm"));
+      const auto format=editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar;
+      if(test>=PaintCase::MovingSource){
+        const auto previous="previous export";
+        std::ofstream(output,std::ios::binary)<<previous;
+        bool rejected=false;
+        try{document.export_asset(output,format).get();}
+        catch(const std::exception &error){
+          const auto problem=test==PaintCase::MovingSource?"move varying original emission":"move a varying axis of the fixed atlas";
+          rejected=std::string_view(error.what()).find(problem)!=std::string_view::npos;
+        }
+        std::ifstream retained(output,std::ios::binary);
+        check(rejected&&std::string{std::istreambuf_iterator<char>(retained),{}}==previous&&
+              document.copy_scene().encode()==imported.scene.encode(),
+              "Unrepresentable HDR source or atlas motion leaves both output and Scene intact");
+        continue;
+      }
+      document.export_asset(output,format).get();
       std::ifstream file(output,std::ios::binary);
       const std::vector<uint8_t> data{std::istreambuf_iterator<char>(file),{}};
       const auto json=Json::parse(data.begin()+20,data.begin()+20+word(data,12));
@@ -768,6 +815,58 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       const auto &normal=found->at("normalTexture");
       check(normal.at("extensions").at("KHR_texture_transform")==gltf.at("materials").at(front).at("normalTexture").at("extensions").at("KHR_texture_transform"),
             "Painted HDR preserves the independent authored normal transform");
+      if(expression_uv){
+        const auto &portable=json.at("extensions").at("VRMC_vrm").at("expressions");
+        const auto portable_target=[&](const Json &expression){
+          const auto &binds=expression.at("textureTransformBinds");
+          const auto bind=std::ranges::find_if(binds,[&](const auto &entry){return entry.at("material")==material;});
+          if(bind==binds.end())throw std::runtime_error("Painted HDR lost a UV expression target");
+          return std::pair{bind->at("scale").get<Uv>(),bind->at("offset").get<Uv>()};
+        };
+        const auto [scale_a,offset_a]=portable_target(portable.at("preset").at("happy"));
+        const auto [scale_b,offset_b]=portable_target(portable.at("custom").at("uvAgain"));
+        const auto &extension=info.at("extensions").at("KHR_texture_transform");
+        const auto carrier_index=extension.at("texCoord").get<unsigned>();
+        const auto &carrier=prim->extra_uv_sets.at(carrier_index);
+        const auto &latest_rim=found->at("extensions").at("VRMC_materials_mtoon").at("rimMultiplyTexture");
+        const auto &original_rim=material_source.at("extensions").at("VRMC_materials_mtoon").at("rimMultiplyTexture");
+        const auto rim_uv=latest_rim.at("texCoord").get<unsigned>();
+        const auto &original_rim_transform=original_rim.at("extensions").at("KHR_texture_transform");
+        check(scale_a==source_scale&&scale_b==source_scale&&offset_a==requested_offset&&offset_b==requested_offset&&
+              carrier_index!=coordinate&&extension.at("scale")==source_scale&&extension.at("offset")==requested_offset&&
+              latest_rim.at("extensions").at("KHR_texture_transform")==original_rim_transform&&rim_uv==original_rim.at("texCoord"),
+              "Portable HDR binds a fixed carrier and retains the independent moving rim domain");
+        const auto &original_appearance=*object.appearance;
+        const auto &original_parts=original_appearance.asset->primitives;
+        const auto original_part=std::ranges::find_if(original_parts,[&](const auto &p){
+          return p.source_mesh==original_appearance.source_mesh&&p.source_primitive==original_appearance.source_primitive;
+        });
+        if(original_part==original_parts.end())throw std::runtime_error("Missing the rim's original source primitive");
+        const auto &original_rim_uv=original_part->extra_uv_sets.at(rim_uv),&exported_rim_uv=prim->extra_uv_sets.at(rim_uv);
+        const auto rim_neutral_scale=original_rim_transform.value("scale",Uv{1,1}),rim_neutral_offset=original_rim_transform.value("offset",Uv{});
+        const auto scale=extension.at("scale").get<Uv>(),offset=extension.at("offset").get<Uv>();
+        constexpr std::array weights{std::array{0.,0.},std::array{.25,.35},std::array{.75,.625},std::array{1.,1.}};
+        double atlas_error=0,rim_error=0,motion=0;
+        for(size_t i=0;i<mesh.indices.size();++i)for(size_t k=0;k<2;++k){
+          const auto live=mesh.indices[i],emitted=prim->mesh.indices[i];
+          const auto expected_rim=original_rim_uv.at(original_appearance.source_vertices.at(live))[k];
+          for(const auto &weight:weights){
+            const auto sample=[&](double u,const Uv &s,const Uv &o,const Uv &a,const Uv &b,const Uv &x,const Uv &y){
+              return u*(s[k]+(a[k]-s[k])*weight[0]+(b[k]-s[k])*weight[1])+o[k]+(x[k]-o[k])*weight[0]+(y[k]-o[k])*weight[1];
+            };
+            const auto mapped=sample(carrier[emitted][k],scale,offset,scale_a,scale_b,offset_a,offset_b);
+            const auto expected=sample(expected_rim,rim_neutral_scale,rim_neutral_offset,source_scale,source_scale,requested_offset,requested_offset);
+            const auto current=sample(exported_rim_uv[emitted][k],rim_neutral_scale,rim_neutral_offset,scale_a,scale_b,offset_a,offset_b);
+            atlas_error=std::max(atlas_error,std::abs(mapped-double(mesh.uv[live][k])));
+            rim_error=std::max(rim_error,std::abs(current-expected));
+            motion=std::max(motion,std::abs(current-(expected_rim*rim_neutral_scale[k]+rim_neutral_offset[k])));
+          }
+        }
+        std::cout<<"PAINTED_VRM_UV case="<<label<<" editable="<<editable<<" atlas_error="<<atlas_error
+                 <<" rim_error="<<rim_error<<" rim_motion="<<motion<<std::endl;
+        check(atlas_error<1e-6&&rim_error<1e-6&&motion>.03,
+              "Independent expression replay keeps painted coordinates fixed and the authored rim moving across mixed weights");
+      }
       const auto &core=loaded.materials.at(size_t(material+1));
       const auto atlas=decode_import_image(loaded.images.at(loaded.textures.at(core.emissive_texture).image));
       const auto padding=detail::EmissionExportAccess::writable_padding(paint);
@@ -801,7 +900,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         }
       }
       const double receipt=found->at("extras").at("domeSculptPortableEmission").at("maximumAbsoluteTexelQuantizationError");
-      std::cout<<"PAINTED_VRM_HDR editable="<<editable<<" animated="<<animated<<" peak="<<peak<<" painted="<<painted<<" neutral_error="<<error<<" target_error="<<target_error<<std::endl;
+      std::cout<<"PAINTED_VRM_HDR case="<<label<<" editable="<<editable<<" animated="<<animated<<" peak="<<peak<<" painted="<<painted<<" neutral_error="<<error<<" target_error="<<target_error<<std::endl;
       check(atlas.width==paint.resolution()&&atlas.height==paint.resolution()&&painted>0&&peak>1&&
             error<=receipt+2e-5&&error<.075&&target_error<.075,
             "Independent decoded HDR texels reproduce original image and FLOAT paint radiance within quantization error");
@@ -810,7 +909,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
             "Editable retains the exact visible FLOAT layer and Standard emits the portable view");
       check(document.copy_scene().encode()==imported.scene.encode(),"HDR composition preserves the exact live paint and rig");
     }
-    if(animated){
+    if(test==PaintCase::Color){
       ink.emission={0,0,11};
       paint.begin_stroke();paint.stamp(spot,ink);
       check(paint.end_stroke(),"The animated channel now has independent fixed FLOAT paint");
@@ -1518,7 +1617,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   else if(expression==AvatarExpression::Base)verify_prepared_avatar_base(expected.snapshot(),out);
   else if(expression==AvatarExpression::UvDifferent||expression==AvatarExpression::UvFolded)
     verify_prepared_avatar_refusal(expected.snapshot(),out.parent_path()/"prepared-bake-avatar-uv",
-        expression==AvatarExpression::UvDifferent?"move a varying axis of the fixed Bake atlas":"moves a source texture folded",
+        expression==AvatarExpression::UvDifferent?"move a varying axis of the fixed atlas":"moves a source texture folded",
         "Unrepresentable UV motion preserves both the existing export and original project");
   else if(avatar_bake)verify_prepared_avatar(expected,out);
   if(converted_history){

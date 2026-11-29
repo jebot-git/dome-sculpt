@@ -309,6 +309,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(frame){emission.canonical_normal=frame->canonical_normal;emission.prepared_normal=frame->prepared_normal;}
     const Mesh *hdr_mesh=nullptr;
     const EmissionExportImage *hdr_field=nullptr;
+    const auto *authored_emission=source_emission_view(input);
     bool mtoon_back=false;
     if(physical){
       const auto field=std::find_if(physical->images.begin(),physical->images.end(),[&](const auto &entry){
@@ -320,7 +321,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         mtoon_back=bool(field->prepared_mtoon_back_normal.image);
       }
     }
-    if(const auto *view=source_emission_view(input);view&&view->writable_mesh())hdr_mesh=view->writable_mesh();
+    if(authored_emission&&authored_emission->writable_mesh())hdr_mesh=authored_emission->writable_mesh();
     const bool gather_uvs=hdr_mesh||(frame&&(!frame->normal_coordinates.empty()||!frame->paint_coordinates.empty()));
     auto &mesh = o.mesh;
     auto source_uv1=input.textures&&input.textures->source_maps?input.textures->source_maps->uv1:nullptr;
@@ -480,7 +481,6 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           emission.prepared_emission_texcoord=coordinate(writable);
         }else emission.prepared_emission_texcoord=coordinate(hdr_mesh->uv);
         if(hdr_field&&hdr_field->prepared_uv){
-          const auto &uv=*hdr_field->prepared_uv;
           const auto &binding=*input.material_bindings;
           const auto &authored=*binding.uv_origin->material;
           bool source_uv0=false;
@@ -501,24 +501,28 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
             for(auto vertex:o.appearance->source_vertices){checkpoint();original.push_back(source->mesh.uv.at(vertex));}
             emission.prepared_authored_uv0=coordinate(original);
           }
-          if(!uv.identity()){
-            std::vector<std::array<float,2>> carrier;
-            carrier.reserve(mesh.positions.size());
-            for(size_t v=0;v<mesh.positions.size();++v){
-              checkpoint();
-              const auto original=hdr_mesh->uv.at(frame?frame->rest_vertices.at(v):v);
-              std::array<float,2> transported;
-              for(size_t k=0;k<2;++k){
-                transported[k]=float((double(original[k])-uv.offset[k])/uv.scale[k]);
-                const double extent=std::abs(double(transported[k])*uv.scale[k])+std::abs(uv.offset[k])+1.;
-                if(!std::isfinite(transported[k])||16*std::numeric_limits<float>::epsilon()*extent>
-                    1./(hdr_field->prepared_mtoon_color.image->width*64.))
-                  throw std::invalid_argument("VRM1 fixed Bake carrier exceeds its texel precision bound");
-              }
-              carrier.push_back(transported);
+        }
+        const auto *fixed_uv=hdr_field&&hdr_field->prepared_uv?&*hdr_field->prepared_uv:
+            authored_emission&&authored_emission->uv()?&*authored_emission->uv():nullptr;
+        if(fixed_uv&&!fixed_uv->identity()){
+          const auto &uv=*fixed_uv;
+          const auto resolution=hdr_field?hdr_field->prepared_mtoon_color.image->width:authored_emission->resolution();
+          std::vector<std::array<float,2>> carrier;
+          carrier.reserve(mesh.positions.size());
+          for(size_t v=0;v<mesh.positions.size();++v){
+            checkpoint();
+            const auto original=hdr_mesh->uv.at(frame?frame->rest_vertices.at(v):v);
+            std::array<float,2> transported;
+            for(size_t k=0;k<2;++k){
+              transported[k]=float((double(original[k])-uv.offset[k])/uv.scale[k]);
+              const double extent=std::abs(double(transported[k])*uv.scale[k])+std::abs(uv.offset[k])+1.;
+              if(!std::isfinite(transported[k])||16*std::numeric_limits<float>::epsilon()*extent>
+                  1./(resolution*64.))
+                throw std::invalid_argument("VRM1 fixed atlas carrier exceeds its texel precision bound");
             }
-            emission.prepared_uv_carrier=coordinate(carrier);
+            carrier.push_back(transported);
           }
+          emission.prepared_uv_carrier=coordinate(carrier);
         }
       }else{
         const auto &bundle=*bundles[object_index];
