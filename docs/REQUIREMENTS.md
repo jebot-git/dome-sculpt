@@ -178,7 +178,8 @@ The primary and additional native MToon recipients retain both planes under
 their own writable paint. Ordinary sibling members preserve their single-role
 path. The full native scene retains face membership and authored layers across
 Save/Open and Undo/Redo. Cancellation and a refused single-role target leave
-the original project intact. Prepared retained-source members remain open.
+the original project intact. Prepared typed members in retained polygon
+collections still need a paired adapter.
 [Paired material-set Bake evidence](validation/paired-member-bake-20261129.json)
 
 The paired native donor path honors Core PBR and MToon 1.0 normal orientation
@@ -189,6 +190,15 @@ Standalone native Bakes without an intrinsic PBR image retain both roles in
 Standard GLB whenever the shared-frame proof passes. Editable GLB retains the
 project and its preview tangent stream when the normal proof refuses.
 [Paired back-face Bake evidence](validation/paired-backface-bake-20261129.json)
+
+Back-face Bake also supports prepared standalone Core PBR and MToon donors
+and the retained Core PBR polygon source model. The GPU filters both prepared
+normal maps through their own UVs, including independent retained normal
+coordinates after an atlas edit. The worker applies the appropriate Core PBR,
+MToon 1.0 or legacy MToon orientation. Reflected retained polygon fixtures
+verify both material members, including a prepared donor with FLOAT emission.
+Strict refusal, ordered Save, Undo/Redo and Editable GLB preserve exact state.
+[Prepared and retained back-face evidence](validation/prepared-backface-bake-20261129.json)
 
 Standard GLB now preserves both normal roles and separate FLOAT emission from
 a painted standalone native paired Bake. The selected GPU composes the two

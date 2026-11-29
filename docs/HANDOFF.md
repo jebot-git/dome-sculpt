@@ -420,8 +420,25 @@ the Editable preview keeps its tangent stream. The selected Arc Release suite
 passed 22 tests. DomeD Wayland and synthetic OpenXR reproduced the worker's
 reflected project byte for byte. Khronos validation reported zero errors or
 warnings across three GLBs. Three changed host units compile for CUDA and
-ROCm. Prepared and retained-source back faces remain open.
+ROCm.
 [Paired back-face Bake evidence](validation/paired-backface-bake-20261129.json)
+
+Ordinary prepared donors now reuse the GPU material sampler for both normal
+maps, with distinct current or retained UVs supplied by their verified owner.
+The Bake worker reconstructs the prepared source frame on the side hit by
+the ray. Core PBR reverses the resolved normal. MToon 1.0 reverses the normal
+and bitangent in its own frame. Legacy MToon orients the shaded normal toward
+the projector on back-face hits. Retained Core PBR polygon members first
+transport their normal through the current polygon frame, then orient it.
+The checks include two reflected texture-set donors, one with prepared
+normal maps and FLOAT radiance. Desktop and synthetic OpenXR reproduce the
+ordered-save result for a prepared donor with retained UVs. The selected Arc
+Release suite passes 21 tests, and the headless reference reproduces all seven
+fixture outputs byte for byte. Scoped ASan/UBSan pass on both builds. Khronos
+reports zero warnings and errors on all three Editable GLBs. CUDA and ROCm
+host compilation passes. Typed prepared collections and general two-sided
+retopology remain open.
+[Prepared and retained back-face evidence](validation/prepared-backface-bake-20261129.json)
 
 Standard GLB exports both normal maps from a static standalone native paired
 Bake. The selected GPU combines each intrinsic and baked direction with the
