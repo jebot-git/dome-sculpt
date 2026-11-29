@@ -2,6 +2,7 @@
 #pragma once
 #include "emission-package.hpp"
 #include "emission-exr-owned.hpp"
+#include "emission-fallback-metrics.hpp"
 namespace dome::detail {
 // The immutable SculptObject owns the writable mesh for this raster's lifetime.
 struct EmissionExportRaster {
@@ -10,7 +11,17 @@ struct EmissionExportRaster {
  EmissionExrSource read;
 };
 EmissionExportRaster export_emission_raster(const SculptObject &,
-    const std::function<bool()> &, bool authored_mtoon,bool prepared_source=false);
+    const std::function<bool()> &, bool authored_mtoon,bool prepared_source=false,bool source_coefficient=false);
+struct Vrm1SourceEmissionAtlas {
+ PaintSourceTexture texture;
+ std::array<float,3> initial{},factor{};
+ std::array<double,3> response{};
+ float strength=1;
+ ResolvedFallbackMetrics error;
+};
+Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &,
+    std::span<const std::array<float,3>> expression_targets,size_t max_working_bytes,
+    const std::function<bool()> &);
 EmissionInterchangeImage canonical_paint_emission_field(const SculptObject &,const std::function<bool()> &);
 EmissionInterchangeImage native_paint_emission_field(const SculptObject &,const std::function<bool()> &);
 EmissionInterchangeImage baked_emission_field(const SculptObject &,const std::function<bool()> &,bool authored_mtoon);

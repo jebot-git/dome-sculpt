@@ -159,14 +159,16 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
      paint.color_projection()||paint.normal_projection())
    throw std::invalid_argument("Prepared HDR requires its actual MToon1 source and paint coordinates");
   if(typed_emission.image&&!physical_background){
-   typed_uv=EmissionExportAccess::prepared_role_uv(paint,mtoon_coordinate(toon->textures[size_t(emission_slot)]));
+   const auto coordinate=mtoon_coordinate(toon->textures[size_t(emission_slot)],7);
+   typed_uv=EmissionExportAccess::prepared_role_uv(paint,coordinate,cancelled);
+   if(coordinate>=2)storage+=typed_uv->capacity()*sizeof(typed_uv->front());
    typed_emission.texcoord=0;
    mapped=&typed_emission;
   }
  }else if(prepared_source)original=prepared_background(object,mapped,cancelled);
  if(physical_background)original=*binding->physical_emission;
  if(source_coefficient){
-  if(!prepared_color||!toon||physical_background)
+  if((!prepared_color&&!(prepared_source&&authored_mtoon))||!toon||physical_background)
    throw std::invalid_argument("VRM1 emission expressions need a prepared source emission factor");
   original.fill(legacy_strength);
  }
@@ -202,7 +204,8 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
   // Metadata-only qualification does not allocate an upload. Scanline
   // readers retain the same immutable, device-resident grid across passes.
   auto read=[state,owner=paint.snapshot(),padding,source=std::move(source),source_uv,capacity,transform,
-             mapped_toon=typed_uv?std::move(toon):std::nullopt,original,legacy_strength,r,cancelled,source_coefficient]
+             mapped_toon=typed_uv?std::move(toon):std::nullopt,typed_uv=std::move(typed_uv),
+             original,legacy_strength,r,cancelled,source_coefficient]
             (uint32_t y0,std::span<EmissionExrPixel> rows){
     const size_t first=size_t(y0)*r;
     if(first>padding.size()||rows.size()>padding.size()-first)
@@ -211,6 +214,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
     if(rows.empty())return;
     std::lock_guard lock(state->mutex);
     if(capacity){
+      const auto coordinates=typed_uv?std::span(*typed_uv):source_uv;
       if(!state->device){
         state->samples.resize(capacity);
         state->device=create_mapped_emission_field_device(*owner,source,original,legacy_strength,capacity,cancelled,source_coefficient);
@@ -222,7 +226,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
         for(size_t i=0;i<samples.size();++i){
           if((i&1023)==0)stop(cancelled);
           const auto at=first+offset+i;
-          auto uv=EmissionExportAccess::writable_source_uv(*owner,source_uv,at);
+          auto uv=EmissionExportAccess::writable_source_uv(*owner,coordinates,at);
           if(mapped_toon&&padding[at]>=0)uv=mtoon_uv_validated(*mapped_toon,emission_slot,uv,0,1);
           samples[i]={uint32_t(at),uv[0],uv[1]};
         }
@@ -239,11 +243,12 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
  }
  auto resolved_source=mapped?*mapped:PaintSourceTexture{};
  resolved_source.texcoord=0;
- auto read=[padding,baked,&paint,cancelled,maps,source_overridden,source_uv,resolved_source=std::move(resolved_source),
+ auto read=[padding,baked,&paint,cancelled,maps,source_overridden,source_uv,typed_uv=std::move(typed_uv),resolved_source=std::move(resolved_source),
             toon=std::move(toon),typed_emission=std::move(typed_emission),legacy_strength,original,baked_float,r,count,source_coefficient]
            (uint32_t y0,std::span<EmissionExrPixel> rows){
  const size_t begin=size_t(y0)*r;
  if(begin>count||rows.size()>count-begin)throw std::logic_error("HDR field read exceeds its owning raster");
+ const auto coordinates=typed_uv?std::span(*typed_uv):source_uv;
  for(size_t i=0;i<rows.size();++i){const size_t index=begin+i;if((index&1023)==0)stop(cancelled);auto p=padding[index];const auto source=p<0?index:size_t(p);const auto x=uint32_t(source%r),y=uint32_t(source/r);EmissionOverlay overlay;BakedEmissionSample resolved_base;
   if(baked_float)resolved_base=baked_emission_texel(*baked,source);
   else if(baked){const float c=float(baked->coverage.at(source))/255;overlay.coverage=c;for(size_t k=0;k<3;++k)overlay.legacy[k]=linear(float(baked->maps.emission.rgba.at(source*4+k))/255)*c;}
@@ -252,7 +257,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
   if(resolved_source.image){
     if(p<0)background={};
     else{
-      auto uv=EmissionExportAccess::writable_source_uv(paint,source_uv,index);
+      auto uv=EmissionExportAccess::writable_source_uv(paint,coordinates,index);
       if(toon)uv=mtoon_uv_validated(*toon,emission_slot,uv,0,1);
       const auto sample=sample_source_texture(resolved_source,uv[0],uv[1],true);
       for(size_t k=0;k<3;++k)background[k]*=sample[k];
@@ -374,9 +379,86 @@ static EmissionExportRaster owning_raster(const SculptObject &object,
  return raster(object,cancelled,authored_mtoon,false,streaming);
 }
 EmissionExportRaster export_emission_raster(const SculptObject &object,
-    const std::function<bool()> &cancelled, bool authored_mtoon,bool prepared_source) {
- if(prepared_source)return raster(object,cancelled,authored_mtoon,false,true,true);
+    const std::function<bool()> &cancelled, bool authored_mtoon,bool prepared_source,bool source_coefficient) {
+ if(prepared_source)return raster(object,cancelled,authored_mtoon,false,true,true,source_coefficient);
+ if(source_coefficient)throw std::invalid_argument("HDR emission coefficients require a prepared atlas");
  return owning_raster(object,cancelled,authored_mtoon,true);
+}
+Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &object,
+    std::span<const std::array<float,3>> targets,size_t max_bytes,const std::function<bool()> &cancelled) {
+ const auto resolved=export_emission_raster(object,cancelled,true,true);
+ const size_t pixels=size_t(resolved.resolution)*resolved.resolution;
+ const size_t row_count=size_t(resolved.resolution)*std::min(16u,resolved.resolution);
+ Vrm1SourceEmissionAtlas result;
+ const auto &parameters=object.material_bindings->material.parameters;
+ result.initial={parameters.emission.x,parameters.emission.y,parameters.emission.z};
+ std::array<double,3> low{result.initial[0],result.initial[1],result.initial[2]},high=low;
+ std::array<bool,3> dynamic{};
+ for(const auto &target:targets){
+  stop(cancelled);
+  for(size_t k=0;k<3;++k){
+   const double delta=double(target[k])-result.initial[k];
+   low[k]+=std::min(delta,0.);
+   high[k]+=std::max(delta,0.);
+   dynamic[k]|=delta!=0;
+  }
+ }
+ std::optional<EmissionExportRaster> coefficient;
+ if(std::ranges::any_of(dynamic,std::identity{})){
+  if(std::ranges::any_of(low,[](double v){return v<0;}))
+   throw std::invalid_argument("VRM1 painted emission expression exceeds the nonnegative blend range");
+  coefficient=export_emission_raster(object,cancelled,true,true,true);
+ }
+ const size_t scratch=resolved.working_bytes+row_count*sizeof(EmissionExrPixel)+
+     (coefficient?coefficient->working_bytes+row_count*sizeof(EmissionExrPixel):0);
+ if(scratch>max_bytes||pixels>(max_bytes-scratch)/4)
+  throw std::length_error("VRM1 painted emission atlas exceeds its working budget");
+ std::vector<EmissionExrPixel> rows(row_count),coefficients(coefficient?row_count:0);
+ const auto visit=[&](const auto &sample){
+  for(uint32_t y=0;y<resolved.resolution;y+=16){
+   stop(cancelled);
+   const size_t count=size_t(resolved.resolution)*std::min(16u,resolved.resolution-y);
+   resolved.read(y,std::span(rows).first(count));
+   if(coefficient)coefficient->read(y,std::span(coefficients).first(count));
+   for(size_t i=0;i<count;++i)sample(size_t(y)*resolved.resolution+i,rows[i],coefficient?&coefficients[i]:nullptr);
+  }
+ };
+ std::array<float,3> peak{};
+ std::array<PortableExpressionBasis,3> basis{};
+ visit([&](size_t,const auto &pixel,const auto *coeff){
+  for(size_t k=0;k<3;++k){
+   peak[k]=std::max(peak[k],pixel[k]);
+   if(dynamic[k]&&!basis[k].include((*coeff)[k],float(double((*coeff)[3+k])*parameters.emission_strength+(*coeff)[6+k])))
+    throw std::invalid_argument("VRM1 painted emission expression needs independent fixed and responsive textures");
+  }
+ });
+ double strength=std::max({1.,double(peak[0]),double(peak[1]),double(peak[2])});
+ for(size_t k=0;k<3;++k)
+  strength=std::max(strength,peak[k]+(high[k]-result.initial[k])*basis[k].maximum_source);
+ if(!std::isfinite(strength)||strength>std::numeric_limits<float>::max())
+  throw std::invalid_argument("VRM1 painted emission strength exceeds finite representation");
+ result.strength=float(strength);
+ if(result.strength<strength)result.strength=std::nextafter(result.strength,std::numeric_limits<float>::infinity());
+ for(size_t k=0;k<3;++k){
+  result.factor[k]=peak[k]/result.strength;
+  result.response[k]=double(basis[k].maximum_source)/result.strength;
+ }
+ auto image=std::make_shared<Image>();
+ image->width=image->height=resolved.resolution;
+ image->rgba.resize(pixels*4);
+ visit([&](size_t at,const auto &pixel,const auto *coeff){
+  for(size_t k=0;k<3;++k){
+   const float value=basis[k].maximum_source?(*coeff)[k]/basis[k].maximum_source:peak[k]?pixel[k]/peak[k]:0;
+   const auto encoded=uint8_t(std::clamp(std::lround(srgb(value)*255),0l,255l));
+   image->rgba[at*4+k]=encoded;
+   result.error.sample(pixel[k],resolved_fallback_radiance(encoded,result.factor[k],result.strength));
+  }
+  image->rgba[at*4+3]=255;
+ });
+ result.texture.image=std::move(image);
+ result.texture.wrap_s=result.texture.wrap_t=33071;
+ result.texture.min_filter=result.texture.mag_filter=9729;
+ return result;
 }
 EmissionInterchangeImage canonical_paint_emission_field(const SculptObject &object,
     const std::function<bool()> &cancelled) {
@@ -465,7 +547,7 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   const bool prepared_color=prepare_colors(owner);
   if(!object_has_hdr(owner)&&!prepared_color)continue;
   if(!owner.mesh_active||!owner.painted)throw std::invalid_argument("HDR export requires its editable mesh owner");
-  if(authored_mtoon&&can_retain_vrm1_source_emission(owner,cancelled)){
+  if(authored_mtoon&&vrm1_source_emission_mode(owner,cancelled)!=Vrm1SourceEmissionMode::Unsupported){
    retained_vrm1.insert(owner.id);
    continue;
   }

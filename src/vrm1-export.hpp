@@ -4,15 +4,18 @@
 namespace dome::detail {
 struct EmissionExportPrepared;
 class Vrm1AuthoringCompilation;
-bool can_retain_vrm1_source_emission(const SculptObject &,const std::function<bool()> &);
+enum class Vrm1SourceEmissionMode { Unsupported, Original, Painted };
+Vrm1SourceEmissionMode vrm1_source_emission_mode(const SculptObject &,const std::function<bool()> &);
 void prepare_vrm1_source_emission_view(const SculptObject &,ObjectSurface &,const std::function<bool()> &);
 class Vrm1SourceEmission final {
   const ObjectSurface *surface_;
-  explicit Vrm1SourceEmission(const ObjectSurface &surface):surface_(&surface){}
+  const Mesh *writable_;
+  Vrm1SourceEmission(const ObjectSurface &surface,const Mesh *writable):surface_(&surface),writable_(writable){}
 public:
   static Vrm1SourceEmission authenticate(const SculptObject &,const ObjectSurface &,
                                          const std::function<bool()> &);
   bool matches(const ObjectSurface &surface) const {return surface_==&surface;}
+  const Mesh *writable_mesh() const {return writable_;}
 };
 VrmExportReport export_vrm1_authoring(const Vrm1AuthoringCompilation &,
     const std::filesystem::path &,const VrmExportOptions &);

@@ -82,8 +82,18 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
    continue;
   }
   if(object.painted->has_physical_emission()||hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings))){
-   if(!can_retain_vrm1_source_emission(object,stop))
+   const auto mode=vrm1_source_emission_mode(object,stop);
+   if(mode==Vrm1SourceEmissionMode::Unsupported)
     throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
+   if(mode==Vrm1SourceEmissionMode::Painted){
+    const size_t pixels=size_t(object.painted->resolution())*object.painted->resolution();
+    const size_t work_per_texel=32+4*object.painted->layers().size();
+    if(pixels>policy.max_image_pixels||images>image_limit||pixels>(image_limit-images)/4||
+       samples>policy.max_sample_operations||pixels>(policy.max_sample_operations-samples)/work_per_texel)
+     throw std::length_error("VRM1 painted emission exceeds the editable material budget");
+    images+=pixels*4;
+    samples+=pixels*work_per_texel;
+   }
    retained_emission.insert(object.id);
    continue;
   }
@@ -171,6 +181,7 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
   for(const auto &surface:result->surfaces_)ids.push_back(surface.id);
  }
  if(next!=compiled.end())throw std::invalid_argument("VRM1 compilation added an unowned native surface");
+ result->source_emission_working_limit_=policy.max_working_bytes-working;
  check();return result;
 }
 }

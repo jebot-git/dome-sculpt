@@ -107,14 +107,15 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   auto stop=[&]{if(cancelled && cancelled())throw std::runtime_error("glTF export cancelled");};
   size_t work=0;auto checkpoint=[&]{if((++work&1023)==0)stop();};
   stop();
-  const auto keeps_source_emission=[&](const ObjectSurface &object){
-    return std::ranges::any_of(source_emission,[&](const auto &proof){return proof.matches(object);});
+  const auto source_emission_view=[&](const ObjectSurface &object)->const Vrm1SourceEmission *{
+    const auto found=std::ranges::find_if(source_emission,[&](const auto &proof){return proof.matches(object);});
+    return found==source_emission.end()?nullptr:&*found;
   };
   const auto *texture_set_owner=normal_owner?&normal_owner->capture():raw_authority;
   for(const auto&object:input_objects)if(object.textures&&object.textures->current_grid_preview)
     throw std::invalid_argument("Render-only current-grid preview is not export image authority; materialize actual native field images");
   for(const auto &object:input_objects)if((object.textures&&object.textures->overlay)||detail::hdr_emission(object.material.emissive)||(object.material_bindings&&detail::physical_emission(*object.material_bindings))) {
-    if(keeps_source_emission(object))continue;
+    if(source_emission_view(object))continue;
     if(object.texture_set_surface&&(texture_set_owner||(physical&&matches_texture_set_emission_surface(*physical,object))))continue;
     if(!(physical&&matches_native_emission_surface(*physical,object,cancelled))&&(!raw_authority||(!native_paint_compiled_emission(*raw_authority,object,cancelled)&&!raw_source_emission(*raw_authority,object,cancelled))))
       throw std::invalid_argument("Physical emission requires a precision-qualified export adapter");
@@ -319,6 +320,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         mtoon_back=bool(field->prepared_mtoon_back_normal.image);
       }
     }
+    if(const auto *view=source_emission_view(input);view&&view->writable_mesh())hdr_mesh=view->writable_mesh();
     const bool gather_uvs=hdr_mesh||(frame&&(!frame->normal_coordinates.empty()||!frame->paint_coordinates.empty()));
     auto &mesh = o.mesh;
     auto source_uv1=input.textures&&input.textures->source_maps?input.textures->source_maps->uv1:nullptr;
@@ -477,7 +479,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           for(auto vertex:frame->rest_vertices){checkpoint();writable.push_back(hdr_mesh->uv.at(vertex));}
           emission.prepared_emission_texcoord=coordinate(writable);
         }else emission.prepared_emission_texcoord=coordinate(hdr_mesh->uv);
-        if(hdr_field->prepared_uv){
+        if(hdr_field&&hdr_field->prepared_uv){
           const auto &uv=*hdr_field->prepared_uv;
           const auto &binding=*input.material_bindings;
           const auto &authored=*binding.uv_origin->material;
@@ -1187,7 +1189,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       const auto &source=*maps.source_maps; source.validate();
       if(source.color.image) pbr["baseColorTexture"]=source_info(source.color);
       if(source.metal_rough.image) pbr["metallicRoughnessTexture"]=source_info(source.metal_rough);
-      if(source.emission.image&&!prepared_mtoon(object.id)&&!keeps_source_emission(object))
+      if(source.emission.image&&!prepared_mtoon(object.id)&&!source_emission_view(object))
         material["emissiveTexture"]=source_info(source.emission);
     } else {
       PaintSourceTexture sampler; sampler.wrap_s=sampler.wrap_t=33071;

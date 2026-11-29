@@ -2109,11 +2109,26 @@ detail::EmissionExportAccess::WritableSample detail::EmissionExportAccess::writa
   return {sample.face,{a,b,1-a-b}};
 }
 std::shared_ptr<const std::vector<std::array<float,2>>>
-detail::EmissionExportAccess::prepared_role_uv(const PaintedMesh &paint,int coordinate) {
-  if(coordinate<0||coordinate>1||!paint.source_sampling_prepared()||!paint.valid_source_sampling_attachment())
+detail::EmissionExportAccess::prepared_role_uv(const PaintedMesh &paint,int coordinate,const std::function<bool()> &cancelled) {
+  if(coordinate<0||coordinate>7||!paint.source_sampling_prepared()||!paint.valid_source_sampling_attachment())
     throw std::invalid_argument("Prepared MToon emission needs its original sampling owner");
   const auto &proof=*paint.surface_->original_sampling;
-  auto result=coordinate==0?proof.original_uv0:proof.original_uv1;
+  if(coordinate>=2){
+    const auto original=paint.source_sampling_original();
+    const auto maps=original?original->source_maps():nullptr;
+    if(!maps||!maps->extra_uv_sets.contains(unsigned(coordinate)))
+      throw std::invalid_argument("Prepared MToon emission is missing its original additional UV set");
+    const auto vertices=paint.source_sampling_vertices();
+    const auto &source=*maps->extra_uv_sets.at(unsigned(coordinate));
+    auto values=std::make_shared<std::vector<std::array<float,2>>>();
+    values->reserve(vertices.size());
+    for(size_t v=0;v<vertices.size();++v){
+      if((v&1023)==0)paint_compute::checkpoint(cancelled);
+      values->push_back(source.at(vertices[v]));
+    }
+    return values;
+  }
+  const auto result=coordinate==0?proof.original_uv0:proof.original_uv1;
   if(!result||result->size()!=paint.mesh().positions.size())
     throw std::invalid_argument("Prepared MToon emission is missing its original role coordinates");
   return result;

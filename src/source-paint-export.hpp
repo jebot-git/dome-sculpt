@@ -14,7 +14,7 @@ PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &,const
     std::array<float,4> initial,std::array<bool,4> animated,std::optional<BaseColorMaskRange>,
     const std::function<bool()> &);
 bool prepared_mtoon_back_surface(const SculptObject &);
-enum class SourcePaintExport { Factors, Standard, StandardHdr };
+enum class SourcePaintExport { Factors, Standard, StandardHdr, AuthoredRoles };
 // StandardHdr compiles the non-emission channels. The HDR field supplies its
 // own portable emissive image and binding after core material compilation.
 void source_paint_export(const PaintedMesh &,ObjectSurface &,

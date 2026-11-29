@@ -25,6 +25,7 @@ class Vrm1AuthoringCompilation final {
  std::set<uint64_t> compiled_;
  std::map<uint64_t,Vrm1ExpressionLayer> expression_layers_;
  std::optional<EmissionExportPrepared> baked_sources_;
+ size_t source_emission_working_limit_=0;
  std::vector<std::string> diagnostics_;
  Vrm1AuthoringCompilation()=default;
 public:
@@ -33,6 +34,7 @@ public:
  const auto &surfaces()const{return surfaces_;}
  const auto &diagnostics()const{return diagnostics_;}
  const auto &baked_sources()const{return baked_sources_;}
+ size_t source_emission_working_limit()const{return source_emission_working_limit_;}
  bool prepared_bake(const ObjectSurface &surface)const {
   if(!owns(surface))throw std::invalid_argument("VRM1 prepared Bake is not its sealed surface");
   return baked_sources_&&std::ranges::any_of(baked_sources_->images,[&](const auto &field){return field.object==surface.id;});

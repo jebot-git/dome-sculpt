@@ -942,7 +942,7 @@ PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface
   if(baked_owner)atlas=compile_baked_hdr_atlas(*baked_owner,out,*marker->overlay,material,cancelled,
       core_normal&&out.material_bindings&&out.material_bindings->has_mtoon&&
       !paint.baked()->maps.mtoon_normal.rgba.empty());
-  else if(!marker->overlay->empty())
+  else if(!marker->overlay->empty()&&mode!=SourcePaintExport::AuthoredRoles)
     atlas=compile_source_paint(paint,out,*marker->overlay,*source,material,cancelled,
                                mode!=SourcePaintExport::Factors);
   if(original.uv1)source->uv1=std::make_shared<const std::vector<std::array<float,2>>>(remap(*original.uv1));

@@ -4,6 +4,7 @@
 #include "dome/color-preparation.hpp"
 #include "dome/emission-native.hpp"
 #include "dome/import.hpp"
+#include "dome/import-image.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/normal-preparation.hpp"
@@ -672,12 +673,158 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         bool visible_refused=false;
         try{document.export_asset(hidden_path,AssetExportFormat::EditableAvatar256).get();}
         catch(const std::exception &error){
-          visible_refused=std::string_view(error.what()).find("precision-qualified typed adapter")!=std::string_view::npos;
+          visible_refused=std::string_view(error.what()).find("painted HDR UV expressions")!=std::string_view::npos;
         }
         std::ifstream untouched(hidden_path,std::ios::binary);
         const std::vector<uint8_t> after{std::istreambuf_iterator<char>(untouched),{}};
-        check(visible_refused&&after==hidden_bytes,"Visible FLOAT paint cannot use source passthrough or overwrite the prior file");
+        check(visible_refused&&after==hidden_bytes,"Moving source UV expressions refuse painted HDR and preserve the prior file");
       }
+    }
+  }
+
+  for(const bool animated:{false,true}){
+    fixture.j=gltf;
+    fixture.j.erase("extras");
+    auto &material_source=fixture.j.at("materials").at(front);
+    material_source["extras"]={{"authored",material_source.at("extras")}};
+    fixture.bin.assign(bytes.begin()+28+word(bytes,12),bytes.end());
+    for(auto &asset_mesh:fixture.j.at("meshes"))for(auto &primitive:asset_mesh.at("primitives")){
+      if(primitive.at("material")!=front)continue;
+      auto &uv=primitive["attributes"]["TEXCOORD_0"];
+      auto accessor=fixture.j.at("accessors").at(uv.get<size_t>());
+      const auto &view=fixture.j.at("bufferViews").at(accessor.at("bufferView").get<size_t>());
+      const auto offset=view.value("byteOffset",size_t(0))+accessor.value("byteOffset",size_t(0));
+      const auto stride=view.value("byteStride",size_t(8));
+      const auto start=fixture.bin.size();
+      for(size_t vertex=0;vertex<accessor.at("count").get<size_t>();++vertex){
+        const auto at=offset+vertex*stride;
+        const auto u=std::bit_cast<float>(word(fixture.bin,at))+2;
+        import_fixture::word(fixture.bin,std::bit_cast<uint32_t>(u));
+        import_fixture::word(fixture.bin,word(fixture.bin,at+4));
+      }
+      accessor.erase("byteOffset");accessor.erase("min");accessor.erase("max");
+      accessor["bufferView"]=fixture.j.at("bufferViews").size();
+      fixture.j["bufferViews"].push_back({{"buffer",0},{"byteOffset",start},{"byteLength",fixture.bin.size()-start}});
+      uv=fixture.j.at("accessors").size();
+      fixture.j["accessors"].push_back(std::move(accessor));
+    }
+    auto &expressions=fixture.j.at("extensions").at("VRMC_vrm").at("expressions");
+    for(const auto *table:{"preset","custom"})if(expressions.contains(table))for(auto &entry:expressions[table]){
+      for(const auto *kind:{"textureTransformBinds","materialColorBinds"})if(entry.contains(kind)){
+        auto &binds=entry[kind];
+        binds.erase(std::remove_if(binds.begin(),binds.end(),[&](const auto &bind){
+          return bind.at("material")==front&&(std::string_view(kind)=="textureTransformBinds"||bind.at("type")=="emissionColor");
+        }),binds.end());
+        if(binds.empty())entry.erase(kind);
+      }
+    }
+    auto target=fixture.j.at("materials").at(front).at("emissiveFactor").get<std::array<float,3>>();
+    target[2]=.21875f;
+    if(animated)expressions["custom"]["paintedHDR"]={{"isBinary",false},{"materialColorBinds",{{
+        {"material",front},{"type","emissionColor"},{"targetValue",{target[0],target[1],target[2],1}}}}}};
+    const auto source=out/(animated?"painted-hdr-expression-source.vrm":"painted-hdr-static-source.vrm");
+    fixture.save(source);
+    auto imported=prepare_authoring_import(empty,source,options);
+    const auto part=std::ranges::find_if(imported.objects,[&](uint64_t id){
+      return imported.scene.object(id).appearance->source_material==int(front);
+    });
+    if(part==imported.objects.end())throw std::runtime_error("Missing painted HDR emission source");
+    auto &object=imported.scene.object(*part);
+    auto &paint=*object.painted;
+    const auto &mesh=paint.mesh();
+    const auto a=mesh.positions[mesh.indices[0]],b=mesh.positions[mesh.indices[1]],c=mesh.positions[mesh.indices[2]];
+    Brush spot;spot.from=spot.to=(a+b+c)/3;spot.normal=normalized(cross(b-a,c-a));spot.radius=.025f;
+    PaintSettings ink;ink.channel=PaintChannel::Emission;ink.emission_units=PaintEmissionUnits::Physical;
+    ink.emission={11,.007f,animated?0.f:4.f};ink.front_only=false;
+    paint.add_layer("Painted HDR");paint.begin_stroke();paint.stamp(spot,ink);
+    check(paint.end_stroke(),"The original HDR surface retains a visible nonuniform FLOAT layer");
+    paint.layer_properties("Painted HDR",true,.625f);
+    const auto subset=detail::emission_export_subset(imported.scene,imported.objects);
+    Document document;document.replace(imported.scene);settled(document);
+    for(const bool editable:{false,true}){
+      const auto output=out/(std::string(animated?"painted-hdr-expression-":"painted-hdr-static-")+(editable?"editable.vrm":"standard.vrm"));
+      document.export_asset(output,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();
+      std::ifstream file(output,std::ios::binary);
+      const std::vector<uint8_t> data{std::istreambuf_iterator<char>(file),{}};
+      const auto json=Json::parse(data.begin()+20,data.begin()+20+word(data,12));
+      const auto &materials=json.at("materials");
+      const auto found=std::ranges::find_if(materials,[](const auto &entry){
+        const auto extras=entry.find("extras");
+        return extras!=entry.end()&&extras->is_object()&&
+            extras->value("domeSculptPortableEmission",Json::object()).value("evaluation",std::string{})=="current-painted-source";
+      });
+      if(found==materials.end())throw std::runtime_error("HDR atlas is missing from the exported material");
+      const auto material=int(found-materials.begin());
+      const auto &info=found->at("emissiveTexture");
+      const auto coordinate=info.value("texCoord",0u);
+      ImportLimits limits;limits.allow_vrm_metadata=true;
+      const auto loaded=import_glb(data,limits);
+      const auto prim=std::ranges::find(loaded.primitives,uint32_t(material+1),&ImportedPrimitive::material);
+      if(prim==loaded.primitives.end())throw std::runtime_error("Painted emission has no exported primitive");
+      const auto &uv=coordinate==0?prim->mesh.uv:coordinate==1?prim->uv1:prim->extra_uv_sets.at(coordinate);
+      bool same_atlas=prim->mesh.indices.size()==mesh.indices.size();
+      for(size_t i=0;same_atlas&&i<mesh.indices.size();++i)same_atlas=uv.at(prim->mesh.indices[i])==mesh.uv.at(mesh.indices[i]);
+      check(coordinate>=4&&same_atlas,"Portable emission follows an independent writable atlas at every emitted corner");
+      const auto &normal=found->at("normalTexture");
+      check(normal.at("extensions").at("KHR_texture_transform")==gltf.at("materials").at(front).at("normalTexture").at("extensions").at("KHR_texture_transform"),
+            "Painted HDR preserves the independent authored normal transform");
+      const auto &core=loaded.materials.at(size_t(material+1));
+      const auto atlas=decode_import_image(loaded.images.at(loaded.textures.at(core.emissive_texture).image));
+      const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+      const auto &layer=paint.layers().back();
+      const auto &maps=*paint.source_maps();
+      const auto to_linear=[](uint8_t byte){const double s=byte/255.;return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);};
+      std::array<float,3> exported_target=core.emissive;
+      if(animated){
+        const auto &bind=json.at("extensions").at("VRMC_vrm").at("expressions").at("custom").at("paintedHDR").at("materialColorBinds").at(0);
+        check(bind.at("material")==material,"Painted emission expression follows the actual remapped material");
+        for(size_t k=0;k<3;++k)exported_target[k]=bind.at("targetValue").at(k).get<float>();
+      }
+      double error=0,target_error=0,peak=0;size_t painted=0;
+      for(size_t i=0;i<padding.size();++i)if(padding[i]>=0){
+        const auto x=uint32_t(padding[i])%paint.resolution(),y=uint32_t(padding[i])/paint.resolution();
+        const auto &pixel=paint.pixel(layer.id,x,y);
+        const auto sample=paint.emission_pixel(layer.id,x,y);
+        const double cover=double(layer.opacity)*pixel.data[13]/255*sample.coverage;
+        painted+=cover!=0;
+        const auto point=detail::EmissionExportAccess::writable_sample(paint,i);
+        const auto texture=sample_surface_texture(mesh,maps,maps.emission,point.face,point.bary,true);
+        const auto original_scale=gltf.at("materials").at(front).at("extensions").at(strength).at("emissiveStrength").get<float>();
+        for(size_t k=0;k<3;++k){
+          const auto source_term=texture[k]*(1-cover);
+          const auto fixed=sample.physical[k]*cover;
+          const auto expect=object.material.emissive[k]*source_term+fixed;
+          const auto linear=to_linear(atlas.rgba.at(i*4+k))*core.emissive_strength;
+          error=std::max(error,std::abs(expect-linear*core.emissive[k]));
+          if(animated)target_error=std::max(target_error,std::abs(target[k]*original_scale*source_term+fixed-linear*exported_target[k]));
+          peak=std::max(peak,expect);
+        }
+      }
+      const double receipt=found->at("extras").at("domeSculptPortableEmission").at("maximumAbsoluteTexelQuantizationError");
+      std::cout<<"PAINTED_VRM_HDR editable="<<editable<<" animated="<<animated<<" peak="<<peak<<" painted="<<painted<<" neutral_error="<<error<<" target_error="<<target_error<<std::endl;
+      check(atlas.width==paint.resolution()&&atlas.height==paint.resolution()&&painted>0&&peak>1&&
+            error<=receipt+2e-5&&error<.075&&target_error<.075,
+            "Independent decoded HDR texels reproduce original image and FLOAT paint radiance within quantization error");
+      const auto recovered=extract_native_authoring(data);
+      check(editable?recovered&&recovered->encode()==subset.encode():!recovered,
+            "Editable retains the exact visible FLOAT layer and Standard emits the portable view");
+      check(document.copy_scene().encode()==imported.scene.encode(),"HDR composition preserves the exact live paint and rig");
+    }
+    if(animated){
+      ink.emission={0,0,11};
+      paint.begin_stroke();paint.stamp(spot,ink);
+      check(paint.end_stroke(),"The animated channel now has independent fixed FLOAT paint");
+      document.replace(imported.scene);settled(document);
+      const auto protected_file=out/"painted-hdr-expression-editable.vrm";
+      const auto read=[&]{std::ifstream file(protected_file,std::ios::binary);
+        return std::vector<uint8_t>{std::istreambuf_iterator<char>(file),{}};};
+      const auto before=read();
+      bool refused=false;
+      try{document.export_asset(protected_file,AssetExportFormat::EditableAvatar256).get();}
+      catch(const std::exception &error){
+        refused=std::string_view(error.what()).find("independent fixed and responsive textures")!=std::string_view::npos;
+      }
+      check(refused&&read()==before,"Independently varying fixed and animated HDR terms preserve the prior destination on refusal");
     }
   }
 }
