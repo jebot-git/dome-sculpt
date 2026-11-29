@@ -21,12 +21,20 @@ CPU field evaluation is available in the headless reference build.
 
 ## Triangle remeshing
 
-`remesh_triangles()` provides a native CPU reference path for isotropic or
-adaptively sized triangle remeshing. It implements edge splitting, manifold-link
-edge collapse, valence-improving diagonal flips and source-projected relaxation.
-It does not implement quad remeshing, automatic production retopology, GPU
-acceleration, global collision resolution or a complete MeshLab equivalent.
-Desktop/XR controls and persistent document integration remain caller work.
+Mesh → Isotropic remesh opens the native FLTK or OpenXR options. The worker
+applies adaptive edge splitting, manifold-link collapse, valence-improving
+diagonal flips and surface-projected relaxation to the displayed source. It
+publishes a separate editable polygon and hides the source in one Undo step.
+The source retains its mesh, materials, layers, paint, rig and pose. Users can
+save the polygon and source together in the normal project format.
+
+One immutable source BVH, chart map and normal table stay resident on the
+configured GPU. Split, collapse, flip, relaxation and output corner mapping
+send bounded batches of projection points. The worker applies topology changes
+in sequence, checks folds and rejects candidates invalidated by earlier edits.
+Only a headless reference build evaluates projection on the CPU.
+
+[GPU triangle remeshing evidence](validation/gpu-triangle-remeshing-20261129.json)
 
 ## Source preservation and constraints
 
@@ -56,10 +64,8 @@ Every output index has source triangle identity and barycentric coordinates in
 or other imported attributes, using the original source snapshot. Existing UV0
 and display normals are sampled/interpolated from that source; new protected-edge
 vertices interpolate within their source boundary. Output triangles carry
-material indices. This is geometric/attribute provenance, not a claim that an
-existing painted texture remains exact after topology changes. Caller integration
-must preserve additional attributes and explicitly rebake/transfer paint or reject
-unsupported painted edits. The remesher never silently clears paint pixels.
+material indices. Paint remains editable on the preserved source. Transferring
+its paint layers or rebaking them onto the separate result remains open.
 
 ## Implemented operations
 
@@ -78,10 +84,11 @@ Each bounded iteration runs the enabled stages:
    existing opposite edge, charts/materials agree and both replacement triangles
    retain compatible orientation. The new diagonal midpoint is checked against
    the original surface within the projection bound.
-4. Relax free vertices toward a uniform neighbor average, with Jacobi position
-   proposals, sequential fold guards and original-chart projection. Pins and
-   protected boundaries stay fixed. This is not curvature flow or a guarantee
-   of optimal element angles.
+4. Relax free vertices toward a uniform neighbor average. Project the batch
+   within each source chart and evaluate folds in vertex order. If the nearest
+   triangle faces away from the updated vertex ring, repeat that query on the
+   device with the current facing direction. Pins and protected boundaries
+   stay fixed.
 
 Default targets are uniform. With nonzero `adaptivity`, the maximum incident
 source dihedral angle generates a target multiplier
@@ -107,8 +114,10 @@ projection/topology/resource failure rejects the job transactionally.
 
 Defaults cap input/output draft storage at 200,000 vertices and 400,000 triangle
 records, 100,000 operations, 20 million edge visits and 20 million cumulative source
-triangle predicate tests. Triangle-record quotas conservatively include dead
-collapse records until the job ends. Public options permit at most 2 million
+triangle predicate tests for candidates reached by the worker. Speculative device
+queries are individually bounded and report exhaustion per candidate.
+Triangle-record quotas include dead collapse records until the job ends.
+Public options permit at most 2 million
 vertices/triangle records/operations, 200 million visits/projection tests and 50
 iterations; positions use the finite 100 metre workspace. Targets are finite and
 between 10 micrometres and 100 metres. These are deterministic work/storage bounds,
@@ -143,11 +152,6 @@ budget; it throws if no eligible source triangle exists. The original
   New integration and filtered-query code is GPL-3.0-or-later. No new Python,
   Erlang, Qt or GTK runtime is introduced.
 
-Central integration should add `src/remesh.cpp` to the core, `tests/remesh.cpp` to
-CTest and update the third-party manifest with the exact inspected commit/hash
-and actual algorithm use above. Source identity and external attribute/paint
-transfer must be wired before exposing destructive authoring operations.
-
 ## Validation
 
 Native fixtures exercise each of split/collapse/flip/relax independently, source
@@ -156,16 +160,16 @@ solids, duplicated discontinuous UV/material charts, thin parallel disconnected
 sheets, extreme-aspect triangle strips, tetrahedron collapse rejection, curvature
 and supplied target fields, malformed topology, quotas and early/late cancellation.
 Filtered-query tests separately check restricted nearest surfaces, empty filters,
-query work budgets and cancellation. These are native synthetic geometry tests,
-not XR interaction or production artwork validation.
+query work budgets and cancellation. The document fixture covers an affine,
+painted and posed source, Apply, ordered Save and exact Undo. The nested
+DomeD and synthetic OpenXR fixtures use the normal application entry points.
 
 ```sh
-c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Iinclude tests/remesh.cpp src/remesh.cpp src/mesh-processing.cpp build/libdome-sculpt-core.a build/libxatlas.a -lpng -lz -pthread -o /tmp/dome-remesh-test
-/tmp/dome-remesh-test
+cmake --build build --target dome-sculpt-remesh-test dome-sculpt-triangle-remesh-test
+ctest --test-dir build --output-on-failure -R '^(remesh|triangle-remesh)$'
 ```
 
-The focused milestone passes 29 assertions in Release and in
-AddressSanitizer/UndefinedBehaviorSanitizer with leak detection. The sanitizer
-build instruments this new kernel, its suite and `mesh-processing.cpp`, linked to
-the existing Release core archive; it does not instrument every core translation
-unit. Logs: `artifacts/remesh.log` and `artifacts/remesh-sanitizers.log`.
+Arc A770 and UHD 770 reproduce the preceding host implementation's output
+geometry and corner mapping byte for byte on five fixtures. The 3,844-triangle
+combined fixture remains markedly slower on both devices. Production latency,
+quad remeshing, global collision handling and physical XR validation remain open.

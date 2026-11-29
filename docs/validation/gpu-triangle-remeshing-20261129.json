@@ -1,0 +1,188 @@
+{
+  "date": "2026-11-29",
+  "product": "2589eb1297f09515cd0c2e1d2d8fa6a76609f2c1",
+  "preceding_product": "3618c8bc73cf7f4886cc11b353ca837248d49d4f",
+  "scope": "Native source-retaining adaptive isotropic triangle remeshing. The GPU projects the geometric proposals and output corner provenance. The document worker applies ordered topology checks and publishes the editable polygon.",
+  "resident_device_inputs": [
+    "source BVH",
+    "source triangles and vertices",
+    "source chart IDs",
+    "source geometric normals"
+  ],
+  "device_batch_limits": {
+    "points": 256,
+    "tree_nodes_per_dispatch": 256
+  },
+  "fixture_equality": "Five outputs match byte for byte across both Intel devices, the headless reference and the preceding host remesher. The stream includes mesh positions, normals, UVs, indices, flags, materials, stage counts and source corner triangle/barycentric values.",
+  "fixtures": {
+    "split": {
+      "source_triangles": 648,
+      "output_triangles": 2277,
+      "corners": 6831,
+      "splits": 850,
+      "collapses": 0,
+      "flips": 0,
+      "relax": 0,
+      "ordered_geometry_and_provenance_sha256": "1c815cf8279fc2e0cf004a985cca1820c3b86c3aebe7324887e92cf98caa9894",
+      "single_run_wall_seconds": {
+        "preceding host implementation": 0.0162842,
+        "headless reference": 0.0237964,
+        "Arc A770": 2.19579,
+        "UHD 770": 10.6341
+      }
+    },
+    "collapse": {
+      "source_triangles": 648,
+      "output_triangles": 542,
+      "corners": 1626,
+      "splits": 0,
+      "collapses": 53,
+      "flips": 0,
+      "relax": 0,
+      "ordered_geometry_and_provenance_sha256": "94b9511e9755249aa552feda0a6b8d36a7cb384ae515ea5ff9f3cae944d615ac",
+      "single_run_wall_seconds": {
+        "preceding host implementation": 0.00473298,
+        "headless reference": 0.00646895,
+        "Arc A770": 0.726259,
+        "UHD 770": 0.613789
+      }
+    },
+    "flip": {
+      "source_triangles": 32,
+      "output_triangles": 32,
+      "corners": 96,
+      "splits": 0,
+      "collapses": 0,
+      "flips": 1,
+      "relax": 0,
+      "ordered_geometry_and_provenance_sha256": "ba77db6ce9110e28b3d7be8666d98e94fb3a8d3a68d9ba88b23f527c33c7f9c4",
+      "single_run_wall_seconds": {
+        "preceding host implementation": 0.000244504,
+        "headless reference": 0.000256003,
+        "Arc A770": 0.0218918,
+        "UHD 770": 0.0180135
+      }
+    },
+    "relax": {
+      "source_triangles": 648,
+      "output_triangles": 648,
+      "corners": 1944,
+      "splits": 0,
+      "collapses": 0,
+      "flips": 0,
+      "relax": 578,
+      "ordered_geometry_and_provenance_sha256": "8cbb556e4a4a709f0caa8a27179c50e5c206203812c5a5a12741a45ad6fedeed",
+      "single_run_wall_seconds": {
+        "preceding host implementation": 0.00487518,
+        "headless reference": 0.00476214,
+        "Arc A770": 0.745026,
+        "UHD 770": 0.635601
+      }
+    },
+    "combined": {
+      "source_triangles": 3844,
+      "output_triangles": 6292,
+      "corners": 18876,
+      "splits": 1700,
+      "collapses": 476,
+      "flips": 3580,
+      "relax": 5422,
+      "ordered_geometry_and_provenance_sha256": "d256f6c411b688b1024e20f4a83212537338e7629a81ea11214b53a8f5963784",
+      "single_run_wall_seconds": {
+        "preceding host implementation": 0.10894,
+        "headless reference": 0.117139,
+        "Arc A770": 12.2833,
+        "UHD 770": 10.2565
+      }
+    }
+  },
+  "timing_context": "Wall times cover the complete standalone mesh operation. Each table value is one run. The headless reference is a numerical oracle. Both GPU runs remain substantially slower on the combined fixture.",
+  "raw_arc_runtime_trace": {
+    "operation_scope": "All five fixtures in a separate run with tracing enabled",
+    "kernel_submission_calls": 616,
+    "usm_copy_calls": 754
+  },
+  "release_ctest": {
+    "tests": [
+      "remesh",
+      "triangle-remesh",
+      "retopo",
+      "voxel-authoring",
+      "cpu-production-config-refused"
+    ],
+    "Arc A770_passed": 5,
+    "headless_reference_passed": 5
+  },
+  "document_integration": {
+    "pass_markers_per_build": {
+      "Arc A770": 2168,
+      "UHD 770": 2168,
+      "headless reference": 2168
+    },
+    "exact_archives_across_profiles_and_preceding_reference": {
+      "immediate-save.dsculpt": "1a087c8957652b8dd950b8d026b2fb1210e82ed6f8cd3bf2dc872431edb578fa",
+      "roundtrip-0.dsculpt": "2b76fdcb49cf19a0d478d1cec1ff88439c2d40353d440c21ee422e914d199ee3",
+      "roundtrip-1.dsculpt": "1a087c8957652b8dd950b8d026b2fb1210e82ed6f8cd3bf2dc872431edb578fa",
+      "roundtrip-2.dsculpt": "8567c0fe52f53e9afd9177f7bc7a687e341d0cc6d7f8fe5589bc0fd25eb92e79"
+    }
+  },
+  "desktop_wayland_uhd_770": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "The native isotropic options retain the Dome Sculpt Wayland identity",
+    "Closing the native options preserves the original project and history",
+    "The native worker saves an editable polygon and the exact hidden painted source",
+    "One universal Undo and ordered Save recover the exact original scene",
+    "The native Wayland app closes through normal worker and GL teardown"
+  ],
+  "openxr_synthetic_arc_a770": [
+    "Native XR client initializes EGL/OpenXR through the real loader",
+    "Native OpenXR triangle remesh accept finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in triangle remesh accept",
+    "Joystick Mesh tools and aim slider create an editable remeshed polygon",
+    "Native OpenXR triangle remeshing retains the complete source and selects a visible result",
+    "Native OpenXR triangle remesh cancel finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in triangle remesh cancel",
+    "Native OpenXR triangle remesh cancel restores the exact initial scene",
+    "Native OpenXR triangle remesh focus finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in triangle remesh focus",
+    "The triangle focus fixture reaches session focus loss without earlier tracking cancellation",
+    "Native OpenXR triangle remesh focus restores the exact initial scene",
+    "Native OpenXR triangle remesh undo finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in triangle remesh undo",
+    "The real palette shows the root and enabled Undo before activation",
+    "Native OpenXR triangle remesh undo restores the exact initial scene"
+  ],
+  "archive_comparison": "Retained source content and image/model tables match after allowing only the visibility change and three empty fields introduced by the output scene version. Ordered Undo restores the original scene hash.",
+  "scoped_address_undefined_and_leak_sanitizers": {
+    "assertions": 31,
+    "instrumented_translation_units": [
+      "tests/remesh.cpp",
+      "src/remesh.cpp",
+      "src/mesh-processing.cpp"
+    ]
+  },
+  "headless_allocation_faults": {
+    "measured_allocations": 117303,
+    "sampled_ranges": [
+      "PASS range [1,33) refused=32 optional=0 endpoint=0",
+      "PASS range [58636,58668) refused=32 optional=0 endpoint=0",
+      "PASS range [117273,117305) refused=31 optional=0 endpoint=1"
+    ]
+  },
+  "vendor_kernel_build": {
+    "CUDA": "nvcc 13.4.59, sm_86",
+    "ROCm": "AMD clang 20, gfx1030"
+  },
+  "missing_accelerator_refusals": {
+    "ONEAPI": "PASS unavailable remesh GPU: No device of requested type 'info::device_type::gpu' available.",
+    "CUDA": "PASS unavailable remesh GPU: CUDA driver version is insufficient for CUDA runtime version",
+    "ROCm": "PASS unavailable remesh GPU: no ROCm-capable device is detected"
+  },
+  "remaining": [
+    "GPU projection latency on larger meshes",
+    "Paint transfer onto the new object",
+    "Quad remeshing and global collision handling",
+    "Positive AMD and NVIDIA execution",
+    "Physical OpenXR controller and headset verification"
+  ]
+}

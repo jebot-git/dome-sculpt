@@ -41,6 +41,16 @@ and synthetic OpenXR exercise the normal remesh controls. Larger oneAPI
 voxel jobs still need latency work.
 [GPU voxel remeshing evidence](validation/gpu-voxel-remeshing-20261129.json)
 
+Isotropic triangle remeshing now projects split, collapse, flip and relax
+candidates and output corners on the selected GPU. The worker retains chart
+and facing constraints, applies topology changes in order and rejects partial
+hits when a query reaches its work limit. Arc A770 and UHD 770 reproduce five
+archived host results byte for byte. Nested DomeD and synthetic OpenXR exercise
+source retention and exact Undo through the native controls. Batch latency
+remains substantially slower than the headless reference. Paint transfer onto
+the result and quad remeshing are open.
+[GPU triangle remeshing evidence](validation/gpu-triangle-remeshing-20261129.json)
+
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
 reference by at most `5.96e-8` in the two tested resolutions. Native FLTK and
