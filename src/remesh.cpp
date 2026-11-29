@@ -337,6 +337,7 @@ struct Worker {
     };
     struct Proposal {Edge edge;std::set<uint32_t> incident;};
     std::vector<Proposal> proposals;
+    constexpr size_t max_pending_faces=32'768;
     size_t pending_faces=0;
     auto apply=[&]{
       dispatch();
@@ -419,7 +420,7 @@ struct Worker {
               normal(faces[use[0].face])+normal(faces[use[1].face]));
       pending_faces+=incident.size();
       proposals.push_back({e,std::move(incident)});
-      if(proposals.size()==batch_capacity||pending_faces>=batch_capacity*128)apply();
+      if(proposals.size()==batch_capacity||pending_faces>=max_pending_faces)apply();
     }
     apply();
   }

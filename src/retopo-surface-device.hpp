@@ -21,7 +21,9 @@ public:
 };
 std::unique_ptr<Query> upload(const weight_transfer::Surface &);
 
-inline constexpr size_t chart_batch_capacity=256;
+// The chart kernel spends most of its time in software binary64 on Intel.
+// Keep enough independent searches in flight to use the GPU's parallel lanes.
+inline constexpr size_t chart_batch_capacity=4096;
 struct ChartPoint {
   Vec3 position,normal;
   uint32_t chart;

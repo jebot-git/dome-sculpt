@@ -120,6 +120,21 @@ int main() try {
               refined.source_corners.size() == refined.mesh.indices.size(),
           "Every remeshed corner carries reconstructable source triangle "
           "barycentrics");
+  {
+    Mesh fold;
+    fold.positions = {{0, 0, 0}, {.1f, 0, 0}, {0, .1f, 0}, {0, .1f, .02f}};
+    fold.normals = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, -1}};
+    fold.indices = {0, 1, 2, 1, 0, 3};
+    RemeshOptions settings;
+    settings.iterations = 0;
+    settings.feature_angle_degrees = 180;
+    const auto folded = remesh_triangles(fold, settings);
+    bool same_facing = folded.source_corners.size() == fold.indices.size();
+    for (size_t i = 0; i < folded.source_corners.size(); ++i)
+      same_facing &= folded.source_corners[i].triangle == i / 3;
+    require(same_facing,
+            "Shared vertices on an acute fold keep distinct facing provenance in one chart");
+  }
   auto dense = grid(5, .5f);
   dense.positions[13].x = .03f;
   o = {};
@@ -368,7 +383,7 @@ int main() try {
     batched.maximum_projection_distance=.025f;
     batched.iterations=2;
     const auto layers=remesh_triangles(layered,batched,materials);
-    require(layers.relaxed_vertices>256&&layers.source_corners.size()>256&&
+    require(layers.relaxed_vertices>256&&layers.source_corners.size()>4096&&
                 layers.source_corners.size()==layers.mesh.indices.size(),
             "Curved sheets exercise multiple remesh projection batches and interacting relaxation rings");
     bool ownership=true;

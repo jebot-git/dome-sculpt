@@ -531,12 +531,13 @@ void detail::RemeshSurface::project(std::span<const retopo_surface::ChartPoint> 
   if(!device_){
     const auto &tree=source_.impl_->tree;
     const auto nodes=retopo_nodes(tree,cancelled);
+    device_hits_.resize(retopo_surface::chart_batch_capacity);
     device_=retopo_surface::upload_charts({nodes,tree.order,tree.m.indices,tree.m.positions},charts_,normals_);
   }
-  std::array<retopo_surface::ChartHit,retopo_surface::chart_batch_capacity> reply;
-  for(size_t first=0;first<points.size();first+=reply.size()){
-    const auto count=std::min(reply.size(),points.size()-first);
-    device_->search(points.subspan(first,count),std::span(reply).first(count),triangle_budget,cancelled);
+  for(size_t first=0;first<points.size();first+=device_hits_.size()){
+    const auto count=std::min(device_hits_.size(),points.size()-first);
+    const auto reply=std::span(device_hits_).first(count);
+    device_->search(points.subspan(first,count),reply,triangle_budget,cancelled);
     for(size_t i=0;i<count;++i){
       const auto &[hit,visits]=reply[i];
       auto &result=projections[first+i];

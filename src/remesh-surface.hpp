@@ -2,6 +2,7 @@
 #pragma once
 #include "dome/mesh-processing.hpp"
 #include "retopo-surface-device.hpp"
+#include <vector>
 
 namespace dome::detail {
 struct RemeshProjection {
@@ -16,6 +17,7 @@ class RemeshSurface {
   const std::span<const uint32_t> charts_;
   const std::span<const Vec3> normals_;
   std::unique_ptr<retopo_surface::ChartQuery> device_;
+  std::vector<retopo_surface::ChartHit> device_hits_;
 public:
   RemeshSurface(const SurfaceQuery &source,std::span<const uint32_t> charts,std::span<const Vec3> normals):
       source_(source),charts_(charts),normals_(normals){}
