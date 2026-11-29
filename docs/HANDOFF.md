@@ -386,9 +386,9 @@ textures for both material variants. DomeD Wayland and synthetic OpenXR drive
 Apply through the actual editor. All 37 selected Arc Release tests pass, and
 the headless reference reproduces all five artifacts byte for byte. Scoped
 ASan/UBSan pass on both builds. Both GLBs pass Khronos validation. The affected
-Bake kernel and host units compile for CUDA and ROCm. Active-patch UV edits,
-prepared typed collections and incompatible front/back frame pairs remain
-open. Retained-guide RGB8 emission is covered here.
+Bake kernel and host units compile for CUDA and ROCm. Prepared typed
+collections and incompatible front/back frame pairs remain open.
+Retained-guide RGB8 emission is covered here.
 [Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
 
 An active resolved patch can now be rebaked and resized. Masked Bake writes
@@ -404,6 +404,22 @@ preserving the existing file. Standard GLB refuses this fixture under the
 portable normal error bound. CUDA and ROCm validation for this change is
 compile-only. Physical headset validation remains open.
 [Resolved Bake editing evidence](validation/resolved-bake-editing-20261129.json)
+
+The UV editor now transfers an active resolved pair on a standalone static
+patch using exact ordered source triangles. GPU filters transfer the normal
+maps independently of material coverage. The normal oracle checks 425
+interior texels after scaling and rotating one island, including 125 in the
+edited island and five with zero material coverage. Maximum normal component
+error is 0.00476. The same test checks material coverage and the editable
+protection mask. Native Save/Open, Undo/Redo and Editable GLB retain the
+complete endpoints. Nested DomeD Wayland and synthetic OpenXR exercise the
+real Apply and Cancel controls on Arc A770. Standard GLB exports distinct
+Core PBR and MToon normal textures for the charted fixture. Both GLBs pass
+Khronos validation. The 50 selected Arc Release tests pass, and the focused
+headless reference and scoped sanitizer builds reproduce both native and
+Editable GLB artifacts byte for byte. Skinned and morphed paired UV transfer
+and prepared typed collections remain open.
+[Paired Bake UV evidence](validation/paired-bake-uv-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

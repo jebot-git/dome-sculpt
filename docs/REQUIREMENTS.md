@@ -167,9 +167,8 @@ including fractional and protected samples. Clear Bake reveals both original
 intrinsic roles on the patch. A later topology edit and use as a paired Bake
 donor preserve the two resolved maps. Standard GLB exports both normal
 roles, and native Save/Open and Editable GLB preserve the complete project.
-The tested retained input uses RGB8 baked emission. UV changes of an active
-resolved patch, mixed prepared typed collections and incompatible two-sided
-normal frames still need adapters.
+The tested retained input uses RGB8 baked emission. Mixed prepared typed
+collections and incompatible two-sided normal frames still need adapters.
 [Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
 
 An active resolved patch supports masked Bake and paint resolution changes.
@@ -181,6 +180,17 @@ GPU pass. The fixture preserves the recipe and exact native history across
 GLB refuses the fixture because its Core normal grid exceeds the portable
 error bound.
 [Resolved Bake editing evidence](validation/resolved-bake-editing-20261129.json)
+
+The native UV workspace can edit a standalone static atlas with an active
+resolved normal pair. The transfer uses the original triangle and corner
+correspondence. The selected GPU filters both complete normal maps, intrinsic
+textures, material Bake and the editable paint layers. The worker encodes
+directions in the new tangent basis and retains the separate normal coverage.
+Pin-only edits keep the original Bake owner. Native Save/Open, Undo/Redo and
+Editable GLB preserve the resolved project. The fixture exercises RGB8
+emission. Paired UV transfer for skinned or morphed surfaces and prepared
+typed texture-set collections remains open.
+[Paired Bake UV evidence](validation/paired-bake-uv-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells

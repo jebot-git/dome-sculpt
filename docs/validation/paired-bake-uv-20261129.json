@@ -1,0 +1,187 @@
+{
+  "date": "2026-11-29",
+  "product": "22757087bc4cb4ca8cbb429ce4df234a91aa4406",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "The actual native UV workspace edits a standalone static retopologized MToon 1.0 atlas with RGB8 Bake and two independently resolved normal maps.",
+  "oracle": {
+    "interior_texels": 425,
+    "edited_chart_texels": 125,
+    "zero_material_coverage_texels": 5,
+    "max_normal_component_error": 0.00475276,
+    "material_coverage_and_editable_mask_error_at_most_bytes": 0.51
+  },
+  "arc_release": {
+    "passed": 50,
+    "tests": [
+      "source-retained-bake-retopology",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "texture-set-paired-bake-projection",
+      "native-paired-bake-donor",
+      "source-prepared-mtoon-retopology",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "retopology-affine",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "source-resolved-bake-editing",
+      "key-mirror-refinement-retopology",
+      "source-prepared-normal-bake",
+      "texture-set-retained-bake-source",
+      "retopology-mixed-float-normal-mtoon-native",
+      "retopology-authoring",
+      "retopology-save-handoff",
+      "key-mirror-refinement-mtoon-retopology",
+      "texture-set-retained-retopology-affine",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "texture-set-paired-bake-backfaces",
+      "retopology-imported-mtoon-mixed-ldr",
+      "source-prepared-normal-bake-backfaces",
+      "texture-set-retained-retopology-plain",
+      "retopology-mtoon-bounded",
+      "source-uv-bake",
+      "retopology-first-material-posed-affine",
+      "retopology-imported-mtoon-tinted",
+      "retopology-baked-mtoon-native",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-plain",
+      "retopology-first-material-posed-plain",
+      "retopology-mtoon-detached",
+      "retopology-prepared-affine",
+      "retopology-prepared-plain",
+      "retopology-mtoon-v0",
+      "cpu-production-config-refused",
+      "retopology-first-prepared-posed-affine",
+      "retopology-imported-pbr",
+      "retopology-imported-prior-bake",
+      "retopology-first-prepared-posed-plain",
+      "compute-missing-gpu",
+      "application-missing-gpu",
+      "uv-worker-cancellation",
+      "uv-workflow",
+      "source-paired-bake-uv",
+      "normal-uv-document",
+      "uv-accepted-save",
+      "uv-authoring"
+    ],
+    "seconds": 70.85,
+    "log_sha256": "219b2e31075b2a500975b91fd11296824597176c17a56f2583f2c073092447a9",
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "application_sha256": "f2873d467a12415f9fc35503260431100b35ece541c2667925847743bcbc165b",
+    "kernels": {
+      "image_sampler": 10,
+      "material_bake": 2,
+      "editable_layer": 2,
+      "trace_sha256": "252f6333ac78c85624d2a27a45c333f4145314bf7849d0cfcb2af59116377113"
+    }
+  },
+  "headless_reference": {
+    "passed": 2,
+    "tests": [
+      "source-retained-bake-retopology",
+      "source-paired-bake-uv"
+    ],
+    "seconds": 0.24,
+    "log_sha256": "efedababd3dc4fec596e7c98f06b518ff22308a5806483e0fd35b4e0fb36a954"
+  },
+  "exact_native_and_editable_glb_sha256": {
+    "charted.dsculpt": "928089e3fac08823e75f9d1ee4c4e0fecdc2c70f466081fbf5a0c4e70374836a",
+    "charted-editable.glb": "a5a824919ecbf89e4bbf3f37f5653e5f2326a1bef51e53777696de168fdf2e85"
+  },
+  "nested_domed_wayland": {
+    "checks": 13,
+    "report_sha256": "28b9f943b5a6dce3d5672a1c7e9d5b2a4cd9cb6523cfd9603b4f53c70a8894f7",
+    "edited_project_sha256": "c677d4596b8a5c688205fbc36b7703957749098230135a98c85307c71753240d",
+    "kernels": {
+      "image_sampler": 4,
+      "material_bake": 1,
+      "editable_layer": 1,
+      "trace_sha256": "3e0b22c43451a95936d1381428e230a43e225acd12f1a15f1196279c790a1b13"
+    }
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "project_sha256": "df07dc46a4010ddbfacdd7f28c85a45da3e74993a906d0fe467185c245db9909",
+        "runtime_report_sha256": "558cd647ead70879d4cdca894b7f9682d098c147cfc1996c744bc68eee8523f2"
+      },
+      "cancel": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "project_sha256": "148fa8e27c7879c498aaa41179d51cac68cd1e8b3453ac99aeb6998622019b16",
+        "runtime_report_sha256": "566257fdcbb00a7d747fed48f7a0b41eb1b78372558b7bb3ce9bc772360222c0"
+      }
+    },
+    "report_sha256": "eaea22a99e551dbf04f775314a9f08301062bc8dd8d4b9a42a7bc8f09dbf8ecb",
+    "accepted_kernels": {
+      "image_sampler": 4,
+      "material_bake": 1,
+      "editable_layer": 1,
+      "trace_sha256": "b681478eb70198dbd04a4d82d194de68a7909f0480e8190633988519477d92e5"
+    }
+  },
+  "scoped_sanitizers": {
+    "arc": {
+      "assertions": 18,
+      "leak_detection": false,
+      "log_sha256": "57d57aba75af60d1ea46b6c755b5ee442552532b819d5c3f5c7e33e9be416a1c"
+    },
+    "headless": {
+      "assertions": 18,
+      "leak_detection": true,
+      "log_sha256": "7d582de1a4303a4327b8467796a426b4f30aaa788ceb2151ca6b5fd8f5e2d177"
+    }
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "compiled_host_translation_units": [
+        "paint.cpp",
+        "retopo-authoring.cpp",
+        "document-uv-solve.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "0743357604cc112dfee5f7fef7c22c45457aa57d89be0e8635ac54dc654f0124"
+    },
+    "rocm": {
+      "compiled_host_translation_units": [
+        "paint.cpp",
+        "retopo-authoring.cpp",
+        "document-uv-solve.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "b3f9c83ed697679d3171d944a1b1d2e5eeeadbb8f236fb0563c1579ed1c01bb8"
+    }
+  },
+  "glb": {
+    "Editable": {
+      "validator": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "report_sha256": "4326d3d8e5eeb7eaa8099fa61a72b23f6816725a4fd7da68248ba1da2c698b75",
+      "exact_native_reopen": true
+    },
+    "Standard": {
+      "validator": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "report_sha256": "6a5c488a09027e00c6530cb1c4a533d34679f561793a83d76ebd22d91b2b24cc",
+      "distinct_core_and_mtoon_normal_images": [
+        3,
+        5
+      ],
+      "sha256": "c7375168c90f7595b90551e6fc46435dc5910d21b5673d29ca8bc954fba79441"
+    }
+  },
+  "remaining": [
+    "Paired UV editing on skinned or morphed assets or prepared typed material collections",
+    "Active paired UV transfer with physical FLOAT emission remains to be qualified",
+    "Positive AMD and NVIDIA hardware execution and a physical headset run"
+  ]
+}
