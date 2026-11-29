@@ -243,11 +243,6 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const auto check=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake source capture cancelled");};
   check();
   const bool source_affine=scene.has_affine_placement(source.id);
-  if(!source.appearance&&source.painted&&source.painted->baked()&&
-     source.painted->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
-     !source.painted->baked()->maps.mtoon_normal.rgba.empty()&&
-     !source.painted->source_sampling_prepared())
-    throw std::invalid_argument("Native paired MToon Bake requires an independent donor normal adapter");
   if((source.texture_sets||source_affine)&&!detail::bake_source_supported(source,source_affine))
     throw std::logic_error("A Bake source needs an eligible material and normal frame adapter");
   if(!source.texture_sets&&source.mesh_active&&source.painted&&
@@ -299,13 +294,14 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
         &material.emission_batch,force_absolute_emission);
   }
   std::vector<Tangent> placed_corners;
-  if(placement&&!source_normals&&std::any_of(high.materials.begin(),high.materials.end(),[](const auto &field){
-       return field.maps&&!field.maps->polygon_surface&&!field.maps->normal.rgba.empty();
-      })){
+  if(source_normals.native_mtoon()||(placement&&!source_normals&&
+      std::any_of(high.materials.begin(),high.materials.end(),[](const auto &field){
+        return field.maps&&!field.maps->polygon_surface&&!field.maps->normal.rgba.empty();
+      }))){
     placed_corners=tangent_corners(high.mesh,cancelled);
     for(size_t i=0;i<placed_corners.size();++i){
       if((i&1023)==0)check();
-      auto t=detail::placed_tangent(*placement,placed_corners[i]);
+      const auto t=placement?detail::placed_tangent(*placement,placed_corners[i]):placed_corners[i];
       const auto rotated=ob::rotate(relative.orientation,{t[0],t[1],t[2]});
       placed_corners[i]={rotated.x,rotated.y,rotated.z,t[3]};
     }

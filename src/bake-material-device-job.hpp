@@ -17,7 +17,8 @@ template<class Api> class DeviceSampler final:public Sampler {
                             const paint_compute::MaterialAtlas *atlas,const std::function<void(size_t)> &reserve) {
     const auto &uv=transfer.coordinates;
     if(!uv.count||uv.count>RoleCount+2||transfer.results.stride!=transfer.results.channel_count()||
-       (overlay&&uv.paint>=uv.count)||(transfer.results.baked_normal&&uv.high>=uv.count))
+       (overlay&&uv.paint>=uv.count)||
+       ((transfer.results.baked_normal||transfer.results.baked_mtoon_normal)&&uv.high>=uv.count))
       throw std::logic_error("Invalid Bake material transfer layout");
     ImageLayout result;
     for(unsigned i=0;i<RoleCount;++i){
@@ -106,6 +107,11 @@ template<class Api> class DeviceSampler final:public Sampler {
         throw std::logic_error("Covered Bake normal lacks its baked source");
       overlay_.normal={upload(std::span(packet.baked()->maps.normal.rgba)),maps.bake_coverage,
                        device.padding,device.resolution};
+    }
+    if(parameters.include_baked_mtoon_normal){
+      if(!parameters.include_baked_normal||packet.baked()->maps.mtoon_normal.rgba.empty())
+        throw std::logic_error("Paired MToon Bake normal lacks its baked source");
+      overlay_.normal.mtoon_rgba=upload(std::span(packet.baked()->maps.mtoon_normal.rgba));
     }
     if(parameters.separate_pbr&&packet.baked()&&
        packet.baked()->color_interpretation==BakedColorInterpretation::ResolvedPbr)

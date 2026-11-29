@@ -4080,6 +4080,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-mtoon-bake-resize COMMAND dome-sculpt-key-mirror-refinement-test
     --refined-mtoon-bake-resize "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-mtoon-bake-resize")
   set_tests_properties(key-mirror-refinement-mtoon-bake-resize PROPERTIES TIMEOUT 180)
+  add_test(NAME native-paired-bake-donor COMMAND dome-sculpt-key-mirror-refinement-test
+    --native-paired-bake-donor "${CMAKE_CURRENT_BINARY_DIR}/native-paired-bake-donor")
+  set_tests_properties(native-paired-bake-donor PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)

@@ -36,6 +36,8 @@ DOME_BAKE_MATERIAL_INLINE void sample_channels(ResultLayout layout,auto &value,a
   if(layout.pbr)copy(value.pbr,4);
   if(layout.normal)copy(value.normal,4);
   if(layout.baked_normal)copy(value.baked_normal,4);
+  if(layout.mtoon_normal)copy(value.mtoon_normal,4);
+  if(layout.baked_mtoon_normal)copy(value.baked_mtoon_normal,3);
 }
 
 DOME_BAKE_MATERIAL_INLINE void write_sample(ResultLayout layout,float *row,const Values &value){
@@ -108,6 +110,9 @@ DOME_BAKE_MATERIAL_INLINE Values evaluate(const View &view,const Uv *coordinates
       break;
     case TangentNormal:
       for(unsigned c=0;c<4;++c)result.normal[c]=rgba[c];
+      break;
+    case MToonNormal:
+      for(unsigned c=0;c<4;++c)result.mtoon_normal[c]=rgba[c];
       break;
     }
   }

@@ -25,7 +25,7 @@ struct MaterialInput {
 
   MaterialInput(const BakeMaterial &material,bool separate_pbr,const Image *normal,bool sample_normals=false,
                 const PaintSourceTexture *retained=nullptr,const paint_compute::MaterialAtlas *resident=nullptr,
-                bool retained_radiance=false)
+                bool retained_radiance=false,const PaintSourceMaps *native_mtoon=nullptr)
       :retained_normal(retained),atlas(resident) {
     const auto &factor=material.material;
     std::copy_n(factor.color.begin(),4,parameters.color);
@@ -57,9 +57,13 @@ struct MaterialInput {
     }
     if(retained_normal)images[TangentNormal]={retained_normal->image.get(),retained_normal};
     else if(normal)images[TangentNormal]={normal,nullptr,material.repeat_uv};
-    else if(sample_normals&&source&&source->normal.image&&source->normal_scale>0&&material.normal_strength>0)
+    else if((sample_normals||native_mtoon)&&source&&source->normal.image&&
+            (native_mtoon||source->normal_scale>0)&&material.normal_strength>0)
       images[TangentNormal]={source->normal.image.get(),&source->normal};
-    parameters.include_baked_normal=sample_normals&&covered_normal_image(material);
+    if(native_mtoon&&native_mtoon->normal.image)
+      images[MToonNormal]={native_mtoon->normal.image.get(),&native_mtoon->normal};
+    parameters.include_baked_normal=(sample_normals||native_mtoon)&&covered_normal_image(material);
+    parameters.include_baked_mtoon_normal=bool(native_mtoon);
     auto &layout=transfer.coordinates;
     const auto add=[&](uint8_t domain){
       const auto end=domains.begin()+layout.count;
@@ -87,6 +91,8 @@ struct MaterialInput {
     output.pbr=images[PbrColor].image||(overlay&&parameters.separate_pbr);
     output.normal=bool(images[TangentNormal].image);
     output.baked_normal=parameters.include_baked_normal;
+    output.mtoon_normal=bool(images[MToonNormal].image);
+    output.baked_mtoon_normal=parameters.include_baked_mtoon_normal;
     output.stride=output.channel_count();
   }
 

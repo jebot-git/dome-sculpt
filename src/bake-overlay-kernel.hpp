@@ -47,7 +47,8 @@ DOME_BAKE_OVERLAY_FN void apply_overlay(const OverlayView &view,const Uv *coordi
     for(unsigned c=0;c<3;++c)
       value.emission[c]=composite(value.emission[c],material_float(glow[6]),material_float(glow[c]));
   }
-  if(view.normal.rgba)sample_covered_normal(view.normal,coordinates[view.coordinates.high],*view.input.quantization,value.baked_normal);
+  if(view.normal.rgba)sample_covered_normal(view.normal,coordinates[view.coordinates.high],
+      *view.input.quantization,value.baked_normal,value.baked_mtoon_normal);
 }
 
 DOME_BAKE_OVERLAY_FN void overlay_sample(const OverlayView &view,const Uv *coordinates,SampleOutput output,size_t sample){

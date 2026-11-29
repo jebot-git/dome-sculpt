@@ -102,10 +102,7 @@ bool bake_target_supported(const SculptObject &object) {
 
 bool bake_source_supported(const SculptObject &object, bool affine) {
  if(!object.texture_sets){
-  if(!object.appearance&&object.painted&&object.painted->baked()&&
-     object.painted->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
-     !object.painted->baked()->maps.mtoon_normal.rgba.empty()&&!object.painted->source_sampling_prepared())
-    return false;
+  if(has_native_paired_bake(object))return native_paired_bake_source_supported(object);
   if(writable_bake_source_supported(object))return true;
   if(!cut_color_supported(object))return false;
   if(!affine)return true;

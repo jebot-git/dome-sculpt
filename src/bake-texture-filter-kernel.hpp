@@ -34,12 +34,13 @@ struct CoveredNormalMap {
   const uint8_t *rgba=nullptr,*coverage=nullptr;
   const int32_t *padding=nullptr;
   uint32_t resolution=0;
+  const uint8_t *mtoon_rgba=nullptr;
 };
 
 // Premultiplied XYZ and coverage are independent of the original image and
 // carry the current writable UV0/Mikk frame to the existing normal resolver.
 DOME_BAKE_FILTER_FN void sample_covered_normal(const CoveredNormalMap &map,const auto &uv,
-    const paint_compute::Quantization &table,float (&filtered)[4]){
+    const paint_compute::Quantization &table,float (&filtered)[4],float *mtoon=nullptr){
   using namespace paint_compute;
   const auto x=clamped_axis(uv[0],map.resolution),y=clamped_axis(uv[1],map.resolution);
   for(unsigned tap=0;tap<4;++tap){
@@ -53,6 +54,10 @@ DOME_BAKE_FILTER_FN void sample_covered_normal(const CoveredNormalMap &map,const
     for(unsigned c=0;c<3;++c){
       const float direction=sub(mul(table.unit[map.rgba[4*size_t(owner)+c]],2.f),1.f);
       filtered[c]=add(filtered[c],mul(direction,weight));
+      if(map.mtoon_rgba){
+        const float typed=sub(mul(table.unit[map.mtoon_rgba[4*size_t(owner)+c]],2.f),1.f);
+        mtoon[c]=add(mtoon[c],mul(typed,weight));
+      }
     }
   }
 }

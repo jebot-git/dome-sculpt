@@ -2265,6 +2265,169 @@ void refined_mtoon_bake_resize(const std::filesystem::path &out){
         cancelled.encode()==up,"Cancellation preserves both Bake planes and the complete original scene");
 }
 
+void native_paired_bake_donor(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  auto scene=refined_mtoon_baked_guide(out/"guide.glb");
+  const auto guide=scene.active().id;
+  const auto donor=publish_retopology(scene,refined_guide_patch(scene),guide,{});
+  auto &source=scene.active();
+  source.name="Paired native donor";
+  auto material=std::make_shared<SourceMaterialBindings>(*source.material_bindings);
+  auto &normal=material->material.textures[size_t(MToonSlot::Normal)];
+  normal.rotation=.31f;
+  normal.offset={.05f,.1f};
+  normal.scale={.77f,1.2f};
+  source.material_bindings=std::move(material);
+  auto event=*source.painted->baked();
+  // Keep the authored normals, but make unbaked, partially baked and fully
+  // baked regions equally observable. Arbitrary bytes in the protected area
+  // must never bleed into a filtered normal on either material.
+  for(size_t i=0;i<event.coverage.size();++i)if(event.coverage[i]){
+    const auto stripe=i%event.maps.normal.width%16;
+    if(stripe<4){
+      event.coverage[i]=0;
+      event.maps.normal.rgba[4*i]=255;
+      event.maps.mtoon_normal.rgba[4*i]=0;
+    }else if(stripe<8)event.coverage[i]=255;
+  }
+  source.painted->clear_bake();
+  source.painted->install_bake(std::move(event));
+  const auto target=scene.duplicate(donor);
+  scene.active().name="Paired Bake recipient";
+  scene.object(donor).visible=false;
+  scene.active().painted->clear_bake();
+  scene.active().bake_recipe.reset();
+  check(resample_native_texture_grid(scene,target,{128}).changed,"A separate recipient owns the larger writable atlas");
+  const auto original=scene.encode();
+  scene.save(out/"input.dsculpt");
+  Document doc;
+  doc.replace(scene.snapshot());
+  ObjectBakeSettings options;
+  options.ao_samples=0;
+  options.padding=2;
+  check(doc.wait_mesh(),"The Bake recipient's viewport is ready");
+  const auto frame=doc.frame();
+  const auto &sources=frame.state->bake_sources;
+  check(std::ranges::find(sources,donor)!=sources.end(),
+        "Document lists the paired native patch as a real Bake donor");
+  doc.bake_from_object(donor,options);
+  const auto file=out/"baked.dsculpt";
+  doc.save_async(file).get();
+  check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),
+        "The ordinary asset worker projects from the native paired donor and saves");
+  const auto result=doc.copy_scene();
+  const auto &before=*scene.object(donor).painted;
+  const auto &after=result.active();
+  const auto &bake=*after.painted->baked();
+  check(after.id==target&&after.bake_recipe&&after.bake_recipe->source.object==donor&&
+        after.painted->mesh_owner()==scene.active().painted->mesh_owner()&&
+        result.object(donor).painted->baked()==before.baked()&&
+        result.object(donor).painted->source_maps()==before.source_maps()&&
+        result.object(donor).material_bindings==scene.object(donor).material_bindings&&
+        bake.emission_field&&bake.maps.mtoon_normal.rgba!=bake.maps.normal.rgba,
+        "Both projected normal maps and FLOAT radiance own the recipient and retain the exact donor fields");
+
+  const auto &mesh=before.mesh();
+  const auto tangents=tangent_corners(mesh);
+  const auto &maps=*before.source_maps();
+  const auto &typed=*scene.object(donor).material_bindings;
+  const auto &event_in=*before.baked();
+  const auto &paint=*after.painted;
+  const auto owners=EmissionExportAccess::writable_padding(paint);
+  const auto donor_owners=EmissionExportAccess::writable_padding(before);
+  std::array<size_t,3> coverage_bins{};
+  double maximum_angle=0,maximum_separation=0;
+  for(size_t at=0;at<owners.size();++at){
+    if(owners[at]!=int32_t(at)||!bake.coverage[at])continue;
+    const auto [face,w]=EmissionExportAccess::writable_sample(paint,at);
+    if(std::ranges::min(w)<.12f)continue;
+    std::array<Vec3,3> positions;
+    std::array<std::array<float,2>,3> uvs;
+    std::array<float,2> uv{};
+    for(size_t k=0;k<3;++k){
+      const auto v=mesh.indices[3*face+k];
+      positions[k]=mesh.positions[v];uvs[k]=mesh.uv[v];
+      for(size_t c=0;c<2;++c)uv[c]+=uvs[k][c]*w[k];
+    }
+    const auto frame=tangent_frame(mesh,tangents,face,w);
+    const auto N=normalized(frame.normal);
+    const auto taps=paint_bilinear_taps(before.resolution(),uv,donor_owners,true);
+    float coverage=0;
+    for(const auto &tap:taps)coverage+=float(tap.weight)*event_in.coverage[tap.texel]/255.f;
+    ++coverage_bins[coverage<1e-6f?0:coverage>.999999f?2:1];
+    std::array<Vec3,2> actual;
+    for(size_t role=0;role<2;++role){
+      constexpr auto slot=MToonSlot::Normal;
+      auto view=role?typed.roles[size_t(slot)]:maps.normal;
+      const auto map_uv=[&](std::array<float,2> q){
+        if(role)return mtoon_uv(typed.material,slot,q,0);
+        const auto &a=view.uv_transform;
+        return std::array{a[0]*q[0]+a[1]*q[1]+a[4],a[2]*q[0]+a[3]*q[1]+a[5]};
+      };
+      const auto a=map_uv(uvs[0]),b=map_uv(uvs[1]),c=map_uv(uvs[2]);
+      const float u=b[0]-a[0],v=b[1]-a[1],s=c[0]-a[0],t=c[1]-a[1],det=u*t-v*s;
+      const auto e1=positions[1]-positions[0],e2=positions[2]-positions[0];
+      const auto x=(e1*t-e2*v)/det,y=(e2*u-e1*s)/det;
+      const auto T=normalized(x-N*dot(N,x));
+      const auto B=cross(N,T)*(dot(cross(N,T),y)<0?-1.f:1.f);
+      const auto q=map_uv(uv);
+      view.uv_transform={1,0,0,1,0,0};
+      const auto sample=sample_source_texture(view,q[0],q[1],false);
+      const auto gain=role?typed.material.parameters.normal_scale:maps.normal_scale;
+      auto expected=normalized(T*((sample[0]*2-1)*gain)+B*((sample[1]*2-1)*gain)+N*(sample[2]*2-1));
+      if(coverage>1e-6f){
+        const auto &image=role?event_in.maps.mtoon_normal:event_in.maps.normal;
+        Vec3 weighted{};
+        for(const auto &tap:taps){
+          const auto *p=image.rgba.data()+4*tap.texel;
+          const float weight=float(tap.weight)*event_in.coverage[tap.texel]/255.f;
+          weighted+=Vec3{p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1}*weight;
+        }
+        expected=normalized(expected*(1-coverage)+frame.to_world(weighted)*coverage);
+      }
+      const auto &image=role?bake.maps.mtoon_normal:bake.maps.normal;
+      const auto *p=image.rgba.data()+4*at;
+      actual[role]=frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
+      maximum_angle=std::max(maximum_angle,std::atan2(double(length(cross(expected,actual[role]))),
+                                                   double(dot(expected,actual[role]))));
+    }
+    maximum_separation=std::max(maximum_separation,double(length(actual[0]-actual[1])));
+  }
+  std::cout<<"NATIVE_PAIRED_DONOR coverage="<<coverage_bins[0]<<','<<coverage_bins[1]<<','<<coverage_bins[2]
+      <<" maximum_angle="<<maximum_angle<<" maximum_separation="<<maximum_separation<<std::endl;
+  check(std::ranges::min(coverage_bins)>100&&maximum_angle<.012&&maximum_separation>.1,
+        "An independent oracle verifies distinct normals at zero, partial and full coverage");
+  const auto encoded=result.encode();
+  check(Scene::load(file).encode()==encoded&&doc.undo()&&doc.copy_scene().encode()==original&&
+        doc.redo()&&doc.copy_scene().encode()==encoded,"Cold Open and one Undo and Redo preserve both endpoints");
+  const auto editable=out/"baked-editable.glb";
+  doc.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(editable).encode()==encoded,"Editable GLB keeps the complete paired donor and recipient");
+  auto interactive=scene.snapshot();
+  interactive.active().bake_recipe=capture_bake_recipe(interactive,donor,options);
+  interactive.save(out/"interactive.dsculpt");
+  auto shared=scene.snapshot();
+  const auto distant=shared.duplicate(donor);
+  shared.object(distant).transform.position.x+=3;
+  shared.select(target);
+  const std::array sources_in_order{distant,donor};
+  bake_objects(shared,sources_in_order,options);
+  check(shared.active().painted->baked()->maps.normal.rgba==bake.maps.normal.rgba&&
+        shared.active().painted->baked()->maps.mtoon_normal.rgba==bake.maps.mtoon_normal.rgba&&
+        shared.active().bake_recipe->source.object==distant&&
+        shared.active().bake_recipe->additional_sources.front().object==donor,
+        "An ordered multi-donor Bake resolves both normals in the hit donor's local triangle domain");
+  auto incompatible=scene.snapshot();
+  incompatible.active().material_bindings={};
+  const auto incompatible_base=incompatible.encode();
+  check(refuses([&]{bake_object(incompatible,donor,options);},"Source PBR/MToon normals differ")&&
+        incompatible.encode()==incompatible_base,"A single-role recipient cannot silently drop either normal field");
+  auto cancelled=scene.snapshot();
+  bool stop=false;
+  check(refuses([&]{bake_object(cancelled,donor,options,[&]{return stop;},[&](float progress){stop=progress>.3f;});},"cancelled")&&
+        cancelled.encode()==original,"Mid-Bake cancellation preserves both endpoints exactly");
+}
+
 void refined_mtoon_retopology_workflow(const std::filesystem::path &out,RetopoToonCase mode){
   std::filesystem::create_directories(out);
   auto source=refined_mtoon_retopology_guide(out/"original.glb",mode);
@@ -2973,6 +3136,10 @@ int main(int argc,char **argv) try {
   }
   if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-bake-resize"){
     refined_mtoon_bake_resize(argv[2]);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--native-paired-bake-donor"){
+    native_paired_bake_donor(argv[2]);
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||

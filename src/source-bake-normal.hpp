@@ -21,8 +21,9 @@ class SourceBakeNormalResolver {
 public:
  using FilteredTextures=std::array<std::array<float,4>,2>;
  SourceBakeNormalResolver()=default;
- explicit operator bool() const noexcept { return bool(sample_); }
+ explicit operator bool() const noexcept { return bool(sample_)||bool(native_mtoon_); }
  std::array<Vec3,2> operator()(uint32_t triangle,std::array<float,3> bary,bool mtoon_back=false) const {
+   if(!sample_)throw std::logic_error("Native paired Bake normals require their material batch");
    return sample_(triangle,bary,mtoon_back,nullptr);
  }
  // Original PBR and typed normal images can be filtered in batches before
@@ -40,6 +41,7 @@ public:
  bool requires_source_pairing() const noexcept {return bool(projection_)||bool(paired_maps_);}
  const auto &paired_maps() const noexcept {return paired_maps_;}
  const auto &paint_domain() const noexcept {return paint_domain_;}
+ const auto &native_mtoon() const noexcept {return native_mtoon_;}
 private:
  using Sample=std::function<std::array<Vec3,2>(uint32_t,std::array<float,3>,bool,const FilteredTextures *)>;
  using TextureUv=std::function<std::array<float,2>(unsigned,uint32_t,std::array<float,3>)>;
@@ -53,10 +55,17 @@ private:
  std::shared_ptr<const PaintOverlayPacket> packet_;
  std::shared_ptr<const TextureMaps> paired_maps_;
  std::shared_ptr<const PaintSamplingDomain> paint_domain_;
+ std::shared_ptr<const PaintSourceMaps> native_mtoon_;
  TextureUv texture_uv_;
  friend SourceBakeNormalResolver source_bake_normals(
      const SculptObject &,CanvasTransform,const SourceBakeNormalOptions &);
 };
+inline bool has_native_paired_bake(const SculptObject &object) noexcept {
+ const auto bake=object.painted?object.painted->baked():nullptr;
+ return bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+     !bake->maps.mtoon_normal.rgba.empty()&&!object.painted->source_sampling_prepared();
+}
+bool native_paired_bake_source_supported(const SculptObject &) noexcept;
 bool affine_source_normal_supported(const SculptObject &) noexcept;
 bool writable_bake_source_supported(const SculptObject &) noexcept;
 SourceBakeNormalResolver source_bake_normals(const SculptObject &,CanvasTransform,

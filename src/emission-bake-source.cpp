@@ -378,11 +378,53 @@ bool affine_source_normal_supported(const SculptObject &object) noexcept {
   if(!binding||!binding->normal_frames||!object.painted)return false;
   return !source_normal_domain_error(object,object.painted->normal_projection()&&binding->normal_preparation,false);
 }
+bool native_paired_bake_source_supported(const SculptObject &object) noexcept {
+  if(!object.mesh_active||object.texture_sets||!has_native_paired_bake(object)||
+     !native_texture_set_mtoon(object.painted.get(),object.appearance.get(),object.material_bindings.get())||
+     (object.polygon&&object.polygon->active&&object.polygon->colors))return false;
+  const auto &typed=object.material_bindings->material;
+  return typed.version()==MToonVersion::V1&&typed.parameters.scroll==std::array<float,2>{}&&
+      typed.parameters.rotation_speed==0;
+}
 SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTransform relative,
     const SourceBakeNormalOptions &options){
   const auto &binding=object.material_bindings;
   const auto domain=object.painted?object.painted->paint_sampling_domain():nullptr;
   auto stop=[&]{if(options.cancelled&&options.cancelled())throw std::runtime_error("Source normal capture cancelled");};stop();
+  if(has_native_paired_bake(object)){
+    if(!native_paired_bake_source_supported(object))
+      throw std::invalid_argument("Paired native Bake donor requires a static MToon 1.0 material on its writable UV0 atlas");
+    const auto &paint=*object.painted;
+    const auto &diagnostics=paint.surface_diagnostics();
+    if(diagnostics.policy!=PaintUvPolicy::Strict||diagnostics.additional_candidates||
+       !diagnostics.unpaintable_uv_faces.empty())
+      throw std::invalid_argument("Paired native Bake donor requires a strict writable atlas");
+    const auto &mesh=paint.mesh();
+    const uint64_t capture=paint.storage_bytes()+mesh.indices.size()*(sizeof(Tangent)+sizeof(uint32_t))+
+        mesh.positions.size()*(2*sizeof(Vec3)+sizeof(std::array<float,2>));
+    if(!options.max_working_bytes||options.max_working_bytes>512*1024*1024||capture>options.max_working_bytes)
+      throw std::length_error("Paired native Bake donor exceeds prospective working budget");
+    binding->validate();
+    source_paint_pairing(&paint,binding.get(),nullptr,true);
+    auto typed=std::make_shared<PaintSourceMaps>();
+    const auto &material=binding->material;
+    constexpr auto slot=size_t(MToonSlot::Normal);
+    const auto &texture=material.textures[slot];
+    if(material.parameters.normal_enabled&&texture.index>=0){
+      typed->normal=binding->roles[slot];
+      const auto c=std::cos(double(texture.rotation)),s=std::sin(double(texture.rotation));
+      typed->normal.texcoord=0;
+      typed->normal.uv_transform={float(c*texture.scale[0]),float(-s*texture.scale[1]),
+          float(s*texture.scale[0]),float(c*texture.scale[1]),texture.offset[0],texture.offset[1]};
+      typed->normal_scale=material.parameters.normal_scale;
+      typed->validate_surface(mesh);
+    }
+    auto maps=paired_bake_maps(object,options.cancelled);
+    SourceBakeNormalResolver resolve({}, {}, maps->overlay, maps);
+    resolve.native_mtoon_=std::move(typed);
+    stop();
+    return resolve;
+  }
   PaintSamplingLimits limits;
   limits.max_working_bytes=options.max_working_bytes;
   limits.cancelled=options.cancelled;
@@ -713,7 +755,7 @@ std::shared_ptr<const TextureMaps> raw_bake_source(const SculptObject &object,
       (object.appearance?retained_mtoon(object.appearance.get()):std::optional<MToonMaterial>{});
   require_original_emission_uv1(object,typed);
   const bool framed_bake=framed_source_bake(object)&&!object.painted->baked()->maps.normal.rgba.empty();
-  if(framed_bake||(binding&&binding->canonical_attributes)||(object.painted&&(object.painted->paint_sampling_domain()||
+  if(framed_bake||has_native_paired_bake(object)||(binding&&binding->canonical_attributes)||(object.painted&&(object.painted->paint_sampling_domain()||
       (object.painted->baked()&&object.painted->baked()->normal_field)))){
     const auto maps=captured_normals?captured_normals->paired_maps():
         source_bake_normals(object,{},SourceBakeNormalOptions{256*1024*1024,cancelled}).paired_maps();
