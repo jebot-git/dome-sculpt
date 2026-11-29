@@ -209,9 +209,13 @@ directions from either import layout. Standard output is byte-identical
 across the two layouts. Both portable views match the original pixels on
 Arc and UHD, and Editable preserves the exact native subset. DomeD's
 universal menu exercises Standard export. The OpenXR loader with synthetic
-tracking exercises Editable export and cancellation. Archive-free HDR
-re-export and explicit HDR raster transfer still require a precision adapter.
-Independent fixed and animated terms
+tracking exercises Editable export and cancellation. Archive-free Standard
+and Editable VRM re-export now retain the exact HDR emission image, sampler,
+authored coordinates and transform, factor, strength and expression targets.
+Both import layouts use the original emission source. Editable restores
+hidden FLOAT paint from its native project. Visible paint contributions and
+explicit HDR raster transfer still need a precision-qualified composition or
+transfer. Independent fixed and animated terms
 in the same base or emission channel, moving cutouts, transfers to new UVs
 or topology, arbitrary affine placements, later poses and outline lighting
 remain open.
@@ -230,6 +234,7 @@ remain open.
 [Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
 [Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 [VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
+[VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

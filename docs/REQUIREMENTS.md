@@ -113,9 +113,13 @@ preparation and ordered Save preserve the authored selectors. Standard and
 Editable VRM re-export the LDR fixture from either layout with the original
 normal image, transform, authored corner tangent frame and morph directions.
 The writer rejects replacement frames that do not replay the source
-attributes and retains the prior destination on refusal. Archive-free HDR
-re-export and explicit HDR raster transfer require further work. Motion in a
-varying, folded source texture, moving cutouts,
+attributes and retains the prior destination on refusal. The same two
+export modes preserve archive-free authored HDR emission when the visible
+surface has its original emission source. They retain the encoded image,
+sampler, UV transform, factors, strength and expression targets. Editable
+also recovers hidden FLOAT paint exactly. Explicit HDR raster transfer and
+portable composition of visible FLOAT paint on the original HDR MToon source
+require further work. Motion in a varying, folded source texture, moving cutouts,
 independent fixed and animated terms within one color or emission channel,
 outline lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
@@ -134,6 +138,7 @@ placement and later pose changes require further work.
 [Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
 [Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 [VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
+[VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

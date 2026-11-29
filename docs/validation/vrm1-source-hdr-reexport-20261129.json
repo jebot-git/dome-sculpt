@@ -1,0 +1,116 @@
+{
+  "date": "2026-11-29",
+  "product": "50b93775cc9d3e10b92e2a68bce2addd85c0ee08",
+  "scope": "Original HDR source emission and expressions on archive-free VRM 1.0 with an original UV layout or an independent writable paint atlas.",
+  "fixtures": {
+    "uv7-hdr": {
+      "source_sha256": "f3fbd2c63d92342905bb2bfd58b91b3523e29cbd532aeeada9e6db2f38b5979b",
+      "exports": {
+        "atlas-editable.vrm": {
+          "sha256": "007f1592d1e5e560fd1b7574cea145a50b9eb4c357e551e1d3384fa5dffa3fe7",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "atlas-standard.vrm": {
+          "sha256": "ddd2c213f471588284f91daa37cd31c2cc130b038ffd59586e66042a15196aa2",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "source-editable.vrm": {
+          "sha256": "f943244733b881668656f9aa9651c8b4dc2f2a04c8e884940d19be3b3506d95f",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "source-standard.vrm": {
+          "sha256": "ddd2c213f471588284f91daa37cd31c2cc130b038ffd59586e66042a15196aa2",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        }
+      }
+    },
+    "uv7-animated-hdr": {
+      "source_sha256": "352546f7f0ed7212571a5a67393e2858821f1f6ba2789b4f9406d3be299e20a5",
+      "exports": {
+        "atlas-editable.vrm": {
+          "sha256": "c29cd874c8dcbf9831e014a8ff7735fd9f41ecbc7a805ff10b1fdc48307f48dd",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "atlas-standard.vrm": {
+          "sha256": "8b0e0e32783621502c62585e597f8650873d8ef7f0d06e4d3274be359cafc0b3",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "source-editable.vrm": {
+          "sha256": "4ee166ae9d41413dd625f31a7aab2dc925bb1ef6fd7881633c68fdc0c703d060",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        },
+        "source-standard.vrm": {
+          "sha256": "8b0e0e32783621502c62585e597f8650873d8ef7f0d06e4d3274be359cafc0b3",
+          "khronos_warnings": 4,
+          "validated_vrm_schema_sections": 6
+        }
+      }
+    }
+  },
+  "portable_image_and_filtering": "Independent GLB decode matches the original encoded HDR emission image, sampler, texcoord override, transform, emission factor and strength at both split material bindings.",
+  "animated_fixture": "Emission texture moves to UV7, with rotation and a negative scale. The shared source carries a custom emission-color expression.",
+  "hardware_pixels": {
+    "Intel Arc A770": "Both sides match source after portable Standard and Editable re-import.",
+    "Intel UHD": "Both sides match source after portable Standard and Editable re-import.",
+    "uhd_emission_expression_preview_sha256": {
+      "input": "ebecb36bfd057bce7766bac0451375830e02658ec47dfff738dc9abef04f57f7",
+      "standard": "ebecb36bfd057bce7766bac0451375830e02658ec47dfff738dc9abef04f57f7",
+      "editable": "ebecb36bfd057bce7766bac0451375830e02658ec47dfff738dc9abef04f57f7"
+    }
+  },
+  "regressions": {
+    "release_oneapi_arc": 12,
+    "headless_reference": 9,
+    "both_native_paths_keep_original_source": true,
+    "editable_retains_hidden_float_layer": true,
+    "visible_float_refuses_before_replacing_destination": true,
+    "asan_ubsan_lsan": {
+      "transformed_layout_format_pairs": 4,
+      "instrumented_export_translation_units": [
+        "emission-export.cpp",
+        "export.cpp",
+        "vrm1-export.cpp",
+        "vrm1-authoring.cpp"
+      ]
+    }
+  },
+  "khronos_errors": 0,
+  "domed_nested_wayland_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export retains authored UV3 normal and UV7 rim on both sides",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "remaining": [
+    "Portable composition of visible FLOAT paint over this original HDR MToon surface.",
+    "Explicit UV raster transfer of this original HDR field."
+  ]
+}
