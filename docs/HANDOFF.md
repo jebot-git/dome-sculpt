@@ -46,10 +46,16 @@ candidates and output corners on the selected GPU. The worker retains chart
 and facing constraints, applies topology changes in order and rejects partial
 hits when a query reaches its work limit. Arc A770 and UHD 770 reproduce five
 archived host results byte for byte. Nested DomeD and synthetic OpenXR exercise
-source retention and exact Undo through the native controls. Batch latency
-remains substantially slower than the headless reference. Paint transfer onto
-the result and quad remeshing are open.
+source retention and exact Undo through the native controls. Paint transfer
+onto the result and quad remeshing are open.
 [GPU triangle remeshing evidence](validation/gpu-triangle-remeshing-20261129.json)
+
+Triangle remeshing now submits up to 4,096 projections per batch. The median
+3,844-triangle fixture fell from 12.28 to 1.65 seconds on Arc A770 and from
+10.25 to 2.14 seconds on UHD 770. Geometry, UVs, material and corner provenance,
+and native project saves matched the previous results. Larger fixtures still
+need latency work.
+[Triangle remeshing batch evidence](validation/gpu-triangle-remeshing-batches-20261129.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless

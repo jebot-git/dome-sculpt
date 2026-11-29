@@ -13,7 +13,7 @@
     "points": 256,
     "tree_nodes_per_dispatch": 256
   },
-  "fixture_equality": "Five outputs match byte for byte across both Intel devices, the headless reference and the preceding host remesher. The stream includes mesh positions, normals, UVs, indices, flags, materials, stage counts and source corner triangle/barycentric values.",
+  "fixture_equality": "Five compact streams match byte for byte across both Intel devices, the headless reference and the preceding host remesher. Each stream records a mesh fingerprint over positions, normals, UVs, indices and flags, then the exact materials, stage counts and source corner triangle/barycentric values.",
   "fixtures": {
     "split": {
       "source_triangles": 648,

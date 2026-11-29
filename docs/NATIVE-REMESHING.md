@@ -30,8 +30,9 @@ save the polygon and source together in the normal project format.
 
 One immutable source BVH, chart map and normal table stay resident on the
 configured GPU. Split, collapse, flip, relaxation and output corner mapping
-send bounded batches of projection points. The worker applies topology changes
-in sequence, checks folds and rejects candidates invalidated by earlier edits.
+send batches of up to 4,096 projection points. Traversal checks for cancellation
+between dispatches of up to 256 nodes per point. The worker applies topology
+changes in sequence, checks folds and rejects candidates invalidated by earlier edits.
 Only a headless reference build evaluates projection on the CPU.
 
 [GPU triangle remeshing evidence](validation/gpu-triangle-remeshing-20261129.json)
@@ -170,6 +171,9 @@ ctest --test-dir build --output-on-failure -R '^(remesh|triangle-remesh)$'
 ```
 
 Arc A770 and UHD 770 reproduce the preceding host implementation's output
-geometry and corner mapping byte for byte on five fixtures. The 3,844-triangle
-combined fixture remains markedly slower on both devices. Production latency,
-quad remeshing, global collision handling and physical XR validation remain open.
+geometry and corner mapping byte for byte on five fixtures. Larger batches
+bring the median 3,844-triangle combined fixture to 1.65 seconds on Arc A770
+and 2.14 seconds on UHD 770. The headless reference took 0.12 seconds.
+Production latency, quad remeshing, global collision handling and physical
+XR validation remain open.
+[Triangle remeshing batch evidence](validation/gpu-triangle-remeshing-batches-20261129.json)

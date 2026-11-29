@@ -1,0 +1,126 @@
+{
+  "date": "2026-11-29",
+  "product": "4b1c17718b72d7211e5f728d8d8a4afe116716b7",
+  "preceding_product": "fe60ef1f0f00d424643cdb5d795618f535246e57",
+  "scope": "Widen bounded isotropic remeshing projection batches and reuse a heap-owned readback buffer. Worker topology ordering and original-chart nearest queries remain exact.",
+  "batch_limits": {
+    "points_before": 256,
+    "points_after": 4096,
+    "BVH_nodes_per_point_per_dispatch": 256,
+    "pending_collapse_incidence_limit": 32768
+  },
+  "combined_fixture_3844_source_triangles": {
+    "Arc A770": {
+      "256_points": {
+        "wall_seconds": [
+          12.2779,
+          12.2709,
+          12.3161
+        ],
+        "median_seconds": 12.2779
+      },
+      "4096_points": {
+        "wall_seconds": [
+          1.59716,
+          1.65859,
+          1.65416
+        ],
+        "median_seconds": 1.65416
+      }
+    },
+    "UHD 770": {
+      "256_points": {
+        "wall_seconds": [
+          10.2651,
+          10.2505,
+          10.2494
+        ],
+        "median_seconds": 10.2505
+      },
+      "4096_points": {
+        "wall_seconds": [
+          2.14321,
+          2.14452,
+          2.1447
+        ],
+        "median_seconds": 2.14452
+      }
+    }
+  },
+  "timing_scope": "Three standalone runs per device and release configuration. The combined fixture runs after four smaller fixtures in each process. Wall times include the full remesh operation. The 2048-point size and event instrumentation were evaluated in private builds.",
+  "arc_a770_profile_same_3844_triangle_fixture": {
+    "256_points": {
+      "projection_kernels": 247,
+      "kernel_seconds": 12.083284,
+      "queue_seconds": 0.023908,
+      "max_single_kernel_ms": 118.369
+    },
+    "2048_points": {
+      "projection_kernels": 44,
+      "kernel_seconds": 2.428685,
+      "queue_seconds": 0.003268,
+      "max_single_kernel_ms": 129.697
+    },
+    "4096_points": {
+      "projection_kernels": 29,
+      "kernel_seconds": 1.437538,
+      "queue_seconds": 0.004704,
+      "max_single_kernel_ms": 119.007
+    }
+  },
+  "larger_curved_sheet_fixture": {
+    "source_triangles": 15876,
+    "output_triangles": 24024,
+    "corners": 72072,
+    "splits": 5960,
+    "collapses": 1886,
+    "flips": 16282,
+    "relax": 22248,
+    "arc_a770_single_wall_seconds": {
+      "256_points": 59.5526,
+      "4096_points": 7.14833
+    },
+    "headless_reference_single_wall_seconds": 0.665145,
+    "matching_compact_mesh_fingerprint_and_exact_provenance_stream_sha256": "0261ae6baebf9a71f7975dd3f9bb255bea7519dbdbcf293dd142eead0d1e2f9f"
+  },
+  "matching_uncompressed_geometry_uv_topology_material_and_provenance_sha256": {
+    "collapse": "7b48b3106075e2290a633d7487bedf0ae6b6affde7cb8699f770a2dcf20f4b3a",
+    "combined": "1f73b50cbac44238970f5b218a0ed6ba465cfeb9a39c33375d98957da47d758f",
+    "flip": "074cb4446d965d5b859b04bc87bcb0e8c2871b18b858885348a05cf8c6f712e7",
+    "relax": "8b904c96088fb1b46f16729b772df94579e88f6c9bd9ba0b0c6116e5fa1cda68",
+    "split": "1790a2ce7ee8b9f1ad2237b393dad26518bb7b82353e9118be18d059c6ea944f"
+  },
+  "uncompressed_fixture_agreement": "Uncompressed per-field streams match byte for byte on Arc A770, UHD 770, the current headless reference and the preceding host remesher.",
+  "matching_native_authoring_archives": {
+    "immediate-save.dsculpt": "1a087c8957652b8dd950b8d026b2fb1210e82ed6f8cd3bf2dc872431edb578fa",
+    "roundtrip-0.dsculpt": "2b76fdcb49cf19a0d478d1cec1ff88439c2d40353d440c21ee422e914d199ee3",
+    "roundtrip-1.dsculpt": "1a087c8957652b8dd950b8d026b2fb1210e82ed6f8cd3bf2dc872431edb578fa",
+    "roundtrip-2.dsculpt": "8567c0fe52f53e9afd9177f7bc7a687e341d0cc6d7f8fe5589bc0fd25eb92e79"
+  },
+  "release_ctest": {
+    "Arc A770": 5,
+    "headless reference": 5
+  },
+  "assertions": {
+    "nested_DomeD_Wayland_UHD_770": 6,
+    "synthetic_OpenXR_Arc_A770": 16,
+    "focused_address_undefined_and_leak_sanitizer": 32
+  },
+  "allocation_fault_windows": [
+    "PASS range [1,33) refused=32 optional=0 endpoint=0",
+    "PASS range [58637,58669) refused=32 optional=0 endpoint=0",
+    "PASS range [117274,117306) refused=31 optional=0 endpoint=1"
+  ],
+  "vendor_qualification": {
+    "CUDA": "sm_86 kernel compile and no-device refusal",
+    "ROCm": "gfx1030 kernel compile and no-device refusal",
+    "ONEAPI without accelerator": "PASS unavailable remesh GPU: No device of requested type 'info::device_type::gpu' available."
+  },
+  "remaining": [
+    "Projection latency on larger projects",
+    "Paint transfer onto remeshed geometry",
+    "Quad remeshing and global collisions",
+    "Positive AMD and NVIDIA execution",
+    "Physical headset verification"
+  ]
+}
