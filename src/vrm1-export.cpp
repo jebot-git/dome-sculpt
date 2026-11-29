@@ -88,6 +88,7 @@ std::optional<Vrm1SourcePaint> vrm1_source_paint(const SculptObject &object,cons
       for(const auto &pixel:tile->pixels)if(pixel.data[13]){
         result.color|=pixel.data[9]!=0;
         result.orm|=pixel.data[10]!=0||pixel.data[11]!=0;
+        result.metallic|=pixel.data[10]!=0;
         result.emission|=pixel.data[12]!=0;
       }
     }
@@ -879,6 +880,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     std::optional<Vrm1EmissionLayer> separate_emission;
     std::optional<Vrm1SourceEmissionAtlas> composed_emission;
     std::optional<Vrm1PaintedColor> painted_color;
+    std::optional<Vrm1ExpressionLayer> independent_color;
     const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
     const auto fixed_texture_info=[&](const PaintSourceTexture &texture){
       const auto &uv=source_emission->uv();
@@ -896,29 +898,66 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       const auto &owner=scene.object(object.id);
       const auto alpha_name=value.value("alphaMode",std::string("OPAQUE"));
       const auto alpha=alpha_name=="OPAQUE"?MToonAlpha::Opaque:alpha_name=="MASK"?MToonAlpha::Mask:MToonAlpha::Blend;
-      if(const auto targets=base_targets.find(a.source_material);targets!=base_targets.end()){
+      bool varying_color=false;
+      const auto targets=base_targets.find(a.source_material);
+      if(targets!=base_targets.end()){
         for(const auto &target:targets->second){
           stop(options);
-          require(std::equal(target.begin(),target.begin()+(alpha==MToonAlpha::Opaque?3:4),owner.material.color.begin()),
-                  "painted base color needs an independent portable representation for varying color expressions");
+          varying_color|=!std::equal(target.begin(),target.begin()+(alpha==MToonAlpha::Opaque?3:4),owner.material.color.begin());
         }
-        painted_base_materials.insert(emitted.material);
       }
-      painted_color=compile_vrm1_painted_color(owner,object,source_emission->uv(),alpha,
-          value.value("alphaCutoff",.5f),working_limit,options.cancelled);
-      auto &pbr=value["pbrMetallicRoughness"];
-      pbr["baseColorTexture"]=fixed_texture_info(painted_color->base);
-      pbr["baseColorFactor"]={1,1,1,1};
-      if(painted_color->shade.image){
-        auto &toon=value["extensions"]["VRMC_materials_mtoon"];
-        toon["shadeMultiplyTexture"]=fixed_texture_info(painted_color->shade);
-        const auto shade=owner.material_bindings->material.parameters.shade_color;
-        const auto &divisor=painted_color->shade_divisor;
-        toon["shadeColorFactor"]={shade.x/divisor[0],shade.y/divisor[1],shade.z/divisor[2]};
-        baked_shade_scales.emplace(emitted.material,divisor);
+      std::string independent_reason;
+      if(!varying_color)try{
+        painted_color=compile_vrm1_painted_color(owner,object,source_emission->uv(),alpha,
+            value.value("alphaCutoff",.5f),working_limit,options.cancelled);
+      }catch(const Vrm1IndependentColorRequired &error){
+        independent_reason=error.what();
       }
-      if(!value.contains("extras")||value.at("extras").is_object())
-        value["extras"]["domeSculptPaintedBaseColor"]={{"maximumContinuousLinearError",painted_color->linear_error}};
+      if(!painted_color){
+        // Core metallic/roughness BRDF is affine in base RGB at metallicity
+        // zero or one. Intermediate metal values add a quadratic diffuse term
+        // which two independently shaded primitives would change.
+        const auto &pbr=value.at("pbrMetallicRoughness");
+        const float metallic=pbr.value("metallicFactor",1.f);
+        const auto &metal_image=object.textures->source_maps->metal_rough.image;
+        bool fully_metallic=metallic==1;
+        if(fully_metallic&&metal_image)for(size_t at=2;at<metal_image->rgba.size();at+=4){
+          if((at&16383)==2)stop(options);
+          if(metal_image->rgba[at]!=255){fully_metallic=false;break;}
+        }
+        const auto &uv=source_emission->uv();
+        const bool can_layer=!source_emission->paint().metallic&&(metallic==0||fully_metallic)&&
+            can_blend_emission_layer(object,value,uv,options);
+        if(!can_layer&&!independent_reason.empty())
+          throw std::invalid_argument(independent_reason);
+        require(can_layer,
+                "varying color expressions with fixed paint require an opaque outline-free dielectric or pure metal without metallic strokes");
+        SourceUvBakeOptions limits;
+        limits.max_working_bytes=working_limit;
+        limits.max_output_bytes=options.max_output_bytes;
+        const auto packet=PaintOverlayFactory::capture(*owner.painted,options.cancelled);
+        require(packet->storage_bytes()<limits.max_working_bytes,"independent base paint exceeds export working storage");
+        limits.max_working_bytes-=packet->storage_bytes();
+        independent_color=compile_vrm1_expression_layer(original,owner,*packet,source_emission->resolution(),
+            limits,options.cancelled,Vrm1ExpressionPaint::WithCompiledMaterial);
+        require(!uv||(independent_color->forward_uv&&independent_color->scale==uv->scale&&
+                      independent_color->offset==uv->offset),"independent base paint lost its fixed UV carrier");
+      }else{
+        if(targets!=base_targets.end())painted_base_materials.insert(emitted.material);
+        auto &pbr=value["pbrMetallicRoughness"];
+        pbr["baseColorTexture"]=fixed_texture_info(painted_color->base);
+        pbr["baseColorFactor"]={1,1,1,1};
+        if(painted_color->shade.image){
+          auto &toon=value["extensions"]["VRMC_materials_mtoon"];
+          toon["shadeMultiplyTexture"]=fixed_texture_info(painted_color->shade);
+          const auto shade=owner.material_bindings->material.parameters.shade_color;
+          const auto &divisor=painted_color->shade_divisor;
+          toon["shadeColorFactor"]={shade.x/divisor[0],shade.y/divisor[1],shade.z/divisor[2]};
+          baked_shade_scales.emplace(emitted.material,divisor);
+        }
+        if(!value.contains("extras")||value.at("extras").is_object())
+          value["extras"]["domeSculptPaintedBaseColor"]={{"maximumContinuousLinearError",painted_color->linear_error}};
+      }
     }
     if(keep_emission&&source_emission->paint().orm){
       const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
@@ -944,6 +983,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           throw Vrm1IndependentEmissionRequired("VRM1 painted HDR UV expressions move varying original emission");
         composed_emission=compile_vrm1_source_emission_atlas(owner,values,working_limit,options.cancelled);
       }catch(const Vrm1IndependentEmissionRequired &error){
+        require(!independent_color,"independent color and independent HDR emission layers need a joint blend representation");
         const auto &uv=source_emission->uv();
         std::optional<Vrm1EmissionBase> base;
         if(can_blend_emission_layer(object,value,uv,options)){
@@ -997,6 +1037,46 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     j["materials"][emitted.material] = std::move(value);
     identities.materials[size_t(a.source_material)].push_back(emitted.material);
+    if(independent_color){
+      const auto &layer=*independent_color;
+      auto upper=j["materials"][emitted.material];
+      auto &pbr=upper["pbrMetallicRoughness"];
+      auto &toon=upper["extensions"]["VRMC_materials_mtoon"];
+      PaintSourceTexture paint;
+      paint.image=layer.image;
+      paint.wrap_s=paint.wrap_t=33071;
+      paint.min_filter=paint.mag_filter=9729;
+      pbr["baseColorTexture"]=fixed_texture_info(paint);
+      pbr["baseColorFactor"]={1/layer.paint_rgb_scale[0],1/layer.paint_rgb_scale[1],1/layer.paint_rgb_scale[2],1};
+      if(layer.shade_alias){
+        toon["shadeMultiplyTexture"]=pbr["baseColorTexture"];
+        auto factor=toon.value("shadeColorFactor",std::array<float,3>{1,1,1});
+        for(size_t k=0;k<3;++k)factor[k]/=layer.shade_divisor[k];
+        toon["shadeColorFactor"]=factor;
+      }
+      upper["alphaMode"]="BLEND";
+      upper.erase("alphaCutoff");
+      toon["transparentWithZWrite"]=false;
+      upper["name"]=object.name+" fixed base paint";
+      upper["extras"]={{"domeSculptPortableBasePaint",{
+          {"evaluation","independent-base-paint"},{"maximumPremultipliedRgbError",layer.maximum_color_error},
+          {"maximumCoverageError",layer.maximum_coverage_error},{"lossless",false}}}};
+      (void)MToonMaterial::from_vrm1(upper,j["textures"].size());
+      const int upper_material=int(j["materials"].size());
+      j["materials"].push_back(std::move(upper));
+      auto &primitives=j["meshes"][emitted.mesh]["primitives"];
+      auto primitive=primitives.at(0);
+      primitive.erase("extras");
+      primitive["material"]=upper_material;
+      primitives.push_back(std::move(primitive));
+      expression_layers.push_back({emitted.material,upper_material,bool(source_emission->uv()),
+          layer.shade_alias,false,layer.shade_divisor});
+      if(const auto response=source_emission_responses.find(emitted.material);response!=source_emission_responses.end())
+        source_emission_responses.emplace(upper_material,response->second);
+      report.diagnostics.push_back("Object "+std::to_string(object.id)+
+          ": separate base paint preserves changing original color with fixed paint coverage");
+      budget();
+    }
     if(separate_emission){
       const auto &layer=*separate_emission;
       const auto coordinate=emitted.prepared_emission_texcoord.value();

@@ -1026,7 +1026,7 @@ Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const Obje
       if(source.min_filter!=9729||source.mag_filter!=9729||
          (uv&&(uv->scale!=slot.scale||uv->offset!=slot.offset||
              std::ranges::any_of(uv->invariant,std::identity{}))))
-        throw std::invalid_argument("VRM1 painted base color needs stationary linear sampling of its varying source");
+        throw Vrm1IndependentColorRequired("VRM1 painted base color needs stationary linear sampling of its varying source");
       auto projected=atlas();
       projection_error=project_vrm1_color_source(owner,source,*projected,opaque,reserve,cancelled);
       background.image=std::move(projected);
@@ -1433,6 +1433,7 @@ PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &owner,
       const auto [overlay,operations]=sample_overlay_texel_owner(*packet,at,false);
       work.charge(operations);
       Coefficients value;
+      value.coverage=overlay[3][0];
       for(size_t k=0;k<4;++k){
         value.source[k]=source[k]*(1-overlay[3][0]);
         value.paint[k]=overlay[0][k];

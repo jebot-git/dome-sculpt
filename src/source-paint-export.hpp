@@ -4,6 +4,7 @@
 #include "dome/scene.hpp"
 #include "dome/source-maps.hpp"
 #include "vrm1-prepared-uv.hpp"
+#include <stdexcept>
 
 namespace dome::detail {
 struct EmissionExportImage;
@@ -20,6 +21,9 @@ struct Vrm1PaintedColor {
  PaintSourceTexture base,shade;
  std::array<float,3> shade_divisor{1,1,1};
  double linear_error=0;
+};
+struct Vrm1IndependentColorRequired : std::invalid_argument {
+ using std::invalid_argument::invalid_argument;
 };
 Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &,const ObjectSurface &,
     const std::optional<PreparedVrm1Uv> &,MToonAlpha,float alpha_cutoff,

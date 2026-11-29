@@ -18,9 +18,11 @@ struct Vrm1ExpressionLayer {
  // The upper base factor is reciprocal; shared shade divides by them too.
  std::array<float,3> paint_rgb_scale{1,1,1};
 };
+enum class Vrm1ExpressionPaint { ColorOnly, WithCompiledMaterial };
 Vrm1ExpressionLayer compile_vrm1_expression_layer(const nlohmann::json &original,
  const SculptObject &,const PaintOverlayPacket &,uint32_t resolution,
- const SourceUvBakeOptions &,const std::function<bool()> &);
+ const SourceUvBakeOptions &,const std::function<bool()> &,
+ Vrm1ExpressionPaint=Vrm1ExpressionPaint::ColorOnly);
 // Complementary source view: this is called only after the real nonempty paint
 // has been compiled into the sealed additional primitive, never as pristine.
 void vrm1_expression_background(const PaintedMesh &,ObjectSurface &,

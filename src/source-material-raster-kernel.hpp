@@ -122,6 +122,7 @@ DOME_MATERIAL_FN SourceMaterialRaster::ColorCoefficients base_color_coefficients
   const auto value=material_texel(input,view,at,false);
   const float uncovered=paint_compute::sub(1,value.coverage[0]);
   SourceMaterialRaster::ColorCoefficients result;
+  result.coverage=value.coverage[0];
   for(unsigned c=0;c<4;++c){
     result.source[c]=paint_compute::mul(source.channel(paint_compute::SourceColor,source_index,c),uncovered);
     result.paint[c]=value.color[c];

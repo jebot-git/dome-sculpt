@@ -5,7 +5,10 @@
 #include "paint-overlay-sample.hpp"
 #include "source-paint-pairing.hpp"
 #include "source-extra-uv-authority.hpp"
+#include "mtoon-role-sampling.hpp"
 #include "vrm-painted.hpp"
+#include "emission-raster-device.hpp"
+#include "dome/brush.hpp"
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -78,11 +81,12 @@ Pixel bilinear(const std::vector<Pixel> &values,uint32_t n,double u,double v){
 }
 Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const SculptObject &object,
  const PaintOverlayPacket &packet,uint32_t size,const SourceUvBakeOptions &limits,
- const std::function<bool()> &cancelled){
+ const std::function<bool()> &cancelled,Vrm1ExpressionPaint mode){
  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("VRM1 expression-layer compilation cancelled");};stop();
  if(!object.painted||!object.appearance||!object.material_bindings||!object.material_bindings->has_mtoon)
   throw std::invalid_argument("VRM1 expression layer requires its actual paint and typed source owners");
  const auto &binding=*object.material_bindings;binding.validate();const auto &material=binding.material;
+ const bool compiled=mode==Vrm1ExpressionPaint::WithCompiledMaterial;
  const bool opaque=material.parameters.alpha==MToonAlpha::Opaque&&(object.material.alpha==Material::AlphaMode::Automatic||object.material.alpha==Material::AlphaMode::Opaque);
  const bool masked=material.parameters.alpha==MToonAlpha::Mask&&(object.material.alpha==Material::AlphaMode::Automatic||object.material.alpha==Material::AlphaMode::Mask||int(object.material.alpha)==binding.native_reference.alpha);
  if(material.version()!=MToonVersion::V1||(!opaque&&!masked)||
@@ -96,9 +100,9 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  // Rim affects RGB only. MASK admission below independently proves the real
  // source/native fragment membership over every reached paint footprint and
  // expression weight; both admitted fragments carry the same additive Rim.
- const auto &base=binding.roles[0],&shade=binding.roles[1];const auto &bt=material.textures[0],&st=material.textures[1];
+ const auto &base=binding.roles[0],&shade=binding.roles[1];
  Vrm1ExpressionLayer result;bool found=false,colour=false,same_target=true;
- result.shade_alias=base.image&&base.image==shade.image&&base.wrap_s==shade.wrap_s&&base.wrap_t==shade.wrap_t&&base.min_filter==shade.min_filter&&base.mag_filter==shade.mag_filter&&mtoon_coordinate(bt)==mtoon_coordinate(st)&&bt.offset==st.offset&&bt.scale==st.scale&&bt.rotation==st.rotation;
+ result.shade_alias=mtoon_shared_shade(binding);
  if(result.shade_alias)for(size_t k=0;k<3;++k)result.shade_divisor[k]=object.material.color[k]!=0?object.material.color[k]:1;
  const std::array<float,3> initial_shade{material.parameters.shade_color.x,material.parameters.shade_color.y,material.parameters.shade_color.z};
  auto shade_factor=[&](const std::array<float,3> &factor,bool initial){if(result.shade_alias)for(size_t k=0;k<3;++k){const double value=double(factor[k])/result.shade_divisor[k];if(!std::isfinite(value)||value<0||value>1e20)throw std::invalid_argument(initial?"VRM1 shared painted initial shade coefficient exceeds finite source bounds":"VRM1 shared painted shade target exceeds finite nonnegative source representation");if(initial){double scale=1;while(scale<value)scale*=2;result.paint_rgb_scale[k]=float(scale);}}};
@@ -108,15 +112,20 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  double alpha_low=initial_alpha,alpha_high=initial_alpha;
  const double cutoff=object.material.alpha_cutoff!=binding.native_reference.alpha_cutoff?object.material.alpha_cutoff:material.parameters.alpha_cutoff;
  const auto expressions=original.at("extensions").at("VRMC_vrm").value("expressions",J::object());
+ const std::array<double,3> initial_base{object.material.color[0],object.material.color[1],object.material.color[2]};
+ auto base_low=initial_base,base_high=initial_base;
  bool rim_relevant=bool(binding.roles[size_t(MToonSlot::Rim)].image)||material.parameters.rim_color.x!=0||material.parameters.rim_color.y!=0||material.parameters.rim_color.z!=0;
  for(const auto *table:{"preset","custom"})if(expressions.contains(table))for(const auto &expression:expressions.at(table)){
-  std::array<double,3> shade_delta{};double alpha_delta=0;
+  std::array<double,3> shade_delta{},base_delta{};double alpha_delta=0;
   for(const auto &bind:expression.value("materialColorBinds",J::array()))if(bind.at("material").get<int>()==object.appearance->source_material){
    colour|=bind.at("type")=="color";
+   if(compiled&&bind.at("type")=="color")for(size_t k=0;k<3;++k)
+    base_delta[k]+=double(bind.at("targetValue").at(k).get<float>())-initial_base[k];
    rim_relevant|=bind.at("type")=="rimColor";
    if(masked&&bind.at("type")=="color"){const double alpha=bind.at("targetValue").at(3).get<double>();if(!std::isfinite(alpha)||std::abs(alpha)>1e20)throw std::invalid_argument("VRM1 mask colour target is outside finite source metadata bounds");alpha_delta+=alpha-initial_alpha;}
    if(bind.at("type")=="shadeColor"){const auto target=bind.at("targetValue").get<std::array<float,4>>();shade_factor({target[0],target[1],target[2]},false);if(result.shade_alias)for(size_t k=0;k<3;++k)shade_delta[k]+=(double(target[k])-initial_shade[k])/result.shade_divisor[k];}
   }
+  if(compiled)for(size_t k=0;k<3;++k){base_low[k]+=std::min(0.,base_delta[k]);base_high[k]+=std::max(0.,base_delta[k]);}
   if(masked){alpha_low+=std::min(0.,alpha_delta);alpha_high+=std::max(0.,alpha_delta);}
   if(result.shade_alias)for(size_t k=0;k<3;++k){shade_low[k]+=std::min(0.,shade_delta[k]);shade_high[k]+=std::max(0.,shade_delta[k]);}
   for(const auto &bind:expression.value("textureTransformBinds",J::array()))if(bind.at("material").get<int>()==object.appearance->source_material){
@@ -133,6 +142,9 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  if(masked&&(!std::isfinite(alpha_low)||!std::isfinite(alpha_high)||alpha_low<0||alpha_high>1||!std::isfinite(cutoff)||cutoff<0||cutoff>1))throw std::invalid_argument("VRM1 masked alpha expressions need their native unit-alpha adapter");
  const bool wide_shade=result.maximum_shade_coefficient>1;
  const double lighting_bound=std::max(1.,result.maximum_shade_coefficient)+.25;
+ const double background_bound=std::max(1.,*std::ranges::max_element(base_high));
+ if(compiled&&(*std::ranges::min_element(base_low)<0||!std::isfinite(background_bound)||background_bound>1e20))
+  throw std::invalid_argument("VRM1 independent paint requires finite nonnegative base-color expression weights");
  // Source per-material bindings need not be copied onto an upper role
  // whose actual contribution is UV-invariant. Shared shade is the new paint
  // image itself; other shade/emission roles require immutable data proof.
@@ -148,7 +160,7 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
   for(size_t y=0;y<image.height;++y){stop();for(size_t x=0;x<image.width;++x)for(size_t k=0;k<3;++k)if(active[k]&&image.rgba[(y*image.width+x)*4+k]!=image.rgba[k])return false;}
   return true;
  };
- if(!found&&!colour)throw std::invalid_argument("VRM1 expression layer has no relevant original binding");
+ if(!compiled&&!found&&!colour)throw std::invalid_argument("VRM1 expression layer has no relevant original binding");
  // Reject pure size limits before callback-bearing normal/additive scans.
  const size_t n=packet.resolution(),pixels=size_t(size)*size,native_pixels=n*n;
  if(size<64||size>4096||pixels>limits.max_image_pixels||native_pixels>limits.max_image_pixels)
@@ -178,7 +190,7 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  const size_t shared_centres=(n/divisor)%2&&(size/divisor)%2?divisor:0;
  const size_t knot_count=n+size-shared_centres+2,cells=knot_count-1;
  bool compensate_tent=wide_shade&&size>n&&size%n==0&&(size/n)%2==0;
- size_t prefilter_work=wide_shade?(compensate_tent?13:9):0;
+ size_t prefilter_work=wide_shade||compiled?(compensate_tent?13:9):0;
  // Forecast the full native sampling, optional prefilter and continuous proof
  // together, before dense allocations. The centre intersection count is exact:
  // n/g and size/g must both be odd to share the g rational centre knots.
@@ -219,9 +231,30 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  const size_t proof_divisor=std::gcd(n,size_t(logical_size)),proof_shared=(n/proof_divisor)%2&&(logical_size/proof_divisor)%2?proof_divisor:0,proof_knot_count=n+logical_size-proof_shared+2;
  if(prefilter_work)work(pixels*prefilter_work);
  std::vector<Pixel> native(native_pixels),decoded(size_t(logical_size)*logical_size);auto image=std::make_shared<Image>(Image{size,size,std::vector<uint8_t>(pixels*4)});
- for(size_t y=0;y<n;++y){stop();for(size_t x=0;x<n;++x){work(1+packet.layers().size());const auto v=sample_overlay_texel_values(packet,int(x),int(y),false);
-  if(v[3][1]!=0||v[3][2]!=0||v[3][3]!=0||v[4]!=std::array<float,4>{})throw std::invalid_argument("VRM1 expression layers currently transport colour paint only");
-  auto &p=native[y*n+x];for(size_t k=0;k<3;++k){p[k]=v[0][k];if(double(v[0][k])*result.paint_rgb_scale[k]>double(v[3][0])*(1+1e-6))throw std::invalid_argument("VRM1 initial shade factorization exceeds actual unit paint-image range");}p[3]=v[3][0];
+ const auto store=[&](size_t at,const float *paint,float coverage){
+  auto &p=native[at];
+  for(size_t k=0;k<3;++k){
+   p[k]=paint[k];
+   if(double(paint[k])*result.paint_rgb_scale[k]>double(coverage)*(1+1e-6))
+    throw std::invalid_argument("VRM1 initial shade factorization exceeds actual unit paint-image range");
+  }
+  p[3]=coverage;
+ };
+ if(compiled&&compute_backend()!="CPU"){
+  auto device=create_source_material_raster(*object.painted,object.material,{},1,uint32_t(n),
+      limits.max_working_bytes-result.working_bytes,cancelled,false,{},true,true);
+  std::vector<uint32_t> texels(device->capacity());
+  std::vector<SourceMaterialRaster::ColorCoefficients> values(device->capacity());
+  for(size_t first=0;first<native_pixels;first+=device->capacity()){
+   stop();const auto count=std::min(native_pixels-first,device->capacity());
+   work(count*(1+packet.layers().size()));
+   std::iota(texels.begin(),texels.begin()+count,uint32_t(first));
+   device->read_base_color(std::span(texels).first(count),{},std::span(values).first(count),cancelled);
+   for(size_t i=0;i<count;++i)store(first+i,values[i].paint,values[i].coverage);
+  }
+ }else for(size_t y=0;y<n;++y){stop();for(size_t x=0;x<n;++x){work(1+packet.layers().size());const auto v=sample_overlay_texel_values(packet,int(x),int(y),false);
+  if(!compiled&&(v[3][1]!=0||v[3][2]!=0||v[3][3]!=0||v[4]!=std::array<float,4>{}))throw std::invalid_argument("VRM1 expression layers currently transport colour paint only");
+  store(y*n+x,v[0].data(),v[3][0]);
  }}
  for(uint32_t y=0;y<logical_size;++y){stop();for(uint32_t x=0;x<logical_size;++x){work(1);auto p=bilinear(native,uint32_t(n),(x+.5)/logical_size,(y+.5)/logical_size);
   if(compensate_tent){
@@ -245,7 +278,7 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
  // straight colour there, without changing coverage or positive-coverage data.
  // All reads come from the immutable native field (never propagated padding).
  // The continuous proof below still decides admission; this is no error waiver.
- if(wide_shade||support_reconstruction)for(uint32_t y=0;y<logical_size;++y){stop();for(uint32_t x=0;x<logical_size;++x){
+ if(wide_shade||support_reconstruction||compiled)for(uint32_t y=0;y<logical_size;++y){stop();for(uint32_t x=0;x<logical_size;++x){
   const double u=(x+.5)/logical_size,v=(y+.5)/logical_size;if(bilinear(native,uint32_t(n),u,v)[3]!=0)continue;
   Pixel sum{};for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i)if(i||j){const auto p=bilinear(native,uint32_t(n),(double(x)+i+.5)/logical_size,(double(y)+j+.5)/logical_size);for(size_t k=0;k<4;++k)sum[k]+=p[k];}
   if(sum[3]>0)for(size_t k=0;k<3;++k){const double value=std::clamp(sum[k]/sum[3]*result.paint_rgb_scale[k],0.,1.);const auto byte=uint8_t(std::clamp(std::lround(srgb(value)*255),0l,255l));const size_t at=size_t(y)*logical_size+x,image_at=(size_t(y+inset)*size+x+inset)*4;image->rgba[image_at+k]=byte;decoded[at][k]=linear(byte/255.)/result.paint_rgb_scale[k];}
@@ -264,7 +297,7 @@ Vrm1ExpressionLayer compile_vrm1_expression_layer(const J &original,const Sculpt
    auto &maximum=k==3?result.maximum_coverage_error:result.maximum_color_error;maximum=std::max(maximum,error);
   }
  }}
- if(result.maximum_color_error+result.maximum_coverage_error>3./(255*lighting_bound)-additive_error/lighting_bound)throw std::invalid_argument("VRM1 straight-alpha PNG reconstruction exceeds fixed portable expression-layer error budget: RGB="+std::to_string(result.maximum_color_error)+" coverage="+std::to_string(result.maximum_coverage_error)+" light="+std::to_string(lighting_bound));
+ if(result.maximum_color_error+background_bound*result.maximum_coverage_error>3./(255*lighting_bound)-additive_error/lighting_bound)throw std::invalid_argument("VRM1 straight-alpha PNG reconstruction exceeds fixed portable expression-layer error budget: RGB="+std::to_string(result.maximum_color_error)+" coverage="+std::to_string(result.maximum_coverage_error)+" light="+std::to_string(lighting_bound));
  result.paint_coordinates.reserve(object.painted->mesh().uv.size());for(auto uv:object.painted->mesh().uv){stop();for(size_t k=0;k<2;++k){uv[k]=((support_reconstruction?float(uv[k]*image_scale+image_offset):uv[k])-result.offset[k])/result.scale[k];if(!std::isfinite(uv[k]))throw std::invalid_argument("VRM1 expression-layer carrier coordinate is nonfinite");}result.paint_coordinates.push_back(uv);}
  if(result.paint_coordinates.size()!=object.painted->mesh().positions.size())throw std::invalid_argument("VRM1 expression layer has no complete writable coordinate owner");
  // Bound ordinary F32 interpolation/scale/add cancellation relative to the

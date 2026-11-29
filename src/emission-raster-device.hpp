@@ -17,7 +17,7 @@ namespace dome::paint_grid {struct Pixel;struct Tables;}
 namespace dome::detail {
 class SourceMaterialRaster {
 public:
-  struct ColorCoefficients { float source[4],paint[4]; };
+  struct ColorCoefficients { float source[4],paint[4],coverage; };
   using Roles=std::array<const PaintSourceTexture *,paint_compute::SourceRoleCount>;
   using Coordinates=std::function<void(unsigned,std::span<SourceUvSampler::Coordinate>)>;
   virtual ~SourceMaterialRaster()=default;
