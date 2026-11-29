@@ -101,10 +101,17 @@ representability check preserves the project and destination file.
 Prepared base-color expressions preserve changing RGB and blend opacity
 when the fixed paint and source response are proportional in each changing
 channel. A stable mask is also supported when uniform source alpha and
-the full weight range certify unchanged threshold membership. Dynamic UV,
-moving cutouts, independent fixed and animated terms within one color or
-emission channel, outline lighting, transfers to a new atlas or topology,
-arbitrary affine placement and later pose changes require further work.
+the full weight range certify unchanged threshold membership. Standard and
+Editable VRM preserve texture-transform expressions for retained source
+roles alongside fixed Bake textures. Compiled roles use either a proven
+inverse coordinate transform for a shared target or texels invariant along
+the affected axis. The fallback texture coordinates sample the existing
+Bake directly. Native Open restores the complete embedded project. The
+generic Import Mesh route still needs support for MToon texture roles on
+UV2 through UV7. Motion in a varying, folded source texture, moving cutouts,
+independent fixed and animated terms within one color or emission channel,
+outline lighting, transfers to a new atlas or topology, arbitrary affine
+placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -117,6 +124,7 @@ arbitrary affine placement and later pose changes require further work.
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 [Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
+[Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

@@ -1,0 +1,181 @@
+{
+  "product_commit": "958f9b44325bb49b054cd64954ef57cba8bddc33",
+  "arc_152_case_regression_commit": "5abeb3e8f90d19a930f7d309a9ec2dd2653c84aa",
+  "scope": "Standard and Editable VRM 1.0 export of existing rigged MToon Bakes with UV texture expressions on both sides.",
+  "source_specifications": [
+    "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md#texturetransformbind",
+    "https://github.com/KhronosGroup/glTF/blob/main/extensions/2.0/Khronos/KHR_texture_transform/README.md"
+  ],
+  "fixtures": {
+    "atlas": [
+      64,
+      64
+    ],
+    "coverage": "Split TEXCOORD domains and a genuine UV0-only fixture, each with separate front and rear normals, original rig, expression bindings and editable native paint.",
+    "sampled_weights": [
+      [
+        0,
+        0
+      ],
+      [
+        0.25,
+        0.35
+      ],
+      [
+        0.8,
+        0.6
+      ],
+      [
+        1,
+        1
+      ]
+    ],
+    "fixed_roles": [
+      "base color",
+      "normal",
+      "emission",
+      "metallic roughness",
+      "occlusion"
+    ],
+    "authored_moving_roles": [
+      "rim and independent shade"
+    ],
+    "exact_native_restore": true,
+    "held_project_and_output_on_differing_targets_or_folded_texture_motion": true,
+    "rejected_wrong_texcoord_carrier_after_document_digest_rebinding": true,
+    "previous_export_and_scene_outputs_byte_identical": 73
+  },
+  "release_and_oracles": {
+    "Intel Arc A770": {
+      "linked_fixture_checks": 908,
+      "maximum_fixed_atlas_coordinate_error": 2.89874e-08,
+      "maximum_authored_rim_coordinate_error": 0.0,
+      "minimum_observed_expression_movement": 0.15625,
+      "standard_editable_and_reopen_are_covered": true
+    },
+    "Intel UHD 770": {
+      "linked_fixture_checks": 908,
+      "maximum_fixed_atlas_coordinate_error": 2.89874e-08,
+      "maximum_authored_rim_coordinate_error": 0.0,
+      "minimum_observed_expression_movement": 0.15625,
+      "standard_editable_and_reopen_are_covered": true
+    },
+    "Headless CPU oracle": {
+      "linked_fixture_checks": 890,
+      "maximum_fixed_atlas_coordinate_error": 2.89874e-08,
+      "maximum_authored_rim_coordinate_error": 0.0,
+      "minimum_observed_expression_movement": 0.15625,
+      "standard_editable_and_reopen_are_covered": true
+    },
+    "Focused address and undefined behavior sanitizer oracle": {
+      "linked_fixture_checks": 890,
+      "maximum_fixed_atlas_coordinate_error": 2.89874e-08,
+      "maximum_authored_rim_coordinate_error": 0.0,
+      "minimum_observed_expression_movement": 0.15625,
+      "standard_editable_and_reopen_are_covered": true
+    }
+  },
+  "new_export_sha256": {
+    "prepared-bake-avatar-uv/prepared-standard.vrm": "9bfa4a18f68524a6da37f77832ce2d158239e53d3300362eb627acbe80ea66fe",
+    "prepared-bake-avatar-uv/prepared-editable.vrm": "b48e0ece5a98022ea5151e78d4074242da3e4203f9c6765c61153a88eb4f977b",
+    "prepared-bake-avatar-uv0/prepared-standard.vrm": "d74062a989d820a2bb5c772db1ed1726003839d87f78c9778884258d03a6f397",
+    "prepared-bake-avatar-uv0/prepared-editable.vrm": "fed097fa65ae9d3854bdc5b2395bee055ca05e8e0a92602ae9249769528a1224"
+  },
+  "oneapi_arc_previous_iteration_regressions": 152,
+  "additional_arc_raster_checks": [
+    "emission-raster-compute",
+    "emission-raster-finite-compute",
+    "emission-raster-mapped-compute",
+    "source-material-raster-compute"
+  ],
+  "gpu_policy_checks": [
+    "application-missing-gpu",
+    "compute-missing-gpu",
+    "cpu-reference-install-refused",
+    "emission-raster-mapped-missing-gpu"
+  ],
+  "independent_opengl_sampler": {
+    "devices": [
+      "Intel Arc A770",
+      "Intel UHD 770"
+    ],
+    "checks_per_device": 94,
+    "uses_texture_coordinate_accessors_on_both_sides": true,
+    "fixed_atlas_maximum_byte_delta_between_extension_and_core_fallback": 0,
+    "rim_maximum_byte_delta_under_expression": 179,
+    "negative_control_wrong_carrier_maximum_byte_delta": 255
+  },
+  "scoped_sanitizers": {
+    "units": [
+      "tests/source-rig-bake.cpp",
+      "src/source-paint-export.cpp",
+      "src/export.cpp",
+      "src/emission-export.cpp",
+      "src/emission-package.cpp",
+      "src/vrm1-export.cpp",
+      "src/vrm1-metadata.cpp"
+    ],
+    "address_undefined_and_leak_detection": true
+  },
+  "schema_checks": 24,
+  "khronos_gltf_validator": [
+    {
+      "file": "prepared-bake-avatar-uv/prepared-standard.vrm",
+      "errors": 0,
+      "warnings": 4,
+      "warning_codes": [
+        "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+        "NODE_SKINNED_MESH_NON_ROOT"
+      ]
+    },
+    {
+      "file": "prepared-bake-avatar-uv/prepared-editable.vrm",
+      "errors": 0,
+      "warnings": 4,
+      "warning_codes": [
+        "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+        "NODE_SKINNED_MESH_NON_ROOT"
+      ]
+    },
+    {
+      "file": "prepared-bake-avatar-uv0/prepared-standard.vrm",
+      "errors": 0,
+      "warnings": 4,
+      "warning_codes": [
+        "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+        "NODE_SKINNED_MESH_NON_ROOT"
+      ]
+    },
+    {
+      "file": "prepared-bake-avatar-uv0/prepared-editable.vrm",
+      "errors": 0,
+      "warnings": 4,
+      "warning_codes": [
+        "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+        "NODE_SKINNED_MESH_NON_ROOT"
+      ]
+    }
+  ],
+  "three_vrm": {
+    "release": "3.6.0",
+    "three": "0.179.1",
+    "stock_shader_source": "https://github.com/pixiv/three-vrm/blob/v3.6.0/packages/three-vrm-materials-mtoon/src/shaders/mtoon.vert",
+    "loader_and_expression_manager_checks": 48,
+    "scope": "Transform state for all four packages, including exact zero change in compiled maps when the rim moves. The stock MToon shader uses UV0. Split-domain images require a renderer that honors each texture coordinate selector."
+  },
+  "native_wayland": {
+    "checks": 6,
+    "editable_export_byte_identical": true
+  },
+  "openxr": {
+    "checks": 23,
+    "synthetic_tracking_hardware_stereo": true,
+    "editable_export_byte_identical": true
+  },
+  "remaining": [
+    "Source textures folded into a varying Bake with independent UV motion.",
+    "General arbitrary distinct UV targets where the Bake varies along the corresponding axis.",
+    "Dome Sculpt Import Mesh of archive-free MToon files with roles on TEXCOORD_2 through TEXCOORD_7.",
+    "Physical OpenXR display and positive CUDA and ROCm device runs."
+  ]
+}

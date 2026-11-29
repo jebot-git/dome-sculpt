@@ -186,9 +186,22 @@ Changing mask alpha requires uniform source alpha and a proof that the
 entire expression weight range stays on one side of the cutoff. The
 blended and stable-mask fixtures recover the exact project, including its
 hidden editable paint layer. A failed proof preserves the prior file.
-Independent fixed and animated terms in the same base or emission channel,
-moving cutouts, UV expressions, transfers to new UVs or topology, arbitrary
-affine placements, later poses and outline lighting remain open.
+Prepared VRM 1.0 Bakes also preserve texture-transform expressions when the
+compiled atlas can stay fixed. An axis with a shared, nonzero expression
+scale and common offset uses inverse UV coordinates and a matching static
+texture transform. An axis with differing targets or a zero scale requires
+invariant baked texels. Retained MToon roles recover their original image,
+sampler and UV transform. Core glTF texture coordinates still point directly
+to the Bake atlas for viewers without the texture-transform extension.
+The portable exports reject source motion that would change a varying
+texture already folded into the Bake. The three-vrm 3.6.0 MToon shader uses
+UV0. The split-coordinate exports require a renderer that honors the UV
+selector for each texture. Native Open restores the embedded project exactly.
+Import Mesh still needs support for MToon roles on UV2 through UV7 when
+the embedded project is absent. Independent fixed and animated terms
+in the same base or emission channel, moving cutouts, transfers to new UVs
+or topology, arbitrary affine placements, later poses and outline lighting
+remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -201,6 +214,7 @@ affine placements, later poses and outline lighting remain open.
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 [Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
+[Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
