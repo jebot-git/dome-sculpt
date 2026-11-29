@@ -10,6 +10,7 @@ class NearestTriangles;
 }
 
 namespace dome::detail::key_mirror { class MirrorVertices; class MirrorTriangles; }
+namespace dome::detail::voxelize { class SignedDistance; }
 namespace dome::detail::mirror_overlap { class ReflectedBounds; }
 
 namespace dome::detail::weight_transfer {
@@ -77,6 +78,16 @@ public:
       hits[id[0]]=budgeted_search(view,points[id[0]],radius,counter,work,all_queries_fit);
     });
   }
+  void voxelize(SurfaceView view,const uint64_t *ray_inverses,voxelize::Grid grid,uint32_t first,size_t count,
+                voxelize::Progress *progress,uint64_t *distances,uint32_t *status,bool initialize){
+    queue_.parallel_for<voxelize::SignedDistance>(sycl::range<1>{count},[=](sycl::id<1> index){
+      const size_t i=index[0];
+      const auto flags=voxelize::evaluate<surface_ray::SoftPrecision>(
+          view,ray_inverses,grid,first+uint32_t(i),progress[i],distances[i],initialize);
+      if(flags)sycl::atomic_ref<uint32_t,sycl::memory_order::relaxed,sycl::memory_scope::device,
+          sycl::access::address_space::global_space>(*status).fetch_or(flags);
+    });
+  }
   void nearest(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
       retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
     queue_.parallel_for<retopo_surface::NearestTriangles>(sycl::range<1>{count},[=](sycl::id<1> index){
@@ -123,4 +134,11 @@ std::unique_ptr<Query> upload(const weight_transfer::Surface &surface){
   return std::make_unique<DeviceQuery<weight_transfer::SyclApi>>(surface);
 }
 
+}
+
+namespace dome::detail::voxelize {
+std::unique_ptr<Query> upload(const weight_transfer::Surface &surface,std::span<const uint64_t> ray_inverses,
+                              Grid grid){
+  return std::make_unique<DeviceQuery<weight_transfer::SyclApi>>(surface,ray_inverses,grid);
+}
 }

@@ -227,6 +227,31 @@ int main() try {
   require(
       hollow.at({0, 0, 0}) > 0 && hollow.at({3, 0, 0}) < 0,
       "Odd-even fill retains nested shell cavities and disconnected topology");
+  Mesh deep_shells;
+  for(unsigned shell=1;shell<=14;++shell){
+    const auto layer=cube(shell*.014f);
+    const auto first=uint32_t(deep_shells.positions.size());
+    deep_shells.positions.insert(deep_shells.positions.end(),layer.positions.begin(),layer.positions.end());
+    deep_shells.normals.insert(deep_shells.normals.end(),layer.normals.begin(),layer.normals.end());
+    for(auto corner:layer.indices)deep_shells.indices.push_back(first+corner);
+  }
+  size_t deep_checks=0;
+  VoxelizeOptions deep_options;
+  deep_options.voxel_size=.021f;
+  deep_options.cancelled=[&]{++deep_checks;return false;};
+  auto deep_field=mesh_to_volume(deep_shells,deep_options);
+  require(deep_field.at({0,0,0})>0&&deep_field.at({1,0,0})<0&&deep_field.at({3,0,0})>0&&
+              deep_field.at({5,0,0})<0&&deep_field.at({10,0,0})>0,
+          "Fourteen nested shells preserve ordered crossing parity beyond a single crossing buffer");
+  size_t cancelled_checks=0;
+  deep_options.cancelled=[&]{return ++cancelled_checks>deep_checks*3/4;};
+  rejects([&] {mesh_to_volume(deep_shells,deep_options);},
+          "Cancelling late in a multi-batch grid produces no partial voxel field");
+  auto thin_shell=cube(.2f);
+  for(auto &position:thin_shell.positions)position.x*=1e-6f;
+  const auto thin_field=mesh_to_volume(thin_shell,options);
+  require(thin_field.at({-1,0,0})>0&&thin_field.at({1,0,0})>0&&thin_field.at({0,0,0})<0,
+          "Extremely thin shells stay exterior outside their bounds even when ray crossings merge");
   options.max_grid_points = 100;
   rejects([&] { mesh_to_volume(mesh, options); },
           "Voxelization budget rejects oversized grids before evaluation");

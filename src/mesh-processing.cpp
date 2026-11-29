@@ -7,6 +7,7 @@
 #include "packed-material-query.hpp"
 #include "retopo-surface.hpp"
 #include "surface-closest-kernel.hpp"
+#include "voxelize-device.hpp"
 #include <bit>
 #include <limits>
 #include <map>
@@ -216,6 +217,7 @@ struct Bvh {
     nodes[index].right = right;
     return index;
   }
+#ifdef DOME_BAKE_RAY_REFERENCE
   double nearest(Vec3 p, int n, double best) const {
     auto &node = nodes[n];
     if (node.box.distance2(p) > best)
@@ -234,6 +236,7 @@ struct Bvh {
     best = nearest(p, a, best);
     return nearest(p, b, best);
   }
+#endif
   double closest_hit(Vec3 p, int n, double best, uint32_t &triangle,
                      Vec3 &position, std::array<float,3> &bary,
                      const SurfaceQueryOptions &options,
@@ -324,6 +327,7 @@ struct Bvh {
       }
     }
   }
+#ifdef DOME_BAKE_RAY_REFERENCE
   void intersections(Vec3 p, Vec3 d, int n, std::vector<double> &hits,
                      bool &edge) const {
     auto &node = nodes[n];
@@ -340,7 +344,7 @@ struct Bvh {
       auto h = cross(d, e2);
       double det = dot(e1, h);
       double scale = std::sqrt(double(dot(e1, e1)) * dot(e2, e2));
-      if (std::abs(det) < 1e-10 * scale)
+      if (det == 0 || std::abs(det) < 1e-10 * scale)
         continue;
       double inv = 1 / det;
       auto s = p - a;
@@ -378,6 +382,7 @@ struct Bvh {
     }
     return votes >= 2;
   }
+#endif
 };
 SurfaceHit packed_query_hit(const Mesh&mesh,uint32_t triangle,Vec3 position,std::array<float,3>bary,float distance){
     auto a = mesh.indices[triangle * 3], b = mesh.indices[triangle * 3 + 1],
@@ -1021,8 +1026,9 @@ Volume mesh_to_volume(const Mesh &m, const VoxelizeOptions &o) {
     grid *= n;
   }
   Volume::Voxels values;
+  const double surface_epsilon=double(o.voxel_size)*o.voxel_size*1e-12;
+#ifdef DOME_BAKE_RAY_REFERENCE
   size_t visited = 0;
-  double surface_epsilon = double(o.voxel_size) * o.voxel_size * 1e-12;
   for (int z = lo.z; z <= hi.z; z++)
     for (int y = lo.y; y <= hi.y; y++)
       for (int x = lo.x; x <= hi.x; x++) {
@@ -1030,13 +1036,63 @@ Volume mesh_to_volume(const Mesh &m, const VoxelizeOptions &o) {
           cancel(o.cancelled);
         Vec3 p{x * o.voxel_size, y * o.voxel_size, z * o.voxel_size};
         double d2 = tree.nearest(p, 0, INFINITY);
+        const bool within_bounds=p.x>=box.lo.x&&p.x<=box.hi.x&&p.y>=box.lo.y&&
+            p.y<=box.hi.y&&p.z>=box.lo.z&&p.z<=box.hi.z;
         float d = d2 <= surface_epsilon
                       ? 0
-                      : float(std::sqrt(d2)) * (tree.inside(p) ? -1 : 1);
+                      : float(std::sqrt(d2)) * (within_bounds&&tree.inside(p) ? -1 : 1);
         d = std::clamp(d, -margin, margin);
         if (d < margin)
           values.emplace(Int3{x, y, z}, d);
       }
+#else
+  using namespace detail::voxelize;
+  Grid lattice{lo,uint32_t(hi.x-lo.x+1),uint32_t(hi.y-lo.y+1),o.voxel_size,
+      {normalized({1,.37139067f,.5291772f}),normalized({.314159f,1,.271828f}),
+       normalized({.618033f,.414213f,1})},{},
+      std::bit_cast<uint64_t>(double(margin)*margin),std::bit_cast<uint64_t>(surface_epsilon)};
+  for(unsigned axis=0;axis<3;++axis){
+    const auto d=lattice.directions[axis];
+    lattice.inverse_directions[axis]={1/d.x,1/d.y,1/d.z};
+  }
+  auto device=[&]{
+    const auto nodes=retopo_nodes(tree,o.cancelled);
+    std::vector<uint64_t> ray_inverses(tree.order.size()*3);
+    for(uint32_t t=0;t<tree.order.size();++t){
+      if(t%512==0)cancel(o.cancelled);
+      const auto a=tree.point(t,0),e1=tree.point(t,1)-a,e2=tree.point(t,2)-a;
+      const double threshold=1e-10*std::sqrt(double(dot(e1,e1))*dot(e2,e2));
+      for(unsigned axis=0;axis<3;++axis){
+        const double determinant=dot(e1,cross(lattice.directions[axis],e2));
+        if(determinant!=0&&std::abs(determinant)>=threshold)
+          ray_inverses[size_t(t)*3+axis]=std::bit_cast<uint64_t>(1/determinant);
+      }
+    }
+    cancel(o.cancelled);
+    return upload({nodes,tree.order,m.indices,m.positions},ray_inverses,lattice);
+  }();
+  std::vector<uint64_t> distances(std::min<size_t>(grid,batch_capacity));
+  constexpr uint64_t interior=UINT64_C(1)<<63;
+  for(uint32_t first=0;first<grid;first+=uint32_t(distances.size())){
+    auto batch=std::span(distances).first(std::min<size_t>(distances.size(),grid-first));
+    device->evaluate(first,batch,o.cancelled);
+    for(uint32_t i=0;i<batch.size();++i){
+      if(i%128==0)cancel(o.cancelled);
+      const auto bits=batch[i],squared=bits&~interior;
+      if(squared>lattice.margin_squared)
+        throw std::runtime_error("The voxelization device returned an invalid distance");
+      const float magnitude=float(std::sqrt(std::bit_cast<double>(squared)));
+      const float signed_distance=bits&interior?-magnitude:magnitude;
+      if(signed_distance<margin){
+        const auto index=first+i;
+        const Int3 cell{lo.x+int(index%lattice.width),
+                        lo.y+int((index/lattice.width)%lattice.height),
+                        lo.z+int(index/(lattice.width*lattice.height))};
+        values.emplace(cell,signed_distance);
+      }
+    }
+  }
+#endif
   cancel(o.cancelled);
   return Volume::from_samples(o.voxel_size, std::move(values));
 }

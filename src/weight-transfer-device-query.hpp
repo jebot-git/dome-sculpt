@@ -4,6 +4,7 @@
 #include "weight-transfer-kernel.hpp"
 #include "retopo-surface-kernel.hpp"
 #include "weight-brush-kernel.hpp"
+#include "voxelize-kernel.hpp"
 #include <algorithm>
 #include <stdexcept>
 
@@ -276,6 +277,55 @@ public:
       check();
     }catch(...){api_.drain();throw;}
     return visits;
+  }
+};
+}
+
+namespace dome::detail::voxelize {
+template<class Api>
+class DeviceQuery final:public Query,private weight_transfer::DeviceSurface<Api> {
+  template<class T> using Buffer=typename weight_transfer::DeviceSurface<Api>::template Buffer<T>;
+  using weight_transfer::DeviceSurface<Api>::api_;
+  Grid grid_;
+  Buffer<uint64_t> ray_inverses_,distances_;
+  Buffer<Progress> progress_;
+  Buffer<uint32_t> status_;
+public:
+  DeviceQuery(const weight_transfer::Surface &surface,std::span<const uint64_t> ray_inverses,Grid grid):
+      weight_transfer::DeviceSurface<Api>(surface),grid_(grid),ray_inverses_(api_,ray_inverses.size()),
+      distances_(api_,batch_capacity),progress_(api_,batch_capacity),status_(api_,1){
+    try{
+      api_.upload(ray_inverses_.data,ray_inverses.data(),ray_inverses.size_bytes());
+      api_.wait();
+    }catch(...){api_.drain();throw;}
+  }
+
+  void evaluate(uint32_t first,std::span<uint64_t> distances,
+                const std::function<bool()> &cancelled) override {
+    if(distances.empty()||distances.size()>batch_capacity)
+      throw std::logic_error("Invalid voxelization device batch");
+    const auto stop=[&]{
+      if(cancelled&&cancelled())throw std::runtime_error("Voxelization cancelled");
+    };
+    try{
+      bool initialize=true;
+      uint32_t status;
+      do{
+        stop();
+        api_.reset(status_.data);
+        api_.voxelize(this->view_,ray_inverses_.data,grid_,first,distances.size(),
+                      progress_.data,distances_.data,status_.data,initialize);
+        api_.read(&status,status_.data,sizeof(status));
+        if(status&retopo_surface::invalid_triangle)
+          throw std::runtime_error("Degenerate closest triangle during voxelization");
+        if(status&retopo_surface::over_budget)
+          throw std::length_error("A voxel exceeded its surface traversal budget");
+        initialize=false;
+      }while(status&retopo_surface::pending_nodes);
+      stop();
+      api_.read(distances.data(),distances_.data,distances.size_bytes());
+      stop();
+    }catch(...){api_.drain();throw;}
   }
 };
 }

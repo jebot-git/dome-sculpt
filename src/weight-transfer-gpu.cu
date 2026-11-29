@@ -143,6 +143,15 @@ __global__ void closest_triangles(SurfaceView view,const Vec3 *points,float radi
     hits[id]=budgeted_search(view,points[id],radius,counter,work,all_queries_fit);
   }
 }
+__global__ void signed_voxels(SurfaceView view,const uint64_t *ray_inverses,voxelize::Grid grid,
+    uint32_t first,size_t count,voxelize::Progress *progress,uint64_t *distances,uint32_t *status,bool initialize){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count){
+    const auto flags=voxelize::evaluate<surface_ray::NativePrecision>(
+        view,ray_inverses,grid,first+uint32_t(i),progress[i],distances[i],initialize);
+    if(flags)atomicOr(status,flags);
+  }
+}
 __global__ void nearest_triangles(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
     retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
   const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
@@ -277,6 +286,13 @@ public:
     closest_triangles<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(view,points,radius,hits,count,visits,work,all_queries_fit);
     checked(DOME_GPU(GetLastError)());
   }
+  void voxelize(SurfaceView view,const uint64_t *ray_inverses,voxelize::Grid grid,uint32_t first,size_t count,
+                voxelize::Progress *progress,uint64_t *distances,uint32_t *status,bool initialize){
+    constexpr unsigned lanes=128;
+    signed_voxels<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        view,ray_inverses,grid,first,count,progress,distances,status,initialize);
+    checked(DOME_GPU(GetLastError)());
+  }
   void nearest(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
       retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
     constexpr unsigned lanes=128;
@@ -367,6 +383,12 @@ std::unique_ptr<Query> upload(const weight_transfer::Surface &surface){
 std::unique_ptr<TransferQuery> upload_transfer(const weight_transfer::Surface &surface,
     std::span<const Vec3> normals,TransferMetric metric){
   return std::make_unique<DeviceTransferQuery<weight_transfer::GpuApi>>(surface,normals,metric);
+}
+}
+namespace dome::detail::voxelize {
+std::unique_ptr<Query> upload(const weight_transfer::Surface &surface,std::span<const uint64_t> ray_inverses,
+                              Grid grid){
+  return std::make_unique<DeviceQuery<weight_transfer::GpuApi>>(surface,ray_inverses,grid);
 }
 }
 #undef DOME_GPU
