@@ -3,6 +3,7 @@
 // see docs/RIGGING.md for pinned source, copyright, license and deviations.
 #include "dome/rig.hpp"
 #include "automatic-humanoid-support.hpp"
+#include "morph-geometry.hpp"
 #include "morph-normal-basis.hpp"
 #include "skin-joint-transfer.hpp"
 #include "weight-transfer-device.hpp"
@@ -123,30 +124,6 @@ float segment_distance(Vec3 p, Vec3 a, Vec3 b) {
       p -
       (a + d * (q > 1e-20f ? std::clamp(dot(p - a, d) / q, 0.f, 1.f) : 0.f)));
 }
-void normals(Mesh &m, const std::function<bool()> &cancelled = {},
-             std::span<const uint32_t> groups = {}) {
-  m.normals.assign(m.positions.size(), {});
-  const auto representative=[&](uint32_t v){return groups.empty()?v:groups[v];};
-  for (size_t t = 0; t < m.indices.size(); t += 3) {
-    if (((t / 3) & 1023) == 0 && cancelled && cancelled())
-      throw std::runtime_error("Morph normal evaluation cancelled");
-    auto a = m.indices[t], b = m.indices[t + 1], c = m.indices[t + 2];
-    auto n =
-        cross(m.positions[b] - m.positions[a], m.positions[c] - m.positions[a]);
-    m.normals[representative(a)] += n;
-    m.normals[representative(b)] += n;
-    m.normals[representative(c)] += n;
-  }
-  for (size_t v = 0; v < m.normals.size(); ++v) {
-    if ((v & 1023) == 0 && cancelled && cancelled())
-      throw std::runtime_error("Morph normal evaluation cancelled");
-    // Group representatives are the lowest current vertex ID. In the
-    // original triangle order each face contributes once per original corner.
-    const auto r=representative(uint32_t(v));
-    m.normals[v]=r==v?normalized(m.normals[v]):m.normals[r];
-  }
-}
-
 } // namespace
 std::vector<uint32_t> detail::morph_seam_groups(std::span<const Vec3> positions,std::span<const uint32_t> origins,
     const SkinWeights *skin,const std::function<bool()> &cancelled){
@@ -1023,29 +1000,15 @@ Mesh MorphSet::evaluate(const Mesh &m, std::span<const float> weights) const {
 Mesh detail::evaluate_morph(const MorphSet &morphs,const Mesh &m,std::span<const float> weights,
     std::span<const uint32_t> normal_origins,const SkinWeights *skin,const std::function<bool()> &cancelled) {
   morphs.validate(m);
-  const auto &targets=morphs.targets;
-  if (weights.size() != targets.size())
-    throw std::invalid_argument("Morph value count mismatch");
+  const auto terms=active_morph_terms(morphs,weights);
   Mesh out = m;
-  bool active = false;
-  for (size_t t = 0; t < targets.size(); t++) {
-    if (!std::isfinite(weights[t]) || std::abs(weights[t]) > 10)
-      throw std::invalid_argument("Invalid morph weight");
-    // Zero-weight targets are the exact authored rest surface. Recomputing
-    // its normals would discard artist shading even without a position edit.
-    if (weights[t] == 0)
-      continue;
-    active = true;
-    for (size_t v = 0; v < m.positions.size(); v++) {
-      if((v&1023)==0)stop(cancelled);
-      out.positions[v] += targets[t].delta[v] * weights[t];
-    }
-  }
-  if (active && !std::equal(out.positions.begin(), out.positions.end(), m.positions.begin(),
-                           [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; })){
-    if(!normal_origins.empty())out.validate();
-    normals(out,cancelled,morph_seam_groups(out.positions,normal_origins,skin,cancelled));
-  }
+  if(!terms.empty())morph_geometry(out,terms,[&](const Mesh &posed)->std::optional<MorphNormalGroups>{
+    // The exact rest surface retains its authored normals even if active
+    // targets sum to zero. Seam grouping uses the evaluated vertices.
+    if(!morph_positions_changed(m,posed))return {};
+    if(!normal_origins.empty())posed.validate();
+    return MorphNormalGroups{morph_seam_groups(posed.positions,normal_origins,skin,cancelled),posed.positions.size()};
+  },cancelled);
   out.validate();
   return out;
 }
@@ -1062,16 +1025,12 @@ Mesh detail::morph_target_surface(const Mesh &m, const MorphSet &morphs, size_t 
   if (morphs.topology != morph_topology_id(m) || delta.size() != m.positions.size())
     throw std::invalid_argument("Morph target differs from its rest surface");
   Mesh result = m;
-  bool changed = false;
-  for (size_t v = 0; v < delta.size(); ++v) {
-    if ((v & 1023) == 0 && cancelled && cancelled())
-      throw std::runtime_error("Morph target evaluation cancelled");
-    result.positions[v] += delta[v];
-    const auto a = result.positions[v], b = m.positions[v];
-    changed |= a.x != b.x || a.y != b.y || a.z != b.z;
-  }
-  if (changed || basis == MorphNormalBasis::Geometry)
-    normals(result, cancelled);
+  const MorphTerm term{delta,1};
+  morph_geometry(result,std::span(&term,1),[&](const Mesh &posed)->std::optional<MorphNormalGroups>{
+    if(basis==MorphNormalBasis::Geometry||morph_positions_changed(m,posed))
+      return MorphNormalGroups{{},posed.positions.size()};
+    return {};
+  },cancelled);
   result.validate();
   return result;
 }

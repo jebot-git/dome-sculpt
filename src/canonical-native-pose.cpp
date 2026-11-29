@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "canonical-native-pose.hpp"
+#include "morph-geometry.hpp"
 #include "source-paint-pairing.hpp"
 #include "normal-frame-runtime.hpp"
 #include "skin-deformation.hpp"
@@ -60,23 +61,17 @@ std::shared_ptr<const CanonicalNativePose> CanonicalNativePose::create(
     auto copied=std::make_shared<DeformationState>(*rest);copied->skeleton=d->skeleton;copied->skin=d->skin;copied->morphs=d->morphs;copied->pose=d->pose;copied->morph_weights=d->morph_weights;out->evaluation_=std::move(copied);
   }
   out->posed_=*rest;
-  bool active=false;
   if(out->evaluation_&&out->evaluation_->morphs&&!out->evaluation_->morph_weights.empty()){
     const auto &e=*out->evaluation_;
-    for(size_t t=0;t<e.morph_weights.size();++t){const float w=e.morph_weights[t];if(w==0)continue;active=true;b.step(rest->positions.size());
-      for(size_t v=0;v<rest->positions.size();++v){if((v&1023)==0)b.stop();out->posed_.positions[v]+=e.morphs->targets[t].delta[v]*w;}
+    const auto terms=active_morph_terms(*e.morphs,e.morph_weights);
+    if(!terms.empty()){
+      b.step(terms.size()*rest->positions.size()+(rest->indices.size()+3071)/3072);
+      // Canonical smoothing follows the original vertex identities when
+      // editable UVs have split their current corner representation.
+      morph_geometry(out->posed_,terms,[&](const Mesh &){
+        return MorphNormalGroups{out->root_vertices_,root.positions.size()};
+      },options.cancelled);
     }
-  }
-  if(active){
-    // Native smoothing belongs to the original topology, not the duplicated
-    // editable UV vertices. Preserve the same face order and accumulation.
-    std::vector<Vec3> normals(root.positions.size());
-    for(size_t c=0;c<rest->indices.size();c+=3){if((c&1023)==0)b.step();const auto a=rest->indices[c],v=rest->indices[c+1],w=rest->indices[c+2];
-      const auto n=cross(out->posed_.positions[v]-out->posed_.positions[a],out->posed_.positions[w]-out->posed_.positions[a]);
-      normals[out->root_vertices_[a]]+=n;normals[out->root_vertices_[v]]+=n;normals[out->root_vertices_[w]]+=n;
-    }
-    for(auto &n:normals)n=normalized(n);
-    for(size_t v=0;v<rest->positions.size();++v){if((v&1023)==0)b.step();out->posed_.normals[v]=normals[out->root_vertices_[v]];}
   }
   if(out->evaluation_&&out->evaluation_->skeleton&&out->evaluation_->skin&&
       (!out->evaluation_->pose.empty()||out->evaluation_->skeleton->inverse_bind_override)){

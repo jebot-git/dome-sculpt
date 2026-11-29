@@ -4,6 +4,7 @@
 #include "source-rest-graph.hpp"
 #include "source-rigid-pose.hpp"
 #include "import-skin.hpp"
+#include "morph-geometry.hpp"
 namespace dome::detail {
 // Source skinning is MODEL-joint-world * IBM. The imported float mesh-space
 // inverse is a compatibility representation, not an extra glTF mesh transform.
@@ -69,7 +70,12 @@ inline std::optional<std::vector<Vec3>> source_skin_world_positions(
   // owner/count and finite affine values. Reuse it within this operation.
   const auto &binds=*skeleton.inverse_bind_override;std::vector<AffineTransform> matrices;matrices.reserve(local.size());
   for(size_t bone=0;bone<local.size();++bone){visit(visit,bone,1);matrices.push_back(model_to_output*world[bone]*AffineTransform(binds[bone]));}
-  auto morphed=surface.mesh;if(d->morphs&&!d->morph_weights.empty())morphed=d->morphs->evaluate(surface.mesh,d->morph_weights);
+  auto morphed=surface.mesh;
+  if(d->morphs&&!d->morph_weights.empty()){
+    const auto terms=active_morph_terms(*d->morphs,d->morph_weights);
+    if(!terms.empty())morph_geometry(morphed,terms,{},cancelled);
+    morphed.validate();
+  }
   std::vector<Vec3> positions;positions.reserve(morphed.positions.size());
   for(size_t vertex=0;vertex<morphed.positions.size();++vertex){if((vertex&1023)==0)stop();AffineVector position{};
     bool influenced=false;for(const auto &influence:d->skin->vertices[vertex]){if(!influence.weight)continue;influenced=true;const auto p=matrices.at(influence.joint).point(affine_vector(morphed.positions[vertex]));for(size_t axis=0;axis<3;++axis)position[axis]+=p[axis]*influence.weight;}

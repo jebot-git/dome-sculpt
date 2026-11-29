@@ -12,6 +12,38 @@
 #include "key-mirror-device-query.hpp"
 #include "key-mirror-overlap-device.hpp"
 #include "skin-deformation-device.hpp"
+#include "morph-geometry-device.hpp"
+
+namespace dome::detail::morph_device {
+namespace {
+struct SquareRoot {
+  __device__ float operator()(float x) const {return sqrtf(x);}
+};
+__global__ void blend_positions(Vec3 *p,const Vec3 *delta,const float *weights,size_t terms,size_t count){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count)p[i]=blend(p[i],delta,weights,i,count,terms);
+}
+__global__ void face_normals(const Vec3 *p,const uint32_t *indices,Vec3 *output,size_t first,size_t count){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count)output[first+i]=face(p,indices+3*(first+i));
+}
+__global__ void accumulate_normals(const Vec3 *faces,const uint32_t *corners,const uint32_t *offsets,
+    const uint32_t *groups,Vec3 *sums,size_t first,size_t count,uint32_t resume){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count){
+    const auto group=groups?groups[first+i]:uint32_t(first+i);
+    sums[group]=accumulate(faces,corners,offsets,group,resume,resume?sums[group]:Vec3{});
+  }
+}
+__global__ void vertex_normals(const Vec3 *sums,const uint32_t *groups,Vec3 *output,size_t first,size_t count){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count){
+    const auto v=first+i;
+    output[v]=unit_normal(sums[groups?groups[v]:v],SquareRoot{});
+  }
+}
+} // namespace
+} // namespace dome::detail::morph_device
 
 namespace dome::detail::skin_deformation {
 namespace {
@@ -145,6 +177,28 @@ public:
     wait();
   }
   void reset(uint32_t *value){checked(DOME_GPU(MemsetAsync)(value,0,sizeof(*value),stream_));}
+  void morph_blend(Vec3 *positions,const Vec3 *delta,const float *weights,size_t terms,size_t count){
+    constexpr unsigned lanes=128;
+    morph_device::blend_positions<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(positions,delta,weights,terms,count);
+    checked(DOME_GPU(GetLastError)());
+  }
+  void morph_faces(const Vec3 *positions,const uint32_t *indices,Vec3 *output,size_t first,size_t count){
+    constexpr unsigned lanes=128;
+    morph_device::face_normals<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(positions,indices,output,first,count);
+    checked(DOME_GPU(GetLastError)());
+  }
+  void morph_accumulate(const Vec3 *faces,const uint32_t *corners,const uint32_t *offsets,
+      const uint32_t *groups,Vec3 *sums,size_t first,size_t count,uint32_t resume){
+    constexpr unsigned lanes=128;
+    morph_device::accumulate_normals<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        faces,corners,offsets,groups,sums,first,count,resume);
+    checked(DOME_GPU(GetLastError)());
+  }
+  void morph_normals(const Vec3 *sums,const uint32_t *groups,Vec3 *output,size_t first,size_t count){
+    constexpr unsigned lanes=128;
+    morph_device::vertex_normals<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(sums,groups,output,first,count);
+    checked(DOME_GPU(GetLastError)());
+  }
   void skin_vertices(const skin_deformation::Joint *joints,const skin_deformation::Vertex *vertices,
       const Influence *influences,skin_deformation::Result *output,size_t count){
     constexpr unsigned lanes=128;
@@ -211,6 +265,12 @@ public:
 
 std::unique_ptr<Query> upload(const Surface &surface){return std::make_unique<DeviceQuery<GpuApi>>(surface);}
 } // namespace dome::detail::weight_transfer
+
+void dome::detail::morph_geometry(Mesh &mesh,std::span<const MorphTerm> terms,
+    const MorphNormalSelection &select,const std::function<bool()> &cancelled) {
+  weight_transfer::GpuApi api;
+  morph_device::run(api,mesh,terms,select,cancelled);
+}
 
 namespace dome::detail::skin_deformation {
 void apply(std::span<const Joint> joints,const Mesh &rest,const SkinWeights &weights,Mesh &posed,
