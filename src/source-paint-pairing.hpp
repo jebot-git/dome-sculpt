@@ -9,6 +9,7 @@
 #include "native-paint-sampling.hpp"
 #include "canonical-paint-sampling.hpp"
 #include "polygon-surface-owner.hpp"
+#include "texture-set-surface.hpp"
 namespace dome::detail {
 // Call after holder validation. A retained paint needs its OWN interpretation;
 // a current object or a neighboring Origin cannot authenticate that before-state.
@@ -25,10 +26,13 @@ inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBi
   const auto color_recipe=binding?binding->color_preparation:nullptr;
   const auto normal_recipe=binding?binding->normal_preparation:nullptr;
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
-     !paint->baked()->maps.mtoon_normal.rgba.empty()&&
-     (!paint->source_sampling_prepared()||!paint->valid_source_sampling_attachment()||!appearance||
-      !binding||!binding->has_mtoon||!binding->normal_frames||!binding->normal_frames->pbr||!binding->normal_frames->mtoon))
-    throw std::invalid_argument("Paired Mikk normals lost their actual original-source and material frames");
+     !paint->baked()->maps.mtoon_normal.rgba.empty()){
+    const bool original=paint->source_sampling_prepared()&&paint->valid_source_sampling_attachment()&&
+        binding&&binding->has_mtoon&&binding->uv_origin&&binding->normal_frames&&
+        binding->normal_frames->pbr&&binding->normal_frames->mtoon;
+    if(!original&&!native_texture_set_mtoon(paint,appearance,binding))
+      throw std::invalid_argument("Paired Mikk normals lost their actual source and material frames");
+  }
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::NativeAttributes&&
      (!binding||!binding->native_paint_sampling||!binding->native_paint_frames||!binding->normal_frames||
       !binding->normal_frames->pbr||binding->normal_frames->pbr->tangents.empty()||appearance))

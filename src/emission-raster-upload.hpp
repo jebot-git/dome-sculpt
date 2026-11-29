@@ -53,6 +53,7 @@ private:
           bake_uv_maps_.orm=upload(std::span(bake.maps.metal_rough.rgba));
           bake_uv_maps_.coverage=upload(std::span(bake.coverage));
           bake_uv_maps_.normals[0]=upload(std::span(bake.maps.normal.rgba));
+          bake_uv_maps_.normals[1]=upload(std::span(bake.maps.mtoon_normal.rgba));
           bake_uv_maps_.pbr=upload(std::span(bake.maps.pbr_color.rgba));
           if(!retopo_bake_.physical)bake_uv_maps_.legacy=upload(std::span(bake.maps.emission.rgba));
         }else retopo_bake_staged_=allocate<RetopoBakeTexel>(4*bake_uv_capacity_);

@@ -58,12 +58,13 @@ public:
     uint8_t coverage=0,invalid_normal=0;
   };
   struct RetopoBakeTexel {
-    uint8_t color[4]{},orm[3]{},legacy[3]{},normal[3]{},pbr[4]{},coverage=0;
+    uint8_t color[4]{},orm[3]{},legacy[3]{},normal[3]{},pbr[4]{},coverage=0,mtoon_normal[3]{};
     BakedEmissionSample emission{};
   };
   struct RetopoBakePixel {
     std::array<float,13> material{};
     std::array<float,4> pbr{};
+    std::array<float,3> mtoon_normal{};
     float coverage=0;
     BakedEmissionSample emission{};
   };
@@ -163,7 +164,7 @@ struct BakeUvMaps {
   const uint8_t *pbr=nullptr;
 };
 struct RetopoBakeFormat {
-  bool normals=false, resolved=false, physical=false, imported_overlay=false;
+  bool normals=false, resolved=false, physical=false, imported_overlay=false, paired_normals=false;
 };
 struct BakeUvGeometry {
   const EmissionRasterDevice::BakeUvTriangle *triangles=nullptr;

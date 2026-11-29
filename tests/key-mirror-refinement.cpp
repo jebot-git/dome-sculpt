@@ -25,6 +25,8 @@ namespace allocation=mirror_failure;
 #include "polygon-conversion.hpp"
 #include "polygon-surface-transfer.hpp"
 #include "source-bake-normal.hpp"
+#include "source4-baked.hpp"
+#include "texture-set-resample.hpp"
 #include "normal-frame-runtime.hpp"
 #include "emission-export.hpp"
 #include "emission-paint-access.hpp"
@@ -1997,6 +1999,158 @@ Scene refined_mtoon_retopology_guide(const std::filesystem::path &file,RetopoToo
   return source;
 }
 
+Scene refined_mtoon_baked_guide(const std::filesystem::path &file){
+  auto scene=refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint);
+  const auto id=scene.active().id;
+  const auto posed=scene.active().deformation;
+  auto rest=std::make_shared<DeformationState>(*posed);
+  std::ranges::fill(rest->morph_weights,0.f);
+  scene.active().deformation=rest;
+  const auto donor=scene.duplicate(id);
+  auto &source=scene.object(donor);
+  auto material=std::make_shared<SourceMaterialBindings>(*source.material_bindings);
+  material->material.parameters.normal_scale=.22f;
+  source.material_bindings=std::move(material);
+  source.material.emissive={7.f,.0025f,2.f};
+  source.visible=false;
+  scene.select(id);
+  ObjectBakeSettings settings;
+  settings.corresponding_topology=true;
+  settings.ao_samples=0;
+  settings.padding=2;
+  bake_object(scene,donor,settings);
+  auto &guide=scene.active();
+  check(guide.painted->baked()&&guide.painted->baked()->emission_field&&
+        !guide.painted->baked()->maps.mtoon_normal.rgba.empty()&&
+        guide.painted->baked()->maps.normal.rgba!=guide.painted->baked()->maps.mtoon_normal.rgba,
+        "Actual Bake creates distinct normal roles and FLOAT radiance on a refined MToon target");
+  // Protected coverage exercises weighted filtering instead of a full hit.
+  auto bake=*guide.painted->baked();
+  for(size_t i=0;i<bake.coverage.size();++i)
+    if(bake.coverage[i])bake.coverage[i]=i%3==0?71:211;
+  guide.painted=guide.painted->snapshot();
+  guide.painted->clear_bake();
+  guide.painted=install_source_bake(*guide.painted,std::move(bake),{});
+  guide.deformation=posed;
+  scene.validate();
+  return scene;
+}
+
+void refined_mtoon_baked_retopology(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  auto source=refined_mtoon_baked_guide(out/"original.glb");
+  const auto &guide=source.active();
+  const auto id=guide.id;
+  const auto original=source.encode();
+  auto cleared=source.snapshot();
+  cleared.active().painted=cleared.active().painted->snapshot();
+  cleared.active().painted->clear_bake();
+  const auto patch=refined_guide_patch(source);
+  auto scene=source.snapshot();
+  const auto target=publish_retopology(scene,patch,id,{});
+  publish_retopology(cleared,patch,id,{});
+  const auto &after=scene.active();
+  check(after.painted->baked()&&after.painted->baked()->emission_field&&after.bake_recipe==guide.bake_recipe&&
+        after.painted->baked()->maps.normal.rgba!=after.painted->baked()->maps.mtoon_normal.rgba&&
+        scene.object(id).painted->baked()==guide.painted->baked()&&source.encode()==original,
+        "Retopology preserves both normal planes and FLOAT Bake without touching the refined guide");
+  const auto &bake=*after.painted->baked();
+  const auto &old=*guide.painted->baked();
+  const auto &paint=*after.painted;
+  const auto &source_paint=*guide.painted;
+  const auto &mesh=paint.mesh();
+  const auto pose=guide.deformation->preview(source_paint.mesh());
+  const auto old_frame=AffineInteractionFrame(source.world_matrix(id));
+  const auto new_frame=AffineInteractionFrame(scene.world_matrix(target));
+  const SurfaceQuery query(pose);
+  const auto old_tangent=tangent_corners(pose),new_tangent=tangent_corners(mesh);
+  const auto basis=[](const Mesh &m,std::span<const Tangent> tangents,const AffineInteractionFrame &frame,
+                      size_t face,std::array<float,3> w){
+    std::array<NormalBakeVertex,3> corners;
+    for(size_t k=0;k<3;++k){
+      const auto c=face*3+k;
+      const auto t=placed_tangent(frame,tangents[c]);
+      corners[k]=normal_bake_vertex(placed_normal(frame,m.normals[m.indices[c]]),{t[0],t[1],t[2]},t[3],
+          NormalVertexBitangent::RawCross);
+    }
+    return normal_bake_basis(corners,{w[0],w[1],w[2]},NormalFragmentBasis::RawColumns);
+  };
+  const auto inside=EmissionExportAccess::writable_padding(paint);
+  const auto source_padding=EmissionExportAccess::writable_padding(source_paint);
+  double max_normal_error=0,max_coverage_error=0;
+  size_t samples=0,distinct=0;
+  for(size_t at=0;at<inside.size();++at){
+    if(inside[at]!=int32_t(at)||!bake.coverage[at])continue;
+    const auto [f,w]=EmissionExportAccess::writable_sample(paint,at);
+    if(std::ranges::min(w)<.12f)continue;
+    Vec3 p{};
+    for(size_t k=0;k<3;++k)p+=mesh.positions[mesh.indices[3*f+k]]*w[k];
+    const auto point=new_frame.world().point({p.x,p.y,p.z});
+    const auto nearest=query.nearest_result({float(point[0]),float(point[1]),float(point[2])},old_frame.world(),
+                                            SurfaceQueryOptions{.closest_maximum=.005f});
+    if(!nearest)throw std::runtime_error("Projected Bake sample is outside its authored guide");
+    const auto &hit=nearest->surface;
+    std::array<float,2> uv{};
+    for(size_t k=0;k<3;++k){
+      const auto q=pose.uv[pose.indices[3*hit.triangle+k]];
+      for(size_t axis=0;axis<2;++axis)uv[axis]+=q[axis]*hit.barycentric[k];
+    }
+    const auto taps=paint_bilinear_taps(source_paint.resolution(),uv,source_padding,false);
+    const auto before_basis=basis(pose,old_tangent,old_frame,hit.triangle,hit.barycentric);
+    const auto after_basis=basis(mesh,new_tangent,new_frame,f,w);
+    std::array<Vec3,2> directions;
+    for(size_t role=0;role<2;++role){
+      const auto &input=role?old.maps.mtoon_normal:old.maps.normal;
+      const auto &output=role?bake.maps.mtoon_normal:bake.maps.normal;
+      Vec3 normal{};
+      float coverage=0;
+      for(const auto &tap:taps){
+        const auto *rgba=input.rgba.data()+tap.texel*4;
+        const float amount=float(tap.weight)*old.coverage[tap.texel]/255.f;
+        coverage+=amount;
+        normal+=Vec3{rgba[0]/127.5f-1,rgba[1]/127.5f-1,rgba[2]/127.5f-1}*amount;
+      }
+      const auto expected=normalized(before_basis.t*normal.x+before_basis.b*normal.y+before_basis.n*normal.z);
+      const auto *p=output.rgba.data()+at*4;
+      auto actual=normal_bake_evaluate(after_basis,{p[0],p[1],p[2],p[3]});
+      directions[role]=actual;
+      max_normal_error=std::max(max_normal_error,std::atan2(double(length(cross(expected,actual))),double(dot(expected,actual))));
+      max_coverage_error=std::max(max_coverage_error,std::abs(bake.coverage[at]/255.-coverage));
+    }
+    distinct+=length(directions[0]-directions[1])>.05f;
+    ++samples;
+  }
+  std::cout<<"PAIRED_RETOPO samples="<<samples<<" distinct="<<distinct<<" coverage_error="<<max_coverage_error
+           <<" normal_error_radians="<<max_normal_error<<std::endl;
+  check(samples>100&&distinct>100&&max_coverage_error<.0021&&max_normal_error<.02,
+        "Both roles reproduce the weighted posed normal within their encoding bounds");
+  const auto native=out/"patch.dsculpt";
+  scene.save(native);
+  auto reopened=Scene::load(native);
+  check(reopened.encode()==scene.encode(),"Cold Open preserves the baked guide and editable patch exactly");
+  auto next=patch;next.subdivide_edge(next.edges().begin()->first);
+  publish_retopology(reopened,next,id,{});
+  check(reopened.active().painted->baked()&&reopened.active().painted->baked()->emission_field&&
+        !reopened.active().painted->baked()->maps.mtoon_normal.rgba.empty(),
+        "A subsequent topology change carries both normal roles and FLOAT Bake");
+  Document document;document.replace(scene.snapshot());
+  const auto editable=out/"patch-editable.glb";
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(editable).encode()==scene.encode(),"Editable GLB reopens both raw normal planes and the guide");
+  document.clear_bake();
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
+        "Clear Bake completes through the normal asset worker");
+  const auto current=document.copy_scene();
+  const auto &paint_after=*current.active().painted;
+  const auto &plain=*cleared.active().painted;
+  check(!paint_after.baked()&&paint_after.source_maps()->normal.image->rgba==plain.source_maps()->normal.image->rgba&&
+        current.active().material_bindings->roles[size_t(MToonSlot::Normal)].image->rgba==
+        cleared.active().material_bindings->roles[size_t(MToonSlot::Normal)].image->rgba&&
+        std::ranges::equal(paint_after.layers(),paint.layers(),[](const auto &a,const auto &b){return a.tiles==b.tiles;})&&
+        document.undo()&&document.copy_scene().encode()==scene.encode(),
+        "Clear Bake reveals the same intrinsic textures and layer bytes, and Undo restores both planes");
+}
+
 void refined_mtoon_retopology_workflow(const std::filesystem::path &out,RetopoToonCase mode){
   std::filesystem::create_directories(out);
   auto source=refined_mtoon_retopology_guide(out/"original.glb",mode);
@@ -2699,9 +2853,15 @@ int main(int argc,char **argv) try {
     refined_mtoon_retopology_workflow(out/"two-sided",RetopoToonCase::TwoSided);
     return 0;
   }
-  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"){
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-baked-retopology"){
+    refined_mtoon_baked_retopology(argv[2]);
+    return 0;
+  }
+  if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||
+               std::string_view(argv[1])=="--refined-mtoon-baked-retopology-xr-fixture")){
     auto file=std::filesystem::path(argv[2]);file.replace_extension(".glb");
-    auto fixture=refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint);
+    auto fixture=std::string_view(argv[1])=="--refined-mtoon-baked-retopology-xr-fixture"?
+        refined_mtoon_baked_guide(file):refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint);
     auto &guide=fixture.active();
     guide.group=0;
     guide.affine_edit.reset();
@@ -2726,6 +2886,13 @@ int main(int argc,char **argv) try {
           std::ranges::equal(paint.layers(),guide.painted->layers(),[](const auto &a,const auto &b){
             return a.id==b.id&&a.name==b.name&&a.visible==b.visible&&a.opacity==b.opacity;
           }),"Native Apply saves the independent projected material roles and editable layers");
+    if(guide.painted->baked()){
+      const auto &bake=paint.baked();
+      check(bake&&bake->emission_field&&!bake->maps.mtoon_normal.rgba.empty()&&
+            bake->maps.mtoon_normal.rgba!=bake->maps.normal.rgba&&retained.painted->baked()&&
+            retained.painted->baked()->maps.mtoon_normal.rgba==guide.painted->baked()->maps.mtoon_normal.rgba,
+            "Native Apply retains both baked normal roles, FLOAT emission and the guide's original Bake");
+    }
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--xr-refined-mtoon-fixture"){

@@ -345,7 +345,8 @@ bool retopo_sampled_cell(std::span<const uint8_t> sampled,uint32_t r,uint32_t x,
 std::shared_ptr<const Image> compose_mtoon_baked_normal(const TextureSetView &field,
     const TextureMaps &maps,const MToonMaterial &effective,double &bound,const TextureSetLimits &limits,
     std::span<const uint8_t> sampled={}){
- const auto &normal=maps.baked_normal,&coverage=maps.baked_coverage;
+ const auto &normal=maps.mtoon_normal.rgba.empty()?maps.baked_normal:maps.mtoon_normal;
+ const auto &coverage=maps.baked_coverage;
  const auto r=field.painted->resolution();
  normal.validate();coverage.validate();
  if(normal.width!=r||normal.height!=r||coverage.width!=r||coverage.height!=r)
@@ -740,6 +741,17 @@ bool raw_bake_normal(TextureSetGridMode mode,const BakedTextures *bake) {
  return (mode==TextureSetGridMode::NativeLdr||mode==TextureSetGridMode::NativeMToonHdr)&&
      bake&&!bake->maps.normal.rgba.empty();
 }
+void add_mtoon_bake_preview(TextureMaps &maps,const BakedTextures &bake,const SparseExportGrid &grid,
+                            const TextureSetLimits &limits){
+ if(bake.maps.mtoon_normal.rgba.empty())return;
+ const auto r=grid.resolution;
+ maps.mtoon_normal={r,r,std::vector<uint8_t>(grid.padding.size()*4)};
+ for(size_t at=0;at<grid.padding.size();++at){
+  if((at&4095)==0)stop(limits);
+  const auto owner=grid.padding[at];
+  if(owner>=0)std::copy_n(bake.maps.mtoon_normal.rgba.data()+size_t(owner)*4,4,maps.mtoon_normal.rgba.data()+at*4);
+ }
+}
 
 paint_compute::Input material_grid_input(const PaintedMesh &paint,const Material &material,
     const SparseExportGrid &grid,const TextureSetLimits &limits,TextureSetGridMode mode){
@@ -826,6 +838,7 @@ std::shared_ptr<TextureMaps> composite_device_grid(const PaintedMesh &paint,cons
   maps->baked_base=bake;
   maps->baked_normal={r,r,std::move(result.normals)};
   maps->baked_coverage=coverage_image(true);
+  add_mtoon_bake_preview(*maps,*bake,grid,limits);
  }
  for(size_t at=0;at<count;++at){
   if((at&4095)==0)stop(limits);
@@ -848,6 +861,7 @@ void charge_native_grid(const PaintedMesh &paint,const SparseExportGrid &grid,si
  const bool legacy_emission=legacy_grid(mode);
  const bool raw=raw_bake_normal(mode,baked.get());
  charge(work,count,legacy_emission?7+2*raw:typed?7:normal?4:3,limits.maximum_work);
+ if(raw&&!baked->maps.mtoon_normal.rgba.empty())charge(work,count,4,limits.maximum_work);
  for(size_t at=0;at<count;++at){
   if((at&4095)==0)stop(limits);
   const auto owner=grid.padding[at];
@@ -936,8 +950,9 @@ size_t native_material_grid_bytes(const PaintedMesh &paint,TextureSetGridMode mo
  const auto r=paint.resolution();
  const auto &baked=paint.baked();
  const bool normal=mode==TextureSetGridMode::NativeHdr&&baked&&!baked->maps.normal.rgba.empty();
- const auto channels=mode==TextureSetGridMode::NativeMToonHdr?20:
-     legacy_grid(mode)?20+8*raw_bake_normal(mode,baked.get()):normal?12:8;
+ const auto pair=raw_bake_normal(mode,baked.get())&&!baked->maps.mtoon_normal.rgba.empty();
+ const auto channels=(mode==TextureSetGridMode::NativeMToonHdr?20:
+     legacy_grid(mode)?20+8*raw_bake_normal(mode,baked.get()):normal?12:8)+4*pair;
  return sizeof(TextureMaps)+size_t(r)*r*channels+size_t(r/PaintTile::size)*(r/PaintTile::size)*sizeof(uint16_t);
 }
 
@@ -998,6 +1013,7 @@ std::shared_ptr<TextureMaps> compile_native_material_grid(const PaintedMesh &pai
   maps->baked_base=baked;
   for(auto *image:{&maps->baked_normal,&maps->baked_coverage})
    *image={grid.resolution,grid.resolution,std::vector<uint8_t>(count*4)};
+  add_mtoon_bake_preview(*maps,*baked,grid,limits);
  }
  if(legacy_emission){
   maps->emission={grid.resolution,grid.resolution,std::vector<uint8_t>(count*4)};
@@ -1938,7 +1954,8 @@ std::shared_ptr<const Image> compile_mixed_retopo_normal(const TextureSetView &f
   charge(sampling_bytes,size_t(width)+height+2,sizeof(double),remaining.maximum_bytes);
   sampled=retopo_sampled_cells(mesh,retopo_lattice_knots(width),retopo_lattice_knots(height),remaining);
  }
- const mtoon_normal_raster::Input input{role.image.get(),maps.baked_normal,maps.baked_coverage,
+ const auto &normal=maps.mtoon_normal.rgba.empty()?maps.baked_normal:maps.mtoon_normal;
+ const mtoon_normal_raster::Input input{role.image.get(),normal,maps.baked_coverage,
      width,height,effective.parameters.normal_scale,sampled};
  charge(bytes,1,mtoon_normal_raster::device_bytes(input),remaining.maximum_bytes);
  auto image=std::make_shared<Image>(Image{width,height,std::vector<uint8_t>(count*4)});

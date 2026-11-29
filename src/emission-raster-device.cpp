@@ -368,6 +368,7 @@ size_t retopo_bake_resident_bytes(const BakedTextures &bake,size_t triangles,siz
   const auto &maps=bake.maps;
   return sizeof(paint_compute::Quantization)+bake.coverage.size()*5+
       maps.color.rgba.size()+maps.metal_rough.rgba.size()+maps.pbr_color.rgba.size()+maps.normal.rgba.size()+
+      maps.mtoon_normal.rgba.size()+
       (bake.emission_field?bake.emission_field->storage_bytes():maps.emission.rgba.size())+
       2*triangles*sizeof(Device::BakeUvTriangle)+
       2*capacity*(sizeof(Device::BakeUvPoint)+sizeof(Device::RetopoBakePixel));
@@ -389,7 +390,8 @@ std::unique_ptr<EmissionRasterDevice> create_retopo_bake_device(const BakedTextu
   input.bake_uv_maps=&bake;
   input.bake_uv_source=source;
   input.retopo_bake=emission_raster::RetopoBakeFormat{!bake.maps.normal.rgba.empty(),
-      bake.color_interpretation==BakedColorInterpretation::ResolvedPbr,bool(bake.emission_field),imported_overlay};
+      bake.color_interpretation==BakedColorInterpretation::ResolvedPbr,bool(bake.emission_field),imported_overlay,
+      !bake.maps.mtoon_normal.rgba.empty()};
   if(bake.emission_field&&!source.triangles.empty()){
     input.physical_bake=true;
     input.bake=bake.emission_field->storage();

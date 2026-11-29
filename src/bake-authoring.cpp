@@ -22,6 +22,7 @@
 #include "source4-baked.hpp"
 #include "source-bake-normal.hpp"
 #include "texture-set-bake.hpp"
+#include "texture-set-surface.hpp"
 #include "texture-set-field-source.hpp"
 #include "polygon-surface-paint.hpp"
 #include "polygon-surface-preview.hpp"
@@ -242,6 +243,11 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const auto check=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake source capture cancelled");};
   check();
   const bool source_affine=scene.has_affine_placement(source.id);
+  if(!source.appearance&&source.painted&&source.painted->baked()&&
+     source.painted->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+     !source.painted->baked()->maps.mtoon_normal.rgba.empty()&&
+     !source.painted->source_sampling_prepared())
+    throw std::invalid_argument("Native paired MToon Bake requires an independent donor normal adapter");
   if((source.texture_sets||source_affine)&&!detail::bake_source_supported(source,source_affine))
     throw std::logic_error("A Bake source needs an eligible material and normal frame adapter");
   if(!source.texture_sets&&source.mesh_active&&source.painted&&
@@ -789,8 +795,12 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   };
   if(retained_recipient&&!split_recipient)encode_retained(options);
   if(separate_normal_pass&&progress)options.progress=[&](float value){progress(.1f+.4f*value);};
-  const bool paired_canonical=!recipient&&!prepared_normals&&target.appearance&&
-      target.material_bindings&&target.material_bindings->has_mtoon&&target.painted->source_sampling_prepared()&&
+  const bool framed_mtoon=target.material_bindings&&target.material_bindings->has_mtoon&&
+      target.material_bindings->normal_frames&&target.painted->source_sampling_prepared();
+  const bool native_mtoon=detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
+      target.material_bindings.get())&&target.material_bindings->material.version()==MToonVersion::V1;
+  const bool paired_canonical=!recipient&&!prepared_normals&&!separate&&
+      (framed_mtoon||native_mtoon)&&
       (have_mtoon_source||
        (old_bake&&!old_bake->maps.mtoon_normal.rgba.empty()));
   auto result = native_attributes?detail::bake_mesh_native_attributes(low_mesh,high,options,

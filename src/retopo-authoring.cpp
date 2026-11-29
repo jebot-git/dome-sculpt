@@ -35,6 +35,14 @@ Vec3 vec(ob::Vec3 p) { return {p.x, p.y, p.z}; }
 void stop(const std::function<bool()> &cancelled) {
   if (cancelled && cancelled()) throw std::runtime_error("Retopology cancelled");
 }
+bool mtoon_bake_backfaces(const SourceMaterialBindings *binding,const Material &material){
+  if(!binding||!binding->has_mtoon||binding->material.version()!=MToonVersion::V1)return false;
+  const auto &parameters=binding->material.parameters;
+  const bool double_sided=material.double_sided!=binding->native_reference.double_sided
+      ?material.double_sided:parameters.cull!=MToonCull::Back;
+  return double_sided||(parameters.outline!=MToonOutline::None&&parameters.outline_width>0&&
+                        parameters.outline_cull!=MToonCull::Back);
+}
 TopologyID selected_edge(const RetopoMesh &mesh, std::span<const TopologyID> selected,
                          const std::function<bool()> &cancelled, bool required = true, bool *incident = nullptr) {
   if (selected.size() != 2) { if (!required) return 0; throw std::runtime_error("Select two boundary-edge endpoints before extruding"); }
@@ -884,7 +892,8 @@ public:
       return reproject_color(old_paint,material,*old_material,deformation,projection);
     if (!old_sets && old_material && detail::native_texture_set_mtoon(&old_paint,nullptr,old_material.get())) {
       auto paint = grid_for(old_paint.resolution())->snapshot();
-      detail::TextureSetPaintAccess::reproject_retopology(old_paint,*paint,projection,false,nullptr,nullptr,true);
+      detail::TextureSetPaintAccess::reproject_retopology(old_paint,*paint,projection,false,nullptr,nullptr,true,
+          mtoon_bake_backfaces(old_material.get(),material));
       auto binding = detail::TextureSetPaintAccess::reproject_retopology_roles(old_paint,*paint,material,old_material,projection);
       return {std::move(paint),std::move(deformation),std::move(binding),{}};
     }
@@ -1130,7 +1139,8 @@ private:
             detail::TextureSetPaintAccess::reproject_retopology(source, *output, projection, false, &field);
             return detail::RetopoTextureField{std::move(output),{},binding->physical_emission};
           }
-          detail::TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding));
+          detail::TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding),
+              mtoon_bake_backfaces(binding.get(),field.material));
           if (!binding) return detail::RetopoTextureField{std::move(output),{}, {}};
           return detail::RetopoTextureField{output,detail::TextureSetPaintAccess::reproject_retopology_roles(
               source,*output,field.material,binding,projection), {}};
@@ -1349,7 +1359,8 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
           budget,{},true,previous.deformation.get());
       if (binding->has_mtoon)
         material=detail::TextureSetPaintAccess::reproject_retopology_roles(*previous.painted,*painted,previous.material,binding,projection,&previous);
-      detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,binding->has_mtoon);
+      detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,
+          binding->has_mtoon,mtoon_bake_backfaces(binding.get(),previous.material));
       recipe = previous.bake_recipe;
     } else if (project_materials || native) {
       const auto world=scene.world_matrix(source);

@@ -39,7 +39,8 @@ bool can_resize_retained_texture_grid(const TextureSetView &) noexcept;
 TextureSetLimits native_texture_grid_limits();
 inline bool resizable_canonical_bake(const BakedTextures *bake) noexcept {
   return !bake || (!bake->normal_authority && !bake->normal_field &&
-                    bake->normal_interpretation == BakedNormalInterpretation::CanonicalMikk);
+                    bake->normal_interpretation == BakedNormalInterpretation::CanonicalMikk &&
+                    bake->maps.mtoon_normal.rgba.empty());
 }
 inline bool resizable_native_uv_bake(const BakedTextures *bake) noexcept {
   return resizable_canonical_bake(bake) ||

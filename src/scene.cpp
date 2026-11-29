@@ -344,7 +344,8 @@ void Scene::validate(bool deep_sources) const {
     detail::polygon_color_owner(polygon.get(),preparation.get(),deep_sources);
     const auto normal_projection=paint?paint->normal_projection():nullptr;
     const auto normal_preparation=binding?binding->normal_preparation:nullptr;
-    if((paint&&paint->baked()&&paint->baked()->normal_field)||(binding&&binding->canonical_paint_sampling))
+    if((paint&&paint->baked()&&(paint->baked()->normal_field||!paint->baked()->maps.mtoon_normal.rgba.empty()))||
+        (binding&&binding->canonical_paint_sampling))
       detail::source_paint_pairing(source_view?source_view.get():paint.get(),binding.get(),appearance.get(),deep_sources);
     if(bool(normal_projection)!=bool(normal_preparation))throw std::invalid_argument("Current normal projection and retained interpretation differ");
     if(normal_projection){
@@ -1158,7 +1159,12 @@ Scene Scene::decode_owning(const nlohmann::json &j,
           storage+=baked.at("pbr_color").get_binary().size();
         }
         if(bv==4&&version<21)throw std::invalid_argument("Retained normal detail requires Scene21");
-        if(bv==3||bv==4){if(version<15||!baked.at("mtoon_normal").is_binary())throw std::invalid_argument("Prepared baked normals require Scene15");storage+=baked.at("mtoon_normal").get_binary().size();}
+        if(bv==3||bv==4){
+          const bool native_pair=bv==3&&baked.at("normal_interpretation")=="native-paired-mikk-v1";
+          if(version<(native_pair?8u:15u)||!baked.at("mtoon_normal").is_binary())
+            throw std::invalid_argument("Invalid baked normal scene or role payload");
+          storage+=baked.at("mtoon_normal").get_binary().size();
+        }
         else if(bv==5){if(!layered_context||!baked.contains("normal_field"))throw std::invalid_argument("Independent baked payload5 requires actual Scene33");}
         else if(bv!=2&&bv!=1)throw std::invalid_argument("Unsupported retained baked payload");
       }

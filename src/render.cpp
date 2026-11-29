@@ -576,10 +576,11 @@ struct SurfaceRenderer::TextureState {
             Key key{view.image.get(),toon.packed_srgb[packed]};auto sample=sampler(view);
             auto &desired=wanted[key];desired.owner=view.image;desired.mips|=mipmapped(sample);wanted_samplers.insert(sample);
           }
-          if(!prepared_normal&&!maps->normal.rgba.empty()){
+          if(!prepared_normal&&(!maps->normal.rgba.empty()||!maps->mtoon_normal.rgba.empty())){
             if(!maps->baked_base||maps->baked_normal.rgba.empty()||maps->baked_coverage.rgba.empty()||mesh.tangents.size()!=mesh.mesh.positions.size())throw std::invalid_argument("Typed baked normals require original canonical data, coverage and worker tangent corners");
             PaintSourceTexture view;view.wrap_s=view.wrap_t=GL_CLAMP_TO_EDGE;
-            slot(13,std::shared_ptr<const Image>(maps,&maps->baked_normal),view,false);slot(15,std::shared_ptr<const Image>(maps,&maps->baked_coverage),view,false);toon.baked_normal=true;
+            const auto &detail=maps->mtoon_normal.rgba.empty()?maps->baked_normal:maps->mtoon_normal;
+            slot(13,std::shared_ptr<const Image>(maps,&detail),view,false);slot(15,std::shared_ptr<const Image>(maps,&maps->baked_coverage),view,false);toon.baked_normal=true;
           }
         }
         if(maps&&detail::source_baked_preview_metadata(*maps)&&maps->overlay->source_baked_normal()){
@@ -643,7 +644,8 @@ struct SurfaceRenderer::TextureState {
         slot(3,maps->overlay->source_baked_normal(),view,false);slot(6,maps->overlay->source_baked_coverage(),view,false);
         if(maps->source_maps)slot(5,maps->source_maps->normal.image,maps->source_maps->normal,false);
       }
-      if(!typed && range.source_frame && range.canonical_frame && maps && maps->baked_base && !maps->baked_normal.rgba.empty()) {
+      if(!typed && maps && maps->baked_base && !maps->baked_normal.rgba.empty() &&
+          ((range.source_frame&&range.canonical_frame)||!maps->mtoon_normal.rgba.empty())) {
         PaintSourceTexture view;view.wrap_s=view.wrap_t=33071;view.min_filter=view.mag_filter=GL_LINEAR;
         slot(3,std::shared_ptr<const Image>(maps,&maps->baked_normal),view,false);
         slot(6,std::shared_ptr<const Image>(maps,&maps->baked_coverage),view,false);
@@ -1002,8 +1004,10 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     glUniform1iv(glGetUniformLocation(program_,"source_coordinates[0]"),5,coordinates.data());
     glUniform3fv(glGetUniformLocation(program_,"uv_x[0]"),5,ux.data());glUniform3fv(glGetUniformLocation(program_,"uv_y[0]"),5,uy.data());
     const bool source8=maps&&detail::source_baked_preview_metadata(*maps)&&bool(maps->overlay->source_baked_normal());
-    const bool source_bake=source8||(use_source && use_canonical && maps && maps->baked_base && !maps->baked_normal.rgba.empty());
-    glUniform1i(glGetUniformLocation(program_,"source_baked_frame"),source8?2:source_bake?1:0);
+    const bool paired_native=maps&&maps->baked_base&&!maps->baked_normal.rgba.empty()&&!maps->mtoon_normal.rgba.empty();
+    const bool source_bake=source8||paired_native||
+        (use_source && use_canonical && maps && maps->baked_base && !maps->baked_normal.rgba.empty());
+    glUniform1i(glGetUniformLocation(program_,"source_baked_frame"),source8||paired_native?2:source_bake?1:0);
     glUniform1i(glGetUniformLocation(program_,"original_normal_present"),0);
     if(source_bake){const auto &binding=textures_->bindings.at(key);
       for(int n:{5,6}){glActiveTexture(GL_TEXTURE0+n);glBindTexture(GL_TEXTURE_2D,binding[n].image);glBindSampler(n,binding[n].sampler);}

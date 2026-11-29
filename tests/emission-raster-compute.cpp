@@ -525,7 +525,7 @@ void compare_retopology_bake(){
   bake.color_interpretation=BakedColorInterpretation::ResolvedPbr;
   bake.coverage.resize(count);
   const std::array images{&bake.maps.color,&bake.maps.metal_rough,&bake.maps.emission,
-                         &bake.maps.normal,&bake.maps.pbr_color};
+                         &bake.maps.normal,&bake.maps.pbr_color,&bake.maps.mtoon_normal};
   for(size_t k=0;k<images.size();++k){
     *images[k]={extent,extent,std::vector<uint8_t>(count*4)};
     for(size_t i=0;i<count*4;++i)images[k]->rgba[i]=uint8_t((i*(61+14*k))^(i/(31+k)));
@@ -562,6 +562,7 @@ void compare_retopology_bake(){
       std::copy_n(bake.maps.color.rgba.data()+pixel,4,in.color);
       std::copy_n(bake.maps.pbr_color.rgba.data()+pixel,4,in.pbr);
       std::copy_n(bake.maps.normal.rgba.data()+pixel,3,in.normal);
+      std::copy_n(bake.maps.mtoon_normal.rgba.data()+pixel,3,in.mtoon_normal);
       std::copy_n(bake.maps.metal_rough.rgba.data()+pixel,3,in.orm);
       if(physical)in.emission=bake.emission_field->texel(i);
       else std::copy_n(bake.maps.emission.rgba.data()+pixel,3,in.legacy);
@@ -595,6 +596,7 @@ void compare_retopology_bake(){
           result.material[4+c]=add(result.material[4+c],mul(unit(in.orm[c]),alpha));
           result.material[7+c]=add(result.material[7+c],mul(srgb_to_linear(unit(in.legacy[c])),alpha));
           result.material[10+c]=add(result.material[10+c],mul(add(mul(unit(in.normal[c]),2),-1),alpha));
+          result.mtoon_normal[c]=add(result.mtoon_normal[c],mul(add(mul(unit(in.mtoon_normal[c]),2),-1),alpha));
           result.emission.legacy[c]=add(result.emission.legacy[c],mul(emission.legacy[c],w));
           result.emission.absolute[c]=add(result.emission.absolute[c],mul(emission.absolute[c],w));
         }
@@ -617,7 +619,7 @@ void compare_retopology_bake(){
     catch(const std::runtime_error &){cancelled=true;}
     check(cancelled,"Retopology Bake did not respect cancellation");
   }
-  std::cout<<"PASS Retopology Bake exact resident and staged legacy, resolved color, normal and FLOAT "<<2*count<<" texels\n";
+  std::cout<<"PASS Retopology Bake exact resident and staged legacy, resolved color, paired normals and FLOAT "<<2*count<<" texels\n";
 }
 
 void compare_finite(Fixture fixture,uint32_t extent,bool original){

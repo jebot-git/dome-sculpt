@@ -22,6 +22,7 @@ DOME_RETOPO_BAKE_FN EmissionRasterDevice::RetopoBakeTexel retopo_bake_texel(uint
     result.orm[c]=maps.orm[rgba+c];
     if(!format.physical)result.legacy[c]=maps.legacy[rgba+c];
     if(format.normals)result.normal[c]=maps.normals[0][rgba+c];
+    if(format.paired_normals)result.mtoon_normal[c]=maps.normals[1][rgba+c];
   }
   if(format.physical){
     uint32_t coefficient[7];
@@ -63,6 +64,10 @@ DOME_RETOPO_BAKE_FN EmissionRasterDevice::RetopoBakePixel filter_retopo_bake(
         if(!format.physical)result.material[7+c]=add(result.material[7+c],mul(q.srgb[p.legacy[c]],alpha));
         const auto normal=format.normals?sub(mul(q.unit[p.normal[c]],2),1):float(c==2);
         result.material[10+c]=add(result.material[10+c],mul(normal,alpha));
+        if(format.paired_normals){
+          const auto toon=sub(mul(q.unit[p.mtoon_normal[c]],2),1);
+          result.mtoon_normal[c]=add(result.mtoon_normal[c],mul(toon,alpha));
+        }
         if(format.resolved)result.pbr[c]=add(result.pbr[c],mul(q.srgb[p.pbr[c]],alpha));
       }
     }
