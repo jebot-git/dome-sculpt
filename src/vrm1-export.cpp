@@ -86,13 +86,13 @@ std::optional<Vrm1SourcePaint> vrm1_source_paint(const SculptObject &object,cons
     for(const auto &tile:layer.tiles)if(tile){
       if(cancelled&&cancelled())throw std::runtime_error("VRM1 paint contribution check cancelled");
       for(const auto &pixel:tile->pixels)if(pixel.data[13]){
-        if(pixel.data[9])return std::nullopt;
+        result.color|=pixel.data[9]!=0;
         result.orm|=pixel.data[10]!=0||pixel.data[11]!=0;
         result.emission|=pixel.data[12]!=0;
       }
     }
   }
-  if((result.emission||result.orm)&&(!paint->source_sampling_prepared()||!binding->has_mtoon||
+  if((result.emission||result.orm||result.color)&&(!paint->source_sampling_prepared()||!binding->has_mtoon||
       binding->material.version()!=MToonVersion::V1||object.material.unlit))
     return std::nullopt;
   return result;
@@ -170,17 +170,16 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
       require(current[vertex]==uv->at(appearance.source_vertices[vertex]),message);
     }
   }
-  if(mode->orm){
-    const auto &source=surface.textures->source_maps->metal_rough;
-    canonical.role(original->pbr_metallic_roughness.metallic_roughness_texture,material.metal_rough_texture,
-                   material.metal_rough_texcoord,material.metal_rough_transform);
-    require(bool(source.image)==(material.metal_rough_texture>=0),message);
+  const auto authenticate_role=[&](const PaintSourceTexture &source,const cgltf_texture_view &raw,
+      int texture_id,int texcoord,const ImportedTextureTransform &transform){
+    canonical.role(raw,texture_id,texcoord,transform);
+    require(bool(source.image)==(texture_id>=0),message);
     if(source.image){
-      const auto &texture=appearance.asset->textures.at(size_t(material.metal_rough_texture));
+      const auto &texture=appearance.asset->textures.at(size_t(texture_id));
       require(source.image==appearance.decoded_images->at(size_t(texture.image))&&source.wrap_s==texture.wrap_s&&
               source.wrap_t==texture.wrap_t&&source.min_filter==texture.min_filter&&source.mag_filter==texture.mag_filter&&
-              source.texcoord==imported_texture_coordinate(material.metal_rough_texcoord,material.metal_rough_transform)&&
-              source.uv_transform==imported_texture_matrix(material.metal_rough_transform),message);
+              source.texcoord==imported_texture_coordinate(texcoord,transform)&&
+              source.uv_transform==imported_texture_matrix(transform),message);
       const auto *original_uv=imported_uv_set(primitive,source.texcoord);
       require(original_uv&&original_uv->size()==primitive.mesh.positions.size(),message);
       canonical.coordinates(source.texcoord,*original_uv);
@@ -188,13 +187,33 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
       require(current.size()==appearance.source_vertices.size(),message);
       for(size_t vertex=0;vertex<current.size();++vertex){
         if((vertex&1023)==0&&cancelled&&cancelled())
-          throw std::runtime_error("VRM1 metallic/roughness coordinate validation cancelled");
+          throw std::runtime_error("VRM1 painted material coordinate validation cancelled");
         require(current[vertex]==original_uv->at(appearance.source_vertices[vertex]),message);
       }
     }
+  };
+  const auto &pbr=original->pbr_metallic_roughness;
+  if(mode->orm){
+    authenticate_role(surface.textures->source_maps->metal_rough,pbr.metallic_roughness_texture,
+                      material.metal_rough_texture,material.metal_rough_texcoord,material.metal_rough_transform);
     require(surface.material.metallic==owner.material.metallic&&surface.material.roughness==owner.material.roughness,message);
   }
-  const auto *writable=mode->emission||mode->orm?&owner.painted->mesh():nullptr;
+  if(mode->color){
+    const auto &source=surface.textures->source_maps->color;
+    const auto &role=binding.roles[size_t(MToonSlot::Base)];
+    const auto &slot=binding.material.textures[size_t(MToonSlot::Base)];
+    const ImportedTextureTransform transform{true,slot.offset,slot.scale,slot.rotation,slot.transform_texcoord};
+    authenticate_role(source,pbr.base_color_texture,material.color_texture,material.color_texcoord,material.color_transform);
+    require(slot.index==material.color_texture&&role.image==source.image&&
+            surface.material.color==owner.material.color&&owner.material.color==binding.native_reference.color&&
+            owner.material.color==parameters.base_color&&owner.material.color==material.color&&
+            std::ranges::equal(material.color,pbr.base_color_factor),message);
+    if(source.image)
+      require(role.wrap_s==source.wrap_s&&role.wrap_t==source.wrap_t&&role.min_filter==source.min_filter&&
+              role.mag_filter==source.mag_filter&&mtoon_coordinate(slot,7)==source.texcoord&&
+              imported_texture_matrix(transform)==source.uv_transform,message);
+  }
+  const auto *writable=mode->emission||mode->orm||mode->color?&owner.painted->mesh():nullptr;
   if(writable){
     require(writable->indices==surface.mesh.indices&&writable->positions.size()==surface.mesh.positions.size(),message);
   }else uv.reset();
@@ -270,6 +289,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   };
   struct EmissionResponse {std::array<float,3> initial,factor;std::array<double,3> response;};
   std::map<int,EmissionResponse> source_emission_responses;
+  std::set<int> painted_base_materials;
   std::set<int> uv_expression_materials, color_expression_materials;
   std::map<int,std::vector<std::array<float,4>>> base_targets;
   std::vector<Vrm1SourceEmission> retained_emission;
@@ -333,7 +353,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           source_emission_targets(appearance.source_material),options.cancelled);
       if(proof.writable_mesh()){
         const size_t pixels=size_t(proof.resolution())*proof.resolution()*
-            (size_t(proof.paint().emission)+size_t(proof.paint().orm));
+            (size_t(proof.paint().emission)+size_t(proof.paint().orm)+2*size_t(proof.paint().color));
         require(pixels<=emission_stream_pixels-source_emission_pixels,"painted HDR exceeds aggregate atlas limits");
         source_emission_pixels+=pixels;
       }
@@ -858,21 +878,56 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     std::optional<Vrm1EmissionLayer> separate_emission;
     std::optional<Vrm1SourceEmissionAtlas> composed_emission;
+    std::optional<Vrm1PaintedColor> painted_color;
     const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
+    const auto fixed_texture_info=[&](const PaintSourceTexture &texture){
+      const auto &uv=source_emission->uv();
+      const auto coordinate=emitted.prepared_emission_texcoord.value();
+      J info={{"index",role_texture(texture,false)}};
+      if(uv){
+        require_prepared_vrm1_uv_image(*texture.image,*uv,options.cancelled);
+        bind_prepared_vrm1_uv(info,*uv,coordinate,emitted.prepared_uv_carrier.value_or(coordinate));
+        prepared_uv_materials.insert(emitted.material);
+      }else if(coordinate)info["texCoord"]=coordinate;
+      return info;
+    };
+    if(keep_emission&&source_emission->paint().color){
+      const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
+      const auto &owner=scene.object(object.id);
+      const auto alpha_name=value.value("alphaMode",std::string("OPAQUE"));
+      const auto alpha=alpha_name=="OPAQUE"?MToonAlpha::Opaque:alpha_name=="MASK"?MToonAlpha::Mask:MToonAlpha::Blend;
+      if(const auto targets=base_targets.find(a.source_material);targets!=base_targets.end()){
+        for(const auto &target:targets->second){
+          stop(options);
+          require(std::equal(target.begin(),target.begin()+(alpha==MToonAlpha::Opaque?3:4),owner.material.color.begin()),
+                  "painted base color needs an independent portable representation for varying color expressions");
+        }
+        painted_base_materials.insert(emitted.material);
+      }
+      painted_color=compile_vrm1_painted_color(owner,object,source_emission->uv(),alpha,
+          value.value("alphaCutoff",.5f),working_limit,options.cancelled);
+      auto &pbr=value["pbrMetallicRoughness"];
+      pbr["baseColorTexture"]=fixed_texture_info(painted_color->base);
+      pbr["baseColorFactor"]={1,1,1,1};
+      if(painted_color->shade.image){
+        auto &toon=value["extensions"]["VRMC_materials_mtoon"];
+        toon["shadeMultiplyTexture"]=fixed_texture_info(painted_color->shade);
+        const auto shade=owner.material_bindings->material.parameters.shade_color;
+        const auto &divisor=painted_color->shade_divisor;
+        toon["shadeColorFactor"]={shade.x/divisor[0],shade.y/divisor[1],shade.z/divisor[2]};
+        baked_shade_scales.emplace(emitted.material,divisor);
+      }
+      if(!value.contains("extras")||value.at("extras").is_object())
+        value["extras"]["domeSculptPaintedBaseColor"]={{"maximumContinuousLinearError",painted_color->linear_error}};
+    }
     if(keep_emission&&source_emission->paint().orm){
       const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
       const auto &uv=source_emission->uv();
       const auto compiled=compile_vrm1_painted_orm(scene.object(object.id),object.textures->source_maps->metal_rough,
           uv,working_limit,options.cancelled);
       if(uv)require_prepared_vrm1_uv_image(*compiled.texture.image,*uv,options.cancelled);
-      const auto coordinate=emitted.prepared_emission_texcoord.value();
-      J info={{"index",role_texture(compiled.texture,false)}};
-      if(uv){
-        bind_prepared_vrm1_uv(info,*uv,coordinate,emitted.prepared_uv_carrier.value_or(coordinate));
-        prepared_uv_materials.insert(emitted.material);
-      }else if(coordinate)info["texCoord"]=coordinate;
       auto &pbr=value["pbrMetallicRoughness"];
-      pbr["metallicRoughnessTexture"]=std::move(info);
+      pbr["metallicRoughnessTexture"]=fixed_texture_info(compiled.texture);
       pbr["metallicFactor"]=pbr["roughnessFactor"]=1;
       if(!value.contains("extras")||value.at("extras").is_object())
         value["extras"]["domeSculptPaintedMetalRoughness"]={
@@ -890,8 +945,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
         composed_emission=compile_vrm1_source_emission_atlas(owner,values,working_limit,options.cancelled);
       }catch(const Vrm1IndependentEmissionRequired &error){
         const auto &uv=source_emission->uv();
-        const auto base=can_blend_emission_layer(object,value,uv,options)?
-            vrm1_emission_layer_base(owner,uv,options.cancelled):std::nullopt;
+        std::optional<Vrm1EmissionBase> base;
+        if(can_blend_emission_layer(object,value,uv,options)){
+          if(painted_color)base=Vrm1EmissionBase{{},false,painted_color->base.image.get(),painted_color->linear_error};
+          else base=vrm1_emission_layer_base(owner,uv,options.cancelled);
+        }
         if(!base)throw std::invalid_argument(std::string(error.what())+
             "; separate HDR paint needs opaque outline-free shading, unit vertex alpha, compatible UV targets and constant or stationary linear base RGB");
         const auto pixels=size_t(source_emission->resolution())*source_emission->resolution();
@@ -1086,7 +1144,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (auto &extension : extensions.items())
     j["extensions"][extension.key()] = std::move(extension.value());
   remap_vrm1_constraints(j, source, identities, options.cancelled);
-  if(!baked_shade_scales.empty()||!baked_base_responses.empty()||!prepared_uv_materials.empty()){
+  if(!baked_shade_scales.empty()||!baked_base_responses.empty()||!prepared_uv_materials.empty()||!painted_base_materials.empty()){
     auto &metadata=j["extensions"]["VRMC_vrm"];
     if(auto definitions=metadata.find("expressions");definitions!=metadata.end())
       for(const auto *table:{"preset","custom"})if(definitions->contains(table))
@@ -1104,6 +1162,10 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             stop(options);
             const auto material=bind.at("material").get<int>();
             if(bind.at("type")=="color"){
+              if(painted_base_materials.contains(material)){
+                bind["targetValue"]={1,1,1,1};
+                continue;
+              }
               const auto found=baked_base_responses.find(material);
               if(found==baked_base_responses.end())continue;
               const auto &response=*found->second;

@@ -85,13 +85,13 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
    const auto mode=vrm1_source_paint(object,stop);
    if(!mode)
     throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
-   if(mode->emission||mode->orm){
+   if(mode->emission||mode->orm||mode->color){
     const size_t pixels=size_t(object.painted->resolution())*object.painted->resolution();
-    const size_t image_bytes=4*(size_t(mode->emission)+size_t(mode->orm));
+    const size_t image_bytes=4*(size_t(mode->emission)+size_t(mode->orm)+2*size_t(mode->color));
     const size_t work_per_texel=(32+4*object.painted->layers().size())*(image_bytes/4);
     if(pixels>policy.max_image_pixels||images>image_limit||pixels>(image_limit-images)/image_bytes||
        samples>policy.max_sample_operations||pixels>(policy.max_sample_operations-samples)/work_per_texel)
-     throw std::length_error("VRM1 painted emission exceeds the editable material budget");
+     throw std::length_error("VRM1 painted material exceeds the editable material budget");
     images+=pixels*image_bytes;
     samples+=pixels*work_per_texel;
    }

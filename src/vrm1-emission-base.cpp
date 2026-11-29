@@ -16,7 +16,8 @@ namespace {
 constexpr size_t base_role=size_t(MToonSlot::Base);
 constexpr double color_budget=3./255.;
 using UV=std::array<double,2>;
-using RGB=std::array<double,3>;
+using RGBA=std::array<double,4>;
+enum class Projection { CoverageRgb, ColorRgb, ColorRgba, MetallicRoughness };
 
 void stop(const std::function<bool()> &cancelled){
   if(cancelled&&cancelled())throw std::runtime_error("VRM1 HDR base projection cancelled");
@@ -96,7 +97,7 @@ struct Grid {
 };
 
 struct Cell {
-  std::array<RGB,4> rgb;
+  std::array<RGBA,4> values;
   int x,y;
   Cell(const Grid &grid,const std::array<size_t,4> &indices,int column,int row,bool srgb):x(column),y(row){
     static const auto linear=[]{
@@ -107,15 +108,15 @@ struct Cell {
       }
       return table;
     }();
-    for(size_t i=0;i<4;++i)for(size_t k=0;k<3;++k){
+    for(size_t i=0;i<4;++i)for(size_t k=0;k<4;++k){
       const auto byte=grid.image.rgba[4*indices[i]+k];
-      rgb[i][k]=srgb?linear[byte]:double(byte)/255;
+      values[i][k]=srgb&&k<3?linear[byte]:double(byte)/255;
     }
   }
-  RGB sample(const UV &q)const{
-    RGB value;
+  RGBA sample(const UV &q)const{
+    RGBA value;
     const double u=std::clamp(q[0]-x,0.,1.),v=std::clamp(q[1]-y,0.,1.);
-    for(size_t k=0;k<3;++k)value[k]=std::lerp(std::lerp(rgb[0][k],rgb[1][k],u),std::lerp(rgb[2][k],rgb[3][k],u),v);
+    for(size_t k=0;k<4;++k)value[k]=std::lerp(std::lerp(values[0][k],values[1][k],u),std::lerp(values[2][k],values[3][k],u),v);
     return value;
   }
 };
@@ -157,8 +158,10 @@ struct Surface {
   }
 };
 
-double certify(const Surface &surface,const Grid &authored,const Grid &atlas,bool color,
+double certify(const Surface &surface,const Grid &authored,const Grid &atlas,Projection mode,
                const std::function<bool()> &cancelled){
+  const bool srgb=mode!=Projection::MetallicRoughness,weighted=mode==Projection::CoverageRgb;
+  const unsigned first=srgb?0:1,last=mode==Projection::ColorRgba?4:3;
   double bound=0;
   size_t remaining=32u*1024u*1024u;
   const auto charge=[&]{
@@ -174,13 +177,13 @@ double certify(const Surface &surface,const Grid &authored,const Grid &atlas,boo
       for(int x=left;x<=right;++x){
         charge();
         const auto atlas_corners=atlas.corners(x,y);
-        uint8_t alpha=color?0:255;
-        if(color)for(auto at:atlas_corners)alpha=std::max(alpha,atlas.image.rgba[at*4+3]);
+        uint8_t alpha=weighted?0:255;
+        if(weighted)for(auto at:atlas_corners)alpha=std::max(alpha,atlas.image.rgba[at*4+3]);
         if(alpha==0)continue;
         auto covered=triangle;
         atlas.clip_cell(covered,&Point::paint,x,y);
         if(covered.size<3)continue;
-        const Cell compiled(atlas,atlas_corners,x,y,color);
+        const Cell compiled(atlas,atlas_corners,x,y,srgb);
         const auto [first_u,last_u]=covered.cells(&Point::source,0,int(authored.image.width),authored.wrap_s);
         const auto [first_v,last_v]=covered.cells(&Point::source,1,int(authored.image.height),authored.wrap_t);
         for(int v=first_v;v<=last_v;++v){
@@ -190,11 +193,11 @@ double certify(const Surface &surface,const Grid &authored,const Grid &atlas,boo
             auto overlap=covered;
             authored.clip_cell(overlap,&Point::source,u,v);
             if(overlap.size<3)continue;
-            const Cell original(authored,authored.corners(u,v),u,v,color);
+            const Cell original(authored,authored.corners(u,v),u,v,srgb);
             const auto difference=[&](const Point &where){
               auto error=compiled.sample(where.paint);
               const auto rgb=original.sample(where.source);
-              for(size_t k=0;k<3;++k)error[k]-=rgb[k];
+              for(size_t k=first;k<last;++k)error[k]-=rgb[k];
               return error;
             };
             // Each clipped triangle lies within both bilinear cells. Their
@@ -206,7 +209,7 @@ double certify(const Surface &surface,const Grid &authored,const Grid &atlas,boo
               for(size_t i=0;i<3;++i){
                 const size_t next=(i+1)%3;
                 const auto mid=difference(interpolate(corners[i],corners[next],.5));
-                for(size_t c=color?0:1;c<3;++c){
+                for(size_t c=first;c<last;++c){
                   bound=std::max(bound,(alpha/255.)*std::abs(values[i][c]));
                   const double edge=2*mid[c]-.5*(values[i][c]+values[next][c]);
                   bound=std::max(bound,(alpha/255.)*std::abs(edge));
@@ -214,8 +217,8 @@ double certify(const Surface &surface,const Grid &authored,const Grid &atlas,boo
               }
             }
             if(bound>color_budget)
-              throw std::invalid_argument(color?"VRM1 separate HDR paint exceeds its continuous base RGB error budget":
-                  "VRM1 painted metallic/roughness exceeds its source interpolation error budget");
+              throw std::invalid_argument(weighted?"VRM1 separate HDR paint exceeds its continuous base RGB error budget":
+                  "VRM1 painted material exceeds its source interpolation error budget");
           }
         }
       }
@@ -244,8 +247,10 @@ std::optional<Vrm1EmissionBase> vrm1_emission_layer_base(const SculptObject &obj
 }
 
 static double project(const SculptObject &object,PaintSourceTexture source,int coordinate,
-    const std::array<double,6> &matrix,Image &output,bool color,
+    const std::array<double,6> &matrix,Image &output,Projection mode,
     const std::function<void(size_t)> &reserve,const std::function<bool()> &cancelled){
+  const bool srgb=mode!=Projection::MetallicRoughness;
+  const unsigned first=srgb?0:1,last=mode==Projection::ColorRgba?4:3;
   const auto &paint=*object.painted;
   const auto resolution=paint.resolution();
   const size_t capacity=std::min(size_t(resolution)*resolution,SourceUvSampler::max_batch);
@@ -258,7 +263,7 @@ static double project(const SculptObject &object,PaintSourceTexture source,int c
   source.uv_transform={1,0,0,1,0,0};
   std::unique_ptr<SourceUvSampler> device;
   if(compute_backend()!="CPU")
-    device=upload_source_uv_sampler(source,color,SourceUvSampler::Output::EncodedRgba,capacity);
+    device=upload_source_uv_sampler(source,srgb,SourceUvSampler::Output::EncodedRgba,capacity);
   std::vector<SourceUvSampler::Coordinate> samples;
   std::vector<uint32_t> encoded(capacity),texels;
   samples.reserve(capacity);
@@ -269,18 +274,18 @@ static double project(const SculptObject &object,PaintSourceTexture source,int c
     if(device)device->read(samples,std::span(encoded).first(samples.size()));
     for(size_t i=0;i<samples.size();++i){
       if(device){
-        for(size_t k=color?0:1;k<3;++k)output.rgba[4*texels[i]+k]=uint8_t(encoded[i]>>(8*k));
+        for(size_t k=first;k<last;++k)output.rgba[4*texels[i]+k]=uint8_t(encoded[i]>>(8*k));
       }else{
-        const auto rgb=sample_source_texture(source,samples[i].u,samples[i].v,color);
-        for(size_t k=color?0:1;k<3;++k)
-          output.rgba[4*texels[i]+k]=uint8_t(std::lround((color?mtoon_linear_to_srgb(rgb[k]):rgb[k])*255));
+        const auto rgba=sample_source_texture(source,samples[i].u,samples[i].v,srgb);
+        for(size_t k=first;k<last;++k)
+          output.rgba[4*texels[i]+k]=uint8_t(std::lround((srgb&&k<3?mtoon_linear_to_srgb(rgba[k]):rgba[k])*255));
       }
     }
     samples.clear();
     texels.clear();
   };
   const auto padding=EmissionExportAccess::writable_padding(paint);
-  const auto active_at=[&](size_t at){return color?output.rgba[4*at+3]!=0:padding[at]>=0;};
+  const auto active_at=[&](size_t at){return mode==Projection::CoverageRgb?output.rgba[4*at+3]!=0:padding[at]>=0;};
   for(unsigned y=0;y<resolution;++y){
     stop(cancelled);
     for(unsigned x=0;x<resolution;++x){
@@ -304,7 +309,7 @@ static double project(const SculptObject &object,PaintSourceTexture source,int c
   }
   flush();
   device.reset();
-  return certify(surface,Grid{*source.image,source.wrap_s,source.wrap_t},Grid{output},color,cancelled);
+  return certify(surface,Grid{*source.image,source.wrap_s,source.wrap_t},Grid{output},mode,cancelled);
 }
 
 double project_vrm1_emission_base(const SculptObject &object,Image &output,
@@ -314,13 +319,22 @@ double project_vrm1_emission_base(const SculptObject &object,Image &output,
   const double cosine=std::cos(double(texture.rotation)),sine=std::sin(double(texture.rotation));
   const std::array<double,6> matrix{cosine*texture.scale[0],-sine*texture.scale[1],
       sine*texture.scale[0],cosine*texture.scale[1],texture.offset[0],texture.offset[1]};
-  return project(object,binding.roles[base_role],mtoon_coordinate(texture,7),matrix,output,true,reserve,cancelled);
+  return project(object,binding.roles[base_role],mtoon_coordinate(texture,7),matrix,output,
+                 Projection::CoverageRgb,reserve,cancelled);
 }
 
 double project_vrm1_orm_source(const SculptObject &object,const PaintSourceTexture &source,Image &output,
     const std::function<void(size_t)> &reserve,const std::function<bool()> &cancelled){
   std::array<double,6> matrix;
   std::ranges::copy(source.uv_transform,matrix.begin());
-  return project(object,source,source.texcoord,matrix,output,false,reserve,cancelled);
+  return project(object,source,source.texcoord,matrix,output,Projection::MetallicRoughness,reserve,cancelled);
+}
+
+double project_vrm1_color_source(const SculptObject &object,const PaintSourceTexture &source,Image &output,bool opaque,
+    const std::function<void(size_t)> &reserve,const std::function<bool()> &cancelled){
+  std::array<double,6> matrix;
+  std::ranges::copy(source.uv_transform,matrix.begin());
+  return project(object,source,source.texcoord,matrix,output,
+                 opaque?Projection::ColorRgb:Projection::ColorRgba,reserve,cancelled);
 }
 } // namespace dome::detail

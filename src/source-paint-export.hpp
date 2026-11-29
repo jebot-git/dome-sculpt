@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "dome/mtoon.hpp"
 #include "dome/scene.hpp"
 #include "dome/source-maps.hpp"
 #include "vrm1-prepared-uv.hpp"
@@ -15,6 +16,14 @@ struct Vrm1PaintedOrm {
  PaintSourceTexture texture;
  double linear_error=0;
 };
+struct Vrm1PaintedColor {
+ PaintSourceTexture base,shade;
+ std::array<float,3> shade_divisor{1,1,1};
+ double linear_error=0;
+};
+Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &,const ObjectSurface &,
+    const std::optional<PreparedVrm1Uv> &,MToonAlpha,float alpha_cutoff,
+    size_t max_working_bytes,const std::function<bool()> &);
 Vrm1PaintedOrm compile_vrm1_painted_orm(const SculptObject &,const PaintSourceTexture &,
     const std::optional<PreparedVrm1Uv> &,size_t max_working_bytes,const std::function<bool()> &);
 PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &,const Image &,

@@ -560,7 +560,7 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const V
     }
    }
    for(size_t k=0;k<3;++k){
-    color->rgba[at*4+k]=base.constant[k];
+    color->rgba[at*4+k]=base.painted?base.painted->rgba.at(at*4+k):base.constant[k];
     const double normalized=associated[3]&&straight_peak[k]?associated[k]/associated[3]/straight_peak[k]:0;
     emission->rgba[at*4+k]=uint8_t(std::clamp(std::lround(srgb(float(normalized))*255),0l,255l));
    }
@@ -606,6 +606,7 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const V
   result.maximum_linear_error=std::max(result.maximum_linear_error,bound);
  }
  if(base.project)result.maximum_base_error=project_vrm1_emission_base(object,*color,reserve,cancelled);
+ if(base.painted)result.maximum_base_error=base.painted_error;
  result.coverage.image=std::move(color);
  result.emission.image=std::move(emission);
  for(auto *view:{&result.coverage,&result.emission}){

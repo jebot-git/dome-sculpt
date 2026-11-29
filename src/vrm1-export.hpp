@@ -5,7 +5,7 @@
 namespace dome::detail {
 struct EmissionExportPrepared;
 class Vrm1AuthoringCompilation;
-struct Vrm1SourcePaint { bool emission=false,orm=false; };
+struct Vrm1SourcePaint { bool emission=false,orm=false,color=false; };
 std::optional<Vrm1SourcePaint> vrm1_source_paint(const SculptObject &,const std::function<bool()> &);
 void prepare_vrm1_source_emission_view(const SculptObject &,ObjectSurface &,const std::function<bool()> &);
 class Vrm1SourceEmission final {
