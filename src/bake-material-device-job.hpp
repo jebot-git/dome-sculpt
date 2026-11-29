@@ -105,7 +105,8 @@ template<class Api> class DeviceSampler final:public Sampler {
     if(parameters.include_baked_normal){
       if(!packet.baked()||packet.baked()->maps.normal.rgba.empty())
         throw std::logic_error("Covered Bake normal lacks its baked source");
-      overlay_.normal={upload(std::span(packet.baked()->maps.normal.rgba)),maps.bake_coverage,
+      overlay_.normal={upload(std::span(packet.baked()->maps.normal.rgba)),
+                       packet.baked()->resolved_normal_override?nullptr:maps.bake_coverage,
                        device.padding,device.resolution};
     }
     if(parameters.include_baked_mtoon_normal){

@@ -1001,7 +1001,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       shade_device::Values reference{};
       const auto &packet=*m.maps->overlay;
       const auto &bake=*packet.baked();
-      shade_device::sample_covered_normal({bake.maps.normal.rgba.data(),bake.coverage.data(),
+      shade_device::sample_covered_normal({bake.maps.normal.rgba.data(),bake.resolved_normal_override?nullptr:bake.coverage.data(),
           packet.padding()->data(),packet.resolution(),bake.maps.mtoon_normal.rgba.data()},
           high_uv,paint_compute::quantization(),reference.baked_normal,reference.baked_mtoon_normal);
       const auto sample_intrinsic=[&](const PaintSourceMaps &maps,float (&output)[4]){

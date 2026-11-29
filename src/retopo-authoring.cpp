@@ -1352,7 +1352,7 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
          binding || previous.bake_recipe || previous.painted->source_maps());
     if (native && previous.polygon && previous.polygon->colors)
       throw std::invalid_argument("Retopology needs a source adapter for the guide's authored corner colors");
-    detail::SourceBakeNormalResolver prepared_frames;
+    detail::SourceBakeNormalResolver prepared_frames,resolved_frames;
     if (prepared_toon) {
       auto intrinsic=previous;
       if(previous.painted->baked()){
@@ -1368,6 +1368,11 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
       prepared_frames=detail::source_bake_normals(intrinsic,{},capture);
       if(!prepared_frames.bake_normal_images())
         throw std::invalid_argument("Retopology lost its prepared MToon normal maps and frames");
+      if(previous.painted->baked()&&previous.painted->baked()->normal_authority){
+        resolved_frames=detail::source_bake_normals(previous,{},capture);
+        if(!resolved_frames.bake_normal_images())
+          throw std::invalid_argument("Retopology lost its active retained normal maps");
+      }
     }
     const auto *prepared=prepared_toon?&prepared_frames:nullptr;
     const auto resolution = project_materials || imported || native ? previous.painted->resolution() : 512;
@@ -1378,14 +1383,16 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     if (imported || refined_toon || prepared_toon) {
       detail::RetopoTransferBudget budget(cancelled);
       budget.reserve(1,detail::TextureSetPaintAccess::working_bytes(*painted,resolution));
-      if (prepared)budget.reserve(previous.painted->mesh().indices.size(),2*sizeof(detail::NormalBakeVertex));
+      if (prepared)budget.reserve(previous.painted->mesh().indices.size(),
+          (resolved_frames?4:2)*sizeof(detail::NormalBakeVertex));
       detail::RetopoTransfer projection(previous.painted->mesh(),scene.world_matrix(source),staged.world_matrix(id),
           budget,{},true,previous.deformation.get());
       if (binding->has_mtoon)
         material=detail::TextureSetPaintAccess::reproject_retopology_roles(*previous.painted,*painted,previous.material,
             binding,projection,&previous,nullptr,prepared);
       detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,
-          binding->has_mtoon,mtoon_bake_backfaces(binding.get(),previous.material),prepared);
+          binding->has_mtoon,mtoon_bake_backfaces(binding.get(),previous.material),prepared,
+          resolved_frames?&resolved_frames:nullptr);
       recipe = previous.bake_recipe;
     } else if (project_materials || native) {
       const auto world=scene.world_matrix(source);

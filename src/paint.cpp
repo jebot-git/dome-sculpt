@@ -3621,6 +3621,10 @@ void BakedTextures::validate(uint32_t resolution,bool independent_normal_grid) c
       throw std::invalid_argument("Retained normal identity requires prepared detail channels");
     normal_authority->validate(resolution);
   }
+  if(resolved_normal_override&&(normal_interpretation!=BakedNormalInterpretation::CanonicalMikk||
+      maps.normal.rgba.empty()||maps.mtoon_normal.rgba.empty()||normal_authority||normal_field||
+      color_interpretation!=BakedColorInterpretation::VertexComponent))
+    throw std::invalid_argument("Resolved paired normals require both canonical maps on their writable atlas");
   if(normal_field){
     normal_field->validate();
     if((!independent_normal_grid&&normal_field->resolution()!=resolution)||normal_authority||maps.normal_projection||
@@ -3939,7 +3943,7 @@ private:
 void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &source,
     PaintedMesh &replacement, RetopoTransfer &transfer,bool prepared_normals,const TextureSetView *retained,
     const SculptObject *source_object,bool mapped_roles,bool paired_backfaces,
-    const SourceBakeNormalResolver *prepared_toon_frames) {
+    const SourceBakeNormalResolver *prepared_toon_frames,const SourceBakeNormalResolver *resolved_toon_frames) {
   const auto &old_domain = source.texture_set_domain_;
   const auto &new_domain = replacement.texture_set_domain_;
   if (bool(old_domain) != bool(new_domain) || (old_domain && old_domain->set() != new_domain->set()))
@@ -4004,11 +4008,12 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
   const auto bake = from.baked_;
   const auto baked_basis=prepared_toon?BakedNormalInterpretation::PreparedAttributes:BakedNormalInterpretation::CanonicalMikk;
   const bool paired_bake = bake && bake->normal_interpretation==baked_basis && !bake->maps.mtoon_normal.rgba.empty();
+  const bool resolved_bake=bake&&(resolved_toon_frames||bake->resolved_normal_override);
   if(paired_bake && (!mapped_roles || raw || retained_preview || prepared_normals))
     throw std::invalid_argument("Paired Bake retopology requires its typed material and both writable normal planes");
   const bool independent_normals = prepared_normals || (retained_preview &&
       retained_preview->model()==PolygonSurfaceNormalModel::PreparedCorePbr);
-  if (bake && (bake->normal_authority || bool(bake->normal_field)!=independent_normals ||
+  if (bake && ((bake->normal_authority && !resolved_toon_frames) || bool(bake->normal_field)!=independent_normals ||
       bake->normal_interpretation != (independent_normals?BakedNormalInterpretation::PreparedAttributes:
                                        baked_basis) ||
       (prepared_toon && !bake->maps.normal.rgba.empty() && !paired_bake) ||
@@ -4145,6 +4150,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     baked->maps.color = blank_image(resolution);
     baked->maps.metal_rough = blank_image(resolution);
     baked->maps.emission = blank_image(resolution);
+    baked->resolved_normal_override=resolved_bake;
     if (resolved_color) {
       baked->color_interpretation = BakedColorInterpretation::ResolvedPbr;
       baked->maps.pbr_color = blank_image(resolution);
@@ -4207,6 +4213,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     std::vector<UvDevice::RetopoBakePixel> bake_results;
     std::array<RetopoImageBatch::Role,5> original_roles{};
     std::optional<RetopoImageBatch> original_filter;
+    std::array<PaintSourceTexture,2> resolved_images;
     const auto &mesh=from.mesh();
     const auto faces=mesh.indices.size()/3;
     const auto source_uv=[&](size_t index) {
@@ -4296,6 +4303,17 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
             {&raw->maps.emission,true},{&raw->maps.occlusion,false},{&raw->maps.normal,false}};
         original_filter.emplace(original_roles,capacity,0,transfer);
         capacity=original_filter->capacity();
+      } else if(resolved_bake){
+        if(resolved_toon_frames)resolved_images=*resolved_toon_frames->bake_normal_images();
+        else for(size_t role=0;role<resolved_images.size();++role){
+          auto &view=resolved_images[role];
+          view.image=std::shared_ptr<const Image>(bake,role?&bake->maps.mtoon_normal:&bake->maps.normal);
+          view.wrap_s=view.wrap_t=33071;
+          view.min_filter=view.mag_filter=9729;
+        }
+        for(size_t role=0;role<resolved_images.size();++role)original_roles[role]={&resolved_images[role],false};
+        original_filter.emplace(original_roles,capacity,0,transfer);
+        capacity=original_filter->capacity();
       }
     }
 
@@ -4335,6 +4353,34 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
       const auto &texel=surface.texels[at];
       const auto &w=texel.bary;
       const auto &hit=sample.hit;
+      if(resolved_bake){
+        const SourceBakeNormalResolver::FilteredTextures rgb{original_filter->value(0,i),original_filter->value(1,i)};
+        const auto next=basis(target_columns,texel.face,{w[0],w[1],1-w[0]-w[1]});
+        std::array<Vec3,2> front;
+        Vec3 back;
+        if(resolved_toon_frames){
+          front=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb);
+          if(paired_backfaces)back=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb,true)[1];
+        }else{
+          const auto original=basis(source_columns,hit.triangle,hit.barycentric);
+          const TangentFrame frame{original.t,original.b,original.n};
+          for(size_t role=0;role<front.size();++role)
+            front[role]=frame.to_world(mtoon_normal_map({rgb[role][0],rgb[role][1],rgb[role][2]},1));
+          if(paired_backfaces){
+            const auto ts=mtoon_normal_map({rgb[1][0],rgb[1][1],rgb[1][2]},1);
+            back=frame.to_world({ts.x,-ts.y,-ts.z});
+          }
+        }
+        const std::array images{&baked->maps.normal,&baked->maps.mtoon_normal};
+        for(size_t role=0;role<images.size();++role){
+          const auto encoded=encode_normal_bake(next,front[role]);
+          if(!encoded||encoded->quantized_angle_radians>.02||
+             (role==1&&paired_backfaces&&dot(back,normal_bake_evaluate({next.t,next.b*-1,next.n*-1},encoded->rgba))<.9998f))
+            throw std::invalid_argument("Retopology cannot preserve the resolved Bake normal within its angular bound");
+          std::ranges::copy(encoded->rgba,images[role]->rgba.begin()+4*at);
+        }
+        transfer.work(96);
+      }
       if (raw) {
         transfer.work(bake?256:144);
         auto values=raw->sample(original_filter->value(0,i),original_filter->value(1,i),
@@ -4357,7 +4403,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
         if (coverage > 0) {
           for (auto &value : values) value /= coverage;
           std::optional<NormalBakeEncoding> posed_normal;
-          if (prepared_toon || !source_tangents.empty() || !source_columns.empty()) {
+          if (!resolved_bake&&(prepared_toon || !source_tangents.empty() || !source_columns.empty())) {
             const Vec3 old_normal{values[10],values[11],values[12]};
             if (prepared_toon || !source_columns.empty()) {
               // The viewport places the posed tangent and normal columns
@@ -4412,7 +4458,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
             }
           }
           baked->coverage[at] = byte(coverage);
-          baked_pixel(*baked, at, values,!posed_normal);
+          baked_pixel(*baked, at, values,!posed_normal&&!resolved_bake);
           if (posed_normal)
             std::copy(posed_normal->rgba.begin(),posed_normal->rgba.end(),baked->maps.normal.rgba.begin()+4*at);
           if (resolved_color)
@@ -4511,6 +4557,16 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
         if (role==4) return raw->normal.texture_uv(0,hit.triangle,hit.barycentric);
         return source_texture_uv(raw->mesh,raw->maps,original_roles[role].source->texcoord,hit.triangle,hit.barycentric);
       });
+      if(resolved_bake)original_filter->read(samples.size(),[&](size_t role,size_t i){
+        const auto &hit=samples[i].hit;
+        if(resolved_toon_frames)return resolved_toon_frames->texture_uv(unsigned(role),hit.triangle,hit.barycentric);
+        std::array<float,2> uv{};
+        for(size_t k=0;k<3;++k){
+          const auto q=mesh.uv[mesh.indices[size_t(hit.triangle)*3+k]];
+          for(size_t axis=0;axis<uv.size();++axis)uv[axis]+=q[axis]*hit.barycentric[k];
+        }
+        return uv;
+      });
       if(bake||raw||retained_preview)for(size_t i=0;i<samples.size();++i){
         if((i&255)==0)paint_compute::checkpoint(transfer.cancelled());
         const auto filtered=bake_device?bake_results[i]:bake?
@@ -4555,6 +4611,13 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     replacement.allocated_color_tiles_ += color_tile_count(layer);
   }
   if (baked) {
+    if(resolved_bake)for(size_t at=0;at<texels;++at){
+      if((at&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      const auto owner=surface.padding[at];
+      if(owner<0||size_t(owner)==at)continue;
+      for(auto *image:{&baked->maps.normal,&baked->maps.mtoon_normal})
+        std::copy_n(image->rgba.data()+size_t(owner)*4,4,image->rgba.data()+at*4);
+    }
     if (!float_bake.empty()) {
       const auto other = layer_bytes + baked->storage_bytes() - baked->maps.emission.rgba.size();
       if (other >= paint_limit) throw std::length_error("Retopology Bake exceeds paint storage");
@@ -5241,6 +5304,8 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
       incoming.color_interpretation!=BakedColorInterpretation::VertexComponent))
     throw std::invalid_argument("Paired Mikk normals require their strict writable atlas");
   const bool preserve_normal=normal_write==BakedNormalWrite::PreserveRetained;
+  if(paint.baked_&&(paint.baked_->resolved_normal_override||incoming.resolved_normal_override))
+    throw std::invalid_argument("Clear the independently resolved Bake before applying another Bake");
   if(preserve_normal&&(!retained||!incoming.maps.normal.rgba.empty()||!incoming.maps.mtoon_normal.rgba.empty()))
     throw std::invalid_argument("Color-only normal preservation requires an explicit retained field and no incoming normal payload");
   if(retained&&!preserve_normal&&!incoming.maps.normal.rgba.empty()&&
@@ -5341,6 +5406,7 @@ std::shared_ptr<PaintedMesh> SourcePaintAccess::install(const PaintedMesh &curre
   if(!same(*expected,maps(current)))throw std::invalid_argument("Source Bake differs from exact original geometry/role transport");
   incoming.validate(current.resolution());
   if(incoming.normal_interpretation!=BakedNormalInterpretation::CanonicalMikk||incoming.normal_authority||incoming.normal_field||
+     incoming.resolved_normal_override||
      incoming.color_interpretation!=BakedColorInterpretation::VertexComponent)
     throw std::invalid_argument("Source Bake requires its explicit current canonical normal/component color interpretation");
   auto future=footprint(current);const size_t old=current.baked_?current.baked_->storage_bytes():0;
@@ -6442,19 +6508,19 @@ PaintedMesh::build_composite(const Material &material,const std::function<bool()
     if(!device_normal && source.normal.image && source.normal_scale>0){
       bool needs_original=false;
       for(size_t at=0;at<surface_->texels.size();++at)
-        if(surface_->texels[at].covered() && baked_->coverage[at]<255){needs_original=true;break;}
+        if(surface_->texels[at].covered() && baked_->normal_coverage(at)<255){needs_original=true;break;}
       if(needs_original)corners=tangent_corners(mesh());
     }
     for (size_t at=0;at<size_t(r)*r;++at) {
       if((at&4095)==0)paint_compute::checkpoint(cancelled);
       int32_t owner=surface_->padding[at];
       if (owner<0) continue;
-      const auto coverage=baked_->coverage[size_t(owner)];
+      const auto coverage=baked_->normal_coverage(size_t(owner));
       maps->baked_coverage.rgba[at*4]=coverage;
       std::copy_n(baked_->maps.normal.rgba.data()+size_t(owner)*4,4,maps->baked_normal.rgba.data()+at*4);
       if(!maps->mtoon_normal.rgba.empty())
         std::copy_n(baked_->maps.mtoon_normal.rgba.data()+size_t(owner)*4,4,maps->mtoon_normal.rgba.data()+at*4);
-      if(device_normal)continue;
+      if(device_normal&&!baked_->resolved_normal_override)continue;
       float a=unit(coverage);
       const auto normal_detail=unpack_baked_normal(baked_->maps.normal,size_t(owner));
       if(baked_->normal_interpretation==BakedNormalInterpretation::NativeAttributes){
@@ -6559,6 +6625,8 @@ PaintedMesh::reparameterize(Mesh target,
     return result;
   }
   if(color_projection_)throw std::invalid_argument("Prepared PBR color planes require explicit source-aware UV transfer; original data was retained");
+  if(baked_&&baked_->resolved_normal_override)
+    throw std::invalid_argument("UV changes need an independent resolved Bake normal transfer");
   if(normal_projection_)throw std::invalid_argument("Prepared normal planes require explicit frame-aware UV transfer; original data retained");
   if(source_maps_)
     throw std::invalid_argument("UV transfer of original source maps requires an explicit bake; original maps were retained");
@@ -6849,7 +6917,8 @@ nlohmann::json PaintedMesh::encode_impl(PaintImageArchive *archive,NormalSamplin
         if(surface_diagnostics().policy!=PaintUvPolicy::Strict||paint_sampling_domain())
           throw std::invalid_argument("Paired Mikk normals lost their strict writable atlas");
         field["version"]=3;
-        field["normal_interpretation"]=source_sampling_prepared()?"paired-mikk-v1":"native-paired-mikk-v1";
+        field["normal_interpretation"]=source_sampling_prepared()?"paired-mikk-v1":
+            baked_->resolved_normal_override?"native-resolved-paired-mikk-v1":"native-paired-mikk-v1";
         field["mtoon_normal"]=nlohmann::json::binary(baked_->maps.mtoon_normal.rgba);
       }
       if(baked_->normal_authority){
@@ -7293,11 +7362,12 @@ std::shared_ptr<PaintedMesh> PaintedMesh::decode_impl(const nlohmann::json &inpu
              !v.at("mtoon_normal").is_binary()||v.at("mtoon_normal").get_binary().empty())
             throw std::invalid_argument("Paired Mikk normals require their actual source Bake envelope and role image");
         }
-        else if(!retained&&kind=="native-paired-mikk-v1"){
+        else if(!retained&&(kind=="native-paired-mikk-v1"||kind=="native-resolved-paired-mikk-v1")){
           if(independent||result->paint_sampling_domain()||result->surface_diagnostics().policy!=PaintUvPolicy::Strict||
              baked.color_interpretation!=BakedColorInterpretation::VertexComponent||
              !v.at("mtoon_normal").is_binary()||v.at("mtoon_normal").get_binary().empty())
             throw std::invalid_argument("Paired native Mikk normals require their strict writable atlas and role image");
+          baked.resolved_normal_override=kind=="native-resolved-paired-mikk-v1";
         }
         else {
           if(!kind.is_string()||kind.get_ref<const std::string&>()!=(retained?"retained-field-metadata-v1":"prepared-attributes-v1"))

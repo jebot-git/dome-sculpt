@@ -49,7 +49,7 @@ DOME_BAKE_FILTER_FN void sample_covered_normal(const CoveredNormalMap &map,const
     const auto owner=map.padding[pixel];
     if(owner<0)continue;
     const float weight=mul(mul(right?x.fraction:sub(1.f,x.fraction),bottom?y.fraction:sub(1.f,y.fraction)),
-                           table.unit[map.coverage[owner]]);
+                           map.coverage?table.unit[map.coverage[owner]]:1.f);
     filtered[3]=add(filtered[3],weight);
     for(unsigned c=0;c<3;++c){
       const float direction=sub(mul(table.unit[map.rgba[4*size_t(owner)+c]],2.f),1.f);

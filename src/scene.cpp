@@ -1160,7 +1160,8 @@ Scene Scene::decode_owning(const nlohmann::json &j,
         }
         if(bv==4&&version<21)throw std::invalid_argument("Retained normal detail requires Scene21");
         if(bv==3||bv==4){
-          const bool native_pair=bv==3&&baked.at("normal_interpretation")=="native-paired-mikk-v1";
+          const bool native_pair=bv==3&&(baked.at("normal_interpretation")=="native-paired-mikk-v1"||
+              baked.at("normal_interpretation")=="native-resolved-paired-mikk-v1");
           if(version<(native_pair?8u:15u)||!baked.at("mtoon_normal").is_binary())
             throw std::invalid_argument("Invalid baked normal scene or role payload");
           storage+=baked.at("mtoon_normal").get_binary().size();

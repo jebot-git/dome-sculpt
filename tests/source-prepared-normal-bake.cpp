@@ -351,10 +351,155 @@ void verify_prepared_retopology_ui(const std::filesystem::path &before_path,cons
        "Interactive Apply keeps the original prepared guide and both prepared intrinsic maps");
  const auto &paint=*patch.painted;
  check(patch.material_bindings&&patch.material_bindings->has_mtoon&&paint.source_maps()->normal.image&&
-       patch.material_bindings->roles[size_t(MToonSlot::Normal)].image&&paint.baked()->emission_field&&
+       patch.material_bindings->roles[size_t(MToonSlot::Normal)].image&&paint.baked()&&
+       bool(paint.baked()->emission_field)==bool(guide.painted->baked()->emission_field)&&
+       paint.baked()->resolved_normal_override==bool(guide.painted->baked()->normal_authority)&&
        !paint.baked()->maps.mtoon_normal.rgba.empty()&&paint.baked()->maps.mtoon_normal.rgba!=paint.baked()->maps.normal.rgba&&
        paint.layers().back().name==guide.painted->layers().back().name,
-       "Interactive patch retains both Bake roles, FLOAT radiance and the editable paint layer");
+       "Interactive patch retains both Bake roles, the original emission model and the editable paint layer");
+}
+
+void retained_bake_retopology(const std::filesystem::path &folder){
+ auto f=fixture(false,false);
+ auto &scene=f.scene;
+ auto mesh=scene.object(f.source).painted->mesh();
+ mesh.normals.assign(mesh.positions.size(),{0,0,1});
+ const auto guide_id=target(scene,mesh,false);
+ scene.select(guide_id);
+ scene.object(f.source).visible=false;
+ scene.object(f.source).material.emissive={.8f,.125f,.2f};
+ auto &guide=scene.active();
+ NormalPreparationOptions preparation;preparation.max_angular_error=.03;
+ auto prepared=prepare_source_normals({guide.painted,{},guide.material_bindings,{},guide.material},preparation);
+ guide.painted=std::move(prepared.paint);
+ guide.material_bindings=std::move(prepared.material_bindings);
+ guide.painted->add_layer("Protected material area");
+ const auto mask=guide.painted->layers().back().id;
+ PaintSettings protect;protect.channel=PaintChannel::Mask;protect.mask=0;
+ Brush stroke;stroke.from=stroke.to={-.27f,-.25f,0};stroke.normal={0,0,1};stroke.radius=.31f;stroke.strength=1;
+ guide.painted->begin_stroke();guide.painted->stamp(stroke,protect);
+ check(guide.painted->end_stroke(),"The prepared guide has a genuine Bake protection mask");
+ ObjectBakeSettings settings;settings.normal_error=.03f;
+ settings.ao_samples=settings.padding=0;settings.mask_layer=mask;
+ const auto report=bake_object(scene,f.source,settings);
+ check(report.projected>500,"Actual masked Bake writes the two prepared normal maps");
+ SourceUvBakeInput input;
+ input.paint=scene.active().painted;
+ input.current_material=scene.active().material_bindings;
+ input.target=input.paint->mesh();
+ input.source_vertices.resize(input.target.positions.size());
+ std::iota(input.source_vertices.begin(),input.source_vertices.end(),0);
+ for(auto &uv:input.target.uv){uv[0]=.082f+uv[0]*.801f;uv[1]=.123f+uv[1]*.779f;}
+ SourceUvBakeOptions options;options.normal_sampling=SourceNormalUvMethod::RetainSource;
+ auto adopted=adopt_source_uv_bake(bake_source_uv(input,options));
+ scene.active().painted=std::move(adopted.paint);
+ scene.active().material_bindings=std::move(adopted.material_bindings);
+ const auto &before=scene.active();
+ const auto &domain=before.painted->normal_projection()->sampling_domain;
+ check(domain&&domain->detail==before.painted->baked()->normal_authority&&domain->coordinates!=before.painted->mesh().uv,
+       "Atlas edit keeps an active independent retained normal detail owner");
+ const auto guide_path=folder/"retained-guide.dsculpt";
+ scene.save(guide_path);
+ scene=Scene::load(guide_path);
+ auto interactive=scene.snapshot();
+ interactive.active().transform.scale=4;
+ interactive.save(folder/"retained-interactive.dsculpt");
+ RetopoMesh patch;
+ for(size_t face=0;face<mesh.indices.size()/3;++face){
+  std::array<Vec3,3> points;
+  for(size_t k=0;k<3;++k)points[k]=mesh.positions[mesh.indices[face*3+k]];
+  const auto center=(points[0]+points[1]+points[2])/3;
+  std::array<TopologyID,3> corners;
+  for(size_t k=0;k<3;++k)corners[k]=patch.add_vertex({points[k]*.85f+center*.15f});
+  patch.add_face(corners);
+ }
+ auto unbaked=scene.snapshot();unbaked.active().painted->clear_bake();
+ publish_retopology(unbaked,patch,guide_id,{});
+ publish_retopology(scene,patch,guide_id,{});
+ const auto &original=scene.object(guide_id);
+ const auto &paint=*scene.active().painted;
+ const auto &bake=*paint.baked();
+ check(bake.resolved_normal_override&&bake.maps.normal.rgba!=bake.maps.mtoon_normal.rgba&&
+       original.painted->baked()->normal_authority&&paint.layers().back().name=="Protected material area",
+       "Applied patch keeps independently resolved directions and the editable mask");
+ const auto &new_mesh=paint.mesh();
+ const auto tangents=tangent_corners(new_mesh);
+ const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+ SurfaceQuery query(mesh);
+ size_t samples=0,partial=0,empty=0;
+ double error_max=0;
+ for(size_t at=0;at<padding.size();++at){
+  if(padding[at]!=int32_t(at))continue;
+  const auto [face,bary]=detail::EmissionExportAccess::writable_sample(paint,at);
+  if(std::ranges::min(bary)<.12f)continue;
+  Vec3 position;
+  for(size_t k=0;k<3;++k)position+=new_mesh.positions[new_mesh.indices[3*face+k]]*bary[k];
+  const auto hit=query.closest(position);
+  const auto frame=tangent_frame(new_mesh,tangents,face,bary);
+  for(size_t role=0;role<2;++role){
+   const auto expected=direction(original,hit.triangle,hit.barycentric,role);
+   const auto &image=role?bake.maps.mtoon_normal:bake.maps.normal;
+   const auto *p=image.rgba.data()+4*at;
+   error_max=std::max(error_max,error(expected,frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1})));
+  }
+  ++samples;
+  partial+=bake.coverage[at]>0&&bake.coverage[at]<255;
+  empty+=bake.coverage[at]==0;
+ }
+ std::cout<<"RETAINED_RETOPO texels="<<samples<<" partial="<<partial<<" empty="<<empty<<" max_component_error="<<error_max<<'\n';
+ check(samples>400&&partial>0&&empty>0&&error_max<.023,
+       "Independent normal oracle covers full, fractional and absent material Bake coverage");
+ auto onward=scene.snapshot();
+ const auto donor=onward.active().id;
+ target(onward,new_mesh,false);
+ ObjectBakeSettings donor_settings;
+ donor_settings.prepare_normals=true;
+ donor_settings.corresponding_topology=true;
+ donor_settings.ao_samples=donor_settings.padding=0;
+ check(bake_object(onward,donor,donor_settings).projected>500,
+       "The resolved patch is eligible as a real paired Bake donor");
+ size_t donor_samples=0;
+ double donor_error=0;
+ for(size_t at=0;at<padding.size();++at){
+  if(padding[at]!=int32_t(at)||bake.coverage[at]==255)continue;
+  const auto [face,bary]=detail::EmissionExportAccess::writable_sample(paint,at);
+  if(std::ranges::min(bary)<.12f)continue;
+  const auto frame=tangent_frame(new_mesh,tangents,face,bary);
+  for(size_t role=0;role<2;++role){
+   const auto &image=role?bake.maps.mtoon_normal:bake.maps.normal;
+   const auto *p=image.rgba.data()+4*at;
+   const auto expected=frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
+   const auto actual=direction(onward.active(),face,bary,role);
+   donor_error=std::max(donor_error,error(actual,expected));
+  }
+  ++donor_samples;
+ }
+ std::cout<<"RETAINED_RETOPO_DONOR texels="<<donor_samples<<" max_component_error="<<donor_error<<'\n';
+ check(donor_samples>20&&donor_error<.023,"Paired Bake donor samples the full normal override independently of its material coverage");
+ const auto exact=scene.encode();
+ scene.save(folder/"retained-patch.dsculpt");
+ auto reopened=Scene::load(folder/"retained-patch.dsculpt");
+ check(reopened.encode()==exact,"Cold native reopen retains normal and material coverage interpretations exactly");
+ auto next=patch;next.subdivide_edge(next.edges().begin()->first);
+ publish_retopology(reopened,next,guide_id,{});
+ check(reopened.active().painted->baked()->resolved_normal_override,
+       "A subsequent topology edit retains the complete normal override");
+ Document document;document.replace(scene.snapshot());
+ for(const auto format:{AssetExportFormat::Glb,AssetExportFormat::EditableGlb256}){
+  const auto path=folder/(format==AssetExportFormat::Glb?"retained-standard.glb":"retained-editable.glb");
+  document.export_asset(path,format).get();
+  if(format==AssetExportFormat::EditableGlb256)
+   check(Scene::load(path).encode()==exact,"Editable GLB restores the complete retained workflow");
+ }
+ document.clear_bake();
+ check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),"Clear Bake completes through the worker");
+ const auto cleared=document.copy_scene();
+ const auto &roles=cleared.active().material_bindings->roles;
+ constexpr auto normal=size_t(MToonSlot::Normal);
+ check(!cleared.active().painted->baked()&&cleared.active().painted->source_maps()->normal.image->rgba==
+       unbaked.active().painted->source_maps()->normal.image->rgba&&roles[normal].image->rgba==
+       unbaked.active().material_bindings->roles[normal].image->rgba&&document.undo()&&document.copy_scene().encode()==exact,
+       "Clear Bake reveals intrinsic normals and Undo restores the complete independently resolved event");
 }
 
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
@@ -403,6 +548,12 @@ void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
 }
 #include "source-prepared-normal-public.hpp"
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--retained-bake-retopology"){
+  std::filesystem::create_directories(argv[2]);
+  retained_bake_retopology(argv[2]);
+  std::cout<<"PASS "<<checks<<" retained Bake retopology controls\n";
+  return 0;
+ }
  if(argc==4&&std::string_view(argv[1])=="--verify-prepared-retopology-ui"){
   verify_prepared_retopology_ui(argv[2],argv[3]);
   return 0;

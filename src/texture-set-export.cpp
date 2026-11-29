@@ -769,7 +769,13 @@ void add_mtoon_bake_preview(TextureMaps &maps,const BakedTextures &bake,const Sp
  for(size_t at=0;at<grid.padding.size();++at){
   if((at&4095)==0)stop(limits);
   const auto owner=grid.padding[at];
-  if(owner>=0)std::copy_n(bake.maps.mtoon_normal.rgba.data()+size_t(owner)*4,4,maps.mtoon_normal.rgba.data()+at*4);
+  if(owner>=0){
+   std::copy_n(bake.maps.mtoon_normal.rgba.data()+size_t(owner)*4,4,maps.mtoon_normal.rgba.data()+at*4);
+   if(bake.resolved_normal_override){
+    std::copy_n(bake.maps.normal.rgba.data()+size_t(owner)*4,4,maps.baked_normal.rgba.data()+at*4);
+    maps.baked_coverage.rgba[at*4]=255;
+   }
+  }
  }
 }
 
@@ -866,7 +872,7 @@ std::shared_ptr<TextureMaps> composite_device_grid(const PaintedMesh &paint,cons
   maps->transparent|=bool(color.transparency&common_transparency);
   if(typed||covered[0])maps->color_coverage.rgba[at*4]=color.coverage;
   if(legacy&&covered[1])maps->emission_coverage.rgba[at*4]=result.emission_coverage[at];
-  if(input.raw_bake_normal)maps->baked_coverage.rgba[at*4]=result.bake_coverage[at];
+  if(input.raw_bake_normal&&!bake->resolved_normal_override)maps->baked_coverage.rgba[at*4]=result.bake_coverage[at];
  }
  stop(limits);
  return maps;
@@ -1126,7 +1132,7 @@ std::shared_ptr<TextureMaps> compile_native_material_grid(const PaintedMesh &pai
    maps->color_coverage.rgba[at*4+3]=255;
   }
   if(raw){
-   maps->baked_coverage.rgba[at*4]=byte(baked_coverage);
+   if(!baked->resolved_normal_override)maps->baked_coverage.rgba[at*4]=byte(baked_coverage);
    maps->baked_coverage.rgba[at*4+3]=255;
   }
   if(legacy_emission){
@@ -2483,7 +2489,7 @@ PortableRetopoNormal compile_paired_core_normal(const TextureSetView &field,Text
   if(padding[at]<0)continue;
   const auto texel=size_t(padding[at]);
   std::copy_n(bake.maps.normal.rgba.data()+texel*4,4,detail.rgba.data()+at*4);
-  coverage.rgba[at*4]=bake.coverage[texel];
+  coverage.rgba[at*4]=bake.normal_coverage(texel);
  }
  const auto &intrinsic=source?source->normal:PaintSourceTexture{};
  auto normal=compile_retopo_normal(field,detail,coverage,intrinsic,{},source?source->normal_scale:1.f,

@@ -230,6 +230,8 @@ bool same_independent_hdr_grid(const SourceUvBakeInput &input,const SourceUvBake
 void validate(const SourceUvBakeInput&i,const SourceUvBakeOptions&o,bool allow_exact_hdr_grid=false){
  if(o.cancelled&&o.cancelled())throw std::runtime_error("Source UV bake cancelled");
  if(!i.paint)throw std::invalid_argument("Source UV input requires its actual original paint");
+ if(i.paint->baked()&&i.paint->baked()->resolved_normal_override)
+   throw std::invalid_argument("UV changes need an independent resolved Bake normal transfer");
  const auto canonical=i.current_material?i.current_material->canonical_attributes:nullptr;
  if(canonical){
   if(i.appearance||i.polygon_authority||i.paint->normal_projection()||i.paint->color_projection()||

@@ -89,6 +89,10 @@ struct BakedTextures {
   std::vector<uint8_t> coverage;
   BakedColorInterpretation color_interpretation = BakedColorInterpretation::VertexComponent;
   BakedNormalInterpretation normal_interpretation = BakedNormalInterpretation::CanonicalMikk;
+  // Both canonical normal maps contain the complete resolved directions over
+  // the writable surface. Material and emission keep their own coverage.
+  bool resolved_normal_override = false;
+  uint8_t normal_coverage(size_t at) const noexcept { return resolved_normal_override ? 255 : coverage[at]; }
   // Scene21 only. This identity distinguishes an authenticated retained
   // normal field from a later byte-identical bake operation. Its coverage is
   // normal-specific and independent of the common RGBA coverage above.
