@@ -46,14 +46,18 @@ inline bool prepared_normal_state(const SourceMaterialBindings *binding,const Te
   const auto projection=maps?maps->normal_projection:nullptr;
   if(bool(recipe)!=bool(projection))throw std::invalid_argument("Normal preview/export lost its owning prepared interpretation");
   if(!projection){
-    if(maps&&maps->mtoon_back_normal)throw std::invalid_argument("MToon back-face preview requires its prepared normal recipe");
+    if(maps&&maps->mtoon_back_normal&&(!binding||!binding->has_mtoon||
+        binding->material.version()!=MToonVersion::V1||!maps->baked_base||
+        !maps->baked_base->resolved_normal_override||
+        maps->mtoon_back_normal!=maps->baked_base->maps.mtoon_back_normal))
+      throw std::invalid_argument("MToon back-face preview lost its resolved Bake authority");
     return false;
   }
   recipe->validate(deep);const bool sealed=!deep&&recipe->sampling_domain&&recipe->sampling_domain->has_sealed_metadata();projection->validate(recipe->receipt.resolution,!sealed);
   if(!normal_projection_identity(*projection,*recipe->projection)||maps->source_only||maps->normal.rgba.empty()||maps->mtoon_normal.rgba.empty()||!maps->baked_normal.rgba.empty()||!maps->baked_coverage.rgba.empty())
     throw std::invalid_argument("Prepared normal preview/export has contradictory current planes or historical coverage semantics");
   maps->normal.validate();maps->mtoon_normal.validate();
-  const bool back=recipe->receipt.version==3&&maps->baked_base&&bool(maps->baked_base->maps.mtoon_back_normal);
+  const bool back=projection->version==1&&maps->baked_base&&bool(maps->baked_base->maps.mtoon_back_normal);
   if(back!=bool(maps->mtoon_back_normal))
     throw std::invalid_argument("MToon back-face preview lost its resolved Bake plane");
   if(projection->version==2){

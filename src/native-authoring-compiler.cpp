@@ -613,7 +613,9 @@ void finish_native_authoring_emission(GltfDocument &document,
     if(mesh_users>1){auto mesh=j.at("meshes").at(identity.mesh);identity.mesh=int(j.at("meshes").size());
       j["meshes"].push_back(std::move(mesh));j["nodes"][identity.node]["mesh"]=identity.mesh;}
     auto &primitives=j.at("meshes").at(identity.mesh).at("primitives");
-    if(primitives.size()!=1||primitives.at(0).at("material")!=identity.material||
+    const auto companion=identity.clipped_mtoon_back_material;
+    if(primitives.size()!=1+size_t(bool(companion))||primitives.at(0).at("material")!=identity.material||
+       (companion&&primitives.at(1).at("material")!=*companion)||
        (entry.image.width&& !primitives.at(0).at("attributes").contains("TEXCOORD_0")))
       throw std::logic_error("Physical compiler requires its exact emitted primitive mapping");
     unsigned coordinate=0;

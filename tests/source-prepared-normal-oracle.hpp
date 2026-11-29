@@ -36,7 +36,9 @@ D direction(const SculptObject &o,size_t triangle,std::array<float,3> bary,size_
  const bool legacy=binding.material.version()==MToonVersion::V0;
  if(role==0){n=unit(n);t=unit(t);b=unit(b);}else if(!legacy){n=unit(n);t=unit(t);b=mul(unit(crossd(n,t)),frames.tangents[triangle*3][3]*orientation);}
  if(back&&role&&!legacy){n=mul(n,-1);b=mul(b,-1);}
- const auto maps=o.painted->preview(o.material);const auto encoded=sample(role==0?maps->normal:maps->mtoon_normal,uv);const double scale=role==0?1:binding.material.parameters.normal_scale;
+ const auto maps=o.painted->preview(o.material);
+ const auto &image=role==0?maps->normal:back&&maps->mtoon_back_normal?*maps->mtoon_back_normal:maps->mtoon_normal;
+ const auto encoded=sample(image,uv);const double scale=role==0?1:binding.material.parameters.normal_scale;
  D ts{(encoded[0]*2-1)*scale,(encoded[1]*2-1)*scale,encoded[2]*2-1};
  const auto result=unit(add(add(mul(t,ts[0]),mul(b,ts[1])),mul(n,ts[2])));
  return back&&(!role||(legacy&&result[2]>0))?mul(result,-1):result;

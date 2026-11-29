@@ -84,9 +84,13 @@ worker keeps both intrinsic normal roles independent from the active Bake,
 including retained normal overrides, partial material coverage, masks and
 FLOAT emission. Clear Bake reveals the intrinsic detail on the new atlas.
 Standard and Editable GLB expose the supported paired normals, and the native
-project preserves the original preparation. Separate back-face Bake images
-still need a transfer path.
+project preserves the original preparation.
 [Prepared MToon remesh evidence](validation/prepared-mtoon-remesh-20261129.json)
+
+Standalone double-sided MToon 1.0 now keeps its separate back-face Bake
+through isotropic remesh, preview, subsequent Bake, and both GLB exports.
+Historical guides that also need an independent PBR colour projection remain
+outside this transfer.
 
 Isotropic remesh now retains native texture sets and prepared PBR fields.
 Material seams constrain the GPU source charts, the new collection binds

@@ -279,6 +279,8 @@ if(BUILD_TESTING)
     --retained-bake-retopology ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology)
   add_test(NAME source-prepared-mtoon-isotropic-remesh COMMAND dome-sculpt-source-prepared-normal-bake-test
     --prepared-remesh ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-mtoon-isotropic-remesh)
+  add_test(NAME source-two-sided-mtoon-isotropic-remesh COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --two-sided-remesh ${CMAKE_CURRENT_BINARY_DIR}/source-two-sided-mtoon-isotropic-remesh)
   add_test(NAME source-retained-bake-isotropic-remesh COMMAND dome-sculpt-source-prepared-normal-bake-test
     --retained-bake-remesh ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-isotropic-remesh)
   add_test(NAME source-retained-bake-isotropic-remesh-affine COMMAND dome-sculpt-source-prepared-normal-bake-test
@@ -298,7 +300,7 @@ if(BUILD_TESTING)
   set_tests_properties(deformable-paired-bake-uv PROPERTIES FIXTURES_SETUP deformable_paired_bake_uv)
   set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
     source-prepared-mtoon-retopology source-retained-bake-retopology
-    source-prepared-mtoon-isotropic-remesh source-retained-bake-isotropic-remesh
+    source-prepared-mtoon-isotropic-remesh source-two-sided-mtoon-isotropic-remesh source-retained-bake-isotropic-remesh
     source-retained-bake-isotropic-remesh-affine PROPERTIES TIMEOUT 900)
   add_executable(dome-sculpt-source-advanced-normal-bake-test tests/source-advanced-normal-bake.cpp)
   target_include_directories(dome-sculpt-source-advanced-normal-bake-test PRIVATE src)

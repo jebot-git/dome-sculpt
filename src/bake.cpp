@@ -1011,6 +1011,14 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       };
       sample_intrinsic(*m.maps->source_maps,reference.normal);
       sample_intrinsic(*typed,reference.mtoon_normal);
+      if(bake.maps.mtoon_back_normal){
+        PaintSourceTexture view;
+        view.image=bake.maps.mtoon_back_normal;
+        view.wrap_s=view.wrap_t=33071;
+        view.min_filter=view.mag_filter=9729;
+        const auto value=sample_source_texture(view,high_uv[0],high_uv[1],false);
+        std::ranges::copy(value,reference.mtoon_back_normal);
+      }
       sampled=&reference;
 #else
       if(!sampled)throw std::logic_error("Native paired Bake donor requires GPU material samples");
@@ -1027,8 +1035,12 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         desired[role]=original;
         if(coverage>1e-8f){
           const auto *rgb=baked[role];
-          const auto detail=mtoon_back?canonical.to_world({rgb[0],-rgb[1],-rgb[2]}):
-                                        canonical.to_world({rgb[0],rgb[1],rgb[2]});
+          Vec3 detail;
+          if(mtoon_back&&m.maps->baked_base->maps.mtoon_back_normal){
+            const auto *back=sampled->mtoon_back_normal;
+            detail=canonical.to_world({back[0]*2-1,1-back[1]*2,1-back[2]*2});
+          }else detail=mtoon_back?canonical.to_world({rgb[0],-rgb[1],-rgb[2]}):
+                                   canonical.to_world({rgb[0],rgb[1],rgb[2]});
           desired[role]=normalized(original*(1-coverage)+detail*coverage);
         }
       }

@@ -289,7 +289,7 @@ detail::RetopoPreparedNormals detail::capture_prepared_retopology_normals(const 
   result.intrinsic=source_bake_normals(intrinsic,{},capture);
   if(!result.intrinsic.bake_normal_images())
     throw std::invalid_argument("Material transfer lost its prepared MToon normal maps and frames");
-  if(paint.baked()&&paint.baked()->normal_authority){
+  if(paint.baked()&&(paint.baked()->normal_authority||paint.baked()->maps.mtoon_back_normal)){
     result.active_bake=source_bake_normals(source,{},capture);
     if(!result.active_bake.bake_normal_images())
       throw std::invalid_argument("Material transfer lost its active retained normal maps");

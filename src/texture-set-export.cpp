@@ -2520,6 +2520,16 @@ std::optional<PortableMToonSetPaint> compile_retopo_mtoon_paint(const TextureSet
   out.normal_texture_offset=normal.texture_offset;
   out.normal_error_radians=normal.error_radians;
   out.retopo_uv_domain|=normal.uv_domain;
+  if(const auto &back=paint.baked()->maps.mtoon_back_normal;
+      back&&effective.parameters.cull==MToonCull::Off){
+   auto result=compile_retopo_normal(field,*back,maps->baked_coverage,{},{},1.f,false,budget);
+   remaining.maximum_work=budget.maximum_work;
+   if(!result.image)return unavailable("back-face normal");
+   out.back_normal=std::move(result.image);
+   out.back_normal_texture_offset=result.texture_offset;
+   out.back_normal_error_radians=result.error_radians;
+   out.retopo_uv_domain|=result.uv_domain;
+  }
  }
  remaining.maximum_bytes=budget.maximum_bytes+bytes;
  return out;

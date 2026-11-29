@@ -17,6 +17,7 @@
 #include "retopo-transfer.hpp"
 #include "refined-bake.hpp"
 #include "native-paint-bake.hpp"
+#include "source4-baked.hpp"
 #include "native-paint-sampling.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
@@ -243,14 +244,15 @@ TangentFrame placed_remesh_frame(const Mesh &mesh,std::span<const Tangent> corne
  return frame;
 }
 
-void verify_paired_remesh_glb(const std::filesystem::path &file){
+void verify_paired_remesh_glb(const std::filesystem::path &file,bool separate_back=false){
  cgltf_options options{};
  cgltf_data *data=nullptr;
  check(cgltf_parse_file(&options,file.c_str(),&data)==cgltf_result_success,
        "An independent GLB reader opens the paired remesh");
  const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,cgltf_free);
  check(cgltf_load_buffers(&options,data,file.c_str())==cgltf_result_success&&
-       cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
+       cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&
+       data->meshes[0].primitives_count==1+size_t(separate_back),
        "The paired remesh has a valid shared primitive");
  const auto &primitive=data->meshes[0].primitives[0];
  check(data->variants_count==1&&std::string_view(data->variants[0].name)=="MToon"&&
@@ -260,15 +262,47 @@ void verify_paired_remesh_glb(const std::filesystem::path &file){
  const auto *toon=primitive.mappings[0].material->normal_texture.texture;
  check(core&&toon&&core!=toon&&core->image!=toon->image&&cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0),
        "The two normal roles have independent images and share an explicit tangent frame");
+ if(separate_back){
+  const auto &back=data->meshes[0].primitives[1];
+  check(back.material&&back.material->alpha_mode==cgltf_alpha_mode_mask&&
+        back.material->pbr_metallic_roughness.base_color_factor[3]==0&&
+        back.mappings_count==1&&back.mappings[0].variant==0&&back.mappings[0].material,
+        "Core PBR clips the reversed companion and the MToon variant owns both sides");
+  const auto *back_toon=back.mappings[0].material->normal_texture.texture;
+  check(back_toon&&back_toon->image!=toon->image&&back_toon->image!=core->image&&
+        !primitive.mappings[0].material->double_sided&&!back.mappings[0].material->double_sided&&
+        cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0)==cgltf_find_accessor(&back,cgltf_attribute_type_tangent,0),
+        "Portable MToon uses separate normal images with one tangent stream");
+  const auto *front_normal=cgltf_find_accessor(&primitive,cgltf_attribute_type_normal,0);
+  const auto *back_normal=cgltf_find_accessor(&back,cgltf_attribute_type_normal,0);
+  bool reversed=front_normal&&back_normal&&front_normal->count==back_normal->count&&
+      primitive.indices->count==back.indices->count;
+  for(size_t i=0;reversed&&i<front_normal->count;++i){
+   std::array<float,3> a,b;
+   reversed=cgltf_accessor_read_float(front_normal,i,a.data(),a.size())&&
+       cgltf_accessor_read_float(back_normal,i,b.data(),b.size());
+   for(size_t c=0;c<a.size()&&reversed;++c)reversed=a[c]==-b[c];
+  }
+  for(size_t i=0;reversed&&i<primitive.indices->count;i+=3)for(size_t c=0;c<3;++c)
+   reversed&=cgltf_accessor_read_index(primitive.indices,i+c)==cgltf_accessor_read_index(back.indices,i+(c?3-c:0));
+  check(reversed,"The companion reverses every face and normal and retains the front handedness");
+ }
 }
 
-void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
+void prepared_retopology(const std::filesystem::path &folder,bool remesh=false,bool separate_back=false){
  auto f=fixture(false,false);
  auto &scene=f.scene;
  auto mesh=scene.object(f.source).painted->mesh();
  mesh.normals.assign(mesh.positions.size(),{0,0,1});
  const auto guide_id=target(scene,mesh,false);
  scene.select(guide_id);
+ if(separate_back){
+  auto binding=std::make_shared<SourceMaterialBindings>(*scene.active().material_bindings);
+  binding->material.parameters.cull=MToonCull::Off;
+  scene.active().material.double_sided=true;
+  binding->native_reference.double_sided=true;
+  scene.active().material_bindings=std::move(binding);
+ }
  scene.object(f.source).visible=false;
  scene.object(f.source).material.emissive={3.f,.125f,2.f};
  ObjectBakeSettings settings;
@@ -278,6 +312,24 @@ void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
  check(bake_object(scene,f.source,settings).projected>500,
        "Real Bake prepares separate Core PBR and MToon directions on the guide");
  auto &guide=scene.object(guide_id);
+ if(separate_back){
+  check(bool(guide.painted->baked()->maps.mtoon_back_normal),
+        "Prepared double-sided Bake owns a separate back-face normal plane");
+  auto event=*guide.painted->baked();
+  auto back=std::make_shared<Image>(*event.maps.mtoon_back_normal);
+  // Use deliberately asymmetric authored directions to detect a fallback
+  // to the front plane, which a freshly projected Bake alone cannot expose.
+  for(size_t at=0;at<event.coverage.size();++at){
+   auto *p=back->rgba.data()+4*at;
+   p[0]=uint8_t(176+at%back->width/4);
+   p[1]=92;
+   p[2]=238;
+   p[3]=255;
+  }
+  event.maps.mtoon_back_normal=std::move(back);
+  guide.painted->clear_bake();
+  detail::install_native_bake(*guide.painted,std::move(event),BakedNormalWrite::Replace,{});
+ }
  check(guide.painted->normal_projection()&&guide.painted->baked()->emission_field&&
        guide.painted->baked()->maps.normal.rgba!=guide.painted->baked()->maps.mtoon_normal.rgba,
        "Prepared guide carries distinct baked normals and independent FLOAT radiance");
@@ -345,7 +397,7 @@ void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
  const auto new_tangents=tangent_corners(new_mesh);
  const auto writable=detail::EmissionExportAccess::writable_padding(paint);
  SurfaceQuery query(mesh);
- double maximum=0,maximum_emission=0;
+ double maximum=0,maximum_emission=0,maximum_back=0,maximum_front_substitution=0;
  size_t count=0;
  for(size_t at=0;at<writable.size();++at){
   if(writable[at]!=int32_t(at)||bake.coverage[at]!=255)continue;
@@ -368,12 +420,59 @@ void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
    const auto actual=frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
    maximum=std::max(maximum,error(expected,actual));
   }
+  if(separate_back){
+   const auto expected=direction(original,hit.triangle,hit.barycentric,1,{},true);
+   const auto back_decode=[&](const Image &image){
+    const auto *p=image.rgba.data()+4*at;
+    return frame.to_world({p[0]/127.5f-1,1-p[1]/127.5f,1-p[2]/127.5f});
+   };
+   maximum_back=std::max(maximum_back,error(expected,back_decode(*bake.maps.mtoon_back_normal)));
+   maximum_front_substitution=std::max(maximum_front_substitution,error(expected,back_decode(bake.maps.mtoon_normal)));
+  }
   ++count;
  }
  std::cout<<"PREPARED_RETOPO texels="<<count<<" max_component_error="<<maximum
           <<" max_emission_error="<<maximum_emission<<'\n';
  check(count>400&&maximum<.025&&maximum_emission<2e-5,
        "Actual patch preserves both prepared normal directions and FLOAT radiance within their bounds");
+ if(separate_back){
+  std::cout<<"TWO_SIDED_REMESH texels="<<count<<" max_back_error="<<maximum_back
+           <<" max_front_substitution_error="<<maximum_front_substitution<<'\n';
+  check(bake.resolved_normal_override&&maximum_back<.025&&maximum_front_substitution>.20,
+        "Back-face remesh has its own verified tangent-space direction");
+  const auto maps=paint.preview(scene.active().material);
+  check(maps->mtoon_back_normal==bake.maps.mtoon_back_normal,
+        "Native viewport publishes the independently resolved back-face image");
+  auto onward=scene.snapshot();
+  auto receiver=new_mesh;
+  for(auto &position:receiver.positions)position.z-=.018f;
+  for(auto &normal:receiver.normals)normal=normal*-1;
+  for(size_t at=0;at<receiver.indices.size();at+=3)std::swap(receiver.indices[at+1],receiver.indices[at+2]);
+  const auto receiver_id=target(onward,receiver,false);
+  onward.select(receiver_id);
+  ObjectBakeSettings donor=settings;
+  donor.allow_backfaces=true;
+  donor.front_mm=donor.back_mm=60;
+  donor.padding=0;
+  check(bake_object(onward,patch_id,donor).projected>400,
+        "The resolved remesh works as a back-face Bake donor");
+  const auto &baked_receiver=*onward.active().painted;
+  size_t checked=0;
+  double donor_error=0;
+  for(size_t at=0;at<writable.size();++at){
+   if(writable[at]!=int32_t(at)||baked_receiver.baked()->coverage[at]!=255)continue;
+   const auto [face,bary]=detail::EmissionExportAccess::writable_sample(paint,at);
+   if(std::ranges::min(bary)<.12f)continue;
+   const auto frame=tangent_frame(new_mesh,new_tangents,face,bary);
+   const auto *p=bake.maps.mtoon_back_normal->rgba.data()+4*at;
+   const auto expected=frame.to_world({p[0]/127.5f-1,1-p[1]/127.5f,1-p[2]/127.5f});
+   const auto actual=direction(onward.active(),face,{bary[0],bary[2],bary[1]},1);
+   donor_error=std::max(donor_error,error(actual,expected));
+   ++checked;
+  }
+  std::cout<<"TWO_SIDED_DONOR texels="<<checked<<" max_back_error="<<donor_error<<'\n';
+  check(checked>400&&donor_error<.025,"A later Bake samples the separate MToon back-face directions");
+ }
  const auto exact=scene.encode();
  const auto native=folder/"patch.dsculpt";
  scene.save(native);
@@ -386,6 +485,9 @@ void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
  check(reopened.active().painted->baked()->emission_field&&
        !reopened.active().painted->baked()->maps.mtoon_normal.rgba.empty(),
        "A later topology edit continues to carry both Bake roles and FLOAT radiance");
+ if(separate_back)check(reopened.active().painted->baked()->maps.mtoon_back_normal&&
+     reopened.active().painted->baked()->maps.mtoon_back_normal->rgba!=reopened.active().painted->baked()->maps.mtoon_normal.rgba,
+     "Repeating remesh keeps the resolved back face independent");
  Document document;
  document.replace(scene.snapshot());
  const auto editable=folder/"patch-editable.glb";
@@ -394,8 +496,8 @@ void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
  if(remesh){
   const auto standard=folder/"patch-standard.glb";
   document.export_asset(standard,AssetExportFormat::Glb).get();
-  verify_paired_remesh_glb(standard);
-  verify_paired_remesh_glb(editable);
+  verify_paired_remesh_glb(standard,separate_back);
+  verify_paired_remesh_glb(editable,separate_back);
  }
  document.clear_bake();
  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),"Clear Bake uses the real worker");
@@ -1497,9 +1599,11 @@ int main(int argc,char **argv)try{
   verify_prepared_retopology_ui(argv[2],argv[3]);
   return 0;
  }
- if(argc==3&&(std::string_view(argv[1])=="--retopology"||std::string_view(argv[1])=="--prepared-remesh")){
+ if(argc==3&&(std::string_view(argv[1])=="--retopology"||std::string_view(argv[1])=="--prepared-remesh"||
+              std::string_view(argv[1])=="--two-sided-remesh")){
   std::filesystem::create_directories(argv[2]);
-  prepared_retopology(argv[2],std::string_view(argv[1])=="--prepared-remesh");
+  const std::string_view mode=argv[1];
+  prepared_retopology(argv[2],mode!="--retopology",mode=="--two-sided-remesh");
   std::cout<<"PASS "<<checks<<" prepared retopology controls\n";
   return 0;
  }

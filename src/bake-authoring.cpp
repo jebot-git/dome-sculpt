@@ -35,6 +35,7 @@
 #include "source-skin-link.hpp"
 #include "source-rest-graph.hpp"
 #include "source-paint-pairing.hpp"
+#include "retopo-transfer.hpp"
 #include "deformation-active.hpp"
 #include <numeric>
 #include <set>
@@ -953,9 +954,12 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   textures.maps = std::move(result.maps);
   textures.emission_field=std::move(result.emission_field);
   textures.maps.normal = std::move(result.normal);
-  if(prepared_normals&&!canonical_attributes&&target.material_bindings->normal_preparation->receipt.version==3&&
-     !textures.maps.mtoon_normal.rgba.empty())
-    textures.maps.mtoon_back_normal=std::make_shared<const Image>(textures.maps.mtoon_normal);
+  if(prepared_normals&&!canonical_attributes&&!textures.maps.mtoon_normal.rgba.empty()){
+    const auto &binding=*target.material_bindings;
+    const bool needs_back=binding.normal_preparation->receipt.version==3||
+        (target.painted->normal_projection()->version==1&&detail::mtoon_bake_backfaces(&binding,target.material));
+    if(needs_back)textures.maps.mtoon_back_normal=std::make_shared<const Image>(textures.maps.mtoon_normal);
+  }
   textures.coverage.reserve(result.coverage.size());
   for (auto c : result.coverage) textures.coverage.push_back(c==1 || c==2 ? 255 : 0);
   auto painting = target.painted->snapshot();

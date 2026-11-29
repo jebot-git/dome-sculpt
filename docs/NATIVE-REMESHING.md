@@ -127,9 +127,17 @@ Clear Bake reveals the transferred intrinsic normals. The hidden source keeps
 its original preparation and remains available for exact restoration.
 [Prepared MToon remesh evidence](validation/prepared-mtoon-remesh-20261129.json)
 
-Live animated roles, separate MToon back-face Bake images, and independent
-vertex tint with authored colour paint or Bake remain open for isotropic
-transfer.
+For a standalone double-sided MToon 1.0 surface, isotropic remesh transfers
+the resolved back-face normal map into the destination tangent frame with
+the bitangent and normal reversed. The result remains available to the
+viewport and to later Bake operations. GLB uses a reversed companion
+primitive with the back-face texture in the MToon variant. The default
+Core PBR material clips the companion. Clear Bake removes the projected
+detail on both sides and reveals the retained intrinsic normal maps.
+
+Live animated roles and independent vertex tint with authored colour paint
+or Bake remain open for isotropic transfer. This includes historical
+two-sided guides whose separate PBR colour plane still needs transfer.
 
 [Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
 

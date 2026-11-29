@@ -51,8 +51,9 @@ inline unsigned baked_legacy_version(const nlohmann::json &b,
   return b.at("base_version").get<unsigned>();
 }
 inline size_t baked_mtoon_back_preflight(const nlohmann::json &b,uint32_t resolution,unsigned version) {
-  const bool two_sided=b.contains("normal_interpretation")&&
-      b.at("normal_interpretation")=="prepared-attributes-two-sided-v1";
+  const auto kind=b.find("normal_interpretation");
+  const bool two_sided=kind!=b.end()&&(*kind=="prepared-attributes-two-sided-v1"||
+      *kind=="native-resolved-paired-mikk-two-sided-v1");
   if(two_sided!=b.contains("mtoon_back_normal"))
     throw std::invalid_argument("Incomplete two-sided baked normal archive");
   if(!two_sided)return 0;

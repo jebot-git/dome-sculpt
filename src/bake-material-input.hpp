@@ -65,6 +65,8 @@ struct MaterialInput {
       images[TangentNormal]={source->normal.image.get(),&source->normal};
     if(native_mtoon&&native_mtoon->normal.image)
       images[MToonNormal]={native_mtoon->normal.image.get(),&native_mtoon->normal};
+    if(native_mtoon&&material.maps&&material.maps->baked_base)
+      images[MToonBackNormal]={material.maps->baked_base->maps.mtoon_back_normal.get()};
     if(resolved_normals){
       const auto &normals=*resolved_normals->bake_normal_images();
       images[TangentNormal]={normals[0].image.get(),&normals[0]};
@@ -87,6 +89,7 @@ struct MaterialInput {
       auto domain=uint8_t(i==TangentNormal?High:Paint);
       if(resolved_normals&&i==TangentNormal)domain=ResolvedPbrNormal;
       else if(resolved_normals&&(i==MToonNormal||i==MToonBackNormal))domain=ResolvedMToonNormal;
+      else if(native_mtoon&&i==MToonBackNormal)domain=High;
       else if(i==TangentNormal&&retained_normal)domain=RetainedNormal;
       else if(const auto *original=images[i].original){
         if(unsigned(original->texcoord)>=Paint)throw std::invalid_argument("Bake texture coordinate set exceeds bounds");

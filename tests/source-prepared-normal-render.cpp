@@ -3,6 +3,8 @@
 #define SOURCE_ARTIST_RENDER_NO_MAIN
 #include "source-artist-normal-render.cpp"
 #include "dome/normal-preparation.hpp"
+#include "emission-paint-access.hpp"
+#include "source4-baked.hpp"
 namespace prepared_pixel_oracle {
 // Frozen independent double-precision decoder from native fixture1740.
 using D=std::array<double,3>;
@@ -73,4 +75,76 @@ void prepared_render(){const auto normal=sensitive_normal();for(bool legacy:{fal
  const auto label=std::string("prepared")+(legacy?"MT0":"MT1")+(posed?"posed":"rest");prepared_view(f.scene,first,second,false,label);prepared_view(f.scene,first,second,true,label+"PBR");
  }}
 }
-int main(int argc,char**argv)try{if(argc!=3||std::string_view(argv[1])!="--prepared-render")throw std::runtime_error("Prepared graphics requires explicit coordinated mode and output directory");graphics_output=argv[2];NativeGraphics graphics;std::cout<<"ACTUAL_RENDERER "<<glGetString(GL_RENDERER)<<std::endl;prepared_render();std::cout<<"PASS "<<checks<<" actual prepared first-to-second Bake pixel controls\n";return 0;}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
+void remeshed_back_render(const std::filesystem::path &path){
+ auto scene=Scene::load(path);
+ auto &object=scene.active();
+ object.painted=detail::EmissionExportAccess::without_emission(*object.painted);
+ object.material.emissive={};
+ auto binding=std::make_shared<SourceMaterialBindings>(*object.material_bindings);
+ binding->physical_emission.reset();
+ binding->native_reference.emission={};
+ binding->material.parameters.emission={};
+ binding->material.parameters.toony=0;
+ binding->material.parameters.shade_color={.12f,.14f,.18f};
+ object.material_bindings=std::move(binding);
+ auto swapped=scene.snapshot();
+ const auto &mesh=scene.active().painted->mesh();
+ const auto &bake=*scene.active().painted->baked();
+ check(bake.maps.mtoon_back_normal&&bake.maps.mtoon_back_normal->rgba!=bake.maps.mtoon_normal.rgba,
+       "The native remeshed fixture contains different front and back directions");
+ auto control=bake;
+ control.maps.mtoon_back_normal=std::make_shared<const Image>(bake.maps.mtoon_normal);
+ swapped.active().painted->clear_bake();
+ detail::install_native_bake(*swapped.active().painted,std::move(control),BakedNormalWrite::Replace,{});
+ const auto a=mesh.positions[mesh.indices[0]],b=mesh.positions[mesh.indices[1]],c=mesh.positions[mesh.indices[2]];
+ const auto x=normalized(b-a),n=normalized(cross(b-a,c-a)),y=normalized(cross(n,x));
+ const auto center=(a+b+c)/3;
+ const float span=.85f*std::max({length(b-a),length(c-a),length(c-b)});
+ Fbo buffer;
+ SurfaceRenderer renderer;
+ renderer.set_frame_time(0);
+ auto draw=[&](const Scene &candidate,bool back){
+  Document document;
+  document.replace(candidate.snapshot());
+  document.authored_shading();
+  check(document.wait_mesh()&&document.frame().state->error.empty(),"The Document publishes the remeshed material for rendering");
+  const auto frame=document.frame().surface;
+  check(frame&&std::ranges::any_of(frame->ranges,[](const auto &range){return range.textures&&
+       range.textures->mtoon_back_normal&&range.material_bindings&&range.material_bindings->has_mtoon;}),
+       "The viewport snapshot owns the MToon back texture");
+  const float sign=back?-1.f:1.f;
+  buffer.bind();
+  auto pixels=draw_view(renderer,frame,face_projection(center,x,y*sign,n*sign,span),
+                       center+n*(2*sign));
+  check(glGetError()==GL_NO_ERROR,"The native MToon frame renders without GL errors");
+  return pixels;
+ };
+ const auto native_front=draw(scene,false), control_front=draw(swapped,false);
+ const auto native_back=draw(scene,true), control_back=draw(swapped,true);
+ retain_pixels("native-back",native_back);
+ retain_pixels("front-field-on-back",control_back);
+ int difference=0;
+ size_t pixels=0;
+ for(size_t at=0;at<native_back.size();at+=4){
+  int gap=0;
+  for(size_t c=0;c<3;++c)gap=std::max(gap,std::abs(int(native_back[at+c])-int(control_back[at+c])));
+  difference=std::max(difference,gap);
+  if(gap>=4)++pixels;
+ }
+ std::cout<<"TWO_SIDED_RENDER affected_pixels="<<pixels<<" largest_rgb_code_difference="<<difference<<'\n';
+ check(native_front==control_front&&pixels>40&&difference>=7,
+       "Replacing only the back-face image changes the visible back and leaves front pixels exact");
+}
+
+int main(int argc,char**argv)try{
+ const std::string_view mode=argc>1?argv[1]:"";
+ if((argc!=3||mode!="--prepared-render")&&(argc!=4||mode!="--remeshed-back-render"))
+  throw std::runtime_error("Prepared graphics requires an explicit mode and output directory");
+ graphics_output=argv[argc-1];
+ NativeGraphics graphics;
+ std::cout<<"ACTUAL_RENDERER "<<glGetString(GL_RENDERER)<<std::endl;
+ if(mode=="--remeshed-back-render")remeshed_back_render(argv[2]);
+ else prepared_render();
+ std::cout<<"PASS "<<checks<<" prepared Bake pixel controls\n";
+ return 0;
+}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
