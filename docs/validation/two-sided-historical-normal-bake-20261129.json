@@ -1,0 +1,130 @@
+{
+  "product_commit": "1d4c03a6f200adeeb51584c73925ab8bf0e71a80",
+  "scope": "Preserve MToon 1.0 back-face shading when converting a historical normal Bake in its saved object-local pose. The viewport and renewed Bake donors consume an independently resolved plane.",
+  "partial_rebake": {
+    "projected_texels": 1892,
+    "retained_at_projection_misses": 1692,
+    "receipt": {
+      "accepted_angular_error": 0.019999999552965164,
+      "authored_native_normals": false,
+      "authored_native_tangents": false,
+      "mtoon": 2,
+      "observed_initial_error": 0.011459187014661778,
+      "pbr": 1,
+      "resolution": 64,
+      "sampled_texels": 4096,
+      "version": 3
+    },
+    "maximum_sampled_angular_error_degrees": 0.6565630525912373,
+    "exact": [
+      "Native Save and reopen",
+      "Undo and Redo",
+      "Clear Bake and Undo",
+      "Embedded project recovery from Standard and Editable GLB"
+    ],
+    "rejections": [
+      "Reduced sample budget",
+      "0.01-radian quality bound",
+      "Falsified archived quality receipt",
+      "Missing, truncated or unpaired back-face archive plane"
+    ]
+  },
+  "compatibility": {
+    "earlier_receipt_versions_reopened_with_byte_identical_standard_glb": [
+      1,
+      2
+    ]
+  },
+  "oneapi_release": {
+    "arc_a770_regression_tests_passed": 140,
+    "focused_assertions_per_gpu": 213,
+    "focused_devices": [
+      "Intel Arc A770",
+      "Intel UHD 770"
+    ],
+    "gpu_bake_sample_matches_direct_filtered_direction": true
+  },
+  "vendor_compile": {
+    "cuda_sm_86": true,
+    "rocm_gfx1030": true
+  },
+  "cpu_reference": {
+    "authoring_configuration_refused": true,
+    "reference_installation_refused": true,
+    "reference_assertions": 211,
+    "scoped_sanitizers": [
+      "source-rig-bake fixture",
+      "normal-preparation.cpp",
+      "canonical-normal-conversion.cpp",
+      "emission-bake-source.cpp"
+    ],
+    "scoped_asan_ubsan_passed": true
+  },
+  "hardware_viewport": {
+    "renderer": "Mesa Intel Arc A770",
+    "control": "Replace the independent back-face texture with the front-face texture on the saved worker snapshot",
+    "covered_pixel_samples": 11574,
+    "maximum_front_face_8bit_delta": 0,
+    "maximum_back_face_8bit_delta": 5
+  },
+  "nested_domed_wayland": {
+    "passed_checks": 15,
+    "level_zero_kernel_launches": 107,
+    "harness_retry": "The initial run missed dialog keyboard focus. The next run waited longer for compositor focus and passed keyboard navigation, Save, Undo and Redo."
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    },
+    "level_zero_kernel_launches": {
+      "accept": 91,
+      "cancel": 10,
+      "focus": 10
+    }
+  },
+  "validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "linked-rig-colored-standard.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-colored-editable.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      }
+    ]
+  },
+  "byte_identical_across_two_gpus_and_two_headless_references": {
+    "linked-rig-colored-input.dsculpt": "1e44caf7cc305b9b0bff88210bfe58bc2aa8d0f5fb41d989ee4672dab2c0c737",
+    "linked-rig-colored.dsculpt": "15baadbbf26878a0ca45cb1b584d91cf78138aaa98c691146bd4eccd85259b7d",
+    "linked-rig-colored-standard.glb": "99fb7322f8ecb2eea01ea3a5814db9d6d3482445f93547d3c2cbcb46b81e8e18",
+    "linked-rig-colored-editable.glb": "b5e64bf8c5a1df2a17508a4bab3843ebed1f42b1fdf331633f4545e66c7f08b6"
+  },
+  "remaining": [
+    "The portable MToon material still has one normal texture. The embedded project has both sides.",
+    "Transfers to new UVs or topology, arbitrary affine placements and later poses.",
+    "Physical OpenXR and positive CUDA and ROCm execution."
+  ]
+}

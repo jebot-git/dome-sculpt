@@ -148,20 +148,24 @@ basis of the current object-local pose. The initial conversion preserves
 coverage and all other channels. A partial rebake inherits converted
 texels at projection misses. The original canonical Bake remains in the
 normal receipt, and Save and Editable GLB reopen with its replayable
-sampled error. The current receipt also checks both front-face normal
-roles after bilinear filtering across clipped triangle footprints. It
+sampled error. The current receipt checks PBR front faces and both MToon
+sides after bilinear filtering across clipped triangle footprints. It
 reprojects the old derivative PBR background and compensates for partial
-coverage while carrying the coverage bytes forward. Earlier center-only
-receipts remain readable. A diagnostic fixture shows that MToon back-face
-directions can diverge when the historical and explicit tangent axes
-differ. Back-face preservation, arbitrary affine placements and later
-poses remain open.
+coverage while carrying the coverage bytes forward. A separate back-face
+plane preserves different historical MToon directions where projection
+misses. The viewport and GPU Bake donor sample that plane on back faces.
+Earlier center-only and front-face receipts remain readable. Native
+projects and the embedded GLB project preserve the extra plane. Portable
+MToon geometry still uses one normal texture per material. Transferring
+the extra plane to new UVs or topology, arbitrary affine placements and
+later poses remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
 [Posed intrinsic normal Bake evidence](validation/posed-intrinsic-normal-bake-20261129.json)
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
+[Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

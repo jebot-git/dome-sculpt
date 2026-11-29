@@ -76,18 +76,22 @@ new projection misses, the converted texels carry forward. The native
 receipt retains the original canonical Bake and replays its sampled
 conversion error on reopen. Current conversions preserve the prior PBR
 background's derivative normal and compensate detail at partially covered
-texels. The front-face check compares both normal roles after bilinear
-filtering at vertices, edge midpoints and centers of triangle footprints
-clipped to filter cells. Center-only receipts from earlier builds still
-reopen. The check is sampled. MToon back faces with different tangent
-orientations, arbitrary affine placements and later poses still need their
-own adapters or qualification. Portable GLB uses the emitted rest frame.
+texels. The sampled check compares PBR front faces and both MToon sides
+after bilinear filtering at vertices, edge midpoints and centers of
+triangle footprints clipped to filter cells. The separate MToon back-face
+normal plane survives native Save, Clear Bake Undo and GLB project recovery.
+The viewport and GPU Bake donor use it on back faces. Earlier center-only
+and front-face receipts still reopen. Portable GLB uses the emitted rest
+frame with one normal map per exported MToon material. Independent
+portable back-face shading, transfers to a new atlas or topology,
+arbitrary affine placement and pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
 [Posed intrinsic normal Bake evidence](validation/posed-intrinsic-normal-bake-20261129.json)
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
+[Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
