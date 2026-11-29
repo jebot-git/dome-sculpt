@@ -35,19 +35,20 @@
 #include <type_traits>
 namespace dome {
 static_assert(std::is_nothrow_move_assignable_v<RetopoView>);
-namespace {
-ob::Vec3 obv(Vec3 p) { return {p.x, p.y, p.z}; }
-Vec3 vec(ob::Vec3 p) { return {p.x, p.y, p.z}; }
-void stop(const std::function<bool()> &cancelled) {
-  if (cancelled && cancelled()) throw std::runtime_error("Retopology cancelled");
-}
-bool mtoon_bake_backfaces(const SourceMaterialBindings *binding,const Material &material){
+bool detail::mtoon_bake_backfaces(const SourceMaterialBindings *binding,const Material &material){
   if(!binding||!binding->has_mtoon||binding->material.version()!=MToonVersion::V1)return false;
   const auto &parameters=binding->material.parameters;
   const bool double_sided=material.double_sided!=binding->native_reference.double_sided
       ?material.double_sided:parameters.cull!=MToonCull::Back;
   return double_sided||(parameters.outline!=MToonOutline::None&&parameters.outline_width>0&&
                         parameters.outline_cull!=MToonCull::Back);
+}
+namespace {
+using detail::mtoon_bake_backfaces;
+ob::Vec3 obv(Vec3 p) { return {p.x, p.y, p.z}; }
+Vec3 vec(ob::Vec3 p) { return {p.x, p.y, p.z}; }
+void stop(const std::function<bool()> &cancelled) {
+  if (cancelled && cancelled()) throw std::runtime_error("Retopology cancelled");
 }
 TopologyID selected_edge(const RetopoMesh &mesh, std::span<const TopologyID> selected,
                          const std::function<bool()> &cancelled, bool required = true, bool *incident = nullptr) {

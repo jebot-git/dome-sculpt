@@ -37,7 +37,8 @@ bool can_resize_retained_texture_grid(const TextureSetView &field) noexcept {
 }
 
 bool can_resize_native_texture_grid(const SculptObject &object) noexcept {
-  if (!object.mesh_active || !object.painted || object.texture_sets || object.polygon)
+  if (!object.mesh_active || !object.painted || object.texture_sets ||
+      (object.polygon && !projected_polygon_mtoon(object)))
     return false;
   const auto &binding = object.material_bindings;
   if (binding && binding->native_paint_sampling) {

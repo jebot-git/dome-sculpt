@@ -46,6 +46,7 @@ bool texture_set_editable_fields(const SculptObject&)noexcept;
 bool texture_set_shape_editable(const SculptObject&)noexcept;
 bool native_texture_set_mtoon(const PaintedMesh*,const CreatorAppearance*,
                               const SourceMaterialBindings*)noexcept;
+bool projected_polygon_mtoon(const SculptObject &) noexcept;
 std::shared_ptr<const TextureSetSurfacePlan> prepare_texture_set_surface(
     const SculptObject&,const TextureSetLimits & = {});
 } // namespace dome::detail

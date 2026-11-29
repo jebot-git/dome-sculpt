@@ -95,10 +95,33 @@ The new editable layers remain independent of the resolved material atlas.
 The working paint resolution determines the new atlas size. Standard GLB
 exports its PBR images, alpha mode, cutoff, sidedness and HDR emissive strength.
 Editable GLB saves the full scene, including the hidden original GLB and its
-source frames. Typed MToon, multi-slot texture sets and rebinding existing Bake
-recipes remain open.
+source frames. Multi-slot texture sets and rebinding existing Bake recipes
+remain open.
 
 [Imported PBR remesh evidence](validation/triangle-remesh-imported-pbr-20261129.json)
+
+## Typed MToon
+
+Isotropic remesh projects static standalone MToon onto the same chart-constrained
+native geometry. Imported attributes retain their original UV selection, image
+transform and sampler during transfer. The writable grid keeps the original
+paint resolution. Projected role images can retain a higher resolution,
+shared Base and Shade images stay linked, and MatCap keeps its view-space image.
+Core PBR retains its own image roles and normal frame alongside MToon. The
+original object retains the import and editable pose.
+
+Supported standalone native fields retain editable paint and paired canonical
+Bake normals. Standard GLB offers MToon as a material variant alongside Core
+PBR when the tangent and image error bounds pass. For static remeshes with
+affine shear or reflection, the portable mesh carries the placed directions
+and winding and stays under the original group hierarchy. Editable GLB also
+stores the complete native scene, including the exact object placement and the
+original source. Native paint resolution can change independently of the
+projected role images and polygon topology.
+
+Live animated roles, per-material texture sets, independent vertex tint with
+authored colour paint or Bake, and independently prepared source-normal domains
+remain open for isotropic transfer.
 
 ## Implemented operations
 

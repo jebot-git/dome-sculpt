@@ -114,6 +114,7 @@ struct RetopoTextureField {
   std::shared_ptr<const SourceMaterialBindings> binding;
   std::optional<std::array<float,3>> emission;
 };
+bool mtoon_bake_backfaces(const SourceMaterialBindings *, const Material &);
 bool native_paired_bake_uv(const SculptObject &) noexcept;
 RetopoTextureField reparameterize_paired_bake(const SculptObject &,const Mesh &,
     std::span<const uint32_t> source_vertices,const AffineTransform &,

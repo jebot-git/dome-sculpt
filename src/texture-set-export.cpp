@@ -17,6 +17,7 @@
 #include "deformation-active.hpp"
 #include "source-frame-skin.hpp"
 #include "affine-interaction.hpp"
+#include "affine-surface.hpp"
 #include "normal-bake-encoding.hpp"
 #include "mtoon-normal-raster.hpp"
 #include "native-paint-bake.hpp"
@@ -2590,9 +2591,10 @@ std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const Sculpt
  const auto &core=paint->source_maps();
  const auto field=texture_set_view(object,0);
  const bool paired=paired_standalone_bake(field);
+ const bool projected_polygon=projected_polygon_mtoon(object);
  if(retained&&!paired)return {};
  if(!paired){
-  if(!object.retopology||object.deformation||params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
+  if(!(object.retopology||projected_polygon)||object.deformation||params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
   const bool standalone=native_mtoon_hdr_grid(field);
   if((paint->has_physical_emission()||binding->physical_emission)&&!standalone)return {};
   if(paint->baked()&&(core||(!standalone&&EmissionExportAccess::requires_preview(*paint,object.material,binding.get()))))return {};
@@ -2601,6 +2603,7 @@ std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const Sculpt
  if(cancelled&&cancelled())throw std::runtime_error("MToon export capture cancelled");
  auto result=std::shared_ptr<RetopoMToonExport>(new RetopoMToonExport);
  result->object_=object.id;
+ result->projected_polygon_=projected_polygon;
  result->field_=field;
  result->field_.painted=paint->snapshot();
  result->deformation_=object.deformation;
@@ -2636,6 +2639,9 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  };
  const auto &mesh=object.mesh;
  const bool retained=retains_mtoon_sampling(field.material_bindings.get());
+ const auto world=object.world_matrix();
+ const bool place_geometry=owner.projected_polygon()&&!positive_similarity(world);
+ const bool reverse=place_geometry&&world.orientation()==AffineOrientation::Reversing;
  if((retained||object.deformation)&&!require_pair)return {};
  const size_t count=mesh.indices.size();
  if(count>limits.maximum_corners||count/3>limits.maximum_triangles||mesh.positions.size()>limits.maximum_corners)
@@ -2645,6 +2651,11 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  charge(bytes,count,sizeof(MToonNormalCorner)+2*sizeof(uint32_t)+sizeof(Tangent)+2*sizeof(Vec3)+
         sizeof(std::array<float,2>)+6*sizeof(void*),limits.maximum_bytes);
  charge(bytes,mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
+ if(place_geometry){
+  charge(bytes,count,sizeof(uint32_t),limits.maximum_bytes);
+  charge(bytes,mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
+  charge(work,mesh.positions.size(),48,limits.maximum_work);
+ }
  if(retained)charge(bytes,count,2*sizeof(Vec3)+3*sizeof(std::array<float,2>)+2*sizeof(uint32_t),limits.maximum_bytes);
  if(object.deformation){
   const auto &model=*object.deformation;
@@ -2667,15 +2678,36 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  if(raster&&raster->uv!=object.paint_corner_coordinates)
   throw std::invalid_argument("Portable paired Bake lost its exact retained texture coordinates");
  const auto &sampling=raster?*raster:mesh;
+ std::optional<Mesh> placed;
+ std::optional<AffineInteractionFrame> placement;
+ if(place_geometry){
+  // Store affine shear and reflection in the portable geometry. A positive
+  // mesh-node frame gives both materials the same explicit tangent convention.
+  auto linear=world.matrix();
+  linear[12]=linear[13]=linear[14]=0;
+  placement.emplace(AffineTransform(linear));
+  placed.emplace();
+  placed->positions=sampling.positions;
+  placed->normals=sampling.normals;
+  placed->uv=sampling.uv;
+  placed->indices=sampling.indices;
+  place_mesh(*placed,*placement,limits.cancelled);
+ }
+ const auto &render_mesh=placed?*placed:sampling;
+ const auto render_world=placed?AffineTransform{}:world;
  std::vector<Tangent> canonical;
  std::optional<PortableMToonFrames> derivative;
  if(baked_normal){
   canonical=tangent_corners(sampling,limits.cancelled);
-  if(!portable_mtoon_bake_frame(sampling,field,canonical,object.world_matrix(),limits)||
+  if(placement)for(size_t corner=0;corner<canonical.size();++corner){
+   if((corner&1023)==0)stop(limits);
+   canonical[corner]=placed_tangent(*placement,canonical[corner]);
+  }
+  if(!portable_mtoon_bake_frame(render_mesh,field,canonical,render_world,limits)||
      (object.deformation&&!portable_paired_deformation(object,sampling,canonical,limits)))
    return unavailable("a common portable tangent frame");
  }else{
-  derivative=portable_mtoon_derivative_frames(mesh,field,object.world_matrix(),limits);
+  derivative=portable_mtoon_derivative_frames(render_mesh,field,render_world,limits);
   if(!derivative||derivative->normal_coordinates)return {};
  }
 
@@ -2694,6 +2726,16 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
   else if(require_pair)return unavailable("a Core normal grid within the portable error bound");
  }
  out.surface=object;
+ if(placed){
+  AffineTransform parent;
+  for(const auto &group:object.groups)parent=parent*group_local_matrix(group);
+  auto translated=AffineTransform{}.matrix();
+  std::copy_n(world.matrix().begin()+12,3,translated.begin()+12);
+  const auto local=parent.inverse()*AffineTransform(translated);
+  out.surface.transform={};
+  out.surface.affine_edit=local.matrix()==AffineTransform{}.matrix()?nullptr:
+      std::make_shared<const NativeAffineEdit>(local);
+ }
  auto &emitted=out.surface.mesh;
  emitted=Mesh{};
  emitted.indices.reserve(count);
@@ -2701,15 +2743,16 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  std::map<std::tuple<uint32_t,std::array<float,2>,std::array<uint32_t,4>>,uint32_t> indices;
  for(size_t face=0;face<count/3;++face){
   if((face&1023)==0)stop(limits);
-  for(size_t c=0;c<3;++c){
+  for(size_t corner=0;corner<3;++corner){
+   const auto c=reverse&&corner?3-corner:corner;
    const auto vertex=mesh.indices[face*3+c];
    const auto &tangent=baked_normal?canonical[face*3+c]:derivative->triangles[face][c].tangent;
    const auto coordinate=sampling.uv[sampling.indices[face*3+c]];
    const auto [entry,fresh]=indices.emplace(std::tuple{vertex,coordinate,std::bit_cast<std::array<uint32_t,4>>(tangent)},
                                             uint32_t(emitted.positions.size()));
    if(fresh){
-    emitted.positions.push_back(mesh.positions[vertex]);
-    emitted.normals.push_back(mesh.normals[vertex]);
+    emitted.positions.push_back(placed?placed->positions[vertex]:mesh.positions[vertex]);
+    emitted.normals.push_back(placed?placed->normals[vertex]:mesh.normals[vertex]);
     emitted.uv.push_back(mesh.uv[vertex]);
     if(retained)out.paint_coordinates.push_back(coordinate);
     if(object.deformation)source_vertices.push_back(vertex);

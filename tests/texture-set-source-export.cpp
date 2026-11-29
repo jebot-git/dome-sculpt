@@ -5,6 +5,7 @@
 #include "dome/native-scene-append.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/material-visibility.hpp"
+#include "dome/mesh-authoring.hpp"
 #include "dome/emission-native.hpp"
 #include "humanoid-sha256.hpp"
 #include "dome/normal-preparation.hpp"
@@ -2634,7 +2635,8 @@ struct PortableRetopoImages {
  double mtoon_normal_error=0;
 };
 
-PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &path,const SculptObject &patch,bool ink=false) {
+PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &path,const SculptObject &patch,bool ink=false,
+                                               const AffineTransform *remesh_world=nullptr) {
  cgltf_options options{};cgltf_data *data=nullptr;
  check(cgltf_parse_file(&options,path.c_str(),&data)==cgltf_result_success,"Independent reader opens the GLB");
  const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,cgltf_free);
@@ -2694,9 +2696,36 @@ PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &pa
   return out;
  };
  const auto vector=[](const auto &a){return Vec3{a[0],a[1],a[2]};};
+ AffineTransform exported_world;
+ bool reversed=false;
+ if(remesh_world){
+  const auto *node=std::find_if(data->nodes,data->nodes+data->nodes_count,[&](const cgltf_node &n){
+   return n.mesh==&data->meshes[0];
+  });
+  check(node!=data->nodes+data->nodes_count,"The portable remesh has an instantiated surface node");
+  std::array<float,16> transform{};
+  cgltf_node_transform_world(node,transform.data());
+  exported_world=AffineTransform(transform);
+  reversed=remesh_world->orientation()==AffineOrientation::Reversing;
+  check(exported_world.orientation()==AffineOrientation::Preserving,
+        "Portable remesh places the explicit tangent basis under a positive frame");
+ }
  for(size_t face=0;face<primitive.indices->count;face+=3){
   std::array<cgltf_size,3> ids;
   for(size_t k=0;k<3;++k)ids[k]=cgltf_accessor_read_index(primitive.indices,face+k);
+  if(remesh_world){
+   const auto &mesh=patch.painted->mesh();
+   for(size_t k=0;k<3;++k){
+    const auto original=mesh.indices[face+(reversed&&k?3-k:k)];
+    const auto p=mesh.positions[original],n=mesh.normals[original];
+    const auto pos=read(positions,ids[k]),normal=read(normals,ids[k]),uv=read(coordinates,ids[k]);
+    const auto want=remesh_world->point({p.x,p.y,p.z});
+    const auto got=exported_world.point({pos[0],pos[1],pos[2]});
+    check(std::hypot(want[0]-got[0],want[1]-got[1],want[2]-got[2])<2e-6&&
+          dot(unit(remesh_world->normal({n.x,n.y,n.z})),unit(exported_world.normal({normal[0],normal[1],normal[2]})))>.999999f&&
+          mesh.uv[original]==std::array{uv[0],uv[1]},"Portable winding, world placement, normal and UV agree at each remeshed corner");
+   }
+  }
   const auto a=read(coordinates,ids[0]),b=read(coordinates,ids[1]),c=read(coordinates,ids[2]);
   const auto x=vector(read(positions,ids[1]))-vector(read(positions,ids[0]));
   const auto y=vector(read(positions,ids[2]))-vector(read(positions,ids[0]));
@@ -2723,8 +2752,8 @@ PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &pa
   images.mtoon_normal_error=typed.at("extras").at("domeSculptMToonPaint").at("maximumNormalErrorRadians").get<double>();
   const auto &authored=binding.roles[size_t(MToonSlot::Normal)].image;
   const auto r=patch.painted->resolution();
-  if(authored&&(authored->width!=r||authored->height!=r)){
-   const auto w=2*std::max(r,authored->width),h=2*std::max(r,authored->height);
+  if(toon.normal_texture.has_transform||(authored&&(authored->width!=r||authored->height!=r))){
+   const auto w=2*std::max(r,authored?authored->width:1u),h=2*std::max(r,authored?authored->height:1u);
    const auto &phase=toon.normal_texture.transform;
    check(toon.normal_texture.has_transform&&images.mtoon_normal.width==w&&images.mtoon_normal.height==h&&
          phase.offset[0]==.5f/w&&phase.offset[1]==.5f/h&&phase.rotation==0&&phase.scale[0]==1&&phase.scale[1]==1,
@@ -2796,9 +2825,10 @@ void verify_mixed_retopo_sampling(const Scene &scene,const PortableRetopoImages 
  const auto color_coverage=texture(derived.color_coverage),emission_coverage=texture(derived.emission_coverage);
  const bool baked_normal=!patch.painted->source_maps()&&patch.painted->baked()&&
      !patch.painted->baked()->maps.normal.rgba.empty();
+ const auto &baked_toon=derived.mtoon_normal.rgba.empty()?derived.baked_normal:derived.mtoon_normal;
  if(baked_normal)
-  check(!derived.baked_normal.rgba.empty()&&!derived.baked_coverage.rgba.empty(),
-        "The native renderer exposes the actual covered normal Bake");
+  check(!baked_toon.rgba.empty()&&!derived.baked_coverage.rgba.empty(),
+        "The native renderer exposes the actual covered MToon normal Bake");
  auto normal=texture(exported.mtoon_normal);
  normal.uv_transform[4]=exported.mtoon_normal_offset[0];
  normal.uv_transform[5]=exported.mtoon_normal_offset[1];
@@ -2836,7 +2866,7 @@ void verify_mixed_retopo_sampling(const Scene &scene,const PortableRetopoImages 
    auto source=direction(linear(binding.roles[size_t(MToonSlot::Normal)]));
    source.x*=params.normal_scale;
    source.y*=params.normal_scale;
-   const int r=derived.baked_normal.width;
+   const int r=baked_toon.width;
    const float px=u*r-.5f,py=v*r-.5f;
    const int ix=int(std::floor(px)),iy=int(std::floor(py));
    const float dx=px-ix,dy=py-iy;
@@ -2845,7 +2875,7 @@ void verify_mixed_retopo_sampling(const Scene &scene,const PortableRetopoImages 
    for(int y=0;y<2;++y)for(int x=0;x<2;++x){
     const size_t at=(std::clamp(iy+y,0,r-1)*r+std::clamp(ix+x,0,r-1))*4;
     const float weight=(x?dx:1-dx)*(y?dy:1-dy)*derived.baked_coverage.rgba[at]/255.f;
-    const auto *rgb=derived.baked_normal.rgba.data()+at;
+    const auto *rgb=baked_toon.rgba.data()+at;
     detail+=direction(std::array{rgb[0]/255.f,rgb[1]/255.f,rgb[2]/255.f})*weight;
     covered+=weight;
    }
@@ -2892,8 +2922,8 @@ void verify_mixed_retopo_sampling(const Scene &scene,const PortableRetopoImages 
  check(painted_samples>50&&max_base<.00801f&&max_shade<.00801f&&max_emission<emission_limit,
        "Independent filtered material reads stay within tolerance between both grids");
  if(baked_normal){
-  check(partial_normals>100&&max_normal<.02f,"Independent fractional UV reads agree with the covered MToon normal mix");
   std::cout<<"RETOPO_BAKE_MTOON partial="<<partial_normals<<" maximum_angle="<<max_normal<<'\n';
+  check(partial_normals>100&&max_normal<.02f,"Independent fractional UV reads agree with the covered MToon normal mix");
   if(exported.mtoon_normal_offset[0]!=0){
    check(max_normal<=exported.mtoon_normal_error,
          "Fractional reads stay within the continuous angular certificate");
@@ -2903,7 +2933,7 @@ void verify_mixed_retopo_sampling(const Scene &scene,const PortableRetopoImages 
  }
 }
 
-void standalone_retopo_mtoon(const Scene &guide) {
+void standalone_retopo_mtoon(const Scene &guide,bool remesh=false) {
  const auto before=guide.encode();
  Document doc;
  doc.replace(guide);
@@ -2914,35 +2944,45 @@ void standalone_retopo_mtoon(const Scene &guide) {
   check(frame.state&&frame.state->retopology&&frame.state->retopology->error.empty(),
         "The native retopology worker accepts the edit");
  };
- doc.begin_retopology();
- draft_ready();
- for (auto vertex:std::array<Vec3,4>{{{-.28f,-.22f,0},{.28f,-.22f,0},{.28f,.23f,0},{-.28f,.23f,0}}}) {
-  check(doc.begin_desktop(),"Desktop brush places a point on the posed reference");
-  Brush brush;brush.from=brush.to=vertex;brush.radius=.012f;
-  doc.stamp_desktop(brush);
-  doc.end_desktop();
+ if(remesh){
+  doc.begin_triangle_remesh();
+  doc.edit_triangle_edge(180);
+  doc.end_triangle_remesh(true);
+ }else{
+  doc.begin_retopology();
   draft_ready();
+  for (auto vertex:std::array<Vec3,4>{{{-.28f,-.22f,0},{.28f,-.22f,0},{.28f,.23f,0},{-.28f,.23f,0}}}) {
+   check(doc.begin_desktop(),"Desktop brush places a point on the posed reference");
+   Brush brush;brush.from=brush.to=vertex;brush.radius=.012f;
+   doc.stamp_desktop(brush);
+   doc.end_desktop();
+   draft_ready();
+  }
+  doc.edit_retopology(RetopoAction::Face);
+  draft_ready();
+  doc.end_retopology(true);
  }
- doc.edit_retopology(RetopoAction::Face);
- draft_ready();
- doc.end_retopology(true);
  doc.save_async("standalone-patch.dsculpt").get();
  ready(doc);
  const auto accepted=doc.copy_scene();
  const auto &patch=accepted.active();
  const bool baked=bool(guide.active().painted->baked());
  const bool physical=guide.active().painted->has_physical_emission();
+ const bool new_shape=remesh?patch.polygon&&patch.polygon->origin&&patch.polygon->origin->source_object==guide.active().id:
+     patch.retopology&&patch.retopology->source==guide.active().id;
+ check(new_shape&&patch.material_bindings&&patch.material_bindings->has_mtoon,
+       "The native derivative has its own typed material and original source provenance");
  const auto &normal=patch.material_bindings->roles[size_t(MToonSlot::Normal)].image;
  const bool mixed_normal=baked&&normal->width!=patch.painted->resolution();
- check(patch.retopology&&patch.retopology->source==guide.active().id&&patch.material_bindings->has_mtoon&&
-       !patch.painted->source_maps()&&bool(patch.painted->baked())==baked&&patch.painted->has_paint_data()&&
+ check(!patch.painted->source_maps()&&bool(patch.painted->baked())==baked&&patch.painted->has_paint_data()&&
        patch.painted->layers().size()==2&&!patch.painted->layers().back().visible&&
        patch.painted->has_physical_emission()==physical,
        "The accepted standalone patch owns visible and hidden paint without a Core texture atlas");
  doc.export_asset("standalone-standard.glb",AssetExportFormat::Glb).get();
  doc.export_asset("standalone-editable.glb",AssetExportFormat::EditableGlb256).get();
+ const auto world=accepted.world_matrix(patch.id);
  for (const auto *name:{"standalone-standard.glb","standalone-editable.glb"}) {
-  const auto exported=check_portable_retopo_mtoon(name,patch,true);
+  const auto exported=check_portable_retopo_mtoon(name,patch,true,remesh?&world:nullptr);
   check((exported.mtoon_normal.rgba==patch.material_bindings->roles[size_t(MToonSlot::Normal)].image->rgba)!=baked,
         "The portable normal only changes when it incorporates the covered Bake");
   verify_mixed_retopo_sampling(accepted,exported,true);
@@ -3093,7 +3133,7 @@ void resize_retopo_paint(Document &doc,const Scene &original) {
  check(exact,"Reducing the resized patch recovers all original authored texels");
 }
 
-void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resize) {
+void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resize,bool remesh=false) {
  auto input=imported_retopo_input(true);
  if(mixed){
   Image source{128,128,std::vector<uint8_t>(128*128*4,255)};
@@ -3176,22 +3216,36 @@ void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resiz
   const auto view=doc.frame().state->retopology;
   if(view&&!view->error.empty())throw std::runtime_error(view->error);
  };
- doc.begin_retopology();draft();
- for(auto corner:geometry.positions){
-  check(doc.begin_desktop(),"The native editor admits an imported MToon point gesture");
-  Brush pick;pick.from=pick.to=position(world,corner*.84f);pick.radius=.01f;
-  doc.stamp_desktop(pick);doc.end_desktop();draft();
+ if(remesh){
+  doc.begin_triangle_remesh();
+  doc.edit_triangle_edge(350);
+  doc.end_triangle_remesh(true);
+ }else{
+  doc.begin_retopology();draft();
+  for(auto corner:geometry.positions){
+   check(doc.begin_desktop(),"The native editor admits an imported MToon point gesture");
+   Brush pick;pick.from=pick.to=position(world,corner*.84f);pick.radius=.01f;
+   doc.stamp_desktop(pick);doc.end_desktop();draft();
+  }
+  doc.edit_retopology(RetopoAction::Face);draft();
+  doc.end_retopology(true);
  }
- doc.edit_retopology(RetopoAction::Face);draft();
- doc.end_retopology(true);
  doc.save_async("raw-patch.dsculpt").get();ready(doc);
  const auto result=doc.copy_scene();
  const auto &patch=result.active();
  const auto &hidden=result.object(id);
- check(patch.retopology&&patch.retopology->source==id&&patch.painted->source_maps()&&
+ const bool new_shape=remesh?patch.polygon&&patch.polygon->origin&&patch.polygon->origin->source_object==id:
+     patch.retopology&&patch.retopology->source==id;
+ check(new_shape&&patch.painted->source_maps()&&
        patch.material_bindings&&patch.material_bindings->has_mtoon&&!patch.appearance&&!hidden.visible&&
        hidden.appearance==guide.appearance&&hidden.material_bindings==guide.material_bindings,
        "Apply publishes a separate native MToon field while retaining the exact imported guide");
+ if(remesh)
+  check(!patch.deformation&&patch.painted->mesh().indices.size()>geometry.indices.size()&&
+        patch.polygon->origin->deformation==guide.deformation&&patch.polygon->origin->appearance&&
+        patch.polygon->origin->appearance->original_bytes==guide.appearance->original_bytes&&
+        patch.polygon->origin->appearance->source_vertices==guide.appearance->source_vertices,
+        "The polygon remesh captures the evaluated pose and retains its original editable source");
  const auto &output=*patch.material_bindings;
  const auto &target=patch.painted->mesh();
  const auto &core=*patch.painted->source_maps();
@@ -3320,8 +3374,8 @@ void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resiz
  ready(doc);
  doc.export_asset("raw-standard.glb",AssetExportFormat::Glb).get();
  doc.export_asset("raw-editable.glb",AssetExportFormat::EditableGlb256).get();
- const auto original_images=check_portable_retopo_mtoon("raw-standard.glb",patch);
- check_portable_retopo_mtoon("raw-editable.glb",patch);
+ const auto original_images=check_portable_retopo_mtoon("raw-standard.glb",patch,false,remesh?&target_world:nullptr);
+ check_portable_retopo_mtoon("raw-editable.glb",patch,false,remesh?&target_world:nullptr);
  check(Scene::load("raw-editable.glb").encode()==accepted,"Editable GLB retains both material interpretations and editable ink");
  {
   auto painted=result.snapshot();
@@ -3412,29 +3466,31 @@ void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resiz
         edited.mtoon_normal.rgba==original_images.mtoon_normal.rgba,
         "Independent image decoding finds the Core PBR scalar strokes and unchanged MToon textures");
 
-  doc.begin_retopology();draft();
-  doc.edit_retopology(RetopoAction::MoveMode);draft();
-  const auto start=doc.frame().state->retopology;
-  const auto [corner,vertex]=*start->topology->vertices().begin();
-  const auto p=position(affine_similarity(start->transform),vertex.position);
-  check(doc.begin_desktop(),"The native MToon patch accepts a subsequent geometry edit");
-  Brush drag;drag.from=drag.to=p;
-  doc.stamp_desktop(drag);draft();
-  drag.to=p+Vec3{.032f,.023f,0};
-  doc.stamp_desktop(drag);doc.end_desktop();draft();
-  const auto current=doc.frame().state->retopology;
-  check(length(current->topology->vertices().at(corner).position-vertex.position)>.02f,"The second Apply changes an actual patch vertex");
-  doc.end_retopology(true);
-  doc.save_async("raw-reapplied.dsculpt").get();ready(doc);
-  const auto newest=doc.copy_scene();
-  const auto &reapplied=newest.active();
-  check(reapplied.id!=patch.id&&reapplied.material_bindings&&reapplied.material_bindings->has_mtoon&&
-        reapplied.painted->source_maps()->normal.image!=core.normal.image&&
-        reapplied.material_bindings->roles[0].image==reapplied.material_bindings->roles[1].image&&
-        reapplied.painted->layers().back().name=="Original hidden ink"&&
-        Scene::load("raw-reapplied.dsculpt").encode()==newest.encode()&&
-        doc.undo()&&doc.copy_scene().encode()==accepted,
-        "Changed Apply keeps both material authorities and the exact prior native history");
+  if(!remesh){
+   doc.begin_retopology();draft();
+   doc.edit_retopology(RetopoAction::MoveMode);draft();
+   const auto start=doc.frame().state->retopology;
+   const auto [corner,vertex]=*start->topology->vertices().begin();
+   const auto p=position(affine_similarity(start->transform),vertex.position);
+   check(doc.begin_desktop(),"The native MToon patch accepts a subsequent geometry edit");
+   Brush drag;drag.from=drag.to=p;
+   doc.stamp_desktop(drag);draft();
+   drag.to=p+Vec3{.032f,.023f,0};
+   doc.stamp_desktop(drag);doc.end_desktop();draft();
+   const auto current=doc.frame().state->retopology;
+   check(length(current->topology->vertices().at(corner).position-vertex.position)>.02f,"The second Apply changes an actual patch vertex");
+   doc.end_retopology(true);
+   doc.save_async("raw-reapplied.dsculpt").get();ready(doc);
+   const auto newest=doc.copy_scene();
+   const auto &reapplied=newest.active();
+   check(reapplied.id!=patch.id&&reapplied.material_bindings&&reapplied.material_bindings->has_mtoon&&
+         reapplied.painted->source_maps()->normal.image!=core.normal.image&&
+         reapplied.material_bindings->roles[0].image==reapplied.material_bindings->roles[1].image&&
+         reapplied.painted->layers().back().name=="Original hidden ink"&&
+         Scene::load("raw-reapplied.dsculpt").encode()==newest.encode()&&
+         doc.undo()&&doc.copy_scene().encode()==accepted,
+         "Changed Apply keeps both material authorities and the exact prior native history");
+  }
 
   for(bool animated:{false,true}){
    auto control=scene.snapshot();
@@ -3444,7 +3500,10 @@ void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resiz
    control.active().material_bindings=std::move(modified);
    const auto before=control.encode();
    bool rejected=false;
-   try { publish_retopology(control,patch.retopology->topology,id,{}); }
+   try {
+    if(remesh)create_triangle_remesh(control,350);
+    else publish_retopology(control,patch.retopology->topology,id,{});
+   }
    catch(const std::invalid_argument &e) {
     rejected=std::string_view(e.what()).find(animated?"original static sampling":"angular bound")!=std::string_view::npos;
    }
@@ -3664,20 +3723,21 @@ int main(int argc,char **argv)try {
   std::cout<<"PASS "<<checks<<" imported PBR remesh checks\n";
   return 0;
  }
- if(argc==4&&mode=="--imported-mtoon") {
+ if(argc==4&&(mode=="--imported-mtoon"||mode=="--imported-mtoon-remesh")) {
   std::filesystem::create_directories(argv[2]);
   std::filesystem::current_path(argv[2]);
   const std::string_view variant=argv[3];
   retopology_imported_mtoon(variant=="tinted",variant=="unprepared"||variant=="mixed-ldr",
-                            variant.starts_with("mixed-")||variant=="resize",variant=="resize");
+                            variant.starts_with("mixed-")||variant=="resize",variant=="resize",
+                            mode=="--imported-mtoon-remesh");
   std::cout<<"PASS "<<checks<<" imported MToon retopology checks\n";
   return 0;
  }
- if(argc==4&&mode=="--standalone-mtoon") {
+ if(argc==4&&(mode=="--standalone-mtoon"||mode=="--standalone-mtoon-remesh")) {
   const auto guide=Scene::load(argv[3]);
   std::filesystem::create_directories(argv[2]);
   std::filesystem::current_path(argv[2]);
-  standalone_retopo_mtoon(guide);
+  standalone_retopo_mtoon(guide,mode=="--standalone-mtoon-remesh");
   std::cout<<"PASS "<<checks<<" standalone MToon retopology and export checks\n";
   return 0;
  }

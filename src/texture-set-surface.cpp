@@ -59,6 +59,15 @@ bool native_texture_set_mtoon(const PaintedMesh *paint,const CreatorAppearance *
  }
  return true;
 }
+bool projected_polygon_mtoon(const SculptObject &object) noexcept {
+ const auto &polygon=object.polygon;
+ const auto &paint=object.painted;
+ return object.mesh_active&&!object.texture_sets&&!object.deformation&&polygon&&polygon->active&&
+     !polygon->colors&&polygon->origin&&polygon->origin->material_bindings&&
+     polygon->origin->material_bindings->has_mtoon&&paint&&
+     paint->surface_diagnostics().policy==PaintUvPolicy::Strict&&
+     native_texture_set_mtoon(paint.get(),object.appearance.get(),object.material_bindings.get());
+}
 bool texture_set_editable_fields(const SculptObject &object) noexcept {
  if(!object.mesh_active||!object.painted||(object.polygon&&object.polygon->colors))return false;
  const auto eligible=[](const auto &field){

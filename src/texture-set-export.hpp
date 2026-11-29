@@ -54,12 +54,14 @@ class RetopoMToonExport {
 public:
   const TextureSetView &field() const noexcept { return field_; }
   bool requires_paired_normals() const;
+  bool projected_polygon() const noexcept { return projected_polygon_; }
   static std::shared_ptr<const RetopoMToonExport> capture(const SculptObject &,
       const std::function<bool()> &);
   void authenticate(const ObjectSurface &,const TextureSetLimits &) const;
 private:
   RetopoMToonExport()=default;
   uint64_t object_=0;
+  bool projected_polygon_=false;
   TextureSetView field_;
   std::shared_ptr<const DeformationState> deformation_;
 };

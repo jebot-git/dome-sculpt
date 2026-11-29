@@ -5673,6 +5673,19 @@ if(BUILD_TESTING)
       --imported-mtoon ${CMAKE_CURRENT_BINARY_DIR}/retopology-imported-mtoon-${case} ${case})
     set_tests_properties(retopology-imported-mtoon-${case} PROPERTIES TIMEOUT 400)
   endforeach()
+  foreach(case painted tinted unprepared mixed-hdr mixed-ldr)
+    add_test(NAME isotropic-imported-mtoon-${case} COMMAND dome-sculpt-texture-set-source-export-test
+      --imported-mtoon-remesh ${CMAKE_CURRENT_BINARY_DIR}/isotropic-imported-mtoon-${case} ${case})
+    set_tests_properties(isotropic-imported-mtoon-${case} PROPERTIES TIMEOUT 400)
+  endforeach()
+  foreach(case painted baked mixed-float-normal)
+    string(REPLACE "-" "_" fixture ${case})
+    add_test(NAME isotropic-native-mtoon-${case} COMMAND dome-sculpt-texture-set-source-export-test
+      --standalone-mtoon-remesh ${CMAKE_CURRENT_BINARY_DIR}/isotropic-native-mtoon-${case}
+      ${CMAKE_CURRENT_BINARY_DIR}/retopology-${case}-mtoon-affine-ui.dsculpt)
+    set_tests_properties(isotropic-native-mtoon-${case} PROPERTIES
+      FIXTURES_REQUIRED retopology_${fixture}_mtoon_affine_ui TIMEOUT 400)
+  endforeach()
   add_test(NAME retopology-painted-mtoon-native COMMAND dome-sculpt-texture-set-source-export-test
     --standalone-mtoon ${CMAKE_CURRENT_BINARY_DIR}/retopology-painted-mtoon-native
     ${CMAKE_CURRENT_BINARY_DIR}/retopology-painted-mtoon-affine-ui.dsculpt)

@@ -67,8 +67,16 @@ Isotropic remesh now also transfers standalone imported Core PBR. The source
 sampler resolves independent UV streams, transforms, tint, alpha and prior Bake
 coverage into a writable atlas with canonical normals and FLOAT emission.
 Standard GLB carries the projected material and Editable GLB restores the whole
-scene. Typed MToon and multi-slot texture-set transfer remain open.
+scene.
 [Imported PBR remesh evidence](validation/triangle-remesh-imported-pbr-20261129.json)
+
+Isotropic remesh also projects static standalone MToon and its independent
+Core PBR roles. The output retains shared Base/Shade images, view-space MatCap,
+hidden layers and supported paired Bake. The portable compiler carries shear
+and reflection into mesh geometry and retains the parent hierarchy so both
+GLB materials share an explicit tangent frame. Editable GLB preserves the
+exact native project. Texture-set remesh, independently prepared source-normal
+domains and combined vertex tint with colour paint or Bake remain open.
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
