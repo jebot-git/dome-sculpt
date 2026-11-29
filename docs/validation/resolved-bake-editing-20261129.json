@@ -1,0 +1,189 @@
+{
+  "date": "2026-11-29",
+  "product": "b8772e217206d86340fbae535d27af3c64f272a5",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Masked Bake and paint resolution for an active resolved Core PBR and MToon 1.0 normal pair on a native retopologized patch.",
+  "assertions": {
+    "changed_texels": 1436,
+    "protected_texels": 85,
+    "protected_texels_with_zero_material_coverage": 49,
+    "controlled_reduction": {
+      "material_coverage": 64,
+      "core_red": 130,
+      "mtoon_red": 150
+    }
+  },
+  "arc_release": {
+    "passed": 39,
+    "tests": [
+      "texture-set-paired-bake-projection",
+      "source-retained-bake-retopology",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "native-paired-bake-donor",
+      "source-resolved-bake-editing",
+      "source-prepared-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "retopology-affine",
+      "source-prepared-normal-bake",
+      "texture-set-retained-bake-source",
+      "key-mirror-refinement-retopology",
+      "retopology-authoring",
+      "key-mirror-refinement-mtoon-retopology",
+      "texture-set-retained-retopology-affine",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-save-handoff",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "texture-set-paired-bake-backfaces",
+      "source-prepared-normal-bake-backfaces",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-tinted",
+      "texture-set-retained-retopology-plain",
+      "retopology-first-material-posed-affine",
+      "retopology-mtoon-bounded",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-plain",
+      "retopology-prepared-affine",
+      "retopology-mtoon-detached",
+      "retopology-first-material-posed-plain",
+      "retopology-mtoon-v0",
+      "retopology-prepared-plain",
+      "cpu-production-config-refused",
+      "retopology-first-prepared-posed-affine",
+      "retopology-imported-pbr",
+      "retopology-imported-prior-bake",
+      "retopology-first-prepared-posed-plain",
+      "compute-missing-gpu",
+      "application-missing-gpu"
+    ],
+    "log_sha256": "a2c5f7e40fbc109c251c5b9ef4013c943bfe2873d7da522ce3ba9bb0580f4699",
+    "device": "Intel Arc A770",
+    "backend": "oneAPI Level Zero",
+    "application_sha256": "c25497b9aaf07e518964cea94403dc6bec9bc4062f42af217f5b432715995087",
+    "paint_grid_filter_dispatches": 6,
+    "trace_sha256": "58b8d07ef7d94507adf58e0eb6371735941ebcd19b684824fa356e884fa208e7"
+  },
+  "headless_reference_tests": {
+    "passed": 11,
+    "tests": [
+      "cpu-reference-install-refused",
+      "cpu-production-config-refused",
+      "source-prepared-normal-bake",
+      "source-prepared-normal-bake-backfaces",
+      "source-prepared-mtoon-retopology",
+      "source-retained-bake-retopology",
+      "source-resolved-bake-editing",
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon-bake-resize"
+    ],
+    "log_sha256": "211c71f800de901004ddcf6cc91c6fde18c8e3217a79c23f94738d5a8ab3c0eb"
+  },
+  "gpu_only_production": {
+    "hardware_and_software_graphics_gate": {
+      "passed": 2,
+      "tests": [
+        "native-fontconfig-xr-exit",
+        "native-fontconfig-desktop-exit"
+      ],
+      "log_sha256": "4cf26a3a032786c17d46dbaa81c7cb9ebca9f251bef48d5f18a0c0fc3367afda"
+    },
+    "existing_export_unchanged_when_gpu_hidden": true,
+    "existing_export_sha256": "0d27e273b17889c9bd99ad971590bfeeac01c5f04cd7754f50431b6390fc8c1f"
+  },
+  "identical_gpu_and_reference_endpoints_sha256": {
+    "rebake-interactive.dsculpt": "3eb8d67f158ba69850ef43176cb03715a4d386f9ce2f822789e9226bf4122b0c",
+    "rebaked.dsculpt": "5a655ce8729f60a87c11bc2b2e36014c86bc7c3f91a4648d77836532f05f5cb2",
+    "resized-128.dsculpt": "76d228a88bd3c14240d5ec02c31d760fc68cbf4a8d9cd64b2ad82b5ff0a70411",
+    "resized-64.dsculpt": "5a655ce8729f60a87c11bc2b2e36014c86bc7c3f91a4648d77836532f05f5cb2",
+    "rebake-resized.glb": "0d27e273b17889c9bd99ad971590bfeeac01c5f04cd7754f50431b6390fc8c1f"
+  },
+  "nested_domed_wayland": {
+    "checks": 14,
+    "report_sha256": "76d9c1a321fb7ebafb13db55fcb68fa4dad9769a27a39bed99e8d8b52372bd94",
+    "output_sha256": "5a655ce8729f60a87c11bc2b2e36014c86bc7c3f91a4648d77836532f05f5cb2",
+    "gpu_bake_material_dispatches": 1
+  },
+  "openxr": {
+    "checks": 19,
+    "report_sha256": "8db9e8a700c0b99f81c00866d60cf24da0f1a05d8d98954e50c120d010ab2980",
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "output_sha256": "5a655ce8729f60a87c11bc2b2e36014c86bc7c3f91a4648d77836532f05f5cb2",
+        "runtime_report_sha256": "f543444c4a56aabdeed1bcfc01f72cabb2378f494bfde02781e08f160e29ad3f"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "output_sha256": "3eb8d67f158ba69850ef43176cb03715a4d386f9ce2f822789e9226bf4122b0c",
+        "runtime_report_sha256": "df7f2a29f438bd7bc940f0f50f0ca994785b5bb5ad03c6a26024e24e43c607dc"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "output_sha256": "3eb8d67f158ba69850ef43176cb03715a4d386f9ce2f822789e9226bf4122b0c",
+        "runtime_report_sha256": "e37d557da60d8526e5903fd86fa8703b714d837037b7366280e4b230fe7591ca"
+      }
+    },
+    "gpu_bake_material_dispatches": 1
+  },
+  "scoped_asan_ubsan": {
+    "arc": {
+      "assertions": 18,
+      "log_sha256": "8b18ae596da2de29c2a8b13479cb10217586f8284c3c0bee5784dd6f8ac123cc",
+      "leak_detection": false
+    },
+    "headless": {
+      "assertions": 18,
+      "log_sha256": "8b18ae596da2de29c2a8b13479cb10217586f8284c3c0bee5784dd6f8ac123cc",
+      "leak_detection": true
+    }
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "compiled_translation_units": [
+        "paint.cpp",
+        "bake-authoring.cpp",
+        "texture-set-resample.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "134056575928d3289eb30f57c2e48fe44edfe464a754ea3267c98ce153dd2def"
+    },
+    "rocm": {
+      "compiled_translation_units": [
+        "paint.cpp",
+        "bake-authoring.cpp",
+        "texture-set-resample.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "05641ae903130f9d392621d243c18fdcd13a6609c877624a2b12006f964f0e2b"
+    }
+  },
+  "interchange": {
+    "editable_glb": {
+      "khronos_validator": "2.0.0-dev.3.10",
+      "errors": 0,
+      "warnings": 0,
+      "exact_native_reopen": true
+    },
+    "standard_glb": {
+      "result": "Refused the test fixture at the Core normal portability bound.",
+      "output_created": false,
+      "log_sha256": "81dc6f5c474168e6feb5d05652b8e713c08433579337c4a5cc162112d551914a"
+    }
+  },
+  "remaining": [
+    "UV edits of the active resolved patch",
+    "Mixed prepared typed collections",
+    "Incompatible front and back normal frames",
+    "Positive AMD and NVIDIA hardware and physical headset testing"
+  ]
+}

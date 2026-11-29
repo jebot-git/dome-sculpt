@@ -386,10 +386,24 @@ textures for both material variants. DomeD Wayland and synthetic OpenXR drive
 Apply through the actual editor. All 37 selected Arc Release tests pass, and
 the headless reference reproduces all five artifacts byte for byte. Scoped
 ASan/UBSan pass on both builds. Both GLBs pass Khronos validation. The affected
-Bake kernel and host units compile for CUDA and ROCm. Active-patch rebake, UV
-and resolution edits, prepared typed collections and incompatible front/back
-frame pairs remain open. Retained-guide RGB8 emission is covered here.
+Bake kernel and host units compile for CUDA and ROCm. Active-patch UV edits,
+prepared typed collections and incompatible front/back frame pairs remain
+open. Retained-guide RGB8 emission is covered here.
 [Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
+
+An active resolved patch can now be rebaked and resized. Masked Bake writes
+both normals on 1,436 texels and preserves both on 85 protected texels,
+including 49 with zero material coverage. GPU reduction uses independent
+coverage for the normal maps and material channels in one pass. Exact
+enlargement and reduction, ordered Save, Undo/Redo and Editable GLB preserve
+the authored state. DomeD Wayland and synthetic OpenXR exercise the masked
+Bake with real Arc rendering. All 39 selected Arc Release and 11 headless
+reference tests pass. The same release refuses forced software OpenGL for
+both frontends and refuses project export without a compute GPU while
+preserving the existing file. Standard GLB refuses this fixture under the
+portable normal error bound. CUDA and ROCm validation for this change is
+compile-only. Physical headset validation remains open.
+[Resolved Bake editing evidence](validation/resolved-bake-editing-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

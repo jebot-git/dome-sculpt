@@ -167,11 +167,20 @@ including fractional and protected samples. Clear Bake reveals both original
 intrinsic roles on the patch. A later topology edit and use as a paired Bake
 donor preserve the two resolved maps. Standard GLB exports both normal
 roles, and native Save/Open and Editable GLB preserve the complete project.
-The tested retained input uses RGB8 baked emission. Direct rebakes, UV
-changes and resolution changes of an active resolved patch need their own
-adapters, alongside mixed prepared typed collections and incompatible
-two-sided normal frames.
+The tested retained input uses RGB8 baked emission. UV changes of an active
+resolved patch, mixed prepared typed collections and incompatible two-sided
+normal frames still need adapters.
 [Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
+
+An active resolved patch supports masked Bake and paint resolution changes.
+Bake replaces both directions on writable texels and preserves both on
+protected texels, including where material coverage is zero. Resize filters
+the resolved normal maps independently of material coverage in the same
+GPU pass. The fixture preserves the recipe and exact native history across
+64-to-128-to-64 resize. Editable GLB retains the enlarged project. Standard
+GLB refuses the fixture because its Core normal grid exceeds the portable
+error bound.
+[Resolved Bake editing evidence](validation/resolved-bake-editing-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells
