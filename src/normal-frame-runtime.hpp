@@ -124,36 +124,6 @@ struct PosedNormalFrames {
 // Explicit Dome weighted-joint policy: raw local N/T morph addition, then N by
 // sum(weight*joint^-T), T by sum(weight*joint). Material shader version owns
 // normalization/interpolation/B reconstruction. This is not inverse(sum(joint)).
-inline PosedNormalFrames normal_frame_preview(const NormalFrameSet &set,const NormalFrameLayout &layout,
-    const DeformationState *deformation,const std::function<bool()> &cancelled={},unsigned roles_mask=7) {
-  if(roles_mask>7)throw std::invalid_argument("Invalid requested normal frame role mask");
-  set.validate(false);std::unordered_map<uint64_t,float> weights;
-  for(size_t slot=0;slot<set.current_targets.size();++slot)weights[set.current_targets[slot]]=deformation && !deformation->morph_weights.empty()?deformation->morph_weights.at(slot):0;
-  std::vector<RigMatrix> linear,normal;
-  if(deformation && deformation->skeleton && deformation->skin && (!deformation->pose.empty() || deformation->skeleton->inverse_bind_override)) {
-    linear=deformation->skeleton->skin_matrices(deformation->pose);normal.reserve(linear.size());for(const auto &m:linear)normal.push_back(source_frame_inverse_transpose(m));
-  }
-  PosedNormalFrames out;const std::array<std::shared_ptr<const NormalFrames>,3> roles{set.pbr,set.mtoon,set.canonical};
-  for(size_t r=0;r<roles.size();++r)if(const auto &f=roles[r];f && (roles_mask&(1u<<r))) {
-    std::vector<std::pair<const NormalFrameTarget*,float>> active;
-    for(const auto &target:f->targets){auto found=weights.find(target.id);if(found!=weights.end() && found->second!=0)active.emplace_back(&target,found->second);}
-    out.normals[r].reserve(layout.vertices.size());if(!f->tangents.empty())out.tangents[r].reserve(layout.vertices.size());
-    for(size_t v=0;v<layout.vertices.size();++v) {
-      if((v&1023)==0 && cancelled && cancelled())throw std::runtime_error("Normal frame preview cancelled");
-      auto c=layout.corners.at(v);Vec3 N=f->normals.at(c),T{};float sign=1;
-      if(!f->tangents.empty()){const auto t=f->tangents.at(c);T={t[0],t[1],t[2]};sign=t[3];}
-      for(auto [target,w]:active){if(!target->normals.empty())N+=target->normals[c]*w;if(!target->tangents.empty())T+=target->tangents[c]*w;}
-      if(!linear.empty()) {
-        // N-only transport must never manufacture an authoritative tangent.
-        const auto &influences=deformation->skin->vertices.at(layout.vertices[v]);
-        if(f->tangents.empty()){Vec3 posed{};for(auto i:influences)posed+=source_frame_direction(normal.at(i.joint),N)*i.weight;N=posed;}
-        else {auto posed=source_skin_frame({T,N,sign},influences,linear,normal);N=posed.normal;T=posed.tangent;}
-      }
-      const float n=length(N),t=length(T);
-      if(!finite(N)||!std::isfinite(n)||n<1e-10f || (!f->tangents.empty()&&(!finite(T)||!std::isfinite(t)||t<1e-10f)))throw std::invalid_argument("Posed retained normal frame is singular");
-      out.normals[r].push_back(N);if(!f->tangents.empty())out.tangents[r].push_back({T.x,T.y,T.z,sign});
-    }
-  }
-  return out;
-}
+PosedNormalFrames normal_frame_preview(const NormalFrameSet &,const NormalFrameLayout &,
+    const DeformationState *,const std::function<bool()> &cancelled={},unsigned roles_mask=7);
 } // namespace dome::detail

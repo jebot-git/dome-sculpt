@@ -13,6 +13,17 @@
 #include "key-mirror-overlap-device.hpp"
 #include "skin-deformation-device.hpp"
 #include "morph-geometry-device.hpp"
+#include "normal-frame-pose-device.hpp"
+
+namespace dome::detail::frame_pose {
+namespace {
+__global__ void evaluate_corner_frames(Sample *samples,const Directions *deltas,const Term *terms,size_t term_count,
+    const Row *rows,const Influence *influences,const Joint *joints,bool has_tangents,size_t count){
+  const size_t v=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(v<count)samples[v]=evaluate(samples[v],deltas,terms,term_count,v,count,rows,influences,joints,has_tangents);
+}
+} // namespace
+} // namespace dome::detail::frame_pose
 
 namespace dome::detail::morph_device {
 namespace {
@@ -177,6 +188,14 @@ public:
     wait();
   }
   void reset(uint32_t *value){checked(DOME_GPU(MemsetAsync)(value,0,sizeof(*value),stream_));}
+  void pose_frames(frame_pose::Sample *samples,const frame_pose::Directions *deltas,const frame_pose::Term *terms,
+      size_t term_count,const frame_pose::Row *rows,const Influence *influences,const frame_pose::Joint *joints,
+      bool has_tangents,size_t count){
+    constexpr unsigned lanes=128;
+    frame_pose::evaluate_corner_frames<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        samples,deltas,terms,term_count,rows,influences,joints,has_tangents,count);
+    checked(DOME_GPU(GetLastError)());
+  }
   void morph_blend(Vec3 *positions,const Vec3 *delta,const float *weights,size_t terms,size_t count){
     constexpr unsigned lanes=128;
     morph_device::blend_positions<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(positions,delta,weights,terms,count);
@@ -265,6 +284,14 @@ public:
 
 std::unique_ptr<Query> upload(const Surface &surface){return std::make_unique<DeviceQuery<GpuApi>>(surface);}
 } // namespace dome::detail::weight_transfer
+
+namespace dome::detail::frame_pose {
+void apply(const NormalFrameLayout &layout,const Channels &channels,std::span<const Joint> joints,
+           const SkinWeights *skin,PosedNormalFrames &out,const std::function<bool()> &cancelled) {
+  weight_transfer::GpuApi api;
+  run(api,layout,channels,joints,skin,out,cancelled);
+}
+} // namespace dome::detail::frame_pose
 
 void dome::detail::morph_geometry(Mesh &mesh,std::span<const MorphTerm> terms,
     const MorphNormalSelection &select,const std::function<bool()> &cancelled) {

@@ -491,12 +491,13 @@ void SkinWeights::validate(size_t count, size_t bones) const {
   for (auto &w : vertices) {
     if (w.empty() || w.size() > 32)
       throw std::invalid_argument("Unweighted/overfull skin vertex");
-    std::set<uint32_t> ids;
+    std::bitset<256> seen;
     double sum = 0;
     for (auto i : w) {
       if (i.joint >= bones || !std::isfinite(i.weight) || i.weight <= 0 ||
-          i.weight > 1 || !ids.insert(i.joint).second)
+          i.weight > 1 || seen.test(i.joint))
         throw std::invalid_argument("Invalid skin influence");
+      seen.set(i.joint);
       sum += i.weight;
     }
     if (std::abs(sum - 1) > 1e-4)
