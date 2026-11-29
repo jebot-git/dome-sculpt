@@ -4289,7 +4289,9 @@ void Document::file_loop() {
           job->scene.require_exportable_sources();
           std::vector<uint64_t> subject_ids;for(const auto &object:job->scene.objects())if(object.visible)subject_ids.push_back(object.id);
           auto subject=detail::emission_export_subset(job->scene,subject_ids);
-          const bool physical=detail::requires_native_emission_package(subject,cancelled);
+          const bool physical=std::ranges::any_of(subject.objects(),[](const auto &object){
+            return object.visible&&detail::prepared_vrm1_bake_material(object);
+          })||detail::requires_native_emission_package(subject,cancelled);
           auto native_owner=physical?std::make_shared<const Scene>(std::move(subject)):nullptr;
           auto surfaces=physical?emission_export_surfaces(*native_owner,cancelled):job->scene.export_surfaces(cancelled);
           VrmExportOptions options;options.cancelled=cancelled;options.before_commit=before_commit;

@@ -387,6 +387,12 @@ bool has_prepared_bake_material(const Scene &scene) noexcept {
   return object.visible&&prepared_color_bake(object);
  });
 }
+bool prepared_vrm1_bake_material(const SculptObject &object) noexcept {
+ const auto &binding=object.material_bindings;
+ return prepared_color_bake(object)&&binding&&binding->has_mtoon&&binding->material.version()==MToonVersion::V1&&
+     object.appearance&&object.appearance->asset&&
+     std::ranges::find(object.appearance->asset->extensions_used,"VRMC_vrm")!=object.appearance->asset->extensions_used.end();
+}
 static void validate_texture_set_surface(const ObjectSurface &surface,const SculptObject &owner,
     const Scene &scene,const std::function<bool()> &cancelled){
  const auto &plan=surface.texture_set_surface;
@@ -424,6 +430,9 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
    throw std::length_error("Aggregate HDR sample count exceeds streaming budget");
   field_pixels+=required;
  };
+ const auto prepare_colors=[&](const SculptObject &owner){
+  return authored_mtoon?prepared_vrm1_bake_material(owner):prepared_color_bake(owner);
+ };
  for(const auto &surface:objects){
   stop(cancelled);
   const auto &owner=options.scene->object(surface.id);
@@ -436,9 +445,10 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
     }
    continue;
   }
-  if(!object_has_hdr(owner)&&(authored_mtoon||!prepared_color_bake(owner)))continue;
+  const bool prepared_color=prepare_colors(owner);
+  if(!object_has_hdr(owner)&&!prepared_color)continue;
   if(!owner.mesh_active||!owner.painted)throw std::invalid_argument("HDR export requires its editable mesh owner");
-  prepared_source_hdr|=!authored_mtoon&&(owner.painted->source_sampling_prepared()||prepared_color_bake(owner));
+  prepared_source_hdr|=prepared_color||(!authored_mtoon&&owner.painted->source_sampling_prepared());
   charge_pixels(owner.painted->resolution());
  }
  std::shared_ptr<EmissionExportProof> proof;
@@ -475,13 +485,16 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   throw std::invalid_argument("HDR export surface does not match its immutable native source");
  result.ids.push_back(surface.id);
  auto &safe=result.surfaces[i];
- const bool prepared_color=!authored_mtoon&&prepared_color_bake(owner);
+ const bool prepared_color=prepare_colors(owner);
  if(!object_has_hdr(owner)&&!prepared_color){
-  if(!authored_mtoon&&owner.mesh_active&&owner.painted->source_sampling_prepared()){
+  if(owner.mesh_active&&owner.painted&&owner.painted->source_sampling_prepared()){
    // The immutable Scene owns the contributions even when two surfaces share source maps.
-   safe.textures=source_baked_preview(owner,cancelled);
-   if(!safe.textures)safe.textures=owner.painted->preview(owner.material,cancelled);
-   source_paint_export(*owner.painted,safe,cancelled,SourcePaintExport::Standard);
+   auto view=source_baked_preview(owner,cancelled);
+   if(!view)view=owner.painted->preview(owner.material,cancelled);
+   if(!authored_mtoon||(view->overlay&&view->overlay->empty())){
+    safe.textures=std::move(view);
+    source_paint_export(*owner.painted,safe,cancelled,SourcePaintExport::Standard);
+   }
   }
   continue;
  }
@@ -491,7 +504,7 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
  entry.object=surface.id;
  entry.native_paint_domain=native_domain;
  entry.canonical_paint_domain=canonical;
- if(!authored_mtoon&&(owner.painted->source_sampling_prepared()||prepared_color))
+ if(prepared_color||(!authored_mtoon&&owner.painted->source_sampling_prepared()))
   entry.prepared_source_mesh=owner.painted->mesh_owner();
  const auto &binding=owner.material_bindings;
  const bool prepared_mtoon=entry.prepared_source_mesh&&binding&&binding->has_mtoon&&
@@ -552,7 +565,7 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
    size_t users=0;for(const auto &node:j.at("nodes"))if(node.contains("mesh")&&node.at("mesh")==identity.mesh)++users;
    if(users>1){if(j.at("meshes").size()>=65536)throw std::length_error("Native HDR mesh table exceeds policy");auto copy=j.at("meshes").at(identity.mesh);identity.mesh=int(j.at("meshes").size());j["meshes"].push_back(std::move(copy));j["nodes"][identity.node]["mesh"]=identity.mesh;}
    auto &primitives=j["meshes"][identity.mesh]["primitives"];
-   if(primitives.size()!=1+size_t(identity.prepared_mtoon_back_variant.has_value()))
+   if(primitives.size()!=1+size_t(identity.prepared_mtoon_back_material.has_value()))
     throw std::invalid_argument("Native HDR lost its emitted surface primitives");
    const auto old=primitives[0].at("material");users=0;for(const auto &mesh:j.at("meshes"))for(const auto &primitive:mesh.at("primitives"))if(primitive.contains("material")&&primitive.at("material")==old)++users;
    if(users>1){if(j.at("materials").size()>=65536)throw std::length_error("Native HDR material table exceeds policy");auto copy=j.at("materials").at(old.get<size_t>());identity.material=int(j.at("materials").size());j["materials"].push_back(std::move(copy));primitives[0]["material"]=identity.material;}
@@ -609,14 +622,26 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
 
   const auto png=image.png();size_t padding=(4-binary.size()%4)%4;if(binary.size()>max_bytes||padding>max_bytes-binary.size()||png.size()>max_bytes-binary.size()-padding)throw std::length_error("HDR fallback exceeds output budget");binary.insert(binary.end(),padding,0);const auto offset=binary.size();binary.insert(binary.end(),png.begin(),png.end());const auto view=j["bufferViews"].size();j["bufferViews"].push_back({{"buffer",0},{"byteOffset",offset},{"byteLength",png.size()}});const auto im=j["images"].size();j["images"].push_back({{"bufferView",view},{"mimeType","image/png"}});const auto sampler=j["samplers"].size();j["samplers"].push_back({{"wrapS",33071},{"wrapT",33071},{"minFilter",9729},{"magFilter",9729}});const auto texture=j["textures"].size();j["textures"].push_back({{"source",im},{"sampler",sampler}});Json info={{"index",texture}};if(entry.texcoord)info["texCoord"]=entry.texcoord;material["emissiveTexture"]=std::move(info);material["emissiveFactor"]=entry.fallback_factor;if(!unlit&&strength>1){material["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};auto &used=j["extensionsUsed"];if(used.is_null())used=Json::array();if(std::find(used.begin(),used.end(),"KHR_materials_emissive_strength")==used.end())used.push_back("KHR_materials_emissive_strength");}else if(material.contains("extensions"))material["extensions"].erase("KHR_materials_emissive_strength");
   if(vrm0){auto &properties=j.at("extensions").at("VRM").at("materialProperties").at(size_t(entry.material));auto previous=properties["vectorProperties"].value("_EmissionColor",Json::array({0,0,0,1}));const auto alpha=previous.is_array()&&previous.size()==4?previous[3]:Json(1);properties["vectorProperties"]["_EmissionColor"]={entry.fallback_factor[0]*typed_strength,entry.fallback_factor[1]*typed_strength,entry.fallback_factor[2]*typed_strength,alpha};properties["textureProperties"]["_EmissionMap"]=texture;}
-  if(!native_record)material["extras"]["domeSculptPortableEmission"]={{"version",1},
+  if(!native_record&&(!material.contains("extras")||material.at("extras").is_object()))
+   material["extras"]["domeSculptPortableEmission"]={{"version",1},
       {"evaluation","finite-source-bake"},{"errorScope","encoded-texel-quantization"},
       {"maximumAbsoluteTexelQuantizationError",entry.maximum_absolute_error},
       {"maximumRelativeTexelQuantizationError",entry.maximum_relative_error},
       {"erasedNonzeroTexelSamples",entry.erased_nonzero_samples},{"lossless",false}};
   return std::pair{strength,unlit};
   };
+  const auto copy_back_emission=[&](const Json &front){
+    if(!identity.prepared_mtoon_back_material)return;
+    auto &back=j.at("materials").at(*identity.prepared_mtoon_back_material);
+    back["emissiveTexture"]=front.at("emissiveTexture");
+    back["emissiveFactor"]=front.at("emissiveFactor");
+    if(front.contains("extras")&&front.at("extras").contains("domeSculptPortableEmission"))
+      back["extras"]["domeSculptPortableEmission"]=front.at("extras").at("domeSculptPortableEmission");
+    if(const auto ext=front.at("extensions").find("KHR_materials_emissive_strength");
+       ext!=front.at("extensions").end())back["extensions"]["KHR_materials_emissive_strength"]=*ext;
+  };
   const auto [strength,unlit]=write_fallback(entry,material,attach_native);
+  if(entry.authored_mtoon&&!identity.prepared_mtoon_variant)copy_back_emission(material);
   if(identity.prepared_mtoon_variant){
     auto &variant=j.at("materials").at(*identity.prepared_mtoon_variant);
     if(entry.prepared_mtoon_color.image){
@@ -630,14 +655,7 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
       typed.authored_mtoon=true;
       typed.texcoord=entry.texcoord;
       write_fallback(typed,variant,false);
-      if(identity.prepared_mtoon_back_variant){
-        auto &back=j.at("materials").at(*identity.prepared_mtoon_back_variant);
-        back["emissiveTexture"]=variant.at("emissiveTexture");
-        back["emissiveFactor"]=variant.at("emissiveFactor");
-        back["extras"]["domeSculptPortableEmission"]=variant.at("extras").at("domeSculptPortableEmission");
-        if(const auto ext=variant.at("extensions").find("KHR_materials_emissive_strength");
-           ext!=variant.at("extensions").end())back["extensions"]["KHR_materials_emissive_strength"]=*ext;
-      }
+      copy_back_emission(variant);
       continue;
     }
     variant["emissiveTexture"]=material.at("emissiveTexture");

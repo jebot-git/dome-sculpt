@@ -16,6 +16,7 @@ EmissionInterchangeImage native_paint_emission_field(const SculptObject &,const 
 EmissionInterchangeImage baked_emission_field(const SculptObject &,const std::function<bool()> &,bool authored_mtoon);
 bool requires_native_emission_package(const Scene &,const std::function<bool()> & = {});
 bool has_prepared_bake_material(const Scene &) noexcept;
+bool prepared_vrm1_bake_material(const SculptObject &) noexcept;
 class EmissionExportProof;
 struct EmissionExportPrepared {
  std::vector<ObjectSurface> surfaces;

@@ -54,6 +54,7 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
  }
  auto staged=result->capture_->scene();
  struct View {std::shared_ptr<const TextureMaps> texture;std::shared_ptr<const SourceMaterialBindings> material;};std::map<uint64_t,View> views;
+ std::vector<ObjectSurface> baked_sources;
  const size_t image_limit=std::min(maximum_output,policy.max_output_bytes);
  for(const auto &surface:originals){
   check();
@@ -66,6 +67,19 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
   const auto &object=result->capture_->scene().object(surface.id);if(!object.painted)throw std::invalid_argument("VRM1 authoring source has no captured native paint");
   if(object.material_bindings&&(object.material_bindings->canonical_attributes||object.material_bindings->canonical_uv||object.material_bindings->native_paint_sampling))
     throw std::invalid_argument("VRM1 retained normal/native paint authoring requires its exact typed owning adapter");
+  if(prepared_vrm1_bake_material(object)){
+   const size_t pixels=size_t(object.painted->resolution())*object.painted->resolution();
+   const size_t image_bytes=pixels*(prepared_mtoon_back_surface(object)?20:16);
+   if(pixels>policy.max_image_pixels||images>image_limit||image_bytes>image_limit-images||
+      samples>policy.max_sample_operations||pixels> (policy.max_sample_operations-samples)/12)
+    throw std::length_error("VRM1 prepared Bake exceeds the editable material budget");
+   reserve(pixels,48);
+   images+=image_bytes;
+   samples+=pixels*12;
+   baked_sources.push_back(surface);
+   result->compiled_.insert(object.id);
+   continue;
+  }
   if(object.painted->has_physical_emission()||hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings)))throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
   auto packet=PaintOverlayFactory::capture(*object.painted,stop);if(packet->empty())continue;
   if(!object.material_bindings)throw std::invalid_argument("VRM1 painted source lacks its material owner");
@@ -114,6 +128,12 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
   if(images>image_limit||samples>policy.max_sample_operations||raster>policy.max_raster_samples)throw std::length_error("VRM1 compiled material exceeds cumulative output/work budget");
   result->compiled_.insert(object.id);result->diagnostics_.push_back("Object "+std::to_string(object.id)+": explicit typed V1 portable material, complete original Scene retained");
  }
+ if(!baked_sources.empty()){
+  NativeEmissionExport options;
+  options.scene=result->capture_->scene_owner();
+  options.allow_measured_core_fallback=true;
+  result->baked_sources_=prepare_emission_export(baked_sources,options,stop,true);
+ }
  check();staged.validate();auto compiled=staged.preview_surfaces(stop);
  auto next=compiled.begin();
  result->surfaces_.reserve(originals.size());
@@ -126,10 +146,22 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
   if(next==compiled.end()||next->id!=original.id)throw std::invalid_argument("VRM1 compilation changed native emitted order or membership");
   auto &surface=result->surfaces_.emplace_back(std::move(*next++));
   const auto &object=result->capture_->scene().object(surface.id);
+  if(result->baked_sources_){
+   const auto &sources=result->baked_sources_->surfaces;
+   if(const auto baked=std::ranges::find(sources,surface.id,&ObjectSurface::id);baked!=sources.end()){
+    surface=*baked;
+    continue;
+   }
+  }
   if(result->expression_layers_.contains(surface.id))vrm1_expression_background(*object.painted,surface,stop);
   else if(result->compiled_.contains(surface.id)){
    if(auto at=views.find(surface.id);at!=views.end()){surface.textures=at->second.texture;surface.material_bindings=at->second.material;}
   }else if(object.painted&&object.painted->source_sampling_prepared())source_paint_export(*object.painted,surface,stop);
+ }
+ if(result->baked_sources_){
+  auto &ids=result->baked_sources_->ids;
+  ids.clear();
+  for(const auto &surface:result->surfaces_)ids.push_back(surface.id);
  }
  if(next!=compiled.end())throw std::invalid_argument("VRM1 compilation added an unowned native surface");
  check();return result;

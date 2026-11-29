@@ -44,6 +44,13 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           "missing immutable original source");
   const auto &origin = *source_part->appearance;
   const auto &asset = *origin.asset;
+  const auto *bakes=physical?physical:
+      authoring&&authoring->baked_sources()?&*authoring->baked_sources():nullptr;
+  const auto prepared_bake=[&](uint64_t id)->const EmissionExportImage *{
+    if(!bakes)return nullptr;
+    const auto found=std::ranges::find(bakes->images,id,&EmissionExportImage::object);
+    return found!=bakes->images.end()&&found->authored_mtoon&&found->prepared_mtoon_color.image?&*found:nullptr;
+  };
   require(asset.mode == ImportMode::PreserveGltf,
           "original source is not a preserving capture");
   if (original.contains("animations") && !original.at("animations").empty())
@@ -75,6 +82,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   struct ExpressionLayerIdentity {int source,lower,upper;bool forward_uv,shade_alias;std::array<float,3> shade_divisor;};
   std::vector<ExpressionLayerIdentity> expression_layers;
   std::set<int> uv_expression_materials, color_expression_materials;
+  std::set<int> base_expressions,shade_expressions,emission_expressions;
   const auto &vrm = original.at("extensions").at("VRMC_vrm");
   if (vrm.contains("expressions"))
     for (const char *table : {"preset", "custom"})
@@ -84,8 +92,14 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             for (const auto &bind : expression.at("textureTransformBinds"))
               uv_expression_materials.insert(bind.at("material").get<int>());
           if (expression.contains("materialColorBinds"))
-            for (const auto &bind : expression.at("materialColorBinds"))
-              color_expression_materials.insert(bind.at("material").get<int>());
+            for (const auto &bind : expression.at("materialColorBinds")) {
+              const auto material=bind.at("material").get<int>();
+              const auto &type=bind.at("type");
+              color_expression_materials.insert(material);
+              if(type=="color")base_expressions.insert(material);
+              if(type=="shadeColor")shade_expressions.insert(material);
+              if(type=="emissionColor")emission_expressions.insert(material);
+            }
         }
   for (const auto &object : objects) {
     stop(options);
@@ -103,8 +117,19 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             "parts do not share one immutable original model");
     require(!object.source_dormant, "original source is dormant");
     const auto &appearance = *object.appearance;
-    const bool hdr_object=physical&&std::any_of(physical->images.begin(),physical->images.end(),[&](const auto &image){return image.object==object.id;});
-    if(hdr_object){require(!uv_expression_materials.contains(appearance.source_material),"HDR emission on a UV-expression material requires an exact animated sampling adapter");if(vrm.contains("expressions"))for(const auto *table:{"preset","custom"})if(vrm.at("expressions").contains(table))for(const auto &expression:vrm.at("expressions").at(table))for(const auto &bind:expression.value("materialColorBinds",J::array()))if(bind.at("material").get<int>()==appearance.source_material&&bind.at("type").get_ref<const std::string&>()=="emissionColor")throw std::invalid_argument("VRM1 HDR emission expressions require an exact material-factor adapter");}
+    const auto source_material=appearance.source_material;
+    const bool hdr_object=bakes&&std::ranges::any_of(bakes->images,[&](const auto &image){return image.object==object.id;});
+    if(hdr_object){
+      require(!uv_expression_materials.contains(source_material),
+              "HDR emission on a UV-expression material requires an exact animated sampling adapter");
+      require(!emission_expressions.contains(source_material),
+              "HDR emission expressions require an exact material-factor adapter");
+    }
+    const auto *prepared=prepared_bake(object.id);
+    if(prepared)
+      require(!base_expressions.contains(source_material)&&
+              (!shade_expressions.contains(source_material)||!prepared->prepared_mtoon_shade.image),
+              "compiled Bake colour expressions require an exact contribution adapter");
     if (uv_expression_materials.contains(appearance.source_material)) {
       require(
           !object.paint_sampling_attachment &&
@@ -131,8 +156,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     if (object.material_bindings && object.material_bindings->has_mtoon) {
       const auto frames = object.material_bindings->normal_frames;
       require(frames && frames->pbr && frames->mtoon &&
-                  normal_frame_attribute_equal(*frames->pbr, *frames->mtoon,
-                                               true, options.cancelled),
+                  ((prepared&&prepared->prepared_mtoon_normal.image)||
+                   normal_frame_attribute_equal(*frames->pbr, *frames->mtoon,true, options.cancelled)),
               "MToon1 and core PBR require one independently compatible glTF "
               "normal/tangent frame");
     }
@@ -156,7 +181,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       require(a.x == b.x && a.y == b.y && a.z == b.z,
               "base shape refitting requires explicit VRM1 metadata transport");
     }
-    if (object.textures && !object.textures->source_only &&
+    if (!prepared&&object.textures && !object.textures->source_only &&
         !(authoring && authoring->compiled(object))) {
       require(!painted(object.textures->color_coverage) &&
                   !painted(object.textures->emission_coverage),
@@ -452,6 +477,23 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     require(size_t(a.source_material) < identities.materials.size() &&
                 primitive->material == uint32_t(a.source_material + 1),
             "source material witness differs");
+    if(const auto *prepared=prepared_bake(object.id)){
+      auto &materials=j.at("materials");
+      const auto &source_material=original.at("materials").at(size_t(a.source_material));
+      const auto remember=[&](int id){
+        auto &material=materials.at(id);
+        require(material.at("extensions").at("VRMC_materials_mtoon").at("specVersion")=="1.0",
+                "prepared Bake lost its directly emitted MToon material");
+        if(source_material.contains("extras"))material["extras"]=source_material.at("extras");
+        identities.materials.at(size_t(a.source_material)).push_back(id);
+      };
+      require(!emitted.prepared_mtoon_variant&&
+              bool(emitted.prepared_mtoon_back_material)==bool(prepared->prepared_mtoon_back_normal.image),
+              "prepared Bake lost its two-sided primitive ownership");
+      remember(emitted.material);
+      if(emitted.prepared_mtoon_back_material)remember(int(*emitted.prepared_mtoon_back_material));
+      continue;
+    }
     auto value =
         remap_material(original.at("materials").at(size_t(a.source_material)));
     const auto generated = j["materials"][emitted.material];
@@ -683,6 +725,14 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       "physics and constraint simulation are not evaluated by this exporter");
   if(physical){finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);validate_vrm1_metadata(j,options.cancelled,true);for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM1 fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
   if(authoring) {
+    if(authoring->baked_sources()){
+      auto prepared=*authoring->baked_sources();
+      NativeEmissionExport owner;
+      owner.scene=authoring->capture().scene_owner();
+      owner.allow_measured_core_fallback=true;
+      finish_emission_export(document,prepared,owner,options.max_output_bytes,options.cancelled,false);
+      validate_vrm1_metadata(j,options.cancelled,true);
+    }
     attach_native_authoring(document,authoring->capture(),options.max_output_bytes,options.cancelled);
     report.diagnostics.insert(report.diagnostics.end(),authoring->diagnostics().begin(),authoring->diagnostics().end());
     for(const auto &object:objects) if(authoring->compiled(object)) ++report.painted_materials;

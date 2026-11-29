@@ -5,12 +5,14 @@
 #include "dome/emission-native.hpp"
 #include "dome/import.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/native-authoring.hpp"
 #include "dome/normal-preparation.hpp"
 #include "dome/projection.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/skin-authoring.hpp"
 #include "dome/texture-sets.hpp"
 #include "import-authoring-fixtures.hpp"
+#include "emission-package.hpp"
 #include "source4-baked.hpp"
 #include "source-bake-normal.hpp"
 #include "source-skin-world.hpp"
@@ -114,7 +116,8 @@ uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
       (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
 }
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
-                        bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false) {
+                        bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false,
+                        bool avatar_bake=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -124,6 +127,23 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   import_fixture::Fixture fixture;
   fixture.j=nlohmann::json::parse(bytes.begin()+20,bytes.begin()+bin);
   fixture.bin.assign(bytes.begin()+bin+8,bytes.end());
+  if(avatar_bake){
+    auto &extensions=fixture.j.at("extensionsUsed");
+    for(const auto *name:{"VRMC_node_constraint","KHR_materials_emissive_strength"})
+      extensions.erase(std::remove(extensions.begin(),extensions.end(),Json(name)),extensions.end());
+    for(auto &node:fixture.j.at("nodes"))if(node.contains("extensions")){
+      node["extensions"].erase("VRMC_node_constraint");
+      if(node["extensions"].empty())node.erase("extensions");
+    }
+    auto &happy=fixture.j.at("extensions").at("VRMC_vrm").at("expressions").at("preset").at("happy");
+    happy.erase("textureTransformBinds");
+    happy["materialColorBinds"]={{{"material",0},{"type","rimColor"},{"targetValue",{.35f,.5f,.7f,1}}}};
+    auto &material=fixture.j.at("materials").at(0);
+    material.at("extensions").erase("KHR_materials_emissive_strength");
+    material["extras"]=Json::array({"authored material data",17});
+    material.at("pbrMetallicRoughness")["baseColorTexture"]={{"index",0}};
+    material["emissiveTexture"]={{"index",2}};
+  }
   if(!keep_colors)for(auto &mesh:fixture.j.at("meshes"))for(auto &part:mesh.at("primitives"))
     part.at("attributes").erase("COLOR_0");
   if(shared_shade_ldr){
@@ -166,6 +186,60 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   paint.begin_stroke();paint.stamp(brush,ink);
   check(paint.end_stroke(),"Paint on the original writable atlas gives the posed Bake an independent editable layer to keep");
   return std::move(imported.scene);
+}
+void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out){
+  auto scene=baked.snapshot();
+  const auto source=scene.active().appearance->asset;
+  std::vector<uint64_t> emitted;
+  for(const auto &object:scene.objects())if(object.appearance&&object.appearance->asset==source){
+    scene.object(object.id).visible=true;
+    emitted.push_back(object.id);
+  }
+  const auto subset=detail::emission_export_subset(scene,emitted);
+  Document document;
+  document.replace(scene);settled(document);
+  for(const bool editable:{false,true}){
+    const auto path=out/(editable?"prepared-editable.vrm":"prepared-standard.vrm");
+    document.export_asset(path,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();
+    std::ifstream stream(path,std::ios::binary);
+    const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(stream),{}};
+    const auto gltf=Json::parse(bytes.begin()+20,bytes.begin()+20+word(bytes,12));
+    const auto &metadata=gltf.at("extensions").at("VRMC_vrm");
+    const auto restored=editable?extract_native_authoring(bytes):extract_native_emission(bytes);
+    check(restored&&restored->encode()==subset.encode()&&document.copy_scene().encode()==scene.encode(),
+          "Direct avatar export reopens its exact native Bake and keeps the live avatar untouched");
+    const auto &nodes=gltf.at("nodes"),&meshes=gltf.at("meshes");
+    const auto node=std::find_if(nodes.begin(),nodes.end(),[&](const auto &n){
+      return n.contains("mesh")&&meshes.at(n.at("mesh").template get<size_t>()).at("primitives").size()==2;
+    });
+    check(node!=nodes.end()&&node->contains("skin"),"The independent MToon sides share one original avatar skin node");
+    const auto node_id=size_t(node-nodes.begin()),mesh_id=node->at("mesh").get<size_t>();
+    const auto &parts=meshes[mesh_id]["primitives"],&materials=gltf.at("materials");
+    const auto front=parts[0].at("material").get<size_t>(),back=parts[1].at("material").get<size_t>();
+    const auto &a=materials.at(front),&b=materials.at(back);
+    check(front!=back&&a.at("doubleSided")==false&&b.at("doubleSided")==false&&
+          a.at("normalTexture")!=b.at("normalTexture")&&a.at("emissiveTexture")==b.at("emissiveTexture")&&
+          a.at("extensions").contains("VRMC_materials_mtoon")&&b.at("extensions").contains("VRMC_materials_mtoon")&&
+          a.at("extras")==Json::array({"authored material data",17})&&a.at("extras")==b.at("extras")&&
+          !gltf.at("extensions").contains("KHR_materials_variants"),
+          "A standard avatar viewer receives both independently lit MToon sides directly");
+    const auto &happy=metadata.at("expressions").at("preset").at("happy");
+    for(const auto material:{front,back})
+      check(std::ranges::any_of(happy.at("materialColorBinds"),[&](const auto &bind){return bind.at("material")==material&&bind.at("type")=="rimColor";}),
+            "The authored rim expression targets each emitted MToon side");
+    check(std::ranges::any_of(happy.at("morphTargetBinds"),[&](const auto &bind){return bind.at("node")==node_id&&bind.at("index")==0;})&&
+          std::ranges::any_of(metadata.at("firstPerson").at("meshAnnotations"),[&](const auto &entry){return entry.at("node")==node_id;})&&
+          metadata.contains("lookAt")&&gltf.at("extensions").contains("VRMC_springBone"),
+          "The same avatar node carries the morph expression and first-person visibility, alongside look-at and springs");
+    ImportLimits limits;
+    limits.allow_vrm_metadata=true;
+    const auto portable=import_glb(bytes,limits);
+    for(const int side:{0,1}){
+      const auto part=std::ranges::find_if(portable.primitives,[&](const auto &p){return p.source_mesh==int(mesh_id)&&p.source_primitive==side;});
+      check(part!=portable.primitives.end(),"An independent GLB reader opens the direct VRM primitive");
+      verify_portable_pose(portable,*part,node_id,scene,side==1);
+    }
+  }
 }
 void verify_bake_export(Document &document,const Scene &authored,const std::filesystem::path &path,
                         bool editable,bool prepared_colors=false,bool shared_shade_ldr=false) {
@@ -516,7 +590,7 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   if(imported)verify_partial_color_rebake(std::move(expected),visible,out);
 }
 void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false,
-                      bool has_legacy_bake=false,bool intrinsic_normal=false) {
+                      bool has_legacy_bake=false,bool intrinsic_normal=false,bool avatar_bake=false) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
   const auto joint=scene.active().deformation->humanoid->joints.at("head");
@@ -701,6 +775,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   }
   verify_bake_export(document,expected,out/"linked-rig-colored-editable.glb",true,true,shared_shade_ldr);
   verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
+  if(avatar_bake)verify_prepared_avatar(expected,out);
   if(converted_history){
     auto single_sided=expected.snapshot();
     single_sided.active().material.double_sided=false;
@@ -775,6 +850,9 @@ int main(int argc,char **argv) try {
   const auto historical=out/"historical-intrinsic-normal";
   std::filesystem::create_directories(historical);
   verify_color_bake(import_bake_scene(argv[1],historical,true,false,true),historical,false,true,true);
+  const auto avatar=out/"prepared-bake-avatar";
+  std::filesystem::create_directories(avatar);
+  verify_color_bake(import_bake_scene(argv[1],avatar,true,false,true,true),avatar,false,true,true,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

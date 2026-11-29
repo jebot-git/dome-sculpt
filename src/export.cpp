@@ -1086,10 +1086,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   };
   std::array<bool,8> uv_available{};
   const auto prepared_mtoon=[&](uint64_t id)->const EmissionExportImage*{
-    if(!physical||physical->authored_mtoon)return nullptr;
+    if(!physical)return nullptr;
     const auto field=std::ranges::find_if(physical->images,[&](const auto &entry){
       return entry.object==id&&entry.prepared_source_mesh&&
-          (entry.authored_mtoon||entry.prepared_mtoon_color.image);
+          (entry.prepared_mtoon_color.image||(!physical->authored_mtoon&&entry.authored_mtoon));
     });
     return field==physical->images.end()?nullptr:&*field;
   };
@@ -1268,7 +1268,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     if(current.alpha_cutoff!=native.alpha_cutoff)effective.alpha_cutoff=current.alpha_cutoff;
     auto &identity=result.objects[i];
-    if(field->prepared_core_normal.image||resolved_color){
+    const bool direct=physical->authored_mtoon;
+    if(!direct&&(field->prepared_core_normal.image||resolved_color)){
       const auto core_material=material_id;
       auto &materials=j.at("materials");
       if(materials.size()>=65536)
@@ -1340,9 +1341,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(field->prepared_mtoon_back_normal.image){
       auto &primitives=j.at("meshes").at(identity.mesh).at("primitives");
       auto &materials=j.at("materials");
-      if(!identity.prepared_mtoon_variant||!output.at("doubleSided").get<bool>()||primitives.size()!=2)
-        throw std::logic_error("Portable MToon back face lost its assigned geometry or variant");
-      if(materials.size()>65534)throw std::length_error("MToon back-face materials exceed the glTF table limit");
+      if((!direct&&!identity.prepared_mtoon_variant)||!output.at("doubleSided").get<bool>()||primitives.size()!=2)
+        throw std::logic_error("Portable MToon back face lost its assigned geometry or material");
+      if(materials.size()>65536-(direct?1u:2u))throw std::length_error("MToon back-face materials exceed the glTF table limit");
       output["doubleSided"]=false;
       auto back=output;
       back["name"]=output.at("name").get<std::string>()+" back faces";
@@ -1350,16 +1351,18 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       back["normalTexture"]["scale"]=1;
       back["extensions"]["VRMC_materials_mtoon"]["outlineWidthMode"]="none";
       back["extensions"]["VRMC_materials_mtoon"].erase("outlineWidthMultiplyTexture");
-      // In the Core PBR default this additional primitive is entirely clipped.
-      const auto masked=materials.size();
-      materials.push_back({{"name","MToon back faces (variant only)"},
-                           {"pbrMetallicRoughness",{{"baseColorFactor",{1,1,1,0}}}},
-                           {"alphaMode","MASK"},{"alphaCutoff",0.5},{"doubleSided",false}});
-      identity.prepared_mtoon_back_variant=materials.size();
+      auto &back_primitive=primitives.at(1);
+      if(!direct){
+        // In the GLB Core PBR default this companion is entirely clipped.
+        back_primitive["material"]=materials.size();
+        materials.push_back({{"name","MToon back faces (variant only)"},
+                             {"pbrMetallicRoughness",{{"baseColorFactor",{1,1,1,0}}}},
+                             {"alphaMode","MASK"},{"alphaCutoff",0.5},{"doubleSided",false}});
+        back_primitive["extensions"]["KHR_materials_variants"]["mappings"]=
+            {{{"material",materials.size()},{"variants",{0}}}};
+      }else back_primitive["material"]=materials.size();
+      identity.prepared_mtoon_back_material=materials.size();
       materials.push_back(std::move(back));
-      primitives.at(1)["material"]=masked;
-      primitives.at(1)["extensions"]["KHR_materials_variants"]["mappings"]=
-          {{{"material",*identity.prepared_mtoon_back_variant},{"variants",{0}}}};
     }
     extensions.erase("KHR_materials_emissive_strength"); // Finalized with the compiled emission.
     for(const auto &extension:extensions)use_extension(extension.c_str());
@@ -1548,7 +1551,10 @@ GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
 }
 GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &owner,
  const std::function<bool()> &cancelled){
- return make_gltf_impl(owner.surfaces(),SourceMorphSpace::Native,true,cancelled,nullptr,nullptr,&owner);
+ const auto &bakes=owner.baked_sources();
+ if(bakes)validate_native_emission_surfaces(*bakes,cancelled);
+ return make_gltf_impl(owner.surfaces(),SourceMorphSpace::Native,true,cancelled,nullptr,
+                       bakes?&*bakes:nullptr,&owner,nullptr,GltfMaterialPolicy::Avatar);
 }
 
 } // namespace detail

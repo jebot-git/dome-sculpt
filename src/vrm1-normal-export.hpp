@@ -6,7 +6,7 @@ namespace dome::detail {
 inline NormalFrameExport normal_frame_export_vrm1(const Vrm1AuthoringCompilation &owner,
  const ObjectSurface &surface,const std::function<bool()> &cancelled) {
  if(!owner.owns(surface))throw std::invalid_argument("VRM1 normal export requires its actual sealed compiled surface");
- if(!surface.material_bindings||!surface.material_bindings->roles[size_t(MToonSlot::Normal)].image)
+ if(owner.prepared_bake(surface)||!surface.material_bindings||!surface.material_bindings->roles[size_t(MToonSlot::Normal)].image)
   return normal_frame_export(surface,SourceMorphSpace::Native,cancelled,true);
  const auto &source=owner.capture().scene().object(surface.id);
  require_vrm1_authored_normal_frame(source,cancelled);
