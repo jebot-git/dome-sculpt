@@ -138,11 +138,18 @@ error before export. For a stationary patterned base with linear sampling
 and no mipmaps, the GPU projects base RGB onto the paint coverage image.
 The continuous certificate covers the contribution of that RGB between the
 atlas and source texel boundaries. The opaque primitive keeps its exact
-source texture. Editable restores the original Scene. Moving or mipmapped
-patterned base RGB, explicit HDR raster transfer, simultaneous painting of
-other material roles, moving cutouts, independent base-colour contributions,
-outline lighting, transfers to new topology, arbitrary affine placement and
-later pose changes require further work.
+source texture. Editable restores the original Scene. Both export modes can
+also compose separate metallic and roughness strokes alongside FLOAT HDR
+emission on that atlas. A varying original metallic/roughness image requires
+stationary linear sampling without mipmaps. The GPU resolves coverage and
+encodes the two linear glTF channels, and the exporter bounds interpolation
+error between texels. Authored occlusion and normal retain their own sampling.
+HDR paint on an originally blank emission role emits its own extension
+declaration. Moving or mipmapped varying metallic/roughness and patterned
+base RGB, explicit HDR raster transfer, simultaneous painting of base colour
+and other unsupported roles, moving cutouts, independent base-colour
+contributions, outline lighting, transfers to new topology, arbitrary affine
+placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -163,6 +170,7 @@ later pose changes require further work.
 [VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
 [VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
 [VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
+[VRM 1.0 HDR, metallic and roughness paint evidence](validation/vrm1-mixed-channel-hdr-paint-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

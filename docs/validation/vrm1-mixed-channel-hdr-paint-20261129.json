@@ -1,0 +1,154 @@
+{
+  "date": "2026-11-29",
+  "product": "013f496b1b13d6e0fa3fcc13defff1b5d4b25678",
+  "scope": "Standard and Editable VRM 1.0 with independent metallic and roughness strokes and FLOAT HDR emission on the same source primitive and writable atlas.",
+  "gltf_metallic_roughness_reference": "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#material-pbrmetallicroughness-metallicroughnesstexture",
+  "gltf_hdr_emission_reference": "https://raw.githubusercontent.com/KhronosGroup/glTF/main/extensions/2.0/Khronos/KHR_materials_emissive_strength/README.md",
+  "fixtures": {
+    "authored_hdr_with_uv_and_emission_expressions_sha256": "06b8f2fd7823e559c10140d8914d9cdb91d50e66f1927321f8f2c5e0672d04f5",
+    "blank_authored_emission_sha256": "9fb210bb97963db0b1d6e274beb99ec39eac960bdc806a7b6072f3430a28c483",
+    "metallic_roughness_source_image_size": [
+      2,
+      2
+    ],
+    "writable_atlas_size": [
+      64,
+      64
+    ],
+    "maximum_admissible_continuous_linear_error": 0.011764705882352941,
+    "certification": "GPU source projection and native material composition. The host bounds source-to-atlas interpolation over intersected texel cells, then adds encoded knot error and a covariance bound over each paint cell.",
+    "moving_varying_metallic_roughness_preserves_previous_destination_and_scene_on_refusal": true,
+    "blank_authored_emission_acquires_hdr_texture_and_strength_extension": true,
+    "normal_and_occlusion_keep_independent_uv_bindings": true,
+    "editable_recovers_native_layer_data_exactly": true
+  },
+  "exports": {
+    "painted-hdr-mixed-orm-standard.vrm": {
+      "sha256": "c4243cf611791b2c4f090334c9b35a184c205e93b42d364c2ddad10e94f946f8",
+      "linear_surface_samples": 2352,
+      "surface_samples_with_paint": 148,
+      "maximum_roughness_sample_error": 0.00265989,
+      "maximum_metallic_sample_error": 0.00235641,
+      "continuous_error_bound": 0.0041734,
+      "khronos_errors": 0,
+      "khronos_warnings": 4,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-mixed-orm-editable.vrm": {
+      "sha256": "df9f7e3d687aa117786e5b4ea9eb11d13c71ae2387f6f7c7275c1442b620c51a",
+      "linear_surface_samples": 2352,
+      "surface_samples_with_paint": 148,
+      "maximum_roughness_sample_error": 0.00265989,
+      "maximum_metallic_sample_error": 0.00235641,
+      "continuous_error_bound": 0.0041734,
+      "khronos_errors": 0,
+      "khronos_warnings": 4,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-blank-mixed-standard.vrm": {
+      "sha256": "279cfb2d081564a69267ab392d80a35896aff20d2cc32d139d7d34a1c7573a10",
+      "linear_surface_samples": 2352,
+      "surface_samples_with_paint": 148,
+      "maximum_roughness_sample_error": 0.00265989,
+      "maximum_metallic_sample_error": 0.00235641,
+      "continuous_error_bound": 0.0041734,
+      "khronos_errors": 0,
+      "khronos_warnings": 4,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-blank-mixed-editable.vrm": {
+      "sha256": "c698243fff2b255a84bed3d09784068a589ea685e081338b5b38920a5d4600ff",
+      "linear_surface_samples": 2352,
+      "surface_samples_with_paint": 148,
+      "maximum_roughness_sample_error": 0.00265989,
+      "maximum_metallic_sample_error": 0.00235641,
+      "continuous_error_bound": 0.0041734,
+      "khronos_errors": 0,
+      "khronos_warnings": 4,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    }
+  },
+  "khronos_warning_codes": [
+    "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+    "NODE_SKINNED_MESH_NON_ROOT"
+  ],
+  "all_four_arc_a770_and_uhd_770_export_pairs_byte_identical": true,
+  "preceding_patterned_base_standard_and_editable_exports_byte_identical": true,
+  "native_pbr_preview_vs_independent_parsed_glTF_neutral": {
+    "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)": {
+      "mixed-orm": {
+        "compared_pixels": 5329,
+        "coverage_mismatches": 0,
+        "maximum_srgb8_step_difference": 1,
+        "mean_srgb8_step_difference": 0.0209545,
+        "maximum_srgb8_delta_with_metallic_roughness_texture_removed": 23
+      },
+      "blank-mixed": {
+        "compared_pixels": 5329,
+        "coverage_mismatches": 0,
+        "maximum_srgb8_step_difference": 1,
+        "mean_srgb8_step_difference": 0.0335272,
+        "maximum_srgb8_delta_with_metallic_roughness_texture_removed": 50
+      }
+    },
+    "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)": {
+      "mixed-orm": {
+        "compared_pixels": 5329,
+        "coverage_mismatches": 0,
+        "maximum_srgb8_step_difference": 1,
+        "mean_srgb8_step_difference": 0.0209545,
+        "maximum_srgb8_delta_with_metallic_roughness_texture_removed": 23
+      },
+      "blank-mixed": {
+        "compared_pixels": 5329,
+        "coverage_mismatches": 0,
+        "maximum_srgb8_step_difference": 1,
+        "mean_srgb8_step_difference": 0.0335272,
+        "maximum_srgb8_delta_with_metallic_roughness_texture_removed": 50
+      }
+    }
+  },
+  "release_oneapi_arc_ctest": 3,
+  "headless_release_ctest": 7,
+  "uhd_oneapi_focused_checks": 222,
+  "headless_asan_ubsan_focused_checks": 222,
+  "headless_asan_ubsan_translation_units": [
+    "source-rig-bake.cpp",
+    "emission-export.cpp",
+    "vrm1-emission-base.cpp",
+    "vrm1-export.cpp",
+    "source-paint-export.cpp"
+  ],
+  "domed_native_wayland_uhd_770_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_arc_a770_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export preserves combined HDR emission and metallic/roughness on the fixed writable atlas",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}

@@ -244,10 +244,19 @@ exporter certifies coverage-weighted RGB error between texels while the
 opaque primitive keeps its original image and transform. An excessively
 fine source pattern preserves the previous destination on refusal.
 Editable recovers the original single native mesh with exact layers.
-Explicit HDR transfer to a new atlas, other simultaneously painted material
-roles, moving or mipmapped patterned base colour, moving cutouts, topology
-changes, arbitrary affine placements, later poses and outline lighting
-remain open.
+Standard and Editable also export simultaneous FLOAT HDR emission,
+metallic and roughness strokes on the existing writable atlas. The selected
+GPU projects a stationary, linearly sampled source metallic/roughness image,
+then resolves each channel with its own paint coverage. The published
+linear G/B texture has a continuous interpolation error bound. Authored
+occlusion and normal maps retain their own images and UV transforms. A
+blank source emission role can acquire an HDR texture and the
+`KHR_materials_emissive_strength` declaration from the paint alone. Editable
+recovers the original layers exactly. Moving or mipmapped varying
+metallic/roughness images, simultaneous paint of base colour and other
+unsupported roles, explicit HDR transfer to a new atlas, moving or mipmapped
+patterned base colour, moving cutouts, topology changes, arbitrary affine
+placements, later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -268,6 +277,7 @@ remain open.
 [VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
 [VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
 [VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
+[VRM 1.0 HDR, metallic and roughness paint evidence](validation/vrm1-mixed-channel-hdr-paint-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
