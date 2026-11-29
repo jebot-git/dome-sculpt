@@ -1,0 +1,237 @@
+{
+  "date": "2026-11-29",
+  "product": "3301956525521ae816f2e99c99489bf2e2714321",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Standard GLB for native standalone MToon 1.0 paired RGB8 Bake, with both UV layouts and tangent-frame-preserving deformation.",
+  "deformation": {
+    "joint_policy": "One joint per triangle, orientation-preserving uniform scale in rest and active pose",
+    "shape_keys": [
+      "Planar stretch",
+      "Patch offset"
+    ],
+    "native_shape_weight_range": [
+      -10,
+      10
+    ],
+    "separate_atomic_refusals": [
+      "Out-of-plane shape",
+      "Nonuniform joint scale",
+      "Mixed-weight nonuniform deformation"
+    ],
+    "negative_existing_outputs_unchanged": 2
+  },
+  "arc_release": {
+    "passed": 62,
+    "tests": [
+      "texture-set-paired-bake-projection",
+      "source-retained-bake-retopology",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "deformable-paired-bake-uv",
+      "source-resolved-bake-editing",
+      "native-paired-bake-donor",
+      "source-prepared-mtoon-retopology",
+      "retopology-affine",
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "texture-set-retained-bake-source",
+      "deformable-paired-bake-uv-render",
+      "source-prepared-normal-bake",
+      "uv-authoring",
+      "native-paint32-export",
+      "retopology-save-handoff",
+      "native-paint32-render",
+      "native-retained-paint-resolution",
+      "retopology-mixed-float-normal-mtoon-native",
+      "retopology-authoring",
+      "vrm1-source-export",
+      "key-mirror-refinement-mtoon-retopology",
+      "source-uv-bake",
+      "texture-set-retained-retopology-affine",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "retopology-imported-mtoon-mixed-ldr",
+      "texture-set-paired-bake-backfaces",
+      "native-paint32-skin-export",
+      "texture-set-retained-retopology-plain",
+      "source-prepared-normal-bake-backfaces",
+      "retopology-first-material-posed-affine",
+      "retopology-mtoon-bounded",
+      "retopology-imported-mtoon-tinted",
+      "retopology-mtoon-plain",
+      "retopology-first-material-posed-plain",
+      "retopology-mtoon-affine",
+      "retopology-baked-mtoon-native",
+      "retopology-mtoon-detached",
+      "retopology-prepared-affine",
+      "source-paired-bake-uv",
+      "uv-accepted-save",
+      "retopology-prepared-plain",
+      "retopology-mtoon-v0",
+      "retopology-first-prepared-posed-affine",
+      "normal-uv-document",
+      "native-paint-sampling-transitions",
+      "cpu-production-config-refused",
+      "retopology-imported-prior-bake",
+      "retopology-first-prepared-posed-plain",
+      "retopology-imported-pbr",
+      "skin-affine-export",
+      "native-paint-sampling",
+      "uv-worker-cancellation",
+      "application-missing-gpu",
+      "compute-missing-gpu",
+      "affine-export",
+      "uv-workflow",
+      "normal-frame-export"
+    ],
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "application_sha256": "dbfe80eb6cae498eabe54b1f3f0f3d0f3e90b584a1277541675dcf541c40aa4a",
+    "log_sha256": "d3d3eefdbc10d187287c7a629cb11d53366ad7f21b9c180a24adc79719e6059d"
+  },
+  "headless_reference": {
+    "passed": 3,
+    "log_sha256": "2d2e6be1bfae75cffd6d07c6ce763e69e403485cedf484fdbad6cf14de086d66"
+  },
+  "independent_posed_glb_consumer": {
+    "sampled_directions": 16,
+    "maximum_normal_error_radians": 7.30005e-08,
+    "limit_radians": 0.02,
+    "rig_and_inverse_bind_reimported": true,
+    "authored_and_retained_uvs_verified_at_ordered_corners": true
+  },
+  "gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "files": {
+      "portable-paired-before.glb": {
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "errors": 0
+      },
+      "portable-paired-after.glb": {
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "errors": 0
+      },
+      "charted.glb": {
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "errors": 0
+      },
+      "accept.glb": {
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "errors": 0
+      }
+    },
+    "log_sha256": "d7c4cc2096308150c54796f11ab8adb9a9ed6f9899f94db0f81fc9403039b258"
+  },
+  "normal_atlas_pngs": {
+    "arc-focused/portable-paired-before.glb": {
+      "textures": {
+        "PBR": "74e20af986d865d01e2a451a038ed2d59e45c1abe2a61573be06b1de2278fb19",
+        "MToon": "2768cc979532f602c2418d09ed44ed733fde51f0f2954f34e323a5239a1e0c27"
+      },
+      "paint_texcoord": 0
+    },
+    "arc-focused/portable-paired-after.glb": {
+      "textures": {
+        "PBR": "74e20af986d865d01e2a451a038ed2d59e45c1abe2a61573be06b1de2278fb19",
+        "MToon": "2768cc979532f602c2418d09ed44ed733fde51f0f2954f34e323a5239a1e0c27"
+      },
+      "paint_texcoord": 1
+    },
+    "wayland/charted.glb": {
+      "textures": {
+        "PBR": "74e20af986d865d01e2a451a038ed2d59e45c1abe2a61573be06b1de2278fb19",
+        "MToon": "2768cc979532f602c2418d09ed44ed733fde51f0f2954f34e323a5239a1e0c27"
+      },
+      "paint_texcoord": 1
+    },
+    "openxr/accept.glb": {
+      "textures": {
+        "PBR": "74e20af986d865d01e2a451a038ed2d59e45c1abe2a61573be06b1de2278fb19",
+        "MToon": "2768cc979532f602c2418d09ed44ed733fde51f0f2954f34e323a5239a1e0c27"
+      },
+      "paint_texcoord": 1
+    }
+  },
+  "exact_arc_headless_artifacts_sha256": {
+    "portable-paired-before.glb": "39c94bb888d318a040d46201501790e2c9307d3955dd346e030a01d775dcf92c",
+    "portable-paired-after.glb": "e0375fc1582832ce5a449f92a168ff4587db7a08a9a3f261f65597f0364d3aef",
+    "portable-paired-after.dsculpt": "69146616dfa070eef191cee997eefa3b06ce30488a1de8ba1b205b276066e565"
+  },
+  "nested_domed_wayland": {
+    "checks": 13,
+    "report_sha256": "28b9f943b5a6dce3d5672a1c7e9d5b2a4cd9cb6523cfd9603b4f53c70a8894f7",
+    "application_cli_export_verified": true,
+    "normal_raster_dispatched_on_arc": true,
+    "compute_trace_sha256": "6c69df1bda711915090a99d6076af9c68f390375bd0d0a76570ac6a07c7719fd"
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    },
+    "application_cli_export_verified": true,
+    "report_sha256": "eaea22a99e551dbf04f775314a9f08301062bc8dd8d4b9a42a7bc8f09dbf8ecb"
+  },
+  "scoped_asan_ubsan": {
+    "translation_units": [
+      "export.cpp",
+      "texture-set-export.cpp",
+      "test fixture"
+    ],
+    "backends": {
+      "arc": {
+        "checks": 56,
+        "leak_detection": false,
+        "log_sha256": "d78c0845e21fb602751c5dfcf9bea78d4e79050d5cd9842040fa03bf771443ce"
+      },
+      "headless": {
+        "checks": 56,
+        "leak_detection": true,
+        "log_sha256": "d78c0845e21fb602751c5dfcf9bea78d4e79050d5cd9842040fa03bf771443ce"
+      }
+    }
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "compiled_host_translation_units": [
+        "texture-set-export.cpp",
+        "export.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "9b65e622314a6c161897b618e8fbd6c51e44469d70368ee3f7e1d9a9875e131d"
+    },
+    "rocm": {
+      "compiled_host_translation_units": [
+        "texture-set-export.cpp",
+        "export.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "6f4b2ba19e15a45cccb51f0ed3201f6e516d13039aa132db13abdae6d7e1e63c"
+    }
+  },
+  "remaining": [
+    "General blended skins and frame-changing morph export",
+    "Prepared typed material collections and physical FLOAT UV transfer",
+    "Positive NVIDIA and AMD hardware runs and physical XR validation"
+  ]
+}

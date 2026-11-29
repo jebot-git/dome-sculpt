@@ -206,9 +206,19 @@ writable paint grid and its ordered corners for the two normal maps and the
 intrinsic material. The renderer and Bake donor use this grid with the
 evaluated pose. Clear Bake reveals the original textures through the same
 coordinates. Native Save/Open and Editable GLB preserve both layouts, and
-Undo restores each edit. Standard GLB for this retained deformable material,
-prepared typed texture sets and physical FLOAT UV transfer remain open.
+Undo restores each edit.
 [Retained paired Bake UV evidence](validation/frame-changing-paired-bake-uv-20261129.json)
+
+Standard GLB preserves both coordinate streams, the rig, active shape keys,
+and independent Core PBR and MToon normal images when the deformation
+preserves the tangent frame. Each triangle can follow one rigid or uniformly
+scaled joint. The shape-key check covers simultaneous weights across the
+native range, including the risk of a handedness reversal. Export validates
+the texture binding and normal-map error over the original UV triangles.
+Multi-joint blending, nonuniform joint transforms, frame-changing shape keys,
+prepared typed collections and physical FLOAT UV transfer remain open for
+this portable material path.
+[Portable deformable paired Bake evidence](validation/portable-deformable-paired-bake-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells

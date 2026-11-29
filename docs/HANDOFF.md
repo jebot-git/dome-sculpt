@@ -443,9 +443,20 @@ corners. Another UV edit reuses that original basis. Bake donor projection
 produces identical normal and color texels and coverage at matching poses.
 Clear Bake keeps intrinsic PBR and MToon sampling at the same coordinates.
 Native and Editable GLB round-trips preserve the two layouts and the pose.
-Standard GLB refuses the retained deformable pair before writing an output.
-Portable paired GLB and prepared typed and FLOAT transfer paths remain open.
 [Retained paired Bake UV evidence](validation/frame-changing-paired-bake-uv-20261129.json)
+
+Standard GLB now carries both layouts, the skin and shape positions for
+standalone paired Bake patches whose deformation preserves the tangent frame.
+The file uses a PBR default and an MToon material variant. Each variant samples
+its own normal image at the retained coordinates. The compiler checks that each
+skinned triangle belongs to a single joint with a rigid or uniformly scaled
+bind and current transform. It checks the combined native shape-key weight
+range for unchanged normal and tangent directions and preserved handedness.
+Visible paint and Bake samples are checked against the retained texture grid.
+Blended skin weights and frame-changing shape keys retain their full source
+in Editable GLB. Portable export for those deformations, prepared typed
+collections, and physical FLOAT paired UV transfer remain open.
+[Portable deformable paired Bake evidence](validation/portable-deformable-paired-bake-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters
