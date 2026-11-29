@@ -1,0 +1,259 @@
+{
+  "date": "2026-11-29",
+  "product": "8f4c6cc3549e0961390199794b00cb483329fad4",
+  "source": "Archive-free VRM 1.0 split front/back MToon materials with original node, skin, morph and expression metadata",
+  "source_uv7_ldr_sha256": "07218ae9558c921b857d55169417b371164f666ae589a12f19cae8a5c900aa16",
+  "build": {
+    "production": "Release ONEAPI with /opt/fltk-vr/toolkit and hardware OpenGL",
+    "toolkit_source": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "reference": "Headless CPU numerical tests"
+  },
+  "regression": {
+    "arc_ctest": 5,
+    "reference_ctest": 5,
+    "missing_gpu_rejections": 3,
+    "native_extra_uv_import": 54,
+    "generated_uv2_frame": 26,
+    "scoped_asan_ubsan_lsan": 6
+  },
+  "viewport": {
+    "sample_order": [
+      "PBR",
+      "back face",
+      "covered pixels",
+      "largest RGBA byte difference"
+    ],
+    "raw_and_prepared": {
+      "arc": {
+        "plain-split": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ],
+        "collision": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ],
+        "uv7-ldr": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ]
+      },
+      "uhd": {
+        "plain-split": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ],
+        "collision": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ],
+        "uv7-ldr": [
+          [
+            0,
+            0,
+            5240,
+            0
+          ],
+          [
+            0,
+            1,
+            5240,
+            0
+          ],
+          [
+            1,
+            0,
+            5240,
+            0
+          ],
+          [
+            1,
+            1,
+            5240,
+            0
+          ]
+        ]
+      }
+    },
+    "collision": "The atlas prepares an original UV0 PBR carrier on index 2 while MToon rim reads authored UV2.",
+    "uv7_mask_order": [
+      "back face",
+      "hits",
+      "holes",
+      "CPU query vs actual GPU cutout mismatches"
+    ],
+    "uv7_mask_arc": [
+      [
+        0,
+        65,
+        160,
+        0
+      ],
+      [
+        1,
+        78,
+        147,
+        0
+      ]
+    ]
+  },
+  "desktop_domed_wayland": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "Import opens a native Wayland file chooser under the same application identity",
+    "Universal Close cancels the native chooser and preserves original files",
+    "Import options inherit the native DomeD Wayland identity",
+    "Return activates the native Cancel default without changing the project",
+    "Native Wayland Import publishes both split faces and both companion parts with writable atlases",
+    "Ordered native Wayland Save keeps both additional UV3 normal domains",
+    "Native Wayland Save retains the exact original archive-free VRM bytes",
+    "The archive-free import file remains byte-identical",
+    "Native Wayland Import closes through the application menu"
+  ],
+  "openxr_synthetic_tracking_hardware_swapchains": [
+    "accept: actual native XR import client stops and ordered Save completes",
+    "accept: hardware OpenGL renders the actual loader swapchains",
+    "accept: actual stereo swapchains preserve balanced acquire/wait/release ownership",
+    "accept: actual stereo frames contain the shared XR palette",
+    "accept: both eyes draw options after the real joystick atlas toggle",
+    "accept: actual XR atlas-options image is retained for visual review",
+    "accept: original model and project bytes remain untouched",
+    "accept: actual joystick Import publishes both MToon sides and both original companion primitives",
+    "accept: actual joystick controls create independent Strict writable grids with authenticated original sampling owners",
+    "accept: all native parts retain their actual typed appearance images and normal-frame owners",
+    "accept: native Source4 Save retains the original humanoid node hierarchy",
+    "accept: both split MToon sides retain their actual normal UV3 owner",
+    "accept: all avatar parts share the exact original captured model bytes",
+    "accept: all authored parts retain their exact source material and node identities",
+    "cancel: actual native XR import client stops and ordered Save completes",
+    "cancel: hardware OpenGL renders the actual loader swapchains",
+    "cancel: actual stereo swapchains preserve balanced acquire/wait/release ownership",
+    "cancel: actual stereo frames contain the shared XR palette",
+    "cancel: both eyes draw options after the real joystick atlas toggle",
+    "cancel: actual XR atlas-options image is retained for visual review",
+    "cancel: original model and project bytes remain untouched",
+    "cancel: leaving without joystick Import preserves the complete original Scene and actual native ownership/coordinate facts"
+  ],
+  "editable_reexport": {
+    "atlas_prepared_ldr": true,
+    "uv7_materials": 2,
+    "sha256": "bcf60f372132a5c21ad42a773817ea47b459d6aeeb2d7be8e6dc5348cfccec29",
+    "khronos_errors": 0,
+    "khronos_warnings": 4,
+    "vrm_schema_checks": 6
+  },
+  "remaining": [
+    "Standard export of the transformed original normal frame on both import layouts",
+    "Editable export of the transformed original normal frame before atlas preparation",
+    "Explicit UV raster transfer of the HDR fixture"
+  ]
+}

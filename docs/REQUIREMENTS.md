@@ -107,8 +107,12 @@ roles alongside fixed Bake textures. Compiled roles use either a proven
 inverse coordinate transform for a shared target or texels invariant along
 the affected axis. The fallback texture coordinates sample the existing
 Bake directly. Native Open restores the complete embedded project. The
-generic Import Mesh route still needs support for MToon texture roles on
-UV2 through UV7. Motion in a varying, folded source texture, moving cutouts,
+generic Import Mesh route retains authored MToon UV0 through UV7 without
+an embedded project. Native preview, alpha picking, independent paint-atlas
+preparation and ordered Save preserve the authored selectors. The atlas-prepared
+LDR fixture re-exports through Editable VRM. Standard and raw Editable re-export
+of transformed original normals and explicit HDR raster transfer require
+further work. Motion in a varying, folded source texture, moving cutouts,
 independent fixed and animated terms within one color or emission channel,
 outline lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
@@ -125,6 +129,7 @@ placement and later pose changes require further work.
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 [Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
 [Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
+[Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

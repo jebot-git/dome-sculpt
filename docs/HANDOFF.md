@@ -197,8 +197,16 @@ The portable exports reject source motion that would change a varying
 texture already folded into the Bake. The three-vrm 3.6.0 MToon shader uses
 UV0. The split-coordinate exports require a renderer that honors the UV
 selector for each texture. Native Open restores the embedded project exactly.
-Import Mesh still needs support for MToon roles on UV2 through UV7 when
-the embedded project is absent. Independent fixed and animated terms
+Import Mesh now retains authored MToon texture coordinates through UV7
+when the embedded project is absent. Both the original layout and an
+independent writable atlas preserve the live role coordinates, including
+when generated Core PBR coordinates occupy the same index in native preview.
+Arc A770 and UHD rendered identical pixels before and after atlas preparation.
+Nested DomeD Wayland and OpenXR with synthetic tracking verify Import, Cancel
+and ordered native Save. Atlas-prepared Editable VRM retains UV7 in the LDR
+fixture. Standard re-export and raw Editable re-export of its transformed
+normal remain open. Explicit HDR raster transfer still requires a precision
+adapter. Independent fixed and animated terms
 in the same base or emission channel, moving cutouts, transfers to new UVs
 or topology, arbitrary affine placements, later poses and outline lighting
 remain open.
@@ -215,6 +223,7 @@ remain open.
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 [Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
 [Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
+[Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
