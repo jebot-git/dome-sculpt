@@ -404,12 +404,6 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
   if (input_objects.empty())
     fail("no avatar surfaces");
 
-  for(const auto &object:input_objects)
-    if ((detail::hdr_emission(object.material.emissive) ||
-         (object.material_bindings && detail::physical_emission(*object.material_bindings))) &&
-        !(object.texture_set_surface && physical &&
-          detail::matches_texture_set_emission_surface(*physical, object)))
-      fail("physical emission requires a precision-qualified VRM export adapter");
   for(const auto &object:input_objects)if(object.source_dormant)
     fail("source attributes are dormant for "+object.name+
       "; restore the original mesh or explicitly prepare, reproject and bake its source data before export");
@@ -440,6 +434,12 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
   auto original = original_json(*origin);
   if(original.contains("extensions")&&original.at("extensions").contains("VRMC_vrm"))
     return detail::export_vrm1(input_objects,original,path,options,physical?&*physical:nullptr);
+  for(const auto &object:input_objects)
+    if ((detail::hdr_emission(object.material.emissive) ||
+         (object.material_bindings && detail::physical_emission(*object.material_bindings))) &&
+        !(object.texture_set_surface && physical &&
+          detail::matches_texture_set_emission_surface(*physical, object)))
+      fail("physical emission requires a precision-qualified VRM export adapter");
   if (!original.contains("extensions") ||
       !original.at("extensions").contains("VRM"))
     fail("only original VRM0 is supported by this source-preserving path");

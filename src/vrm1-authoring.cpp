@@ -55,6 +55,7 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
  auto staged=result->capture_->scene();
  struct View {std::shared_ptr<const TextureMaps> texture;std::shared_ptr<const SourceMaterialBindings> material;};std::map<uint64_t,View> views;
  std::vector<ObjectSurface> baked_sources;
+ std::set<uint64_t> retained_emission;
  const size_t image_limit=std::min(maximum_output,policy.max_output_bytes);
  for(const auto &surface:originals){
   check();
@@ -80,7 +81,12 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
    result->compiled_.insert(object.id);
    continue;
   }
-  if(object.painted->has_physical_emission()||hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings)))throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
+  if(object.painted->has_physical_emission()||hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings))){
+   if(!can_retain_vrm1_source_emission(object,stop))
+    throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
+   retained_emission.insert(object.id);
+   continue;
+  }
   auto packet=PaintOverlayFactory::capture(*object.painted,stop);if(packet->empty())continue;
   if(!object.material_bindings)throw std::invalid_argument("VRM1 painted source lacks its material owner");
   uint32_t resolution=policy.resolution?policy.resolution:object.painted->resolution();if(!policy.resolution){for(const auto &role:object.material_bindings->roles)if(role.image)resolution=std::max({resolution,role.image->width,role.image->height});}
@@ -153,7 +159,8 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
     continue;
    }
   }
-  if(result->expression_layers_.contains(surface.id))vrm1_expression_background(*object.painted,surface,stop);
+  if(retained_emission.contains(surface.id))prepare_vrm1_source_emission_view(object,surface,stop);
+  else if(result->expression_layers_.contains(surface.id))vrm1_expression_background(*object.painted,surface,stop);
   else if(result->compiled_.contains(surface.id)){
    if(auto at=views.find(surface.id);at!=views.end()){surface.textures=at->second.texture;surface.material_bindings=at->second.material;}
   }else if(object.painted&&object.painted->source_sampling_prepared())source_paint_export(*object.painted,surface,stop);

@@ -20,6 +20,7 @@
 #include "normal-frame-export.hpp"
 #include "mtoon-role-sampling.hpp"
 #include "vrm1-normal-export.hpp"
+#include "vrm1-export.hpp"
 #include "prepared-color-state.hpp"
 #include "current-colors.hpp"
 #include "shapekey-source-uv.hpp"
@@ -101,14 +102,19 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     SourceMorphSpace source_space,bool recompute_changed_normals,std::function<bool()> cancelled,
     const NativeAuthoringCapture *raw_authority,const EmissionExportPrepared *physical,
     const Vrm1AuthoringCompilation *normal_owner,EditableMToonExport *editable_preview=nullptr,
-    GltfMaterialPolicy material_policy=GltfMaterialPolicy::Standard) {
+    GltfMaterialPolicy material_policy=GltfMaterialPolicy::Standard,
+    std::span<const Vrm1SourceEmission> source_emission={}) {
   auto stop=[&]{if(cancelled && cancelled())throw std::runtime_error("glTF export cancelled");};
   size_t work=0;auto checkpoint=[&]{if((++work&1023)==0)stop();};
   stop();
+  const auto keeps_source_emission=[&](const ObjectSurface &object){
+    return std::ranges::any_of(source_emission,[&](const auto &proof){return proof.matches(object);});
+  };
   const auto *texture_set_owner=normal_owner?&normal_owner->capture():raw_authority;
   for(const auto&object:input_objects)if(object.textures&&object.textures->current_grid_preview)
     throw std::invalid_argument("Render-only current-grid preview is not export image authority; materialize actual native field images");
   for(const auto &object:input_objects)if((object.textures&&object.textures->overlay)||detail::hdr_emission(object.material.emissive)||(object.material_bindings&&detail::physical_emission(*object.material_bindings))) {
+    if(keeps_source_emission(object))continue;
     if(object.texture_set_surface&&(texture_set_owner||(physical&&matches_texture_set_emission_surface(*physical,object))))continue;
     if(!(physical&&matches_native_emission_surface(*physical,object,cancelled))&&(!raw_authority||(!native_paint_compiled_emission(*raw_authority,object,cancelled)&&!raw_source_emission(*raw_authority,object,cancelled))))
       throw std::invalid_argument("Physical emission requires a precision-qualified export adapter");
@@ -1181,7 +1187,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       const auto &source=*maps.source_maps; source.validate();
       if(source.color.image) pbr["baseColorTexture"]=source_info(source.color);
       if(source.metal_rough.image) pbr["metallicRoughnessTexture"]=source_info(source.metal_rough);
-      if(source.emission.image&&!prepared_mtoon(object.id)) material["emissiveTexture"]=source_info(source.emission);
+      if(source.emission.image&&!prepared_mtoon(object.id)&&!keeps_source_emission(object))
+        material["emissiveTexture"]=source_info(source.emission);
     } else {
       PaintSourceTexture sampler; sampler.wrap_s=sampler.wrap_t=33071;
       sampler.min_filter=sampler.mag_filter=9729;
@@ -1600,10 +1607,10 @@ GltfDocument make_gltf_emission(const EmissionExportPrepared &prepared,bool reco
  return make_gltf_impl(prepared.surfaces,SourceMorphSpace::Native,recompute_changed_normals,std::move(cancelled),nullptr,&prepared,nullptr);
 }
 GltfDocument make_vrm1_source_gltf(const std::vector<ObjectSurface> &surfaces,const EmissionExportPrepared *bakes,
-    const std::function<bool()> &cancelled){
+    std::span<const Vrm1SourceEmission> source_emission,const std::function<bool()> &cancelled){
   if(bakes)validate_native_emission_surfaces(*bakes,cancelled);
   return make_gltf_impl(surfaces,SourceMorphSpace::Native,true,cancelled,nullptr,
-                        bakes,nullptr,nullptr,GltfMaterialPolicy::Avatar);
+                        bakes,nullptr,nullptr,GltfMaterialPolicy::Avatar,source_emission);
 }
 GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
     const NativeAuthoringCompilation &compiled,bool recompute_changed_normals,
@@ -1657,10 +1664,11 @@ GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
   return document;
 }
 GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &owner,
- const EmissionExportPrepared *bakes,const std::function<bool()> &cancelled){
+ const EmissionExportPrepared *bakes,std::span<const Vrm1SourceEmission> source_emission,
+ const std::function<bool()> &cancelled){
  if(bakes)validate_native_emission_surfaces(*bakes,cancelled);
  return make_gltf_impl(owner.surfaces(),SourceMorphSpace::Native,true,cancelled,nullptr,
-                       bakes,&owner,nullptr,GltfMaterialPolicy::Avatar);
+                       bakes,&owner,nullptr,GltfMaterialPolicy::Avatar,source_emission);
 }
 
 } // namespace detail

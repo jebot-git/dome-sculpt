@@ -7,6 +7,7 @@ namespace dome::detail {
 class NativeAuthoringCapture;
 struct NativeAuthoringCompilation;
 struct EmissionExportPrepared;
+class Vrm1SourceEmission;
 struct GltfObjectIdentity {
   int node = -1, mesh = -1, material = -1;
   std::vector<uint32_t> joints;
@@ -33,12 +34,12 @@ GltfDocument make_gltf_authoring(const NativeAuthoringCapture &,
 GltfDocument make_gltf_emission(const EmissionExportPrepared &, bool recompute_changed_normals,
     std::function<bool()> cancelled);
 GltfDocument make_vrm1_source_gltf(const std::vector<ObjectSurface> &,const EmissionExportPrepared *,
- const std::function<bool()> &);
+ std::span<const Vrm1SourceEmission>,const std::function<bool()> &);
 class Vrm1AuthoringCompilation;
 // Authenticated typed Scene compilation only. The ordinary exporter retains
 // all prior transformed-normal guards and never receives this authority.
 GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &,const EmissionExportPrepared *,
- const std::function<bool()> &);
+ std::span<const Vrm1SourceEmission>,const std::function<bool()> &);
 void write_glb(GltfDocument, const std::filesystem::path &);
 void write_glb(GltfDocument, const std::filesystem::path &,
                const std::function<bool()> &cancelled,

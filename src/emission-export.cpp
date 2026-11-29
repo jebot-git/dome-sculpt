@@ -18,6 +18,7 @@
 #include "texture-set-paint-access.hpp"
 #include "native-paint-export-policy.hpp"
 #include "native-paint-frame-export-policy.hpp"
+#include "vrm1-export.hpp"
 #include "canonical-paint-export-policy.hpp"
 #include "dome/paint-sampling.hpp"
 #include "dome/material-bindings.hpp"
@@ -439,6 +440,7 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
  size_t field_pixels=0;
  bool texture_set_hdr=false;
  bool prepared_source_hdr=false;
+ std::set<uint64_t> retained_vrm1;
  const auto charge_pixels=[&](uint32_t resolution){
   const auto required=size_t(resolution)*resolution;
   if(required>emission_stream_pixels-field_pixels)
@@ -463,6 +465,10 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   const bool prepared_color=prepare_colors(owner);
   if(!object_has_hdr(owner)&&!prepared_color)continue;
   if(!owner.mesh_active||!owner.painted)throw std::invalid_argument("HDR export requires its editable mesh owner");
+  if(authored_mtoon&&can_retain_vrm1_source_emission(owner,cancelled)){
+   retained_vrm1.insert(owner.id);
+   continue;
+  }
   prepared_source_hdr|=prepared_color||(!authored_mtoon&&owner.painted->source_sampling_prepared());
   charge_pixels(owner.painted->resolution());
  }
@@ -500,6 +506,10 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   throw std::invalid_argument("HDR export surface does not match its immutable native source");
  result.ids.push_back(surface.id);
  auto &safe=result.surfaces[i];
+ if(retained_vrm1.contains(surface.id)){
+  prepare_vrm1_source_emission_view(owner,safe,cancelled);
+  continue;
+ }
  const bool prepared_color=prepare_colors(owner);
  if(!object_has_hdr(owner)&&!prepared_color){
   if(owner.mesh_active&&owner.painted&&owner.painted->source_sampling_prepared()){

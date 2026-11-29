@@ -23,6 +23,7 @@
 #include "bake-material-input.hpp"
 #endif
 #include <iostream>
+#include <tuple>
 
 namespace {
 using namespace dome;
@@ -566,15 +567,32 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
   }
   const auto ldr=out/"archive-free-reexport-ldr.vrm";
   fixture.save(ldr);
-  for(const bool prepare_atlas:{false,true}){
+  const auto emission_record=[](const Json &json,const std::vector<uint8_t> &glb,const Json &entry){
+    auto info=entry.at("emissiveTexture");
+    const auto &texture=json.at("textures").at(info.at("index").get<size_t>());
+    info.erase("index");
+    const auto &image=json.at("images").at(texture.at("source").get<size_t>());
+    const auto &view=json.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto start=28+word(glb,12)+view.value("byteOffset",size_t(0));
+    const auto length=view.at("byteLength").get<size_t>();
+    if(start>glb.size()||length>glb.size()-start)throw std::runtime_error("Source emission image exceeds its GLB");
+    const auto sampler=texture.contains("sampler")?json.at("samplers").at(texture.at("sampler").get<size_t>()):Json::object();
+    return std::tuple{entry.at("emissiveFactor"),entry.at("extensions").at("KHR_materials_emissive_strength"),
+        std::move(info),image.at("mimeType"),std::array{sampler.value("wrapS",10497),sampler.value("wrapT",10497),
+            sampler.value("minFilter",0),sampler.value("magFilter",0)},
+        std::vector<uint8_t>(glb.begin()+start,glb.begin()+start+length)};
+  };
+  const auto expected_emission=emission_record(gltf,bytes,gltf.at("materials").at(front));
+  for(const auto &input:{ldr,path})for(const bool prepare_atlas:{false,true}){
+    const bool hdr=input==path;
     options.prepare_texture_atlas=prepare_atlas;
-    auto imported=prepare_authoring_import(empty,ldr,options);
+    auto imported=prepare_authoring_import(empty,input,options);
     auto subset=detail::emission_export_subset(imported.scene,imported.objects);
     Document document;
     document.replace(imported.scene);
     settled(document);
     for(const bool editable:{false,true}){
-      const auto target=out/(std::string(prepare_atlas?"prepared-":"raw-")+
+      const auto target=out/(std::string(hdr?"hdr-":"")+(prepare_atlas?"prepared-":"raw-")+
                              (editable?"reexport-editable.vrm":"reexport-standard.vrm"));
       document.export_asset(target,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();
       std::ifstream stream(target,std::ios::binary);
@@ -586,14 +604,18 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         if(!ext.contains("rimMultiplyTexture")||!entry.contains("normalTexture"))continue;
         const auto normal=entry.at("normalTexture").value("extensions",Json::object()).value("KHR_texture_transform",Json::object());
         const auto &rim=ext.at("rimMultiplyTexture");
-        if(normal.value("texCoord",0u)>=2&&rim.value("texCoord",0u)>=2)++roles;
+        if(normal.value("texCoord",0u)<2||rim.value("texCoord",0u)<2)continue;
+        if(hdr&&emission_record(json,saved,entry)!=expected_emission)
+          throw std::runtime_error("HDR re-export changed the authored radiance factors, image or sampler");
+        ++roles;
       }
       check(roles==2,"Both archive-free VRM export modes preserve the transformed normal and separate rim selectors");
       const auto recovery=extract_native_authoring(saved);
       check(editable?recovery&&recovery->encode()==subset.encode():!recovery,
             "The transformed-normal export preserves its declared package scope");
+      if(hdr)check(!extract_native_emission(saved),"Original HDR re-export keeps exact image and factors without a raster package");
       check(document.copy_scene().encode()==imported.scene.encode(),"VRM export leaves the working scene unchanged");
-      if(!editable&&!prepare_atlas){
+      if(!hdr&&!editable&&!prepare_atlas){
         auto surfaces=imported.scene.export_surfaces();
         auto part=std::ranges::find_if(surfaces,[&](const auto &surface){
           return surface.appearance&&surface.appearance->source_material==int(front);
@@ -614,6 +636,47 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         std::ifstream before(target,std::ios::binary);
         const std::vector<uint8_t> untouched{std::istreambuf_iterator<char>(before),{}};
         check(rejected&&untouched==saved,"Replacing both normal frames cannot bypass the original attribute proof or overwrite a VRM");
+      }
+      if(hdr&&editable&&prepare_atlas){
+        const auto part=std::ranges::find_if(imported.objects,[&](uint64_t id){
+          return imported.scene.object(id).appearance->source_material==int(front);
+        });
+        if(part==imported.objects.end())throw std::runtime_error("Missing original HDR paint fixture");
+        auto hidden=imported.scene.snapshot();
+        auto paint=hidden.object(*part).painted->snapshot();
+        hidden.object(*part).painted=paint;
+        const auto &mesh=paint->mesh();
+        const auto a=mesh.positions[mesh.indices[0]],b=mesh.positions[mesh.indices[1]],c=mesh.positions[mesh.indices[2]];
+        Brush spot;spot.from=spot.to=(a+b+c)/3;spot.normal=normalized(cross(b-a,c-a));spot.radius=.025f;
+        PaintSettings ink;ink.channel=PaintChannel::Emission;ink.emission_units=PaintEmissionUnits::Physical;
+        ink.emission={7,.005f,4};ink.front_only=false;
+        paint->add_layer("Hidden physical paint");paint->begin_stroke();paint->stamp(spot,ink);
+        check(paint->end_stroke()&&paint->has_physical_emission(),"The HDR fixture owns real FLOAT emission paint");
+        paint->layer_properties("Hidden physical paint",false,.375f);
+        document.replace(hidden);settled(document);
+        const auto hidden_path=out/"hdr-hidden-editable.vrm";
+        document.export_asset(hidden_path,AssetExportFormat::EditableAvatar256).get();
+        auto hidden_subset=detail::emission_export_subset(hidden,imported.objects);
+        check(Scene::load(hidden_path).encode()==hidden_subset.encode(),
+              "Editable HDR export retains hidden FLOAT paint and its exact native scene");
+        std::ifstream prior(hidden_path,std::ios::binary);
+        const std::vector<uint8_t> hidden_bytes{std::istreambuf_iterator<char>(prior),{}};
+        const auto hidden_json=Json::parse(hidden_bytes.begin()+20,hidden_bytes.begin()+20+word(hidden_bytes,12));
+        const auto preserved=std::ranges::count_if(hidden_json.at("materials"),[&](const auto &entry){
+          return entry.contains("emissiveTexture")&&entry.value("extensions",Json::object()).contains(strength)&&
+              emission_record(hidden_json,hidden_bytes,entry)==expected_emission;
+        });
+        check(preserved==2,"Hidden FLOAT paint leaves the portable original HDR image and strength intact");
+        paint->layer_properties("Hidden physical paint",true,.375f);
+        document.replace(hidden);settled(document);
+        bool visible_refused=false;
+        try{document.export_asset(hidden_path,AssetExportFormat::EditableAvatar256).get();}
+        catch(const std::exception &error){
+          visible_refused=std::string_view(error.what()).find("precision-qualified typed adapter")!=std::string_view::npos;
+        }
+        std::ifstream untouched(hidden_path,std::ios::binary);
+        const std::vector<uint8_t> after{std::istreambuf_iterator<char>(untouched),{}};
+        check(visible_refused&&after==hidden_bytes,"Visible FLOAT paint cannot use source passthrough or overwrite the prior file");
       }
     }
   }
