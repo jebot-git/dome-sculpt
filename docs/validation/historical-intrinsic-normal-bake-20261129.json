@@ -1,0 +1,109 @@
+{
+  "product_commit": "ca59e815ab64698d42bcf38b83a5003284becb23",
+  "scope": "Current-pose preparation of retained canonical normal maps on the same original writable atlas. Includes an ordinary prior posed color Bake and first simultaneous color/normal preparation of a reopened legacy VRM1 Bake with FLOAT emission.",
+  "partial_rebake": {
+    "projected_texels": 1892,
+    "retained_after_projection_miss": 2204,
+    "preserved": [
+      "coverage",
+      "two converted normal roles",
+      "common and resolved PBR color",
+      "ORM",
+      "FLOAT emission",
+      "sparse editable layers"
+    ],
+    "receipt": {
+      "accepted_angular_error": 0.019999999552965164,
+      "authored_native_normals": false,
+      "authored_native_tangents": false,
+      "mtoon": 2,
+      "observed_initial_error": 0.0063274965253691,
+      "pbr": 1,
+      "resolution": 64,
+      "sampled_texels": 4096,
+      "version": 1
+    },
+    "quality_scope": "The recorded maximum covers intrinsic and historical normal samples at owned texel centers in the object-local pose. Native reopen rejected a falsely lowered observed error."
+  },
+  "release": {
+    "arc_regressions_passed": 139,
+    "arc_focused_passed": 5,
+    "linked_rig_assertions_per_run": 207,
+    "other_runs": [
+      "Intel UHD 770 oneAPI",
+      "headless test reference",
+      "scoped ASan/UBSan headless reference"
+    ]
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "source rig fixture",
+      "normal-preparation.cpp",
+      "color-preparation.cpp"
+    ],
+    "leak_detection": true,
+    "exit_status": 0
+  },
+  "nested_domed_wayland": {
+    "passed_checks": 15,
+    "level_zero_kernel_launches": 93,
+    "coverage": "Exact Save, Undo and Redo plus the real FLTK Bake dialog and menu conventions."
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    },
+    "level_zero_kernel_launches": {
+      "accept": 77,
+      "cancel": 10,
+      "focus": 10
+    },
+    "coverage": "Accept reproduces the exact retained Bake. Cancel and focus loss preserve the original project."
+  },
+  "glb_validation": {
+    "version": "2.0.0-dev.3.10",
+    "files": [
+      {
+        "file": "linked-rig-colored-standard.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-colored-editable.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      }
+    ],
+    "cli_matches_document_worker_and_reexport": true,
+    "cli_level_zero_kernel_launches": 41
+  },
+  "byte_identical_across_four_runs": {
+    "linked-rig-colored-input.dsculpt": "74cc212f05ea21b40676549b07c12c13c035b857f87efdc8e401c1bc4f9761ed",
+    "linked-rig-colored.dsculpt": "f6ddafaea935f4b8f82a187009f667b467fbb25923c5711b84a00961544dbb08",
+    "linked-rig-colored-standard.glb": "df3f9ee9688d7a3dff5ed11b1a7e68955ebbc4f5a09bc775f0ed8c59587aa5bd",
+    "linked-rig-colored-editable.glb": "062378fecc77de010d8e7e44a9c28962bd19ffc18469cf6d9466e378af4de325"
+  },
+  "remaining": [
+    "Continuous filtered shading and arbitrary future pose or affine equivalence",
+    "Physical OpenXR and positive CUDA and ROCm execution"
+  ]
+}
