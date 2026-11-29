@@ -83,9 +83,8 @@ weighted positions and normalized authored normals. Rig preview, posed
 Bake and skinned shapekey sculpting share this path. Cancellation still
 discards the detached pose. Native project and linked HDR Editable GLB
 fixtures match the headless reference and the previous HDR checkpoint.
-The original imported graph's higher-precision placement remains a separate
-host stage. Positive ROCm and CUDA device runs and physical headset checks
-are pending.
+Original graph authentication and placement matrices remain host work.
+Positive ROCm and CUDA device runs and physical headset checks are pending.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
 Native weighted shape-key positions and geometric normals now run on the
@@ -113,6 +112,19 @@ A770 and UHD 770 and covers masked roles and cancellation. Arc passes 115
 Release tests, nested Wayland and synthetic OpenXR. All 23 saved projects
 and exports match the preceding evaluator in the same Arc pipeline.
 [GPU corner-frame evidence](validation/gpu-corner-frame-20261129.json)
+
+Imported rig placement now evaluates weighted vertex positions on the
+selected GPU after authenticating the original graph and preparing the
+joint matrices on the worker. The device preserves the 64-bit-significand
+affine point calculation, ordered binary64 weights and final binary32
+conversion used by the viewport, Bake metrics and weight picking. The
+17,019-vertex fixture matches the wide host oracle bit for bit on Arc A770
+and UHD 770, including mixed weights, cancellation at large coordinates,
+and overflow and underflow rejection. Arc passes 136 Release tests,
+nested Wayland and synthetic OpenXR. All 24 tested projects and exports
+match the scalar placement stage in the same Arc pipeline. The allocation
+sweep covers 2,307 observed denials and 13 exact runtime recoveries.
+[GPU original rig placement evidence](validation/gpu-source-skin-world-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

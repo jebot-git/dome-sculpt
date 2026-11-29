@@ -20,8 +20,7 @@ Native skin deformation evaluates ordered weighted positions and authored
 inverse-transpose normals on the selected GPU. The worker uploads joint
 palettes once per detached pose and checks cancellation between bounded
 batches. The 32-influence limit, split UV topology and singular-normal
-rejection still apply. Higher-precision original graph placement remains
-independent host work. Concurrent color or normal preparation on an imported
+rejection still apply. Concurrent color or normal preparation on an imported
 writable Bake target remains open.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
@@ -31,8 +30,7 @@ builds ordered face incidence from authenticated seam groups. Under the
 canonical native preview, these groups follow the original topology through
 editable UV seams. The device retains blended positions through the normal
 passes, and a high-valence vertex sums its incidences in bounded continuations.
-The host still resolves seam identity and high-precision original graph
-placement.
+The host still resolves seam identity and original graph placement matrices.
 [GPU morph geometry evidence](validation/gpu-morph-geometry-20261129.json)
 
 Retained PBR, MToon and canonical corner frames now evaluate active normal and
@@ -42,6 +40,14 @@ normals use weighted joint inverse transposes. Each consumer retains its own
 normalization and interpolation policy. Original corner identity, joint
 palette construction and singularity checks remain on the host.
 [GPU corner-frame evidence](validation/gpu-corner-frame-20261129.json)
+
+Imported skin vertices now enter the requested world or centered metric on
+the selected GPU. Integer arithmetic retains the original wide affine point
+rounding and each ordered binary64 weight operation, including on GPUs without
+native extended precision. Host graph authentication and matrix composition
+still supply the exact original joint and inverse-bind identities. The worker
+enforces the existing scratch budget before submitting bounded batches.
+[GPU original rig placement evidence](validation/gpu-source-skin-world-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
