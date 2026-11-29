@@ -458,6 +458,20 @@ in Editable GLB. Portable export for those deformations, prepared typed
 collections, and physical FLOAT paired UV transfer remain open.
 [Portable deformable paired Bake evidence](validation/portable-deformable-paired-bake-20261129.json)
 
+Bake now accepts a retained MToon patch in its current local skin and shape
+pose. It projects onto the evaluated surface and writes both normal roles
+through the original writable UVs. Matching Face and custom cage projection
+can use the ordered mesh from before an authored UV seam split. Supersampling
+uses that same grid's chart borders. Protection masks keep both prior normal
+maps and material coverage on the original cells. The saved recipe works
+after resizing and reopening. The native material archive also reopens these
+paired Bake histories when the project contains no prepared-normal records.
+Linked source rig poses need their own verified Bake target evaluation.
+A curved shape-key audit found a 0.0316-radian normal change at UV split
+vertices with identical evaluated positions. Bake follows the displayed
+frame. Preserving smooth normal continuity across the split remains open.
+[Posed retained Bake evidence](validation/posed-retained-rebake-20261129.json)
+
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters
 both tangent vectors with shared coverage and independent RGB8 or FLOAT

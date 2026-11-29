@@ -220,6 +220,16 @@ prepared typed collections and physical FLOAT UV transfer remain open for
 this portable material path.
 [Portable deformable paired Bake evidence](validation/portable-deformable-paired-bake-20261129.json)
 
+An edited retained MToon atlas supports Bake in its active local skin and
+shape-key pose. Matching source triangles and custom cages can use the
+original ordered topology even after an authored UV seam duplicates vertices.
+Projection evaluates the visible target geometry and writes PBR and MToon
+normals on the retained atlas. Four-sample Bake, protection masks, resolution
+changes, native Save/Open and Editable GLB retain the project and Bake recipe.
+Posed targets tied to original source rig graphs and smooth normal continuity
+across UV splits during curved shape evaluation remain open.
+[Posed retained Bake evidence](validation/posed-retained-rebake-20261129.json)
+
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells
 exactly. Reduction filters both tangent-space fields together on the selected
