@@ -529,6 +529,18 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,
     const auto restored=editable?extract_native_authoring(bytes):extract_native_emission(bytes);
     check(restored&&restored->encode()==subset.encode()&&document.copy_scene().encode()==scene.encode(),
           "Direct avatar export reopens its exact native Bake and keeps the live avatar untouched");
+    const bool has_uv_expression=metadata.at("expressions").contains("custom")&&
+        metadata.at("expressions").at("custom").contains("uvAgain");
+    if(editable&&has_uv_expression){
+      Document reopened;
+      reopened.replace(*restored);
+      settled(reopened);
+      const auto roundtrip=out/"prepared-editable-reopen.vrm";
+      reopened.export_asset(roundtrip,AssetExportFormat::EditableAvatar256).get();
+      std::ifstream again(roundtrip,std::ios::binary);
+      check(std::vector<uint8_t>{std::istreambuf_iterator<char>(again),{}}==bytes,
+            "Editable VRM emits identical texture-transform metadata after native reopen");
+    }
     const auto &nodes=gltf.at("nodes"),&meshes=gltf.at("meshes");
     const auto node=std::find_if(nodes.begin(),nodes.end(),[&](const auto &n){
       return n.contains("mesh")&&meshes.at(n.at("mesh").template get<size_t>()).at("primitives").size()==2;
@@ -564,7 +576,7 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,
       const auto part=std::ranges::find_if(portable.primitives,[&](const auto &p){return p.source_mesh==int(mesh_id)&&p.source_primitive==side;});
       check(part!=portable.primitives.end(),"An independent GLB reader opens the direct VRM primitive");
       verify_portable_pose(portable,*part,node_id,scene,side==1);
-      if(metadata.at("expressions").contains("custom")&&metadata.at("expressions").at("custom").contains("uvAgain"))
+      if(has_uv_expression)
         verify_prepared_avatar_uv(scene,*part,side==0?a:b,metadata,side==0?front:back,side==1);
     }
   }

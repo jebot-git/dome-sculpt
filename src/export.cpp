@@ -1369,6 +1369,26 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       slot.index=texture(*view.image,view);
     }
     auto source=typed.source_json();
+    if(authored){
+      // Reopening the native material can normalize explicit defaults in its
+      // source JSON. Write a single equivalent representation in both paths.
+      auto &toon=source.at("extensions").at("VRMC_materials_mtoon");
+      for(const auto *role:{"shadeMultiplyTexture","rimMultiplyTexture","matcapTexture",
+                            "shadingShiftTexture","outlineWidthMultiplyTexture","uvAnimationMaskTexture"}){
+        const auto info=toon.find(role);
+        if(info==toon.end())continue;
+        if(info->value("texCoord",0u)==0)info->erase("texCoord");
+        const auto extensions=info->find("extensions");
+        if(extensions==info->end())continue;
+        const auto transform=extensions->find("KHR_texture_transform");
+        if(transform==extensions->end())continue;
+        if(transform->value("rotation",0.f)==0)transform->erase("rotation");
+        if(transform->value("offset",std::array{0.f,0.f})==std::array{0.f,0.f})transform->erase("offset");
+        if(transform->value("scale",std::array{1.f,1.f})==std::array{1.f,1.f})transform->erase("scale");
+        if(transform->empty())extensions->erase(transform);
+        if(extensions->empty())info->erase(extensions);
+      }
+    }
     if(source.contains("extensions"))source["extensions"].erase("KHR_materials_unlit");
     std::set<std::string> extensions;
     if(!collect_mtoon_extensions(source,extensions))
