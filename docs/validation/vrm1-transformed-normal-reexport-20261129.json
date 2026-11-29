@@ -1,0 +1,92 @@
+{
+  "date": "2026-11-29",
+  "product": "5460f81bb5969a8a03695eb04fec03c69522a3b9",
+  "scope": "Fresh archive-free LDR VRM 1.0 with fixed authored normal and tangent streams and source UV selectors.",
+  "fixture_sha256": "07218ae9558c921b857d55169417b371164f666ae589a12f19cae8a5c900aa16",
+  "outputs": {
+    "atlas-editable.vrm": {
+      "sha256": "bcf60f372132a5c21ad42a773817ea47b459d6aeeb2d7be8e6dc5348cfccec29",
+      "khronos": {
+        "errors": 0,
+        "warnings": 4
+      },
+      "vrm_schema_sections": 6
+    },
+    "atlas-standard.vrm": {
+      "sha256": "89eec0300ff77379866f32f8acea6e0c277688035a9426c3cfc13b704117dcb1",
+      "khronos": {
+        "errors": 0,
+        "warnings": 4
+      },
+      "vrm_schema_sections": 6
+    },
+    "source-editable.vrm": {
+      "sha256": "aa8b53918d2afe6c6f35c1c9ee91d2ee0b18570a075e436d53effee1db517d76",
+      "khronos": {
+        "errors": 0,
+        "warnings": 4
+      },
+      "vrm_schema_sections": 6
+    },
+    "source-standard.vrm": {
+      "sha256": "89eec0300ff77379866f32f8acea6e0c277688035a9426c3cfc13b704117dcb1",
+      "khronos": {
+        "errors": 0,
+        "warnings": 4
+      },
+      "vrm_schema_sections": 6
+    }
+  },
+  "portable_attribute_checks": [
+    "Both split material sides retain the authored normal texture transform and UV3 override.",
+    "Rim role remains bound to UV7.",
+    "Independent GLB decoding verifies matching position, skin weight, normal, tangent, UV3 and UV7 values at each triangle corner and matching retained morph attributes.",
+    "Removing Editable native extras and reopening the portable mesh reproduces both original rendered sides on Arc A770 and Intel UHD.",
+    "Replacing both fixed tangent streams is refused and retains the prior file.",
+    "Editable restores its exact native exported-object subset."
+  ],
+  "optimized_gpu_ctest": 12,
+  "headless_reference_ctest": 9,
+  "scoped_asan_ubsan_lsan": {
+    "instrumented_translation_units": [
+      "export.cpp",
+      "vrm1-export.cpp",
+      "vrm1-authoring.cpp"
+    ],
+    "layout_format_pairs": 4
+  },
+  "nested_domed_wayland_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export retains authored UV3 normal and UV7 rim on both sides",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "archive_free_hdr_followup": [
+    "REEXPORT atlas=0 editable=0 refused: MToon needs a retained coordinate set supported by this operation",
+    "REEXPORT atlas=0 editable=1 refused: VRM1 physical authoring requires its precision-qualified typed adapter",
+    "REEXPORT atlas=1 editable=0 refused: MToon needs a retained coordinate set supported by this operation",
+    "REEXPORT atlas=1 editable=1 refused: VRM1 physical authoring requires its precision-qualified typed adapter"
+  ],
+  "domed_fltk_toolkit": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5"
+}

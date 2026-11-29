@@ -203,10 +203,15 @@ independent writable atlas preserve the live role coordinates, including
 when generated Core PBR coordinates occupy the same index in native preview.
 Arc A770 and UHD rendered identical pixels before and after atlas preparation.
 Nested DomeD Wayland and OpenXR with synthetic tracking verify Import, Cancel
-and ordered native Save. Atlas-prepared Editable VRM retains UV7 in the LDR
-fixture. Standard re-export and raw Editable re-export of its transformed
-normal remain open. Explicit HDR raster transfer still requires a precision
-adapter. Independent fixed and animated terms
+and ordered native Save. Standard and Editable VRM now retain the LDR
+fixture's transformed UV3 normal, separate UV7 rim and authored corner
+directions from either import layout. Standard output is byte-identical
+across the two layouts. Both portable views match the original pixels on
+Arc and UHD, and Editable preserves the exact native subset. DomeD's
+universal menu exercises Standard export. The OpenXR loader with synthetic
+tracking exercises Editable export and cancellation. Archive-free HDR
+re-export and explicit HDR raster transfer still require a precision adapter.
+Independent fixed and animated terms
 in the same base or emission channel, moving cutouts, transfers to new UVs
 or topology, arbitrary affine placements, later poses and outline lighting
 remain open.
@@ -224,6 +229,7 @@ remain open.
 [Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
 [Prepared VRM 1.0 texture-transform expression evidence](validation/vrm1-prepared-bake-uv-expressions-20261129.json)
 [Archive-free VRM 1.0 texture coordinates evidence](validation/vrm1-import-extra-uv-20261129.json)
+[VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
