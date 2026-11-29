@@ -1,0 +1,104 @@
+{
+  "product_commit": "75f337e71e5ec8b6bd4d134ef7f77f6303308e66",
+  "scope": "Standard and Editable GLB export independent normals for the front and back of the supported double-sided MToon 1.0 historical Bake.",
+  "portable_layout": {
+    "core": "Original double-sided primitive with the second primitive masked",
+    "variant": "Single-sided front and reversed back with separate material normal textures",
+    "shared": "Same mesh/node and skin, positions, tangents and handedness, UVs, position and tangent morph deltas, base and emission textures",
+    "reversed": "Triangle winding, base normals and morph normal deltas",
+    "outline": "The authored outline pass remains on the original primitive. The back material suppresses a duplicate outline pass."
+  },
+  "source_specifications": [
+    "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#materials-alpha-coverage",
+    "https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_variants",
+    "https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_materials_mtoon-1.0"
+  ],
+  "oneapi_release": {
+    "arc_a770_regressions_passed": 140,
+    "focused_assertions_per_gpu": 244,
+    "focused_devices": [
+      "Intel Arc A770",
+      "Intel UHD 770"
+    ]
+  },
+  "cpu_headless_reference_assertions": 242,
+  "scoped_asan_ubsan": {
+    "assertions": 242,
+    "translation_units": [
+      "source-rig-bake test",
+      "export.cpp",
+      "source-paint-export.cpp",
+      "emission-package.cpp",
+      "emission-export.cpp"
+    ],
+    "leak_detection": true
+  },
+  "independent_glb_consumer": {
+    "renderer": "Mesa Intel Arc A770",
+    "test": "cgltf mapping selection plus GPU normal-map lighting, winding, culling and alpha masking probe",
+    "default_core_pixel_exact_with_back_primitive_removed": true,
+    "same_two_sided_silhouette": true,
+    "replacing_back_map_with_front": {
+      "standard": {
+        "front_pixel_delta": 0,
+        "back_pixel_delta": 31,
+        "covered_front_pixels": 137,
+        "covered_back_pixels": 137
+      },
+      "editable": {
+        "front_pixel_delta": 0,
+        "back_pixel_delta": 31,
+        "covered_front_pixels": 137,
+        "covered_back_pixels": 137
+      }
+    }
+  },
+  "compatibility": {
+    "unchanged_previous_project_and_glb_artifacts": 29,
+    "changed_artifacts": [
+      "historical-intrinsic-normal/linked-rig-colored-editable.glb",
+      "historical-intrinsic-normal/linked-rig-colored-standard.glb"
+    ],
+    "receipt_v1_v2_reopen_byte_identically": true,
+    "previous_v3_standard_reopens_and_reexports_with_independent_back": true
+  },
+  "validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "linked-rig-colored-standard.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-colored-editable.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-culled-standard.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      }
+    ]
+  },
+  "artifact_sha256_across_arc_uhd_reference_and_sanitized_reference": {
+    "linked-rig-colored-input.dsculpt": "1e44caf7cc305b9b0bff88210bfe58bc2aa8d0f5fb41d989ee4672dab2c0c737",
+    "linked-rig-colored.dsculpt": "15baadbbf26878a0ca45cb1b584d91cf78138aaa98c691146bd4eccd85259b7d",
+    "linked-rig-colored-standard.glb": "a724b43153580b4ec143353b5b4f90cdffa8ac8d51996305f819627902013b5a",
+    "linked-rig-colored-editable.glb": "e8ed9d2cee1ac3d6775eb5a3c020fc63976cc861b2a1d78a369961c00a8b5460",
+    "linked-rig-culled-standard.glb": "f8eb348dd00d4feb023b32e15a1c6d41781d6f3328889e3dcb8e9c2754f6469a"
+  },
+  "remaining": [
+    "Direct VRM export of this prepared material",
+    "Outline-lighting equivalence in MToon consumers",
+    "Transfers to new UVs or topology, arbitrary affine placements and later poses",
+    "Physical OpenXR and positive CUDA and ROCm execution"
+  ]
+}

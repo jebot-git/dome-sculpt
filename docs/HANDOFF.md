@@ -155,10 +155,14 @@ coverage while carrying the coverage bytes forward. A separate back-face
 plane preserves different historical MToon directions where projection
 misses. The viewport and GPU Bake donor sample that plane on back faces.
 Earlier center-only and front-face receipts remain readable. Native
-projects and the embedded GLB project preserve the extra plane. Portable
-MToon geometry still uses one normal texture per material. Transferring
-the extra plane to new UVs or topology, arbitrary affine placements and
-later poses remain open.
+projects and the embedded GLB project preserve the extra plane. Standard
+and Editable GLB now expose both normal maps through the MToon material
+variant. The back primitive reverses winding and the base and morph normal
+directions. It shares positions, tangents, UVs, skin weights and the other
+material textures with the front. An alpha mask hides it in the default
+Core PBR view. Transferring the extra plane to new UVs or topology,
+arbitrary affine placements and later poses remain open. Direct VRM
+export and outline-lighting equivalence still require qualification.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -166,6 +170,7 @@ later poses remain open.
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
+[Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

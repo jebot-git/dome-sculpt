@@ -81,10 +81,13 @@ after bilinear filtering at vertices, edge midpoints and centers of
 triangle footprints clipped to filter cells. The separate MToon back-face
 normal plane survives native Save, Clear Bake Undo and GLB project recovery.
 The viewport and GPU Bake donor use it on back faces. Earlier center-only
-and front-face receipts still reopen. Portable GLB uses the emitted rest
-frame with one normal map per exported MToon material. Independent
-portable back-face shading, transfers to a new atlas or topology,
-arbitrary affine placement and pose changes require further work.
+and front-face receipts still reopen. Standard and Editable GLB now emit
+an independent normal map on a reversed primitive in the MToon variant
+when the material is double-sided. Both primitives use the same joints,
+tangents, UVs and position morphs. The back primitive reverses the base
+normals and morph normal deltas and is alpha-masked in Core PBR. Direct
+VRM export, outline-lighting equivalence, transfers to a new atlas or
+topology, arbitrary affine placement and pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -92,6 +95,7 @@ arbitrary affine placement and pose changes require further work.
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
+[Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
