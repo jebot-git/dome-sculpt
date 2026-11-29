@@ -342,20 +342,17 @@ bool retopo_sampled_cell(std::span<const uint8_t> sampled,uint32_t r,uint32_t x,
      (x+1==r&&y+1==r&&sampled[at+stride+1]);
 }
 
-std::shared_ptr<const Image> compose_mtoon_baked_normal(const TextureSetView &field,
-    const TextureMaps &maps,const MToonMaterial &effective,double &bound,const TextureSetLimits &limits,
+std::shared_ptr<const Image> compose_baked_normal(const Image &normal,const Image &coverage,
+    const PaintSourceTexture &role,const MToonTexture &texture,float scale,bool enabled,
+    double &bound,const TextureSetLimits &limits,
     std::span<const uint8_t> sampled={}){
- const auto &normal=maps.mtoon_normal.rgba.empty()?maps.baked_normal:maps.mtoon_normal;
- const auto &coverage=maps.baked_coverage;
- const auto r=field.painted->resolution();
+ const auto r=normal.width;
  normal.validate();coverage.validate();
- if(normal.width!=r||normal.height!=r||coverage.width!=r||coverage.height!=r)
-  throw std::logic_error("MToon Bake lost its normal and coverage grids");
- const auto &role=field.material_bindings->roles[size_t(MToonSlot::Normal)];
- const auto &texture=effective.textures[size_t(MToonSlot::Normal)];
+ if(normal.height!=r||coverage.width!=r||coverage.height!=r)
+  throw std::logic_error("Bake lost its normal and coverage grids");
  const Image *aligned=nullptr;
  Vec3 original{0,0,1};
- if(role.image&&effective.parameters.normal_enabled){
+ if(role.image&&enabled){
   role.image->validate();
   bool uniform=true;
   for(size_t at=4;at<role.image->rgba.size();at+=4){
@@ -366,14 +363,14 @@ std::shared_ptr<const Image> compose_mtoon_baked_normal(const TextureSetView &fi
   }
   if(uniform&&texture.rotation==0&&texture.scale[0]>0&&texture.scale[1]>0){
    const auto *p=role.image->rgba.data();
-   original=mtoon_normal_map({p[0]/255.f,p[1]/255.f,p[2]/255.f},effective.parameters.normal_scale);
+   original=mtoon_normal_map({p[0]/255.f,p[1]/255.f,p[2]/255.f},scale);
   }else if(aligned_mtoon_source(role,texture,r))aligned=role.image.get();
   else for(size_t at=0;at<coverage.rgba.size();at+=4){
    if((at&16383)==0)stop(limits);
    if(coverage.rgba[at]!=255)return {};
   }
  }
- const mtoon_normal_raster::Input input{aligned,normal,coverage,r,r,effective.parameters.normal_scale,
+ const mtoon_normal_raster::Input input{aligned,normal,coverage,r,r,scale,
      sampled,mtoon_normal_raster::Grid::Native,original};
  size_t bytes=0;
  charge(bytes,normal.rgba.size(),1,limits.maximum_bytes);
@@ -381,6 +378,15 @@ std::shared_ptr<const Image> compose_mtoon_baked_normal(const TextureSetView &fi
  auto output=std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(normal.rgba.size())});
  bound=std::asin(double(mtoon_normal_raster::raster(input,output->rgba,limits.cancelled)));
  return bound<=.02?output:nullptr;
+}
+
+std::shared_ptr<const Image> compose_mtoon_baked_normal(const TextureSetView &field,
+    const TextureMaps &maps,const MToonMaterial &effective,double &bound,const TextureSetLimits &limits,
+    std::span<const uint8_t> sampled={}){
+ constexpr auto slot=size_t(MToonSlot::Normal);
+ const auto &normal=maps.mtoon_normal.rgba.empty()?maps.baked_normal:maps.mtoon_normal;
+ return compose_baked_normal(normal,maps.baked_coverage,field.material_bindings->roles[slot],
+     effective.textures[slot],effective.parameters.normal_scale,effective.parameters.normal_enabled,bound,limits,sampled);
 }
 
 std::shared_ptr<const Image> compose_shared_mtoon_shade(
@@ -695,10 +701,17 @@ bool native_mtoon_float_bake(const TextureSetView &field) {
      !field.painted->baked()->maps.normal.rgba.empty();
 }
 
+bool paired_retopo_bake(const TextureSetView &field) {
+ const auto &bake=field.painted->baked();
+ return !field.domain&&!field.source&&field.painted->source_maps()&&bake&&
+     !bake->maps.mtoon_normal.rgba.empty();
+}
+
 bool standalone_mtoon_hdr_grid(const TextureSetView &field) {
  return !field.domain&&!field.source&&!field.material.unlit&&
      native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get())&&
-     field.material_bindings->material.version()==MToonVersion::V1&&native_hdr_grid(*field.painted);
+     field.material_bindings->material.version()==MToonVersion::V1&&
+     (native_hdr_grid(*field.painted)||paired_retopo_bake(field));
 }
 
 // Padding refers to the actual writable owner texel, which can be in a
@@ -1927,14 +1940,10 @@ bool retopo_has_unit_uv(const Mesh &mesh){
  return std::ranges::all_of(mesh.uv,[](const auto &uv){return uv[0]>=0&&uv[0]<=1&&uv[1]>=0&&uv[1]<=1;});
 }
 
-std::shared_ptr<const Image> compile_mixed_retopo_normal(const TextureSetView &field,
-    const TextureMaps &maps,const MToonMaterial &effective,PortableMToonSetPaint &proof,
-    TextureSetLimits &remaining){
- const auto &role=field.material_bindings->roles[size_t(MToonSlot::Normal)];
- const auto &slot=effective.textures[size_t(MToonSlot::Normal)];
- const auto r=field.painted->resolution();
- if(!effective.parameters.normal_enabled||!clamp_linear_mtoon_source(role,slot)||
-    aligned_mtoon_source(role,slot,r)||!std::has_single_bit(r)||
+PortableRetopoNormal compile_mixed_retopo_normal(const Mesh &mesh,const Image &normal,const Image &coverage,
+    const PaintSourceTexture &role,const MToonTexture &slot,float scale,bool enabled,TextureSetLimits &remaining){
+ const auto r=normal.width;
+ if(!enabled||!clamp_linear_mtoon_source(role,slot)||!std::has_single_bit(r)||
     !std::has_single_bit(role.image->width)||!std::has_single_bit(role.image->height)||
     role.image->width>2048||role.image->height>2048||r>2048)return {};
  // The half-texel offset places the knots of both bilinear samplers
@@ -1945,7 +1954,6 @@ std::shared_ptr<const Image> compile_mixed_retopo_normal(const TextureSetView &f
  charge(bytes,count,4,remaining.maximum_bytes);
  charge(work,count,96,remaining.maximum_work);
  remaining.maximum_work-=work;
- const auto &mesh=field.painted->mesh();
  const bool unit_uv=retopo_has_unit_uv(mesh);
  std::vector<uint8_t> sampled;
  if(unit_uv){
@@ -1954,18 +1962,43 @@ std::shared_ptr<const Image> compile_mixed_retopo_normal(const TextureSetView &f
   charge(sampling_bytes,size_t(width)+height+2,sizeof(double),remaining.maximum_bytes);
   sampled=retopo_sampled_cells(mesh,retopo_lattice_knots(width),retopo_lattice_knots(height),remaining);
  }
- const auto &normal=maps.mtoon_normal.rgba.empty()?maps.baked_normal:maps.mtoon_normal;
- const mtoon_normal_raster::Input input{role.image.get(),normal,maps.baked_coverage,
-     width,height,effective.parameters.normal_scale,sampled};
+ const mtoon_normal_raster::Input input{role.image.get(),normal,coverage,width,height,scale,sampled};
  charge(bytes,1,mtoon_normal_raster::device_bytes(input),remaining.maximum_bytes);
  auto image=std::make_shared<Image>(Image{width,height,std::vector<uint8_t>(count*4)});
  const auto bound=std::asin(double(mtoon_normal_raster::raster(input,image->rgba,remaining.cancelled)));
  if(bound>.02)return {};
- proof.normal_texture_offset={.5f/width,.5f/height};
- proof.normal_error_radians=bound;
- proof.retopo_uv_domain=unit_uv;
  remaining.maximum_bytes-=count*4;
- return image;
+ return {std::move(image),{.5f/width,.5f/height},bound,unit_uv};
+}
+
+PortableRetopoNormal compile_retopo_normal(const Mesh &mesh,const Image &normal,const Image &coverage,
+    const PaintSourceTexture &role,const MToonTexture &slot,float scale,bool enabled,TextureSetLimits &budget){
+ const auto r=normal.width;
+ size_t normal_work=0;
+ const size_t pixels=size_t(r)*r;
+ charge(normal_work,pixels,64,budget.maximum_work);
+ if(role.image)charge(normal_work,role.image->rgba.size(),1,budget.maximum_work);
+ budget.maximum_work-=normal_work;
+ const bool unit_uv=retopo_has_unit_uv(mesh);
+ double error=0;
+ auto image=[&]{
+  auto normal_limits=budget;
+  std::vector<uint8_t> sampled;
+  if(unit_uv){
+   size_t bytes=0;
+   charge(bytes,size_t(r+2)*(r+2),1,budget.maximum_bytes);
+   const auto mask_bytes=bytes;
+   charge(bytes,r+2,sizeof(double),budget.maximum_bytes);
+   const auto knots=mtoon_filter_knots({r});
+   sampled=retopo_sampled_cells(mesh,knots,knots,normal_limits);
+   normal_limits.maximum_bytes-=mask_bytes;
+  }
+  budget.maximum_work=normal_limits.maximum_work;
+  return compose_baked_normal(normal,coverage,role,slot,scale,enabled,error,normal_limits,sampled);
+ }();
+ if(!image)return compile_mixed_retopo_normal(mesh,normal,coverage,role,slot,scale,enabled,budget);
+ budget.maximum_bytes-=pixels*4;
+ return {std::move(image),{},error,unit_uv};
 }
 
 TextureSetExportEmission compile_mixed_retopo_emission(const TextureSetView &field,
@@ -2172,7 +2205,7 @@ std::shared_ptr<const Image> compose_retopo_mtoon_role(const TextureSetView &fie
  const auto &mesh=field.painted->mesh();
  // The standalone patch is certified over every cell its UV triangles can
  // sample. Atlas borders outside those triangles have no rendered value.
- const bool unit_uv=(smaller_source||!core)&&std::ranges::all_of(mesh.uv,[](const auto &uv){
+ const bool unit_uv=(smaller_source||!core||paired_retopo_bake(field))&&std::ranges::all_of(mesh.uv,[](const auto &uv){
   return uv[0]>=0&&uv[0]<=1&&uv[1]>=0&&uv[1]<=1;
  });
  const auto *sampled=unit_uv?&mesh:nullptr;
@@ -2180,7 +2213,7 @@ std::shared_ptr<const Image> compose_retopo_mtoon_role(const TextureSetView &fie
  // Mixed phases can benefit from a denser output grid.
  auto candidate=proof;
  auto result=raster_retopo_mtoon_role(input,p,size,sampled,candidate,remaining);
- if(!result&&mixed&&std::ranges::max(size)<=8192/3){
+ if(!result&&(mixed||paired_retopo_bake(field))&&std::ranges::max(size)<=8192/3){
   candidate=proof;
   result=raster_retopo_mtoon_role(input,p,{size[0]*3,size[1]*3},sampled,candidate,remaining);
  }
@@ -2203,7 +2236,7 @@ bool retopo_mtoon_uses_float(const TextureSetView &field) {
 }
 
 std::optional<TextureSetExportEmission> compile_retopo_mtoon_emission(
-    const TextureSetView &field,TextureSetLimits &remaining) {
+    const TextureSetView &field,TextureSetLimits &remaining,bool require_pair) {
  if(!retopo_mtoon_uses_float(field))return {};
  size_t bytes=0,work=0;
  const auto &paint=*field.painted;
@@ -2241,16 +2274,19 @@ std::optional<TextureSetExportEmission> compile_retopo_mtoon_emission(
   remaining.maximum_bytes-=bytes;
   return emission;
  } catch(const MToonFloatUnavailable &) {
+  if(require_pair)throw;
   // Keep the independent Core view and the exact editable radiance.
  } catch(const ExportBudgetExceeded &) {
+  if(require_pair)throw;
  } catch(const std::overflow_error &) {
+  if(require_pair)throw;
  }
  remaining.maximum_work-=work;
  return {};
 }
 
 std::optional<PortableMToonSetPaint> compile_retopo_mtoon_paint(const TextureSetView &field,
-    const MToonMaterial &effective,TextureSetLimits &remaining)try {
+    const MToonMaterial &effective,TextureSetLimits &remaining,bool require_pair)try {
  const auto &paint=*field.painted;
  const auto &binding=*field.material_bindings;
  size_t work=0,bytes=0;
@@ -2288,7 +2324,8 @@ std::optional<PortableMToonSetPaint> compile_retopo_mtoon_paint(const TextureSet
   const size_t compositor_pixels=size_t(width)*height;
   charge(work,compositor_pixels,48+12*paint.layers().size(),remaining.maximum_work);
   charge(bytes,compositor_pixels,48,remaining.maximum_bytes);
-  maps=render_hdr?EmissionExportAccess::preview(paint,field.material,remaining.cancelled):
+  if(float_retopo)maps=EmissionExportAccess::other_channels(paint,field.material,remaining.cancelled);
+  else maps=render_hdr?EmissionExportAccess::preview(paint,field.material,remaining.cancelled):
       paint.composite(field.material,remaining.cancelled);
  }
  remaining.maximum_work-=work;
@@ -2299,53 +2336,38 @@ std::optional<PortableMToonSetPaint> compile_retopo_mtoon_paint(const TextureSet
   try {
    image=compose_retopo_mtoon_role(field,effective,role,*maps,hdr,out,budget);
   } catch(const ExportBudgetExceeded &) {
+   if(require_pair)throw;
    // A bounded typed carrier is optional. The independent Core view and
    // the Editable package can still be emitted.
   }
   remaining.maximum_work=budget.maximum_work;
   return bool(image);
  };
- if((color&&!compose(MToonSlot::Base,out.color))||
-    (shade&&!compose(MToonSlot::Shade,out.shade))||
-    (emission&&!float_retopo&&effective.parameters.emission_strength!=0&&
-     !compose(MToonSlot::Emission,out.emission,coefficients?&*coefficients:nullptr))){
+ const auto unavailable=[&](const char *role)->std::optional<PortableMToonSetPaint>{
+  if(require_pair)throw std::invalid_argument(std::string("Standard GLB could not preserve the paired MToon ")+role+
+                                              " within the portable error bound. Editable GLB preserves the native Bake.");
   return {};
- }
+ };
+ if(color&&!compose(MToonSlot::Base,out.color))return unavailable("base color");
+ if(shade&&!compose(MToonSlot::Shade,out.shade))return unavailable("shade color");
+ if(emission&&!float_retopo&&effective.parameters.emission_strength!=0&&
+     !compose(MToonSlot::Emission,out.emission,coefficients?&*coefficients:nullptr))return unavailable("emission");
  if(normal){
-  size_t normal_work=0;
-  const size_t pixels=size_t(r)*r;
-  charge(normal_work,pixels,64,budget.maximum_work);
-  if(const auto &image=binding.roles[size_t(MToonSlot::Normal)].image)
-   charge(normal_work,image->rgba.size(),1,budget.maximum_work);
-  budget.maximum_work-=normal_work;
-  const auto &mesh=paint.mesh();
-  {
-   auto normal_limits=budget;
-   std::vector<uint8_t> sampled;
-   if(retopo_has_unit_uv(mesh)){
-    size_t bytes=0;
-    charge(bytes,size_t(r+2)*(r+2),1,budget.maximum_bytes);
-    auto mask_bytes=bytes;
-    charge(bytes,r+2,sizeof(double),budget.maximum_bytes);
-    const auto knots=mtoon_filter_knots({r});
-    sampled=retopo_sampled_cells(mesh,knots,knots,normal_limits);
-    normal_limits.maximum_bytes-=mask_bytes;
-    out.retopo_uv_domain=true;
-   }
-   budget.maximum_work=normal_limits.maximum_work;
-   remaining.maximum_work=budget.maximum_work;
-   out.normal=compose_mtoon_baked_normal(field,*maps,effective,out.normal_error_radians,normal_limits,sampled);
-  }
-  if(out.normal)budget.maximum_bytes-=pixels*4;
-  else {
-   out.normal=compile_mixed_retopo_normal(field,*maps,effective,out,budget);
-   remaining.maximum_work=budget.maximum_work;
-  }
-  if(!out.normal)return {};
+  constexpr auto slot=size_t(MToonSlot::Normal);
+  const auto &detail=maps->mtoon_normal.rgba.empty()?maps->baked_normal:maps->mtoon_normal;
+  auto normal=compile_retopo_normal(paint.mesh(),detail,maps->baked_coverage,binding.roles[slot],
+      effective.textures[slot],effective.parameters.normal_scale,effective.parameters.normal_enabled,budget);
+  remaining.maximum_work=budget.maximum_work;
+  if(!normal.image)return unavailable("normal");
+  out.normal=std::move(normal.image);
+  out.normal_texture_offset=normal.texture_offset;
+  out.normal_error_radians=normal.error_radians;
+  out.retopo_uv_domain|=normal.uv_domain;
  }
  remaining.maximum_bytes=budget.maximum_bytes+bytes;
  return out;
 } catch(const ExportBudgetExceeded &) {
+ if(require_pair)throw;
  // The independent Core view and an Editable package can still be emitted.
  return {};
 }
@@ -2394,29 +2416,66 @@ bool texture_set_physical_emission(const TextureSetView &field) {
      (field.material_bindings&&physical_emission(*field.material_bindings));
 }
 
+bool RetopoMToonExport::requires_paired_normals() const {
+ return paired_retopo_bake(field_);
+}
+
+namespace {
+bool retopo_mtoon_shared_uv(const TextureSetView &field){
+ const auto &core=field.painted->source_maps();
+ const auto &normal=field.material_bindings->material.textures[size_t(MToonSlot::Normal)];
+ return (!core||(!core->normal.texcoord&&core->normal.uv_transform==std::array<float,6>{1,0,0,1,0,0}))&&
+     !normal.texcoord&&normal.transform_texcoord==-1&&normal.offset==std::array<float,2>{}&&
+     normal.scale==std::array<float,2>{1,1}&&normal.rotation==0;
+}
+
+PortableRetopoNormal compile_retopo_core_normal(const TextureSetView &field,TextureSetLimits &limits){
+ const auto &paint=*field.painted;
+ const auto &bake=*paint.baked();
+ const auto &source=*paint.source_maps();
+ const auto padding=EmissionExportAccess::writable_padding(paint);
+ const auto r=paint.resolution();
+ auto budget=limits;
+ size_t bytes=0,work=0;
+ charge(bytes,padding.size(),8,limits.maximum_bytes);
+ charge(work,padding.size(),8,limits.maximum_work);
+ budget.maximum_bytes-=bytes;
+ budget.maximum_work-=work;
+ Image detail{r,r,std::vector<uint8_t>(padding.size()*4)};
+ Image coverage{r,r,std::vector<uint8_t>(padding.size()*4)};
+ for(size_t at=0;at<padding.size();++at){
+  if((at&4095)==0)stop(limits);
+  if(padding[at]<0)continue;
+  const auto texel=size_t(padding[at]);
+  std::copy_n(bake.maps.normal.rgba.data()+texel*4,4,detail.rgba.data()+at*4);
+  coverage.rgba[at*4]=bake.coverage[texel];
+ }
+ auto normal=compile_retopo_normal(paint.mesh(),detail,coverage,source.normal,{},source.normal_scale,
+                                   bool(source.normal.image),budget);
+ limits.maximum_work=budget.maximum_work;
+ return normal;
+}
+} // namespace
+
 std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const SculptObject &object,
     const std::function<bool()> &cancelled) {
  const auto &paint=object.painted;
  const auto &binding=object.material_bindings;
- if(!object.retopology||object.texture_sets||!object.mesh_active||object.deformation||
+ if(object.texture_sets||!object.mesh_active||
     !native_texture_set_mtoon(paint.get(),object.appearance.get(),binding.get())||
     binding->material.version()!=MToonVersion::V1||paint->in_stroke())
   return {};
  const auto &params=binding->material.parameters;
- if(params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
  const auto &core=paint->source_maps();
  const auto field=texture_set_view(object,0);
- const bool standalone=standalone_mtoon_hdr_grid(field);
- if((paint->has_physical_emission()||binding->physical_emission)&&!standalone)return {};
- if(paint->baked()&&(core||(!standalone&&EmissionExportAccess::requires_preview(*paint,object.material,binding.get()))))return {};
- if(!core&&paint->has_paint_data()&&!native_hdr_grid(*paint))return {};
- const auto &normal=binding->material.textures[size_t(MToonSlot::Normal)];
- // Both materials read the same explicit tangent attribute in a portable
- // primitive. The independently projected maps must use the same UV basis.
- if((core&&(core->normal.texcoord||core->normal.uv_transform!=std::array<float,6>{1,0,0,1,0,0}))||
-    normal.texcoord||normal.transform_texcoord!=-1||normal.offset!=std::array<float,2>{}||
-    normal.scale!=std::array<float,2>{1,1}||normal.rotation!=0)
-  return {};
+ const bool paired=paired_retopo_bake(field);
+ if(!paired){
+  if(!object.retopology||object.deformation||params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
+  const bool standalone=standalone_mtoon_hdr_grid(field);
+  if((paint->has_physical_emission()||binding->physical_emission)&&!standalone)return {};
+  if(paint->baked()&&(core||(!standalone&&EmissionExportAccess::requires_preview(*paint,object.material,binding.get()))))return {};
+  if((!core&&paint->has_paint_data()&&!native_hdr_grid(*paint))||!retopo_mtoon_shared_uv(field))return {};
+ }
  if(cancelled&&cancelled())throw std::runtime_error("MToon export capture cancelled");
  auto result=std::shared_ptr<RetopoMToonExport>(new RetopoMToonExport);
  result->object_=object.id;
@@ -2438,11 +2497,19 @@ void RetopoMToonExport::authenticate(const ObjectSurface &surface,const TextureS
   throw std::invalid_argument("Projected MToon export lost its exact current mesh owner");
 }
 
-std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface &object,const TextureSetLimits &limits) {
+std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface &object,TextureSetLimits &limits,
+    bool require_pair) {
  limits.validate();
  const auto &owner=*object.retopo_mtoon_export;
  const auto &field=owner.field();
+ const auto unavailable=[&](const char *reason)->std::optional<TextureSetExport>{
+  if(require_pair&&owner.requires_paired_normals())
+   throw std::invalid_argument(std::string("Standard GLB paired Bake requires ")+reason+
+                               ". Editable GLB preserves the native Bake.");
+  return {};
+ };
  const auto &mesh=object.mesh;
+ if(object.deformation)return unavailable("a static mesh with a shared tangent frame");
  const size_t count=mesh.indices.size();
  if(count>limits.maximum_corners||count/3>limits.maximum_triangles||mesh.positions.size()>limits.maximum_corners)
   throw std::length_error("MToon export exceeds geometry bounds");
@@ -2451,15 +2518,22 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  charge(bytes,count,sizeof(MToonNormalCorner)+2*sizeof(uint32_t)+sizeof(Tangent)+2*sizeof(Vec3)+
         sizeof(std::array<float,2>)+6*sizeof(void*),limits.maximum_bytes);
  charge(bytes,mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
+ limits.maximum_work-=work;
  owner.authenticate(object,limits);
  mesh.validate();
+ const auto &params=field.material_bindings->material.parameters;
+ if(params.rotation_speed!=0||params.scroll!=std::array<float,2>{}||!retopo_mtoon_shared_uv(field))
+  return unavailable("static, aligned intrinsic normal coordinates");
+ if(owner.requires_paired_normals()&&texture_set_physical_emission(field)&&!standalone_mtoon_hdr_grid(field))
+  return unavailable("a supported typed radiance material");
  const auto &bake=field.painted->baked();
  const bool baked_normal=bake&&!bake->maps.normal.rgba.empty();
  std::vector<Tangent> canonical;
  std::optional<PortableMToonFrames> derivative;
  if(baked_normal){
   canonical=tangent_corners(mesh,limits.cancelled);
-  if(!portable_mtoon_bake_frame(mesh,field,canonical,object.world_matrix(),limits))return {};
+  if(!portable_mtoon_bake_frame(mesh,field,canonical,object.world_matrix(),limits))
+   return unavailable("a common portable tangent frame");
  }else{
   derivative=portable_mtoon_derivative_frames(mesh,field,object.world_matrix(),limits);
   if(!derivative||derivative->normal_coordinates)return {};
@@ -2467,6 +2541,16 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
 
  TextureSetExport out;
  out.working_bound=bytes;
+ if(owner.requires_paired_normals()){
+  auto normal_limits=limits;
+  normal_limits.maximum_bytes-=bytes;
+  try {
+   out.core_normal=compile_retopo_core_normal(field,normal_limits);
+  }catch(const ExportBudgetExceeded &){return unavailable("a Core normal grid within the export budget");}
+  limits.maximum_work=normal_limits.maximum_work;
+  if(!out.core_normal.image)return unavailable("a Core normal grid within the portable error bound");
+  out.working_bound+=out.core_normal.image->rgba.size();
+ }
  out.surface=object;
  auto &emitted=out.surface.mesh;
  emitted=Mesh{};

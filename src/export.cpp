@@ -120,6 +120,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
 
   std::vector<std::optional<TextureSetExport>> bundles(objects.size());
   size_t bundle_working_bytes=0;
+  size_t retopo_work_remaining=256'000'000;
   for(size_t i=0;i<objects.size();++i)if(objects[i].texture_set_surface){
     TextureSetLimits limits;limits.cancelled=cancelled;
     if(bundle_working_bytes>=limits.maximum_bytes)throw std::length_error("Aggregate texture-set export budget exhausted");
@@ -140,7 +141,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     TextureSetLimits limits;limits.cancelled=cancelled;
     if(bundle_working_bytes>=limits.maximum_bytes)throw std::length_error("Aggregate material export budget exhausted");
     limits.maximum_bytes-=bundle_working_bytes;
-    bundles[i]=compile_retopo_mtoon_export(objects[i],limits);
+    limits.maximum_work=retopo_work_remaining;
+    bundles[i]=compile_retopo_mtoon_export(objects[i],limits,!raw_authority);
+    retopo_work_remaining=limits.maximum_work;
     if(bundles[i])bundle_working_bytes+=bundles[i]->working_bound;
   }
   auto object_at=[&](size_t i)->const ObjectSurface&{return bundles[i]?bundles[i]->surface:objects[i];};
@@ -813,7 +816,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   std::deque<TextureSetExportEmission> retopo_emission_images;
   TextureSetLimits retopo_paint_limits;
   retopo_paint_limits.maximum_bytes-=bundle_working_bytes;
-  retopo_paint_limits.maximum_work=256'000'000;
+  retopo_paint_limits.maximum_work=retopo_work_remaining;
   retopo_paint_limits.cancelled=cancelled;
   const auto write_set_mtoon=[&](const TextureSetView &field,const TextureSetExportField &compiled,
                                  size_t object,size_t primitive,int material_id,bool variant=false){
@@ -828,6 +831,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     };
     const auto *hdr=compiled.emission&&compiled.emission->filter_error?&*compiled.emission:nullptr;
     const bool float_retopo=variant&&retopo_mtoon_uses_float(field);
+    const bool required_pair=variant&&!raw_authority&&objects[object].retopo_mtoon_export->requires_paired_normals();
     const bool try_editable_float=editable_preview&&compiled.emission&&!hdr&&
         compiled.portable_mtoon_bake_frame;
     if(field.source||binding->material.version()!=MToonVersion::V1||
@@ -898,7 +902,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     paint_sampler.wrap_s=paint_sampler.wrap_t=33071;
     paint_sampler.min_filter=paint_sampler.mag_filter=9729;
     if(field.painted->has_paint_data()){
-      if(variant)paint=compile_retopo_mtoon_paint(field,typed,retopo_paint_limits);
+      if(variant)paint=compile_retopo_mtoon_paint(field,typed,retopo_paint_limits,required_pair);
       else if(float_preview)paint=std::move(float_preview->paint);
       else {
         TextureSetLimits limits;
@@ -908,7 +912,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if(!paint)return retain_native();
     }
     if(float_retopo){
-      auto candidate=compile_retopo_mtoon_emission(field,retopo_paint_limits);
+      auto candidate=compile_retopo_mtoon_emission(field,retopo_paint_limits,required_pair);
       if(!candidate)return retain_native();
       hdr=&retopo_emission_images.emplace_back(std::move(*candidate));
     }
@@ -1055,7 +1059,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     return info;
   };
-  auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool compiled_paint=false,bool compiled_role=false,const TextureSetExportEmission *field_emission=nullptr){
+  auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool compiled_paint=false,
+      bool compiled_role=false,const TextureSetExportEmission *field_emission=nullptr,
+      const PortableRetopoNormal *core_normal=nullptr){
     if(!object.textures)return;
     if(!j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_0")) throw std::invalid_argument("Textured meshes require UV coordinates");
     for(size_t coordinate=0;coordinate<8;++coordinate)uv_available[coordinate]=j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_"+std::to_string(coordinate));
@@ -1093,7 +1099,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       int orm=texture(maps.metal_rough,sampler);
       pbr["metallicRoughnessTexture"]={{"index",orm}};
       material["occlusionTexture"]={{"index",orm}};
-      if(!maps.normal.rgba.empty()&&!(maps.normal_projection&&maps.normal_projection->version==2)) material["normalTexture"]={{"index",texture(maps.normal,sampler)}};
+      if(!core_normal&&!maps.normal.rgba.empty()&&!(maps.normal_projection&&maps.normal_projection->version==2))
+        material["normalTexture"]={{"index",texture(maps.normal,sampler)}};
       if(field_emission){
         material["emissiveTexture"]={{"index",texture(field_emission->image,sampler)}};
         material["emissiveFactor"]=field_emission->factor;
@@ -1129,7 +1136,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     if(maps.source_maps) {
       const auto &source=*maps.source_maps; source.validate();
-      if(source.normal.image && maps.normal.rgba.empty()) {
+      if(!core_normal&&source.normal.image && maps.normal.rgba.empty()) {
         material["normalTexture"]=source_info(source.normal);
         material["normalTexture"]["scale"]=source.normal_scale;
       }
@@ -1152,6 +1159,18 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if(!attributes.contains("TEXCOORD_"+std::to_string(coordinate)))throw std::logic_error("Compiled normal coordinate accessor is missing");
       if(coordinate)material["normalTexture"]["texCoord"]=coordinate;
       material["normalTexture"]["scale"]=1;
+    }
+    if(core_normal){
+      PaintSourceTexture view;
+      view.image=core_normal->image;
+      view.wrap_s=view.wrap_t=33071;
+      view.min_filter=view.mag_filter=9729;
+      view.uv_transform[4]=core_normal->texture_offset[0];
+      view.uv_transform[5]=core_normal->texture_offset[1];
+      material["normalTexture"]=source_info(view);
+      material["extras"]["domeSculptPortableNormal"]={{"version",1},
+          {"maximumNormalErrorRadians",core_normal->error_radians},
+          {"errorDomain",core_normal->uv_domain?"mesh-uv-triangles":"unit-uv"}};
     }
   };
   const auto write_prepared_mtoon=[&](const ObjectSurface &object,size_t i,int material_id){
@@ -1307,7 +1326,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     write_textures(object_at(i),i,result.objects[i].material,
         field&&!bundles[i]->paint_coordinates.empty(),field&&field->normal_role,
-        field&&field->emission?&*field->emission:nullptr);
+        field&&field->emission?&*field->emission:nullptr,
+        bundles[i]&&bundles[i]->core_normal.image?&bundles[i]->core_normal:nullptr);
     write_prepared_mtoon(object_at(i),i,result.objects[i].material);
     write_raw_refined_mtoon(object_at(i),i,result.objects[i].material);
     if(!field&&bundles[i]&&objects[i].retopo_mtoon_export){
@@ -1320,7 +1340,11 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         const auto &identity=result.objects[i];
         auto &primitive=j["meshes"][identity.mesh]["primitives"][0];
         primitive["extensions"]["KHR_materials_variants"]["mappings"]={{{"material",id},{"variants",{0}}}};
-      }else materials.erase(materials.size()-1);
+      }else{
+        if(!raw_authority&&objects[i].retopo_mtoon_export->requires_paired_normals())
+          throw std::invalid_argument("Standard GLB could not preserve the paired MToon material within the portable error bounds. Editable GLB preserves the native Bake.");
+        materials.erase(materials.size()-1);
+      }
     }
   }
   for(const auto&extra:extra_materials){

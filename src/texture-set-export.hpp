@@ -42,9 +42,16 @@ struct PortableMToonSetPaint {
   double normal_error_radians=0;
   bool retopo_uv_domain=false;
 };
+struct PortableRetopoNormal {
+  std::shared_ptr<const Image> image;
+  std::array<float,2> texture_offset{};
+  double error_radians=0;
+  bool uv_domain=false;
+};
 class RetopoMToonExport {
 public:
   const TextureSetView &field() const noexcept { return field_; }
+  bool requires_paired_normals() const;
   static std::shared_ptr<const RetopoMToonExport> capture(const SculptObject &,
       const std::function<bool()> &);
   void authenticate(const ObjectSurface &,const TextureSetLimits &) const;
@@ -57,10 +64,10 @@ std::optional<PortableMToonSetPaint> compile_mtoon_set_paint(
     const TextureSetView &,const TextureSetExportField &,const MToonMaterial &,
     const TextureSetLimits &);
 std::optional<PortableMToonSetPaint> compile_retopo_mtoon_paint(
-    const TextureSetView &,const MToonMaterial &,TextureSetLimits &remaining);
+    const TextureSetView &,const MToonMaterial &,TextureSetLimits &remaining,bool require_pair=false);
 bool retopo_mtoon_uses_float(const TextureSetView &);
 std::optional<TextureSetExportEmission> compile_retopo_mtoon_emission(
-    const TextureSetView &,TextureSetLimits &remaining);
+    const TextureSetView &,TextureSetLimits &remaining,bool require_pair=false);
 struct MToonFloatPreview {
   TextureSetExportEmission emission;
   Image metal_rough;
@@ -76,6 +83,7 @@ struct TextureSetExport {
  std::vector<SourceMorphChannels> morph_channels;
   std::vector<std::array<float,2>>paint_coordinates,normal_coordinates;
   std::vector<TextureSetExportField> fields;
+  PortableRetopoNormal core_normal;
   size_t working_bound=0;
 };
 size_t texture_set_export_working_bound(const ObjectSurface &,
@@ -83,5 +91,5 @@ size_t texture_set_export_working_bound(const ObjectSurface &,
 TextureSetExport compile_texture_set_export(const ObjectSurface &,
     const TextureSetLimits & = {}, bool measured_physical=false, bool editable_materials=false);
 std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface &,
-    const TextureSetLimits &);
+    TextureSetLimits &,bool require_pair);
 } // namespace dome::detail

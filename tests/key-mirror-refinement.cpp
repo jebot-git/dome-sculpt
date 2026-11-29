@@ -30,6 +30,7 @@ namespace allocation=mirror_failure;
 #include "normal-frame-runtime.hpp"
 #include "emission-export.hpp"
 #include "emission-paint-access.hpp"
+#include "paint-emission-sample.hpp"
 #include "paint-overlay-packet.hpp"
 #include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
@@ -720,7 +721,8 @@ void workflow(const std::filesystem::path &out,bool rigged){
   source.save(out/"source.dsculpt");
 }
 
-Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false,bool split_skin=false,int toon=0){
+Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false,
+                       bool split_skin=false,int toon=0,bool portable_normals=false){
   auto fixture=skin?import_fixture::skinned(true):import_fixture::Fixture{};
   while(fixture.bin.size()%4)fixture.bin.push_back(0);
   auto &primitive=fixture.j["meshes"][0]["primitives"][0];
@@ -784,6 +786,20 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
       typed.erase("outlineWidthFactor");
     }
     fixture.j["extensionsUsed"].push_back("VRMC_materials_mtoon");
+  }
+  if(portable_normals){
+    const auto png=Image{2,2,{176,154,244,255,180,149,243,255,
+                              171,152,246,255,175,151,245,255}}.png();
+    const auto view=fixture.j["bufferViews"].size();
+    fixture.j["bufferViews"].push_back({{"buffer",0},{"byteOffset",fixture.bin.size()},{"byteLength",png.size()}});
+    fixture.bin.insert(fixture.bin.end(),png.begin(),png.end());
+    fixture.j["images"].push_back({{"bufferView",view},{"mimeType","image/png"}});
+    fixture.j["textures"].push_back({{"source",1},{"sampler",0}});
+    fixture.j["samplers"][0]["minFilter"]=9729;
+    fixture.j["samplers"][0]["magFilter"]=9729;
+    material["normalTexture"]["index"]=1;
+    material["alphaMode"]="OPAQUE";
+    material.erase("alphaCutoff");
   }
   fixture.j["nodes"][0]["children"]=skin?import_fixture::Json{1,3}:import_fixture::Json{1};
   fixture.j["nodes"][1]["scale"]={1.3f,.85f,1.f};
@@ -1984,11 +2000,11 @@ void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
 
 enum class RetopoToonCase { ColorPaint, Tint, TintedEmission, Animated, TintedColorPaint, TwoSided };
 
-Scene refined_mtoon_retopology_guide(const std::filesystem::path &file,RetopoToonCase mode){
+Scene refined_mtoon_retopology_guide(const std::filesystem::path &file,RetopoToonCase mode,bool portable_normals=false){
   const bool tint=mode!=RetopoToonCase::ColorPaint && mode!=RetopoToonCase::TwoSided;
   const bool color=mode==RetopoToonCase::ColorPaint || mode==RetopoToonCase::TintedColorPaint;
   const int material=mode==RetopoToonCase::Animated?2:mode==RetopoToonCase::TwoSided?4:3;
-  auto source=imported_fixture(file,color,color,tint,false,false,material);
+  auto source=imported_fixture(file,color,color,tint,false,false,material,portable_normals);
   const auto id=source.active().id;
   for(const auto &object:source.objects())if(object.id!=id)source.object(object.id).visible=false;
   ShapeKeyEdit edit;
@@ -2000,8 +2016,8 @@ Scene refined_mtoon_retopology_guide(const std::filesystem::path &file,RetopoToo
   return source;
 }
 
-Scene refined_mtoon_baked_guide(const std::filesystem::path &file){
-  auto scene=refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint);
+Scene refined_mtoon_baked_guide(const std::filesystem::path &file,bool portable_normals=false){
+  auto scene=refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint,portable_normals);
   const auto id=scene.active().id;
   const auto posed=scene.active().deformation;
   auto rest=std::make_shared<DeformationState>(*posed);
@@ -2426,6 +2442,170 @@ void native_paired_bake_donor(const std::filesystem::path &out){
   bool stop=false;
   check(refuses([&]{bake_object(cancelled,donor,options,[&]{return stop;},[&](float progress){stop=progress>.3f;});},"cancelled")&&
         cancelled.encode()==original,"Mid-Bake cancellation preserves both endpoints exactly");
+}
+
+PaintSourceTexture embedded_texture(const cgltf_texture_view &source){
+  const auto *view=source.texture&&source.texture->image?source.texture->image->buffer_view:nullptr;
+  const auto *png=view?cgltf_buffer_view_data(view):nullptr;
+  if(!png)throw std::runtime_error("Portable material lost its embedded image");
+  png_image image{};image.version=PNG_IMAGE_VERSION;
+  if(!png_image_begin_read_from_memory(&image,png,view->size))throw std::runtime_error("Invalid portable PNG");
+  image.format=PNG_FORMAT_RGBA;
+  auto pixels=std::make_shared<Image>(Image{image.width,image.height,std::vector<uint8_t>(PNG_IMAGE_SIZE(image))});
+  const bool read=png_image_finish_read(&image,nullptr,pixels->rgba.data(),0,nullptr);
+  png_image_free(&image);
+  if(!read)throw std::runtime_error("Cannot decode portable normal or emission texture");
+  PaintSourceTexture result;
+  result.image=std::move(pixels);
+  result.wrap_s=result.wrap_t=33071;
+  result.min_filter=result.mag_filter=9729;
+  if(source.has_transform){
+    const auto &t=source.transform;
+    if(t.rotation!=0||t.scale[0]!=1||t.scale[1]!=1)
+      throw std::runtime_error("Unexpected portable texture basis change");
+    result.uv_transform[4]=t.offset[0];result.uv_transform[5]=t.offset[1];
+  }
+  return result;
+}
+
+void check_portable_normal_pair(const std::filesystem::path &path,const SculptObject &object){
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  const auto parsed=cgltf_parse_file(&options,path.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> model(data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,path.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
+        "Independent glTF reader validates a single visible shared primitive");
+  const auto &primitive=data->meshes[0].primitives[0];
+  const auto *tangents=cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0);
+  check(data->variants_count==1&&std::string_view(data->variants[0].name)=="MToon"&&primitive.mappings_count==1&&
+        primitive.material&&primitive.mappings[0].material&&primitive.material!=primitive.mappings[0].material&&
+        tangents,"One tangent stream serves independent Core PBR and MToon materials");
+  const std::array materials{primitive.material,primitive.mappings[0].material};
+  check(std::ranges::any_of(std::span(materials[1]->extensions,materials[1]->extensions_count),[](const auto &entry){
+    return std::string_view(entry.name)=="VRMC_materials_mtoon";
+  })&&materials[0]->normal_texture.texture!=materials[1]->normal_texture.texture&&
+     materials[0]->normal_texture.scale==1&&materials[1]->normal_texture.scale==1,
+     "Both materials carry independent unit-scale normal maps and the typed extension survives");
+  const std::array normals{embedded_texture(materials[0]->normal_texture),embedded_texture(materials[1]->normal_texture)};
+  const std::array emission{embedded_texture(materials[0]->emissive_texture),embedded_texture(materials[1]->emissive_texture)};
+  const auto &paint=*object.painted;
+  const auto &mesh=paint.mesh();
+  const auto corners=tangent_corners(mesh);
+  const auto &bake=*paint.baked();
+  const auto &binding=*object.material_bindings;
+  const auto &sources=*paint.source_maps();
+  const auto &typed=binding.material.parameters;
+  const auto owners=EmissionExportAccess::writable_padding(paint);
+  PaintEmissionSampler coefficients(paint);
+  constexpr unsigned grid=40;
+  size_t samples=0,distinct=0;
+  std::array<double,2> angular{},radiance_error{},peak{};
+  for(size_t f=0;f<mesh.indices.size()/3;++f){
+    for(size_t k=0;k<3;++k){
+      const auto corner=f*3+k,vertex=cgltf_accessor_read_index(primitive.indices,corner);
+      std::array<float,4> t;
+      check(cgltf_accessor_read_float(tangents,vertex,t.data(),4)&&t==corners[corner],
+            "The primitive retains the qualified corner tangent and handedness");
+    }
+    for(unsigned y=1;y<grid;++y)for(unsigned x=1;x+y<grid;++x){
+      const std::array w{1.f-float(x+y)/grid,float(x)/grid,float(y)/grid};
+      std::array<float,2> uv{};
+      for(size_t k=0;k<3;++k)for(size_t c=0;c<2;++c)uv[c]+=mesh.uv[mesh.indices[f*3+k]][c]*w[k];
+      const auto taps=paint_bilinear_taps(paint.resolution(),uv,owners,true);
+      std::array<Vec3,2> actual;
+      for(size_t role=0;role<2;++role){
+        const auto &source=role?binding.roles[size_t(MToonSlot::Normal)]:sources.normal;
+        const auto old=sample_source_texture(source,uv[0],uv[1],false);
+        const auto scale=role?typed.normal_scale:sources.normal_scale;
+        auto expected=mtoon_normal_map({old[0],old[1],old[2]},scale);
+        Vec3 direction{};
+        float covered=0;
+        for(const auto &tap:taps){
+          const auto *rgba=(role?bake.maps.mtoon_normal:bake.maps.normal).rgba.data()+4*tap.texel;
+          const float weight=float(tap.weight)*bake.coverage[tap.texel]/255.f;
+          direction+=Vec3{rgba[0]/127.5f-1,rgba[1]/127.5f-1,rgba[2]/127.5f-1}*weight;
+          covered+=weight;
+        }
+        if(covered>1e-6f)expected=normalized(expected*(1-covered)+normalized(direction)*covered);
+        const auto sample=sample_source_texture(normals[role],uv[0],uv[1],false);
+        actual[role]=mtoon_normal_map({sample[0],sample[1],sample[2]},1);
+        angular[role]=std::max(angular[role],std::atan2(double(length(cross(expected,actual[role]))),
+                                                     double(dot(expected,actual[role]))));
+        const auto light=sample_source_texture(emission[role],uv[0],uv[1],true);
+        const auto strength=materials[role]->has_emissive_strength?
+            materials[role]->emissive_strength.emissive_strength:1.f;
+        const std::array background=role?std::array{typed.emission.x*typed.emission_strength,
+            typed.emission.y*typed.emission_strength,typed.emission.z*typed.emission_strength}:object.material.emissive;
+        const auto wanted=coefficients.sample(uv[0],uv[1]).resolve(background,role?typed.emission_strength:1);
+        for(size_t c=0;c<3;++c){
+          const auto value=light[c]*materials[role]->emissive_factor[c]*strength;
+          radiance_error[role]=std::max(radiance_error[role],std::abs(double(value)-wanted[c]));
+          peak[role]=std::max(peak[role],double(wanted[c]));
+        }
+      }
+      distinct+=length(actual[0]-actual[1])>.04f;
+      ++samples;
+    }
+  }
+  std::cout<<"PAIRED_GLTF samples="<<samples<<" distinct="<<distinct<<" angular="<<angular[0]<<','<<angular[1]
+    <<" radiance="<<radiance_error[0]<<','<<radiance_error[1]<<" peak="<<peak[0]<<','<<peak[1]<<std::endl;
+  const auto core_bound=nlohmann::json::parse(materials[0]->extras.data).at("domeSculptPortableNormal")
+      .at("maximumNormalErrorRadians").get<double>();
+  const auto typed_bound=nlohmann::json::parse(materials[1]->extras.data).at("domeSculptMToonPaint")
+      .at("maximumNormalErrorRadians").get<double>();
+  check(samples>1000&&distinct>100&&std::ranges::max(angular)<.02&&
+        angular[0]<=core_bound+.0001&&angular[1]<=typed_bound+.0001&&
+        peak[0]>1&&peak[1]>1&&radiance_error[0]<.015*peak[0]&&radiance_error[1]<.015*peak[1],
+        "Independent normal and radiance probing agrees with both native materials across the visible UVs");
+}
+
+void refined_mtoon_paired_glb(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  auto scene=refined_mtoon_baked_guide(out/"portable-guide.glb",true);
+  const auto guide=scene.active().id;
+  publish_retopology(scene,refined_guide_patch(scene),guide,{});
+  auto &object=scene.active();
+  auto typed=std::make_shared<SourceMaterialBindings>(*object.material_bindings);
+  typed->material.parameters.emission={.1f,.3f,.15f};
+  typed->material.parameters.emission_strength=2.f;
+  object.material_bindings=std::move(typed);
+  scene.save(out/"portable.dsculpt");
+  const auto original=scene.encode();
+  Document document; document.replace(scene.snapshot());
+  const auto standard=out/"paired-standard.glb";
+  document.export_asset(standard,AssetExportFormat::Glb).get();
+  check_portable_normal_pair(standard,object);
+  check(Scene::load(standard).encode()==original&&document.copy_scene().encode()==original,
+        "The native FLOAT package reopens the exact guide, paint layers and both Bake planes");
+  const auto editable=out/"paired-editable.glb";
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  check_portable_normal_pair(editable,object);
+  check(Scene::load(editable).encode()==original,"Editable GLB retains the same paired native material and paint");
+
+  auto resized=scene.snapshot();
+  check(resample_native_texture_grid(resized,object.id,{128}).changed,"The native paired Bake can use a separate resolution from its intrinsic maps");
+  document.replace(resized.snapshot());
+  const auto mixed=out/"paired-resized-standard.glb";
+  document.export_asset(mixed).get();
+  check_portable_normal_pair(mixed,resized.active());
+  check(Scene::load(mixed).encode()==resized.encode(),"The mixed-resolution portable package keeps both native grid owners");
+
+  auto outside=refined_mtoon_baked_guide(out/"opposed-guide.glb");
+  const auto outside_guide=outside.active().id;
+  publish_retopology(outside,refined_guide_patch(outside),outside_guide,{});
+  const auto outside_state=outside.encode();
+  document.replace(outside);
+  const auto refused=out/"previous.glb";
+  {std::ofstream previous(refused);previous<<"previous artifact";}
+  check(refuses([&]{document.export_asset(refused,AssetExportFormat::Glb).get();},"portable error bound")&&
+        document.copy_scene().encode()==outside_state,"Nonportable directions fail before replacing the asset or updating native state");
+  std::ifstream previous(refused);
+  check(std::string(std::istreambuf_iterator<char>(previous),{})=="previous artifact"&&
+        Scene::load(standard).encode()==original,"A refused export preserves the destination and the prior Standard GLB");
+  const auto exact=out/"opposed-editable.glb";
+  document.export_asset(exact,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(exact).encode()==outside_state,"Editable GLB retains the directions outside the Standard GLB envelope");
 }
 
 void refined_mtoon_retopology_workflow(const std::filesystem::path &out,RetopoToonCase mode){
@@ -3140,6 +3320,10 @@ int main(int argc,char **argv) try {
   }
   if(argc==3&&std::string_view(argv[1])=="--native-paired-bake-donor"){
     native_paired_bake_donor(argv[2]);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-paired-glb"){
+    refined_mtoon_paired_glb(argv[2]);
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||
