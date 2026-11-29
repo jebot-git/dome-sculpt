@@ -433,10 +433,19 @@ the native reference project. Synthetic OpenXR stick input snaps one texel
 and tests both Apply and Cancel. All 51 selected Arc Release tests pass.
 Scoped sanitizers and the headless numerical reference reproduce the same
 native and Editable GLB artifacts. Khronos reports zero errors and two
-preview warnings for generated tangents and a non-root skinned node. Standard
-paired GLB for deformable meshes and frame-changing UV edits still need
-additional support.
+preview warnings for generated tangents and a non-root skinned node.
 [Deformable paired Bake UV evidence](validation/deformable-paired-bake-uv-20261129.json)
+
+Scale, Rotate and Pack now apply to a standalone deformable MToon 1.0
+patch with an active paired RGB8 Bake. The edited layout retains the original
+paint grid, texture roles, coverage, and the posed Mikk basis at its original
+corners. Another UV edit reuses that original basis. Bake donor projection
+produces identical normal and color texels and coverage at matching poses.
+Clear Bake keeps intrinsic PBR and MToon sampling at the same coordinates.
+Native and Editable GLB round-trips preserve the two layouts and the pose.
+Standard GLB refuses the retained deformable pair before writing an output.
+Portable paired GLB and prepared typed and FLOAT transfer paths remain open.
+[Retained paired Bake UV evidence](validation/frame-changing-paired-bake-uv-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

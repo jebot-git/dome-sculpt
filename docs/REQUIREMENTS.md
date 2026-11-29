@@ -197,10 +197,18 @@ motion snap to the paint grid. Apply certifies exact triangle UV derivatives
 and the global UV equality partition so the renderer can recompute the same
 tangent frame in each pose. The GPU transfers both normal components and the
 editable paint. Native Save/Open and Editable GLB retain the skin, pose and
-shape keys. Frame-changing UV operations still need retained shading coordinates
-for deformable pairs. Portable paired GLB export for deformable meshes remains
-open.
+shape keys.
 [Deformable paired Bake UV evidence](validation/deformable-paired-bake-uv-20261129.json)
+
+A standalone MToon 1.0 patch with a skinned or morphed paired RGB8 Bake can
+also scale, rotate and repack its authored UVs. Apply retains the original
+writable paint grid and its ordered corners for the two normal maps and the
+intrinsic material. The renderer and Bake donor use this grid with the
+evaluated pose. Clear Bake reveals the original textures through the same
+coordinates. Native Save/Open and Editable GLB preserve both layouts, and
+Undo restores each edit. Standard GLB for this retained deformable material,
+prepared typed texture sets and physical FLOAT UV transfer remain open.
+[Retained paired Bake UV evidence](validation/frame-changing-paired-bake-uv-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells

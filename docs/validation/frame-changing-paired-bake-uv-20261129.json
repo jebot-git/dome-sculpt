@@ -1,0 +1,226 @@
+{
+  "date": "2026-11-29",
+  "product": "ad45d14a3095c4b32a1c1705a964bbac090c5cf2",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Standalone deformable MToon 1.0 with paired RGB8 Bake. Scale, Rotate and Pack author the UV layout while the paint grid and material retain their original corners.",
+  "arc_release": {
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "application_sha256": "b03983bffd236390673f79eb7f5aaa0f9c5c2a5ed5da1f1b243cda6d6efe6d34",
+    "passed": 58,
+    "tests": [
+      "source-retained-bake-retopology",
+      "native-paint32-skin-export",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "texture-set-paired-bake-projection",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "deformable-paired-bake-uv",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "native-paired-bake-donor",
+      "source-resolved-bake-editing",
+      "source-prepared-mtoon-retopology",
+      "retopology-affine",
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "texture-set-retained-bake-source",
+      "deformable-paired-bake-uv-render",
+      "source-prepared-normal-bake",
+      "uv-authoring",
+      "native-paint32-export",
+      "native-retained-paint-resolution",
+      "native-paint32-render",
+      "retopology-save-handoff",
+      "retopology-authoring",
+      "key-mirror-refinement-mtoon-retopology",
+      "retopology-mixed-float-normal-mtoon-native",
+      "texture-set-retained-retopology-affine",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-painted",
+      "source-uv-bake",
+      "texture-set-paired-bake-standard-glb",
+      "texture-set-paired-bake-backfaces",
+      "source-prepared-normal-bake-backfaces",
+      "retopology-imported-mtoon-mixed-ldr",
+      "texture-set-retained-retopology-plain",
+      "retopology-mtoon-bounded",
+      "retopology-first-material-posed-affine",
+      "retopology-imported-mtoon-tinted",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-plain",
+      "retopology-first-material-posed-plain",
+      "retopology-baked-mtoon-native",
+      "source-paired-bake-uv",
+      "retopology-mtoon-detached",
+      "retopology-prepared-affine",
+      "retopology-prepared-plain",
+      "uv-accepted-save",
+      "native-paint-sampling-transitions",
+      "retopology-mtoon-v0",
+      "normal-uv-document",
+      "retopology-first-prepared-posed-affine",
+      "cpu-production-config-refused",
+      "retopology-imported-pbr",
+      "retopology-imported-prior-bake",
+      "retopology-first-prepared-posed-plain",
+      "application-missing-gpu",
+      "native-paint-sampling",
+      "compute-missing-gpu",
+      "uv-workflow",
+      "uv-worker-cancellation"
+    ],
+    "focused_workflow_checks": 33,
+    "log_sha256": "2664f9f7b8c7957ac6d4715e1b9a22f165b1a7fe3c2464d82bf2b0df21d83ef8"
+  },
+  "pixel_oracle": {
+    "hardware_renderer": "Mesa Intel Arc A770",
+    "cases": [
+      {
+        "bake_active": true,
+        "view": "MToon",
+        "covered": 2320,
+        "maximum_rgba_delta": 0
+      },
+      {
+        "bake_active": true,
+        "view": "PBR",
+        "covered": 2320,
+        "maximum_rgba_delta": 0
+      },
+      {
+        "bake_active": false,
+        "view": "MToon",
+        "covered": 2320,
+        "maximum_rgba_delta": 0
+      },
+      {
+        "bake_active": false,
+        "view": "PBR",
+        "covered": 2320,
+        "maximum_rgba_delta": 0
+      }
+    ],
+    "clear_bake_visibly_changes_both_shaders": true
+  },
+  "headless_reference": {
+    "passed": 3,
+    "log_sha256": "7b48beaacf76cbe44c99b15930c6eb9e50c2b1fbd4f01bf49dca767947563540"
+  },
+  "byte_exact_arc_and_headless_artifact_sha256": {
+    "posed-paired-source.dsculpt": "03a89367218c5f19fe31b1f2e5db9cd99bc5fcba10e140972b253211dc2e76c8",
+    "posed-paired-rotated.dsculpt": "1cefa93904f64ee0bf12e85efe25b8b126590e121b7f401f41f65ed4d44cdf71",
+    "posed-paired-packed.dsculpt": "6386841f4d92c6aa296806653ca17c87f1c39a4321b3a217cb0875267d2b8c30",
+    "posed-paired-rotated-editable.glb": "1da420b7f8b773fa6e15fd24aacd45ffab15adfc6e7ba421041708ed9be5c844",
+    "posed-paired-cleared-editable.glb": "93baa3a600b70e55b02fe78cd87350adfba55ecfb58f3f1a75a5bb29b4f15762"
+  },
+  "nested_domed_wayland": {
+    "passed_checks": 13,
+    "actions": [
+      "Scale",
+      "Rotate",
+      "Cancel",
+      "Apply",
+      "Save",
+      "Undo",
+      "Redo"
+    ],
+    "report_sha256": "28b9f943b5a6dce3d5672a1c7e9d5b2a4cd9cb6523cfd9603b4f53c70a8894f7",
+    "saved_project_sha256": "019ddd4d2e312698db7577ed6b16f00f540758dc8baaf7ab14f1bdffc926d730"
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "saved_project_sha256": "d14f8ba2c8ce13c260f3ed3b311472306fd1a9585f79b804ef38671850547650"
+      },
+      "cancel": {
+        "frames": 42,
+        "stereo_acquisitions": 70,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "saved_project_sha256": "03a89367218c5f19fe31b1f2e5db9cd99bc5fcba10e140972b253211dc2e76c8"
+      }
+    },
+    "report_sha256": "eaea22a99e551dbf04f775314a9f08301062bc8dd8d4b9a42a7bc8f09dbf8ecb"
+  },
+  "accepted_wayland_and_xr_projects": {
+    "authored_uv_changed": true,
+    "retained_paint_domain": true,
+    "exact_fields": [
+      "Bake payload",
+      "editable layers",
+      "intrinsic maps",
+      "deformation and pose"
+    ]
+  },
+  "scoped_host_sanitizers": {
+    "translation_units": [
+      "paint",
+      "native-paint-sampling",
+      "document-uv-solve",
+      "material-visibility",
+      "test fixture"
+    ],
+    "results": {
+      "arc": {
+        "checks": 33,
+        "leak_detection": false,
+        "log_sha256": "feee0da494c67026faaa0b218a218b89fff7ef2c1cc085f7a460e4fd809cf96b"
+      },
+      "headless": {
+        "checks": 33,
+        "leak_detection": true,
+        "log_sha256": "feee0da494c67026faaa0b218a218b89fff7ef2c1cc085f7a460e4fd809cf96b"
+      }
+    }
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "host_translation_units": [
+        "paint.cpp",
+        "native-paint-sampling.cpp",
+        "document-uv-solve.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "1685799ee1bf9e92205fdfda721387ee9bfd659ceff7c98fd97c79357d126f5c"
+    },
+    "rocm": {
+      "host_translation_units": [
+        "paint.cpp",
+        "native-paint-sampling.cpp",
+        "document-uv-solve.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "b85a62a451e645787e879bc61d15c3f52afc8823538390cbb34ce6a87b1f6bbe"
+    }
+  },
+  "glb": {
+    "validator": "2.0.0-dev.3.10",
+    "editable": {
+      "posed-paired-rotated-editable.glb": {
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "exact_native_reopen": true
+      },
+      "posed-paired-cleared-editable.glb": {
+        "errors": 0,
+        "warnings": [
+          "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE",
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ],
+        "exact_native_reopen": true
+      }
+    },
+    "report_sha256": "d15d3e9a28f7b318b1e20b556385d216e7a3c4a83624d97c02a11be8de12be52",
+    "standard": "Refuses before writing output or changing the project."
+  },
+  "remaining": [
+    "Portable paired GLB for deformable retained shading",
+    "Prepared typed collections and physical FLOAT paired UV transfer",
+    "Positive AMD and NVIDIA execution and a physical headset run"
+  ]
+}
