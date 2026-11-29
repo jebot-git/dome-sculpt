@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm-import.hpp"
 #include "vrm1-metadata.hpp"
+#include "source-extra-uv-authority.hpp"
 #include <set>
 namespace dome::detail {
 namespace {
@@ -242,9 +243,8 @@ VrmImportMetadata vrm_import_metadata(const nlohmann::json &j,
                              : role.transform_texcoord >= 0
                                  ? role.transform_texcoord
                                  : int(role.texcoord);
-      const auto &uv = coordinate == 0 ? primitive.mesh.uv : primitive.uv1;
-      if (coordinate < 0 || coordinate > 1 ||
-          uv.size() != primitive.mesh.positions.size())
+      const auto *uv=imported_uv_set(primitive,coordinate);
+      if(!uv||uv->size()!=primitive.mesh.positions.size())
         throw std::invalid_argument(
             "VRM typed texture role requires original TEXCOORD_" +
             std::to_string(coordinate));

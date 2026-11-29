@@ -7,6 +7,30 @@
 #include <cmath>
 namespace dome::detail {
 inline constexpr size_t extra_source_uv_budget=112*1024*1024;
+
+inline const ImportedPrimitive &imported_sampling_primitive(const CreatorAppearance &appearance,
+    const std::function<bool()> &cancelled={}) {
+  if(!appearance.asset)throw std::invalid_argument("Original texture coordinates require their imported asset");
+  const ImportedPrimitive *match=nullptr;
+  for(const auto &primitive:appearance.asset->primitives) {
+    if(cancelled&&cancelled())throw std::runtime_error("Original coordinate lookup cancelled");
+    if(primitive.source_mesh!=appearance.source_mesh||primitive.source_primitive!=appearance.source_primitive)continue;
+    if(match)throw std::invalid_argument("Original texture coordinate primitive is ambiguous");
+    match=&primitive;
+  }
+  if(!match)throw std::invalid_argument("Original texture coordinate primitive is missing");
+  return *match;
+}
+
+inline const std::vector<std::array<float,2>> *imported_uv_set(const ImportedPrimitive &primitive,
+    int coordinate) {
+  if(coordinate==0)return &primitive.mesh.uv;
+  if(coordinate==1)return &primitive.uv1;
+  if(coordinate<2||coordinate>7)return nullptr;
+  const auto set=primitive.extra_uv_sets.find(uint32_t(coordinate));
+  return set==primitive.extra_uv_sets.end()?nullptr:&set->second;
+}
+
 // Charge every retained raw array, including attributes unused by materials.
 // Source-map owners have a separate paint-storage charge.
 inline size_t extra_source_uv_storage(const ImportedAsset &asset,
@@ -42,12 +66,7 @@ inline void extra_source_uv_pair(const PaintedMesh &paint,const CreatorAppearanc
   maps->validate_surface(paint.mesh());
   if(!appearance.asset || appearance.source_vertices.size()!=paint.mesh().positions.size())
     throw std::invalid_argument("Additional source UVs lack their original vertex mapping");
-  const ImportedPrimitive *primitive=nullptr;
-  for(const auto &p:appearance.asset->primitives)if(p.source_mesh==appearance.source_mesh && p.source_primitive==appearance.source_primitive) {
-    if(primitive)throw std::invalid_argument("Additional source UV primitive identity is ambiguous");
-    primitive=&p;
-  }
-  if(!primitive)throw std::invalid_argument("Additional source UV primitive identity is missing");
+  const auto &primitive=imported_sampling_primitive(appearance,cancelled);
   const auto original=paint.source_sampling_original();
   const PaintSourceMaps empty;
   const auto &source=original?(original->source_maps()?*original->source_maps():empty):*maps;
@@ -67,15 +86,15 @@ inline void extra_source_uv_pair(const PaintedMesh &paint,const CreatorAppearanc
   // Pair their genuine original arrays to the actual asset, rather than pretend
   // the new carrier number was an authored TEXCOORD_n accessor in that asset.
   if(original){
-    if(!primitive->mesh.uv.empty())pair(original->mesh().uv,primitive->mesh.uv);
+    if(!primitive.mesh.uv.empty())pair(original->mesh().uv,primitive.mesh.uv);
     else for(const auto *role:{&source.color,&source.metal_rough,&source.emission,&source.normal,&source.occlusion})
       if(role->image&&role->texcoord==0)throw std::invalid_argument("Original UV0 image role lacks its authored attribute");
-    if(source.uv1)pair(*source.uv1,primitive->uv1);
-    if(const auto uv1=paint.source_sampling_authored_uv1())pair(*uv1,primitive->uv1);
+    if(source.uv1)pair(*source.uv1,primitive.uv1);
+    if(const auto uv1=paint.source_sampling_authored_uv1())pair(*uv1,primitive.uv1);
   }
   for(const auto &[set,values]:source.extra_uv_sets) {
-    const auto found=primitive->extra_uv_sets.find(set);
-    if(found==primitive->extra_uv_sets.end())throw std::invalid_argument("Additional source UV owner has no original attribute");
+    const auto found=primitive.extra_uv_sets.find(set);
+    if(found==primitive.extra_uv_sets.end())throw std::invalid_argument("Additional source UV owner has no original attribute");
     pair(*values,found->second);
   }
 }

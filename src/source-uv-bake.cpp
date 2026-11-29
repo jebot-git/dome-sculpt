@@ -7,6 +7,7 @@
 #include "bake-padding-device.hpp"
 #include "canonical-normal-uv.hpp"
 #include "source-paint-pairing.hpp"
+#include "source-extra-uv-authority.hpp"
 #include "dome/color-preparation.hpp"
 #include "dome/color-paint-sampling.hpp"
 #include "paint-sampling-access.hpp"
@@ -165,7 +166,17 @@ detail::PaintOverlayValues material_overlay(const detail::PaintOverlayPacket &pa
  return detail::sample_overlay_values(packet,(float(x)+.5f)/r,(float(y)+.5f)/r,true);
 }
 uint8_t byte(float x){return uint8_t(std::lround(std::clamp(x,0.f,1.f)*255));}
-std::array<float,2> uv(const Mesh&m,const std::vector<std::array<float,2>> *values,const Hit&h){std::array<float,2> q{};auto &v=values?*values:m.uv;for(int k=0;k<3;++k){auto p=v.at(m.indices.at(size_t(h.face)*3+k));q[0]+=p[0]*h.bary[k];q[1]+=p[1]*h.bary[k];}return q;}
+std::array<float,2> uv(const Mesh &mesh,const std::vector<std::array<float,2>> *values,const Hit &hit,
+    std::span<const uint32_t> source_vertices={}) {
+  std::array<float,2> result{};
+  const auto &coordinates=values?*values:mesh.uv;
+  for(size_t corner=0;corner<3;++corner){
+    const auto vertex=mesh.indices.at(size_t(hit.face)*3+corner);
+    const auto sample=coordinates.at(source_vertices.empty()?vertex:source_vertices[vertex]);
+    for(size_t axis=0;axis<2;++axis)result[axis]+=sample[axis]*hit.bary[corner];
+  }
+  return result;
+}
 Vec3 normal(const Mesh&m,const Hit&h){Vec3 n;for(int k=0;k<3;++k)n+=m.normals[m.indices[size_t(h.face)*3+k]]*h.bary[k];if(length(n)<1e-10f)throw std::runtime_error("Source UV bake interpolates a zero normal");return normalized(n);}
 Raster raster(const Mesh&m,uint32_t size,bool source,bool pad,Budget&b){
  if(size_t(size)*size>(b.o.max_working_bytes/(sizeof(Hit)+sizeof(int32_t)*2)))throw std::length_error("Source UV raster working memory budget exceeded");
@@ -189,7 +200,11 @@ std::optional<Frame> frame(const Mesh&m,const Hit&h,const std::array<std::array<
  auto a=m.indices[size_t(h.face)*3],b=m.indices[size_t(h.face)*3+1],c=m.indices[size_t(h.face)*3+2];auto e1=m.positions[b]-m.positions[a],e2=m.positions[c]-m.positions[a];double u1=double(q[1][0])-q[0][0],v1=double(q[1][1])-q[0][1],u2=double(q[2][0])-q[0][0],v2=double(q[2][1])-q[0][1],det=u1*v2-u2*v1,scale=std::hypot(u1,v1)*std::hypot(u2,v2);if(!scale||std::abs(det)<=scale*1e-12)return {};auto N=normal(m,h);Vec3 T=e1*float(v2/det)-e2*float(v1/det),B=e2*float(u1/det)-e1*float(u2/det);T=T-N*dot(N,T);if(length(T)<1e-10f)return {};T=normalized(T);return Frame{T,cross(N,T)*(dot(cross(N,T),B)<0?-1.f:1.f),N};
 }
 std::array<float,2> affine(std::array<float,2>q,const std::array<float,6>&a){return {a[0]*q[0]+a[1]*q[1]+a[4],a[2]*q[0]+a[3]*q[1]+a[5]};}
-int coordinate(const MToonTexture&t){int n=t.transform_texcoord>=0?t.transform_texcoord:int(t.texcoord);if(n<0||n>1)throw std::invalid_argument("Source UV bake requires explicit UV0 or UV1");return n;}
+int coordinate(const MToonTexture &texture){
+  const int set=texture.transform_texcoord>=0?texture.transform_texcoord:int(texture.texcoord);
+  if(set<0||set>7)throw std::invalid_argument("Source UV bake needs an authored coordinate set from UV0 through UV7");
+  return set;
+}
 std::optional<MToonMaterial> typed(const CreatorAppearance*a){
  if(!a)return {};
  auto parse=[](const std::string&s){if(s.size()>2*1024*1024)throw std::length_error("Source UV material metadata exceeds budget");size_t count=0;return nlohmann::json::parse(s,[&](int depth,nlohmann::json::parse_event_t,const nlohmann::json&){if(depth>32||++count>100000)throw std::length_error("Source UV material metadata exceeds budget");return true;});};
@@ -201,8 +216,9 @@ struct Plan {
  PaintSourceTexture view;bool srgb=false,normal=false,check_backface=false;int coord=0,role=-1;
  std::array<float,6> transform{1,0,0,1,0,0};bool animated=false,logical=false;
  const std::vector<std::array<float,2>> *domain=nullptr;
+ std::span<const uint32_t> source_vertices;
 };
-bool same(const Plan&a,const Plan&b){return a.view.image==b.view.image&&a.srgb==b.srgb&&a.normal==b.normal&&a.check_backface==b.check_backface&&a.domain==b.domain&&a.transform==b.transform&&!a.animated&&!b.animated&&a.view.wrap_s==b.view.wrap_s&&a.view.wrap_t==b.view.wrap_t&&a.view.min_filter==b.view.min_filter&&a.view.mag_filter==b.view.mag_filter;}
+bool same(const Plan&a,const Plan&b){return a.view.image==b.view.image&&a.srgb==b.srgb&&a.normal==b.normal&&a.check_backface==b.check_backface&&a.domain==b.domain&&a.source_vertices.data()==b.source_vertices.data()&&a.transform==b.transform&&!a.animated&&!b.animated&&a.view.wrap_s==b.view.wrap_s&&a.view.wrap_t==b.view.wrap_t&&a.view.min_filter==b.view.min_filter&&a.view.mag_filter==b.view.mag_filter;}
 // Resampling source roles is independent from copying the editable grid.
 // FLOAT layers can use the exact-copy branch even though ordinary UV edits
 // still require linear paint transport.
@@ -568,10 +584,30 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
    if(!typed_uv1)typed_uv1=&authored_uv1;
   }
  }
+ const ImportedPrimitive *authored_primitive=nullptr;
+ const auto use_authored_extra=[&](int coordinate,bool logical){
+   return logical&&coordinate>=2&&bool(i.appearance);
+ };
  auto coordinate_domain=[&](int coordinate,bool logical=false)->const std::vector<std::array<float,2>>*{
   if(logical&&independent&&coordinate<=1){const auto &owner=logical_coordinates[size_t(coordinate)];if(!owner||owner->size()!=old.positions.size())throw std::invalid_argument("Source UV bake requires its genuine logical source coordinate owner");return owner.get();}
   if(coordinate==0)return nullptr;
   if(coordinate==1){const auto *values=logical?typed_uv1:uv1;if(!values)throw std::invalid_argument("Source UV1 bake requires its exact coordinate domain");return values;}
+  if(use_authored_extra(coordinate,logical)){
+   if(!authored_primitive){
+    authored_primitive=&detail::imported_sampling_primitive(*i.appearance,o.cancelled);
+    if(i.appearance->source_vertices.size()!=old.positions.size())
+     throw std::invalid_argument("Source MToon coordinate remap differs from the current mesh");
+    for(const auto vertex:i.appearance->source_vertices){
+     budget.work();
+     if(vertex>=authored_primitive->mesh.positions.size())
+      throw std::invalid_argument("Source MToon coordinate remap is outside the imported primitive");
+    }
+   }
+   const auto *values=detail::imported_uv_set(*authored_primitive,coordinate);
+   if(!values||values->size()!=authored_primitive->mesh.positions.size())
+    throw std::invalid_argument("Source UV Bake cannot find the imported MToon coordinate set");
+   return values;
+  }
   const auto &maps=i.paint->source_maps();if(coordinate<2||coordinate>7||!maps)throw std::invalid_argument("Extra source UV bake requires its exact coordinate owner");auto found=maps->extra_uv_sets.find(uint32_t(coordinate));if(found==maps->extra_uv_sets.end()||!found->second||found->second->size()!=old.positions.size())throw std::invalid_argument("Extra source UV bake coordinate correspondence differs");return found->second.get();
  };
  if(result.mtoon)result.mtoon->validate();
@@ -579,8 +615,10 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
  const auto mask_view=sampling_animation?original_role(int(mask_slot)):PaintSourceTexture{};
  const auto *mask_texture=mask_view.image?&result.mtoon->textures[size_t(mask_slot)]:nullptr;
  const auto *mask_domain=mask_texture?coordinate_domain(coordinate(*mask_texture),true):nullptr;
+ const auto mask_vertices=mask_texture&&use_authored_extra(coordinate(*mask_texture),true)?
+     std::span<const uint32_t>(i.appearance->source_vertices):std::span<const uint32_t>{};
  auto mapped=[&](const Plan &p,const Hit &h,float mask){
-  const auto q=uv(old,p.domain,h);
+  const auto q=uv(old,p.domain,h,p.source_vertices);
   return p.animated
     ?detail::mtoon_uv_validated(*result.mtoon,MToonSlot(p.role),q,o.freeze_seconds,mask)
     :affine(q,p.transform);
@@ -594,7 +632,9 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
  std::vector<std::pair<Plan,std::shared_ptr<const Image>>> completed;std::optional<Raster> current;
  auto bake=[&](Plan p){
   if(!p.view.image)return p.view;
-  p.domain=coordinate_domain(p.coord,p.logical);p.view.validate(unsigned(p.coord+1));p.view.image->validate();for(auto &[other,image]:completed)if(same(p,other)){auto out=p.view;out.image=image;out.texcoord=0;out.uv_transform={1,0,0,1,0,0};out.wrap_s=out.wrap_t=33071;return out;}
+  p.domain=coordinate_domain(p.coord,p.logical);
+  if(use_authored_extra(p.coord,p.logical))p.source_vertices=i.appearance->source_vertices;
+  p.view.validate(unsigned(p.coord+1));p.view.image->validate();for(auto &[other,image]:completed)if(same(p,other)){auto out=p.view;out.image=image;out.texcoord=0;out.uv_transform={1,0,0,1,0,0};out.wrap_s=out.wrap_t=33071;return out;}
   uint32_t size=o.resolution?o.resolution:std::max({p.view.image->width,p.view.image->height,i.paint->resolution()});if(size_t(size)*size>o.max_image_pixels)throw std::length_error("Source UV output image pixel budget exceeded");size_t bytes=size_t(size)*size*4;if(bytes>o.max_output_bytes-result.image_bytes)throw std::length_error("Source UV output image budget exceeded");
   if(!current||current->size!=size){current.reset();current=raster(i.target,size,false,true,budget);}
   auto image=std::make_shared<Image>();image->width=image->height=size;image->rgba.assign(bytes,0);
@@ -650,7 +690,7 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
    budget.cancel();
    if(mask_sampler){
     auto add_probe=[&](const Hit &hit){
-     const auto q=detail::mtoon_uv_validated(*result.mtoon,mask_slot,uv(old,mask_domain,hit),0,1);
+     const auto q=detail::mtoon_uv_validated(*result.mtoon,mask_slot,uv(old,mask_domain,hit,mask_vertices),0,1);
      mask_coordinates.push_back({q[0],q[1]});
      budget.work();
     };

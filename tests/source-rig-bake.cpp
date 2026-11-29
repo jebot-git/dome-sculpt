@@ -508,6 +508,50 @@ void verify_prepared_avatar_uv(const Scene &scene,const ImportedPrimitive &part,
   check(atlas_error<1e-6&&rim_error<1e-6&&motion>.03&&stock==(a_scale==Uv{1,1}&&a_offset==Uv{}),
         "An independent glTF decode preserves fixed and moving UV samples over weighted expressions on each face");
 }
+void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
+    const std::filesystem::path &out,size_t front,size_t back) {
+  import_fixture::Fixture fixture;
+  fixture.j=gltf;
+  fixture.j.erase("extras");
+  fixture.bin.assign(bytes.begin()+28+word(bytes,12),bytes.end());
+  const auto path=out/"archive-free-source.vrm";
+  fixture.save(path);
+  Scene empty;
+  empty.active().visible=false;
+  ImportAuthoringOptions options;
+  options.paint_resolution=64;
+  for(const bool prepare_atlas:{false,true}){
+    options.prepare_texture_atlas=prepare_atlas;
+    auto imported=prepare_authoring_import(empty,path,options);
+    const auto encoded=imported.scene.encode();
+    const auto reopened=Scene::decode(encoded);
+    size_t split=0;
+    for(const auto id:imported.objects){
+      const auto &object=reopened.object(id);
+      if(!object.appearance||
+         (object.appearance->source_material!=int(front)&&object.appearance->source_material!=int(back)))
+        continue;
+      const auto &material=object.material_bindings->material;
+      const auto &normal=material.textures[size_t(MToonSlot::Normal)];
+      const auto &rim=material.textures[size_t(MToonSlot::Rim)];
+      check(normal.transform_texcoord>=2&&rim.texcoord>=2&&rim.texcoord!=unsigned(normal.transform_texcoord)&&
+            object.deformation&&object.deformation->skin&&object.painted->source_sampling_prepared()==prepare_atlas,
+            "Archive-free Import Mesh keeps the distinct normal and rim coordinate sets and skin");
+      ++split;
+    }
+    check(split==2&&reopened.encode()==encoded,
+          "Both imported MToon sides survive exact native save and reopen");
+  }
+  auto &material=fixture.j.at("materials").at(front);
+  material["extensions"]["VRMC_materials_mtoon"]["rimMultiplyTexture"]["extensions"]["KHR_texture_transform"]["texCoord"]=7;
+  fixture.save(out/"missing-typed-uv.vrm");
+  bool refused=false;
+  try{(void)prepare_authoring_import(empty,out/"missing-typed-uv.vrm",options);}
+  catch(const std::exception &error){
+    refused=std::string_view(error.what()).find("requires original TEXCOORD_7")!=std::string_view::npos;
+  }
+  check(refused,"Archive-free Import Mesh rejects a missing typed UV set before atlas preparation");
+}
 void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,bool emission_expression=false){
   auto scene=baked.snapshot();
   const auto source=scene.active().appearance->asset;
@@ -550,6 +594,8 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,
     const auto &parts=meshes[mesh_id]["primitives"],&materials=gltf.at("materials");
     const auto front=parts[0].at("material").get<size_t>(),back=parts[1].at("material").get<size_t>();
     const auto &a=materials.at(front),&b=materials.at(back);
+    if(!editable&&has_uv_expression&&a.at("normalTexture").contains("extensions"))
+      verify_archive_free_uv(gltf,bytes,out,front,back);
     check(front!=back&&a.at("doubleSided")==false&&b.at("doubleSided")==false&&
           a.at("normalTexture")!=b.at("normalTexture")&&a.at("emissiveTexture")==b.at("emissiveTexture")&&
           a.at("extensions").contains("VRMC_materials_mtoon")&&b.at("extensions").contains("VRMC_materials_mtoon")&&

@@ -2,6 +2,7 @@
 #include "native-paint-sampling.hpp"
 #include "native-paint-metadata.hpp"
 #include "texture-set-range.hpp"
+#include "source-extra-uv-authority.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/material-visibility.hpp"
 #include "dome/document.hpp"
@@ -79,6 +80,7 @@ struct Visibility {
   std::shared_ptr<const std::vector<std::array<float,2>>> owned_uv0;
   std::shared_ptr<const std::vector<std::array<float,2>>> owned_uv1;
   std::map<uint32_t,std::shared_ptr<const std::vector<std::array<float,2>>>> owned_extra_uv;
+  std::array<const std::vector<std::array<float,2>> *,8> authored_uv{};
   std::vector<std::array<float,4>> vertex_colors;
   std::vector<std::array<float,2>> paint_corners;
   explicit Visibility(const SurfaceRange &r, const Mesh &mesh,
@@ -219,8 +221,23 @@ struct Visibility {
       }
       view.validate();
       const int coordinate=mtoon_coordinate(slot,7);
-      if(coordinate>=2&&(overlay||!owned_extra_uv.contains(uint32_t(coordinate))))
-        throw std::invalid_argument("Visibility MToon role lacks its original additional coordinates");
+      if(coordinate>=2){
+        if(r.appearance){
+          const auto &appearance=*r.appearance;
+          if(!primitive)primitive=&detail::imported_sampling_primitive(appearance,cancelled);
+          const auto *values=detail::imported_uv_set(*primitive,coordinate);
+          if(!values||values->size()!=primitive->mesh.positions.size()||r.first_vertex>mesh.positions.size()||
+             appearance.source_vertices.size()>mesh.positions.size()-r.first_vertex)
+            throw std::invalid_argument("Visibility MToon role lacks its authored UV domain");
+          for(size_t corner=r.first;corner<r.first+r.count;++corner){
+            const auto vertex=mesh.indices.at(corner);
+            if(vertex<r.first_vertex||appearance.source_vertices.at(vertex-r.first_vertex)>=values->size())
+              throw std::invalid_argument("Visibility MToon UV index is outside its authored domain");
+          }
+          authored_uv[coordinate]=values;
+        }else if(overlay||!owned_extra_uv.contains(uint32_t(coordinate)))
+          throw std::invalid_argument("Visibility MToon role lacks its original additional coordinates");
+      }
       if (coordinate == 1) {
         if(overlay){
           const auto &logical=overlay->original_uv1();
@@ -270,7 +287,10 @@ struct Visibility {
       auto id = m.indices.at(size_t(triangle) * 3 + c);
       std::array<float,2> q{};
       if(coordinate>=2){
-        auto values=owned_extra_uv.find(uint32_t(coordinate));if(values==owned_extra_uv.end()||id<range.first_vertex)throw std::runtime_error("Visibility additional UV has no exact coordinate owner");q=values->second->at(id-range.first_vertex);
+        if(id<range.first_vertex)throw std::runtime_error("Visibility additional UV packed range is invalid");
+        if(const auto *values=authored_uv.at(coordinate))
+          q=values->at(range.appearance->source_vertices.at(id-range.first_vertex));
+        else q=owned_extra_uv.at(uint32_t(coordinate))->at(id-range.first_vertex);
       }else if (coordinate==1) {
         if(id<range.first_vertex)throw std::runtime_error("Visibility UV1 packed range is invalid");
         if(toon&&overlay&&overlay->original_uv1())q=overlay->original_uv1()->at(id-range.first_vertex);

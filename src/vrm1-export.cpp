@@ -615,13 +615,12 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       for (size_t role = 0; role < roles.size(); ++role)
         if (*slots[role]) {
           if (roles[role].image) {
-            const auto coordinate = mtoon_coordinate(material.textures[role]);
-            const auto &attributes =
-                j["meshes"][emitted.mesh]["primitives"][0]["attributes"];
-            require(role == size_t(MToonSlot::Matcap) ||
-                        attributes.contains("TEXCOORD_" +
-                                            std::to_string(coordinate)),
-                    "typed role has no emitted source UV witness");
+            if(role!=size_t(MToonSlot::Matcap)){
+              const auto coordinate=mtoon_coordinate(material.textures[role],7);
+              const auto &attributes=j.at("meshes").at(emitted.mesh).at("primitives").at(0).at("attributes");
+              require(attributes.contains("TEXCOORD_"+std::to_string(coordinate)),
+                      "typed role has no emitted source UV witness");
+            }
             material.textures[role].index = role_texture(roles[role]);
           } else
             material.textures[role].index = -1;

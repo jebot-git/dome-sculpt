@@ -1,6 +1,7 @@
 #include "native-paint-sampling.hpp"
 #include "native-paint-metadata.hpp"
 #include "texture-set-range.hpp"
+#include "source-extra-uv-authority.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Matrix helpers adapted from OpenBrush Native (Apache-2.0).
 #include "dome/render.hpp"
@@ -411,6 +412,23 @@ struct SurfaceRenderer::TextureState {
           std::copy_n(mesh.mesh.uv.begin()+range.first_vertex,logical->size(),next_paint_coordinates.begin()+range.first_vertex);
         }
       }
+      auto pack_extra_uv=[&](uint32_t set,size_t size,const auto &coordinate){
+        if(range.first_vertex>count||size>count-range.first_vertex)
+          throw std::invalid_argument("Extra source UV domain exceeds packed geometry");
+        for(size_t corner=range.first;corner<range.first+range.count;++corner){
+          const auto vertex=mesh.mesh.indices.at(corner);
+          if(vertex<range.first_vertex||vertex-range.first_vertex>=size)
+            throw std::invalid_argument("Extra source UV index is outside its packed owner");
+        }
+        auto &packed=next_extra_uv.at((set-2)/2);
+        if(packed.empty())packed.resize(count);
+        const size_t component=((set-2)%2)*2;
+        for(size_t vertex=0;vertex<size;++vertex){
+          const auto uv=coordinate(vertex);
+          packed[range.first_vertex+vertex][component]=uv[0];
+          packed[range.first_vertex+vertex][component+1]=uv[1];
+        }
+      };
       if(maps&&maps->source_maps){
         const auto &owner=maps->source_maps;auto before=source_maps.find(material_key(range));
         if(geometry_changed||before==source_maps.end()||before->second!=owner)owner->validate();
@@ -418,12 +436,8 @@ struct SurfaceRenderer::TextureState {
         // Worker-expanded arrays may have fresh allocation owners while their
         // authenticated REST inputs and packed layout remain unchanged.
         next_source_maps.emplace(material_key(range),owner);
-        if(geometry_changed)for(const auto &[set,values]:owner->extra_uv_sets){
-          if(range.first_vertex>count||values->size()>count-range.first_vertex)throw std::invalid_argument("Extra source UV domain exceeds packed geometry");
-          for(size_t c=range.first;c<range.first+range.count;++c)if(mesh.mesh.indices.at(c)<range.first_vertex||mesh.mesh.indices.at(c)-range.first_vertex>=values->size())throw std::invalid_argument("Extra source UV index is outside its packed owner");
-          auto &packed=next_extra_uv[(set-2)/2];if(packed.empty())packed.resize(count);
-          const size_t component=((set-2)%2)*2;for(size_t v=0;v<values->size();++v){packed[range.first_vertex+v][component]=values->at(v)[0];packed[range.first_vertex+v][component+1]=values->at(v)[1];}
-        }
+        if(geometry_changed)for(const auto &[set,values]:owner->extra_uv_sets)
+          pack_extra_uv(set,values->size(),[&](size_t vertex){return values->at(vertex);});
       }
 
       detail::validate_polygon_range(mesh.mesh,range,mesh.paint_coordinates,true,mesh.source_normals,mesh.source_tangents,mesh.normal_coordinates,true);
@@ -486,11 +500,20 @@ struct SurfaceRenderer::TextureState {
            present(maps->color_coverage)||present(maps->emission_coverage)||present(maps->baked_normal)||present(maps->baked_coverage)||present(maps->mtoon_normal)||maps->normal_projection)
           throw std::invalid_argument("Raw source preview marker contains derived material payload");
       }
+      // A transported glTF UV0 can use an ordinal also used by a typed-only
+      // role. PBR can sample the separate original UV0 stream directly.
+      const auto original_uv0=maps&&maps->overlay?maps->overlay->original_uv0():nullptr;
+      int original_uv0_carrier=-1;
+      if(original_uv0&&maps->source_maps)
+        for(const auto &[set,values]:maps->source_maps->extra_uv_sets)
+          if(values==original_uv0&&!values.owner_before(original_uv0)&&!original_uv0.owner_before(values))
+            original_uv0_carrier=int(set);
       auto slot=[&](int index,std::shared_ptr<const Image> image,const PaintSourceTexture&view,bool srgb){
         if(!image)return;
         view.validate(maps&&maps->source_maps?maps->source_maps->coordinate_count():source_uv1?2:1);image->validate();Key key{image.get(),srgb};auto sample=sampler(view);
         auto &desired=wanted[key];desired.owner=std::move(image);desired.mips|=mipmapped(sample);
-        wanted_samplers.insert(sample);plan[index]={key,sample,view.uv_transform,true,view.texcoord};
+        const int coordinate=view.texcoord==original_uv0_carrier?0:view.texcoord;
+        wanted_samplers.insert(sample);plan[index]={key,sample,view.uv_transform,true,coordinate};
       };
       if(range.normal_preview_proof&&!range.normal_preview_proof->matches(range.material_bindings,maps))throw std::invalid_argument("Normal GPU preview lost its exact independently authenticated owners");
       const bool sealed24=range.paint_sampling_attachment&&range.normal_preview_proof&&range.normal_preview_proof->matches(range.material_bindings,maps)&&
@@ -508,6 +531,27 @@ struct SurfaceRenderer::TextureState {
       } else if(auto previous=toons.find(material_key(range));!range.pbr_view&&previous!=toons.end() &&
                 previous->second.appearance==range.appearance && !previous->second.source)typed=previous->second.material;
       else if(!range.pbr_view)typed=retained_mtoon(range.appearance.get());
+      const MToonMaterial *coordinate_material=range.material_bindings&&range.material_bindings->has_mtoon?
+          &range.material_bindings->material:typed?&*typed:nullptr;
+      std::array<bool,8> authored_uv{};
+      if(coordinate_material&&range.appearance){
+        const auto &appearance=*range.appearance;
+        const ImportedPrimitive *primitive=nullptr;
+        for(size_t role=0;role<coordinate_material->textures.size();++role){
+          const auto &texture=coordinate_material->textures[role];
+          if(texture.index<0||role==size_t(MToonSlot::Matcap))continue;
+          const int coordinate=mtoon_coordinate(texture,7);
+          if(coordinate<2||authored_uv[coordinate])continue;
+          if(!primitive)primitive=&detail::imported_sampling_primitive(appearance);
+          const auto *values=detail::imported_uv_set(*primitive,coordinate);
+          if(!values||values->size()!=primitive->mesh.positions.size())
+            throw std::invalid_argument("MToon draw role lacks its authored coordinate set");
+          if(geometry_changed)
+            pack_extra_uv(uint32_t(coordinate),appearance.source_vertices.size(),
+                          [&](size_t vertex){return values->at(appearance.source_vertices.at(vertex));});
+          authored_uv[coordinate]=true;
+        }
+      }
       if(range.source_normal_only && ((typed && typed->parameters.normal_enabled && typed->parameters.normal_scale!=0 && typed->textures[size_t(MToonSlot::Normal)].index>=0) ||
           (!typed && maps && maps->source_maps && maps->source_maps->normal.image && maps->source_maps->normal_scale!=0)))
         throw std::invalid_argument("Normal-mapped source material requires retained tangent authority");
@@ -538,7 +582,7 @@ struct SurfaceRenderer::TextureState {
           if(role!=int(MToonSlot::Matcap)){
             const int coordinate=mtoon_coordinate(t,7);
             needs_uv1|=coordinate==1;
-            if(coordinate>=2&&(!maps||maps->overlay||!maps->source_maps||
+            if(coordinate>=2&&!authored_uv[coordinate]&&(!maps||maps->overlay||!maps->source_maps||
                 !maps->source_maps->extra_uv_sets.contains(uint32_t(coordinate))))
               throw std::invalid_argument("MToon draw role lacks its original additional coordinates");
           }
