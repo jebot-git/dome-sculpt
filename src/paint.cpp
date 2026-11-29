@@ -3934,7 +3934,7 @@ private:
 
 void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &source,
     PaintedMesh &replacement, RetopoTransfer &transfer,bool prepared_normals,const TextureSetView *retained,
-    const SculptObject *imported,bool mapped_roles) {
+    const SculptObject *source_object,bool mapped_roles) {
   const auto &old_domain = source.texture_set_domain_;
   const auto &new_domain = replacement.texture_set_domain_;
   if (bool(old_domain) != bool(new_domain) || (old_domain && old_domain->set() != new_domain->set()))
@@ -3971,26 +3971,27 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     }
   }
   const auto &from = read ? *read : source;
+  const bool wrap_imported_paint=source_object && source_object->appearance;
   std::optional<ImportedRetopoPbr> raw;
-  if (imported && !mapped_roles) {
-    const auto &binding=imported->material_bindings;
-    if (!transfer.first_patch() || prepared_normals || retained || old_domain || imported->painted.get()!=&source ||
-        !imported->appearance || !from.source_maps_ || !from.valid_source_sampling_attachment() ||
-        (from.baked_&&!from.source_sampling_prepared()) || !binding || binding->has_mtoon || imported->material.toon)
+  if (source_object && !mapped_roles) {
+    const auto &binding=source_object->material_bindings;
+    if (!transfer.first_patch() || prepared_normals || retained || old_domain || source_object->painted.get()!=&source ||
+        !source_object->appearance || !from.source_maps_ || !from.valid_source_sampling_attachment() ||
+        (from.baked_&&!from.source_sampling_prepared()) || !binding || binding->has_mtoon || source_object->material.toon)
       throw std::invalid_argument("Retopology requires an original imported PBR field with its frame and images");
     from.source_maps_->validate_surface(from.mesh());
     const AffineInteractionFrame placement(transfer.previous_metric());
-    auto normals=source_bake_normals(*imported,{}, {transfer.remaining_bytes(),transfer.cancelled(),&placement});
+    auto normals=source_bake_normals(*source_object,{}, {transfer.remaining_bytes(),transfer.cancelled(),&placement});
     if (!normals || !normals.accepts_filtered_textures())
       throw std::invalid_argument("Retopology lost the original imported normal frame");
     transfer.reserve(from.mesh().indices.size(),sizeof(NormalBakeVertex));
     transfer.reserve(from.mesh().positions.size(),sizeof(std::array<float,4>));
-    raw.emplace(ImportedRetopoPbr{imported->material,from.mesh(),*from.source_maps_,std::move(normals),
-        source_vertex_colors(imported->appearance.get(),from.mesh().positions.size(),transfer.cancelled())});
+    raw.emplace(ImportedRetopoPbr{source_object->material,from.mesh(),*from.source_maps_,std::move(normals),
+        source_vertex_colors(source_object->appearance.get(),from.mesh().positions.size(),transfer.cancelled())});
   }
   if (from.in_stroke() || (from.source_maps_ && !raw && !mapped_roles) || (from.sampling_attachment_ && !prepared_normals && !retained_preview) ||
       bool(from.color_projection_) != bool(replacement.color_projection_) || from.normal_projection_ ||
-      (!retained_preview && !raw && !imported && !mapped_roles && from.surface_->options.policy != PaintUvPolicy::Strict))
+      (!retained_preview && !raw && !source_object && !mapped_roles && from.surface_->options.policy != PaintUvPolicy::Strict))
     throw std::invalid_argument("Retopology cannot reproject this retained material grid yet");
   const bool resolved_color = bool(replacement.color_projection_);
   const auto bake = from.baked_;
@@ -4184,7 +4185,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
         }
         points.reserve(capacity);
       }
-      return {triangles,from.surface_->padding,true,!imported};
+      return {triangles,from.surface_->padding,true,!wrap_imported_paint};
     };
     const bool sampled=bake||raw||retained_preview||!writable.empty();
     bool needs_taps=!gpu&&(bake||!writable.empty());
@@ -4264,7 +4265,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
       if (!texel.covered()) return;
       const auto hit = matches.at(at);
       if (!hit) {
-        if (imported) throw std::invalid_argument("A retopology texel falls outside the original imported material surface");
+        if (source_object) throw std::invalid_argument("A retopology texel falls outside the guide's authored material surface");
         return;
       }
       ++hits;
@@ -4279,7 +4280,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
           for(size_t axis=0;axis<2;++axis)
             uv[axis]+=value[axis]*hit->barycentric[corner];
         }
-        taps=paint_bilinear_taps(from.resolution(),uv,from.surface_->padding,bool(imported));
+        taps=paint_bilinear_taps(from.resolution(),uv,from.surface_->padding,wrap_imported_paint);
       }
       samples.push_back({at,taps,tint,*hit});
       if(points.capacity()){
@@ -4584,7 +4585,7 @@ std::array<float,4> retopo_toon_normal(std::array<float,4> encoded,Vec3 world,
 std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::reproject_retopology_roles(
     const PaintedMesh &from,PaintedMesh &replacement,const Material &current,
     const std::shared_ptr<const SourceMaterialBindings> &binding,RetopoTransfer &transfer,
-    const SculptObject *imported,const SculptObject *refined_base) {
+    const SculptObject *framed_source,const SculptObject *refined_base) {
   const MToonMaterial unset;
   const bool typed=binding&&binding->has_mtoon;
   const auto &material=typed?binding->material:unset;
@@ -4596,7 +4597,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   const bool shared_shade=typed&&mtoon_shared_shade(*binding);
   const auto &core=from.source_maps();
   const auto *base_paint=refined_base?refined_base->painted.get():nullptr;
-  if(refined_base && (typed || imported || !transfer.first_patch() || !core || !base_paint ||
+  if(refined_base && (typed || framed_source || !transfer.first_patch() || !core || !base_paint ||
       !base_paint->source_maps() ||
       base_paint->mesh().indices.size()!=from.mesh().indices.size() ||
       !refined_base->material_bindings || !refined_base->material_bindings->normal_frames ||
@@ -4609,12 +4610,14 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     projected_color.wrap_s=projected_color.wrap_t=33071;
     projected_color.min_filter=projected_color.mag_filter=9729;
   }
-  if (imported && (!typed || !transfer.first_patch() || imported->painted.get()!=&from ||
-      imported->material_bindings!=binding || !imported->appearance || !core || from.baked() ||
+  if (framed_source && (!typed || !transfer.first_patch() || framed_source->painted.get()!=&from ||
+      framed_source->material_bindings!=binding || !core || from.baked() ||
+      (!framed_source->appearance && (!from.source_sampling_prepared() ||
+       !binding->uv_origin || !binding->uv_origin->material)) ||
       from.paint_sampling_domain() || from.color_projection() || from.normal_projection() ||
       !from.valid_source_sampling_attachment() || !binding->normal_frames || animated))
-    throw std::invalid_argument("Imported MToon retopology requires original static sampling and frames without a prior Bake");
-  const bool synthesize_normal=imported && (!parameters.normal_enabled || !binding->roles[normal].image);
+    throw std::invalid_argument("MToon retopology requires original static sampling and authored frames without a prior Bake");
+  const bool synthesize_normal=framed_source && (!parameters.normal_enabled || !binding->roles[normal].image);
   std::vector<size_t> roles;
   uint32_t resolution=replacement.resolution();
   for (size_t role=0;typed&&role<binding->roles.size();++role) {
@@ -4634,15 +4637,20 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     transfer.reserve(base_paint->mesh().positions.size(),sizeof(std::array<float,4>));
     colors=refined_vertex_colors(base_paint->mesh(),*refined_base->material_bindings,transfer.cancelled());
   }
-  if (imported) {
+  if (framed_source) {
     transfer.reserve(from.mesh().positions.size(),sizeof(std::array<float,4>));
-    colors=source_vertex_colors(imported->appearance.get(),from.mesh().positions.size(),transfer.cancelled());
+    if (framed_source->appearance)
+      colors=source_vertex_colors(framed_source->appearance.get(),from.mesh().positions.size(),transfer.cancelled());
+    else if (binding->normal_frames->vertex_colors) {
+      transfer.reserve(from.mesh().positions.size(),sizeof(uint32_t));
+      colors=refined_vertex_colors(from.mesh(),*binding,transfer.cancelled());
+    }
     if (!colors.empty() && std::ranges::all_of(colors,[](const auto &color){return color==std::array{1.f,1.f,1.f,1.f};}))
       colors.clear();
     if (!colors.empty()) for (const auto &layer:from.layers_) for (const auto &tile:layer.tiles) {
       paint_compute::checkpoint(transfer.cancelled());
       if (tile && std::ranges::any_of(tile->pixels,[](const auto &pixel){return pixel.data[9] && pixel.data[13];}))
-        throw std::invalid_argument("Imported MToon with vertex tint and colour paint needs independent PBR tint coordinates");
+        throw std::invalid_argument("MToon with vertex tint and colour paint needs independent PBR tint coordinates");
     }
   }
   std::vector<size_t> core_fields;
@@ -4651,7 +4659,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     for (size_t i=0;i<core_roles.size();++i) {
       const auto &view=(i==0?base_maps:core).get()->*core_roles[i];
       if (view.image) resolution=std::max({resolution,view.image->width,view.image->height});
-      if (view.image || (i==0&&(!colors.empty()||projected_color.image)) || (i==3&&imported)) core_fields.push_back(i);
+      if (view.image || (i==0&&(!colors.empty()||projected_color.image)) || (i==3&&framed_source)) core_fields.push_back(i);
     }
   }
   if (roles.empty() && core_fields.empty()) return binding;
@@ -4681,10 +4689,10 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   const AffineInteractionFrame previous(transfer.previous_metric()), next(transfer.replacement_metric());
   auto logical=from.source_sampling_prepared()?PaintOverlayFactory::source_coordinates(from):
       std::array<std::shared_ptr<const std::vector<ToonUv>>,2>{nullptr,core?core->uv1:nullptr};
-  if (imported && !logical[1] && std::ranges::any_of(roles,[&](size_t slot){
+  if (framed_source && framed_source->appearance && !logical[1] && std::ranges::any_of(roles,[&](size_t slot){
         return binding->roles[slot].image && mtoon_coordinate(material.textures[slot])==1;
       })) {
-    const auto &appearance=*imported->appearance;
+    const auto &appearance=*framed_source->appearance;
     if (!appearance.asset || appearance.source_vertices.size()!=from.mesh().positions.size())
       throw std::invalid_argument("MToon UV1 needs its original primitive vertex identities");
     const ImportedPrimitive *primitive=nullptr;
@@ -4714,14 +4722,14 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     if (!set) return from.mesh().uv;
     throw std::invalid_argument("MToon retopology requires the authored UV1 stream");
   };
-  auto original_normals=imported?source_bake_normals(*imported,{},
+  auto original_normals=framed_source?source_bake_normals(*framed_source,{},
       {transfer.remaining_bytes(),transfer.cancelled(),&previous,logical[1]}):SourceBakeNormalResolver{};
-  if (imported && (!original_normals || !original_normals.accepts_filtered_textures()))
-    throw std::invalid_argument("Imported MToon retopology lost the author normal frames");
-  if (imported) transfer.reserve(from.mesh().indices.size(),2*sizeof(NormalBakeVertex));
+  if (framed_source && (!original_normals || !original_normals.accepts_filtered_textures()))
+    throw std::invalid_argument("MToon retopology lost its authored normal frames");
+  if (framed_source) transfer.reserve(from.mesh().indices.size(),2*sizeof(NormalBakeVertex));
   const MToonTexture identity;
   const auto normal_slot=legacy?size_t(MToonSlot::Base):normal;
-  const bool reorient=imported || (typed && binding->roles[normal].image && parameters.normal_enabled);
+  const bool reorient=framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled);
   const bool core_normal=std::ranges::find(core_fields,3)!=core_fields.end();
   const bool draws_back=typed&&(current.double_sided!=binding->native_reference.double_sided
       ?current.double_sided:parameters.cull!=MToonCull::Back);
@@ -4729,12 +4737,12 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       (parameters.outline!=MToonOutline::None && parameters.outline_width>0 &&
        parameters.outline_cull!=MToonCull::Back));
   std::vector<RetopoToonDerivative> old_derivatives,new_derivatives;
-  if (reorient && !imported)
+  if (reorient && !framed_source)
     old_derivatives=retopo_toon_derivatives(old_mesh,previous,RetopoToonUv(material.textures[normal_slot]),transfer);
   if (reorient || core_normal)
     new_derivatives=retopo_toon_derivatives(new_mesh,next,RetopoToonUv(identity),transfer);
   auto result=typed?std::make_shared<SourceMaterialBindings>():nullptr;
-  if (imported) {
+  if (framed_source) {
     result->material=material;
     result->roles=binding->roles;
     result->native_reference=binding->native_reference;
@@ -4796,9 +4804,9 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   std::array<RetopoImageBatch::Role,projected_slot+1> source_roles{};
   for (const auto role:roles) if (!coordinates[role].empty())
     source_roles[role]={&binding->roles[role],material.textures[role].encoding==MToonEncoding::Srgb};
-  for (const auto i:core_fields) if (i!=3 || !imported)
+  for (const auto i:core_fields) if (i!=3 || !framed_source)
     source_roles[core_start+i]={&((i==0?base_maps:core).get()->*core_roles[i]),i==0 || i==2};
-  if (imported) {
+  if (framed_source) {
     source_roles[authored_start]={&core->normal,false};
     if (parameters.normal_enabled && material.textures[normal].index>=0)
       source_roles[authored_start+1]={&binding->roles[normal],false};
@@ -4841,7 +4849,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
           target=retopo_toon_frame(new_mesh,next,new_derivatives[texel.face],texel.face,{w[0],w[1],1-w[0]-w[1]});
         std::array<Vec3,2> authored{};
         std::optional<Vec3> authored_back;
-        if (imported) {
+        if (framed_source) {
           const SourceBakeNormalResolver::FilteredTextures encoded{
               filter->value(authored_start,i),filter->value(authored_start+1,i)};
           authored=original_normals.with_filtered_textures(hit.triangle,hit.barycentric,encoded);
@@ -4853,7 +4861,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
           if (role==normal && reorient) {
             auto direction=authored[1];
             auto back=authored_back;
-            if (!imported) {
+            if (!framed_source) {
               const auto frame=retopo_toon_frame(old_mesh,previous,old_derivatives[hit.triangle],hit.triangle,hit.barycentric);
               const auto normal_map=mtoon_normal_map({value[0],value[1],value[2]},parameters.normal_scale);
               direction=frame.mapped(normal_map);
@@ -4867,7 +4875,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
           auto value=filter->value(core_start+channel,i,core_default(channel));
           if (channel==3) {
             auto direction=authored[0];
-            if (!imported) {
+            if (!framed_source) {
               Vec3 n{};
               for (size_t c=0;c<3;++c)
                 n+=placed_normal(previous,old_mesh.normals[old_mesh.indices[size_t(hit.triangle)*3+c]])*hit.barycentric[c];
@@ -4900,8 +4908,8 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       if (!texel.covered() && surface.padding[index]>=0) continue;
       const auto hit=texel.covered()?matches.at(index):nullptr;
       if (!hit) {
-        if (texel.covered() && imported)
-          throw std::invalid_argument("A patch texel is outside the imported MToon source surface");
+        if (texel.covered() && framed_source)
+          throw std::invalid_argument("A patch texel is outside the authored MToon source surface");
         for (const auto role:roles)
           write(*images[role],index,mtoon_default_texel(MToonSlot(role)),material.textures[role].encoding==MToonEncoding::Srgb);
         for (const auto i:core_fields) write(*core_images[i],index,core_default(i),i==0 || i==2);
@@ -4912,7 +4920,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
         samples.reserve(filter->capacity());
       }
       ++hits;
-      transfer.work(20*(roles.size()+core_fields.size())+(reorient?48:0)+(imported?96:0));
+      transfer.work(20*(roles.size()+core_fields.size())+(reorient?48:0)+(framed_source?96:0));
       samples.push_back({index,*hit});
       if (samples.size()==filter->capacity()) flush();
     }

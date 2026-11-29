@@ -764,7 +764,7 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
   fixture.j["extensionsUsed"]={"KHR_texture_transform"};
   if(toon){
     material["normalTexture"]["texCoord"]=0;
-    if(toon==2){
+    if(toon>=2){
       pbr.erase("metallicRoughnessTexture");
       material.erase("occlusionTexture");
     }
@@ -774,6 +774,12 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
           {"extensions",{{"KHR_texture_transform",{{"rotation",.41f},{"offset",{.13f,-.19f}}}}}}}},
         {"outlineWidthMode","worldCoordinates"},{"outlineWidthFactor",.008f},
         {"uvAnimationScrollXSpeedFactor",toon==2?.19f:0.f}};
+    if(toon==3){
+      material["doubleSided"]=false;
+      auto &typed=material["extensions"]["VRMC_materials_mtoon"];
+      typed.erase("outlineWidthMode");
+      typed.erase("outlineWidthFactor");
+    }
     fixture.j["extensionsUsed"].push_back("VRMC_materials_mtoon");
   }
   fixture.j["nodes"][0]["children"]=skin?import_fixture::Json{1,3}:import_fixture::Json{1};
@@ -1807,15 +1813,10 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool
   }
 }
 
-void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
-  std::filesystem::create_directories(out);
-  auto source=baked?baked_polygon_fixture(out/"original.glb",false,true,true,true):
-                    refined_polygon_fixture(out/"original.glb");
-  const auto id=source.active().id;
-  const auto original=source.encode();
+RetopoMesh refined_guide_patch(const Scene &source){
   const auto &rest=source.active().painted->mesh();
   const auto pose=source.active().deformation->preview(rest);
-  const auto world=source.world_matrix(id);
+  const auto world=source.world_matrix(source.active().id);
   RetopoMesh patch;
   // Span both sides of the discontinuous source RGBA along separate charts.
   std::array<uint32_t,2> faces{};
@@ -1839,6 +1840,19 @@ void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
     }
     patch.add_face(vertices);
   }
+  return patch;
+}
+
+void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
+  std::filesystem::create_directories(out);
+  auto source=baked?baked_polygon_fixture(out/"original.glb",false,true,true,true):
+                    refined_polygon_fixture(out/"original.glb");
+  const auto id=source.active().id;
+  const auto original=source.encode();
+  const auto &rest=source.active().painted->mesh();
+  const auto pose=source.active().deformation->preview(rest);
+  const auto world=source.world_matrix(id);
+  const auto patch=refined_guide_patch(source);
   auto cancelled=source.snapshot();
   size_t polls=0;
   check(refuses([&]{publish_retopology(cancelled,patch,id,{},[&]{return ++polls>30;});},"cancelled")&&
@@ -1962,6 +1976,181 @@ void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
     const auto editable=out/"patch-editable.glb";
     document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
     check(Scene::load(editable).encode()==scene.encode(),"Editable GLB retains both authoring endpoints on cold Open");
+  }
+}
+
+enum class RetopoToonCase { ColorPaint, Tint, TintedEmission, Animated, TintedColorPaint, TwoSided };
+
+Scene refined_mtoon_retopology_guide(const std::filesystem::path &file,RetopoToonCase mode){
+  const bool tint=mode!=RetopoToonCase::ColorPaint && mode!=RetopoToonCase::TwoSided;
+  const bool color=mode==RetopoToonCase::ColorPaint || mode==RetopoToonCase::TintedColorPaint;
+  const int material=mode==RetopoToonCase::Animated?2:mode==RetopoToonCase::TwoSided?4:3;
+  auto source=imported_fixture(file,color,color,tint,false,false,material);
+  const auto id=source.active().id;
+  for(const auto &object:source.objects())if(object.id!=id)source.object(object.id).visible=false;
+  ShapeKeyEdit edit;
+  edit.action=ShapeKeyAction::Mirror;
+  edit.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  edit.name="Retopology guide";
+  author_shapekey(source,id,edit);
+  if(mode==RetopoToonCase::TintedEmission)add_polygon_hdr_paint(source.active());
+  return source;
+}
+
+void refined_mtoon_retopology_workflow(const std::filesystem::path &out,RetopoToonCase mode){
+  std::filesystem::create_directories(out);
+  auto source=refined_mtoon_retopology_guide(out/"original.glb",mode);
+  const auto &guide=source.active();
+  const auto &input=*guide.material_bindings;
+  const auto id=guide.id;
+  const auto before=source.encode();
+  const auto patch=refined_guide_patch(source);
+  std::string_view refusal;
+  if(mode==RetopoToonCase::Animated)refusal="requires original static sampling";
+  if(mode==RetopoToonCase::TintedColorPaint)refusal="needs independent PBR tint coordinates";
+  if(mode==RetopoToonCase::TwoSided)refusal="cannot preserve the typed normal frame within its angular bound";
+  if(!refusal.empty()){
+    auto scene=source.snapshot();
+    check(refuses([&]{publish_retopology(scene,patch,id,{});},refusal)&&scene.encode()==before,
+          "An unrepresentable material transfer leaves the complete guide unchanged");
+    return;
+  }
+  auto scene=source.snapshot();
+  size_t polls=0;
+  check(refuses([&]{publish_retopology(scene,patch,id,{},[&]{return ++polls>30;});},"cancelled")&&
+        scene.encode()==before,"Cancelling refined MToon retopology leaves the complete guide unchanged");
+  const auto target=publish_retopology(scene,patch,id,{});
+  const auto &object=scene.active();
+  check(object.retopology&&object.material_bindings&&object.painted&&object.painted->source_maps(),
+        "Apply publishes a typed material, Core role maps and editable patch");
+  const auto &output=*object.material_bindings;
+  const auto &paint=*object.painted;
+  const auto &hidden=scene.object(id);
+  check(object.id==target&&object.retopology->source==id&&!hidden.visible&&
+        hidden.material_bindings==guide.material_bindings&&hidden.shape_source==guide.shape_source&&
+        hidden.painted->mesh_owner()==guide.painted->mesh_owner()&&hidden.deformation==guide.deformation,
+        "Apply keeps the complete refined guide and Shape Restore beneath a separate patch");
+  const auto shade=size_t(MToonSlot::Shade),base=size_t(MToonSlot::Base),normal=size_t(MToonSlot::Normal);
+  check(output.has_mtoon&&!output.normal_frames&&!output.uv_origin&&
+        output.material.gpu_parameters()==input.material.gpu_parameters()&&
+        output.physical_emission==input.physical_emission&&paint.source_maps()->normal.image&&
+        output.roles[normal].image&&output.roles[base].image&&output.roles[shade].image&&
+        mtoon_coordinate(output.material.textures[shade])==0&&
+        output.material.textures[shade].rotation==0&&!paint.source_maps()->uses_alternate_uv(),
+        "The native patch has independent MToon and Core PBR textures on its new UV0");
+  const auto populated=[&](const PaintLayer &layer){
+    if(mode==RetopoToonCase::TintedEmission)
+      return std::ranges::any_of(layer.emission_tiles,[](const auto &tile){return bool(tile);});
+    return std::ranges::any_of(layer.tiles,[](const auto &tile){
+      return tile&&std::ranges::any_of(tile->pixels,[](const auto &pixel){return pixel.data[9]&&pixel.data[13];});
+    });
+  };
+  const bool visible_paint=std::ranges::any_of(paint.layers(),[&](const auto &layer){return layer.visible&&populated(layer);});
+  const bool hidden_paint=std::ranges::any_of(paint.layers(),[&](const auto &layer){return !layer.visible&&populated(layer);});
+  check(std::ranges::equal(paint.layers(),guide.painted->layers(),[](const auto &a,const auto &b){
+          return a.id==b.id&&a.name==b.name&&a.visible==b.visible&&a.opacity==b.opacity;
+        })&&visible_paint==(mode!=RetopoToonCase::Tint)&&hidden_paint==visible_paint,
+        "Layer identities, visibility and authored content survive projection");
+  const auto &rest=guide.painted->mesh();
+  const auto logical=PaintOverlayFactory::source_coordinates(*guide.painted);
+  check(logical[0]&&logical[1]&&guide.painted->source_sampling_authored_uv1()&&
+        !guide.painted->source_sampling_original()->source_maps()->uv1,
+        "The guide's original UV1 stream is owned only by the authored MToon role");
+  const auto guide_world=source.world_matrix(id);
+  const auto patch_world=scene.world_matrix(target);
+  const AffineInteractionFrame frame(guide_world);
+  const auto source_normals=source_bake_normals(guide,{},
+      {256*1024*1024,{},&frame,logical[1]});
+  const auto pose=guide.deformation->preview(rest);
+  const SurfaceQuery query(pose);
+  const auto colors=input.normal_frames->vertex_colors?refined_vertex_colors(rest,input):std::vector<PolygonRgba>{};
+  const auto &mesh=paint.mesh();
+  const auto &image=*output.roles[shade].image;
+  const auto uv_at=[&](std::span<const std::array<float,2>> uv,const SurfaceHit &hit){
+    std::array<float,2> result{};
+    for(size_t c=0;c<3;++c)
+      for(size_t axis=0;axis<2;++axis)result[axis]+=uv[rest.indices[3*hit.triangle+c]][axis]*hit.barycentric[c];
+    return result;
+  };
+  double shade_error=0,alpha_error=0;
+  float normal_dot=1;
+  size_t samples=0,distinct_alpha=0;
+  for(size_t c=0;c<mesh.indices.size();c+=3){
+    std::array<std::array<float,2>,3> uv;
+    std::array<Vec3,3> corners;
+    for(size_t k=0;k<3;++k){uv[k]=mesh.uv[mesh.indices[c+k]];corners[k]=mesh.positions[mesh.indices[c+k]];}
+    const float ux=uv[1][0]-uv[0][0],uy=uv[1][1]-uv[0][1],vx=uv[2][0]-uv[0][0],vy=uv[2][1]-uv[0][1];
+    const float determinant=ux*vy-uy*vx;
+    const auto basis=polygon_geometry_frame(corners,uv,patch_world).basis;
+    for(uint32_t y=0;y<image.height;++y)for(uint32_t x=0;x<image.width;++x){
+      const auto u=(x+.5f)/image.width,v=(y+.5f)/image.height;
+      const float s=u-uv[0][0],t=v-uv[0][1];
+      const float b=(s*vy-t*vx)/determinant,d=(t*ux-s*uy)/determinant,a=1-b-d;
+      if(std::min({a,b,d})<.12f)continue;
+      const auto local=corners[0]*a+corners[1]*b+corners[2]*d;
+      const auto p=patch_world.point({local.x,local.y,local.z});
+      const auto nearest=query.nearest_result({float(p[0]),float(p[1]),float(p[2])},guide_world,
+                                              SurfaceQueryOptions{.closest_maximum=.005f});
+      if(!nearest)throw std::runtime_error("Patch sample is outside the posed guide");
+      const auto &hit=nearest->surface;
+      const auto at=mtoon_uv(input.material,MToonSlot::Shade,uv_at(*logical[1],hit),0);
+      const auto expected=sample_source_texture(input.roles[shade],at[0],at[1],true);
+      const auto actual=sample_source_texture(output.roles[shade],u,v,true);
+      for(size_t k=0;k<4;++k)shade_error=std::max(shade_error,std::abs(double(actual[k])-expected[k]));
+      const auto &maps=*guide.painted->source_maps();
+      const auto original_alpha=sample_surface_texture(rest,maps,maps.color,hit.triangle,hit.barycentric,true)[3];
+      float tint=1;
+      if(!colors.empty()){
+        tint=0;
+        for(size_t k=0;k<3;++k)tint+=colors[rest.indices[3*hit.triangle+k]][3]*hit.barycentric[k];
+      }
+      const auto actual_alpha=sample_source_texture(paint.source_maps()->color,u,v,true)[3];
+      alpha_error=std::max(alpha_error,std::abs(double(actual_alpha)-original_alpha*tint));
+      const auto typed_alpha=sample_source_texture(output.roles[base],u,v,true)[3];
+      distinct_alpha+=std::abs(actual_alpha-typed_alpha)>.1f;
+      const auto pixel=sample_source_texture(output.roles[normal],u,v,false);
+      const auto tangent=mtoon_normal_map({pixel[0],pixel[1],pixel[2]},output.material.parameters.normal_scale);
+      const auto projected=normalized(basis.t*tangent.x+basis.b*tangent.y+basis.n*tangent.z);
+      normal_dot=std::min(normal_dot,dot(projected,source_normals(hit.triangle,hit.barycentric)[1]));
+      ++samples;
+    }
+  }
+  std::cout<<"REFINED_MTOON_RETOPO samples="<<samples<<" shade_error="<<shade_error<<" alpha_error="<<alpha_error
+           <<" distinct_alpha="<<distinct_alpha<<" min_normal_dot="<<normal_dot<<std::endl;
+  check(samples>100&&shade_error<.012&&alpha_error<.012&&normal_dot>.999f&&
+        (colors.empty()||distinct_alpha>100),
+        "Patch texels agree with authored UV1, posed MToon normals and Core vertex alpha");
+  const auto native=out/"patch.dsculpt";scene.save(native);
+  auto reopened=Scene::load(native);
+  check(reopened.encode()==scene.encode(),"Native Open restores both authoring endpoints exactly");
+  auto next=patch;next.subdivide_edge(next.edges().begin()->first);
+  publish_retopology(reopened,next,id,{});
+  check(reopened.active().retopology->topology.vertices().size()>patch.vertices().size()&&
+        reopened.active().material_bindings->has_mtoon&&
+        reopened.active().painted->source_maps()->color.image,
+        "A subsequent topology edit reprojects the native typed patch again");
+  Document document;document.replace(scene.snapshot());
+  const auto editable=out/"patch-editable.glb";
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(editable).encode()==scene.encode(),"Editable GLB restores the refined guide, typed patch and editable paint");
+  if(mode==RetopoToonCase::Tint){
+    const auto standard=out/"patch-standard.glb";
+    document.export_asset(standard).get();
+    cgltf_options options{};
+    cgltf_data *data=nullptr;
+    const auto parsed=cgltf_parse_file(&options,standard.c_str(),&data);
+    std::unique_ptr<cgltf_data,decltype(&cgltf_free)> exported(data,&cgltf_free);
+    check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,standard.c_str())==cgltf_result_success&&
+          cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
+          "Independent glTF validates the visible Standard patch");
+    const auto &primitive=data->meshes[0].primitives[0];
+    check(primitive.mappings_count==1&&primitive.material&&primitive.mappings[0].material&&
+          primitive.mappings[0].material!=primitive.material&&
+          cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0)&&
+          std::ranges::any_of(std::span(primitive.mappings[0].material->extensions,
+                                       primitive.mappings[0].material->extensions_count),[](const auto &extension){
+            return std::string_view(extension.name)=="VRMC_materials_mtoon";
+          }),"Standard GLB emits a typed MToon variant alongside the independent tinted Core material");
   }
 }
 
@@ -2498,6 +2687,45 @@ int main(int argc,char **argv) try {
     const auto out=std::filesystem::path(argv[2]);
     refined_mtoon_workflow(out/"painted",1);
     refined_mtoon_workflow(out/"typed-only-uv1",2);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-retopology"){
+    const auto out=std::filesystem::path(argv[2]);
+    refined_mtoon_retopology_workflow(out/"painted",RetopoToonCase::ColorPaint);
+    refined_mtoon_retopology_workflow(out/"tinted",RetopoToonCase::Tint);
+    refined_mtoon_retopology_workflow(out/"tinted-hdr",RetopoToonCase::TintedEmission);
+    refined_mtoon_retopology_workflow(out/"animated",RetopoToonCase::Animated);
+    refined_mtoon_retopology_workflow(out/"tinted-color-paint",RetopoToonCase::TintedColorPaint);
+    refined_mtoon_retopology_workflow(out/"two-sided",RetopoToonCase::TwoSided);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"){
+    auto file=std::filesystem::path(argv[2]);file.replace_extension(".glb");
+    auto fixture=refined_mtoon_retopology_guide(file,RetopoToonCase::ColorPaint);
+    auto &guide=fixture.active();
+    guide.group=0;
+    guide.affine_edit.reset();
+    guide.transform.position={0,0,0};
+    guide.transform.scale=4;
+    fixture.save(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-mtoon-retopology-ui"){
+    const auto before=Scene::load(argv[2]),after=Scene::load(argv[3]);
+    const auto &guide=before.active(),&patch=after.active(),&retained=after.object(guide.id);
+    check(patch.retopology&&patch.retopology->source==guide.id&&patch.retopology->topology.faces().size()==1&&
+          patch.material_bindings&&patch.painted&&patch.painted->source_maps()&&retained.material_bindings&&retained.deformation&&
+          after.objects().size()==before.objects().size()+1&&!retained.visible&&retained.shape_source&&
+          retained.material_bindings->material.encode()==guide.material_bindings->material.encode()&&
+          retained.deformation->morph_weights==guide.deformation->morph_weights,
+          "The saved native patch retains the original MToon guide, pose and Shape Restore");
+    const auto &paint=*patch.painted;
+    const auto &binding=*patch.material_bindings;
+    check(binding.has_mtoon&&binding.roles[size_t(MToonSlot::Shade)].image&&
+          binding.roles[size_t(MToonSlot::Normal)].image&&paint.source_maps()->normal.image&&
+          std::ranges::equal(paint.layers(),guide.painted->layers(),[](const auto &a,const auto &b){
+            return a.id==b.id&&a.name==b.name&&a.visible==b.visible&&a.opacity==b.opacity;
+          }),"Native Apply saves the independent projected material roles and editable layers");
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--xr-refined-mtoon-fixture"){

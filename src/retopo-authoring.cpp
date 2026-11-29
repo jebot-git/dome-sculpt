@@ -1325,12 +1325,16 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
         (sets->primary_source() || std::ranges::any_of(sets->additional(),[](const auto &field) { return bool(field.source); }));
     const bool project_materials = previous.id == source && sets && !previous.appearance &&
         (retained || (!sets->topology()->polygon_ids() && detail::texture_set_editable_fields(previous)));
-    const bool imported = previous.id == source && !sets && previous.mesh_active && previous.painted &&
-        previous.appearance && previous.painted->source_maps() && previous.material_bindings &&
-        (!previous.material.toon || previous.material_bindings->has_mtoon);
-    const bool native = previous.id == source && !sets && previous.mesh_active && previous.painted &&
-        !previous.appearance && (detail::TextureSetPaintAccess::has_authored_layers(*previous.painted) ||
-                                  previous.material_bindings || previous.bake_recipe || previous.painted->source_maps());
+    const auto &binding = previous.material_bindings;
+    const bool source_mesh = previous.id == source && !sets && previous.mesh_active && previous.painted;
+    const bool imported = source_mesh && previous.appearance && previous.painted->source_maps() && binding &&
+        (!previous.material.toon || binding->has_mtoon);
+    const bool refined_toon = source_mesh &&
+        !previous.appearance && binding && binding->has_mtoon && binding->normal_frames &&
+        binding->uv_origin && binding->uv_origin->material && previous.painted->source_sampling_prepared();
+    const bool native = source_mesh && !previous.appearance &&
+        (detail::TextureSetPaintAccess::has_authored_layers(*previous.painted) ||
+         binding || previous.bake_recipe || previous.painted->source_maps());
     if (native && previous.polygon && previous.polygon->colors)
       throw std::invalid_argument("Retopology needs a source adapter for the guide's authored corner colors");
     const auto resolution = project_materials || imported || native ? previous.painted->resolution() : 512;
@@ -1338,12 +1342,11 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     PaintSurfaceOptions options;
     options.cancelled = cancelled;
     painted = PaintedMesh::from_mesh(std::move(triangles.mesh), resolution, options);
-    if (imported) {
+    if (imported || refined_toon) {
       detail::RetopoTransferBudget budget(cancelled);
       budget.reserve(1,detail::TextureSetPaintAccess::working_bytes(*painted,resolution));
       detail::RetopoTransfer projection(previous.painted->mesh(),scene.world_matrix(source),staged.world_matrix(id),
           budget,{},true,previous.deformation.get());
-      const auto &binding=previous.material_bindings;
       if (binding->has_mtoon)
         material=detail::TextureSetPaintAccess::reproject_retopology_roles(*previous.painted,*painted,previous.material,binding,projection,&previous);
       detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,binding->has_mtoon);

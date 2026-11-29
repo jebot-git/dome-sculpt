@@ -4071,6 +4071,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-mtoon COMMAND dome-sculpt-key-mirror-refinement-test
     --refined-mtoon "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-mtoon")
   set_tests_properties(key-mirror-refinement-mtoon PROPERTIES TIMEOUT 180)
+  add_test(NAME key-mirror-refinement-mtoon-retopology COMMAND dome-sculpt-key-mirror-refinement-test
+    --refined-mtoon-retopology "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-mtoon-retopology")
+  set_tests_properties(key-mirror-refinement-mtoon-retopology PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)

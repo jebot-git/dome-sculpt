@@ -16,10 +16,10 @@ struct TextureSetPaintAccess {
   static void reproject_retopology(const PaintedMesh &from, PaintedMesh &replacement,
                                   RetopoTransfer &,bool prepared_normals=false,
                                   const TextureSetView *retained=nullptr,
-                                  const SculptObject *imported=nullptr,bool mapped_roles=false);
+                                  const SculptObject *source_object=nullptr,bool mapped_roles=false);
   static std::shared_ptr<const SourceMaterialBindings> reproject_retopology_roles(const PaintedMesh &from,
       PaintedMesh &replacement, const Material &, const std::shared_ptr<const SourceMaterialBindings> &, RetopoTransfer &,
-      const SculptObject *imported=nullptr,const SculptObject *refined_base=nullptr);
+      const SculptObject *framed_source=nullptr,const SculptObject *refined_base=nullptr);
   static std::shared_ptr<const BakedNormalField> reproject_retopology_normals(
       const PaintedMesh &from,const SourceMaterialBindings &before,
       const PaintedMesh &replacement,const SourceMaterialBindings &after,RetopoTransfer &,
