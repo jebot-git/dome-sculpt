@@ -111,7 +111,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       (source_space!=SourceMorphSpace::Native||!object.material_bindings||(!object.material_bindings->normal_frames&&!object.material_bindings->native_paint_sampling)))
     throw std::invalid_argument("Retained paint export requires its complete native normal/colour coordinate compiler");
   for(const auto &object:input_objects) {
-    if(!raw_authority&&detail::retains_mtoon_sampling(object.material_bindings.get()))
+    if(!raw_authority&&detail::retains_mtoon_sampling(object.material_bindings.get())&&
+       (normal_owner||material_policy!=GltfMaterialPolicy::Standard||!object.retopo_mtoon_export||
+        !object.retopo_mtoon_export->requires_paired_normals()))
       throw std::invalid_argument("Standard GLB needs a portable frame for the retained MToon atlas. Editable GLB preserves it.");
     const auto expected=material_paint_attachment(object.material_bindings.get());
     if(expected!=object.paint_sampling_attachment||expected.owner_before(object.paint_sampling_attachment)||object.paint_sampling_attachment.owner_before(expected))throw std::invalid_argument("Current paint export omitted or fabricated its own sampling attachment");
@@ -283,7 +285,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     std::optional<NormalFrameExport> prepared;
     if(input.material_bindings && input.material_bindings->normal_frames)prepared=normal_owner?normal_frame_export_vrm1(*normal_owner,input,cancelled):normal_frame_export(input,source_space,cancelled,source_space==SourceMorphSpace::Native);
-    else if(input.material_bindings&&input.material_bindings->native_paint_sampling)prepared=native_paint_export(input,source_space,cancelled);
+    else if(!bundles[object_index]&&input.material_bindings&&input.material_bindings->native_paint_sampling)prepared=native_paint_export(input,source_space,cancelled);
     else if(!bundles[object_index]&&native_mikk_texture(input))prepared=native_mikk_export(input,cancelled);
     const auto &o=prepared?prepared->surface:input;auto *frame=prepared?&*prepared:nullptr;
     GltfObjectIdentity emission;
@@ -962,7 +964,17 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     for(size_t role=0;role<roles.size();++role){
       stop();
       const auto &view=roles[role];
-      if(view.image)typed.textures[role].index=texture(*view.image,view);
+      if(view.image){
+        auto &slot=typed.textures[role];
+        slot.index=texture(*view.image,view);
+        if(role!=size_t(MToonSlot::Matcap)&&retains_mtoon_sampling(binding.get())){
+          const auto coordinate=retained_paint_sets.at(object);
+          if(!attributes.contains("TEXCOORD_"+std::to_string(coordinate)))
+            throw std::logic_error("Compiled MToon material lost its retained atlas accessor");
+          slot.texcoord=coordinate;
+          if(slot.transform_texcoord>=0)slot.transform_texcoord=int(coordinate);
+        }
+      }
     }
     if(compiled.portable_mtoon_normal_coordinates){
       const auto coordinate=retained_normal_sets.at(object);
@@ -1172,6 +1184,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(core_normal){
       PaintSourceTexture view;
       view.image=core_normal->image;
+      if(detail::retains_mtoon_sampling(object.material_bindings.get()))
+        view.texcoord=int(retained_paint_sets.at(i));
       view.wrap_s=view.wrap_t=33071;
       view.min_filter=view.mag_filter=9729;
       view.uv_transform[4]=core_normal->texture_offset[0];

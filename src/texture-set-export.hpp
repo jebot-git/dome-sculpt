@@ -61,6 +61,7 @@ private:
   RetopoMToonExport()=default;
   uint64_t object_=0;
   TextureSetView field_;
+  std::shared_ptr<const DeformationState> deformation_;
 };
 std::optional<PortableMToonSetPaint> compile_mtoon_set_paint(
     const TextureSetView &,const TextureSetExportField &,const MToonMaterial &,

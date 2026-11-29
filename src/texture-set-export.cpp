@@ -19,6 +19,8 @@
 #include "affine-interaction.hpp"
 #include "normal-bake-encoding.hpp"
 #include "mtoon-normal-raster.hpp"
+#include "native-paint-bake.hpp"
+#include "native-paint-sampling.hpp"
 #include "source-bake-normal.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/brush.hpp"
@@ -30,6 +32,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <tuple>
 namespace dome::detail {
 namespace {
 class ExportBudgetExceeded : public std::length_error {
@@ -139,17 +142,20 @@ struct MToonShadeTap {
  MToonSourceTap sampling;
 };
 
-bool portable_mtoon_bake_frame(const Mesh &mesh,const TextureSetView &field,
-    std::span<const Tangent> tangents,const AffineTransform &world,const TextureSetLimits &limits){
- const auto &m=world.matrix();
+bool positive_similarity(const AffineTransform &transform){
+ const auto &m=transform.matrix();
  const auto product=[&](size_t a,size_t b){
   return m[4*a]*m[4*b]+m[4*a+1]*m[4*b+1]+m[4*a+2]*m[4*b+2];
  };
  const double scale=product(0,0), tolerance=scale*1e-6;
- if(world.orientation()!=AffineOrientation::Preserving||scale<=0||
-    std::abs(product(1,1)-scale)>tolerance||std::abs(product(2,2)-scale)>tolerance||
-    std::abs(product(0,1))>tolerance||std::abs(product(0,2))>tolerance||std::abs(product(1,2))>tolerance)
-  return false;
+ return transform.orientation()==AffineOrientation::Preserving&&scale>0&&
+    std::abs(product(1,1)-scale)<=tolerance&&std::abs(product(2,2)-scale)<=tolerance&&
+    std::abs(product(0,1))<=tolerance&&std::abs(product(0,2))<=tolerance&&std::abs(product(1,2))<=tolerance;
+}
+
+bool portable_mtoon_bake_frame(const Mesh &mesh,const TextureSetView &field,
+    std::span<const Tangent> tangents,const AffineTransform &world,const TextureSetLimits &limits){
+ if(!positive_similarity(world))return false;
  constexpr float error=1e-5f;
  const auto faces=field.domain?field.domain->triangles().size():mesh.indices.size()/3;
  for(size_t i=0;i<faces;++i){
@@ -177,6 +183,73 @@ bool portable_mtoon_bake_frame(const Mesh &mesh,const TextureSetView &field,
   const auto projected=derivative-n*dot(derivative,n);
   if(length(projected)<1e-8f||length(normalized(projected)-axis)>error||
      dot(cross(n,axis),bitangent)*t[3]<=0)return false;
+ }
+ return true;
+}
+
+// glTF transports vertex tangents while Dome Sculpt recomputes Mikk tangents
+// on the evaluated mesh. A common similarity per triangle preserves the
+// frame, including the bitangent used to combine intrinsic and baked detail.
+bool portable_paired_deformation(const ObjectSurface &object,const Mesh &sampling,
+    std::span<const Tangent> frames,const TextureSetLimits &limits){
+ const auto &model=*object.deformation;
+ const auto &mesh=object.mesh;
+ model.validate(mesh);
+ if(model.source_skin_instance||model.refined_skin_source)return false;
+ std::vector<bool> supported_joints;
+ if(model.skin){
+  const auto rest=model.skeleton->skin_matrices({});
+  const auto posed=model.skeleton->skin_matrices(model.pose);
+  supported_joints.resize(rest.size());
+  for(size_t joint=0;joint<rest.size();++joint){
+   stop(limits);
+   supported_joints[joint]=positive_similarity(AffineTransform(rest[joint]))&&
+       positive_similarity(AffineTransform(posed[joint]));
+  }
+ }
+ const bool morphs=model.morphs&&!model.morphs->targets.empty();
+ for(size_t first=0;first<mesh.indices.size();first+=3){
+  if((first&1023)==0)stop(limits);
+  const auto a=mesh.indices[first],b=mesh.indices[first+1],c=mesh.indices[first+2];
+  if(model.skin){
+   const auto &row=model.skin->vertices[a];
+   if(row.size()!=1||row.front().weight!=1||!supported_joints[row.front().joint]||
+      model.skin->vertices[b]!=row||model.skin->vertices[c]!=row)return false;
+  }
+  if(!morphs)continue;
+
+  const auto n=mesh.normals[a];
+  const auto t=frames[first];
+  const Vec3 tangent{t[0],t[1],t[2]};
+  const auto bitangent=cross(n,tangent)*t[3];
+  const auto ab=mesh.positions[b]-mesh.positions[a],ac=mesh.positions[c]-mesh.positions[a];
+  // Native geometry regenerates smooth normals when a shape key changes
+  // positions. All incident faces must agree with the authored normal.
+  const auto geometric=cross(ab,ac);
+  if(length(geometric)<1e-10f||length(normalized(geometric)-n)>1e-5f)return false;
+  const auto u=sampling.uv[sampling.indices[first]],v=sampling.uv[sampling.indices[first+1]],
+      w=sampling.uv[sampling.indices[first+2]];
+  const float du=v[0]-u[0],dv=v[1]-u[1],eu=w[0]-u[0],ev=w[1]-u[1];
+  const auto determinant=du*ev-dv*eu;
+  const auto derivative_u=(ab*ev-ac*dv)/determinant;
+  const auto derivative_v=(ac*du-ab*eu)/determinant;
+  const double along=dot(derivative_u,tangent),across=dot(derivative_v,bitangent);
+  if(!(along>0&&across>0))return false;
+  double along_change=0,across_change=0,along_error=0,plane_error=0;
+  for(const auto &target:model.morphs->targets){
+   const auto db=target.delta[b]-target.delta[a],dc=target.delta[c]-target.delta[a];
+   const auto dt=(db*ev-dc*dv)/determinant,ds=(dc*du-db*eu)/determinant;
+   const auto advance=dot(dt,tangent);
+   // Native weights are bounded to [-10,10]. Sum the worst changes so
+   // simultaneous shape keys cannot reverse a tangent or flip the face.
+   constexpr double maximum_weight=10;
+   along_change+=maximum_weight*std::abs(advance);
+   across_change+=maximum_weight*std::abs(dot(ds,bitangent));
+   along_error+=maximum_weight*length(dt-tangent*advance);
+   plane_error+=maximum_weight*std::abs(dot(ds,n));
+  }
+  if(!(along_change<along*.5&&across_change<across*.5&&
+       along_error<=along*1e-6&&plane_error<=across*1e-6))return false;
  }
  return true;
 }
@@ -1901,6 +1974,11 @@ std::span<const uint32_t> material_triangles(const TextureSetView &field){
  return field.domain?field.domain->triangles():std::span<const uint32_t>{};
 }
 
+const Mesh &retopo_sampling_mesh(const TextureSetView &field){
+ return retains_mtoon_sampling(field.material_bindings.get())?
+     *field.painted->paint_sampling_domain()->basis():field.painted->mesh();
+}
+
 std::vector<uint8_t> retopo_sampled_cells(const Mesh &mesh,std::span<const double> xs,
     std::span<const double> ys,TextureSetLimits &remaining,std::span<const uint32_t> faces={}) {
  // A row is the horizontal strip between two consecutive filter knots.
@@ -1986,7 +2064,7 @@ PortableRetopoNormal compile_mixed_retopo_normal(const TextureSetView &field,con
  charge(bytes,count,4,remaining.maximum_bytes);
  charge(work,count,96,remaining.maximum_work);
  remaining.maximum_work-=work;
- const auto &mesh=field.painted->mesh();
+ const auto &mesh=retopo_sampling_mesh(field);
  const bool unit_uv=retopo_has_unit_uv(mesh);
  std::vector<uint8_t> sampled;
  if(unit_uv){
@@ -2013,7 +2091,7 @@ PortableRetopoNormal compile_retopo_normal(const TextureSetView &field,const Ima
  charge(normal_work,pixels,64,budget.maximum_work);
  if(role.image)charge(normal_work,role.image->rgba.size(),1,budget.maximum_work);
  budget.maximum_work-=normal_work;
- const auto &mesh=field.painted->mesh();
+ const auto &mesh=retopo_sampling_mesh(field);
  const bool unit_uv=retopo_has_unit_uv(mesh);
  double error=0;
  auto image=[&]{
@@ -2241,7 +2319,7 @@ std::shared_ptr<const Image> compose_retopo_mtoon_role(const TextureSetView &fie
   smaller_source|=image->width<r||image->height<r;
   size={std::max(size[0],image->width),std::max(size[1],image->height)};
  }
- const auto &mesh=field.painted->mesh();
+ const auto &mesh=retopo_sampling_mesh(field);
  // Test every cell that the emitted material's UV triangles sample.
  const bool paired=paired_standalone_bake(field)||paired_native_set(field);
  const bool unit_uv=(smaller_source||!core||paired)&&std::ranges::all_of(mesh.uv,[](const auto &uv){
@@ -2503,14 +2581,16 @@ std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const Sculpt
     const std::function<bool()> &cancelled) {
  const auto &paint=object.painted;
  const auto &binding=object.material_bindings;
- if(object.texture_sets||!object.mesh_active||
-    !native_texture_set_mtoon(paint.get(),object.appearance.get(),binding.get())||
+ if(object.texture_sets||!object.mesh_active||!paint||!binding||object.appearance||
     binding->material.version()!=MToonVersion::V1||paint->in_stroke())
   return {};
+ const bool retained=retains_mtoon_sampling(binding.get())&&binding->native_paint_sampling->matches_current(*paint);
+ if(!retained&&!native_texture_set_mtoon(paint.get(),nullptr,binding.get()))return {};
  const auto &params=binding->material.parameters;
  const auto &core=paint->source_maps();
  const auto field=texture_set_view(object,0);
  const bool paired=paired_standalone_bake(field);
+ if(retained&&!paired)return {};
  if(!paired){
   if(!object.retopology||object.deformation||params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
   const bool standalone=native_mtoon_hdr_grid(field);
@@ -2523,6 +2603,7 @@ std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const Sculpt
  result->object_=object.id;
  result->field_=field;
  result->field_.painted=paint->snapshot();
+ result->deformation_=object.deformation;
  return result;
 }
 
@@ -2533,7 +2614,10 @@ void RetopoMToonExport::authenticate(const ObjectSurface &surface,const TextureS
  };
  const auto &source=field_.painted->mesh();
  const auto &mesh=surface.mesh;
- if(surface.id!=object_||surface.appearance||surface.deformation||surface.texture_set_surface||
+ const bool separately_sampled=deformation_||field_.painted->paint_sampling_domain();
+ if(surface.id!=object_||surface.appearance||!owner(surface.deformation,deformation_)||surface.texture_set_surface||
+    (separately_sampled&&(!owner(surface.material_bindings,field_.material_bindings)||!material(surface.material,field_.material)))||
+    !owner(surface.paint_sampling_attachment,field_.painted->paint_sampling_attachment())||
     !equal(mesh.positions,source.positions)||!equal(mesh.normals,source.normals)||!equal(mesh.uv,source.uv)||
     mesh.indices!=source.indices||mesh.uv_pins!=source.uv_pins||mesh.uv_seams!=source.uv_seams)
   throw std::invalid_argument("Projected MToon export lost its exact current mesh owner");
@@ -2551,7 +2635,8 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
   return {};
  };
  const auto &mesh=object.mesh;
- if(object.deformation)return unavailable("a static mesh with a shared tangent frame");
+ const bool retained=retains_mtoon_sampling(field.material_bindings.get());
+ if((retained||object.deformation)&&!require_pair)return {};
  const size_t count=mesh.indices.size();
  if(count>limits.maximum_corners||count/3>limits.maximum_triangles||mesh.positions.size()>limits.maximum_corners)
   throw std::length_error("MToon export exceeds geometry bounds");
@@ -2560,6 +2645,14 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  charge(bytes,count,sizeof(MToonNormalCorner)+2*sizeof(uint32_t)+sizeof(Tangent)+2*sizeof(Vec3)+
         sizeof(std::array<float,2>)+6*sizeof(void*),limits.maximum_bytes);
  charge(bytes,mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
+ if(retained)charge(bytes,count,2*sizeof(Vec3)+3*sizeof(std::array<float,2>)+2*sizeof(uint32_t),limits.maximum_bytes);
+ if(object.deformation){
+  const auto &model=*object.deformation;
+  const auto shapes=model.morphs?model.morphs->targets.size():0;
+  charge(work,count,shapes*32,limits.maximum_work);
+  charge(bytes,count,shapes*sizeof(Vec3)+(model.skin?sizeof(VertexWeights)+sizeof(Influence):0),limits.maximum_bytes);
+  if(model.skeleton)charge(bytes,model.skeleton->bones.size(),2*sizeof(RigMatrix)+sizeof(JointTransform)+sizeof(Bone),limits.maximum_bytes);
+ }
  limits.maximum_work-=work;
  owner.authenticate(object,limits);
  mesh.validate();
@@ -2570,11 +2663,16 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
   return unavailable("a supported typed radiance material");
  const auto &bake=field.painted->baked();
  const bool baked_normal=bake&&!bake->maps.normal.rgba.empty();
+ const auto raster=retained?std::optional<Mesh>(native_paint_bake_mesh(mesh,*field.painted->paint_sampling_domain(),limits.cancelled)):std::nullopt;
+ if(raster&&raster->uv!=object.paint_corner_coordinates)
+  throw std::invalid_argument("Portable paired Bake lost its exact retained texture coordinates");
+ const auto &sampling=raster?*raster:mesh;
  std::vector<Tangent> canonical;
  std::optional<PortableMToonFrames> derivative;
  if(baked_normal){
-  canonical=tangent_corners(mesh,limits.cancelled);
-  if(!portable_mtoon_bake_frame(mesh,field,canonical,object.world_matrix(),limits))
+  canonical=tangent_corners(sampling,limits.cancelled);
+  if(!portable_mtoon_bake_frame(sampling,field,canonical,object.world_matrix(),limits)||
+     (object.deformation&&!portable_paired_deformation(object,sampling,canonical,limits)))
    return unavailable("a common portable tangent frame");
  }else{
   derivative=portable_mtoon_derivative_frames(mesh,field,object.world_matrix(),limits);
@@ -2599,22 +2697,30 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  auto &emitted=out.surface.mesh;
  emitted=Mesh{};
  emitted.indices.reserve(count);
- std::map<std::pair<uint32_t,std::array<uint32_t,4>>,uint32_t> indices;
+ std::vector<uint32_t> source_vertices;
+ std::map<std::tuple<uint32_t,std::array<float,2>,std::array<uint32_t,4>>,uint32_t> indices;
  for(size_t face=0;face<count/3;++face){
   if((face&1023)==0)stop(limits);
   for(size_t c=0;c<3;++c){
    const auto vertex=mesh.indices[face*3+c];
    const auto &tangent=baked_normal?canonical[face*3+c]:derivative->triangles[face][c].tangent;
-   const auto [entry,fresh]=indices.emplace(std::pair{vertex,std::bit_cast<std::array<uint32_t,4>>(tangent)},
+   const auto coordinate=sampling.uv[sampling.indices[face*3+c]];
+   const auto [entry,fresh]=indices.emplace(std::tuple{vertex,coordinate,std::bit_cast<std::array<uint32_t,4>>(tangent)},
                                             uint32_t(emitted.positions.size()));
    if(fresh){
     emitted.positions.push_back(mesh.positions[vertex]);
     emitted.normals.push_back(mesh.normals[vertex]);
     emitted.uv.push_back(mesh.uv[vertex]);
+    if(retained)out.paint_coordinates.push_back(coordinate);
+    if(object.deformation)source_vertices.push_back(vertex);
     out.tangents.push_back(tangent);
    }
    emitted.indices.push_back(entry->second);
   }
+ }
+ if(object.deformation){
+  out.surface.deformation=normal_frame_remap_deformation(object.deformation,mesh,emitted,source_vertices,limits.cancelled);
+  if(const auto &shapes=out.surface.deformation->morphs)out.morph_channels.resize(shapes->targets.size());
  }
  TextureSetExportField material;
  material.name=field.name;

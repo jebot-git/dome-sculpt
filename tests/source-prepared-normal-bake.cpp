@@ -5,12 +5,14 @@
 #include "affine-surface.hpp"
 #include "emission-bake-source.hpp"
 #include "dome/bake-recipe.hpp"
+#include "dome/import-image.hpp"
 #include "dome/retopo-authoring.hpp"
 #include "dome/source-uv-bake.hpp"
 #include "dome/texture-sets.hpp"
 #include "emission-paint-access.hpp"
 #include "texture-set-resample.hpp"
 #include "retopo-transfer.hpp"
+#include "native-paint-bake.hpp"
 #include "native-paint-sampling.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
@@ -729,8 +731,141 @@ void paired_bake_uv(const std::filesystem::path &input,const std::filesystem::pa
        doc.redo()&&doc.copy_scene().encode()==published.encode(),"Editable GLB and Undo/Redo reproduce both exact UV endpoints");
 }
 
+void portable_deformable_paired_bake(Scene scene,const std::filesystem::path &folder){
+ const auto &mesh=scene.active().painted->mesh();
+ DeformationState model(mesh);
+ model.skeleton=Skeleton{{{"Root",-1,{},1,true},{"Joint",0,{{0,.2f,0}},1,true}}};
+ model.skin.emplace();
+ model.skin->vertices.resize(mesh.positions.size());
+ for(size_t c=0;c<mesh.indices.size();++c)
+  model.skin->vertices[mesh.indices[c]]={{uint32_t(c/3),1}};
+ model.pose={model.skeleton->bones[0].rest,model.skeleton->bones[1].rest};
+ model.pose[1].rotation={std::cos(.18f),0,std::sin(.18f),0};
+ model.pose[1].scale={.875f,.875f,.875f};
+ model.morphs=MorphSet(mesh);
+ MorphTarget stretch{"Planar stretch",{}},shift{"Patch offset",{}};
+ for(size_t v=0;v<mesh.positions.size();++v){
+  stretch.delta.push_back(mesh.positions[v]*(1.f/32));
+  shift.delta.push_back({0,0,model.skin->vertices[v].front().joint?.0625f:-.03125f});
+ }
+ model.morphs->targets={std::move(stretch),std::move(shift)};
+ model.morph_weights={.45f,.6f};
+ scene.set_deformation(scene.active().id,model);
+ Document doc;doc.replace(scene.snapshot());
+ check(doc.wait_mesh()&&doc.frame().state->error.empty(),"A rigidly skinned patch with two active planar shape keys publishes");
+ doc.export_asset(folder/"portable-paired-before.glb",AssetExportFormat::Glb).get();
+ doc.begin_uv();
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"The portable paired patch opens in the ordinary UV editor");
+ doc.edit_uv(UvAction::Scale,.64f);
+ doc.edit_uv(UvAction::Rotate,.24f);
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"Scaling and rotating the portable patch produces an edited layout");
+ doc.end_uv(true);
+ const auto native=folder/"portable-paired-after.dsculpt";
+ doc.save_async(native).get();
+ check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),"The worker publishes a portable patch with separate authored and retained UVs");
+ const auto edited=doc.copy_scene();
+ const auto exact=edited.encode();
+ const auto output=folder/"portable-paired-after.glb";
+ doc.export_asset(output,AssetExportFormat::Glb).get();
+ check(doc.copy_scene().encode()==exact&&Scene::load(native).encode()==exact,"Standard GLB export preserves the complete native project");
+
+ ImportLimits policy;policy.mode=ImportMode::PreserveGltf;
+ const auto exported=import_mesh(output,policy);
+ check(exported.meshes.size()==1&&exported.primitives.size()==1&&exported.skins.size()==1&&
+       exported.skins.front().inverse_bind_matrices==model.skeleton->inverse_bind(),
+       "Reimport reads the actual native skin and original inverse bind matrices from Standard GLB");
+ const auto &primitive=exported.primitives.front();
+ const auto &authored=edited.active().painted->mesh();
+ const auto &domain=*edited.active().painted->paint_sampling_domain();
+ const auto sampling=domain.corner_coordinates(authored);
+ const auto tangents=tangent_corners(mesh);
+ check(primitive.influences.size()==1&&primitive.morph_targets.size()==2&&
+       exported.meshes.front().weights==model.morph_weights&&primitive.uv1.size()==primitive.mesh.positions.size()&&
+       exported.meshes.front().target_names==std::vector<std::string>{"Planar stretch","Patch offset"},
+       "Standard GLB retains both shape keys, their weights, and two UV streams");
+ bool exact_corners=authored.uv!=mesh.uv;
+ for(size_t c=0;c<authored.indices.size();++c){
+  const auto original=mesh.indices[c],v=authored.indices[c],i=primitive.mesh.indices.at(c);
+  exact_corners&=primitive.mesh.uv.at(i)==authored.uv.at(v)&&primitive.uv1.at(i)==sampling[c]&&
+      error(vc(authored.positions[v]),primitive.mesh.positions[i])==0&&primitive.tangents.at(i)==tangents[c]&&
+      primitive.influences.front().joints.at(i)[0]==model.skin->vertices[original].front().joint&&
+      primitive.influences.front().weights.at(i)[0]==1;
+  for(size_t key=0;key<model.morphs->targets.size();++key)
+   exact_corners&=error(vc(model.morphs->targets[key].delta[original]),primitive.morph_targets[key].positions.at(i))==0;
+ }
+ check(exact_corners,"The emitted corner attributes preserve authored UVs, retained UVs, skin, shape positions and canonical tangents");
+
+ check(exported.materials.size()==3&&primitive.material==1&&
+       std::ranges::find(exported.extensions_used,"KHR_materials_variants")!=exported.extensions_used.end(),
+       "The GLB declares the PBR and MToon material pair as variants");
+ const auto normal_image=[&](const ImportedMaterial &material){
+  return decode_import_image(exported.images.at(exported.textures.at(material.normal_texture).image));
+ };
+ const auto &core=exported.materials.at(primitive.material);
+ const auto &toon=exported.materials.at(2);
+ const auto core_normal=normal_image(core),toon_normal=normal_image(toon);
+ check(core.normal_texcoord==1&&toon.normal_texcoord==1&&core.color_texcoord==1&&toon.color_texcoord==1&&
+       core_normal.rgba!=toon_normal.rgba,"The two exported normal images have independent contents and use the retained UV stream");
+
+ const auto maps=edited.active().painted->composite(edited.active().material);
+ const auto native_pose=detail::native_paint_bake_mesh(edited.active().deformation->preview(authored),domain,{});
+ const auto native_tangents=tangent_corners(native_pose);
+ const auto &skin=exported.skins.front();
+ double maximum_error=0;
+ for(size_t face=0;face<primitive.mesh.indices.size()/3;++face){
+  const auto first=face*3;
+  const auto i=primitive.mesh.indices[first];
+  const auto joint=primitive.influences.front().joints[i][0];
+  const auto pose=AffineTransform(exported.nodes.at(skin.joints[joint]).world)*AffineTransform(skin.inverse_bind_matrices[joint]);
+  const auto normal=unit(pose.normal(vc(primitive.mesh.normals[i])));
+  const auto tangent=primitive.tangents[i];
+  const auto axis=unit(pose.direction({tangent[0],tangent[1],tangent[2]}));
+  const auto side=mul(crossd(normal,axis),tangent[3]);
+  for(const std::array<float,3> bary:std::array<std::array<float,3>,4>{{
+      {.2f,.3f,.5f},{.7f,.15f,.15f},{.15f,.7f,.15f},{.15f,.15f,.7f}}}){
+   std::array<double,2> uv{};
+   for(size_t c=0;c<3;++c)for(size_t k=0;k<2;++k)
+    uv[k]+=bary[c]*primitive.uv1[primitive.mesh.indices[first+c]][k];
+   check(sample(maps->baked_coverage,uv)[0]>.999,"The directional sample is covered by the resolved Bake");
+   const auto native_frame=tangent_frame(native_pose,native_tangents,face,bary);
+   for(size_t role=0;role<2;++role){
+    const auto &m=role?toon:core;
+    auto view=uv;
+    if(m.normal_transform.authored)for(size_t k=0;k<2;++k)
+     view[k]=uv[k]*m.normal_transform.scale[k]+m.normal_transform.offset[k];
+    const auto rgb=sample(role?toon_normal:core_normal,view);
+    const auto direction=unit(add(add(mul(axis,rgb[0]*2-1),mul(side,rgb[1]*2-1)),mul(normal,rgb[2]*2-1)));
+    const auto wanted=sample(role?maps->mtoon_normal:maps->baked_normal,uv);
+    const auto expected=unit(vc(native_frame.to_world({float(wanted[0]*2-1),float(wanted[1]*2-1),float(wanted[2]*2-1)})));
+    const auto cosine=std::inner_product(direction.begin(),direction.end(),expected.begin(),0.);
+    maximum_error=std::max(maximum_error,std::acos(std::clamp(cosine,-1.,1.)));
+   }
+  }
+ }
+ std::cout<<"PORTABLE_DEFORMABLE_PAIR max_normal_radians="<<maximum_error<<'\n';
+ check(maximum_error<.02,"The emitted PNGs and glTF skin produce both posed normals within the portable error bound");
+
+ for(bool joint:{false,true}){
+  auto blocked=edited.snapshot();
+  auto changed=*blocked.active().deformation;
+  if(joint)changed.pose[1].scale.y=.65f;
+  else changed.morphs->targets[0].delta[1].z+=.2f;
+  blocked.set_deformation(blocked.active().id,std::move(changed));
+  const auto before=blocked.encode();
+  Document guard;guard.replace(blocked);
+  const auto refused=folder/(joint?"nonuniform-joint.glb":"frame-changing-shape.glb");
+  {std::ofstream saved(refused);saved<<"keep existing export";}
+  check(refuses([&]{guard.export_asset(refused,AssetExportFormat::Glb).get();})&&guard.copy_scene().encode()==before,
+        "An incompatible pose or shape key rejects Standard GLB without altering the project");
+  std::ifstream previous(refused);
+  check(std::string(std::istreambuf_iterator<char>(previous),{})=="keep existing export",
+        "A rejected deformation leaves the existing output file byte for byte");
+ }
+}
+
 void deformable_paired_bake_uv(const std::filesystem::path &input,const std::filesystem::path &folder){
  auto scene=Scene::load(input);
+ portable_deformable_paired_bake(scene.snapshot(),folder);
  const auto object=scene.active().id;
  const auto &paint=*scene.active().painted;
  const auto &mesh=paint.mesh();
