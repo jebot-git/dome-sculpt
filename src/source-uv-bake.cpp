@@ -206,21 +206,29 @@ bool same(const Plan&a,const Plan&b){return a.view.image==b.view.image&&a.srgb==
 // Resampling source roles is independent from copying the editable grid.
 // FLOAT layers can use the exact-copy branch even though ordinary UV edits
 // still require linear paint transport.
-bool same_independent_hdr_grid(const SourceUvBakeInput &input,const SourceUvBakeOptions &options) {
+bool same_independent_grid(const SourceUvBakeInput &input,const SourceUvBakeOptions &options,
+                           bool preserve_bake) {
  const auto &paint=*input.paint;
  const auto &binding=input.current_material;
- const bool original=input.appearance&&binding&&binding->uv_origin&&binding->uv_origin->appearance&&
-    binding->uv_origin->appearance->asset==input.appearance->asset&&
-    binding->uv_origin->appearance->original_bytes==input.appearance->original_bytes&&
-    binding->uv_origin->appearance->source_node==input.appearance->source_node&&
-    binding->uv_origin->appearance->source_primitive==input.appearance->source_primitive;
+ const bool original=binding&&binding->uv_origin&&detail::same_source_primitive(
+    binding->uv_origin->appearance.get(),input.appearance.get());
  const bool refined=!input.appearance&&binding&&!binding->has_mtoon&&binding->normal_frames&&
     binding->normal_frames->vertex_colors;
  if(options.resolution||input.polygon_authority||input.target_polygon||
     (!original&&!refined)||!paint.source_sampling_prepared()||
     !paint.valid_source_sampling_attachment()||paint.paint_sampling_domain()||
-    paint.baked()||paint.color_projection()||paint.normal_projection())
+    bool(paint.baked())!=preserve_bake||paint.color_projection()||paint.normal_projection())
   return false;
+ if(preserve_bake){
+  const auto &bake=*paint.baked();
+  if(bake.color_interpretation!=BakedColorInterpretation::VertexComponent||
+     bake.normal_interpretation!=BakedNormalInterpretation::CanonicalMikk||
+     bake.normal_field||bake.normal_authority||bake.resolved_normal_override||
+     (!bake.maps.mtoon_normal.rgba.empty()&&
+      (!original||!binding->has_mtoon||!binding->normal_frames||
+       !binding->normal_frames->pbr||!binding->normal_frames->mtoon)))
+   return false;
+ }
  const auto &old=paint.mesh(),&target=input.target;
  if(old.positions.size()!=target.positions.size()||old.normals.size()!=target.normals.size()||
     old.positions.size()>options.max_vertices||old.indices.size()/3>options.max_triangles||
@@ -234,11 +242,14 @@ bool same_independent_hdr_grid(const SourceUvBakeInput &input,const SourceUvBake
  }
  return std::ranges::equal(old.normals,target.normals,equal);
 }
-void validate(const SourceUvBakeInput&i,const SourceUvBakeOptions&o,bool allow_exact_hdr_grid=false){
+void validate(const SourceUvBakeInput&i,const SourceUvBakeOptions&o,bool allow_exact_hdr_grid=false,
+              bool preserve_bake=false){
  if(o.cancelled&&o.cancelled())throw std::runtime_error("Source UV bake cancelled");
  if(!i.paint)throw std::invalid_argument("Source UV input requires its actual original paint");
  if(i.paint->baked()&&i.paint->baked()->resolved_normal_override)
    throw std::invalid_argument("UV changes need an independent resolved Bake normal transfer");
+ if(preserve_bake&&!same_independent_grid(i,o,true))
+   throw std::invalid_argument("Source color preparation needs the exact writable grid and its compatible existing Bake");
  const auto canonical=i.current_material?i.current_material->canonical_attributes:nullptr;
  if(canonical){
   if(i.appearance||i.polygon_authority||i.paint->normal_projection()||i.paint->color_projection()||
@@ -250,7 +261,7 @@ void validate(const SourceUvBakeInput&i,const SourceUvBakeOptions&o,bool allow_e
   throw std::invalid_argument("Converted normal UV input lost its authentic attribute origin");
  if(((i.current_material&&detail::physical_emission(*i.current_material))||
      (i.native_material&&detail::hdr_emission(i.native_material->emission))||i.paint->has_physical_emission())&&
-    (!allow_exact_hdr_grid||!same_independent_hdr_grid(i,o)))
+    (!allow_exact_hdr_grid||(!preserve_bake&&!same_independent_grid(i,o,false))))
   throw std::invalid_argument("Physical emission requires an exact UV transfer adapter; source retained");
  if(size_t(o.normal_sampling)>1)throw std::invalid_argument("Invalid normal UV sampling method");
  if(o.normal_sampling==SourceNormalUvMethod::RetainSource&&!canonical&&(!i.paint||!i.paint->normal_projection()))
@@ -390,9 +401,9 @@ bool same_normal_detail(const NormalDetailAuthority *expected,const BakedTexture
 }
 } // namespace detail
 static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const SourceUvBakeOptions&requested,
-                                             bool resolve_normal){
- validate(i,requested,true);auto limits=requested;
- if(const auto &bake=i.paint->baked();bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+                                             bool resolve_normal,bool preserve_bake=false){
+ validate(i,requested,true,preserve_bake);auto limits=requested;
+ if(const auto &bake=i.paint->baked();!preserve_bake&&bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
     !bake->maps.mtoon_normal.rgba.empty())
   throw std::invalid_argument("UV transfer requires a frame adapter for both projected normal planes");
  if(i.paint->source_sampling_prepared()){
@@ -431,7 +442,18 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
  const std::vector<std::array<float,2>> *uv1=i.paint->source_maps()?i.paint->source_maps()->uv1.get():nullptr;
  if(i.current_deformation)result.deformation=detail::normal_frame_remap_deformation(i.current_deformation,old,i.target,i.source_vertices,o.cancelled);
  if(i.appearance){auto appearance=std::make_shared<CreatorAppearance>(*i.appearance);appearance->source_vertices.clear();appearance->source_vertices.reserve(i.source_vertices.size());for(auto v:i.source_vertices)appearance->source_vertices.push_back(i.appearance->source_vertices.at(v));result.appearance=std::move(appearance);}
- auto old_bake=i.paint->baked();if(old_bake && old_bake->normal_interpretation!=BakedNormalInterpretation::PreparedAttributes && !old_bake->maps.normal.rgba.empty() && result.normal_frames && (!result.normal_frames->canonical || result.normal_frames->canonical->tangents.empty()))throw std::invalid_argument("Raw baked normal transfer requires retained canonical tangent authority");if(old_bake){old_bake->validate(i.paint->resolution());result.baked_bytes=old_bake->storage_bytes();if(result.baked_bytes>o.max_layer_bytes)throw std::length_error("Source UV baked/editable storage budget exceeded");result.image_bytes=result.baked_bytes-old_bake->coverage.size();if(result.image_bytes>o.max_output_bytes)throw std::length_error("Source UV baked image budget exceeded");}
+ const auto old_bake=i.paint->baked();
+ if(old_bake){
+  if(!preserve_bake&&old_bake->normal_interpretation!=BakedNormalInterpretation::PreparedAttributes&&
+     !old_bake->maps.normal.rgba.empty()&&result.normal_frames&&
+     (!result.normal_frames->canonical||result.normal_frames->canonical->tangents.empty()))
+   throw std::invalid_argument("Raw baked normal transfer requires retained canonical tangent authority");
+  old_bake->validate(i.paint->resolution());
+  result.baked_bytes=old_bake->storage_bytes();
+  if(result.baked_bytes>o.max_layer_bytes)throw std::length_error("Source UV baked/editable storage budget exceeded");
+  result.image_bytes=result.baked_bytes-old_bake->coverage.size();
+  if(result.image_bytes>o.max_output_bytes)throw std::length_error("Source UV baked image budget exceeded");
+ }
  if(prepared){const size_t pixels=size_t(i.paint->resolution())*i.paint->resolution();if(pixels>o.max_image_pixels)throw std::length_error("Source UV color projection pixel budget exceeded");const size_t bytes=pixels*4;if(bytes>o.max_layer_bytes-result.baked_bytes||bytes>o.max_output_bytes-result.image_bytes)throw std::length_error("Source UV color projection storage budget exceeded");result.layer_bytes=bytes;result.image_bytes+=bytes;}
  if(i.current_deformation && (i.current_deformation->skin || i.current_deformation->morphs) && !result.normal_frames &&
     ((i.paint->source_maps() && i.paint->source_maps()->normal.image) || (old_bake && !old_bake->maps.normal.rgba.empty()) ||
@@ -689,7 +711,7 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
   if(result.animation_frozen){result.mtoon->parameters.scroll={};result.mtoon->parameters.rotation_speed=0;}
  }
  maps->validate_surface(i.target);result.maps=maps;current.reset();
- if(independent&&!prepared&&!normal_prepared&&!old_bake&&i.target.indices==old.indices&&
+ if(independent&&!prepared&&!normal_prepared&&(!old_bake||preserve_bake)&&i.target.indices==old.indices&&
     i.target.positions.size()==old.positions.size()&&i.target.uv==old.uv){
   bool identity=true;for(size_t v=0;v<i.source_vertices.size();++v){budget.work();identity&=i.source_vertices[v]==v;}
   if(identity){
@@ -697,12 +719,13 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
    // writable atlas. Editable paint already lives here: preserve every sparse
    // owner/byte rather than roundtrip it through a second bilinear raster.
    result.layers=i.paint->layers();
+   result.baked=old_bake;
    for(const auto &layer:result.layers){
     for(const auto &tile:layer.tiles)if(tile)result.layer_bytes+=sizeof(PaintTile);
     for(const auto &tile:layer.pbr_tiles)if(tile)result.layer_bytes+=sizeof(PaintColorTile);
     for(const auto &tile:layer.emission_tiles)if(tile)result.layer_bytes+=tile->storage_bytes();
    }
-   if(result.layer_bytes>o.max_layer_bytes)throw std::length_error("Source UV paint tile budget exceeded");
+   if(result.layer_bytes>o.max_layer_bytes-result.baked_bytes)throw std::length_error("Source UV paint tile budget exceeded");
    budget.cancel();result.diagnostics.push_back("Original image roles explicitly resampled into the current atlas; editable paint layers retain exact sparse owners and bytes");
    return result;
   }
@@ -1453,11 +1476,13 @@ struct SourceUvBakeAccess {
   return paint;
  }
 };
-SourceUvAdoption adopt_source_uv_bake(const SourceUvBakeResult &result,
-                                     const std::function<bool()> &cancelled) {
+static SourceUvAdoption adopt_source_uv_bake_impl(const SourceUvBakeResult &result,
+                                            const std::function<bool()> &cancelled,bool preserve_bake) {
  SourceUvBakeInput input;input.paint=result.original_paint;input.appearance=result.original_appearance;
  input.target=result.target;input.source_vertices=result.source_vertices;input.current_material=result.original_material;input.current_deformation=result.original_deformation;input.polygon_authority=result.original_polygon;input.target_polygon=result.target_polygon;if(input.polygon_authority)input.native_material=result.native_reference;
- SourceUvBakeOptions options;options.cancelled=cancelled;options.normal_sampling=result.normal_sampling?SourceNormalUvMethod::RetainSource:SourceNormalUvMethod::Rasterize;validate(input,options,true);
+ SourceUvBakeOptions options;options.cancelled=cancelled;options.normal_sampling=result.normal_sampling?SourceNormalUvMethod::RetainSource:SourceNormalUvMethod::Rasterize;validate(input,options,true,preserve_bake);
+ if(preserve_bake&&result.baked!=input.paint->baked())
+   throw std::invalid_argument("Color preparation must keep its actual existing Bake");
  if(result.original_polygon&&!result.original_material){
   if(result.uv_origin||result.mtoon||result.normal_frames||result.normal_reprojection||result.animation_frozen||result.original_material||result.original_appearance)
    throw std::invalid_argument("Raw corner UV result cannot invent a borrowed material/source interpretation");
@@ -1507,5 +1532,15 @@ SourceUvAdoption adopt_source_uv_bake(const SourceUvBakeResult &result,
  if(result.normal_frames)detail::normal_frame_current_authority(*binding,paint->mesh(),result.deformation.get(),cancelled);
  if(result.deformation)result.deformation->validate(paint->mesh());
  return {std::move(paint),std::move(binding),result.deformation,result.appearance};
+}
+SourceUvAdoption adopt_source_uv_bake(const SourceUvBakeResult &result,
+                                     const std::function<bool()> &cancelled) {
+ return adopt_source_uv_bake_impl(result,cancelled,false);
+}
+SourceUvAdoption detail::resolve_source_color_atlas(const SourceUvBakeInput &input,
+                                                   const SourceUvBakeOptions &options) {
+ const bool preserve_bake=bool(input.paint->baked());
+ return adopt_source_uv_bake_impl(bake_source_uv_impl(input,options,true,preserve_bake),
+     options.cancelled,preserve_bake);
 }
 } // namespace dome

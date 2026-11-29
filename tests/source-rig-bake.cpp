@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/bake-recipe.hpp"
+#include "dome/color-preparation.hpp"
 #include "dome/emission-native.hpp"
 #include "dome/import.hpp"
 #include "dome/material-bindings.hpp"
@@ -9,6 +10,7 @@
 #include "dome/skin-authoring.hpp"
 #include "dome/texture-sets.hpp"
 #include "import-authoring-fixtures.hpp"
+#include "source4-baked.hpp"
 #include "source-skin-world.hpp"
 #include <iostream>
 
@@ -289,6 +291,68 @@ uint64_t linked_cage(Scene &scene,uint64_t target) {
   scene.select(target);
   return cage;
 }
+void verify_partial_color_rebake(Scene scene,Mesh visible,const std::filesystem::path &out) {
+  const auto target=scene.active().id;
+  const auto previous=scene.active().painted->baked();
+  Vec3 center{};
+  for(const auto p:visible.positions)center+=p;
+  center=center/float(visible.positions.size());
+  for(auto &p:visible.positions)p=center+(p-center)*.68f;
+  const auto source=donor(scene,std::move(visible),false);
+  scene.select(target);
+  const auto before=scene.encode();
+  ObjectBakeSettings settings;
+  settings.front_mm=settings.back_mm=4;
+  settings.ao_samples=settings.padding=0;
+  settings.allow_partial=true;
+  settings.prepare_colors=true;
+  auto expected=scene.snapshot();
+  const auto report=bake_object(expected,source,settings);
+  std::cout<<"PRIOR_COLOR_REBAKE projected="<<report.projected
+           <<" inherited_misses="<<report.preserved_misses<<std::endl;
+  const auto &after=expected.active();
+  const auto &bake=*after.painted->baked();
+  const auto &origin=*after.material_bindings->color_preparation;
+  check(report.color_prepared&&report.projected>100&&report.preserved_misses>100&&
+        origin.original_paint->baked()==previous&&
+        origin.original_paint->layers().front().tiles==scene.active().painted->layers().front().tiles,
+        "Partial posed rebake prepares colors and keeps the exact prior Bake and sparse paint as its before-state");
+  size_t inherited=0;
+  const auto same_pixel=[](const Image &a,const Image &b,size_t texel){
+    return std::equal(a.rgba.data()+4*texel,a.rgba.data()+4*texel+4,b.rgba.data()+4*texel);
+  };
+  for(size_t i=0;i<previous->coverage.size();++i){
+    if(!previous->coverage[i]||!same_pixel(bake.maps.color,previous->maps.color,i))continue;
+    const auto a=bake.emission_field->texel(i),b=previous->emission_field->texel(i);
+    if(bake.coverage[i]==previous->coverage[i]&&same_pixel(bake.maps.normal,previous->maps.normal,i)&&
+       same_pixel(bake.maps.mtoon_normal,previous->maps.mtoon_normal,i)&&
+       same_pixel(bake.maps.metal_rough,previous->maps.metal_rough,i)&&
+       a.absolute==b.absolute&&a.legacy==b.legacy&&a.coverage==b.coverage)
+      ++inherited;
+  }
+  check(inherited>=report.preserved_misses,
+        "Prior misses keep their original coverage, PBR and MToon normals, ORM and FLOAT emission");
+  Document document;document.replace(scene);settled(document);
+  document.bake_from_object(source,settings);
+  const auto path=out/"linked-rig-color-rebake.dsculpt";
+  document.save_async(path).get();settled(document);
+  const auto encoded=expected.encode();
+  check(document.copy_scene().encode()==encoded&&Scene::load(path).encode()==encoded,
+        "Ordered Save reopens both the prepared rebake and its exact prior field");
+  auto missing_origin=encoded;
+  auto &scene_fields=missing_origin.contains("payload")?missing_origin.at("payload"):missing_origin;
+  scene_fields.at("source_materials").at("color_preparations").at(0).at("appearance")=nullptr;
+  bool rejected=false;
+  try{(void)Scene::decode(missing_origin);}catch(const std::invalid_argument &){rejected=true;}
+  check(rejected,"An archive cannot use the retained paired Bake as a color origin without its source appearance");
+  const auto asset=out/"linked-rig-color-rebake-editable.glb";
+  document.export_asset(asset,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(asset).encode()==encoded,
+        "Editable GLB restores the partial rebake and its original material and Bake history");
+  check(document.undo()&&document.copy_scene().encode()==before&&
+        document.redo()&&document.copy_scene().encode()==encoded,
+        "One Undo restores the prior independent-sampling Bake and Redo restores the prepared rebake");
+}
 void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
@@ -358,8 +422,10 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==expected.encode(),
         "One Undo and Redo restores the complete Bake and rig endpoints");
+  if(imported)verify_partial_color_rebake(std::move(expected),visible,out);
 }
-void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false) {
+void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false,
+                      bool has_legacy_bake=false) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
   const auto joint=scene.active().deformation->humanoid->joints.at("head");
@@ -372,6 +438,24 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
         "The colored source has an actual pose and morph outside the projection distance");
   const auto source=donor(scene,visible,true,shared_shade_ldr);
   scene.select(target);
+  if(has_legacy_bake){
+    // Load the native event shape that predates explicit PBR color baking.
+    auto event=*scene.object(source).painted->baked();
+    event.resolved_normal_override=false;
+    scene.active().painted=detail::install_source_bake(*scene.active().painted,std::move(event),{});
+    scene=Scene::decode(scene.encode());
+    const auto &object=scene.active();
+    const auto prior=object.painted->baked();
+    const auto prepared=prepare_source_colors({
+        object.painted,object.appearance,object.material_bindings,object.deformation,object.material});
+    const auto result=prepared.paint->baked();
+    check(prepared.converted&&result&&result->maps.pbr_color.rgba!=prior->maps.color.rgba&&
+          result->maps.color.rgba==prior->maps.color.rgba&&result->coverage==prior->coverage&&
+          result->maps.normal.rgba==prior->maps.normal.rgba&&
+          result->maps.mtoon_normal.rgba==prior->maps.mtoon_normal.rgba&&
+          result->emission_field==prior->emission_field,
+          "A reopened legacy colored Bake gains PBR tint while its common color and other channels stay exact");
+  }
   ObjectBakeSettings settings;
   settings.front_mm=settings.back_mm=4;
   settings.ao_samples=settings.padding=0;
@@ -454,6 +538,12 @@ int main(int argc,char **argv) try {
   const auto ldr=out/"shared-shade-ldr";
   std::filesystem::create_directories(ldr);
   verify_color_bake(import_bake_scene(argv[1],ldr,true,true),ldr,true);
+  const auto legacy=out/"legacy-colored-bake";
+  std::filesystem::create_directories(legacy);
+  verify_color_bake(import_bake_scene(argv[1],legacy,true),legacy,false,true);
+  const auto legacy_ldr=out/"legacy-shared-shade-ldr";
+  std::filesystem::create_directories(legacy_ldr);
+  verify_color_bake(import_bake_scene(argv[1],legacy_ldr,true,true),legacy_ldr,true,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

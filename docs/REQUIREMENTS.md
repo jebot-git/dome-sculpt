@@ -59,9 +59,12 @@ Standard and Editable GLB export the resolved Core PBR material and a
 MToon 1.0 variant with its common color, normal and emission images. The
 exporter encodes both normal images in the shared emitted rest tangent
 frame and retains the skin and shape keys. The exact Dome Sculpt project
-can be recovered from either package. Preparing colors over a pre-existing
-independent source Bake and concurrent intrinsic normal preparation remain
-open. The portable normal texture uses a finite rest-frame conversion.
+can be recovered from either package. Preparing colors on the existing
+writable atlas keeps a prior independent-source Bake in the color receipt.
+When the new projection misses, the old coverage, paired normals, ORM and
+emission remain available. Undo restores the prior independent sampling
+and Bake. Concurrent intrinsic normal preparation remains open. The
+portable normal texture uses a finite rest-frame conversion.
 Normal equivalence across arbitrary future poses remains unverified.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)

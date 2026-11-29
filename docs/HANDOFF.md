@@ -132,9 +132,12 @@ onto the existing paint atlas. The source material, editable tiles, skin,
 and shape keys remain in the project. The same result now serves as a donor
 and exports through Standard and Editable GLB. Both emit a Core PBR material
 and a MToon 1.0 variant with separate color, normal, and emission images.
-The normal images are encoded in the emitted rest tangent frame. Preparation
-over a prior independent source Bake and concurrent intrinsic normal
-preparation remain open.
+The normal images are encoded in the emitted rest tangent frame. Preparing
+colors on an existing writable atlas retains the prior independent Bake
+and sparse editable layers. A partial rebake keeps all prior channels
+where its new projection misses. Native Save, Editable GLB and Undo
+retain the exact before-state. Concurrent intrinsic normal preparation
+remains open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 

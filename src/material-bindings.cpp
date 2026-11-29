@@ -720,25 +720,44 @@ SourceMaterialArchive SourceMaterialArchive::decode(const nlohmann::json &input,
   if(!normal_prepared){
     if(input.contains("normal_preparations"))throw std::invalid_argument("Normal preparations require material archive4");
     for(const auto &b:input.at("bindings"))if(b.contains("normal_preparation"))throw std::invalid_argument("Normal preparation references require material archive4");
-    for(const auto &record:input.at("paints"))detail::visit_paint_archive_payloads(record,(native_paint||detail::material_archive_base_version(input)==9),context,[&](const nlohmann::json &p){
-      if(p.contains("normal_projection"))throw std::invalid_argument("Prepared normal paint requires material archive4");
-      bool native_pair=false;
-      if(p.contains("baked")){
-        const auto &bake=detail::shared_bake_payload(p.at("baked"),context.baked_emission);
-        const auto version=detail::baked_legacy_version(bake,context.baked_emission);
-        if(native_paint&&version==3){
-          const auto &role=bake.at("normal_interpretation");
-          native_pair=role=="native-paired-mikk-v1"||role=="native-resolved-paired-mikk-v1";
+    const auto &paints=input.at("paints");
+    // Color recipes can retain an existing paired Mikk Bake without owning
+    // an intrinsic normal projection. The decoded recipe validates its source
+    // material and frames after this envelope check.
+    std::array<bool,256> color_origins{};
+    if(prepared){
+      const auto &colors=input.at("color_preparations");
+      if(!colors.is_array()||colors.size()>color_origins.size())
+        throw std::invalid_argument("Invalid color preparation archive");
+      for(const auto &color:colors)
+        if(!color.at("appearance").is_null()&&!color.at("before_binding").is_null())
+          color_origins[index(color.at("paint"),paints.size())]=true;
+    }
+    for(size_t paint=0;paint<paints.size();++paint){
+      const auto &record=paints[paint];
+      const bool color_origin=color_origins[paint]&&(!record.contains("version")||
+          (record.at("version")==3&&record.at("domain").is_null()));
+      detail::visit_paint_archive_payloads(record,(native_paint||detail::material_archive_base_version(input)==9),context,[&](const nlohmann::json &p){
+        if(p.contains("normal_projection"))throw std::invalid_argument("Prepared normal paint requires material archive4");
+        if(p.contains("baked")){
+          const auto &bake=detail::shared_bake_payload(p.at("baked"),context.baked_emission);
+          const auto version=detail::baked_legacy_version(bake,context.baked_emission);
+          bool native_pair=false;
+          if((native_paint||color_origin)&&version==3){
+            const auto &role=bake.at("normal_interpretation");
+            native_pair=role=="native-paired-mikk-v1"||
+                (native_paint&&role=="native-resolved-paired-mikk-v1");
+          }
+          if(version==3&&!native_pair)throw std::invalid_argument("Prepared normal paint requires material archive4");
+          if(!prepared&&version!=1&&!native_pair&&!(layered&&version==5))
+            throw std::runtime_error("Prepared paint requires material archive3");
         }
-        if(version==3&&!native_pair)throw std::invalid_argument("Prepared normal paint requires material archive4");
-        if(!prepared&&version!=1&&!native_pair&&!(layered&&version==5))
-          throw std::runtime_error("Prepared paint requires material archive3");
-      }
-      if(!prepared){
-        if(p.contains("color_projection"))throw std::runtime_error("Prepared paint requires material archive3");
-        for(const auto &l:p.at("layers"))if(!native_paint&&l.contains("pbr_color_tiles"))throw std::runtime_error("Prepared paint layers require material archive3");
-      }
-    });
+        if(!prepared){
+          if(p.contains("color_projection"))throw std::runtime_error("Prepared paint requires material archive3");
+          for(const auto &l:p.at("layers"))if(!native_paint&&l.contains("pbr_color_tiles"))throw std::runtime_error("Prepared paint layers require material archive3");
+        }
+      });
+    }
   }
   if(!prepared) {
     if(input.contains("color_preparations"))throw std::runtime_error("Color preparations require material archive3");

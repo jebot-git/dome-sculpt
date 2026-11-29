@@ -27,4 +27,10 @@ struct SourceColorPreparationAccess {
       SourceColorField=SourceColorField::OriginalAccessor,
       std::shared_ptr<const PaintColorProjection> retained_projection={});
 };
+struct SourceUvBakeInput;
+struct SourceUvBakeOptions;
+struct SourceUvAdoption;
+namespace detail {
+SourceUvAdoption resolve_source_color_atlas(const SourceUvBakeInput &,const SourceUvBakeOptions &);
+}
 } // namespace dome

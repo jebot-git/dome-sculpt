@@ -12,6 +12,11 @@
 #include "polygon-surface-owner.hpp"
 #include "texture-set-surface.hpp"
 namespace dome::detail {
+inline bool same_source_primitive(const CreatorAppearance *a,const CreatorAppearance *b) noexcept {
+  return a&&b&&a->asset&&a->asset==b->asset&&a->original_bytes==b->original_bytes&&
+      a->source_node==b->source_node&&a->source_mesh==b->source_mesh&&
+      a->source_primitive==b->source_primitive&&a->source_material==b->source_material;
+}
 inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMaterialBindings *binding,
                                     const CreatorAppearance *appearance) noexcept {
   if(!paint||!appearance||!appearance->asset||!binding||!binding->sampling_reparameterized||
@@ -21,12 +26,8 @@ inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMateria
      !binding->uv_origin||!binding->uv_origin->paint||!binding->uv_origin->appearance)
     return false;
   const auto &recipe=*binding->color_preparation;
-  const auto same_source=[&](const std::shared_ptr<const CreatorAppearance> &source){
-    return source&&source->asset==appearance->asset&&source->original_bytes==appearance->original_bytes&&
-        source->source_node==appearance->source_node&&source->source_mesh==appearance->source_mesh&&
-        source->source_primitive==appearance->source_primitive&&source->source_material==appearance->source_material;
-  };
-  return same_source(recipe.original_appearance)&&same_source(binding->uv_origin->appearance)&&
+  return same_source_primitive(recipe.original_appearance.get(),appearance)&&
+      same_source_primitive(binding->uv_origin->appearance.get(),appearance)&&
       recipe.original_appearance->source_vertices==appearance->source_vertices&&
       recipe.original_material->uv_origin==binding->uv_origin&&
       recipe.original_material->sampling_reparameterized;
@@ -45,7 +46,7 @@ inline bool prepared_original_bake(const PaintedMesh *paint,const SourceMaterial
 // Call after holder validation. A retained paint needs its OWN interpretation;
 // a current object or a neighboring Origin cannot authenticate that before-state.
 inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBindings *binding,
-    const CreatorAppearance *appearance,bool deep){
+    const CreatorAppearance *appearance,bool deep,bool color_before_state=false){
   if(binding&&binding->polygon_surface_transfer){
     if(!paint||appearance)throw std::invalid_argument("Polygon surface paint lost its actual native current domain");
     binding->polygon_surface_transfer->validate_binding(*binding);
@@ -64,7 +65,14 @@ inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBi
     const bool retained=!appearance&&retains_mtoon_sampling(binding)&&binding->native_paint_sampling->matches_current(*paint);
     const bool prepared=prepared_original_atlas(paint,binding,appearance)&&binding->has_mtoon&&
         binding->normal_frames&&binding->normal_frames->pbr&&binding->normal_frames->mtoon;
-    if(!original&&!retained&&!prepared&&!native_texture_set_mtoon(paint,appearance,binding))
+    const bool color_origin=color_before_state&&!color&&!normal&&!paint->source_sampling_prepared()&&
+        !paint->paint_sampling_domain()&&binding&&binding->sampling_reparameterized&&
+        binding->has_mtoon&&binding->normal_frames&&binding->normal_frames->pbr&&binding->normal_frames->mtoon&&
+        binding->uv_origin&&same_source_primitive(binding->uv_origin->appearance.get(),appearance)&&
+        paint->surface_diagnostics().policy==PaintUvPolicy::Strict&&
+        paint->baked()->color_interpretation==BakedColorInterpretation::VertexComponent&&
+        !paint->baked()->resolved_normal_override;
+    if(!original&&!retained&&!prepared&&!color_origin&&!native_texture_set_mtoon(paint,appearance,binding))
       throw std::invalid_argument("Paired Mikk normals lost their actual source and material frames");
   }
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::NativeAttributes&&

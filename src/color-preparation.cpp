@@ -198,7 +198,7 @@ void SourceColorPreparation::validate(bool deep) const {
   // Cheap publications must enforce retained policy authority too. A current
   // object's unrelated PolygonAuthority cannot authenticate this before-binding.
   if(original_material)original_material->validate(deep);
-  detail::source_paint_pairing(original_paint.get(),original_material.get(),original_appearance.get(),deep);
+  detail::source_paint_pairing(original_paint.get(),original_material.get(),original_appearance.get(),deep,true);
   if(original_appearance && original_appearance->source_vertices.size()!=original_paint->mesh().positions.size())
     throw std::invalid_argument("Color preparation original appearance mapping differs");
   if(deep) {
@@ -211,6 +211,8 @@ void SourceColorPreparation::validate(bool deep) const {
     Material material;material.color=receipt.quality_material.color;material.emissive=receipt.quality_material.emission;
     material.alpha=Material::AlphaMode(receipt.quality_material.alpha);material.alpha_cutoff=receipt.quality_material.alpha_cutoff;material.double_sided=receipt.quality_material.double_sided;
     ColorPreparationOptions options;options.max_projection_error=receipt.accepted_projection_error;options.max_working_bytes=512*1024*1024;
+    if(original_appearance&&original_paint->baked()&&original_material&&original_material->normal_frames)
+      detail::normal_frame_current_authority(*original_material,original_paint->mesh(),original_deformation.get());
     auto colors=polygon_colors?detail::polygon_target_colors(original_paint->mesh(),*polygon_colors):vertex_field(original_paint->mesh(),original_appearance.get());
     verify_field(original_paint->mesh(),*this,original_appearance.get(),*initial_projection,{},true);
     auto recomputed=SourceColorPreparationAccess::prepare(*original_paint,colors,material,options,receipt.source_field,initial_projection);
@@ -299,8 +301,6 @@ ColorPreparationResult prepare_source_colors(const ColorPreparationInput &source
   if(input.paint->surface_diagnostics().policy==PaintUvPolicy::PolygonAuthored)
     throw std::invalid_argument("Color preparation requires explicit strict conversion of polygon-authored paint; original paint was retained");
   if((refined||input.appearance)&&input.paint->source_sampling_prepared()){
-    if(input.paint->baked())
-      throw std::invalid_argument("Color preparation cannot yet transfer an existing independent source Bake");
     // Resolve image roles onto the current atlas. The identity map keeps
     // editable tile owners and leaves the original sampler provenance intact.
     SourceUvBakeInput atlas;
@@ -315,7 +315,7 @@ ColorPreparationResult prepare_source_colors(const ColorPreparationInput &source
     uv.cancelled=options.cancelled;
     uv.max_layer_bytes=options.max_layer_bytes;
     uv.max_working_bytes=options.max_working_bytes;
-    auto resolved=adopt_source_uv_bake(bake_source_uv(atlas,uv),options.cancelled);
+    auto resolved=detail::resolve_source_color_atlas(atlas,uv);
     input.paint=std::move(resolved.paint);
     input.material_bindings=std::move(resolved.material_bindings);
     input.deformation=std::move(resolved.deformation);
