@@ -136,6 +136,7 @@ The normal images are encoded in the emitted rest tangent frame. Preparation
 over a prior independent source Bake and concurrent intrinsic normal
 preparation remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
+[Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

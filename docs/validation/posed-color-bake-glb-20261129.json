@@ -1,0 +1,45 @@
+{
+  "product_commits": ["0373cc095bafc150382e36ded1e872b3dafe47d7", "0147b3fc7eb1ecbbf9de0ed61184473eba8c4ebc"],
+  "scope": "Standard and Editable GLB for posed, color-prepared imported VRM1 Bakes with independent Core PBR and MToon materials. Fixtures cover FLOAT emission, ordinary emission with shared shade, and reuse as a Bake donor.",
+  "release": {
+    "arc_a770_broad_regression": {
+      "passed": 135,
+      "total": 136,
+      "scope": "The export implementation before the final normal-only capture optimization and test correction.",
+      "initial_failure": "The raw consumer test treated an uninstantiated imported primitive as a node. The corrected test uses its emitted node mapping and passes in the final focused run."
+    },
+    "arc_a770_final_focused_tests": 5,
+    "linked_rig_assertions_per_run": 80,
+    "other_runs": ["Intel UHD 770 oneAPI", "headless test reference", "scoped ASan/UBSan headless reference"]
+  },
+  "sanitizers": {
+    "coverage": ["source rig fixture", "emission Bake source", "source paint export", "emission export", "emission package", "glTF export", "native authoring compiler"],
+    "address_and_undefined_behavior_sanitizers": true,
+    "leak_detection": true,
+    "exit_status": 0
+  },
+  "portable_consumer": {
+    "pose_maximum_world_position_error": 3.38558e-8,
+    "hdr_maximum_emission_texel_error": 0,
+    "ordinary_maximum_emission_texel_error": 3.83335e-9,
+    "shared_shade_maximum_code_error_at_covered_texels": 0.881343,
+    "normal_encoding": "Finite conversion into the emitted shared rest tangent frame. Arbitrary future-pose shading equivalence remains open.",
+    "command_line_matches_document_worker": true,
+    "command_line_level_zero_kernel_launches": 42
+  },
+  "validator": {
+    "version": "2.0.0-dev.3.10",
+    "glb_files": 4,
+    "errors": 0,
+    "warning_per_file": "NODE_SKINNED_MESH_NON_ROOT",
+    "extension_outside_validator_scope": "VRMC_materials_mtoon"
+  },
+  "byte_identical_across_four_runs": {
+    "hdr_native_project": "688bbc8ce4e582b60d5ea4efea65fdf3ddee2c3b55de296944c15766440678b9",
+    "hdr_standard_glb": "4567709adf0aea5d85737e673791f0ec1921513aff4a8071029ccb929b44520a",
+    "hdr_editable_glb": "fc28b54f175ff7f55a292aba2a94b172dd2cd7647d70b8fffb47d0d41d72847a",
+    "shared_shade_native_project": "6a970be6a9b758482dcf3cb112a08b453c7f2d5619f98e7fd104ad49785fb1f1",
+    "shared_shade_standard_glb": "0baa49469449d035a6834189e2c14ff11e4f4a6042505c2414f12750c260246d",
+    "shared_shade_editable_glb": "522b6b5c580ec1a8a309e291ee70c656309e767e09f417b56f5451c63a4e9ebb"
+  }
+}

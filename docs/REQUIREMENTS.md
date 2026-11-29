@@ -64,6 +64,7 @@ independent source Bake and concurrent intrinsic normal preparation remain
 open. The portable normal texture uses a finite rest-frame conversion.
 Normal equivalence across arbitrary future poses remains unverified.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
+[Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
