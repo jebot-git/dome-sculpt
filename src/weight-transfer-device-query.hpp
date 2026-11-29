@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "compute-device-buffer.hpp"
 #include "weight-transfer-kernel.hpp"
 #include "retopo-surface-kernel.hpp"
 #include "weight-brush-kernel.hpp"
@@ -7,14 +8,7 @@
 #include <stdexcept>
 
 namespace dome::detail::weight_transfer {
-template<class Api,class T>
-struct DeviceBuffer {
-  Api &api;
-  T *data;
-  DeviceBuffer(Api &context,size_t size):api(context),data(size?static_cast<T*>(api.allocate(size*sizeof(T))):nullptr){}
-  ~DeviceBuffer(){if(data)api.release(data);}
-  DeviceBuffer(const DeviceBuffer &)=delete;
-};
+using dome::detail::DeviceBuffer;
 
 template<class Api>
 class DeviceSurface {

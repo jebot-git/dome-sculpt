@@ -11,6 +11,23 @@
 #include "surface-ray-kernel.hpp"
 #include "key-mirror-device-query.hpp"
 #include "key-mirror-overlap-device.hpp"
+#include "skin-deformation-device.hpp"
+
+namespace dome::detail::skin_deformation {
+namespace {
+struct SquareRoot {
+  __device__ float operator()(float x) const {return sqrtf(x);}
+};
+struct IsFinite {
+  __device__ bool operator()(float x) const {return isfinite(x);}
+};
+__global__ void weighted_skin_vertices(const Joint *joints,const Vertex *vertices,
+    const Influence *influences,Result *output,size_t count){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count)output[i]=evaluate(vertices[i],influences,joints,SquareRoot{},IsFinite{});
+}
+} // namespace
+} // namespace dome::detail::skin_deformation
 
 namespace dome::detail::weight_transfer {
 namespace {
@@ -128,6 +145,13 @@ public:
     wait();
   }
   void reset(uint32_t *value){checked(DOME_GPU(MemsetAsync)(value,0,sizeof(*value),stream_));}
+  void skin_vertices(const skin_deformation::Joint *joints,const skin_deformation::Vertex *vertices,
+      const Influence *influences,skin_deformation::Result *output,size_t count){
+    constexpr unsigned lanes=128;
+    skin_deformation::weighted_skin_vertices<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        joints,vertices,influences,output,count);
+    checked(DOME_GPU(GetLastError)());
+  }
   void mirror_overlaps(mirror_overlap::View view,uint32_t first,uint32_t count,
       mirror_overlap::Metric metric,uint32_t allowance,mirror_overlap::Progress *progress,
       mirror_overlap::Pair *pairs,mirror_overlap::Status *status,bool initialize){
@@ -187,6 +211,14 @@ public:
 
 std::unique_ptr<Query> upload(const Surface &surface){return std::make_unique<DeviceQuery<GpuApi>>(surface);}
 } // namespace dome::detail::weight_transfer
+
+namespace dome::detail::skin_deformation {
+void apply(std::span<const Joint> joints,const Mesh &rest,const SkinWeights &weights,Mesh &posed,
+           const std::function<bool()> &cancelled) {
+  weight_transfer::GpuApi api;
+  run(api,joints,rest,weights,posed,cancelled);
+}
+} // namespace dome::detail::skin_deformation
 
 namespace dome::detail::mirror_overlap {
 std::unique_ptr<Query> upload(std::span<const Box> boxes,std::span<const Node> nodes,

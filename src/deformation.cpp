@@ -4,6 +4,7 @@
 #include "deformation-json.hpp"
 #include "deformation-active.hpp"
 #include "morph-normal-basis.hpp"
+#include "skin-deformation.hpp"
 #include <nlohmann/json.hpp>
 #include <set>
 namespace dome {
@@ -128,7 +129,7 @@ Mesh detail::evaluate_deformation(const DeformationState &model,const Mesh &rest
       evaluate_morph(*model.morphs,rest,model.morph_weights,normal_origins,skinning?&*model.skin:nullptr,cancelled):rest;
   if(skinning){
     stop();
-    result=deform_mesh(result,*model.skin,*model.skeleton,model.pose);
+    result=evaluate_skinned_mesh(result,*model.skin,*model.skeleton,model.pose,cancelled);
   }
   stop();
   return result;

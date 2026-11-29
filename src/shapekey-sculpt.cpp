@@ -4,6 +4,7 @@
 #include "morph-normal-basis.hpp"
 #include "native-paint-sampling.hpp"
 #include "source-frame-skin.hpp"
+#include "skin-deformation.hpp"
 namespace dome {
 namespace {
 RigMatrix inverse_linear(const RigMatrix &m){
@@ -105,7 +106,7 @@ Mesh ShapeSculptDraft::preview(const std::function<bool()> &cancelled)const{
  auto result=detail::evaluate_morph(target,rest,std::array<float,1>{1},normal_origins_,
     joints_.empty()?nullptr:&*deformation_->skin,cancelled);
  stop(cancelled);
- if(!joints_.empty())result=deform_mesh(result,*deformation_->skin,*deformation_->skeleton,deformation_->pose);
+ if(!joints_.empty())result=detail::evaluate_skinned_mesh(result,*deformation_->skin,*deformation_->skeleton,deformation_->pose,cancelled);
  stop(cancelled);
  return result;
 }

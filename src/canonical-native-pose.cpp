@@ -2,6 +2,7 @@
 #include "canonical-native-pose.hpp"
 #include "source-paint-pairing.hpp"
 #include "normal-frame-runtime.hpp"
+#include "skin-deformation.hpp"
 #include <bit>
 namespace dome::detail {
 namespace {
@@ -80,7 +81,7 @@ std::shared_ptr<const CanonicalNativePose> CanonicalNativePose::create(
   if(out->evaluation_&&out->evaluation_->skeleton&&out->evaluation_->skin&&
       (!out->evaluation_->pose.empty()||out->evaluation_->skeleton->inverse_bind_override)){
     b.step(rest->positions.size());const auto &e=*out->evaluation_;
-    out->posed_=deform_mesh(out->posed_,*e.skin,*e.skeleton,e.pose);
+    out->posed_=evaluate_skinned_mesh(out->posed_,*e.skin,*e.skeleton,e.pose,options.cancelled);
   }
   for(size_t v=0;v<rest->positions.size();++v){if((v&1023)==0)b.step();out->posed_.uv[v]=root.uv.at(out->root_vertices_[v]);}
   out->posed_.validate();out->tangents_=tangent_corners(out->posed_,options.cancelled);

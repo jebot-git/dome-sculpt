@@ -19,6 +19,8 @@
 #include <queue>
 #include <set>
 #include <tuple>
+#include "skin-deformation.hpp"
+#include "skin-deformation-device.hpp"
 namespace dome {
 namespace {
 constexpr RigMatrix identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -910,33 +912,39 @@ SkinWeights mirror_weights(const Mesh &m, const SkinWeights &w,
 }
 Mesh deform_mesh(const Mesh &m, const SkinWeights &w, const Skeleton &s,
                  std::span<const JointTransform> local) {
+  return detail::evaluate_skinned_mesh(m,w,s,local,{});
+}
+Mesh detail::evaluate_skinned_mesh(const Mesh &m,const SkinWeights &w,const Skeleton &s,
+                                   std::span<const JointTransform> local,
+                                   const std::function<bool()> &cancelled) {
+  stop(cancelled);
   mesh_valid(m);
   w.validate(m.positions.size(), s.bones.size());
-  auto matrices = s.skin_matrices(local);
-  std::vector<RigMatrix> inverse_matrices;
-  inverse_matrices.reserve(matrices.size());
-  for (const auto &matrix : matrices)
-    inverse_matrices.push_back(inverse(matrix));
-  Mesh out = m;
-  for (size_t v = 0; v < m.positions.size(); v++) {
-    Vec3 p{}, n{};
-    for (auto i : w.vertices[v]) {
-      p += point(matrices[i.joint], m.positions[v]) * i.weight;
-      const auto &a = inverse_matrices[i.joint];
-      const auto source = m.normals[v];
-      // Match retained source frames: weighted joint inverse transposes,
-      // then normalize once. Rebuilding triangle normals loses authored
-      // split normals even for an identity or purely rigid pose.
-      n += Vec3{a[0] * source.x + a[1] * source.y + a[2] * source.z,
-                a[4] * source.x + a[5] * source.y + a[6] * source.z,
-                a[8] * source.x + a[9] * source.y + a[10] * source.z} * i.weight;
+  const auto matrices=s.skin_matrices(local);
+  std::vector<skin_deformation::Joint> joints(matrices.size());
+  for(size_t i=0;i<matrices.size();++i){
+    const auto &matrix=matrices[i];
+    const auto inverse_matrix=inverse(matrix);
+    auto &joint=joints[i];
+    for(size_t row=0;row<3;++row){
+      for(size_t col=0;col<4;++col)joint.position[row][col]=matrix[col*4+row];
+      for(size_t col=0;col<3;++col)joint.normal[row][col]=inverse_matrix[row*4+col];
     }
-    const auto magnitude = length(n);
-    if (!finite(n) || !std::isfinite(magnitude) || magnitude < 1e-10f)
-      throw std::invalid_argument("Skinned authored normal is singular");
-    out.positions[v] = p;
-    out.normals[v] = n / magnitude;
   }
+  Mesh out = m;
+#ifdef DOME_SKIN_DEFORMATION_REFERENCE
+  for(size_t v=0;v<m.positions.size();++v){
+    if((v&1023)==0)stop(cancelled);
+    const auto &row=w.vertices[v];
+    skin_deformation::store(out,v,skin_deformation::evaluate(
+        {m.positions[v],m.normals[v],0,uint32_t(row.size())},row.data(),joints.data(),
+        [](float value){return std::sqrt(value);},[](float value){return std::isfinite(value);}));
+  }
+#else
+  stop(cancelled);
+  skin_deformation::apply(joints,m,w,out,cancelled);
+#endif
+  stop(cancelled);
   out.validate();
   return out;
 }
