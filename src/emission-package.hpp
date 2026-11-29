@@ -3,6 +3,7 @@
 #include "dome/emission-native.hpp"
 #include "dome/source-maps.hpp"
 #include "gltf-document.hpp"
+#include "source-paint-export.hpp"
 namespace dome::detail {
 class CanonicalPaintSampling;
 constexpr size_t emission_dense_bytes = 128u * 1024 * 1024;
@@ -31,6 +32,7 @@ struct EmissionExportImage {
  std::shared_ptr<const BakedTextures> prepared_mtoon_bake;
  PaintSourceTexture prepared_mtoon_shade;
  PaintSourceTexture prepared_mtoon_color,prepared_mtoon_normal,prepared_mtoon_back_normal;
+ std::optional<PreparedBaseColor> base_expression;
  // Editable GLB can carry a genuine second normal role as a material variant.
  PaintSourceTexture prepared_core_normal;
  unsigned texcoord=0;

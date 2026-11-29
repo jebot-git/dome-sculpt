@@ -303,8 +303,29 @@ public:
   size_t capacity() const noexcept override {return material_coordinates_.size();}
   void read_material(std::span<const uint32_t> texels,const Coordinates &coordinates,
       std::span<paint_compute::Output> pixels,const std::function<bool()> &cancelled) override {
+    if(!material_output_)throw std::logic_error("Source material raster has no packed material output");
+    sample_material_batch(texels,coordinates,pixels.size(),cancelled);
+    device_.render_material(view_,material_,finite_,material_sources_,material_texels_,texels.size(),material_output_);
+    device_.download(pixels.data(),material_output_,pixels.size_bytes());
+    paint_compute::checkpoint(cancelled);
+    for(const auto &pixel:pixels)if(pixel.reserved)
+      throw std::invalid_argument(material_.shared_shade?"Prepared MToon1 shade exceeds the portable texture range":
+          "Portable source paint radiance exceeds byte material representation");
+  }
+  void read_base_color(std::span<const uint32_t> texels,const Coordinates &coordinates,
+      std::span<ColorCoefficients> pixels,const std::function<bool()> &cancelled) override {
+    if(!base_color_output_)throw std::logic_error("Source material raster has no base color coefficients");
+    sample_material_batch(texels,coordinates,pixels.size(),cancelled);
+    device_.render_base_color(view_,material_,material_sources_,material_texels_,texels.size(),base_color_output_);
+    device_.download(pixels.data(),base_color_output_,pixels.size_bytes());
+    paint_compute::checkpoint(cancelled);
+  }
+
+private:
+  void sample_material_batch(std::span<const uint32_t> texels,const Coordinates &coordinates,
+      size_t output_count,const std::function<bool()> &cancelled){
     const auto stop=[&]{paint_compute::checkpoint(cancelled);};
-    if(texels.empty()||texels.size()!=pixels.size()||texels.size()>capacity())
+    if(texels.empty()||texels.size()!=output_count||texels.size()>capacity())
       throw std::invalid_argument("Invalid source material GPU batch");
     stop();
     const auto size=size_t(finite_.resolution)*finite_.resolution;
@@ -327,15 +348,7 @@ public:
                                       source_images_[role]->rgba.size());
       device_.sample_material(image,view_.quantization,material_uv_,texels.size(),material_sources_.values[role]);
     }
-    device_.render_material(view_,material_,finite_,material_sources_,material_texels_,texels.size(),material_output_);
-    device_.download(pixels.data(),material_output_,pixels.size_bytes());
-    stop();
-    for(const auto &pixel:pixels)if(pixel.reserved)
-      throw std::invalid_argument(material_.shared_shade?"Prepared MToon1 shade exceeds the portable texture range":
-          "Portable source paint radiance exceeds byte material representation");
   }
-
-private:
   void finish_retopo_bake(BakeUvRequests requests,std::span<RetopoBakePixel> output,
                           const std::function<bool()> &cancelled) {
     device_.filter_retopo_bake(bake_uv_maps_,view_.bake,requests,retopo_bake_staged_,retopo_bake_,
@@ -387,7 +400,8 @@ private:
     material_coordinates_.resize(input.capacity);
     material_texels_=allocate<uint32_t>(input.capacity);
     material_uv_=allocate<SourceUvSampler::Coordinate>(input.capacity);
-    material_output_=allocate<paint_compute::Output>(input.capacity);
+    if(input.color_coefficients)base_color_output_=allocate<ColorCoefficients>(input.capacity);
+    else material_output_=allocate<paint_compute::Output>(input.capacity);
     if(!input.resident)rolling_image_=allocate<uint8_t>(input.largest_image);
     for(unsigned role=0;role<input.roles.size();++role){
       material_order_[role]=role;
@@ -513,5 +527,6 @@ private:
   SourceUvSampler::Coordinate *material_uv_=nullptr;
   uint32_t *material_texels_=nullptr;
   paint_compute::Output *material_output_=nullptr;
+  ColorCoefficients *base_color_output_=nullptr;
 };
 }

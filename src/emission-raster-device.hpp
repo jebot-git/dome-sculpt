@@ -17,19 +17,22 @@ namespace dome::paint_grid {struct Pixel;struct Tables;}
 namespace dome::detail {
 class SourceMaterialRaster {
 public:
+  struct ColorCoefficients { float source[4],paint[4]; };
   using Roles=std::array<const PaintSourceTexture *,paint_compute::SourceRoleCount>;
   using Coordinates=std::function<void(unsigned,std::span<SourceUvSampler::Coordinate>)>;
   virtual ~SourceMaterialRaster()=default;
   virtual size_t capacity() const noexcept=0;
   virtual void read_material(std::span<const uint32_t>,const Coordinates &,
                              std::span<paint_compute::Output>,const std::function<bool()> &)=0;
+  virtual void read_base_color(std::span<const uint32_t>,const Coordinates &,
+                             std::span<ColorCoefficients>,const std::function<bool()> &)=0;
 };
 
 std::unique_ptr<SourceMaterialRaster> create_source_material_raster(
     const PaintedMesh &,const Material &,const SourceMaterialRaster::Roles &,
     float occlusion_strength,uint32_t resolution,size_t working_bytes,const std::function<bool()> &,
     bool include_emission=true,std::optional<std::array<float,3>> shared_shade={},
-    bool common_color=false);
+    bool common_color=false,bool color_coefficients=false);
 
 class EmissionRasterDevice {
 public:
@@ -143,6 +146,7 @@ struct MaterialInput {
   float occlusion_strength=1;
   size_t capacity=0,largest_image=0;
   bool resident=false,shared_shade=false;
+  bool color_coefficients=false;
 };
 struct PackedField {
   uint32_t constants[7]{},mask=0,stride=0,offset=0;

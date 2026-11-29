@@ -25,6 +25,8 @@ void launch_material_sources(sycl::queue &,MappedSourceImage,const paint_compute
     const SourceUvSampler::Coordinate *,size_t,uint32_t *);
 void launch_material(sycl::queue &,DeviceInput,MaterialView,FiniteGrid,MaterialSources,
     const uint32_t *,size_t,paint_compute::Output *);
+void launch_base_color(sycl::queue &,DeviceInput,MaterialView,MaterialSources,
+    const uint32_t *,size_t,SourceMaterialRaster::ColorCoefficients *);
 void launch_texture_set(sycl::queue &,DeviceInput,size_t,size_t,uint32_t *,bool coefficients);
 void launch_texture_set_source(sycl::queue &,DeviceInput,size_t,size_t,uint32_t *,bool coefficients);
 
@@ -106,6 +108,10 @@ public:
   void render_material(DeviceInput input,MaterialView material,FiniteGrid grid,MaterialSources source,
       const uint32_t *texels,size_t count,paint_compute::Output *out){
     launch_material(queue_,input,material,grid,source,texels,count,out);
+  }
+  void render_base_color(DeviceInput input,MaterialView material,MaterialSources source,
+      const uint32_t *texels,size_t count,SourceMaterialRaster::ColorCoefficients *out){
+    launch_base_color(queue_,input,material,source,texels,count,out);
   }
   void render_texture_set(DeviceInput input,size_t first,size_t count,uint32_t *out,bool coefficients){
     // Keep affine wrapping out of the first compilation for constant and

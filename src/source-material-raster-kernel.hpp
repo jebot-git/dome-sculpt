@@ -117,6 +117,17 @@ DOME_MATERIAL_FN MaterialCoefficients filter_material(const DeviceInput &input,c
   if(row.fraction!=0&&row.first!=row.second)value=mix_material(value,filter_row(row.second),row.fraction);
   return value;
 }
+DOME_MATERIAL_FN SourceMaterialRaster::ColorCoefficients base_color_coefficients(const DeviceInput &input,
+    const MaterialView &view,const MaterialSources &source,uint32_t at,size_t source_index){
+  const auto value=material_texel(input,view,at,false);
+  const float uncovered=paint_compute::sub(1,value.coverage[0]);
+  SourceMaterialRaster::ColorCoefficients result;
+  for(unsigned c=0;c<4;++c){
+    result.source[c]=paint_compute::mul(source.channel(paint_compute::SourceColor,source_index,c),uncovered);
+    result.paint[c]=value.color[c];
+  }
+  return result;
+}
 DOME_MATERIAL_FN paint_compute::Output render_material(const DeviceInput &input,const MaterialView &view,
     FiniteGrid grid,const MaterialSources &source,uint32_t at,size_t source_index){
   using namespace paint_compute;

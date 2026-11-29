@@ -15,4 +15,10 @@ void launch_material(sycl::queue &queue,DeviceInput input,MaterialView material,
     out[id[0]]=render_material(input,material,grid,source,texels[id[0]],id[0]);
   });
 }
+void launch_base_color(sycl::queue &queue,DeviceInput input,MaterialView material,MaterialSources source,
+    const uint32_t *texels,size_t count,SourceMaterialRaster::ColorCoefficients *out){
+  queue.parallel_for(sycl::range<1>{count},[=](sycl::id<1> id){
+    out[id[0]]=base_color_coefficients(input,material,source,texels[id[0]],id[0]);
+  });
+}
 }

@@ -7,6 +7,7 @@
 #include "mtoon-uv.hpp"
 #include "baked-emission-access.hpp"
 #include "emission-fallback-metrics.hpp"
+#include "portable-expression-basis.hpp"
 #include "emission-authority.hpp"
 #include "emission-bake-source.hpp"
 #include "paint-overlay-packet.hpp"
@@ -631,11 +632,7 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
   visit([&](size_t,std::span<const EmissionExrPixel> pixels){
    for(const auto &pixel:pixels)for(size_t k=0;k<3;++k)peak[k]=std::max(peak[k],pixel[k]);
   });
-  struct EmissionChannel {
-   float slope=0, fixed=0, maximum=0;
-   bool fixed_without_slope=false;
-  };
-  std::array<EmissionChannel,3> channels{};
+  std::array<PortableExpressionBasis,3> channels{};
   if(coefficients)for(uint32_t y=0;y<entry.image.height;y+=16){
    const size_t count=size_t(entry.image.width)*std::min(16u,entry.image.height-y);
    auto field=std::span(response_rows).first(count);
@@ -644,24 +641,17 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
     if(!entry.expression->animated[k])continue;
     const auto slope=pixel[k];
     const auto fixed=float(double(pixel[3+k])*source_strength+pixel[6+k]);
-    auto &basis=channels[k];
-    if(slope==0){basis.fixed_without_slope|=fixed!=0;continue;}
-    if(basis.slope==0){basis.slope=slope;basis.fixed=fixed;}
-    // Binary64 exactly represents the product of two finite binary32 values.
-    if(double(fixed)*basis.slope!=double(basis.fixed)*slope)
+    if(!channels[k].include(slope,fixed))
      throw std::invalid_argument("VRM1 Bake emission expression needs independent fixed and responsive textures");
-    basis.maximum=std::max(basis.maximum,slope);
    }
   }
-  for(const auto &basis:channels)if(basis.maximum&&basis.fixed_without_slope)
-   throw std::invalid_argument("VRM1 Bake emission expression needs independent fixed and responsive textures");
   const float normalizer=std::max({1.f,peak[0],peak[1],peak[2]});const bool vrm0=prepared.authored_mtoon&&j.contains("extensions")&&j.at("extensions").contains("VRM");const bool unlit=material.contains("extensions")&&material.at("extensions").contains("KHR_materials_unlit");const float strength=unlit?1.f:normalizer;const float typed_strength=vrm0?normalizer:strength;entry.fallback_strength=strength;for(size_t k=0;k<3;++k)entry.fallback_factor[k]=peak[k]/normalizer;Image image;image.width=entry.image.width;image.height=entry.image.height;image.rgba.resize(total*4);
   ResolvedFallbackMetrics measured;
   visit([&](size_t offset,std::span<const EmissionExrPixel> pixels){
    if(coefficients)coefficients->read(uint32_t(offset/entry.image.width),std::span(response_rows).first(pixels.size()));
    for(size_t i=0;i<pixels.size();++i){const auto p=offset+i;if((p&1023)==0)stop(cancelled);for(size_t k=0;k<3;++k){
     const float actual=pixels[i][k];
-    const float normalized=channels[k].maximum?response_rows[i][k]/channels[k].maximum:peak[k]>0?actual/peak[k]:0;
+    const float normalized=channels[k].maximum_source?response_rows[i][k]/channels[k].maximum_source:peak[k]>0?actual/peak[k]:0;
     const auto q=uint8_t(std::clamp(std::lround(srgb(normalized)*255),0l,255l));image.rgba[p*4+k]=q;
     if(entry.image.version==2){
       measured.sample(actual,resolved_fallback_radiance(q,entry.fallback_factor[k],strength,unlit));
@@ -676,7 +666,7 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
   });
   if(entry.expression){
    EmissionResponse response{entry.expression->initial,entry.fallback_factor,{}};
-   for(size_t k=0;k<3;++k)response.scale[k]=double(channels[k].maximum)/strength;
+   for(size_t k=0;k<3;++k)response.scale[k]=double(channels[k].maximum_source)/strength;
    responses.emplace(entry.material,response);
    if(identity.prepared_mtoon_back_material)
     responses.emplace(int(*identity.prepared_mtoon_back_material),response);

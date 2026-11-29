@@ -380,6 +380,8 @@ void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Js
  const auto &authored_back=materials.at(back_mtoon_material(j,back,direct));
  const auto &back_normal=authored_back.at("normalTexture");
  const auto &front_normal=authored_front.at("normalTexture");
+ const auto &front_base=authored_front.at("pbrMetallicRoughness");
+ const auto &back_base=authored_back.at("pbrMetallicRoughness");
  const bool correct_default=direct?!back.contains("extensions"):
     default_material.at("alphaMode")=="MASK"&&default_material.at("alphaCutoff").get<double>()>0&&
     default_material.at("pbrMetallicRoughness").at("baseColorFactor").at(3)==0;
@@ -388,6 +390,8 @@ void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Js
     authored_back.at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0"||
     back_normal.value("texCoord",size_t(0))!=coordinate||back_normal.contains("extensions")||
     back_normal.at("index")==front_normal.at("index")||
+    back_base.at("baseColorTexture")!=front_base.at("baseColorTexture")||
+    back_base.at("baseColorFactor")!=front_base.at("baseColorFactor")||
     authored_back.at("emissiveTexture")!=authored_front.at("emissiveTexture")||
     authored_back.at("emissiveFactor")!=authored_front.at("emissiveFactor")||
     authored_back.at("extensions").value("KHR_materials_emissive_strength",Json())!=

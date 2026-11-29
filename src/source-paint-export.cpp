@@ -12,6 +12,7 @@
 #include "normal-bake-encoding.hpp"
 #include "normal-bake-frames.hpp"
 #include "paint-overlay-sample.hpp"
+#include "portable-expression-basis.hpp"
 #include "source-extra-uv-authority.hpp"
 #include "source-paint-pairing.hpp"
 #include "source-bake-normal.hpp"
@@ -1082,5 +1083,131 @@ void prepared_bake_hdr_export(const SculptObject &owner,ObjectSurface &out,Emiss
   }
   out.textures=std::move(maps);
   work.stop();
+}
+
+PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &owner,const Image &neutral_atlas,
+    std::array<float,4> initial,std::array<bool,4> animated,std::optional<BaseColorMaskRange> mask,
+    const std::function<bool()> &cancelled){
+  if(!prepared_original_bake(owner.painted.get(),owner.material_bindings.get(),owner.appearance.get())||
+     !owner.painted->source_maps())
+    throw std::invalid_argument("VRM1 base expressions need the actual prepared Bake and source atlas");
+  PreparedBaseColor result;
+  result.initial=initial;
+  if(std::ranges::none_of(animated,std::identity{}))return result;
+  const auto &paint=*owner.painted;
+  const auto &base=paint.source_maps()->color;
+  const uint32_t resolution=paint.resolution();
+  const auto padding=EmissionExportAccess::writable_padding(paint);
+  if(neutral_atlas.width!=resolution||neutral_atlas.height!=resolution||neutral_atlas.rgba.size()!=padding.size()*4)
+    throw std::invalid_argument("VRM1 base expression lost the original compiled atlas");
+  ProofWork work{cancelled};
+  work.charge(padding.size()*8);
+  using Coefficients=SourceMaterialRaster::ColorCoefficients;
+  const auto uv=base.image?source_texture_coordinates(paint.mesh(),*paint.source_maps(),base.texcoord):
+                           std::span<const std::array<float,2>>{};
+  std::unique_ptr<SourceMaterialRaster> device;
+  std::vector<uint32_t> texels;
+  std::vector<Coefficients> field;
+  std::shared_ptr<const PaintOverlayPacket> packet;
+  if(compute_backend()!="CPU"){
+    constexpr size_t budget=256*1024*1024;
+    device=create_source_material_raster(paint,owner.material,{base.image?&base:nullptr,nullptr,nullptr,nullptr},
+        1,resolution,budget-neutral_atlas.rgba.size(),cancelled,false,{},true,true);
+    texels.reserve(device->capacity());
+    field.resize(device->capacity());
+  }else packet=PaintOverlayFactory::capture_paired_bake(paint,paint.normal_projection(),cancelled);
+  const auto visit=[&](const auto &accept){
+    if(device){
+      const auto flush=[&]{
+        if(texels.empty())return;
+        device->read_base_color(texels,[&](unsigned,std::span<SourceUvSampler::Coordinate> coordinates){
+          for(size_t i=0;i<texels.size();++i){
+            if((i&1023)==0)work.stop();
+            const auto coordinate=EmissionExportAccess::writable_source_uv(paint,uv,texels[i]);
+            coordinates[i]={coordinate[0],coordinate[1]};
+          }
+        },std::span(field).first(texels.size()),cancelled);
+        for(size_t i=0;i<texels.size();++i)accept(texels[i],field[i]);
+        texels.clear();
+      };
+      for(size_t at=0;at<padding.size();++at){
+        if((at&1023)==0)work.stop();
+        if(padding[at]!=int32_t(at))continue;
+        texels.push_back(uint32_t(at));
+        if(texels.size()==device->capacity())flush();
+      }
+      flush();
+      return;
+    }
+    // Independent numerical oracle for the explicit headless test build.
+    auto sampled=base;sampled.texcoord=0;
+    for(size_t at=0;at<padding.size();++at){
+      if((at&1023)==0)work.stop();
+      if(padding[at]!=int32_t(at))continue;
+      auto source=std::array{1.f,1.f,1.f,1.f};
+      if(base.image){
+        const auto coordinate=EmissionExportAccess::writable_source_uv(paint,uv,at);
+        source=sample_source_texture(sampled,coordinate[0],coordinate[1],true);
+      }
+      const auto [overlay,operations]=sample_overlay_texel_owner(*packet,at,false);
+      work.charge(operations);
+      Coefficients value;
+      for(size_t k=0;k<4;++k){
+        value.source[k]=source[k]*(1-overlay[3][0]);
+        value.paint[k]=overlay[0][k];
+      }
+      accept(at,value);
+    }
+  };
+  std::array<PortableExpressionBasis,4> basis{};
+  visit([&](size_t,const Coefficients &value){
+    for(size_t k=0;k<4;++k)if(animated[k]&&!basis[k].include(value.source[k],value.paint[k]))
+      throw std::invalid_argument("VRM1 Bake base expression needs independent painted and responsive textures");
+  });
+  for(size_t k=0;k<4;++k){
+    const auto &channel=basis[k];
+    if(channel.maximum_source==0)continue;
+    result.response[k]=channel.maximum_source;
+    const double factor=double(channel.maximum_source)*(initial[k]+double(channel.sample_fixed)/channel.sample_source);
+    if(!std::isfinite(factor)||factor<0||factor>1+4*std::numeric_limits<float>::epsilon())
+      throw std::invalid_argument("VRM1 Bake expression base factor exceeds the glTF unit interval");
+    result.neutral[k]=float(std::min(1.,factor));
+  }
+  if(std::ranges::none_of(result.response,[](float value){return value!=0;}))return result;
+  auto atlas=std::make_shared<Image>(neutral_atlas);
+  double alpha_min=1,alpha_max=0;
+  visit([&](size_t at,const Coefficients &value){
+    for(size_t k=0;k<4;++k)if(result.response[k]!=0){
+      const float coefficient=value.source[k]/result.response[k];
+      atlas->rgba[4*at+k]=unorm8(k==3?coefficient:linear_to_srgb(coefficient));
+    }
+    if(mask&&result.response[3]!=0){
+      const double a0=value.paint[3]+double(value.source[3])*mask->minimum_factor;
+      const double a1=value.paint[3]+double(value.source[3])*mask->maximum_factor;
+      const double decoded=atlas->rgba[4*at+3]/255.;
+      const double b0=decoded*(result.neutral[3]+result.response[3]*(mask->minimum_factor-initial[3]));
+      const double b1=decoded*(result.neutral[3]+result.response[3]*(mask->maximum_factor-initial[3]));
+      alpha_min=std::min({alpha_min,a0,b0});
+      alpha_max=std::max({alpha_max,a1,b1});
+    }
+  });
+  for(size_t at=0;at<padding.size();++at){
+    if((at&1023)==0)work.stop();
+    const int32_t from=padding[at];
+    if(from==int32_t(at))continue;
+    for(size_t k=0;k<4;++k)if(result.response[k]!=0)
+      atlas->rgba[4*at+k]=from>=0?atlas->rgba[4*size_t(from)+k]:0;
+    if(from<0)alpha_min=0;
+  }
+  if(mask&&result.response[3]!=0){
+    // Constant source alpha makes the unquantized alpha affine within each
+    // native filter cell. Compare both ranges over the whole weight box.
+    const auto uniform=!base.image||constant_source_channel(*base.image,3,false,work).has_value();
+    constexpr double margin=1e-5;
+    if(!uniform||(alpha_min<mask->cutoff+margin&&alpha_max>=mask->cutoff-margin))
+      throw std::invalid_argument("VRM1 Bake alpha expression changes or approaches its mask threshold");
+  }
+  result.atlas=std::move(atlas);
+  return result;
 }
 } // namespace dome::detail

@@ -36,7 +36,7 @@ GltfDocument make_gltf_emission(const EmissionExportPrepared &, bool recompute_c
 class Vrm1AuthoringCompilation;
 // Authenticated typed Scene compilation only. The ordinary exporter retains
 // all prior transformed-normal guards and never receives this authority.
-GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &,
+GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &,const EmissionExportPrepared *,
  const std::function<bool()> &);
 void write_glb(GltfDocument, const std::filesystem::path &);
 void write_glb(GltfDocument, const std::filesystem::path &,

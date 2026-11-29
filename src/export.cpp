@@ -1322,6 +1322,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     auto &output=j["materials"][material_id];
     if(resolved_color){
       output["pbrMetallicRoughness"]["baseColorTexture"]=source_info(field->prepared_mtoon_color);
+      if(field->base_expression)output["pbrMetallicRoughness"]["baseColorFactor"]=field->base_expression->neutral;
       if(field->prepared_mtoon_normal.image){
         output["normalTexture"]=source_info(field->prepared_mtoon_normal);
         output["normalTexture"]["scale"]=1;
@@ -1555,11 +1556,10 @@ GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
   return document;
 }
 GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &owner,
- const std::function<bool()> &cancelled){
- const auto &bakes=owner.baked_sources();
+ const EmissionExportPrepared *bakes,const std::function<bool()> &cancelled){
  if(bakes)validate_native_emission_surfaces(*bakes,cancelled);
  return make_gltf_impl(owner.surfaces(),SourceMorphSpace::Native,true,cancelled,nullptr,
-                       bakes?&*bakes:nullptr,&owner,nullptr,GltfMaterialPolicy::Avatar);
+                       bakes,&owner,nullptr,GltfMaterialPolicy::Avatar);
 }
 
 } // namespace detail

@@ -235,7 +235,8 @@ void plan_material_upload(const emission_raster::Input &input,emission_raster::M
     }
   }
   constexpr auto coordinate_bytes=sizeof(SourceUvSampler::Coordinate);
-  const auto sample_bytes=2*(sizeof(uint32_t)+sizeof(paint_compute::Output)+coordinate_bytes)+
+  const auto output_bytes=material.color_coefficients?sizeof(SourceMaterialRaster::ColorCoefficients):sizeof(paint_compute::Output);
+  const auto sample_bytes=2*(sizeof(uint32_t)+output_bytes+coordinate_bytes)+
       active*4*sizeof(uint32_t);
   const auto preferred=std::min(size_t(resolution)*resolution,SourceUvSampler::max_batch);
   if(fixed>=limit||material.largest_image>=limit-fixed)
@@ -264,9 +265,10 @@ emission_raster::Input emission_raster::describe_bake_overlay(const PaintOverlay
 std::unique_ptr<SourceMaterialRaster> create_source_material_raster(const PaintedMesh &paint,
     const Material &material,const SourceMaterialRaster::Roles &roles,float occlusion_strength,
     uint32_t resolution,size_t working_bytes,const std::function<bool()> &cancelled,bool include_emission,
-    std::optional<std::array<float,3>> shared_shade,bool common_color){
+    std::optional<std::array<float,3>> shared_shade,bool common_color,bool color_coefficients){
   if(!resolution||resolution>8192)throw std::invalid_argument("Invalid portable source material grid");
   emission_raster::MaterialInput raster;
+  raster.color_coefficients=color_coefficients;
   if(shared_shade){
     if(include_emission||!roles[paint_compute::SourceColor]||std::ranges::any_of(*shared_shade,
         [](float x){return !std::isfinite(x)||x<0||x>1;}))

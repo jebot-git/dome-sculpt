@@ -101,6 +101,11 @@ __global__ void render_material_pixels(DeviceInput input,MaterialView material,F
   const size_t index=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
   if(index<count)out[index]=emission_raster::render_material(input,material,grid,source,texels[index],index);
 }
+__global__ void render_base_color_pixels(DeviceInput input,MaterialView material,MaterialSources source,
+    const uint32_t *texels,size_t count,SourceMaterialRaster::ColorCoefficients *out){
+  const size_t index=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(index<count)out[index]=base_color_coefficients(input,material,source,texels[index],index);
+}
 template<bool mapped>
 __global__ void render_texture_set_pixels(DeviceInput input,size_t first,size_t count,uint32_t *out,bool coefficients){
   const size_t index=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
@@ -204,6 +209,12 @@ public:
       const uint32_t *texels,size_t count,paint_compute::Output *out){
     constexpr size_t block=128;
     render_material_pixels<<<(count+block-1)/block,block,0,stream_>>>(input,material,grid,source,texels,count,out);
+    checked(DOME_DEVICE(GetLastError)());
+  }
+  void render_base_color(DeviceInput input,MaterialView material,MaterialSources source,
+      const uint32_t *texels,size_t count,SourceMaterialRaster::ColorCoefficients *out){
+    constexpr size_t block=128;
+    render_base_color_pixels<<<(count+block-1)/block,block,0,stream_>>>(input,material,source,texels,count,out);
     checked(DOME_DEVICE(GetLastError)());
   }
   void render_texture_set(DeviceInput input,size_t first,size_t count,uint32_t *out,bool coefficients){

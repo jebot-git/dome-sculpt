@@ -5,6 +5,14 @@
 
 namespace dome::detail {
 struct EmissionExportImage;
+struct PreparedBaseColor {
+ std::shared_ptr<const Image> atlas;
+ std::array<float,4> initial{},neutral{1,1,1,1},response{};
+};
+struct BaseColorMaskRange { double minimum_factor,maximum_factor; float cutoff; };
+PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &,const Image &,
+    std::array<float,4> initial,std::array<bool,4> animated,std::optional<BaseColorMaskRange>,
+    const std::function<bool()> &);
 bool prepared_mtoon_back_surface(const SculptObject &);
 enum class SourcePaintExport { Factors, Standard, StandardHdr };
 // StandardHdr compiles the non-emission channels. The HDR field supplies its
