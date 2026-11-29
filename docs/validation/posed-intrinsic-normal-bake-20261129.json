@@ -1,0 +1,108 @@
+{
+  "product_commit": "7feae62877cdd44ba22daca800d9c63fa506cffb",
+  "scope": "Prepare original accessor colors and intrinsic normal planes during the same Bake on a posed VRM1 rig with compatible PBR/MToon vertex attributes. The fixture uses an actual imported normal texture with authored scale, active skin and morph, sparse paint, a projection cage, separate projected normal roles and FLOAT emission.",
+  "tested_workflows": [
+    "One native Bake prepares both fields and projects the displaced recipient.",
+    "Active skin and morph normal/tangent directions use the selected GPU.",
+    "Late cancellation, ordered Save and reopen, exact Undo and Redo, and Clear Bake preserve the expected preparation, original authoring and history state.",
+    "The colored and normal-prepared result can donate its separate normal and paint roles to another Bake.",
+    "Both GLB modes preserve the editable project and emit separate Core and MToon color, normal and emission images with the skin and morph."
+  ],
+  "release": {
+    "arc_a770_focused_passed": 5,
+    "linked_rig_checks_per_run": 173,
+    "other_fixture_runs": [
+      "Intel UHD 770 oneAPI",
+      "opt-in headless reference",
+      "scoped ASan/UBSan headless reference"
+    ],
+    "cpu_production_config_rejected": true,
+    "arc_a770_regression_passed": 139,
+    "uhd_770_additional_normal_tests_passed": 4,
+    "application_missing_gpu_gate_passed": true
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "source-rig-bake fixture",
+      "bake-authoring.cpp",
+      "emission-bake-source.cpp",
+      "source-paint-export.cpp",
+      "normal-preparation.cpp"
+    ],
+    "leak_detection": true,
+    "exit_status": 0
+  },
+  "nested_domed_wayland": {
+    "passed_checks": 15,
+    "toolkit": "/opt/fltk-vr/toolkit, FLTK 1.4.5",
+    "level_zero_kernel_launches": 83,
+    "gpu_kernel_trace_witnesses": [
+      "EvaluateCornerFrames",
+      "SourceWorldVertices"
+    ],
+    "coverage": "Universal menu, recall of both preparation toggles, keyboard access, Ctrl+W cancellation, exact Save, Undo and Redo, and normal client close."
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    },
+    "level_zero_kernel_launches": {
+      "accept": 67,
+      "cancel": 10,
+      "focus": 10
+    },
+    "coverage": "Acceptance reproduces the exact native project. Cancel and focus loss preserve the exact input."
+  },
+  "portable_validation": {
+    "validator": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "linked-rig-colored-standard.glb",
+        "sha256": "3247af458b02188b651083cb150b8333cff164b56fed930eca6610121eb3242a",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-colored-editable.glb",
+        "sha256": "439ccb7826a0d1faa9d58e3fc58998283d81c593f59f247e04301354bb89f0f0",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      }
+    ],
+    "independent_pose_max_world_position_error": 3.38558e-08,
+    "independent_emission_max_error": 0,
+    "cli_reexport_byte_identical": true,
+    "cli_matches_document_worker": true,
+    "cli_level_zero_kernel_launches": 35
+  },
+  "byte_identical_outputs_across_four_runs": {
+    "linked-rig-colored-input.dsculpt": "84f5dd0758b7873c05f333a9b15554be48f907a01fc7252460ac82a560929170",
+    "linked-rig-colored.dsculpt": "6ef9e861fae37ebafd1dad2867f1257a6debccdbbdf9997e1b3c7eb966492cc2",
+    "linked-rig-colored-standard.glb": "3247af458b02188b651083cb150b8333cff164b56fed930eca6610121eb3242a",
+    "linked-rig-colored-editable.glb": "439ccb7826a0d1faa9d58e3fc58998283d81c593f59f247e04301354bb89f0f0"
+  },
+  "remaining": [
+    "Convert an existing canonical-normal Bake to the explicit attribute basis while retaining earlier projected pixels.",
+    "Qualify normal equivalence in arbitrary future poses and wider imported normal attribute and sampling layouts.",
+    "Positive CUDA and ROCm device execution and physical OpenXR inputs."
+  ]
+}
