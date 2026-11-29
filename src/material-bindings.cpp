@@ -263,10 +263,10 @@ void SourceMaterialBindings::validate(bool deep) const {
     if(normal_frame!=SourceMaterialNormalFrame::OriginalAttributes)throw std::invalid_argument("Original frame payload cannot reinterpret legacy converted normal pixels");
     normal_frames->validate(deep);
     if(!uv_origin || !uv_origin->paint)throw std::invalid_argument("Normal frames require retained native rest authority");
-    if(normal_frames->vertex_colors&&(has_mtoon||(color_preparation&&!refined_prepared)||uv_origin->appearance||
+    if(normal_frames->vertex_colors&&((has_mtoon&&!uv_origin->material)||(color_preparation&&!refined_prepared)||uv_origin->appearance||
        !uv_origin->paint->source_maps()||
        normal_frames->vertex_colors->size()!=uv_origin->paint->mesh().positions.size()))
-      throw std::invalid_argument("Refined vertex colors require their original native PBR frame origin");
+      throw std::invalid_argument("Refined vertex colors require their original native frame origin");
     if(refined_prepared){
       const auto &before=*color_preparation->original_material;
       const auto &colors=before.normal_frames->vertex_colors;

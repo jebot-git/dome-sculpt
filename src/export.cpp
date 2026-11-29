@@ -14,12 +14,14 @@
 #include "dome/tangents.hpp"
 #include "io.hpp"
 #include "gltf-document.hpp"
+#include "import-texture-transform.hpp"
 #include "raw-source-emission.hpp"
 #include "native-authoring-compiler.hpp"
 #include "normal-frame-export.hpp"
 #include "vrm1-normal-export.hpp"
 #include "prepared-color-state.hpp"
 #include "current-colors.hpp"
+#include "shapekey-source-uv.hpp"
 #include "texture-set-export.hpp"
 #include "bone-metadata.hpp"
 #include "humanoid-placement.hpp"
@@ -245,6 +247,14 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(m.unlit){encoded["extensions"]["KHR_materials_unlit"]=nlohmann::json::object();auto&used=j["extensionsUsed"];if(!used.is_array())used=nlohmann::json::array();if(std::find(used.begin(),used.end(),"KHR_materials_unlit")==used.end())used.push_back("KHR_materials_unlit");}
     return id;
   };
+  const auto raw_refined_mtoon=[](const ObjectSurface &object) {
+    const auto &binding=object.material_bindings;
+    return !object.appearance&&!object.retopo_mtoon_export&&object.textures&&object.textures->source_only&&
+        !object.textures->overlay&&binding&&binding->has_mtoon&&binding->material.version()==MToonVersion::V1&&
+        binding->uv_origin&&!binding->uv_origin->appearance&&binding->uv_origin->material&&
+        !binding->sampling_reparameterized&&binding->normal_frames&&!binding->normal_preparation&&
+        !binding->physical_emission;
+  };
   for (size_t object_index=0;object_index<objects.size();++object_index) {
     const auto&input=object_at(object_index);
     stop();
@@ -279,7 +289,20 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     const bool gather_uvs=hdr_mesh||(frame&&(!frame->normal_coordinates.empty()||!frame->paint_coordinates.empty()));
     auto &mesh = o.mesh;
-    const auto source_uv1=input.textures&&input.textures->source_maps?input.textures->source_maps->uv1:nullptr;
+    auto source_uv1=input.textures&&input.textures->source_maps?input.textures->source_maps->uv1:nullptr;
+    if(!source_uv1&&source_space==SourceMorphSpace::Native&&raw_refined_mtoon(input)){
+      const auto &binding=*input.material_bindings;
+      bool needs_uv1=false;
+      for(size_t role=0;role<binding.roles.size();++role)
+        needs_uv1|=role!=size_t(MToonSlot::Matcap)&&binding.roles[role].image&&
+            mtoon_coordinate(binding.material.textures[role],7)==1;
+      if(needs_uv1){
+        if(input.mesh.indices!=binding.uv_origin->paint->mesh().indices)
+          throw std::invalid_argument("Refined MToon export needs its ordered logical UV1 domain");
+        source_uv1=std::make_shared<const std::vector<std::array<float,2>>>(
+            shapekey_frame_coordinates(binding,1,cancelled));
+      }
+    }
     const auto source_maps=input.textures?input.textures->source_maps:nullptr;
     if(source_maps&&(source_uv1||!source_maps->extra_uv_sets.empty()))source_maps->validate_surface(input.mesh);
     std::optional<SourceMorphTransport> source_attributes;
@@ -1213,6 +1236,67 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     extensions.erase("KHR_materials_emissive_strength"); // Finalized with the compiled emission.
     for(const auto &extension:extensions)use_extension(extension.c_str());
   };
+  const auto write_raw_refined_mtoon=[&](const ObjectSurface &object,size_t i,int material_id){
+    if(source_space!=SourceMorphSpace::Native||!raw_refined_mtoon(object)||prepared_mtoon(object.id))return;
+    const auto &binding=*object.material_bindings;
+    const auto &frames=*binding.normal_frames;
+    const auto &original=binding.material;
+    const auto maps=object.textures->source_maps;
+    const auto shares_texture=[&](MToonSlot role,const PaintSourceTexture &core){
+      const auto &slot=original.textures[size_t(role)];
+      const auto &view=binding.roles[size_t(role)];
+      if(view.image!=core.image)return false;
+      return !view.image||(view.wrap_s==core.wrap_s&&view.wrap_t==core.wrap_t&&
+          view.min_filter==core.min_filter&&view.mag_filter==core.mag_filter&&
+          mtoon_coordinate(slot,7)==core.texcoord&&core.uv_transform==imported_texture_matrix(
+              ImportedTextureTransform{true,slot.offset,slot.scale,slot.rotation,slot.transform_texcoord}));
+    };
+    if(!maps||!shares_texture(MToonSlot::Base,maps->color)||!shares_texture(MToonSlot::Normal,maps->normal)||
+        !shares_texture(MToonSlot::Emission,maps->emission)||
+        (maps->normal.image&&(!original.parameters.normal_enabled||original.parameters.normal_scale!=maps->normal_scale)))
+      throw std::invalid_argument("Refined MToon and PBR need shared base, normal and emission roles for Standard GLB");
+    if(!frames.pbr||!frames.mtoon||!normal_frame_attribute_equal(*frames.pbr,*frames.mtoon,
+        original.parameters.normal_enabled,cancelled))
+      throw std::invalid_argument("Refined MToon and PBR need a shared export normal frame");
+    (void)original.copy_working_bytes(12*1024*1024,cancelled);
+    auto typed=original;
+    const auto &attributes=j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"];
+    for(size_t role=0;role<binding.roles.size();++role){
+      stop();
+      auto &slot=typed.textures[role];
+      if(slot.index<0)continue;
+      const auto &view=binding.roles[role];
+      if(!view.image||(role!=size_t(MToonSlot::Matcap)&&
+          !attributes.contains("TEXCOORD_"+std::to_string(mtoon_coordinate(slot,7)))))
+        throw std::invalid_argument("Refined MToon export lost a source texture or authored coordinate stream");
+      slot.index=texture(*view.image,view);
+    }
+    const auto &native=binding.native_reference;
+    const auto &current=object.material;
+    for(size_t k=0;k<4;++k)
+      typed.parameters.base_color[k]=mtoon_factor(typed.parameters.base_color[k],native.color[k],current.color[k]);
+    auto &emission=typed.parameters.emission;
+    emission={mtoon_factor(emission.x,native.emission[0],current.emissive[0]),
+              mtoon_factor(emission.y,native.emission[1],current.emissive[1]),
+              mtoon_factor(emission.z,native.emission[2],current.emissive[2])};
+    auto source=typed.source_json();
+    std::set<std::string> extensions;
+    if(!collect_mtoon_extensions(source,extensions))
+      throw std::invalid_argument("Refined MToon export requires known source material extensions");
+    auto &output=j["materials"][material_id];
+    output["extensions"]["VRMC_materials_mtoon"]=std::move(source["extensions"].at("VRMC_materials_mtoon"));
+    if(source["extensions"].contains("KHR_materials_emissive_strength"))
+      output["extensions"]["KHR_materials_emissive_strength"]=std::move(source["extensions"].at("KHR_materials_emissive_strength"));
+    output["pbrMetallicRoughness"]["baseColorFactor"]=typed.parameters.base_color;
+    output["emissiveFactor"]={emission.x,emission.y,emission.z};
+    if(current.double_sided==native.double_sided)output["doubleSided"]=typed.parameters.cull==MToonCull::Off;
+    if(current.alpha==Material::AlphaMode::Automatic||int(current.alpha)==native.alpha){
+      const auto alpha=typed.parameters.alpha;
+      output["alphaMode"]=alpha==MToonAlpha::Mask?"MASK":alpha==MToonAlpha::Blend?"BLEND":"OPAQUE";
+      if(alpha==MToonAlpha::Mask)output["alphaCutoff"]=current.alpha_cutoff;
+    }
+    for(const auto &extension:extensions)use_extension(extension.c_str());
+  };
   for(size_t i=0;i<objects.size();++i){
     const auto *field=bundles[i]&&objects[i].texture_set_surface?&bundles[i]->fields.front():nullptr;
     if(field){
@@ -1225,6 +1309,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         field&&!bundles[i]->paint_coordinates.empty(),field&&field->normal_role,
         field&&field->emission?&*field->emission:nullptr);
     write_prepared_mtoon(object_at(i),i,result.objects[i].material);
+    write_raw_refined_mtoon(object_at(i),i,result.objects[i].material);
     if(!field&&bundles[i]&&objects[i].retopo_mtoon_export){
       auto &materials=j["materials"];
       const int id=int(materials.size());

@@ -6,6 +6,7 @@
 #include "dome/material-bindings.hpp"
 #include "dome/source-paint.hpp"
 #include "initial-source-atlas.hpp"
+#include "mtoon-role-sampling.hpp"
 #include "refined-mirror-topology.hpp"
 #include "normal-bake-frames.hpp"
 #include "normal-frame-runtime.hpp"
@@ -140,13 +141,13 @@ bool admit(const SculptObject &source){
   if(source.polygon||source.texture_sets||source.retopology||
      paint.in_stroke()||paint.paint_sampling_domain()||paint.normal_projection()||paint.color_projection()||
      source.deformation->source_skin_instance||
-     (binding&&(binding->has_mtoon||binding->sampling_reparameterized||binding->key_derivation||binding->canonical_attributes||binding->canonical_uv||
+     (binding&&(binding->sampling_reparameterized||binding->key_derivation||binding->canonical_attributes||binding->canonical_uv||
        binding->normal_preparation||binding->color_preparation||binding->native_paint_sampling||
        binding->native_paint_frames||binding->canonical_paint_sampling||binding->polygon_surface_transfer||
        (binding->normal_frames&&binding->normal_frames->position_domain))))
-    throw std::invalid_argument("Refined surface Mirror needs a compatible native or imported PBR mesh");
+    throw std::invalid_argument("Refined surface Mirror needs a compatible native or imported mesh");
   if(!sampled){
-    if(paint.source_maps()||paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
+    if(paint.source_maps()||(binding&&binding->has_mtoon)||paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
        (binding&&binding->uv_origin&&(!binding->uv_origin->paint||binding->uv_origin->appearance||
          !binding->uv_origin->creator_kind.empty()||binding->uv_origin->paint->source_maps())))
       throw std::invalid_argument("Refined surface Mirror requires a native mesh with writable UVs");
@@ -155,10 +156,15 @@ bool admit(const SculptObject &source){
   if(!binding||!binding->normal_frames||!binding->uv_origin||!binding->uv_origin->paint||
      !binding->uv_origin->creator_kind.empty()||!paint.source_maps()||paint.baked()||
      (paint.source_sampling_prepared()&&!paint.valid_source_sampling_attachment()))
-    throw std::invalid_argument("Refined surface Mirror requires the original unbaked PBR sampling and frame owners");
+    throw std::invalid_argument("Refined surface Mirror requires the original unbaked sampling and frame owners");
+  if(binding->has_mtoon)for(size_t role=0;role<binding->roles.size();++role){
+    if(role==size_t(MToonSlot::Matcap)||!binding->roles[role].image)continue;
+    if(mtoon_coordinate(binding->material.textures[role],7)>1)
+      throw std::invalid_argument("Refined MToon Mirror requires original UV0 or UV1 for each sampled role");
+  }
   if(const auto &appearance=source.appearance){
     if(!appearance->asset||appearance->asset->avatar_version!=ImportedAvatarVersion::None)
-      throw std::invalid_argument("Refined surface Mirror currently requires an imported PBR primitive");
+      throw std::invalid_argument("Refined surface Mirror currently requires an imported glTF primitive");
     const auto match=[&](const ImportedPrimitive &p){return p.source_mesh==appearance->source_mesh&&
       p.source_primitive==appearance->source_primitive;};
     const auto &primitives=appearance->asset->primitives;
@@ -204,7 +210,11 @@ std::shared_ptr<NormalFrames> refine_frame(const NormalFrames &before,const KeyM
   return after;
 }
 
-std::shared_ptr<PaintedMesh> refine_source_sampling(const PaintedMesh &source,
+struct RefinedSampling {
+  std::shared_ptr<PaintedMesh> paint;
+  std::shared_ptr<const PaintedMesh> coordinate_origin;
+};
+RefinedSampling refine_source_sampling(const PaintedMesh &source,
     const KeyMirrorRefinement &refined,Mesh atlas,std::span<const uint32_t> parents,
     std::span<const uint32_t> representatives,const PaintSurfaceOptions &surface_options){
   const auto raw=source.source_sampling_original();
@@ -248,7 +258,7 @@ std::shared_ptr<PaintedMesh> refine_source_sampling(const PaintedMesh &source,
   std::iota(remap.begin(),remap.end(),0);
   SourcePaintOptions options;options.cancelled=cancelled;
   auto prepared=prepare_source_paint(std::move(original),std::move(atlas),remap,std::move(original_uv1),options);
-  return refined_source_paint_geometry(source,*prepared,options,parents);
+  return {refined_source_paint_geometry(source,*prepared,options,parents),std::move(prepared)};
 }
 }
 
@@ -345,8 +355,9 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   auto [mesh,parents,representatives]=index_mirror_refinement(refined,cancelled);
   refine_uv_flags(rest,refined,mesh,cancelled);
   PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
-  auto paint=sampled?refine_source_sampling(*source.painted,refined,std::move(mesh),parents,representatives,paint_options):
-                     refined_paint_geometry(*source.painted,std::move(mesh),parents,paint_options);
+  auto sampling=sampled?refine_source_sampling(*source.painted,refined,std::move(mesh),parents,representatives,paint_options):
+      RefinedSampling{refined_paint_geometry(*source.painted,std::move(mesh),parents,paint_options),{}};
+  auto &paint=sampling.paint;
   const auto &basis=paint->mesh();
 
   auto deformation=std::make_shared<DeformationState>(*source.deformation);
@@ -368,11 +379,15 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
   };
   for(const auto &target:before.targets)deformation->morphs->targets.push_back(transfer(target,false,target.name));
   auto binding=source.material_bindings?std::make_shared<SourceMaterialBindings>(*source.material_bindings):std::make_shared<SourceMaterialBindings>();
+  if(!source.material_bindings)binding->has_mtoon=false;
   auto origin=std::make_shared<SourceUvOrigin>();
-  origin->paint=sampled?paint->source_sampling_original():paint->snapshot();
+  // A typed-only UV1 can live in the independent sampling attachment without
+  // appearing in any PBR slot. Keep that immutable coordinate owner when used.
+  origin->paint=sampled?(binding->has_mtoon&&paint->source_sampling_authored_uv1()?
+      sampling.coordinate_origin:paint->source_sampling_original()):paint->snapshot();
   origin->deformation=std::make_shared<const DeformationState>(*deformation);
+  if(binding->has_mtoon){origin->material=binding->material;origin->roles=binding->roles;}
   binding->uv_origin=origin;
-  binding->has_mtoon=false;
   binding->normal_frame=SourceMaterialNormalFrame::OriginalAttributes;
   if(!source.material_bindings){
     binding->native_reference={source.material.color,source.material.emissive,int(source.material.alpha),
@@ -407,8 +422,12 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
     geometry.validate();
   }
   const auto source_pbr=frames->pbr,source_mtoon=frames->mtoon,source_canonical=frames->canonical;
-  auto role=[&](const std::shared_ptr<const NormalFrames> &source_frame)->std::shared_ptr<const NormalFrames>{
+  struct RoleFrame {const NormalFrames *source;uint32_t coordinate;std::shared_ptr<const NormalFrames> frame;};
+  std::vector<RoleFrame> authored;
+  auto role=[&](const std::shared_ptr<const NormalFrames> &source_frame,ShapeFrameRole kind)->std::shared_ptr<const NormalFrames>{
     if(!source_frame)return {};
+    const auto coordinate=sampled&&!source_frame->tangents.empty()?shapekey_frame_coordinate(*binding,*source_frame,kind):0u;
+    for(const auto &previous:authored)if(previous.source==source_frame.get()&&previous.coordinate==coordinate)return previous.frame;
     auto frame=old?refine_frame(*source_frame,refined,basis,sampled,cancelled):std::make_shared<NormalFrames>(*source_frame);
     // Captured Bake frames own constant authored directions with zero key
     // deltas. Reflect zero exactly and keep the texture's tangent basis.
@@ -417,16 +436,16 @@ ShapeKeyResult author_refined_shapekey(Scene &scene,uint64_t object,const ShapeK
       frame->targets.push_back({id,{},{}});
     else if(sampled&&!frame->tangents.empty()){
       auto geometry=origin->paint->mesh();
-      const auto coordinate=shapekey_frame_coordinate(*binding,*frame,ShapeFrameRole::Pbr);
-      if(coordinate)geometry.uv=shapekey_frame_coordinates(*binding,coordinate,cancelled);
+      geometry.uv=shapekey_frame_coordinates(*binding,coordinate,cancelled);
       frame->targets.push_back(author_key_attributes(geometry,*frame,nullptr,basis.positions,endpoint,id,cancelled));
     }else frame->targets.push_back(author_key_attributes(basis,*frame,nullptr,basis.positions,endpoint,id,cancelled));
     frame->validate();
+    authored.push_back({source_frame.get(),coordinate,frame});
     return frame;
   };
-  frames->pbr=role(source_pbr);
-  frames->mtoon=source_mtoon==source_pbr?frames->pbr:role(source_mtoon);
-  frames->canonical=source_canonical==source_pbr?frames->pbr:source_canonical==source_mtoon?frames->mtoon:role(source_canonical);
+  frames->pbr=role(source_pbr,ShapeFrameRole::Pbr);
+  frames->mtoon=role(source_mtoon,binding->has_mtoon?ShapeFrameRole::MToon:ShapeFrameRole::Pbr);
+  frames->canonical=role(source_canonical,ShapeFrameRole::Canonical);
   frames->current_targets.push_back(id);
   frames->targets.push_back({id,{},{},mirrored.delta});
   binding->normal_frames=frames;

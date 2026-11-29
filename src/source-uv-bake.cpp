@@ -3,6 +3,7 @@
 #include "dome/source-uv-bake.hpp"
 #include "dome/tangents.hpp"
 #include "normal-frame-runtime.hpp"
+#include "shapekey-source-uv.hpp"
 #include "bake-padding-device.hpp"
 #include "canonical-normal-uv.hpp"
 #include "source-paint-pairing.hpp"
@@ -503,7 +504,24 @@ static SourceUvBakeResult bake_source_uv_impl(const SourceUvBakeInput&i,const So
  const auto *typed_uv1=independent?logical_coordinates[1].get():uv1;
  if(result.mtoon){
   bool needs=false;for(size_t role=0;role<size_t(MToonSlot::Count);++role){const auto &t=result.mtoon->textures[role];if(t.index>=0&&role!=size_t(MToonSlot::Matcap))needs|=coordinate(t)==1;}
-  if(needs){
+  const bool native_typed_uv1=independent&&typed_uv1&&!i.appearance&&i.current_material&&
+      i.current_material->uv_origin&&i.current_material->uv_origin->material&&
+      !i.current_material->uv_origin->appearance&&i.current_material->normal_frames;
+  if(needs&&native_typed_uv1){
+   const auto &basis=i.current_material->uv_origin->paint->mesh();
+   if(basis.positions.size()>o.max_working_bytes/sizeof(std::array<float,2>))
+    throw std::length_error("Native MToon UV1 verification exceeds the working budget");
+   const auto owner=detail::shapekey_frame_coordinates(*i.current_material,1,o.cancelled);
+   const auto &indices=basis.indices;
+   if(indices.size()!=old.indices.size()||typed_uv1->size()!=old.positions.size())
+    throw std::invalid_argument("Native MToon UV1 lost its ordered source coordinate domain");
+   for(size_t corner=0;corner<indices.size();++corner){
+    budget.work();
+    if(owner.at(indices[corner])!=typed_uv1->at(old.indices[corner]))
+     throw std::invalid_argument("Native MToon UV1 differs from its authored frame coordinates");
+   }
+  }
+  if(needs&&!native_typed_uv1){
    if(!i.appearance||!i.appearance->asset)throw std::invalid_argument("Resolved UV1 requires retained original primitive provenance");
    const ImportedPrimitive *primitive=nullptr;for(const auto &p:i.appearance->asset->primitives)if(p.source_mesh==i.appearance->source_mesh&&p.source_primitive==i.appearance->source_primitive){if(primitive)throw std::invalid_argument("Source UV primitive identity is ambiguous");primitive=&p;}
    if(!primitive||primitive->uv1.size()!=primitive->mesh.positions.size()||i.appearance->source_vertices.size()!=old.positions.size())throw std::invalid_argument("Source UV1 requires exact retained primitive/accessor remap");

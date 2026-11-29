@@ -28,6 +28,7 @@ namespace allocation=mirror_failure;
 #include "normal-frame-runtime.hpp"
 #include "emission-export.hpp"
 #include "emission-paint-access.hpp"
+#include "paint-overlay-packet.hpp"
 #include "source-rest-scene.hpp"
 #include "source-skin-world.hpp"
 #include "dome/weight-authoring.hpp"
@@ -716,7 +717,7 @@ void workflow(const std::filesystem::path &out,bool rigged){
   source.save(out/"source.dsculpt");
 }
 
-Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false,bool split_skin=false){
+Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,bool colors=false,bool skin=false,bool split_skin=false,int toon=0){
   auto fixture=skin?import_fixture::skinned(true):import_fixture::Fixture{};
   while(fixture.bin.size()%4)fixture.bin.push_back(0);
   auto &primitive=fixture.j["meshes"][0]["primitives"][0];
@@ -761,6 +762,20 @@ Scene imported_fixture(const std::filesystem::path &file,bool atlas,bool paint,b
   material["normalTexture"]={{"index",0},{"texCoord",2},{"scale",.8f}};
   material["occlusionTexture"]={{"index",0},{"texCoord",1},{"strength",.75f}};
   fixture.j["extensionsUsed"]={"KHR_texture_transform"};
+  if(toon){
+    material["normalTexture"]["texCoord"]=0;
+    if(toon==2){
+      pbr.erase("metallicRoughnessTexture");
+      material.erase("occlusionTexture");
+    }
+    material["extensions"]["VRMC_materials_mtoon"]={
+        {"specVersion","1.0"},{"shadeColorFactor",{.47f,.31f,.72f}},
+        {"shadeMultiplyTexture",{{"index",0},{"texCoord",1},
+          {"extensions",{{"KHR_texture_transform",{{"rotation",.41f},{"offset",{.13f,-.19f}}}}}}}},
+        {"outlineWidthMode","worldCoordinates"},{"outlineWidthFactor",.008f},
+        {"uvAnimationScrollXSpeedFactor",toon==2?.19f:0.f}};
+    fixture.j["extensionsUsed"].push_back("VRMC_materials_mtoon");
+  }
   fixture.j["nodes"][0]["children"]=skin?import_fixture::Json{1,3}:import_fixture::Json{1};
   fixture.j["nodes"][1]["scale"]={1.3f,.85f,1.f};
   if(skin){
@@ -1950,6 +1965,153 @@ void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
   }
 }
 
+void refined_mtoon_workflow(const std::filesystem::path &out,int material_mode){
+  std::filesystem::create_directories(out);
+  const bool painted=material_mode==1;
+  auto source=imported_fixture(out/"original.glb",painted,painted,true,false,false,material_mode);
+  const auto id=source.active().id;
+  const auto exact=source.encode();
+  const auto &original=source.active();
+  check(original.material_bindings->has_mtoon&&
+        original.painted->source_sampling_prepared()==painted,
+        "Refinement starts from both paint-ready and direct imported MToon primitives");
+  ShapeKeyEdit mirror;
+  mirror.action=ShapeKeyAction::Mirror;
+  mirror.mirror_frames=ShapeKeyMirrorFrames::RefinedSurface;
+  mirror.name="Refined MToon mirror";
+  auto cancelled=source.snapshot();
+  size_t polls=0;
+  check(refuses([&]{author_shapekey(cancelled,id,mirror,[&]{return ++polls>32;});},"cancelled")&&cancelled.encode()==exact,
+        "Cancelling refined MToon Mirror preserves the full source");
+  Document document;
+  document.replace(source.snapshot());
+  document.author_shape(mirror);
+  const auto path=out/"refined.dsculpt";
+  document.save_async(path).get();
+  if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Refined MToon worker: "+document.frame().state->error);
+  auto reopened=Scene::load(path);
+  const auto &refined=reopened.active();
+  const auto &binding=*refined.material_bindings;
+  const auto &skin=*refined.deformation;
+  const auto &mesh=refined.painted->mesh();
+  check(binding.has_mtoon&&binding.material.encode()==original.material_bindings->material.encode()&&
+        binding.uv_origin->material->encode()==binding.material.encode()&&
+        !refined.appearance&&refined.shape_source&&refined.shape_source->appearance&&
+        *refined.shape_source->appearance->original_bytes==*original.appearance->original_bytes,
+        "Refinement retains the complete typed material and the exact original asset for Shape Restore");
+  check(document.copy_scene().encode()==reopened.encode()&&document.undo()&&
+        document.copy_scene().encode()==exact&&document.redo()&&document.copy_scene().encode()==reopened.encode(),
+        "Refined MToon Apply and ordered Save form one exact Undo and Redo step");
+  check(mesh.indices.size()>original.painted->mesh().indices.size()&&skin.morphs->targets.size()==2&&
+        binding.normal_frames->pbr&&binding.normal_frames->mtoon,
+        "The native mesh owns both frame roles and the refined editable key");
+  const auto colors=refined_vertex_colors(mesh,binding);
+  check_refined_color_triangles(mesh,colors);
+  const auto logical=PaintOverlayFactory::source_coordinates(*refined.painted);
+  const auto slot=size_t(MToonSlot::Shade);
+  const auto &old_role=original.material_bindings->roles[slot];
+  const auto &role=binding.roles[slot];
+  check(role.image&&role.image->rgba==old_role.image->rgba&&role.wrap_s==old_role.wrap_s&&
+        role.mag_filter==old_role.mag_filter&&logical[0]&&logical[1]&&
+        bool(refined.painted->source_sampling_authored_uv1())==(material_mode==2),
+        "Typed shade retains its original image, sampler, transform and independent UV1");
+  bool introduced_corner=false;
+  for(size_t v=0;v<mesh.positions.size();++v){
+    const auto p=mesh.positions[v];
+    const float u=5*p.x+.5f,w=5*p.y+.5f;
+    const auto uv=logical[1]->at(v);
+    introduced_corner|=u>.01f&&u<.99f&&w>.01f&&w<.99f;
+    if(std::abs(uv[0]-(.5f*u+.2f))>1e-6f||std::abs(uv[1]-(.5f*w+.3f))>1e-6f)
+      throw std::runtime_error("Refined MToon shade differs from the original UV1 oracle");
+  }
+  check(introduced_corner,"Inserted vertices interpolate authored logical UV1 rather than the writable atlas");
+  PaintImageArchive old_images,new_images;
+  check(paint_fields(original.painted->encode(&old_images)).at("layers")==
+        paint_fields(refined.painted->encode(&new_images)).at("layers"),
+        "Visible and hidden editable layers keep their exact tile bytes");
+  if(!painted){
+    document.configure_selection(true);
+    check(document.wait_mesh()&&document.frame().state->error.empty(),"Authored MToon publishes a material-aware pointer query");
+    auto authored=document.frame().surface;
+    document.shading(false);
+    check(document.wait_mesh()&&document.frame().state->error.empty(),"Core PBR publishes a separate material-aware pointer query");
+    auto core=document.frame().surface;
+    check(authored->picking&&core->picking&&!authored->pbr_view&&core->pbr_view,"Both material views own their immutable picking policies");
+    size_t authored_only=0;
+    for(size_t c=0;c<authored->mesh.indices.size();c+=3){
+      Vec3 p{};
+      for(size_t k=0;k<3;++k)p+=authored->mesh.positions[authored->mesh.indices[c+k]]/3;
+      const auto ray=p+Vec3{0,0,1};
+      authored_only+=bool(authored->picking->raycast(ray,{0,0,-1},2,0,id))&&
+                      !core->picking->raycast(ray,{0,0,-1},2,0,id);
+    }
+    std::cout<<"REFINED_MTOON_AUTHORED_ONLY "<<authored_only<<std::endl;
+    check(authored_only>0,"MToon picking ignores vertex alpha where the core PBR fallback uses it");
+    document.authored_shading();
+    check(document.wait_mesh()&&!document.frame().surface->pbr_view&&document.copy_scene().encode()==reopened.encode(),
+          "Switching back to MToon preserves the complete authoring scene");
+  }
+  ShapeKeyEdit duplicate;
+  duplicate.action=ShapeKeyAction::Duplicate;
+  duplicate.target=1;
+  duplicate.name="Native MToon continuation";
+  author_shapekey(reopened,id,duplicate);
+  check(reopened.active().deformation->morphs->targets.size()==3&&reopened.active().material_bindings->has_mtoon,
+        "The saved refined key remains editable on the original typed material");
+  ShapeKeyEdit restore;
+  restore.action=ShapeKeyAction::Restore;
+  auto checkpoint=Scene::load(path);
+  author_shapekey(checkpoint,id,restore);
+  check(checkpoint.encode()==exact,"Shape Restore recovers the exact material, animation, original asset and native paint");
+  if(painted){
+    const auto glb=out/"refined-editable.glb";
+    document.export_asset(glb,AssetExportFormat::EditableGlb256).get();
+    check(Scene::load(glb).encode()==document.copy_scene().encode(),"Editable GLB cold Open recovers MToon, UV1 and editable paint exactly");
+  }else{
+    const auto glb=out/"refined-standard.glb";
+    document.export_asset(glb).get();
+    cgltf_options options{};
+    cgltf_data *data=nullptr;
+    const auto parsed=cgltf_parse_file(&options,glb.c_str(),&data);
+    std::unique_ptr<cgltf_data,decltype(&cgltf_free)> decoded(data,&cgltf_free);
+    check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,glb.c_str())==cgltf_result_success&&
+          cgltf_validate(data)==cgltf_result_success,"Independent glTF validates the refined Standard mesh");
+    const auto &primitive=data->meshes[0].primitives[0];
+    const auto *uv1=cgltf_find_accessor(&primitive,cgltf_attribute_type_texcoord,1);
+    const auto *positions=cgltf_find_accessor(&primitive,cgltf_attribute_type_position,0);
+    check(uv1&&positions&&cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0)&&
+          cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0)&&primitive.targets_count==2,
+          "Standard GLB emits typed-only UV1, PBR COLOR_0, tangent space and both morph targets");
+    for(size_t i=0;i<uv1->count;++i){
+      std::array<float,3> position{};std::array<float,2> uv{};
+      if(!cgltf_accessor_read_float(uv1,i,uv.data(),2)||!cgltf_accessor_read_float(positions,i,position.data(),3)||
+         std::abs(uv[0]-(.5f*(5*position[0]+.5f)+.2f))>1e-6f||
+         std::abs(uv[1]-(.5f*(5*position[1]+.5f)+.3f))>1e-6f)
+        throw std::runtime_error("Standard MToon exported a different authored texture coordinate");
+    }
+    const auto extensions=std::span(primitive.material->extensions,primitive.material->extensions_count);
+    const auto typed=std::ranges::find_if(extensions,[](const cgltf_extension &extension){
+      return std::string_view(extension.name)=="VRMC_materials_mtoon";
+    });
+    check(typed!=extensions.end(),"Standard material retains the typed MToon extension");
+    auto emitted=nlohmann::json::parse(typed->data);
+    auto before=original.material_bindings->material.source_json().at("extensions").at("VRMC_materials_mtoon");
+    const auto image=emitted.at("shadeMultiplyTexture").at("index").get<size_t>();
+    emitted["shadeMultiplyTexture"]["index"]=before["shadeMultiplyTexture"]["index"];
+    check(emitted==before&&image<data->textures_count,
+          "Standard MToon preserves the original shade transform, animation, outline and image association");
+    auto split=document.copy_scene();
+    auto separate=std::make_shared<SourceMaterialBindings>(*split.active().material_bindings);
+    separate->roles[size_t(MToonSlot::Base)].image=std::make_shared<const Image>(Image{1,1,{60,90,120,255}});
+    split.active().material_bindings=std::move(separate);
+    Document altered;altered.replace(std::move(split));
+    check(refuses([&]{altered.export_asset(out/"different-base.glb").get();},"need shared base")&&
+          !std::filesystem::exists(out/"different-base.glb"),
+          "Incompatible typed and core base owners fail atomically before Standard export");
+  }
+}
+
 void imported_workflow(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto source=imported_fixture(out/"original.glb",true,true);
@@ -2330,6 +2492,40 @@ int main(int argc,char **argv) try {
     const auto out=std::filesystem::path(argv[2]);
     refined_retopology_workflow(out/"unbaked",false);
     refined_retopology_workflow(out/"hdr-bake",true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon"){
+    const auto out=std::filesystem::path(argv[2]);
+    refined_mtoon_workflow(out/"painted",1);
+    refined_mtoon_workflow(out/"typed-only-uv1",2);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--xr-refined-mtoon-fixture"){
+    auto file=std::filesystem::path(argv[2]);file.replace_extension(".glb");
+    auto fixture=imported_fixture(file,true,true,true,false,false,1);
+    const auto id=fixture.active().id;
+    for(const auto &o:fixture.objects())if(o.id!=id)fixture.object(o.id).visible=false;
+    fixture.active().transform.position={-.35f,-.10f,0};
+    fixture.active().transform.scale=2.5;
+    fixture.save(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-mtoon-ui"){
+    const auto before=Scene::load(argv[2]);
+    auto after=Scene::load(argv[3]);
+    const auto &guide=before.active(),&changed=after.active();
+    check(changed.material_bindings&&changed.material_bindings->has_mtoon&&
+          changed.material_bindings->material.encode()==guide.material_bindings->material.encode()&&
+          changed.painted->mesh().indices.size()>guide.painted->mesh().indices.size()&&
+          changed.deformation->morphs->targets.size()==2&&
+          PaintOverlayFactory::source_coordinates(*changed.painted)[1]&&
+          changed.painted->layers().size()==guide.painted->layers().size(),
+          "UI refinement owns its typed material, authored UV1, new key and editable layers");
+    const auto rgba=refined_vertex_colors(changed.painted->mesh(),*changed.material_bindings);
+    check_refined_color_triangles(changed.painted->mesh(),rgba);
+    ShapeKeyEdit restore;restore.action=ShapeKeyAction::Restore;
+    author_shapekey(after,changed.id,restore);
+    check(after.encode()==before.encode(),"The accepted UI refinement restores the exact imported scene");
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--refined-retopology-xr-fixture"){

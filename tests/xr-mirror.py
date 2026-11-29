@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='dome-mirror-xr-') as directory:
  original=inspect(source);(out/"source.dsculpt").write_bytes(before_bytes);(out/"source.json").write_text(json.dumps(original,indent=2)+"\n")
  cases=[(mode,method,'',source,before_bytes,original) for mode,method in [('accept',0),('accept',1),('accept',2),('cancel',0),('focus',0)]]
  if args.refinement_helper:
-  for suffix,fixture in [('', '--xr-fixture'),('-rigged','--xr-rig-fixture'),('-baked','--xr-baked-fixture'),('-imported','--xr-imported-fixture'),('-imported-skin','--xr-imported-skin-fixture'),('-refined-color','--xr-refined-color-fixture')]:
+  for suffix,fixture in [('', '--xr-fixture'),('-rigged','--xr-rig-fixture'),('-baked','--xr-baked-fixture'),('-imported','--xr-imported-fixture'),('-imported-skin','--xr-imported-skin-fixture'),('-refined-color','--xr-refined-color-fixture'),('-refined-mtoon','--xr-refined-mtoon-fixture')]:
    refined_source=root/('refined-source'+suffix+'.dsculpt')
    subprocess.run([str(args.refinement_helper),fixture,str(refined_source)],env=env,check=True)
    refined_bytes=refined_source.read_bytes();(out/refined_source.name).write_bytes(refined_bytes)
@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='dome-mirror-xr-') as directory:
   check(all(detail.get('mirror_images',{}).get('66',{}).get(eye,0)>1000 for eye in ['0','1']),stem+': both actual GL eyes render the settings after real controller row edits')
   check(source.read_bytes()==before_bytes,stem+': original native project bytes remain untouched')
   if mode=='accept' and method==3:
-   verifier = {'-imported': '--verify-imported-ui', '-imported-skin': '--verify-imported-skin-ui', '-refined-color': '--verify-refined-color-ui'}.get(suffix, '--verify-ui')
+   verifier = {'-imported': '--verify-imported-ui', '-imported-skin': '--verify-imported-skin-ui', '-refined-color': '--verify-refined-color-ui', '-refined-mtoon': '--verify-refined-mtoon-ui'}.get(suffix, '--verify-ui')
    verification=subprocess.run([str(args.refinement_helper),verifier,str(source),str(target)],env=env)
    check(verification.returncode==0,stem+': controller refinement preserves the owning mesh, morph and material fields and exact Restore')
   elif mode=='accept':
