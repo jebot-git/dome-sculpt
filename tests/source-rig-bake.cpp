@@ -672,18 +672,25 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     }
   }
 
-  enum class PaintCase { Static, Color, SharedUv, StripedUv, MovingSource, ConflictingUv, SeparateColor, SeparateMotion };
+  enum class PaintCase {
+    Static, Color, SharedUv, StripedUv, MovingSource, ConflictingUv,
+    SeparateColor, SeparateMotion, PatternedBase, UndersampledBase
+  };
   for(const auto test:{PaintCase::Static,PaintCase::Color,PaintCase::SharedUv,PaintCase::StripedUv,
-                       PaintCase::MovingSource,PaintCase::ConflictingUv,PaintCase::SeparateColor,PaintCase::SeparateMotion}){
+                       PaintCase::MovingSource,PaintCase::ConflictingUv,PaintCase::SeparateColor,
+                       PaintCase::SeparateMotion,PaintCase::PatternedBase,PaintCase::UndersampledBase}){
     const bool animated=test!=PaintCase::Static;
-    const bool separate=test==PaintCase::SeparateColor||test==PaintCase::SeparateMotion;
-    const bool moving_texture=test==PaintCase::MovingSource||test==PaintCase::SeparateMotion;
-    const bool rejected_motion=test==PaintCase::MovingSource||test==PaintCase::ConflictingUv;
+    const bool separate=test>=PaintCase::SeparateColor;
+    const bool patterned=test>=PaintCase::PatternedBase;
+    const bool moving_texture=test==PaintCase::MovingSource||test==PaintCase::SeparateMotion||patterned;
+    const bool rejected_motion=test==PaintCase::MovingSource||test==PaintCase::ConflictingUv||
+        test==PaintCase::UndersampledBase;
     const bool expression_uv=test>=PaintCase::SharedUv&&test!=PaintCase::SeparateColor;
     const char *label=test==PaintCase::Static?"static":test==PaintCase::Color?"expression":
         test==PaintCase::SharedUv?"shared-uv":test==PaintCase::StripedUv?"striped-uv":
         test==PaintCase::MovingSource?"moving-uv":test==PaintCase::ConflictingUv?"conflicting-uv":
-        test==PaintCase::SeparateColor?"separate-color":"separate-motion";
+        test==PaintCase::SeparateColor?"separate-color":test==PaintCase::SeparateMotion?"separate-motion":
+        test==PaintCase::PatternedBase?"patterned-base":"undersampled-base";
     const std::string file_prefix="painted-hdr-"+std::string(label);
     fixture.j=gltf;
     fixture.j.erase("extras");
@@ -741,6 +748,17 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       info["index"]=textures.size();
       textures.push_back(std::move(texture));
     };
+    const auto set_sampler=[&](Json &info,int min,int wrap_s,int wrap_t){
+      auto &textures=fixture.j.at("textures");
+      auto &samplers=fixture.j.at("samplers");
+      auto texture=textures.at(info.at("index").get<size_t>());
+      texture["sampler"]=samplers.size();
+      samplers.push_back({{"minFilter",min},{"magFilter",9729},{"wrapS",wrap_s},{"wrapT",wrap_t}});
+      info["index"]=textures.size();
+      textures.push_back(std::move(texture));
+    };
+    if(test==PaintCase::Color)
+      set_sampler(material_source.at("pbrMetallicRoughness").at("baseColorTexture"),9987,33071,33071);
     if(moving_texture||test==PaintCase::StripedUv||test==PaintCase::ConflictingUv){
       // Make motion on X harmless for the striped source, but not for the
       // genuinely two-dimensional image. Conflicting targets use a uniform
@@ -756,7 +774,22 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     if(separate){
       material_source["doubleSided"]=true;
       auto &pbr=material_source.at("pbrMetallicRoughness");
-      if(moving_texture)
+      if(patterned){
+        auto &info=pbr.at("baseColorTexture");
+        if(test==PaintCase::PatternedBase)
+          replace_image(info,Image{3,2,{116,181,140,0,178,210,98,32,226,165,123,91,
+                                      159,109,148,181,200,161,156,233,173,191,205,255}});
+        else{
+          Image detail{127,113,std::vector<uint8_t>(127*113*4,255)};
+          for(unsigned y=0;y<detail.height;++y)for(unsigned x=0;x<detail.width;++x)
+            if((x+y)&1)for(size_t k=0;k<3;++k)detail.rgba[4*(size_t(y)*detail.width+x)+k]=0;
+          replace_image(info,detail);
+        }
+        set_sampler(info,9729,10497,33648);
+        auto &base_transform=info["extensions"]["KHR_texture_transform"];
+        base_transform["offset"]=requested_offset;
+        base_transform["rotation"]=.1875f;
+      }else if(moving_texture)
         replace_image(pbr.at("baseColorTexture"),Image{2,2,{175,204,133,0,175,204,133,91,175,204,133,181,175,204,133,255}});
       else pbr.erase("baseColorTexture");
       expressions["preset"]["happy"]["materialColorBinds"].push_back(
@@ -798,7 +831,8 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         bool rejected=false;
         try{document.export_asset(output,format).get();}
         catch(const std::exception &error){
-          const auto problem=test==PaintCase::MovingSource?"move varying original emission":"move a varying axis of the fixed atlas";
+          const auto problem=test==PaintCase::MovingSource?"move varying original emission":
+              test==PaintCase::ConflictingUv?"move a varying axis of the fixed atlas":"continuous base RGB error budget";
           rejected=std::string_view(error.what()).find(problem)!=std::string_view::npos;
         }
         std::ifstream retained(output,std::ios::binary);
@@ -885,6 +919,53 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         const auto n=paint.resolution();
         const auto &certificate=upper.at("extras").at("domeSculptPortableEmission");
         const double bound=certificate.at("maximumLinearRadianceError"),alpha_bound=certificate.at("maximumCoverageError");
+        if(patterned){
+          const auto &original=*object.material_bindings;
+          auto authored_view=original.roles[size_t(MToonSlot::Base)];
+          const auto &authored_transform=original.material.textures[size_t(MToonSlot::Base)];
+          const int selected_uv=authored_transform.transform_texcoord>=0?
+              authored_transform.transform_texcoord:int(authored_transform.texcoord);
+          const auto source_uv=detail::EmissionExportAccess::prepared_role_uv(paint,selected_uv,{});
+          authored_view.texcoord=0;authored_view.uv_transform={1,0,0,1,0,0};
+          auto output_view=authored_view;
+          output_view.image=std::make_shared<Image>(rgba);
+          output_view.wrap_s=output_view.wrap_t=33071;
+          const auto &lower_base=lower.at("pbrMetallicRoughness").at("baseColorTexture");
+          const auto &original_base=material_source.at("pbrMetallicRoughness").at("baseColorTexture");
+          check(lower_base.at("extensions")==original_base.at("extensions")&&
+                decoded(loaded.materials.at(size_t(lower_id+1)).color_texture).rgba==authored_view.image->rgba,
+                "The lower primitive retains the authored patterned base image and transform");
+          const double certified=certificate.at("maximumWeightedBaseRgbError");
+          double error=0,minimum=1,maximum=0;
+          size_t exercised=0;
+          constexpr unsigned samples_per_edge=64;
+          for(size_t t=0;t<mesh.indices.size();t+=3)
+            for(unsigned i=0;i<samples_per_edge;++i)for(unsigned j=0;i+j<samples_per_edge;++j){
+              const double b=(i+.21)/samples_per_edge,c=(j+.39)/samples_per_edge;
+              const std::array weights{1.-b-c,b,c};
+              std::array<double,2> a_uv{},p_uv{};
+              for(size_t k=0;k<3;++k){
+                const size_t vertex=mesh.indices[t+k];
+                for(size_t axis=0;axis<2;++axis){
+                  a_uv[axis]+=weights[k]*source_uv->at(vertex)[axis];
+                  p_uv[axis]+=weights[k]*mesh.uv.at(vertex)[axis];
+                }
+              }
+              const auto actual=sample_source_texture(output_view,float(p_uv[0]),float(p_uv[1]),true);
+              if(actual[3]==0)continue;
+              const auto x=a_uv[0]*authored_transform.scale[0],y=a_uv[1]*authored_transform.scale[1];
+              const auto cosine=std::cos(double(authored_transform.rotation)),sine=std::sin(double(authored_transform.rotation));
+              const auto expected=sample_source_texture(authored_view,float(cosine*x-sine*y+authored_transform.offset[0]),
+                  float(sine*x+cosine*y+authored_transform.offset[1]),true);
+              for(size_t k=0;k<3;++k)error=std::max(error,double(actual[3])*std::abs(actual[k]-expected[k]));
+              minimum=std::min(minimum,double(actual[0]));maximum=std::max(maximum,double(actual[0]));
+              ++exercised;
+            }
+          std::cout<<"PATTERNED_VRM_HDR editable="<<editable<<" samples="<<exercised<<" weighted_error="<<error
+                   <<" bound="<<certified<<" base_variation="<<maximum-minimum<<std::endl;
+          check(exercised>75&&maximum-minimum>.02&&error<=certified+1e-5&&certified<.012,
+                "Independent fractional colour samples match the rotated patterned base under HDR coverage");
+        }
         const auto linear=[](uint8_t code){const double s=code/255.;return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);};
         auto lower_source=paint.source_maps()->emission;
         lower_source.texcoord=0;

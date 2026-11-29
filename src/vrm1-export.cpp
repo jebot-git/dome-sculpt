@@ -36,29 +36,22 @@ bool painted(const Image &image) {
       return true;
   return false;
 }
-std::optional<std::array<uint8_t,3>> emission_layer_base(const ObjectSurface &object,
+bool can_blend_emission_layer(const ObjectSurface &object,
     const J &material,const std::optional<PreparedVrm1Uv> &uv,const VrmExportOptions &options){
   const auto &binding=*object.material_bindings;
   const auto &parameters=binding.material.parameters;
   if(material.value("alphaMode",std::string("OPAQUE"))!="OPAQUE"||
      parameters.outline!=MToonOutline::None||parameters.scroll!=std::array<float,2>{}||
      parameters.rotation_speed!=0||(uv&&std::ranges::any_of(uv->invariant,std::identity{})))
-    return std::nullopt;
+    return false;
   // A core glTF renderer multiplies the new alpha by COLOR_0.a. In the
   // opaque original that channel has no visibility effect.
   const auto colors=current_vertex_colors(object,options.cancelled);
   for(size_t i=0;i<colors.size();++i){
     if((i&4095)==0)stop(options);
-    if(colors[i][3]!=1)return std::nullopt;
+    if(colors[i][3]!=1)return false;
   }
-  const auto &base=binding.roles[size_t(MToonSlot::Base)];
-  if(!base.image)return std::array<uint8_t,3>{255,255,255};
-  const auto &rgba=base.image->rgba;
-  for(size_t i=0;i<rgba.size();i+=4){
-    if((i&16383)==0)stop(options);
-    if(!std::equal(rgba.data()+i,rgba.data()+i+3,rgba.data()))return std::nullopt;
-  }
-  return std::array{rgba[0],rgba[1],rgba[2]};
+  return true;
 }
 } // namespace
 
@@ -846,9 +839,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           throw Vrm1IndependentEmissionRequired("VRM1 painted HDR UV expressions move varying original emission");
         composed_emission=compile_vrm1_source_emission_atlas(owner,values,working_limit,options.cancelled);
       }catch(const Vrm1IndependentEmissionRequired &error){
-        const auto base=emission_layer_base(object,value,source_emission->uv(),options);
+        const auto &uv=source_emission->uv();
+        const auto base=can_blend_emission_layer(object,value,uv,options)?
+            vrm1_emission_layer_base(owner,uv,options.cancelled):std::nullopt;
         if(!base)throw std::invalid_argument(std::string(error.what())+
-            "; separate HDR paint needs opaque outline-free shading, constant base RGB, unit vertex alpha and compatible UV targets");
+            "; separate HDR paint needs opaque outline-free shading, unit vertex alpha, compatible UV targets and constant or stationary linear base RGB");
         const auto pixels=size_t(source_emission->resolution())*source_emission->resolution();
         require(pixels<=emission_stream_pixels-source_emission_pixels,"separate HDR paint exceeds aggregate atlas limits");
         source_emission_pixels+=pixels;
@@ -918,6 +913,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       upper["extras"]={{"domeSculptPortableEmission",{{"version",1},{"evaluation","independent-hdr-paint"},
           {"maximumLinearRadianceError",layer.maximum_linear_error},{"maximumCoverageError",layer.maximum_coverage_error},
           {"lossless",false}}}};
+      if(layer.maximum_base_error)
+        upper["extras"]["domeSculptPortableEmission"]["maximumWeightedBaseRgbError"]=*layer.maximum_base_error;
       (void)MToonMaterial::from_vrm1(upper,j["textures"].size());
       const int upper_material=int(j["materials"].size());
       j["materials"].push_back(std::move(upper));

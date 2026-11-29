@@ -462,7 +462,7 @@ Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &o
  return result;
 }
 
-Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,std::array<uint8_t,3> base,
+Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const Vrm1EmissionBase &base,
     std::span<const std::array<float,3>> targets,size_t max_bytes,const std::function<bool()> &cancelled){
  using Texel=std::array<float,4>;
  const auto &paint=*object.painted;
@@ -560,7 +560,7 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,std::ar
     }
    }
    for(size_t k=0;k<3;++k){
-    color->rgba[at*4+k]=base[k];
+    color->rgba[at*4+k]=base.constant[k];
     const double normalized=associated[3]&&straight_peak[k]?associated[k]/associated[3]/straight_peak[k]:0;
     emission->rgba[at*4+k]=uint8_t(std::clamp(std::lround(srgb(float(normalized))*255),0l,255l));
    }
@@ -605,6 +605,7 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,std::ar
    throw std::invalid_argument("VRM1 separate HDR paint exceeds its continuous radiance error budget");
   result.maximum_linear_error=std::max(result.maximum_linear_error,bound);
  }
+ if(base.project)result.maximum_base_error=project_vrm1_emission_base(object,*color,reserve,cancelled);
  result.coverage.image=std::move(color);
  result.emission.image=std::move(emission);
  for(auto *view:{&result.coverage,&result.emission}){
