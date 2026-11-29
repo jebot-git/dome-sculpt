@@ -96,6 +96,7 @@ static bool collect_mtoon_extensions(const nlohmann::json &value,std::set<std::s
   }
   return true;
 }
+enum class GltfMaterialPolicy { Standard, Avatar };
 static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objects,
     SourceMorphSpace source_space,bool recompute_changed_normals,std::function<bool()> cancelled,
     const NativeAuthoringCapture *raw_authority,const EmissionExportPrepared *physical,
@@ -289,7 +290,11 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         throw std::invalid_argument("Retained color export needs its own canonical frame and sampling attachment");
     }
     std::optional<NormalFrameExport> prepared;
-    if(input.material_bindings && input.material_bindings->normal_frames)prepared=normal_owner?normal_frame_export_vrm1(*normal_owner,input,cancelled):normal_frame_export(input,source_space,cancelled,source_space==SourceMorphSpace::Native);
+    if(input.material_bindings&&input.material_bindings->normal_frames){
+      if(normal_owner)prepared=normal_frame_export_vrm1(*normal_owner,input,cancelled);
+      else if(material_policy==GltfMaterialPolicy::Avatar)prepared=normal_frame_export_vrm1(input,cancelled);
+      else prepared=normal_frame_export(input,source_space,cancelled,source_space==SourceMorphSpace::Native);
+    }
     else if(!bundles[object_index]&&input.material_bindings&&input.material_bindings->native_paint_sampling)prepared=native_paint_export(input,source_space,cancelled);
     else if(!bundles[object_index]&&native_mikk_texture(input))prepared=native_mikk_export(input,cancelled);
     const auto &o=prepared?prepared->surface:input;auto *frame=prepared?&*prepared:nullptr;
@@ -1586,13 +1591,19 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   return result;
 }
 GltfDocument make_gltf(const std::vector<ObjectSurface> &objects,SourceMorphSpace space,
-    bool recompute_changed_normals,std::function<bool()> cancelled,GltfMaterialPolicy policy) {
-  return make_gltf_impl(objects,space,recompute_changed_normals,std::move(cancelled),nullptr,nullptr,nullptr,nullptr,policy);
+    bool recompute_changed_normals,std::function<bool()> cancelled) {
+  return make_gltf_impl(objects,space,recompute_changed_normals,std::move(cancelled),nullptr,nullptr,nullptr);
 }
 GltfDocument make_gltf_emission(const EmissionExportPrepared &prepared,bool recompute_changed_normals,
-    std::function<bool()> cancelled,GltfMaterialPolicy policy){
+    std::function<bool()> cancelled){
  validate_native_emission_surfaces(prepared,cancelled);
- return make_gltf_impl(prepared.surfaces,SourceMorphSpace::Native,recompute_changed_normals,std::move(cancelled),nullptr,&prepared,nullptr,nullptr,policy);
+ return make_gltf_impl(prepared.surfaces,SourceMorphSpace::Native,recompute_changed_normals,std::move(cancelled),nullptr,&prepared,nullptr);
+}
+GltfDocument make_vrm1_source_gltf(const std::vector<ObjectSurface> &surfaces,const EmissionExportPrepared *bakes,
+    const std::function<bool()> &cancelled){
+  if(bakes)validate_native_emission_surfaces(*bakes,cancelled);
+  return make_gltf_impl(surfaces,SourceMorphSpace::Native,true,cancelled,nullptr,
+                        bakes,nullptr,nullptr,GltfMaterialPolicy::Avatar);
 }
 GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
     const NativeAuthoringCompilation &compiled,bool recompute_changed_normals,

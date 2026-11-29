@@ -11,6 +11,7 @@
 #include "dome/rig-edit.hpp"
 #include "dome/skin-authoring.hpp"
 #include "dome/texture-sets.hpp"
+#include "dome/vrm.hpp"
 #include "import-authoring-fixtures.hpp"
 #include "emission-package.hpp"
 #include "emission-paint-access.hpp"
@@ -551,6 +552,71 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     refused=std::string_view(error.what()).find("requires original TEXCOORD_7")!=std::string_view::npos;
   }
   check(refused,"Archive-free Import Mesh rejects a missing typed UV set before atlas preparation");
+
+  // Use the same authored attributes with a unit-range emission factor so
+  // this exercise isolates portable normal sampling from HDR preparation.
+  fixture.j=gltf;
+  fixture.j.erase("extras");
+  constexpr auto strength="KHR_materials_emissive_strength";
+  for(auto &entry:fixture.j.at("materials"))if(entry.contains("extensions"))entry["extensions"].erase(strength);
+  for(const auto *table:{"extensionsUsed","extensionsRequired"})if(fixture.j.contains(table)){
+    auto &list=fixture.j[table];
+    list.erase(std::remove(list.begin(),list.end(),Json(strength)),list.end());
+    if(list.empty())fixture.j.erase(table);
+  }
+  const auto ldr=out/"archive-free-reexport-ldr.vrm";
+  fixture.save(ldr);
+  for(const bool prepare_atlas:{false,true}){
+    options.prepare_texture_atlas=prepare_atlas;
+    auto imported=prepare_authoring_import(empty,ldr,options);
+    auto subset=detail::emission_export_subset(imported.scene,imported.objects);
+    Document document;
+    document.replace(imported.scene);
+    settled(document);
+    for(const bool editable:{false,true}){
+      const auto target=out/(std::string(prepare_atlas?"prepared-":"raw-")+
+                             (editable?"reexport-editable.vrm":"reexport-standard.vrm"));
+      document.export_asset(target,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();
+      std::ifstream stream(target,std::ios::binary);
+      const std::vector<uint8_t> saved{std::istreambuf_iterator<char>(stream),{}};
+      const auto json=Json::parse(saved.begin()+20,saved.begin()+20+word(saved,12));
+      size_t roles=0;
+      for(const auto &entry:json.at("materials")){
+        const auto ext=entry.value("extensions",Json::object()).value("VRMC_materials_mtoon",Json::object());
+        if(!ext.contains("rimMultiplyTexture")||!entry.contains("normalTexture"))continue;
+        const auto normal=entry.at("normalTexture").value("extensions",Json::object()).value("KHR_texture_transform",Json::object());
+        const auto &rim=ext.at("rimMultiplyTexture");
+        if(normal.value("texCoord",0u)>=2&&rim.value("texCoord",0u)>=2)++roles;
+      }
+      check(roles==2,"Both archive-free VRM export modes preserve the transformed normal and separate rim selectors");
+      const auto recovery=extract_native_authoring(saved);
+      check(editable?recovery&&recovery->encode()==subset.encode():!recovery,
+            "The transformed-normal export preserves its declared package scope");
+      check(document.copy_scene().encode()==imported.scene.encode(),"VRM export leaves the working scene unchanged");
+      if(!editable&&!prepare_atlas){
+        auto surfaces=imported.scene.export_surfaces();
+        auto part=std::ranges::find_if(surfaces,[&](const auto &surface){
+          return surface.appearance&&surface.appearance->source_material==int(front);
+        });
+        if(part==surfaces.end())throw std::runtime_error("Missing transformed normal fault fixture");
+        auto binding=std::make_shared<SourceMaterialBindings>(*part->material_bindings);
+        auto frames=std::make_shared<NormalFrameSet>(*binding->normal_frames);
+        auto forged=std::make_shared<NormalFrames>(*frames->pbr);
+        forged->tangents.front()[3]*=-1;
+        frames->pbr=frames->mtoon=std::move(forged);
+        binding->normal_frames=std::move(frames);
+        part->material_bindings=std::move(binding);
+        bool rejected=false;
+        try{(void)export_vrm(surfaces,target);}
+        catch(const std::invalid_argument &error){
+          rejected=std::string_view(error.what()).find("differs from the original attribute")!=std::string_view::npos;
+        }
+        std::ifstream before(target,std::ios::binary);
+        const std::vector<uint8_t> untouched{std::istreambuf_iterator<char>(before),{}};
+        check(rejected&&untouched==saved,"Replacing both normal frames cannot bypass the original attribute proof or overwrite a VRM");
+      }
+    }
+  }
 }
 void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,bool emission_expression=false){
   auto scene=baked.snapshot();

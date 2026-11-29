@@ -292,8 +292,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   // VRM1 uses native glTF axes. Original is the older VRM0 basis conversion,
   // not a version-neutral switch for all VRM formats.
   auto document = authoring ? make_vrm1_authoring_gltf(*authoring, bakes, options.cancelled) :
-      physical ? make_gltf_emission(*physical, true, options.cancelled,GltfMaterialPolicy::Avatar) :
-      make_gltf(objects, SourceMorphSpace::Native, true, options.cancelled,GltfMaterialPolicy::Avatar);
+      make_vrm1_source_gltf(objects, physical, options.cancelled);
   auto &j = document.json;
   auto &binary = document.binary;
   Vrm1IdentityMap identities;
