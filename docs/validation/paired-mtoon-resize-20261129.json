@@ -1,0 +1,138 @@
+{
+  "date": "2026-11-29",
+  "product": "24d7b5ee940e3895bd4073269bede103756d3152",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Native paint resolution on a retopologized patch with a canonical paired Bake, and on an editable native material texture set with the same pair.",
+  "arc_release": {
+    "tests": [
+      "application-missing-gpu",
+      "cpu-production-config-refused",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "dome-sculpt-texture-set-baked-resolution",
+      "dome-sculpt-texture-set-resolution",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-retopology",
+      "native-authored-paint-resolution",
+      "native-bake-resize-missing-device",
+      "native-baked-paint-resolution",
+      "native-empty-paint-resolution",
+      "native-retained-paint-resolution",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-baked-mtoon-native",
+      "retopology-imported-bake-resize",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-native"
+    ],
+    "seconds": 33.2,
+    "log_sha256": "196168dbb62e011158e55e7f1f52f949bd579befc325237ed3fd4c389b13e750",
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "application_sha256": "e0014e4beece5aecdd9da941267451b5c3eb74280a55dad3fa06fb49533f035b"
+  },
+  "headless_numerical_reference": {
+    "tests": [
+      "cpu-production-config-refused",
+      "cpu-reference-install-refused",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "dome-sculpt-texture-set-baked-resolution",
+      "dome-sculpt-texture-set-resolution",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-retopology",
+      "native-authored-paint-resolution",
+      "native-baked-paint-resolution",
+      "native-empty-paint-resolution",
+      "native-retained-paint-resolution"
+    ],
+    "seconds": 10.59,
+    "log_sha256": "f4b826c240613496ea06791251e38e3ed779dc58af908b0d731ba505a5d0edf0"
+  },
+  "bake_evidence": {
+    "standalone_round_trip": [
+      64,
+      128,
+      64
+    ],
+    "material_set_round_trip": [
+      128,
+      256,
+      128
+    ],
+    "bake_cells_and_float_coefficients_exact_after_round_trip": true,
+    "independent_mtoon_rms_refusal": true,
+    "unequal_coverage_rgb8_oracle": {
+      "coverage": 128,
+      "core_tangent_x": 156,
+      "mtoon_tangent_x": 82,
+      "rgb8_emission": 87
+    },
+    "native_input_sha256": "2d703077bfe3bb2ba77fb033d109906ae34e34e6d8bf8c1ebd02b164a45fb7e0",
+    "native_enlarged_sha256": "bfd943e67e056b0e5c45f31cb2fd122b0bc4b5f1b96a7c20856e254c062db250",
+    "native_reduced_sha256": "2d703077bfe3bb2ba77fb033d109906ae34e34e6d8bf8c1ebd02b164a45fb7e0",
+    "editable_glb_sha256": "ff8ec871832b9910aaa1e15b6246ff0d61331f2f8862150cd355a933e3f0af3c"
+  },
+  "openxr": {
+    "checks": 43,
+    "synthetic_tracking": true,
+    "physical_headset": false,
+    "report_sha256": "904897e511101c9bf5132c57434f5f8ca9851de0647644feab8de4bad1ee6010",
+    "cases": {
+      "grow": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 127,
+        "balanced_swapchain_images": 218,
+        "runtime_sha256": "242b535bfdeae4fdb341eee6a2108e99528dab9bff9e6f966607213e0b505d27",
+        "native_sha256": "bfd943e67e056b0e5c45f31cb2fd122b0bc4b5f1b96a7c20856e254c062db250"
+      },
+      "reduce": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 127,
+        "balanced_swapchain_images": 218,
+        "runtime_sha256": "2190d0ef14d176201919351e209d336b3b182bf49b4267633999efb13a19a0ed",
+        "native_sha256": "2d703077bfe3bb2ba77fb033d109906ae34e34e6d8bf8c1ebd02b164a45fb7e0"
+      }
+    }
+  },
+  "wayland": {
+    "checks": 12,
+    "report_sha256": "1ecd3bef011d32e4dc07030e4a5d4a146447a9dbb25ecf31f853f01fc3d71191",
+    "compositor_sha256": "47920142c8c803dcf5adb63ba643d2e347fbdcd1e15ecd8bce7c1a8dd47c0b7e",
+    "compositor_renderer": "Vulkan on Intel Arc A770",
+    "level_zero_paint_grid_dispatches": 5,
+    "trace_sha256": "32726298c3802f67f883b14b6291c24e13cfc8050c4e76faf2f1ac336497b107",
+    "ctrl_w_cancellation_and_undo_redo_exact": true,
+    "project_sha256": "2d703077bfe3bb2ba77fb033d109906ae34e34e6d8bf8c1ebd02b164a45fb7e0"
+  },
+  "sanitizers": {
+    "arc": {
+      "scope": [
+        "test",
+        "texture-set-resample",
+        "document-texture-sets"
+      ],
+      "address": true,
+      "undefined_behavior": true,
+      "detect_leaks": false,
+      "log_sha256": "353f0072c64d3403c3fa87f93af847da11206fe6563d06766b505e943abb56db"
+    },
+    "headless": {
+      "scope": [
+        "test",
+        "texture-set-resample",
+        "document-texture-sets"
+      ],
+      "address": true,
+      "undefined_behavior": true,
+      "detect_leaks": true,
+      "log_sha256": "353f0072c64d3403c3fa87f93af847da11206fe6563d06766b505e943abb56db"
+    }
+  },
+  "remaining": [
+    "Original authored-source grid and prepared paired-normal reprojection adapters",
+    "Paired native patch as a Bake donor and standalone Standard GLB proof for the combined painted Bake",
+    "Physical OpenXR and positive CUDA and ROCm hardware execution"
+  ]
+}

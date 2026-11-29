@@ -1,13 +1,13 @@
 ## Required GPU acceleration — 2026-11-27
 
-Desktop and OpenXR authoring require hardware-accelerated OpenGL and an
-available GPU for the build-selected oneAPI, ROCm or CUDA compute backend.
-OneAPI is the default. This decision supersedes the CPU authoring option in
-the original goal and historical checkpoints. CPU numerical and sanitizer
+Production desktop authoring, OpenXR authoring and command-line export
+require an available GPU for the build-selected oneAPI, ROCm or CUDA compute
+backend. Desktop and OpenXR also require hardware-accelerated OpenGL. OneAPI
+is the default. This requirement supersedes the CPU authoring option in the
+original goal and historical checkpoints. CPU numerical and sanitizer
 references remain opt-in headless test targets and refuse installation.
-Command-line export also requires the selected compute device. GPU coverage
-and data-transfer efficiency across the remaining workflows still require
-qualification.
+GPU coverage and data-transfer efficiency across the remaining workflows
+still require qualification.
 
 `cpu-production-config-refused` exercises the production build gate in both
 GPU and headless test builds. It independently rejects CPU configuration
@@ -148,10 +148,20 @@ shared coverage and independent RGB8 or FLOAT radiance data. The patch owns
 separate baked and intrinsic textures for each shading view. Clear Bake
 reveals its intrinsic maps with the original editable paint intact. Undo,
 retopology reapply, native Save/Open and Editable GLB preserve both normal
-planes. Prepared or tinted Bake, arbitrary back-face frame conversion,
-portable export of the combined Bake, paired normal resolution changes and
-use of a paired native patch as a Bake donor remain incomplete.
+planes. Retopology adapters for prepared or tinted Bake and arbitrary
+back-face frame conversion remain incomplete. Portable export of the
+combined Bake and use of a paired native patch as a Bake donor remain open.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
+
+Paint resolution supports both canonical Bake normals on a native patch and
+on editable native material texture sets. Enlarging replicates whole cells
+exactly. Reduction filters both tangent-space fields together on the selected
+GPU with shared coverage and independent RGB8 or FLOAT emission. A separate
+RMS limit for each normal map catches loss that the aggregate error can hide.
+Resize preserves the Bake recipe, guide, underlying paint and native history.
+Resizing the original authored-source Bake grid and prepared paired-normal
+reprojection still require their own adapters.
+[Paired Bake resize evidence](validation/paired-mtoon-resize-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source

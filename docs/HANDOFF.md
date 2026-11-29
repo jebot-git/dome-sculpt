@@ -356,10 +356,25 @@ and exact unconfirmed-draft shutdown. The Arc sample had less than 0.35 degrees
 maximum normal error across 708 interior texels. All 32 selected Arc tests
 passed, including bitwise agreement for both GPU filtering paths. Scoped
 ASan and UBSan passed. The headless reference also passed LeakSanitizer.
-The shared kernel compiles for CUDA and ROCm. Paired normal grid resize,
-using the new native patch as a two-role Bake donor, and portable baked
-MToon export for the combined Core and typed textures remain open.
+The shared kernel compiles for CUDA and ROCm. Using the new native patch as
+a two-role Bake donor and portable baked MToon export for the combined Core
+and typed textures remain open.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
+
+Paint resolution now carries the two canonical Bake normals through native
+patch and editable material-set resize. On reduction the selected GPU filters
+both tangent vectors with shared coverage and independent RGB8 or FLOAT
+emission. A per-normal error limit protects the weaker of the two results.
+The tested native patch and material set return their original Bake cells
+after 64-to-128-to-64 and 128-to-256-to-128 resize respectively. The patch
+also retains its guide, topology, editable paint and Bake recipe. Synthetic
+OpenXR exercises both resize directions and exact Save, Undo and Redo.
+Nested DomeD Wayland verifies Ctrl+W cancellation and exact reduction with a
+Level Zero dispatch trace on Arc A770. All 19 selected GPU Release tests and
+13 headless reference tests pass. Scoped ASan and UBSan pass on both builds,
+with LeakSanitizer enabled for the headless reference.
+The authored-source grid and prepared paired-normal reprojection remain open.
+[Paired Bake resize evidence](validation/paired-mtoon-resize-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
