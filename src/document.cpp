@@ -4316,7 +4316,8 @@ void Document::file_loop() {
             export_diagnostics += " | " + report.diagnostics[i].substr(0,200);
         } else {
           job->scene.require_exportable_sources();
-          const bool physical=detail::requires_native_emission_package(job->scene,cancelled);
+          const bool physical=detail::has_prepared_bake_material(job->scene)||
+              detail::requires_native_emission_package(job->scene,cancelled);
           auto native_owner=physical?std::make_shared<const Scene>(job->scene.snapshot()):nullptr;
           auto surfaces = physical?emission_export_surfaces(*native_owner,cancelled):
               detail::prepare_standard_glb_surfaces(job->scene,cancelled);

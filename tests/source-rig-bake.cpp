@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/bake-recipe.hpp"
+#include "dome/emission-native.hpp"
+#include "dome/import.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/projection.hpp"
 #include "dome/rig-edit.hpp"
@@ -23,12 +25,53 @@ void settled(Document &document) {
   if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
     throw std::runtime_error("Source rig Bake worker: "+document.frame().state->error);
 }
+void verify_portable_pose(const ImportedAsset &asset,const ImportedPrimitive &primitive,
+                          size_t node_index,const Scene &scene) {
+  const auto &node=asset.nodes.at(node_index);
+  const auto &skin=asset.skins.at(size_t(node.skin));
+  const auto &weights=node.weights.empty()?asset.meshes.at(size_t(primitive.source_mesh)).weights:node.weights;
+  const auto positions=detail::source_skin_world_positions(scene,scene.active(),AffineTransform{});
+  const auto &rest=scene.active().painted->mesh();
+  const auto point=[](const ImportedMatrix &m,std::array<double,3> p){
+    std::array<double,3> result{};
+    for(size_t k=0;k<3;++k)result[k]=m[k]*p[0]+m[4+k]*p[1]+m[8+k]*p[2]+m[12+k];
+    return result;
+  };
+  if(!positions||primitive.mesh.indices.size()!=rest.indices.size()||
+     weights.size()!=primitive.morph_targets.size())
+    throw std::runtime_error("Portable pose lost its corner or morph correspondence");
+  double error=0;
+  for(size_t corner=0;corner<rest.indices.size();++corner){
+    const auto vertex=primitive.mesh.indices.at(corner);
+    const auto p=primitive.mesh.positions.at(vertex);
+    std::array<double,3> rest_point{p.x,p.y,p.z},posed_point{};
+    for(size_t target=0;target<weights.size();++target){
+      const auto displacement=primitive.morph_targets[target].positions.at(vertex);
+      rest_point[0]+=double(displacement.x)*weights[target];
+      rest_point[1]+=double(displacement.y)*weights[target];
+      rest_point[2]+=double(displacement.z)*weights[target];
+    }
+    for(const auto &set:primitive.influences)for(size_t k=0;k<4;++k){
+      const auto weight=set.weights.at(vertex)[k];
+      if(!weight)continue;
+      const auto slot=set.joints.at(vertex)[k];
+      const auto local=point(skin.inverse_bind_matrices.at(slot),rest_point);
+      const auto world=point(asset.nodes.at(skin.joints.at(slot)).world,local);
+      for(size_t axis=0;axis<3;++axis)posed_point[axis]+=world[axis]*weight;
+    }
+    const auto actual=positions->at(rest.indices[corner]);
+    error=std::max(error,std::hypot(posed_point[0]-actual.x,posed_point[1]-actual.y,posed_point[2]-actual.z));
+  }
+  std::cout<<"LINKED_PORTABLE_WORLD_ERROR "<<error<<std::endl;
+  check(error<1e-5,"Independent glTF skin and morph evaluation reproduces the posed native corners");
+}
 uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
   if(offset>bytes.size()||bytes.size()-offset<4)throw std::runtime_error("Invalid fixture GLB header");
   return uint32_t(bytes[offset])|(uint32_t(bytes[offset+1])<<8)|
       (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
 }
-Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,bool keep_colors=false) {
+Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
+                        bool keep_colors=false,bool shared_shade_ldr=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -40,6 +83,12 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   fixture.bin.assign(bytes.begin()+bin+8,bytes.end());
   if(!keep_colors)for(auto &mesh:fixture.j.at("meshes"))for(auto &part:mesh.at("primitives"))
     part.at("attributes").erase("COLOR_0");
+  if(shared_shade_ldr){
+    auto &material=fixture.j.at("materials").at(0);
+    material.at("extensions").erase("KHR_materials_emissive_strength");
+    material.at("extensions").at("VRMC_materials_mtoon")["shadeMultiplyTexture"]=
+        material.at("pbrMetallicRoughness").at("baseColorTexture");
+  }
   const auto input=out/(keep_colors?"colored-source.vrm":"source.vrm");
   fixture.save(input);
   Scene empty;empty.active().visible=false;
@@ -57,22 +106,33 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   check(paint.end_stroke(),"Paint on the original writable atlas gives the posed Bake an independent editable layer to keep");
   return std::move(imported.scene);
 }
-void verify_editable_hdr(Document &document,const Scene &authored,const std::filesystem::path &out) {
-  const auto path=out/"linked-rig-imported-editable.glb";
-  document.export_asset(path,AssetExportFormat::EditableGlb256).get();
-  const auto reopened=Scene::load(path);
-  check(reopened.encode()==authored.encode()&&document.copy_scene().encode()==authored.encode(),
-        "Editable GLB reopens the exact original HDR Bake, pose, source atlas and recipe");
+void verify_bake_export(Document &document,const Scene &authored,const std::filesystem::path &path,
+                        bool editable,bool prepared_colors=false,bool shared_shade_ldr=false) {
+  document.export_asset(path,editable?AssetExportFormat::EditableGlb256:AssetExportFormat::Glb).get();
   std::ifstream file(path,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
   if(word(bytes,bin+4)!=0x004e4942)throw std::runtime_error("Editable GLB has no binary image chunk");
   const auto gltf=Json::parse(bytes.begin()+20,bytes.begin()+bin);
   const auto &extras=gltf.at("extras");
-  const auto &map=extras.at("domeSculptAuthoring").at("objects").at(0);
-  check(!extras.contains("domeSculptEmission")&&map.at("object")==std::to_string(authored.active().id),
-        "Editable GLB owns one native project with an authenticated portable mesh");
-  const auto &primitive=gltf.at("meshes").at(map.at("mesh").get<size_t>()).at("primitives").at(0);
+  size_t mesh=0,node=0;
+  if(editable){
+    const auto &map=extras.at("domeSculptAuthoring").at("objects").at(0);
+    mesh=map.at("mesh").get<size_t>();
+    node=map.at("node").get<size_t>();
+    check(Scene::load(path).encode()==authored.encode()&&document.copy_scene().encode()==authored.encode(),
+          "Editable GLB reopens the exact HDR Bake, pose, atlas and recipe");
+    check(!extras.contains("domeSculptEmission")&&map.at("object")==std::to_string(authored.active().id),
+          "Editable GLB owns one native project with an authenticated portable mesh");
+  }else{
+    const auto &field=extras.at("domeSculptEmission").at("images").at(0);
+    node=field.at("node").get<size_t>();
+    mesh=gltf.at("nodes").at(node).at("mesh").get<size_t>();
+    const auto reopened=extract_native_emission(bytes);
+    check(reopened&&reopened->encode()==authored.encode(),
+          "Standard GLB restores the exact original scene through its emission package");
+  }
+  const auto &primitive=gltf.at("meshes").at(mesh).at("primitives").at(0);
   const auto &core=gltf.at("materials").at(primitive.at("material").get<size_t>());
   const auto variant_id=primitive.at("extensions").at("KHR_materials_variants").at("mappings").at(0).at("material").get<size_t>();
   const auto &toon=gltf.at("materials").at(variant_id);
@@ -94,24 +154,52 @@ void verify_editable_hdr(Document &document,const Scene &authored,const std::fil
   const auto normals=image(core.at("normalTexture")),mtoon=image(toon.at("normalTexture"));
   check(normals.width==64&&mtoon.width==64&&normals.rgba!=mtoon.rgba,
         "The portable normal textures contain visibly distinct baked directions on the authored grid");
-  const auto emission=image(core.at("emissiveTexture"));
-  const auto strength=core.at("extensions").at("KHR_materials_emissive_strength").at("emissiveStrength").get<double>();
-  const auto factor=core.at("emissiveFactor").get<std::array<double,3>>();
-  double error=0;
-  const auto &painted=*authored.active().painted;
-  for(size_t i=0;i<painted.baked()->coverage.size();++i)if(painted.baked()->coverage[i]){
-    const auto source=painted.baked()->emission_field->texel(i).absolute;
-    for(size_t k=0;k<3;++k){
-      const double x=emission.rgba.at(4*i+k)/255.;
-      const double value=(x<=.04045?x/12.92:std::pow((x+.055)/1.055,2.4))*factor[k]*strength;
-      error=std::max(error,std::abs(value-source[k]));
+  if(prepared_colors){
+    const auto &attributes=primitive.at("attributes");
+    const auto pbr=image(core.at("pbrMetallicRoughness").at("baseColorTexture"));
+    const auto common=image(toon.at("pbrMetallicRoughness").at("baseColorTexture"));
+    check(pbr.rgba!=common.rgba&&!attributes.contains("COLOR_0")&&attributes.contains("TANGENT")&&
+          attributes.contains("JOINTS_0")&&attributes.contains("WEIGHTS_0")&&
+          primitive.at("targets").at(0).contains("POSITION"),
+          "Portable materials keep resolved PBR and common MToon colors while retaining tangents, skin and morphs");
+    const auto portable=import_glb(bytes);
+    const auto imported=std::ranges::find(portable.primitives,int(mesh),&ImportedPrimitive::source_mesh);
+    check(imported!=portable.primitives.end()&&!portable.skins.empty()&&!imported->morph_targets.empty()&&
+          !imported->influences.empty()&&!imported->tangents.empty()&&imported->colors.empty(),
+          "The glTF consumer decodes the emitted rig, morphs and tangent stream without native extras");
+    verify_portable_pose(portable,*imported,node,authored);
+    check(core.at("emissiveTexture")!=toon.at("emissiveTexture"),
+          "Core and MToon each receive their own emission raster");
+    if(shared_shade_ldr){
+      const auto &typed=toon.at("extensions").at("VRMC_materials_mtoon");
+      check(typed.at("shadeColorFactor")==Json::array({1,1,1})&&
+            image(typed.at("shadeMultiplyTexture")).rgba!=common.rgba,
+            "The painted shared shade exports its own composite with the shade color applied once");
     }
   }
-  std::cout<<"LINKED_HDR_EXPORT strength="<<strength<<" maximum_emission_error="<<error<<std::endl;
-  check(strength>7&&error<.04&&core.at("emissiveTexture")==toon.at("emissiveTexture")&&
-        core.at("emissiveFactor")==toon.at("emissiveFactor")&&
-        core.at("extensions").at("KHR_materials_emissive_strength")==
-        toon.at("extensions").at("KHR_materials_emissive_strength"),
+  const auto &painted=*authored.active().painted;
+  const auto srgb=[](double value){return value<=.04045?value/12.92:std::pow((value+.055)/1.055,2.4);};
+  double error=0;
+  for(const auto *material:{&core,&toon}){
+    const auto emission=image(material->at("emissiveTexture"));
+    const auto &extensions=material->value("extensions",Json::object());
+    const auto strength=extensions.contains("KHR_materials_emissive_strength")?
+        extensions.at("KHR_materials_emissive_strength").at("emissiveStrength").get<double>():1.;
+    const auto factor=material->at("emissiveFactor").get<std::array<double,3>>();
+    for(size_t i=0;i<painted.baked()->coverage.size();++i)if(painted.baked()->coverage[i]){
+      for(size_t k=0;k<3;++k){
+        const double x=emission.rgba.at(4*i+k)/255.;
+        const auto value=srgb(x)*factor[k]*strength;
+        const double source=shared_shade_ldr?srgb(painted.baked()->maps.emission.rgba.at(4*i+k)/255.):
+            painted.baked()->emission_field->texel(i).absolute[k];
+        error=std::max(error,std::abs(value-source));
+      }
+    }
+  }
+  if(!prepared_colors)check(core.at("emissiveTexture")==toon.at("emissiveTexture"),
+        "The existing source material retains its shared portable emission binding");
+  std::cout<<"LINKED_HDR_EXPORT prepared_colors="<<prepared_colors<<" maximum_emission_error="<<error<<std::endl;
+  check(error<.04,
         "Independent sRGB decoding verifies unclipped radiance in both portable materials");
 }
 Mesh visible_mesh(const Scene &scene) {
@@ -138,7 +226,7 @@ Mesh visible_mesh(const Scene &scene) {
   if(visited!=rest.indices.size())throw std::runtime_error("The viewport omitted the fixture's authored triangles");
   return visible;
 }
-uint64_t donor(Scene &scene,Mesh visible,bool paired) {
+uint64_t donor(Scene &scene,Mesh visible,bool paired,bool ldr=false) {
   const auto id=scene.add("Posed projection donor",Volume{});
   auto &object=scene.object(id);
   object.visible=false;object.mesh_active=true;
@@ -161,7 +249,8 @@ uint64_t donor(Scene &scene,Mesh visible,bool paired) {
     bake.maps.normal=image({168,113,247,255});
     bake.maps.mtoon_normal=image({83,163,241,255});
     bake.coverage.assign(64*64,255);
-    bake.emission_field=BakedEmissionField::generate_compact(64,[](size_t) {
+    if(ldr)bake.maps.emission=image({83,37,25,255});
+    else bake.emission_field=BakedEmissionField::generate_compact(64,[](size_t) {
       return BakedEmissionSample{{},{8.f,2.5f,.375f},1};
     });
     bake.resolved_normal_override=true;
@@ -245,12 +334,12 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   document.save_async(path).get();settled(document);
   check(document.copy_scene().encode()==expected.encode()&&Scene::load(path).encode()==expected.encode(),
         "The ordinary Bake command and ordered Save reopen the exact posed result");
-  if(imported)verify_editable_hdr(document,expected,out);
+  if(imported)verify_bake_export(document,expected,out/"linked-rig-imported-editable.glb",true);
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==expected.encode(),
         "One Undo and Redo restores the complete Bake and rig endpoints");
 }
-void verify_color_bake(Scene scene,const std::filesystem::path &out) {
+void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
   const auto joint=scene.active().deformation->humanoid->joints.at("head");
@@ -261,7 +350,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out) {
   const auto visible=visible_mesh(scene);
   check(length(visible.positions[0]-before_pose.positions[0])>.035f,
         "The colored source has an actual pose and morph outside the projection distance");
-  const auto source=donor(scene,visible,true);
+  const auto source=donor(scene,visible,true,shared_shade_ldr);
   scene.select(target);
   ObjectBakeSettings settings;
   settings.front_mm=settings.back_mm=4;
@@ -293,11 +382,11 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out) {
         baked&&baked->color_interpretation==BakedColorInterpretation::ResolvedPbr&&!baked->maps.pbr_color.rgba.empty(),
         "One Bake prepares the imported accessor colors and projects the deformed surface");
   check(baked->maps.normal.rgba!=baked->maps.mtoon_normal.rgba&&!baked->maps.mtoon_normal.rgba.empty()&&
-        baked->emission_field&&after.deformation==before.deformation&&after.appearance==before.appearance&&
+        bool(baked->emission_field)!=shared_shade_ldr&&after.deformation==before.deformation&&after.appearance==before.appearance&&
         after.material_bindings->uv_origin==before.material_bindings->uv_origin&&
         after.painted->mesh().indices==before.painted->mesh().indices&&after.painted->mesh().uv==before.painted->mesh().uv&&
         after.painted->layers().front().tiles==previous,
-        "Color preparation keeps the independent normal roles, HDR Bake, rig, UVs and editable layer");
+        "Color preparation keeps the independent normal roles, emission, rig, UVs and editable layer");
   auto repeat=expected.snapshot();
   settings.prepare_colors=false;
   const auto repeated=bake_object(repeat,source,settings);
@@ -312,9 +401,23 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out) {
   const auto encoded=expected.encode();
   check(document.copy_scene().encode()==encoded&&Scene::load(path).encode()==encoded,
         "Ordered Save reopens the complete original rig and prepared color Bake");
+  verify_bake_export(document,expected,out/"linked-rig-colored-editable.glb",true,true,shared_shade_ldr);
+  verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==encoded,
         "Prepared color Bake has one exact Undo and Redo");
+  auto transfer=expected.snapshot();
+  const auto receiver=transfer.duplicate(target);
+  transfer.object(receiver).painted->clear_bake();
+  transfer.select(receiver);
+  settings.prepare_colors=false;
+  settings.cage_object=0;
+  settings.corresponding_topology=true;
+  const auto forwarded=bake_object(transfer,target,settings);
+  const auto copied=transfer.active().painted->baked();
+  check(forwarded.projected>600&&copied&&!copied->maps.pbr_color.rgba.empty()&&
+        copied->maps.normal.rgba!=copied->maps.mtoon_normal.rgba&&!copied->maps.mtoon_normal.rgba.empty(),
+        "The colored, posed Bake can donate its own PBR and MToon roles to another writable mesh");
 }
 }
 
@@ -328,6 +431,9 @@ int main(int argc,char **argv) try {
         "The fixture is a genuinely imported source skin on its own writable atlas");
   verify_bake(scene.snapshot(),out,true);
   verify_color_bake(import_bake_scene(argv[1],out,true),out);
+  const auto ldr=out/"shared-shade-ldr";
+  std::filesystem::create_directories(ldr);
+  verify_color_bake(import_bake_scene(argv[1],ldr,true,true),ldr,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

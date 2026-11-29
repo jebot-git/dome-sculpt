@@ -53,10 +53,16 @@ and receive a projected Bake in the same operation. Explicit color
 preparation samples the original image roles onto the existing paint UV
 grid on the selected GPU. The project retains the original source
 material and the existing editable tile owners. The posed Bake keeps
-separate PBR and MToon normal images and a FLOAT emission field. A rebake
-uses the same prepared color field. Preparing colors over a pre-existing
-independent source Bake, concurrent intrinsic normal preparation, and
-portable export of this combined color-and-normal result remain open.
+separate PBR and MToon normal images and supports FLOAT emission. A rebake
+uses the same prepared color field. The result can serve as a Bake donor.
+Standard and Editable GLB export the resolved Core PBR material and a
+MToon 1.0 variant with its common color, normal and emission images. The
+exporter encodes both normal images in the shared emitted rest tangent
+frame and retains the skin and shape keys. The exact Dome Sculpt project
+can be recovered from either package. Preparing colors over a pre-existing
+independent source Bake and concurrent intrinsic normal preparation remain
+open. The portable normal texture uses a finite rest-frame conversion.
+Normal equivalence across arbitrary future poses remains unverified.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact

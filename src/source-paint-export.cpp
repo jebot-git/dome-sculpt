@@ -4,6 +4,7 @@
 #include "dome/material-visibility.hpp"
 #include "current-colors.hpp"
 #include "emission-bake-source.hpp"
+#include "emission-package.hpp"
 #include "emission-paint-access.hpp"
 #include "emission-raster-device.hpp"
 #include "import-texture-transform.hpp"
@@ -451,16 +452,9 @@ void prepare_baked_export_frame(const SculptObject &owner,ObjectSurface &out,
   out.material_bindings=std::move(staged);
 }
 
-std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const ObjectSurface &out,
-    std::span<const int32_t> padding,ProofWork &work,bool toon) {
-  const auto &paint=*owner.painted;
-  if(paint.baked()->maps.normal.rgba.empty())return {};
-  const auto frames=out.material_bindings?out.material_bindings->normal_frames:nullptr;
-  if(!frames||!frames->pbr||frames->pbr->tangents.empty())
-    throw std::invalid_argument("Prepared HDR Bake normals require the source's emitted tangent frame");
-  // Encode the finite baked normal into the same frame glTF emits. The source
-  // normal may use a different UV derivative and the native Bake may use Mikk
-  // on the writable atlas. Neither input vector can be copied verbatim.
+SourceBakeNormalResolver baked_rest_normals(const SculptObject &owner,const ObjectSurface &out,
+                                            const std::function<bool()> &cancelled) {
+  if(owner.painted->baked()->maps.normal.rgba.empty())return {};
   auto rest=owner;
   if(!rest.material_bindings||!rest.material_bindings->normal_frames)rest.material_bindings=out.material_bindings;
   if(rest.deformation){
@@ -469,8 +463,21 @@ std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const Object
     deformation->pose.clear();
     rest.deformation=std::move(deformation);
   }
-  const auto sample=source_bake_normals(rest,{},SourceBakeNormalOptions{128u*1024u*1024u,work.cancelled});
+  SourceBakeNormalOptions options{128u*1024u*1024u,cancelled};
+  options.purpose=SourceBakeNormalPurpose::PortableExport;
+  auto sample=source_bake_normals(rest,{},options);
   if(!sample)throw std::invalid_argument("Prepared HDR Bake lost its actual native normal resolver");
+  return sample;
+}
+
+std::shared_ptr<Image> baked_normal_atlas(const PaintedMesh &paint,const ObjectSurface &out,
+    const SourceBakeNormalResolver &sample,std::span<const int32_t> padding,ProofWork &work,bool toon) {
+  if(!sample)return {};
+  const auto frames=out.material_bindings?out.material_bindings->normal_frames:nullptr;
+  if(!frames||!frames->pbr||frames->pbr->tangents.empty())
+    throw std::invalid_argument("Prepared HDR Bake normals require the source's emitted tangent frame");
+  // Encode in the emitted rest tangent frame. The live source can use other
+  // UV derivatives or a Mikk frame on the writable atlas.
   const auto &frame=*frames->pbr;
   const auto basis_mode=toon?NormalFragmentBasis::UnitCross:NormalFragmentBasis::UnitColumns;
   const auto r=paint.resolution();
@@ -495,6 +502,12 @@ std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const Object
     if(!encoded||encoded->quantized_angle_radians>.02)
       throw std::invalid_argument("Prepared HDR Bake cannot encode its normal in the emitted tangent frame");
     std::copy(encoded->rgba.begin(),encoded->rgba.end(),normal->rgba.begin()+at*4);
+  }
+  for(size_t at=0;at<padding.size();++at){
+    if((at&1023)==0)work.stop();
+    const auto from=padding[at];
+    if(from>=0&&size_t(from)!=at)
+      std::copy_n(normal->rgba.data()+size_t(from)*4,4,normal->rgba.data()+at*4);
   }
   return normal;
 }
@@ -524,7 +537,7 @@ void validate_baked_mtoon_color(const SculptObject &owner) {
 
 PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface &out,
     const PaintOverlayPacket &packet,Material &material,const std::function<bool()> &cancelled,
-    bool paired) {
+    bool paired,bool common_color=false) {
   const auto &paint=*owner.painted;
   const auto &maps=*paint.source_maps();
   const auto padding=EmissionExportAccess::writable_padding(paint);
@@ -549,8 +562,9 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
   }
   const auto image=[&]{return std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(padding.size()*4)});};
   const bool toon=out.material_bindings&&out.material_bindings->has_mtoon;
-  PaintAtlas atlas{image(),image(),{},alpha.transparent,baked_normal_atlas(owner,out,padding,work,toon),true};
-  if(paired)atlas.core_normal=baked_normal_atlas(owner,out,padding,work,false);
+  const auto sample=baked_rest_normals(owner,out,cancelled);
+  PaintAtlas atlas{image(),image(),{},alpha.transparent,baked_normal_atlas(paint,out,sample,padding,work,toon),true};
+  if(paired)atlas.core_normal=baked_normal_atlas(paint,out,sample,padding,work,false);
   if(shade_factor)atlas.shade=image();
   const auto store=[&](size_t at,const paint_compute::Output &pixel){
     auto *rgba=atlas.color->rgba.data()+at*4;
@@ -568,7 +582,7 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
     constexpr size_t working_bytes=256u*1024u*1024u;
     const size_t atlas_bytes=padding.size()*(8+(atlas.normal?4:0)+(atlas.shade?4:0)+(atlas.core_normal?4:0));
     auto device=create_source_material_raster(paint,material,roles,maps.occlusion_strength,r,
-        working_bytes-atlas_bytes,cancelled,false,shade_factor);
+        working_bytes-atlas_bytes,cancelled,false,shade_factor,common_color);
     std::vector<uint32_t> texels;
     texels.reserve(device->capacity());
     std::vector<paint_compute::Output> output(device->capacity());
@@ -633,7 +647,7 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
     if((at&1023)==0)work.stop();
     const auto from=padding[at];
     if(from<0||size_t(from)==at)continue;
-    for(auto *image:{atlas.color.get(),atlas.orm.get(),atlas.normal.get(),atlas.shade.get(),atlas.core_normal.get()})if(image)
+    for(auto *image:{atlas.color.get(),atlas.orm.get(),atlas.shade.get()})if(image)
       std::copy_n(image->rgba.data()+size_t(from)*4,4,image->rgba.data()+at*4);
   }
   if(prove_mask&&!certify_baked_mask(out,packet,maps,*atlas.color,material,work))
@@ -980,5 +994,68 @@ PaintSourceTexture source_baked_hdr_export(const SculptObject &owner,ObjectSurfa
   if(owner.material_bindings&&owner.material_bindings->has_mtoon)validate_baked_mtoon_color(owner);
   prepare_baked_export_frame(owner,out,cancelled);
   return compile_source_surface(*paint,out,cancelled,SourcePaintExport::StandardHdr,&owner,core_normal);
+}
+
+void prepared_bake_hdr_export(const SculptObject &owner,ObjectSurface &out,EmissionExportImage &entry,
+                              const std::function<bool()> &cancelled) {
+  const auto &paint=*owner.painted;
+  const auto &binding=*owner.material_bindings;
+  source_paint_pairing(&paint,&binding,owner.appearance.get(),true);
+  if(!prepared_original_bake(&paint,&binding,owner.appearance.get())||
+     !paint.source_maps()||out.material.emissive!=std::array<float,3>{})
+    throw std::invalid_argument("Prepared color Bake requires its own material, geometry and resolved color field");
+  prepare_baked_export_frame(owner,out,cancelled);
+  auto maps=std::make_shared<TextureMaps>(*EmissionExportAccess::other_channels(paint,out.material,cancelled));
+  auto sources=std::make_shared<PaintSourceMaps>(*paint.source_maps());
+  const auto portable_texture=[](std::shared_ptr<const Image> image) {
+    PaintSourceTexture view;
+    view.image=std::move(image);
+    view.wrap_s=view.wrap_t=33071;
+    view.min_filter=view.mag_filter=9729;
+    return view;
+  };
+  ProofWork work{cancelled};
+  const auto padding=EmissionExportAccess::writable_padding(paint);
+  if(binding.has_mtoon){
+    const auto &typed=binding.material;
+    const auto &slot=typed.textures[size_t(MToonSlot::Base)];
+    const auto &base=binding.roles[size_t(MToonSlot::Base)];
+    const auto &source=sources->color;
+    if(typed.version()!=MToonVersion::V1||typed.parameters.base_color!=binding.native_reference.color||
+       bool(base.image)!=bool(source.image)||
+       (base.image&&(source.texcoord!=0||mtoon_coordinate(slot)!=0||
+        base.wrap_s!=source.wrap_s||base.wrap_t!=source.wrap_t||
+        base.min_filter!=source.min_filter||base.mag_filter!=source.mag_filter||
+        base.image->width!=source.image->width||base.image->height!=source.image->height||
+        base.image->rgba!=source.image->rgba)))
+      throw std::invalid_argument("Prepared MToon1 color Bake requires its shared glTF base role on the writable atlas");
+    if(mtoon_shared_shade(binding)){
+      auto material=out.material;
+      // Shade needs the common contribution, independent of the resolved
+      // PBR vertex tint. Alpha still comes from the exact native composite.
+      material.alpha=Material::AlphaMode::Opaque;
+      auto packet=PaintOverlayFactory::capture_paired_bake(paint,{},cancelled);
+      auto atlas=compile_baked_hdr_atlas(owner,out,*packet,material,cancelled,true,true);
+      sources->normal=portable_texture(std::move(atlas.core_normal));
+      entry.prepared_mtoon_normal=portable_texture(std::move(atlas.normal));
+      entry.prepared_mtoon_shade=portable_texture(std::move(atlas.shade));
+    }else{
+      const auto sample=baked_rest_normals(owner,out,cancelled);
+      entry.prepared_mtoon_normal=portable_texture(baked_normal_atlas(paint,out,sample,padding,work,true));
+      sources->normal=portable_texture(baked_normal_atlas(paint,out,sample,padding,work,false));
+    }
+    entry.prepared_core_normal=sources->normal;
+    entry.prepared_mtoon_color=portable_texture(std::shared_ptr<const Image>(maps,&maps->color));
+  }else{
+    const auto sample=baked_rest_normals(owner,out,cancelled);
+    sources->normal=portable_texture(baked_normal_atlas(paint,out,sample,padding,work,false));
+  }
+  sources->normal_scale=1;
+  sources->emission={};
+  maps->source_maps=std::move(sources);
+  maps->normal={};maps->mtoon_normal={};maps->baked_normal={};maps->baked_coverage={};
+  maps->baked_base.reset();
+  out.textures=std::move(maps);
+  work.stop();
 }
 } // namespace dome::detail

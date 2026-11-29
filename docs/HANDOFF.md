@@ -126,6 +126,17 @@ match the scalar placement stage in the same Arc pipeline. The allocation
 sweep covers 2,307 observed denials and 13 exact runtime recoveries.
 [GPU original rig placement evidence](validation/gpu-source-skin-world-20261129.json)
 
+Imported linked rigs can prepare PBR vertex colors and receive a posed
+Bake in the same operation. The GPU samples the original material images
+onto the existing paint atlas. The source material, editable tiles, skin,
+and shape keys remain in the project. The same result now serves as a donor
+and exports through Standard and Editable GLB. Both emit a Core PBR material
+and a MToon 1.0 variant with separate color, normal, and emission images.
+The normal images are encoded in the emitted rest tangent frame. Preparation
+over a prior independent source Bake and concurrent intrinsic normal
+preparation remain open.
+[Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
+
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
 shared source node IDs, declared humanoid roles or exact names. The matching

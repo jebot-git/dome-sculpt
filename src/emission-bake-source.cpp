@@ -130,6 +130,8 @@ struct Source {
 bool framed_source_bake(const SculptObject &object) noexcept {
   const auto &paint=object.painted;
   const auto &binding=object.material_bindings;
+  if(object.mesh_active&&prepared_original_bake(paint.get(),binding.get(),object.appearance.get()))
+    return true;
   if(!object.mesh_active||!paint||!binding||!binding->normal_frames||
      (!binding->has_mtoon&&object.material.toon)||binding->canonical_attributes||paint->paint_sampling_domain()||
      !paint->source_sampling_prepared()||!paint->source_maps()||!paint->valid_source_sampling_attachment()||
@@ -188,6 +190,7 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
   const auto canonical=binding->canonical_attributes;
   const auto event=object.painted?object.painted->baked():nullptr;
   const auto field=event?event->normal_field:nullptr;
+  const bool framed_bake=framed_source_bake(object);
   const bool prepared_polygon=purpose==SourceBakeNormalPurpose::PolygonConversion&&
       object.painted&&object.painted->color_projection()&&!event&&!binding->has_mtoon;
   if(canonical&&(binding->has_mtoon||object.appearance||binding->normal_preparation||
@@ -211,8 +214,8 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
      (binding->canonical_uv&&!canonical)||(object.painted->paint_sampling_domain()&&!writable)||
      (binding->native_paint_frames&&!binding->native_paint_sampling)||
      bool(binding->normal_preparation)!=bool(object.painted->normal_projection())||
-     (!canonical&&!writable&&object.painted->color_projection()&&!prepared_polygon)||
-     (event&&((!prepared&&!framed_source_bake(object)&&!event->maps.normal.rgba.empty()&&
+     (!canonical&&!writable&&object.painted->color_projection()&&!prepared_polygon&&!framed_bake)||
+     (event&&((!prepared&&!framed_bake&&!event->maps.normal.rgba.empty()&&
        event->normal_interpretation!=BakedNormalInterpretation::NativeAttributes)||(field&&!canonical)||
       (!prepared&&event->normal_authority))))
     return "Artist source normal capture requires its unchanged original frame and separate current-normal adapter";
@@ -533,17 +536,20 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   }
   const bool prepared=object.painted&&object.painted->normal_projection()&&binding->normal_preparation;
   if(const auto error=source_normal_domain_error(object,prepared,bool(domain),options.purpose))throw std::invalid_argument(error);
-  if(options.purpose==SourceBakeNormalPurpose::PolygonConversion&&object.painted->color_projection())
+  if(object.painted->color_projection()&&(options.purpose==SourceBakeNormalPurpose::PolygonConversion||
+     prepared_original_bake(object.painted.get(),binding.get(),object.appearance.get())))
     source_paint_pairing(object.painted.get(),binding.get(),object.appearance.get(),false);
   const auto preparation=prepared?binding->normal_preparation:nullptr;
   const auto retained=prepared?object.painted->normal_projection()->sampling_domain:nullptr;
   const auto canonical_uv=canonical?binding->canonical_uv:nullptr;
   const auto &mesh=object.painted->mesh();const auto &set=*binding->normal_frames;
   const bool framed_bake=framed_source_bake(object)&&!event->maps.normal.rgba.empty();
+  const bool capture_material=options.purpose!=SourceBakeNormalPurpose::PortableExport;
   const uint64_t corners=mesh.indices.size();
   // Charge both posed role arrays, immutable evaluated corner columns and
   // layout scratch before allocating, including retained morph/frame payload.
-  const uint64_t preview_bytes=(native_attributes||prepared||((canonical||domain)&&object.painted->color_projection()))?
+  const uint64_t preview_bytes=(native_attributes||prepared||
+      (capture_material&&(canonical||domain||framed_bake)&&object.painted->color_projection()))?
       uint64_t(object.painted->resolution())*object.painted->resolution()*4*12:0;
   const uint64_t capture_bytes=preview_bytes+set.storage_bytes()+
       corners*(3*sizeof(uint32_t)+2*(sizeof(Vec3)+sizeof(std::array<float,4>)+sizeof(NormalBakeVertex)))+
@@ -589,7 +595,8 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     current_normals=SourceNormalPreparationAccess::resolved(*object.painted,options.cancelled);
     current_normals->validate(object.painted->resolution());
   }
-  auto paired_maps=(canonical||domain||framed_bake)?paired_bake_maps(object,options.cancelled):nullptr;
+  auto paired_maps=capture_material&&(canonical||domain||framed_bake)?
+      paired_bake_maps(object,options.cancelled):nullptr;
   PaintSourceTexture native_normal;
   if(native_attributes){
     if(!domain||!binding->native_paint_frames||set.pbr->tangents.empty())
@@ -787,7 +794,8 @@ std::shared_ptr<const TextureMaps> raw_bake_source(const SculptObject &object,
         source_bake_normals(object,{},SourceBakeNormalOptions{256*1024*1024,cancelled}).paired_maps();
     if(!maps)throw std::invalid_argument("Bake source requires its paired material capture");
     if(framed_bake&&(!maps->overlay||maps->baked_base!=object.painted->baked()||
-       maps->source_maps!=object.painted->source_maps()||maps->overlay->source_baked_geometry()!=object.painted->mesh_owner()))
+       maps->source_maps!=object.painted->source_maps()||(object.painted->source_sampling_prepared()&&
+       maps->overlay->source_baked_geometry()!=object.painted->mesh_owner())))
       throw std::invalid_argument("Prepared source Bake requires its own material, geometry and normal capture");
     return maps;
   }

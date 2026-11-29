@@ -28,7 +28,8 @@ public:
 std::unique_ptr<SourceMaterialRaster> create_source_material_raster(
     const PaintedMesh &,const Material &,const SourceMaterialRaster::Roles &,
     float occlusion_strength,uint32_t resolution,size_t working_bytes,const std::function<bool()> &,
-    bool include_emission=true,std::optional<std::array<float,3>> shared_shade={});
+    bool include_emission=true,std::optional<std::array<float,3>> shared_shade={},
+    bool common_color=false);
 
 class EmissionRasterDevice {
 public:

@@ -13,7 +13,7 @@
 #include "texture-set-surface.hpp"
 namespace dome::detail {
 inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMaterialBindings *binding,
-                                    const CreatorAppearance *appearance){
+                                    const CreatorAppearance *appearance) noexcept {
   if(!paint||!appearance||!appearance->asset||!binding||!binding->sampling_reparameterized||
      !binding->color_preparation||!binding->color_preparation->original_material||
      !binding->color_preparation->original_paint||!paint->color_projection()||
@@ -30,6 +30,17 @@ inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMateria
       recipe.original_appearance->source_vertices==appearance->source_vertices&&
       recipe.original_material->uv_origin==binding->uv_origin&&
       recipe.original_material->sampling_reparameterized;
+}
+inline bool prepared_original_bake(const PaintedMesh *paint,const SourceMaterialBindings *binding,
+                                   const CreatorAppearance *appearance) noexcept {
+  if(!prepared_original_atlas(paint,binding,appearance)||!binding->normal_frames||
+     !paint->baked()||paint->normal_projection()||binding->canonical_attributes)
+    return false;
+  const auto &bake=*paint->baked();
+  return bake.color_interpretation==BakedColorInterpretation::ResolvedPbr&&
+      bake.normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+      !bake.maps.normal.rgba.empty()&&
+      !bake.normal_authority&&!bake.normal_field&&!bake.resolved_normal_override;
 }
 // Call after holder validation. A retained paint needs its OWN interpretation;
 // a current object or a neighboring Origin cannot authenticate that before-state.

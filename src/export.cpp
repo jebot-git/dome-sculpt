@@ -61,7 +61,11 @@ GltfExportReport export_glb(const std::vector<ObjectSurface> &objects,
                     ((uint64_t(document.binary.size())+3)&~uint64_t(3));
   if(bytes>options.max_output_bytes)throw std::length_error("glTF output resource budget exceeded");
   GltfExportReport report{objects.size(),document.normal_targets_recomputed,{}};
-  if(physical)for(const auto &entry:physical->images)report.diagnostics.push_back("HDR object "+std::to_string(entry.object)+": exact FLOAT32/native payload; measured standard fallback maximum absolute error "+std::to_string(entry.maximum_absolute_error)+", erased nonzero samples "+std::to_string(entry.erased_nonzero_samples));
+  if(physical)for(const auto &entry:physical->images)
+    report.diagnostics.push_back("Object "+std::to_string(entry.object)+
+        " retains its native emission field. Portable emission maximum absolute error "+
+        std::to_string(entry.maximum_absolute_error)+", erased nonzero samples "+
+        std::to_string(entry.erased_nonzero_samples));
   if(report.normal_targets_recomputed)report.diagnostics.push_back(
     "Source NORMAL deltas recomputed from edited geometry; original authoring data remains unchanged");
   stop();detail::write_glb(std::move(document),path,options.cancelled,options.before_commit);return report;
@@ -1052,7 +1056,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   const auto prepared_mtoon=[&](uint64_t id)->const EmissionExportImage*{
     if(!physical||physical->authored_mtoon)return nullptr;
     const auto field=std::ranges::find_if(physical->images,[&](const auto &entry){
-      return entry.object==id&&entry.prepared_source_mesh&&entry.authored_mtoon;
+      return entry.object==id&&entry.prepared_source_mesh&&
+          (entry.authored_mtoon||entry.prepared_mtoon_color.image);
     });
     return field==physical->images.end()?nullptr:&*field;
   };
@@ -1201,12 +1206,14 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(!field)return;
     const bool baked=bool(field->prepared_mtoon_bake);
     const bool baked_normal=baked&&!field->prepared_mtoon_bake->maps.normal.rgba.empty();
+    const bool resolved_color=bool(field->prepared_mtoon_color.image);
     const auto &binding=*object.material_bindings;
     const auto &frames=binding.normal_frames;
     const auto &params=binding.material.parameters;
     const bool tangent=params.normal_enabled||baked_normal;
     if(!frames||!frames->pbr||!frames->mtoon||
-       !normal_frame_attribute_equal(*frames->pbr,*frames->mtoon,tangent,cancelled)||
+       ((!resolved_color||!baked_normal)&&
+        !normal_frame_attribute_equal(*frames->pbr,*frames->mtoon,tangent,cancelled))||
        (tangent&&frames->pbr->tangents.empty()))
       throw std::invalid_argument("Prepared MToon1 HDR needs its shared glTF normal and tangent frame");
     (void)binding.material.copy_working_bytes(12*1024*1024,cancelled);
@@ -1229,7 +1236,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     if(current.alpha_cutoff!=native.alpha_cutoff)effective.alpha_cutoff=current.alpha_cutoff;
     auto &identity=result.objects[i];
-    if(field->prepared_core_normal.image){
+    if(field->prepared_core_normal.image||resolved_color){
       const auto core_material=material_id;
       auto &materials=j.at("materials");
       if(materials.size()>=65536)
@@ -1237,7 +1244,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       auto variant=materials.at(core_material);
       material_id=int(materials.size());
       materials.push_back(std::move(variant));
-      materials.at(core_material)["normalTexture"]=source_info(field->prepared_core_normal);
+      if(field->prepared_core_normal.image)
+        materials.at(core_material)["normalTexture"]=source_info(field->prepared_core_normal);
       identity.prepared_mtoon_variant=size_t(material_id);
       use_extension("KHR_materials_variants");
       j["extensions"]["KHR_materials_variants"]["variants"]={{{"name","MToon"}}};
@@ -1274,7 +1282,14 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(!collect_mtoon_extensions(source,extensions))
       throw std::invalid_argument("Prepared MToon1 HDR requires known material and texture extensions");
     auto &output=j["materials"][material_id];
-    if(!baked){
+    if(resolved_color){
+      output["pbrMetallicRoughness"]["baseColorTexture"]=source_info(field->prepared_mtoon_color);
+      if(field->prepared_mtoon_normal.image){
+        output["normalTexture"]=source_info(field->prepared_mtoon_normal);
+        output["normalTexture"]["scale"]=1;
+      }
+      if(output.contains("extensions"))output["extensions"].erase("KHR_materials_unlit");
+    }else if(!baked){
       output["pbrMetallicRoughness"]["baseColorFactor"]=effective.base_color;
       if(typed.textures[size_t(MToonSlot::Base)].index>=0)
         output["pbrMetallicRoughness"]["baseColorTexture"]=source.at("pbrMetallicRoughness").at("baseColorTexture");

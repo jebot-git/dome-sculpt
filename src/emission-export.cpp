@@ -11,6 +11,7 @@
 #include "emission-bake-source.hpp"
 #include "paint-overlay-packet.hpp"
 #include "source-paint-export.hpp"
+#include "source-paint-pairing.hpp"
 #include "native-paint-sampling.hpp"
 #include "texture-set-export.hpp"
 #include "texture-set-paint-access.hpp"
@@ -33,6 +34,10 @@ bool object_has_hdr(const SculptObject &object){
  return hdr_emission(object.material.emissive)||
         (object.painted&&object.painted->has_physical_emission())||
         (object.material_bindings&&physical_emission(*object.material_bindings));
+}
+bool prepared_color_bake(const SculptObject &object) noexcept {
+ return object.mesh_active&&!object.texture_sets&&prepared_original_bake(
+     object.painted.get(),object.material_bindings.get(),object.appearance.get());
 }
 float linear(float v){return v<=.04045f?v/12.92f:std::pow((v+.055f)/1.055f,2.4f);}
 float srgb(float v){return v<=.0031308f?v*12.92f:1.055f*std::pow(v,1/2.4f)-.055f;}
@@ -138,7 +143,13 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
  const PaintSourceTexture *mapped=nullptr;
  const bool physical_background=binding&&binding->physical_emission;
  std::shared_ptr<const std::vector<std::array<float,2>>> typed_uv;
- if(prepared_source&&authored_mtoon){
+ const bool prepared_color=prepared_source&&prepared_color_bake(object);
+ if(prepared_color){
+  if(typed_emission.image&&!physical_background)
+   mapped=&typed_emission;
+  else if(!authored_mtoon&&!physical_background&&maps&&maps->emission.image&&original!=EmissionRgb{})
+   mapped=&maps->emission;
+ }else if(prepared_source&&authored_mtoon){
   if(!toon||toon->version()!=MToonVersion::V1||!binding||!binding->has_mtoon||
      !paint.source_sampling_prepared()||!paint.valid_source_sampling_attachment()||
      paint.color_projection()||paint.normal_projection())
@@ -153,7 +164,8 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
  const bool source_overridden=prepared_source||physical_background;
  const bool typed_sampler=toon&&typed_emission.image&&!source_overridden;
  const auto source_uv=typed_uv?std::span(*typed_uv):
-     mapped?source_texture_coordinates(paint.mesh(),*maps,mapped->texcoord):std::span<const std::array<float,2>>{};
+     mapped?(prepared_color?std::span<const std::array<float,2>>(paint.mesh().uv):
+         source_texture_coordinates(paint.mesh(),*maps,mapped->texcoord)):std::span<const std::array<float,2>>{};
  if(compute_backend()!="CPU"){
   using Sample=EmissionRasterDevice::MappedSample;
   struct State {
@@ -370,6 +382,11 @@ bool requires_native_emission_package(const Scene &scene,const std::function<boo
  size_t visited=0;
  auto physical=[&](auto &&self,const nlohmann::json &node)->bool{if((++visited&4095)==0)stop(cancelled);if(node.is_object()){const auto direct=node.find("physical_emission");if(direct!=node.end()&&(direct->is_boolean()?direct->get<bool>():!direct->is_null()))return true;if(node.contains("physical_emission_tiles")&&!node.at("physical_emission_tiles").empty())return true;if(node.contains("emissive")){const auto &v=node.at("emissive");if(v.is_array()&&v.size()==3)for(const auto &n:v)if(n.is_number()&&n.get<double>()>1)return true;}if(node.contains("native_reference")){const auto &v=node.at("native_reference");if(v.is_object()&&v.contains("emission"))for(const auto &n:v.at("emission"))if(n.get<double>()>1)return true;}for(const auto &child:node.items())if(self(self,child.value()))return true;}else if(node.is_array())for(const auto &child:node)if(self(self,child))return true;return false;};const bool result=physical(physical,value);stop(cancelled);return result;
 }
+bool has_prepared_bake_material(const Scene &scene) noexcept {
+ return std::ranges::any_of(scene.objects(),[](const auto &object){
+  return object.visible&&prepared_color_bake(object);
+ });
+}
 static void validate_texture_set_surface(const ObjectSurface &surface,const SculptObject &owner,
     const Scene &scene,const std::function<bool()> &cancelled){
  const auto &plan=surface.texture_set_surface;
@@ -419,9 +436,9 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
     }
    continue;
   }
-  if(!object_has_hdr(owner))continue;
+  if(!object_has_hdr(owner)&&(authored_mtoon||!prepared_color_bake(owner)))continue;
   if(!owner.mesh_active||!owner.painted)throw std::invalid_argument("HDR export requires its editable mesh owner");
-  prepared_source_hdr|=!authored_mtoon&&owner.painted->source_sampling_prepared();
+  prepared_source_hdr|=!authored_mtoon&&(owner.painted->source_sampling_prepared()||prepared_color_bake(owner));
   charge_pixels(owner.painted->resolution());
  }
  std::shared_ptr<EmissionExportProof> proof;
@@ -458,7 +475,8 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   throw std::invalid_argument("HDR export surface does not match its immutable native source");
  result.ids.push_back(surface.id);
  auto &safe=result.surfaces[i];
- if(!object_has_hdr(owner)){
+ const bool prepared_color=!authored_mtoon&&prepared_color_bake(owner);
+ if(!object_has_hdr(owner)&&!prepared_color){
   if(!authored_mtoon&&owner.mesh_active&&owner.painted->source_sampling_prepared()){
    // The immutable Scene owns the contributions even when two surfaces share source maps.
    safe.textures=source_baked_preview(owner,cancelled);
@@ -473,14 +491,14 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
  entry.object=surface.id;
  entry.native_paint_domain=native_domain;
  entry.canonical_paint_domain=canonical;
- if(!authored_mtoon&&owner.painted->source_sampling_prepared())
+ if(!authored_mtoon&&(owner.painted->source_sampling_prepared()||prepared_color))
   entry.prepared_source_mesh=owner.painted->mesh_owner();
  const auto &binding=owner.material_bindings;
  const bool prepared_mtoon=entry.prepared_source_mesh&&binding&&binding->has_mtoon&&
      binding->material.version()==MToonVersion::V1;
  if(prepared_mtoon&&!owner.appearance)
   throw std::invalid_argument("Prepared MToon1 HDR requires its original imported material");
- entry.authored_mtoon=authored_mtoon||prepared_mtoon;
+ entry.authored_mtoon=authored_mtoon||(prepared_mtoon&&!prepared_color);
  if(prepared_mtoon)entry.prepared_mtoon_bake=owner.painted->baked();
  auto &image=entry.image;
  if(result.streaming){
@@ -489,8 +507,9 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   image.version=source.version;
  }else image=materialize(owning_raster(owner,cancelled,authored_mtoon,false));
  safe.material.emissive={};
- if(prepared_mtoon)safe.material.unlit=false;
- if(entry.prepared_source_mesh){
+ if(prepared_mtoon&&!prepared_color)safe.material.unlit=false;
+ if(prepared_color)prepared_bake_hdr_export(owner,safe,entry,cancelled);
+ else if(entry.prepared_source_mesh){
   if(owner.painted->baked())entry.prepared_mtoon_shade=source_baked_hdr_export(owner,safe,cancelled,
       independent_normal_roles?&entry.prepared_core_normal:nullptr);
   else{
@@ -539,6 +558,7 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
   entry.material=j.at("meshes").at(identity.mesh).at("primitives").at(0).at("material").get<int>();auto &material=j.at("materials").at(entry.material);
   if(entry.native_paint_domain||entry.canonical_paint_domain){const auto &info=material.at("emissiveTexture");entry.texcoord=info.value("texCoord",0u);if(entry.texcoord>7||info.contains("extensions"))throw std::invalid_argument("Native HDR needs its genuine untransformed emitted paint coordinate");}
   if(entry.prepared_source_mesh)entry.texcoord=identity.prepared_emission_texcoord.value();
+  const auto write_fallback=[&](EmissionExportImage &entry,Json &material,bool native_record){
   const size_t total=size_t(entry.image.width)*entry.image.height;
   std::optional<EmissionExportRaster> source;
   std::vector<EmissionExrPixel> rows;
@@ -587,13 +607,29 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
 
   const auto png=image.png();size_t padding=(4-binary.size()%4)%4;if(binary.size()>max_bytes||padding>max_bytes-binary.size()||png.size()>max_bytes-binary.size()-padding)throw std::length_error("HDR fallback exceeds output budget");binary.insert(binary.end(),padding,0);const auto offset=binary.size();binary.insert(binary.end(),png.begin(),png.end());const auto view=j["bufferViews"].size();j["bufferViews"].push_back({{"buffer",0},{"byteOffset",offset},{"byteLength",png.size()}});const auto im=j["images"].size();j["images"].push_back({{"bufferView",view},{"mimeType","image/png"}});const auto sampler=j["samplers"].size();j["samplers"].push_back({{"wrapS",33071},{"wrapT",33071},{"minFilter",9729},{"magFilter",9729}});const auto texture=j["textures"].size();j["textures"].push_back({{"source",im},{"sampler",sampler}});Json info={{"index",texture}};if(entry.texcoord)info["texCoord"]=entry.texcoord;material["emissiveTexture"]=std::move(info);material["emissiveFactor"]=entry.fallback_factor;if(!unlit&&strength>1){material["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};auto &used=j["extensionsUsed"];if(used.is_null())used=Json::array();if(std::find(used.begin(),used.end(),"KHR_materials_emissive_strength")==used.end())used.push_back("KHR_materials_emissive_strength");}else if(material.contains("extensions"))material["extensions"].erase("KHR_materials_emissive_strength");
   if(vrm0){auto &properties=j.at("extensions").at("VRM").at("materialProperties").at(size_t(entry.material));auto previous=properties["vectorProperties"].value("_EmissionColor",Json::array({0,0,0,1}));const auto alpha=previous.is_array()&&previous.size()==4?previous[3]:Json(1);properties["vectorProperties"]["_EmissionColor"]={entry.fallback_factor[0]*typed_strength,entry.fallback_factor[1]*typed_strength,entry.fallback_factor[2]*typed_strength,alpha};properties["textureProperties"]["_EmissionMap"]=texture;}
-  if(!attach_native)material["extras"]["domeSculptPortableEmission"]={{"version",1},
+  if(!native_record)material["extras"]["domeSculptPortableEmission"]={{"version",1},
       {"evaluation","finite-source-bake"},{"errorScope","encoded-texel-quantization"},
       {"maximumAbsoluteTexelQuantizationError",entry.maximum_absolute_error},
       {"maximumRelativeTexelQuantizationError",entry.maximum_relative_error},
       {"erasedNonzeroTexelSamples",entry.erased_nonzero_samples},{"lossless",false}};
+  return std::pair{strength,unlit};
+  };
+  const auto [strength,unlit]=write_fallback(entry,material,attach_native);
   if(identity.prepared_mtoon_variant){
     auto &variant=j.at("materials").at(*identity.prepared_mtoon_variant);
+    if(entry.prepared_mtoon_color.image){
+      if(!prepared.streaming)throw std::logic_error("Prepared MToon emission requires its owning stream");
+      EmissionExportImage typed;
+      typed.object=entry.object;
+      typed.material=int(*identity.prepared_mtoon_variant);
+      typed.image.width=entry.image.width;typed.image.height=entry.image.height;
+      typed.image.version=entry.image.version;
+      typed.prepared_source_mesh=entry.prepared_source_mesh;
+      typed.authored_mtoon=true;
+      typed.texcoord=entry.texcoord;
+      write_fallback(typed,variant,false);
+      continue;
+    }
     variant["emissiveTexture"]=material.at("emissiveTexture");
     variant["emissiveFactor"]=material.at("emissiveFactor");
     if(!attach_native)variant["extras"]["domeSculptPortableEmission"]=material.at("extras").at("domeSculptPortableEmission");
@@ -613,7 +649,7 @@ std::vector<ObjectSurface> emission_export_surfaces(const Scene &scene,const std
   if(cancelled&&cancelled())throw std::runtime_error("HDR export surface extraction cancelled");
   if(!original.visible||original.texture_sets)continue;
   if(!detail::object_has_hdr(original))continue;
-  if(original.painted&&original.painted->source_sampling_prepared()&&original.painted->baked())continue;
+  if(original.painted&&(original.painted->source_sampling_prepared()||detail::prepared_color_bake(original))&&original.painted->baked())continue;
   auto &object=detached.object(original.id);
   if(object.painted&&object.painted->has_physical_emission())
    object.painted=detail::EmissionExportAccess::without_emission(*object.painted);
@@ -632,7 +668,7 @@ std::vector<ObjectSurface> emission_export_surfaces(const Scene &scene,const std
   surface.material=original.material;
   surface.material_bindings=original.material_bindings;
   surface.retopo_mtoon_export=detail::RetopoMToonExport::capture(original,cancelled);
-  if(original.painted&&original.painted->source_sampling_prepared()&&original.painted->baked())continue;
+  if(original.painted&&(original.painted->source_sampling_prepared()||detail::prepared_color_bake(original))&&original.painted->baked())continue;
   if(original.painted&&detail::object_has_hdr(original)){
    auto maps=std::make_shared<TextureMaps>(*surface.textures);
    maps->overlay=detail::PaintOverlayFactory::capture(*original.painted,cancelled);

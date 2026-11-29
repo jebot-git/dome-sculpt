@@ -3,6 +3,7 @@
 #include "texture-set-export.hpp"
 #include "dome/source-paint-bake.hpp"
 #include "source-paint-export.hpp"
+#include "source-paint-pairing.hpp"
 #include "source-paint-physical.hpp"
 #include "emission-authority.hpp"
 #include "gltf-document.hpp"
@@ -33,11 +34,13 @@ bool physical_object(const SculptObject &o) {
 bool native_physical(const SculptObject &o) {
   return !o.texture_sets&&physical_object(o)&&(!o.mesh_active||(o.painted&&
     !o.painted->source_sampling_prepared()&&
+    !prepared_original_bake(o.painted.get(),o.material_bindings.get(),o.appearance.get())&&
     o.painted->surface_diagnostics().policy!=PaintUvPolicy::SourceAuthored));
 }
-bool baked_source_physical(const SculptObject &object) {
+bool compile_baked_source(const SculptObject &object) {
   return !object.texture_sets&&object.mesh_active&&object.painted&&
-      object.painted->source_sampling_prepared()&&object.painted->baked()&&physical_object(object);
+      ((object.painted->source_sampling_prepared()&&object.painted->baked()&&physical_object(object))||
+       prepared_original_bake(object.painted.get(),object.material_bindings.get(),object.appearance.get()));
 }
 struct NativeExtractionCost {size_t bytes=0,samples=0,raster=0;};
 NativeExtractionCost native_extraction_cost(const Scene &scene,const SourceUvBakeOptions &policy,
@@ -344,7 +347,13 @@ NativeAuthoringCompilation compile_native_authoring(
     reserve(surface.name.size()+1,sizeof(char));
     reserve(surface.groups.size(),sizeof(SceneGroup));
     for(const auto &group:surface.groups)reserve(group.name.size()+1,sizeof(char));
-    if(native_physical(object)){
+    if(compile_baked_source(object)&&!object.painted->source_sampling_prepared()){
+      painted=true;
+      ++emission_fields;
+      if(surface.textures)reserve(texture_bytes(*surface.textures),1);
+      reserve(mesh.positions.size()+mesh.normals.size(),sizeof(Vec3));
+      reserve(mesh.uv.size(),sizeof(std::array<float,2>));reserve(mesh.indices.size(),sizeof(uint32_t));
+    }else if(native_physical(object)){
       ++emission_fields;painted=true;
       if(surface.textures)reserve(texture_bytes(*surface.textures),1);
       // The final emitted mesh is a distinct copy of the captured geometry.
@@ -424,8 +433,9 @@ NativeAuthoringCompilation compile_native_authoring(
   for (const auto &surface : capture.originals()) {
     check();
     const auto &object = capture.scene().object(surface.id);
-    if (surface.texture_set_surface || !object.painted || !object.painted->source_sampling_prepared() ||
-        (surface.textures->overlay->empty()&&!physical(object))) continue;
+    if(surface.texture_set_surface||!object.painted||
+       (!compile_baked_source(object)&&(!object.painted->source_sampling_prepared()||
+        (surface.textures->overlay->empty()&&!physical(object)))))continue;
     SourceUvBakeOptions bounded = policy;
     bounded.cancelled = stop;
     if (retained_images >= maximum_images || fixed >= policy.max_working_bytes ||
@@ -436,14 +446,14 @@ NativeAuthoringCompilation compile_native_authoring(
     bounded.max_working_bytes = policy.max_working_bytes-fixed-retained_memory;
     bounded.max_sample_operations = policy.max_sample_operations-samples;
     bounded.max_raster_samples = policy.max_raster_samples-raster;
-    if(baked_source_physical(object)){
+    if(compile_baked_source(object)){
       // The baked event owns its raster and both normal roles. The common HDR
       // compiler reads the original event and material, including sparse
       // contributions, while creating a separate finite glTF material view.
       const auto &paint=*object.painted;
       const size_t pixels=size_t(paint.resolution())*paint.resolution();
       const size_t per_pixel=64+4*paint.layers().size();
-      const size_t bytes_per_texel=24; // Color, ORM, PBR and MToon normals, shade, emission.
+      const size_t bytes_per_texel=object.painted->source_sampling_prepared()?24:32;
       if(surface.mesh.positions.size()>bounded.max_vertices||
          surface.mesh.indices.size()/3>bounded.max_triangles||
          pixels>bounded.max_image_pixels||pixels>bounded.max_output_bytes/bytes_per_texel||
@@ -518,19 +528,19 @@ NativeAuthoringCompilation compile_native_authoring(
   // do not rerasterize/duplicate those buffers during Source4 staging.
   auto extraction=staged;
   for(const auto &surface:capture.originals())if(surface.texture_set_surface||
-      native_physical(capture.scene().object(surface.id))||baked_source_physical(capture.scene().object(surface.id)))
+      native_physical(capture.scene().object(surface.id))||compile_baked_source(capture.scene().object(surface.id)))
     extraction.object(surface.id).visible=false;
   auto changed=extraction.export_surfaces(stop);size_t next=0;
   result.surfaces.reserve(capture.ids().size());
   size_t baked_index=0;
   for(const auto &surface:capture.originals()){
     const auto &object=capture.scene().object(surface.id);
-    if(baked_source_physical(object)){
+    if(compile_baked_source(object)){
       auto &baked=result.baked_source_emission.surfaces.at(baked_index++);
       if(baked.id!=surface.id)throw std::logic_error("Baked source authoring changed emitted object ordering");
       result.surfaces.push_back(std::move(baked));
       result.diagnostics.push_back("Object "+std::to_string(object.id)+
-          ": finite baked HDR source atlas view with exact native Bake retained");
+          " keeps the exact native Bake and exports a finite material atlas");
     }else if(surface.texture_set_surface||native_physical(object))result.surfaces.push_back(surface);
     else {if(next>=changed.size()||changed[next].id!=surface.id)throw std::logic_error("Native authoring staging lost exact object order");result.surfaces.push_back(std::move(changed[next++]));}
   }

@@ -9,6 +9,7 @@
 #include "native-paint-frame-export-policy.hpp"
 #include "canonical-paint-export-policy.hpp"
 #include "normal-frame-export.hpp"
+#include "source-paint-pairing.hpp"
 #include "mtoon-role-sampling.hpp"
 #include "emission-paint-access.hpp"
 #include <bit>
@@ -361,11 +362,12 @@ size_t domain_descriptor(const Json &domain,bool canonical_allowed=false,bool pr
   throw std::invalid_argument("Unknown native HDR coordinate domain");
  return integer(domain.at("texCoord"),7,"Native HDR coordinate index exceeds policy");
 }
-void prepared_source_domain(const Json &j,std::span<const uint8_t> binary,const Json &entry,
+size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,const Json &entry,
     const SculptObject &object,const std::function<bool()> &cancelled){
  const auto coordinate=domain_descriptor(entry.at("domain"),false,true);
  if(entry.at("domain").at("kind")!="prepared-source"||!object.visible||!object.mesh_active||
-    !object.painted||!object.painted->source_sampling_prepared()||
+    !object.painted||(!object.painted->source_sampling_prepared()&&!detail::prepared_original_bake(
+        object.painted.get(),object.material_bindings.get(),object.appearance.get()))||
     !object.painted->valid_source_sampling_attachment())
   throw std::invalid_argument("Prepared HDR lost its native sampling owner");
  const auto &mesh=object.painted->mesh();
@@ -381,14 +383,25 @@ void prepared_source_domain(const Json &j,std::span<const uint8_t> binary,const 
      object.material_bindings->material.version()!=MToonVersion::V1||
      extensions->at("VRMC_materials_mtoon").at("specVersion")!="1.0")))
   throw std::invalid_argument("Prepared HDR lost its actual emitted MToon1 view");
- if(typed&&object.painted->baked()){
+ size_t authored_material=entry.at("material").get<size_t>();
+ const bool paired=!typed&&object.material_bindings&&object.material_bindings->has_mtoon&&
+     detail::prepared_original_bake(object.painted.get(),object.material_bindings.get(),object.appearance.get());
+ if(paired){
+  const auto &mapping=primitives[0].at("extensions").at("KHR_materials_variants").at("mappings").at(0);
+  authored_material=integer(mapping.at("material"),j.at("materials").size()-1,"Prepared MToon variant material exceeds table");
+  if(authored_material==entry.at("material").get<size_t>()||mapping.at("variants")!=Json::array({0})||
+     j.at("materials").at(authored_material).at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0")
+   throw std::invalid_argument("Prepared color Bake lost its actual emitted MToon variant");
+ }
+ if((typed||paired)&&object.painted->baked()){
+  const auto &authored=j.at("materials").at(authored_material);
   const auto same_atlas=[&](const Json &info){return info.value("texCoord",size_t(0))==coordinate&&!info.contains("extensions");};
-  if(!same_atlas(material.at("pbrMetallicRoughness").at("baseColorTexture"))||
+  if(!same_atlas(authored.at("pbrMetallicRoughness").at("baseColorTexture"))||
      (!object.painted->baked()->maps.normal.rgba.empty()&&
-       (!same_atlas(material.at("normalTexture"))||!primitives[0].at("attributes").contains("TANGENT"))))
+       (!same_atlas(authored.at("normalTexture"))||!primitives[0].at("attributes").contains("TANGENT"))))
    throw std::invalid_argument("Prepared MToon1 Bake lost its compiled color or normal atlas");
   if(detail::mtoon_shared_shade(*object.material_bindings)){
-   const auto &toon=extensions->at("VRMC_materials_mtoon");
+   const auto &toon=authored.at("extensions").at("VRMC_materials_mtoon");
    const auto &shade=toon.at("shadeMultiplyTexture");
    if(!same_atlas(shade)||toon.value("shadeColorFactor",std::array{1.f,1.f,1.f})!=std::array{1.f,1.f,1.f})
     throw std::invalid_argument("Prepared MToon1 Bake lost its compiled shared-shade atlas");
@@ -418,6 +431,7 @@ void prepared_source_domain(const Json &j,std::span<const uint8_t> binary,const 
      uv.scalar(v,0)!=q[0]||uv.scalar(v,1)!=q[1])
    throw std::invalid_argument("Prepared HDR emitted positions or UVs differ from native paint");
  }
+ return authored_material;
 }
 void native_domain(const Json &j,std::span<const uint8_t> binary,const Json &entry,const SculptObject &object,
     const std::function<bool()> &cancelled,bool canonical_allowed=false){
@@ -580,7 +594,8 @@ void detail::attach_native_emission(GltfDocument &document,const NativeEmissionE
  exr_bytes+=bytes.size();auto record=append(bytes);record["object"]=entry.object;record["node"]=entry.node;record["material"]=entry.material;if(streaming)record["view"]=entry.authored_mtoon?"authored-mtoon":"pbr";record["fallback"]={{"strength",entry.fallback_strength},{"emissiveFactor",entry.fallback_factor},{"maximumAbsoluteError",entry.maximum_absolute_error},{"maximumRelativeError",entry.maximum_relative_error},{"erasedNonzeroSamples",entry.erased_nonzero_samples},{"evaluation","current-static-view"}};if(entry.image.version==2){record["fallback"]["version"]=2;record["fallback"]["units"]=detail::resolved_fallback_units;record["fallback"]["view"]=entry.authored_mtoon?"authored-mtoon":"pbr";}fallback(record.at("fallback"),entry.image.version);if(entry.native_paint_domain||entry.canonical_paint_domain){record["domain"]={{"version",1},{"kind",entry.canonical_paint_domain?"canonical-paint37":"native-paint32"},{"texCoord",entry.texcoord}};native_domain(j,document.binary,record,owner.object(entry.object),cancelled,canonical_domains);}
  if(entry.prepared_source_mesh){
   const auto mesh=current_object.painted?current_object.painted->mesh_owner():nullptr;
-  const auto baked=entry.authored_mtoon&&current_object.painted?current_object.painted->baked():nullptr;
+  const bool paired=entry.prepared_mtoon_color.image!=nullptr;
+  const auto baked=(entry.authored_mtoon||paired)&&current_object.painted?current_object.painted->baked():nullptr;
   const bool shared_shade=baked&&current_object.material_bindings&&mtoon_shared_shade(*current_object.material_bindings);
   if(entry.native_paint_domain||entry.canonical_paint_domain||entry.texture_set||
      entry.prepared_source_mesh!=mesh||entry.prepared_source_mesh.owner_before(mesh)||mesh.owner_before(entry.prepared_source_mesh)||
@@ -588,9 +603,9 @@ void detail::attach_native_emission(GltfDocument &document,const NativeEmissionE
      bool(entry.prepared_mtoon_shade.image)!=shared_shade)
    throw std::invalid_argument("Prepared HDR record lost its immutable mesh owner");
   record["domain"]={{"version",1},{"kind","prepared-source"},{"texCoord",entry.texcoord}};
-  prepared_source_domain(j,document.binary,record,current_object,cancelled);
+  const auto authored_material=prepared_source_domain(j,document.binary,record,current_object,cancelled);
   if(shared_shade){
-   const auto &material=j.at("materials").at(entry.material);
+   const auto &material=j.at("materials").at(authored_material);
    const auto &shade=material.at("extensions").at("VRMC_materials_mtoon").at("shadeMultiplyTexture");
    validate_canonical_role_png(j,document.binary,shade,*entry.prepared_mtoon_shade.image,cancelled);
   }
@@ -693,7 +708,8 @@ std::optional<Scene> extract_native_emission(std::span<const uint8_t> bytes,cons
   if(allow_sets&&object.texture_sets)throw std::invalid_argument("HDR texture-set field omitted its material identity");
   const bool independent=object.material_bindings&&
       (object.material_bindings->canonical_paint_sampling||object.material_bindings->native_paint_sampling);
-  const bool prepared=prepared_sources&&object.painted&&object.painted->source_sampling_prepared();
+  const bool prepared=prepared_sources&&object.painted&&(object.painted->source_sampling_prepared()||
+      detail::prepared_original_bake(object.painted.get(),object.material_bindings.get(),object.appearance.get()));
   if((independent||prepared)!=entry.contains("domain"))
    throw std::invalid_argument("Streamed HDR lost its exact paint coordinate witness");
   if(prepared)prepared_source_domain(j,binary,entry,object,limits.cancelled);

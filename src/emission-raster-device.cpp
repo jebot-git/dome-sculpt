@@ -264,7 +264,7 @@ emission_raster::Input emission_raster::describe_bake_overlay(const PaintOverlay
 std::unique_ptr<SourceMaterialRaster> create_source_material_raster(const PaintedMesh &paint,
     const Material &material,const SourceMaterialRaster::Roles &roles,float occlusion_strength,
     uint32_t resolution,size_t working_bytes,const std::function<bool()> &cancelled,bool include_emission,
-    std::optional<std::array<float,3>> shared_shade){
+    std::optional<std::array<float,3>> shared_shade,bool common_color){
   if(!resolution||resolution>8192)throw std::invalid_argument("Invalid portable source material grid");
   emission_raster::MaterialInput raster;
   if(shared_shade){
@@ -284,11 +284,12 @@ std::unique_ptr<SourceMaterialRaster> create_source_material_raster(const Painte
   raster.occlusion_strength=occlusion_strength;
   if(const auto &bake=paint.baked()){
     raster.bake_coverage=bake->coverage;
-    raster.bake_color=(bake->color_interpretation==BakedColorInterpretation::ResolvedPbr?
+    raster.bake_color=(!common_color&&bake->color_interpretation==BakedColorInterpretation::ResolvedPbr?
         bake->maps.pbr_color:bake->maps.color).rgba;
     raster.bake_orm=bake->maps.metal_rough.rgba;
   }
-  auto input=describe_raster(paint,EmissionExportAccess::writable_padding(paint),{},1,true,cancelled,&raster,include_emission);
+  auto input=describe_raster(paint.layers(),paint.baked().get(),paint.resolution(),
+      EmissionExportAccess::writable_padding(paint),{},1,true,cancelled,&raster,include_emission,!common_color);
   describe_finite_grid(input,resolution,0);
   plan_material_upload(input,raster,resolution,working_bytes);
   return emission_raster::upload_material(input,raster,cancelled);

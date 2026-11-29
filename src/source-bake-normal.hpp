@@ -8,7 +8,7 @@ namespace dome::paint_compute {class MaterialAtlas;}
 namespace dome::detail {
 class AffineInteractionFrame;
 class PaintOverlayPacket;
-enum class SourceBakeNormalPurpose { Bake, PolygonConversion };
+enum class SourceBakeNormalPurpose { Bake, PolygonConversion, PortableExport };
 struct SourceBakeNormalOptions {
  size_t max_working_bytes=256*1024*1024;
  std::function<bool()> cancelled;
@@ -69,7 +69,7 @@ private:
 inline bool has_native_paired_bake(const PaintedMesh *paint) noexcept {
  const auto bake=paint?paint->baked():nullptr;
  return bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
-     !bake->maps.mtoon_normal.rgba.empty()&&!paint->source_sampling_prepared();
+     !bake->maps.mtoon_normal.rgba.empty()&&!paint->source_sampling_prepared()&&!paint->color_projection();
 }
 inline bool has_native_paired_bake(const SculptObject &object) noexcept {
  return has_native_paired_bake(object.painted.get());
