@@ -3,6 +3,7 @@
 #include "dome/bake.hpp"
 #include "dome/source-placement.hpp"
 #include "bake-cage-polygon.hpp"
+#include "native-paint-sampling.hpp"
 #include "refined-bake.hpp"
 #include <limits>
 namespace dome::detail {
@@ -32,13 +33,32 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
   const auto &visible=posed?*posed:rest;
   if(visible.positions.size()!=rest.positions.size()||visible.indices!=rest.indices)
     throw std::invalid_argument("Evaluated bake cage changed its vertex identities");
+  const auto &recipient=scene.object(target_id);
   const bool ordered=same_bake_order(rest,target);
-  auto refinement=ordered?std::nullopt:replay_refined_bake(scene.object(target_id),object,true,cancelled);
+  const auto owner=!ordered&&retains_mtoon_sampling(recipient.material_bindings.get())?
+      recipient.material_bindings->native_paint_sampling:nullptr;
+  const auto domain=owner&&recipient.painted&& &target==&recipient.painted->mesh()&&
+      owner->matches_current(*recipient.painted)?owner->domain():nullptr;
+  const bool retained_order=domain&&same_bake_order(rest,*domain->basis());
+  auto refinement=ordered||retained_order?std::nullopt:replay_refined_bake(recipient,object,true,cancelled);
   if(used_refinement)*used_refinement=bool(refinement);
   const auto &cage_basis=refinement?*refinement->original:target;
   const bool ordered_basis=same_bake_order(rest,cage_basis);
-  std::vector<uint32_t> polygon_identity;
-  if(!ordered_basis)polygon_identity=polygon_bake_cage_vertices(scene.object(target_id),object,cage_basis,visible,cancelled);
+  std::vector<uint32_t> cage_identity;
+  if(retained_order){
+    cage_identity.resize(target.positions.size(),UINT32_MAX);
+    const auto corners=domain->source_corners();
+    for(size_t c=0;c<target.indices.size();++c){
+      if((c&1023)==0)stop();
+      auto &vertex=cage_identity.at(target.indices[c]);
+      const auto original=rest.indices.at(corners[c]);
+      if(vertex!=UINT32_MAX&&vertex!=original)
+        throw std::invalid_argument("Retained Bake layout merges distinct cage vertices");
+      vertex=original;
+    }
+  }else if(!ordered_basis){
+    cage_identity=polygon_bake_cage_vertices(recipient,object,cage_basis,visible,cancelled);
+  }
   std::vector<uint32_t> refined_corner;
   if(refinement)refined_corner.resize(target.positions.size(),UINT32_MAX);
   const auto relative=(metric_from_world?*metric_from_world:scene.world_matrix(target_id).inverse())*
@@ -63,7 +83,7 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
   std::vector<Vec3> positions;positions.reserve(low.positions.size());
   auto coordinate=[&](uint32_t original){
     const auto index=ordered_basis?original:
-      (original<polygon_identity.size()?polygon_identity[original]:UINT32_MAX);
+      (original<cage_identity.size()?cage_identity[original]:UINT32_MAX);
     if(index>=visible.positions.size())
       throw std::invalid_argument("Low bake basis has an unwitnessed cage vertex");
     return visible.positions[index];

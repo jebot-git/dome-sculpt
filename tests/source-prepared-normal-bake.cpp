@@ -12,6 +12,7 @@
 #include "emission-paint-access.hpp"
 #include "texture-set-resample.hpp"
 #include "retopo-transfer.hpp"
+#include "refined-bake.hpp"
 #include "native-paint-bake.hpp"
 #include "native-paint-sampling.hpp"
 using namespace source_artist_fixture;
@@ -863,6 +864,201 @@ void portable_deformable_paired_bake(Scene scene,const std::filesystem::path &fo
  }
 }
 
+void posed_retained_rebake(const std::filesystem::path &folder){
+ Mesh mesh;
+ mesh.positions={{-.5f,-.5f,0},{.5f,-.5f,0},{.5f,.5f,0},{-.5f,.5f,0}};
+ mesh.normals.assign(4,{0,0,1});
+ mesh.uv={{.15f,.15f},{.85f,.15f},{.85f,.85f},{.15f,.85f}};
+ mesh.indices={0,1,2,0,2,3};
+ DeformationState model(mesh);
+ model.skeleton=Skeleton{{{"Root",-1,{},1,true},{"Joint",0,{{0,.2f,0}},1,true}}};
+ model.skin.emplace();
+ for(auto weight:{.2f,.4f,.6f,.8f})model.skin->vertices.push_back({{0,1-weight},{1,weight}});
+ model.pose={model.skeleton->bones[0].rest,model.skeleton->bones[1].rest};
+ model.pose[1].rotation={std::cos(.18f),0,std::sin(.18f),0};
+ model.pose[1].scale={1.31f,.74f,1.1f};
+ model.morphs=MorphSet(mesh);
+ model.morphs->targets={{"Lift and flex",{{0,0,.4f},{0,0,.48f},{0,0,.5f},{0,0,.42f}}}};
+ model.morph_weights={1};
+
+ const auto solid=[](const std::array<uint8_t,4> &rgba){
+  Image image{64,64,std::vector<uint8_t>(64*64*4)};
+  for(size_t i=0;i<image.rgba.size();i+=4)std::ranges::copy(rgba,image.rgba.begin()+i);
+  return image;
+ };
+ const std::array<uint8_t,4> donor_core{181,104,239,255},donor_toon{76,171,241,255};
+ BakedTextures base;
+ base.maps.color=solid({80,115,143,255});
+ base.maps.metal_rough=solid({255,179,34,255});
+ base.maps.emission=solid({0,0,0,255});
+ base.maps.normal=solid({128,128,255,255});
+ base.maps.mtoon_normal=solid({150,111,251,255});
+ base.coverage.assign(64*64,0);
+ base.resolved_normal_override=true;
+ auto incoming=base;
+ incoming.maps.color=solid({62,140,191,255});
+ incoming.maps.normal=solid(donor_core);
+ incoming.maps.mtoon_normal=solid(donor_toon);
+ incoming.coverage.assign(64*64,255);
+
+ Scene scene;
+ const auto target=scene.active().id;
+ auto &recipient=scene.active();
+ recipient.mesh_active=true;
+ recipient.material_bindings=blank_typed(false);
+ recipient.painted=std::make_shared<PaintedMesh>(mesh,64);
+ recipient.painted->install_bake(std::move(base));
+ recipient.painted->add_layer("Bake protection");
+ const auto mask=recipient.painted->active_layer();
+ PaintSettings paint_mask;paint_mask.channel=PaintChannel::Mask;paint_mask.mask=0;
+ Brush stroke;stroke.from=stroke.to={.2f,-.2f,0};stroke.normal={0,0,1};stroke.radius=.25f;stroke.strength=1;
+ recipient.painted->begin_stroke();recipient.painted->stamp(stroke,paint_mask);
+ check(recipient.painted->end_stroke(),"The native posed fixture has an authored Bake protection mask");
+ scene.set_deformation(target,model);
+ const auto source=scene.add("Posed paired donor",Volume{});
+ scene.active().mesh_active=true;
+ scene.active().visible=false;
+ scene.active().material_bindings=blank_typed(false);
+ scene.active().painted=std::make_shared<PaintedMesh>(mesh,64);
+ scene.active().painted->install_bake(std::move(incoming));
+ scene.set_deformation(source,model);
+ scene.select(target);
+
+ Document document;
+ document.replace(scene.snapshot());
+ document.begin_uv();
+ check(document.wait_uv()&&document.frame().state->uv->valid,"The matching quad opens in the native UV editor");
+ document.edit_uv(UvAction::Pick,.5f,.5f);
+ document.edit_uv(UvAction::Seam);
+ check(document.wait_uv()&&document.frame().state->uv->mesh->positions.size()==6,"The UV worker splits both shared edge vertices");
+ document.edit_uv(UvAction::Scale,.65f);
+ document.edit_uv(UvAction::Rotate,.24f);
+ document.edit_uv(UvAction::Pack);
+ check(document.wait_uv()&&document.frame().state->uv->valid,"Separate, transformed UV charts fit the edited layout");
+ document.end_uv(true);
+ const auto fixture=folder/"posed-rebake-input.dsculpt";
+ document.save_async(fixture).get();
+ const auto ready=[&]{
+  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
+        "The native authoring worker publishes the posed patch");
+ };
+ ready();
+ const auto before=document.copy_scene();
+ const auto &paint=*before.active().painted;
+ const auto &original=*paint.baked();
+ const auto &domain=paint.paint_sampling_domain();
+ const auto expected=before.encode();
+ check(domain&&domain->basis()->indices==mesh.indices&&paint.mesh().positions.size()==6&&
+       !detail::same_bake_order(paint.mesh(),mesh)&&Scene::load(fixture).encode()==expected,
+       "A cold Open retains the split layout and the original shared donor topology");
+ ObjectBakeSettings settings;
+ settings.corresponding_topology=true;
+ settings.supersample=true;
+ settings.ao_samples=settings.padding=0;
+ settings.front_mm=settings.back_mm=2;
+ settings.mask_layer=mask;
+ auto interactive=before.snapshot();
+ interactive.active().bake_recipe=capture_bake_recipe(interactive,source,settings);
+ interactive.save(folder/"posed-rebake-interactive.dsculpt");
+ auto cancelled=before.snapshot();
+ bool stop=false;
+ check(refuses([&]{bake_object(cancelled,source,settings,[&]{return stop;},[&](float progress){stop|=progress>=.9f;});})&&
+       stop&&cancelled.encode()==expected,"Late cancellation leaves the split layout, pose, mask and paired Bake exact");
+
+ document.bake_from_object(source,settings);
+ const auto baked_path=folder/"posed-rebake-result.dsculpt";
+ document.save_async(baked_path).get();
+ ready();
+ const auto result=document.copy_scene();
+ const auto after=result.encode();
+ const auto &baked=*result.active().painted->baked();
+ check(result.active().painted->mesh_owner()==paint.mesh_owner()&&
+       result.active().painted->paint_sampling_domain()==domain&&result.active().deformation==before.active().deformation&&
+       result.active().bake_recipe->source.object==source&&Scene::load(baked_path).encode()==after,
+       "Masked Bake and ordered Save keep the posed rig, original sampling grid and recipe");
+ const auto writable=detail::bake_layer_writability(paint,mask,[]{});
+ const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+ const auto high_geometry=model.preview(mesh);
+ const auto high_tangents=tangent_corners(high_geometry);
+ const auto low_geometry=detail::native_paint_bake_mesh(before.active().deformation->preview(paint.mesh()),*domain,{});
+ const auto low_tangents=tangent_corners(low_geometry);
+ const auto decode_normal=[](const uint8_t *rgba){
+  return Vec3{rgba[0]/127.5f-1,rgba[1]/127.5f-1,rgba[2]/127.5f-1};
+ };
+ size_t protected_cells=0,projected=0;
+ double maximum_normal_error=0;
+ for(size_t i=0;i<padding.size();++i){
+  if(padding[i]!=int32_t(i))continue;
+  if(!writable[i]){
+   for(auto [old,current]:{std::pair{&original.maps.normal,&baked.maps.normal},
+                           std::pair{&original.maps.mtoon_normal,&baked.maps.mtoon_normal}})
+    if(!std::equal(old->rgba.begin()+4*i,old->rgba.begin()+4*i+4,current->rgba.begin()+4*i))
+     throw std::runtime_error("Bake changed the normal payload beneath the protection mask");
+   if(baked.coverage[i]!=0)throw std::runtime_error("Bake changed protected material coverage");
+   ++protected_cells;
+   continue;
+  }
+  const auto [face,bary]=detail::EmissionExportAccess::writable_sample(paint,i);
+  if(std::ranges::min(bary)<.07f||!baked.coverage[i])continue;
+  const auto high_frame=tangent_frame(high_geometry,high_tangents,face,bary);
+  const auto low_frame=tangent_frame(low_geometry,low_tangents,face,bary);
+  for(const auto [donor,image]:{std::pair{&donor_core,&baked.maps.normal},std::pair{&donor_toon,&baked.maps.mtoon_normal}}){
+   const auto wanted=high_frame.to_world(decode_normal(donor->data()));
+   const auto actual=low_frame.to_world(decode_normal(image->rgba.data()+4*i));
+   maximum_normal_error=std::max(maximum_normal_error,2*std::asin(std::min(1.,double(length(wanted-actual))*.5)));
+  }
+  ++projected;
+ }
+ std::cout<<"POSED_REBAKE projected="<<projected<<" protected="<<protected_cells
+          <<" max_normal_error_radians="<<maximum_normal_error<<'\n';
+ check(projected>750&&protected_cells>50&&maximum_normal_error<.02&&baked.resolved_normal_override,
+       "Both maps encode the projected pose while protected original texels keep their independent normal data");
+ check(document.undo()&&document.copy_scene().encode()==expected&&document.redo()&&document.copy_scene().encode()==after,
+       "One Undo or Redo restores the complete posed Bake transaction");
+
+ for(auto resolution:{128u,64u}){
+  check(document.can_resize_native_paint(),"The retained posed field enables the ordinary paint resolution control");
+  TextureSetEdit edit;edit.action=TextureSetAction::Resolution;edit.resolution=resolution;
+  document.edit_texture_set(edit);
+  ready();
+  const auto changed=document.copy_scene();
+  check(changed.active().painted->resolution()==resolution&&changed.active().painted->paint_sampling_domain()==domain&&
+        changed.active().deformation==result.active().deformation&&changed.active().bake_recipe==result.active().bake_recipe,
+        "Resize keeps the retained layout, skin, shape key and saved Bake settings");
+  if(resolution==128){
+   const auto resized_path=folder/"posed-rebake-resized.dsculpt";
+   document.save_async(resized_path).get();
+   auto reopened=Scene::load(resized_path);
+   const auto recipe=reopened.active().bake_recipe;
+   const auto report=bake_object(reopened,recipe->source.object,recipe->settings);
+   check(report.projected>3000&&report.protected_texels>300&&reopened.active().painted->baked()->resolved_normal_override,
+         "The saved recipe rebakes both normal roles on the resized atlas after cold Open");
+  }
+ }
+ const auto reduced=document.copy_scene();
+ const auto &small=*reduced.active().painted->baked();
+ check(small.maps.normal.rgba==baked.maps.normal.rgba&&small.maps.mtoon_normal.rgba==baked.maps.mtoon_normal.rgba&&
+       small.coverage==baked.coverage,"GPU enlargement and reduction preserve both posed normal images and material coverage");
+ const auto path=folder/"posed-rebake-resized-editable.glb";
+ document.export_asset(path,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(path).encode()==reduced.encode(),"Editable GLB restores the complete resized and rebaked pose");
+
+ auto caged=before.snapshot();
+ auto cage_mesh=model.preview(mesh);
+ for(auto &p:cage_mesh.positions)p.z+=.025f;
+ const auto cage=caged.add("Cage with original vertex IDs",Volume{});
+ caged.active().mesh_active=true;
+ caged.active().visible=false;
+ caged.active().painted=std::make_shared<PaintedMesh>(std::move(cage_mesh),64);
+ caged.select(target);
+ settings.supersample=settings.corresponding_topology=false;
+ settings.front_mm=30;
+ settings.cage_object=cage;
+ const auto cage_report=bake_object(caged,source,settings);
+ check(cage_report.projected>750&&cage_report.rays>0&&caged.active().painted->paint_sampling_domain()==domain&&
+       caged.active().bake_recipe->cage->object==cage,"Ray Bake uses the original cage vertices across the authored UV seam");
+}
+
 void deformable_paired_bake_uv(const std::filesystem::path &input,const std::filesystem::path &folder){
  auto scene=Scene::load(input);
  portable_deformable_paired_bake(scene.snapshot(),folder);
@@ -1043,6 +1239,7 @@ void deformable_paired_bake_uv(const std::filesystem::path &input,const std::fil
  doc.export_asset(glb,AssetExportFormat::EditableGlb256).get();
  check(Scene::load(glb).encode()==published.encode()&&doc.undo()&&doc.copy_scene().encode()==original&&
        doc.redo()&&doc.copy_scene().encode()==published.encode(),"Editable GLB and Undo/Redo preserve the pose and exact paired Bake atlas");
+ posed_retained_rebake(folder);
 }
 
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){

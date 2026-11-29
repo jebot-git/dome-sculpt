@@ -468,6 +468,10 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     target.material_bindings=recipient->material_bindings;
   }
   const auto native_writable=target.material_bindings?target.material_bindings->native_paint_sampling:nullptr;
+  const bool retained_mtoon=detail::retains_mtoon_sampling(target.material_bindings.get());
+  const auto &deformation=target.deformation;
+  const bool posed_native=retained_mtoon&&deformation&&
+      !deformation->source_skin_instance&&!deformation->refined_skin_source;
   if(settings.mask_layer){
     if(!target.painted||!detail::has_bake_mask_layer(*target.painted,settings.mask_layer))
       throw std::invalid_argument("The saved Bake mask layer is unavailable; select another layer or Whole field");
@@ -498,7 +502,13 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       throw std::invalid_argument("Matching source triangles requires an editable source mesh");
     const auto &source_mesh=source.painted->mesh();
     const auto &target_mesh=target.painted->mesh();
-    if(!detail::same_bake_order(source_mesh,target_mesh)){
+    const auto source_owner=detail::retains_mtoon_sampling(source.material_bindings.get())?
+        source.material_bindings->native_paint_sampling:nullptr;
+    const auto &source_basis=source_owner&&source_owner->matches_current(*source.painted)?
+        *source_owner->domain()->basis():source_mesh;
+    const bool matching_retained=retained_mtoon&&
+        detail::same_bake_order(source_basis,*native_writable->domain()->basis());
+    if(!detail::same_bake_order(source_mesh,target_mesh)&&!matching_retained){
       matching_refinement=detail::replay_refined_bake(target,source,false,cancelled);
       if(!matching_refinement)
         throw std::invalid_argument("Matching source triangles requires the same vertex count and ordered indices");
@@ -513,9 +523,12 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       throw std::invalid_argument("Invalid world-millimetre bake distance");
   const bool retained_target=recipient&&bool(recipient->source);
   std::optional<Mesh> posed_target;
-  if(retained_target){
-    if(detail::evaluates_geometry(target.deformation.get()))
+  if(retained_target||posed_native){
+    if(detail::evaluates_geometry(target.deformation.get())){
+      check();
       posed_target=target.deformation->preview(target.painted->mesh());
+      check();
+    }
   }else if (target.deformation) {
     auto preview = target.deformation->preview(target.painted->mesh());
     const auto &rest = target.painted->mesh();
@@ -635,7 +648,8 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     PaintSamplingLimits limits;
     limits.cancelled=cancelled;
     native_writable->validate_current(*target.painted,limits);
-    low=detail::native_paint_bake_mesh(target.painted->mesh(),*native_writable->domain(),cancelled);
+    const auto &geometry=posed_target?*posed_target:target.painted->mesh();
+    low=detail::native_paint_bake_mesh(geometry,*native_writable->domain(),cancelled);
     if(native_attributes){
       detail::normal_frame_current_authority(*target.material_bindings,target.painted->mesh(),
           target.deformation.get(),cancelled);
@@ -771,10 +785,11 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     }
   }
   if(options.supersample){
-    // The laid-out normal and retained UV bases may have split raster
-    // vertices. Their corner order still names the original logical mesh.
-    options.chart_corners=target.painted->mesh().indices;
-    options.chart_seams=target.painted->mesh().uv_seams;
+    // Sample borders belong to the grid being baked. A retained grid still
+    // uses the original chart edges after the authored layout has split them.
+    const auto &charts=native_writable?*native_writable->domain()->basis():target.painted->mesh();
+    options.chart_corners=charts.indices;
+    options.chart_seams=charts.uv_seams;
   }
   const auto retained_uv=target.material_bindings?target.material_bindings->canonical_uv:nullptr;
   const bool native_recipient=retained_recipient&&
@@ -816,7 +831,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   const bool framed_mtoon=target.material_bindings&&target.material_bindings->has_mtoon&&
       target.material_bindings->normal_frames&&target.painted->source_sampling_prepared();
   const bool native_mtoon=(detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
-      target.material_bindings.get())||detail::retains_mtoon_sampling(target.material_bindings.get()))&&
+      target.material_bindings.get())||retained_mtoon)&&
       target.material_bindings->material.version()==MToonVersion::V1;
   const bool paired_canonical=!(recipient&&recipient->source)&&!prepared_normals&&!separate&&
       (framed_mtoon||native_mtoon)&&
