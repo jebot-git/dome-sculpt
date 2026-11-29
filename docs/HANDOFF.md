@@ -136,8 +136,14 @@ The normal images are encoded in the emitted rest tangent frame. Preparing
 colors on an existing writable atlas retains the prior independent Bake
 and sparse editable layers. A partial rebake keeps all prior channels
 where its new projection misses. Native Save, Editable GLB and Undo
-retain the exact before-state. Concurrent intrinsic normal preparation
-remains open.
+retain the exact before-state. A posed Bake can now prepare colors and
+intrinsic normals together on a linked import with compatible shared
+attributes. The worker evaluates the active corner directions on the
+selected GPU and encodes projected normals against that posed frame.
+The two intrinsic normal planes remain available after Clear Bake, and
+the projected material serves as a donor and exports through both GLB
+modes. Converting a prior canonical-normal Bake to this explicit target
+basis remains open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

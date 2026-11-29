@@ -130,7 +130,8 @@ struct Source {
 bool framed_source_bake(const SculptObject &object) noexcept {
   const auto &paint=object.painted;
   const auto &binding=object.material_bindings;
-  if(object.mesh_active&&prepared_original_bake(paint.get(),binding.get(),object.appearance.get()))
+  if(object.mesh_active&&paint&&!paint->normal_projection()&&
+     prepared_original_bake(paint.get(),binding.get(),object.appearance.get()))
     return true;
   if(!object.mesh_active||!paint||!binding||!binding->normal_frames||
      (!binding->has_mtoon&&object.material.toon)||binding->canonical_attributes||paint->paint_sampling_domain()||
@@ -191,6 +192,8 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
   const auto event=object.painted?object.painted->baked():nullptr;
   const auto field=event?event->normal_field:nullptr;
   const bool framed_bake=framed_source_bake(object);
+  const bool original_prepared=prepared&&prepared_original_normals(
+      object.painted.get(),binding.get(),object.appearance.get());
   const bool prepared_polygon=purpose==SourceBakeNormalPurpose::PolygonConversion&&
       object.painted&&object.painted->color_projection()&&!event&&!binding->has_mtoon;
   if(canonical&&(binding->has_mtoon||object.appearance||binding->normal_preparation||
@@ -205,8 +208,8 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
     if(binding->sampling_reparameterized&&!normal.uv_reprojection&&!normal.sampling_domain){
       // Color resolution can precede normal preparation in the same UV0
       // atlas. The normal recipe itself witnesses that atlas in this case.
-      if(!prepared_polygon||!binding->color_preparation||!normal.original_material||
-         normal.original_material->color_preparation!=binding->color_preparation)
+      if(!original_prepared&&(!prepared_polygon||!binding->color_preparation||!normal.original_material||
+         normal.original_material->color_preparation!=binding->color_preparation))
         return "Prepared source UV reparameterization lost its owning normal/material recipe";
     }
   }
@@ -214,7 +217,7 @@ const char *source_normal_domain_error(const SculptObject &object,bool prepared,
      (binding->canonical_uv&&!canonical)||(object.painted->paint_sampling_domain()&&!writable)||
      (binding->native_paint_frames&&!binding->native_paint_sampling)||
      bool(binding->normal_preparation)!=bool(object.painted->normal_projection())||
-     (!canonical&&!writable&&object.painted->color_projection()&&!prepared_polygon&&!framed_bake)||
+     (!canonical&&!writable&&object.painted->color_projection()&&!prepared_polygon&&!framed_bake&&!original_prepared)||
      (event&&((!prepared&&!framed_bake&&!event->maps.normal.rgba.empty()&&
        event->normal_interpretation!=BakedNormalInterpretation::NativeAttributes)||(field&&!canonical)||
       (!prepared&&event->normal_authority))))
@@ -536,8 +539,10 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   }
   const bool prepared=object.painted&&object.painted->normal_projection()&&binding->normal_preparation;
   if(const auto error=source_normal_domain_error(object,prepared,bool(domain),options.purpose))throw std::invalid_argument(error);
+  const bool original_prepared=prepared&&prepared_original_normals(
+      object.painted.get(),binding.get(),object.appearance.get());
   if(object.painted->color_projection()&&(options.purpose==SourceBakeNormalPurpose::PolygonConversion||
-     prepared_original_bake(object.painted.get(),binding.get(),object.appearance.get())))
+     original_prepared||prepared_original_bake(object.painted.get(),binding.get(),object.appearance.get())))
     source_paint_pairing(object.painted.get(),binding.get(),object.appearance.get(),false);
   const auto preparation=prepared?binding->normal_preparation:nullptr;
   const auto retained=prepared?object.painted->normal_projection()->sampling_domain:nullptr;
@@ -595,7 +600,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     current_normals=SourceNormalPreparationAccess::resolved(*object.painted,options.cancelled);
     current_normals->validate(object.painted->resolution());
   }
-  auto paired_maps=capture_material&&(canonical||domain||framed_bake)?
+  auto paired_maps=capture_material&&(canonical||domain||framed_bake||original_prepared)?
       paired_bake_maps(object,options.cancelled):nullptr;
   PaintSourceTexture native_normal;
   if(native_attributes){
@@ -788,7 +793,8 @@ std::shared_ptr<const TextureMaps> raw_bake_source(const SculptObject &object,
       (object.appearance?retained_mtoon(object.appearance.get()):std::optional<MToonMaterial>{});
   require_original_emission_uv1(object,typed);
   const bool framed_bake=framed_source_bake(object)&&!object.painted->baked()->maps.normal.rgba.empty();
-  if(framed_bake||has_native_paired_bake(object)||(binding&&binding->canonical_attributes)||(object.painted&&(object.painted->paint_sampling_domain()||
+  const bool original_prepared=prepared_original_normals(object.painted.get(),binding.get(),object.appearance.get());
+  if(framed_bake||original_prepared||has_native_paired_bake(object)||(binding&&binding->canonical_attributes)||(object.painted&&(object.painted->paint_sampling_domain()||
       (object.painted->baked()&&object.painted->baked()->normal_field)))){
     const auto maps=captured_normals?captured_normals->paired_maps():
         source_bake_normals(object,{},SourceBakeNormalOptions{256*1024*1024,cancelled}).paired_maps();

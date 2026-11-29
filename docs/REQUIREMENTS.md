@@ -63,9 +63,15 @@ can be recovered from either package. Preparing colors on the existing
 writable atlas keeps a prior independent-source Bake in the color receipt.
 When the new projection misses, the old coverage, paired normals, ORM and
 emission remain available. Undo restores the prior independent sampling
-and Bake. Concurrent intrinsic normal preparation remains open. The
-portable normal texture uses a finite rest-frame conversion.
-Normal equivalence across arbitrary future poses remains unverified.
+and Bake. On an imported rig with a compatible shared attribute frame,
+one posed Bake can now prepare both colors and intrinsic normals. The
+target evaluates actual skinned and morph-weighted corner directions on
+the selected GPU. Clear Bake reveals the intrinsic planes and retains both
+preparation receipts. The result can donate its two normal roles and export
+through both GLB modes. Converting already-baked canonical normal pixels
+to this explicit attribute basis remains open. The portable normal texture
+uses a finite rest-frame conversion. Normal equivalence across arbitrary
+future poses remains unverified.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

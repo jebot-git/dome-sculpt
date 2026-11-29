@@ -73,7 +73,7 @@ uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
       (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
 }
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
-                        bool keep_colors=false,bool shared_shade_ldr=false) {
+                        bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -90,6 +90,24 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
     material.at("extensions").erase("KHR_materials_emissive_strength");
     material.at("extensions").at("VRMC_materials_mtoon")["shadeMultiplyTexture"]=
         material.at("pbrMetallicRoughness").at("baseColorTexture");
+  }
+  if(intrinsic_normal){
+    Image image{4,4,std::vector<uint8_t>(64)};
+    for(size_t at=0;at<16;++at){
+      image.rgba[at*4]=uint8_t(142+at*3);
+      image.rgba[at*4+1]=uint8_t(103+at*2);
+      image.rgba[at*4+2]=image.rgba[at*4+3]=255;
+    }
+    const auto png=image.png();
+    while(fixture.bin.size()%4)fixture.bin.push_back(0);
+    auto &views=fixture.j.at("bufferViews");
+    views.push_back({{"buffer",0},{"byteOffset",fixture.bin.size()},{"byteLength",png.size()}});
+    fixture.bin.insert(fixture.bin.end(),png.begin(),png.end());
+    auto &images=fixture.j.at("images");
+    images.push_back({{"bufferView",views.size()-1},{"mimeType","image/png"}});
+    auto &textures=fixture.j.at("textures");
+    textures.push_back({{"source",images.size()-1},{"sampler",1}});
+    fixture.j.at("materials").at(0)["normalTexture"]={{"index",textures.size()-1},{"scale",.8f}};
   }
   const auto input=out/(keep_colors?"colored-source.vrm":"source.vrm");
   fixture.save(input);
@@ -425,7 +443,7 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   if(imported)verify_partial_color_rebake(std::move(expected),visible,out);
 }
 void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false,
-                      bool has_legacy_bake=false) {
+                      bool has_legacy_bake=false,bool intrinsic_normal=false) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
   const auto joint=scene.active().deformation->humanoid->joints.at("head");
@@ -462,6 +480,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   settings.supersample=true;
   settings.allow_partial=true;
   settings.prepare_colors=true;
+  settings.prepare_normals=intrinsic_normal;
   settings.cage_object=linked_cage(scene,target);
   scene.active().bake_recipe=capture_bake_recipe(scene,source,settings);
   const auto &before=scene.active();
@@ -481,6 +500,13 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   const auto &after=expected.active();
   const auto baked=after.painted->baked();
   const auto projection=after.painted->color_projection();
+  if(intrinsic_normal){
+    const auto normal=after.painted->normal_projection();
+    check(report.normal_prepared&&normal&&after.material_bindings->normal_preparation&&
+          baked&&baked->normal_interpretation==BakedNormalInterpretation::PreparedAttributes&&
+          std::ranges::any_of(normal->pbr->rgba,[](uint8_t value){return value>128&&value<255;}),
+          "The posed Bake retains the independently prepared intrinsic normal image");
+  }
   check(report.projected>600&&report.color_prepared&&projection&&
         std::ranges::any_of(projection->vertex_rgba->rgba,[](uint8_t value){return value>0&&value<255;})&&
         baked&&baked->color_interpretation==BakedColorInterpretation::ResolvedPbr&&!baked->maps.pbr_color.rgba.empty(),
@@ -493,11 +519,13 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
         "Color preparation keeps the independent normal roles, emission, rig, UVs and editable layer");
   auto repeat=expected.snapshot();
   settings.prepare_colors=false;
+  settings.prepare_normals=false;
   const auto repeated=bake_object(repeat,source,settings);
   check(repeated.projected==report.projected&&!repeated.color_prepared&&
         repeat.active().painted->color_projection()==projection,
         "Rebake keeps the prepared color field and reuses the original posed projection");
   settings.prepare_colors=true;
+  settings.prepare_normals=intrinsic_normal;
   Document document;document.replace(scene);settled(document);
   document.bake_from_object(source,settings);
   const auto path=out/"linked-rig-colored.dsculpt";
@@ -510,11 +538,24 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==encoded,
         "Prepared color Bake has one exact Undo and Redo");
+  if(intrinsic_normal){
+    const auto prepared_paint=document.copy_scene().active().painted;
+    document.clear_bake();
+    settled(document);
+    const auto cleared=document.copy_scene();
+    const auto &paint=*cleared.active().painted;
+    check(!paint.baked()&&paint.normal_projection()==prepared_paint->normal_projection()&&
+          paint.color_projection()==prepared_paint->color_projection()&&paint.layers().front().tiles==previous,
+          "Clearing the Bake retains both intrinsic preparations and editable tiles");
+    check(document.undo()&&document.copy_scene().encode()==encoded,
+          "Undo after Clear restores the exact posed Bake and its intrinsic normals");
+  }
   auto transfer=expected.snapshot();
   const auto receiver=transfer.duplicate(target);
   transfer.object(receiver).painted->clear_bake();
   transfer.select(receiver);
   settings.prepare_colors=false;
+  settings.prepare_normals=false;
   settings.cage_object=0;
   settings.corresponding_topology=true;
   const auto forwarded=bake_object(transfer,target,settings);
@@ -544,6 +585,9 @@ int main(int argc,char **argv) try {
   const auto legacy_ldr=out/"legacy-shared-shade-ldr";
   std::filesystem::create_directories(legacy_ldr);
   verify_color_bake(import_bake_scene(argv[1],legacy_ldr,true,true),legacy_ldr,true,true);
+  const auto intrinsic=out/"intrinsic-normal";
+  std::filesystem::create_directories(intrinsic);
+  verify_color_bake(import_bake_scene(argv[1],intrinsic,true,false,true),intrinsic,false,false,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

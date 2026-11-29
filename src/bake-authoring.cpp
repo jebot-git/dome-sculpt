@@ -36,6 +36,7 @@
 #include "source-rest-graph.hpp"
 #include "source-paint-pairing.hpp"
 #include "deformation-active.hpp"
+#include <numeric>
 #include <set>
 namespace dome {
 namespace {
@@ -531,10 +532,12 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       throw std::invalid_argument("Invalid world-millimetre bake distance");
   const bool retained_target=recipient&&bool(recipient->source);
   const bool native_linked=recipient&&deformation&&!deformation->source_skin_joints.empty();
+  const bool prepared_atlas_before=detail::prepared_original_atlas(
+      target.painted.get(),target.material_bindings.get(),target.appearance.get());
   const bool original_linked=!recipient&&deformation&&deformation->skin&&
-      ((target.painted->source_sampling_prepared()&&target.painted->valid_source_sampling_attachment())||
-       detail::prepared_original_atlas(target.painted.get(),target.material_bindings.get(),target.appearance.get()))&&
-      !settings.prepare_normals&&!target.painted->normal_projection()&&
+      (prepared_atlas_before||
+       (target.painted->source_sampling_prepared()&&target.painted->valid_source_sampling_attachment()&&
+        !target.painted->normal_projection()&&(settings.prepare_colors||!settings.prepare_normals)))&&
       !(target.material_bindings&&target.material_bindings->canonical_attributes)&&
       bool(detail::source_rest_identity(scene,target));
   if(native_linked)detail::authenticate_native_source_skin(scene,target,cancelled);
@@ -699,8 +702,20 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     }
     low->uv=retained_recipient->paint_coordinates();
   }else if(prepared_normals){
-    const auto &frame=*target.material_bindings->normal_frames->pbr;
+    const auto &frames=*target.material_bindings->normal_frames;
+    const auto &frame=*frames.pbr;
     const auto &mesh=target.painted->mesh();
+    const auto &geometry=posed_target?*posed_target:mesh;
+    std::optional<detail::PosedNormalFrames> posed_frames;
+    if(posed_target){
+      detail::NormalFrameLayout layout;
+      layout.vertices=mesh.indices;
+      layout.corners.resize(mesh.indices.size());
+      std::iota(layout.corners.begin(),layout.corners.end(),0u);
+      posed_frames=detail::normal_frame_preview(frames,layout,target.deformation.get(),cancelled,1u);
+    }
+    const auto &normals=posed_frames?posed_frames->normals[0]:frame.normals;
+    const auto &tangents=posed_frames?posed_frames->tangents[0]:frame.tangents;
     low.emplace();
     if(const auto &writable=target.material_bindings->canonical_paint_sampling){
       PaintSamplingLimits limits;
@@ -721,9 +736,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     for(size_t c=0;c<mesh.indices.size();++c){
       if((c&1023)==0)check();
       low->indices.push_back(uint32_t(c));
-      low->positions.push_back(mesh.positions[mesh.indices[c]]);
-      low->normals.push_back(frame.normals[c]);
-      options.low_tangents.push_back(frame.tangents[c]);
+      low->positions.push_back(geometry.positions[mesh.indices[c]]);
+      low->normals.push_back(normals[c]);
+      options.low_tangents.push_back(tangents[c]);
     }
   }else{
     low=detail::retained_bake_basis(target,options,posed_target?&*posed_target:nullptr);
@@ -773,15 +788,14 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       return std::array{encoded->rgba,encoded->rgba};
     };
   }else if(prepared_normals){
-    const auto frames=target.material_bindings->normal_frames;
-    const auto placed_low=target_placement?&*low:nullptr;
-    const std::span<const Tangent> metric_corners=target_metric_corners;
+    const auto *basis_mesh=&*low;
+    const std::span<const Tangent> basis_tangents=target_placement?target_metric_corners:options.low_tangents;
     const auto mode=canonical_attributes?PreparedMToonNormalEvaluation::Absent:target.material_bindings->normal_preparation->receipt.mtoon;
-    options.encode_target_normal=[frames,placed_low,metric_corners,mode,limit=double(settings.normal_error)](uint32_t triangle,std::array<float,3> bary,Vec3 desired){
-      std::array<detail::NormalBakeVertex,3> pbr,toon;const auto &f=*frames->pbr;
+    options.encode_target_normal=[basis_mesh,basis_tangents,mode,limit=double(settings.normal_error)](uint32_t triangle,std::array<float,3> bary,Vec3 desired){
+      std::array<detail::NormalBakeVertex,3> pbr,toon;
       for(size_t k=0;k<3;++k){const size_t c=size_t(triangle)*3+k;
-        const auto t=placed_low?metric_corners[c]:f.tangents[c];
-        const auto n=placed_low?placed_low->normals[placed_low->indices[c]]:f.normals[c];
+        const auto t=basis_tangents[c];
+        const auto n=basis_mesh->normals[basis_mesh->indices[c]];
         const Vec3 T{t[0],t[1],t[2]};
         pbr[k]=detail::normal_bake_vertex(n,T,t[3],detail::NormalVertexBitangent::UnitCross);
         toon[k]=detail::normal_bake_vertex(n,T,t[3],detail::NormalVertexBitangent::RawCross);

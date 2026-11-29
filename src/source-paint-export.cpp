@@ -1055,6 +1055,14 @@ void prepared_bake_hdr_export(const SculptObject &owner,ObjectSurface &out,Emiss
   maps->source_maps=std::move(sources);
   maps->normal={};maps->mtoon_normal={};maps->baked_normal={};maps->baked_coverage={};
   maps->baked_base.reset();
+  if(maps->normal_projection){
+    // The emitted images use the portable tangent frame. The native recipe
+    // stays on the exact project embedded in the package.
+    auto material=std::make_shared<SourceMaterialBindings>(*out.material_bindings);
+    material->normal_preparation.reset();
+    out.material_bindings=std::move(material);
+    maps->normal_projection.reset();
+  }
   out.textures=std::move(maps);
   work.stop();
 }

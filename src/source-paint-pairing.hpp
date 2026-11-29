@@ -32,14 +32,29 @@ inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMateria
       recipe.original_material->uv_origin==binding->uv_origin&&
       recipe.original_material->sampling_reparameterized;
 }
+inline bool prepared_original_normals(const PaintedMesh *paint,const SourceMaterialBindings *binding,
+                                      const CreatorAppearance *appearance) noexcept {
+  if(!prepared_original_atlas(paint,binding,appearance)||!paint->normal_projection()||
+     paint->normal_projection()->version!=1||!binding->normal_preparation)
+    return false;
+  const auto &normal=*binding->normal_preparation;
+  return !normal.sampling_domain&&!normal.uv_reprojection&&!normal.canonical_conversion&&
+      normal.target_frames==binding->normal_frames&&same_source_primitive(normal.original_appearance.get(),appearance)&&
+      normal.original_material&&normal.original_material->uv_origin==binding->uv_origin&&
+      normal.original_material->color_preparation==binding->color_preparation&&normal.original_paint&&
+      normal.original_paint->mesh().indices==paint->mesh().indices;
+}
 inline bool prepared_original_bake(const PaintedMesh *paint,const SourceMaterialBindings *binding,
                                    const CreatorAppearance *appearance) noexcept {
   if(!prepared_original_atlas(paint,binding,appearance)||!binding->normal_frames||
-     !paint->baked()||paint->normal_projection()||binding->canonical_attributes)
+     !paint->baked()||binding->canonical_attributes)
     return false;
   const auto &bake=*paint->baked();
+  const bool prepared=bool(paint->normal_projection());
   return bake.color_interpretation==BakedColorInterpretation::ResolvedPbr&&
-      bake.normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+      (prepared?(prepared_original_normals(paint,binding,appearance)&&
+                 bake.normal_interpretation==BakedNormalInterpretation::PreparedAttributes):
+                 bake.normal_interpretation==BakedNormalInterpretation::CanonicalMikk)&&
       !bake.maps.normal.rgba.empty()&&
       !bake.normal_authority&&!bake.normal_field&&!bake.resolved_normal_override;
 }
