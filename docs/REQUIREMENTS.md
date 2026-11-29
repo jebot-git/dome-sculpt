@@ -98,9 +98,13 @@ Emission expressions on the prepared atlas remain live when the fixed and
 animated terms in each animated channel use the same spatial field.
 Independent static HDR channels keep their own samples. A failed
 representability check preserves the project and destination file.
-Dynamic UV, baked base and independent fixed and animated emission, outline
-lighting, transfers to a new atlas or topology, arbitrary affine
-placement and later pose changes require further work.
+Prepared base-color expressions preserve changing RGB and blend opacity
+when the fixed paint and source response are proportional in each changing
+channel. A stable mask is also supported when uniform source alpha and
+the full weight range certify unchanged threshold membership. Dynamic UV,
+moving cutouts, independent fixed and animated terms within one color or
+emission channel, outline lighting, transfers to a new atlas or topology,
+arbitrary affine placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -112,6 +116,7 @@ placement and later pose changes require further work.
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
+[Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

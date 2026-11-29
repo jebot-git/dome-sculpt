@@ -1,0 +1,227 @@
+{
+  "product_commit": "4ccc981bfd722a34d22647196f2337889f6c8730",
+  "scope": "Standard and Editable VRM 1.0 RGB and alpha expressions on prepared two-sided MToon Bakes with proportional paint and source response in changing channels.",
+  "source_specifications": [
+    "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#alpha-coverage"
+  ],
+  "fixture": {
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        0.35,
+        0.65
+      ],
+      [
+        0.85,
+        0.75
+      ]
+    ],
+    "coverage": "Every writable texel center, fractional and fully covered Bake samples in BLEND, fractional coverage with a proven stable cutoff in MASK.",
+    "red": "Proportional fixed paint with animated source factor.",
+    "green": "Nonuniform source texture and a neutral factor of zero.",
+    "blue": "Unchanged native factor and independently varying baked samples.",
+    "alpha": "Linear coefficient encoding with actual changing opacity. The mask fixture remains on the visible side of the cutoff throughout the expression interval.",
+    "native_project_exact": true,
+    "atlas_resolution": [
+      64,
+      64
+    ],
+    "held_destination_on_independent_paint_or_moving_cutout": true,
+    "archive_rejects_mismatched_back_base_factor_after_digest_rebinding": true
+  },
+  "release_and_oracle_results": {
+    "Intel Arc A770": {
+      "fixture_assertions": 610,
+      "samples": {
+        "BLEND": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 2730,
+          "fully_covered_texels": 1366
+        },
+        "MASK": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 4096,
+          "fully_covered_texels": 0
+        }
+      }
+    },
+    "Intel UHD 770": {
+      "fixture_assertions": 610,
+      "samples": {
+        "BLEND": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 2730,
+          "fully_covered_texels": 1366
+        },
+        "MASK": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 4096,
+          "fully_covered_texels": 0
+        }
+      }
+    },
+    "Headless CPU oracle": {
+      "fixture_assertions": 600,
+      "samples": {
+        "BLEND": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 2730,
+          "fully_covered_texels": 1366
+        },
+        "MASK": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 4096,
+          "fully_covered_texels": 0
+        }
+      }
+    },
+    "Scoped sanitizer oracle": {
+      "fixture_assertions": 600,
+      "samples": {
+        "BLEND": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 2730,
+          "fully_covered_texels": 1366
+        },
+        "MASK": {
+          "maximum_absolute_linear_rgb_error": 0.0014632,
+          "maximum_absolute_alpha_error": 3.25252e-08,
+          "responsive_texels": 4096,
+          "fully_covered_texels": 0
+        }
+      }
+    }
+  },
+  "targeted_oneapi_release_regressions_passed_on_arc": 152,
+  "additional_device_raster_tests": [
+    "emission-raster-compute",
+    "emission-raster-finite-compute",
+    "emission-raster-mapped-compute",
+    "source-material-raster-compute"
+  ],
+  "scoped_sanitizers": {
+    "translation_units": [
+      "source-rig-bake test",
+      "source-paint-export.cpp",
+      "export.cpp",
+      "emission-export.cpp",
+      "emission-package.cpp",
+      "vrm1-export.cpp"
+    ],
+    "address_undefined_and_leak_detection": true
+  },
+  "device_compilation_only": {
+    "cuda": {
+      "object": "emission-raster-cuda.o",
+      "device_section": ".nv_fatbin",
+      "sha256": "ab92255d3005b3775195d58439c8416f09bc450db383789de97ce34cb075e176"
+    },
+    "rocm": {
+      "object": "emission-raster-rocm.o",
+      "device_section": ".hip_fatbin",
+      "sha256": "272f6d8da967d32e27e4034551f4935a8f301f2f21ef13fc10f6d35272be4a0e"
+    }
+  },
+  "three_vrm_consumer": {
+    "release": "3.6.0",
+    "three": "0.179.1",
+    "scope": "Independent loader and expression manager set and reset both sides\u2019 color and opacity in the BLEND and stable MASK packages.",
+    "checks_across_all_four_files": 48,
+    "cc0_source_license_explicitly_allowed": true
+  },
+  "openxr": {
+    "checks": 23,
+    "native_app_hardware_stereo_synthetic_tracking": true,
+    "physical_headset": false,
+    "blend_editable_export_byte_identical": true
+  },
+  "native_wayland": {
+    "checks": 6,
+    "canonical_fltk": "/opt/fltk-vr/toolkit",
+    "compositor_source": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "renderer": "Intel Arc A770 Vulkan in private nested DomeD",
+    "blend_editable_export_byte_identical": true
+  },
+  "official_offline_schemas": {
+    "errors": 0,
+    "checks_per_file": 6,
+    "resolver_controls": 2
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "prepared-bake-avatar-base/prepared-standard.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "prepared-bake-avatar-base/prepared-editable.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "stable-mask/prepared-standard.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "stable-mask/prepared-editable.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      }
+    ]
+  },
+  "unchanged_previous_common_project_and_interchange_artifacts": 63,
+  "artifact_sha256_across_arc_uhd_reference_and_sanitized_reference": {
+    "prepared-standard.vrm": "cbe33687d20bd42827e42ec9aadf85cf98f49c5abb5ce799a09b4b444f8f4a55",
+    "prepared-editable.vrm": "6460930ff245b2135117f827d466da0378e5cf12295f827e88c78c9a8fc92147",
+    "stable-mask/prepared-standard.vrm": "58317e8d10fca04ccd04713fc56ab923b5e2545621e58f62292df1d11dcc2f3b",
+    "stable-mask/prepared-editable.vrm": "b0ba122af1d981a6c5e02545607e6bfea6d0177affa21fd2f5b3e0f822a4bc46"
+  },
+  "remaining": [
+    "Independent fixed and responsive fields in a changing base or emission channel.",
+    "Moving cutout membership and nonuniform source alpha for responsive masks.",
+    "Animated UV, outline lighting, atlas/topology changes and later poses.",
+    "Physical OpenXR and positive CUDA and ROCm execution."
+  ]
+}

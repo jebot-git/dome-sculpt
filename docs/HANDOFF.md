@@ -178,11 +178,17 @@ zero. Earlier Standard and Editable packages still reopen. When the fixed
 emission in an animated channel is proportional to the source response,
 both VRM exports now preserve that response in the compiled emission atlas.
 This includes neutral-zero channels, mixed weights, and independent static
-HDR channels. The exact native FLOAT Bake remains embedded. Independent
-fixed and animated emission in the same channel still needs a material
-representation with two independent spatial terms. UV and compiled base
-expressions, transfers to new UVs or topology, arbitrary affine placements,
-later poses and outline lighting remain open.
+HDR channels. The exact native FLOAT Bake remains embedded. The prepared
+base-color atlas now preserves RGB and opacity expressions when the paint
+and the source response are proportional in each changing channel. Both
+VRM modes share the resulting factor and texture across the two sides.
+Changing mask alpha requires uniform source alpha and a proof that the
+entire expression weight range stays on one side of the cutoff. The
+blended and stable-mask fixtures recover the exact project, including its
+hidden editable paint layer. A failed proof preserves the prior file.
+Independent fixed and animated terms in the same base or emission channel,
+moving cutouts, UV expressions, transfers to new UVs or topology, arbitrary
+affine placements, later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -194,6 +200,7 @@ later poses and outline lighting remain open.
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 [Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
+[Prepared VRM 1.0 base-color expression evidence](validation/vrm1-prepared-bake-base-color-expressions-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
