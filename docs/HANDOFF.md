@@ -359,6 +359,23 @@ ASan and UBSan passed. The headless reference also passed LeakSanitizer.
 The shared kernel compiles for CUDA and ROCm.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
+Retopology also accepts a static prepared standalone MToon guide. The worker
+validates its retained normal recipe before allocating the patch raster and
+reuses the placed prepared frames for both transfer passes. The GPU filters
+the two intrinsic planes and the separate paired Bake payload, with independent
+FLOAT radiance and editable paint. An unbaked guide with retained normal UVs
+produces the same intrinsic maps after an atlas edit. Apply keeps the guide,
+and a later topology edit and Clear Bake preserve the patch's independent
+normal roles. The tested patch exports both normal maps in Standard GLB and
+reopens its exact project from either GLB format. Native DomeD Wayland passed
+Apply, Undo/Redo and Clear Bake. Synthetic OpenXR passed Apply and exact
+unconfirmed-draft shutdown. All 32 selected Arc Release tests and six headless
+reference tests pass. Scoped ASan/UBSan and both Khronos GLB validation runs
+pass. The changed host units compile for CUDA and ROCm. Active Bake detail on
+an independent retained normal grid, prepared typed polygon collections and
+incompatible front/back frame pairs remain open.
+[Prepared MToon retopology evidence](validation/prepared-mtoon-retopology-20261129.json)
+
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters
 both tangent vectors with shared coverage and independent RGB8 or FLOAT

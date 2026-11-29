@@ -148,9 +148,20 @@ shared coverage and independent RGB8 or FLOAT radiance data. The patch owns
 separate baked and intrinsic textures for each shading view. Clear Bake
 reveals its intrinsic maps with the original editable paint intact. Undo,
 retopology reapply, native Save/Open and Editable GLB preserve both normal
-planes. Retopology adapters for prepared or tinted Bake and arbitrary
-back-face frame conversion remain incomplete.
+planes. Retopology adapters for tinted Bake and arbitrary back-face frame
+conversion remain incomplete.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
+
+Static standalone prepared MToon guides also preserve both intrinsic and
+baked normal maps through Retopology, alongside editable paint and FLOAT
+radiance. The selected GPU filters the normal samples. The worker evaluates
+the actual prepared columns before encoding them in the patch's frames.
+Unbaked guides with independently retained normal UVs keep both intrinsic
+roles after a writable atlas edit. The tested prepared Bake uses its current
+normal grid. Additional support is needed for active detail in a retained
+normal domain, mixed prepared typed collections and incompatible two-sided
+normal frames.
+[Prepared MToon retopology evidence](validation/prepared-mtoon-retopology-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells

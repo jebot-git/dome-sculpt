@@ -1,0 +1,189 @@
+{
+  "date": "2026-11-29",
+  "product": "881a46f3176202eb5ba3580c67b6424e728942d1",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": [
+    "Static standalone prepared MToon 1.0 guide and independent current-grid paired Bake",
+    "Unbaked prepared guide with retained normal coordinates after an atlas change",
+    "Editable paint, FLOAT radiance, native and GLB recovery, later edit and Clear Bake"
+  ],
+  "oracle": {
+    "checked_interior_texels": 645,
+    "maximum_normal_component_error": 0.00588204,
+    "maximum_absolute_emission_error": 2.38419e-07,
+    "fixture_checks": 13
+  },
+  "arc_release": {
+    "device": "Intel Arc A770",
+    "backend": "oneAPI Level Zero",
+    "application_sha256": "ad4dd8c825f0b016dbe6dec566f9d9cdabca40fd1b6b0ece80eb34fec8d9959c",
+    "passed": 32,
+    "seconds": 20.64,
+    "tests": [
+      "source-prepared-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "key-mirror-refinement-retopology",
+      "retopology-affine",
+      "source-prepared-normal-bake",
+      "retopology-save-handoff",
+      "retopology-authoring",
+      "key-mirror-refinement-mtoon-retopology",
+      "texture-set-retained-retopology-affine",
+      "retopology-imported-mtoon-painted",
+      "texture-set-retained-bake-source",
+      "retopology-imported-mtoon-mixed-hdr",
+      "source-prepared-normal-bake-backfaces",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-tinted",
+      "texture-set-retained-retopology-plain",
+      "retopology-first-material-posed-affine",
+      "retopology-mtoon-bounded",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-detached",
+      "retopology-prepared-affine",
+      "retopology-first-material-posed-plain",
+      "retopology-prepared-plain",
+      "cpu-production-config-refused",
+      "retopology-mtoon-v0",
+      "retopology-first-prepared-posed-affine",
+      "retopology-imported-pbr",
+      "retopology-first-prepared-posed-plain",
+      "retopology-imported-prior-bake",
+      "application-missing-gpu"
+    ],
+    "log_sha256": "eace4f276a82b9e8c31b38642b4dcef74e93720c1830ca9fa5bcbe44d904993d"
+  },
+  "headless_numerical_reference": {
+    "passed": 6,
+    "seconds": 0.9,
+    "tests": [
+      "source-prepared-normal-bake-backfaces",
+      "source-prepared-normal-bake",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "source-prepared-mtoon-retopology",
+      "key-mirror-refinement-retopology"
+    ],
+    "log_sha256": "c71a5692af6c6698afe051cc99a3e7ed25be954f96049dc1e7e8dab3309b9203"
+  },
+  "byte_identical_arc_and_headless_artifacts": {
+    "guide.dsculpt": "3a93b196436c672b3c043b0294a76d32c64aa6e881683fcab2b1f060a88251e8",
+    "guide-interactive.dsculpt": "6c90c1b2aa648841b8564ab37481debb315e93df1219754ba3b00334c859d705",
+    "patch.dsculpt": "b99bd0cd2afb50e46579a8b74ec9fdd0bcb883f7b34432f82b8753d555aa5a66",
+    "patch-editable.glb": "130ea007d098f68042c7b33c8b7aba1aa2dc63c8960c36f85feaf4604c4ff0d3"
+  },
+  "gltf": {
+    "checks": {
+      "Standard": {
+        "validator": "2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      },
+      "Editable": {
+        "validator": "2.0.0-dev.3.10",
+        "errors": 0,
+        "warnings": 0
+      }
+    },
+    "standard": {
+      "primitive_count": 1,
+      "core": {
+        "index": 3
+      },
+      "typed": {
+        "index": 6,
+        "scale": 1,
+        "texCoord": 0
+      },
+      "typed_extension": "1.0",
+      "tangent": 3,
+      "independent_normal_images": true,
+      "native_recovery_exact": true,
+      "sha256": "604329fcfedc8d118c8c20a4b677616b13effc9c523f3a4735a139194718e2d9"
+    }
+  },
+  "wayland": {
+    "checks": 11,
+    "report_sha256": "76072cc712de768c6e8ae6d02e5ba7a92006d53fbcbb1080dca37d1af5ca3ac1",
+    "kernels": {
+      "source_uv_filter": 2,
+      "paired_bake_filter": 1
+    },
+    "native_sha256": "d4a7699680697082c11855a01f92f40fd32a8bab401906cce0c2fab5e8f60b3c"
+  },
+  "openxr": {
+    "checks": 11,
+    "report_sha256": "47817a63344fbfc00b56992f13c6b30ed215d688b48416237bb1e60e45b55bc4",
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "committed": {
+        "frames": 22,
+        "stereo_acquisitions": 38,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "report_sha256": "2a71c59ed81a0fe6c10b70b6e9180cc792b2a3a86f61d41d1b8ec7d770c6b527",
+        "native_sha256": "78cfe74c97731b59da583de34e06fa770add2a748da6d98e5e53a03e1efa681a"
+      },
+      "accept": {
+        "frames": 83,
+        "stereo_acquisitions": 144,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "report_sha256": "2928998f65f9f602323f30d791e42bfc412d9bf8c4eecb0436f298f467310271",
+        "native_sha256": "46056b0622cc1f3e92f159a15af8141d08e728ea7c4455ef4a081e8264f048df",
+        "kernels": {
+          "source_uv_filter": 2,
+          "paired_bake_filter": 1
+        }
+      },
+      "unconfirmed": {
+        "frames": 81,
+        "stereo_acquisitions": 140,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "report_sha256": "b2baa0dda6c096abbc8f1174f9dd6c802335b3f00d4ad964b00578de30e868d4",
+        "native_sha256": "78cfe74c97731b59da583de34e06fa770add2a748da6d98e5e53a03e1efa681a"
+      }
+    }
+  },
+  "scoped_sanitizers": {
+    "instrumented_translation_units": [
+      "src/paint.cpp",
+      "src/retopo-authoring.cpp",
+      "tests/source-prepared-normal-bake.cpp"
+    ],
+    "arc": {
+      "passed": 13,
+      "log_sha256": "c5073bf652c6418195aa3d7970026b6acfdcb90e8afdaf364afeaab79355ec81",
+      "leak_detection": false
+    },
+    "headless": {
+      "passed": 13,
+      "log_sha256": "c5073bf652c6418195aa3d7970026b6acfdcb90e8afdaf364afeaab79355ec81",
+      "leak_detection": true
+    }
+  },
+  "vendors": {
+    "cuda": {
+      "host_translation_units": [
+        "paint.cpp",
+        "retopo-authoring.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "7f11aa4c0f8bddb42aa2ea3c810df03fdabc8d7b0c36ba820375d1fa85a659e7"
+    },
+    "rocm": {
+      "host_translation_units": [
+        "paint.cpp",
+        "retopo-authoring.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "781edf7a1b1181b8b3688385e944400140499c73d0d4bc731b271f5b5d272323"
+    }
+  },
+  "remaining": [
+    "Active prepared Bake detail on an independent retained normal grid",
+    "Mixed prepared typed collections and incompatible front/back frames",
+    "Physical headset and positive AMD/NVIDIA hardware runs"
+  ]
+}
