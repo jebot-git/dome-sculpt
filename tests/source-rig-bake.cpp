@@ -462,6 +462,16 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
     // Load the native event shape that predates explicit PBR color baking.
     auto event=*scene.object(source).painted->baked();
     event.resolved_normal_override=false;
+    if(intrinsic_normal){
+      // Some texels are fully protected or only partly covered by the old
+      // Bake. The neighboring authored normal image must still contribute.
+      const auto width=event.maps.normal.width;
+      for(size_t i=0;i<event.coverage.size();++i){
+        const auto x=i%width;
+        if(x<8)event.coverage[i]=0;
+        else if(x<24)event.coverage[i]=156;
+      }
+    }
     scene.active().painted=detail::install_source_bake(*scene.active().painted,std::move(event),{});
     scene=Scene::decode(scene.encode());
     const auto &object=scene.active();
@@ -476,11 +486,13 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
           result->emission_field==prior->emission_field,
           "A reopened legacy colored Bake gains PBR tint while its common color and other channels stay exact");
     if(intrinsic_normal){
-      const auto normal=prepare_source_normals({prepared.paint,object.appearance,
-          prepared.material_bindings,object.deformation,object.material,{}});
+      const ColorPreparationInput normal_input{prepared.paint,object.appearance,
+          prepared.material_bindings,object.deformation,object.material,{}};
+      const auto normal=prepare_source_normals(normal_input);
       converted_history=normal.paint;
       const auto &converted=*converted_history->baked();
       check(normal.converted&&normal.material_bindings->normal_preparation->original_paint->baked()==result&&
+            normal.material_bindings->normal_preparation->receipt.version==2&&
             converted.normal_interpretation==BakedNormalInterpretation::PreparedAttributes&&
             converted.maps.color.rgba==result->maps.color.rgba&&
             converted.maps.pbr_color.rgba==result->maps.pbr_color.rgba&&
@@ -490,6 +502,24 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
             converted.coverage==result->coverage&&converted.emission_field==result->emission_field&&
             converted_history->layers().front().tiles==object.painted->layers().front().tiles,
             "Converting historical normals leaves coverage, both color planes, ORM, FLOAT emission and editable tiles exact");
+      NormalPreparationOptions limited;
+      limited.max_samples=2*converted.coverage.size();
+      bool refused=false;
+      try{(void)prepare_source_normals(normal_input,limited);}
+      catch(const std::length_error &error){
+        refused=std::string_view(error.what()).find("normal filtering")!=std::string_view::npos;
+      }
+      check(refused&&normal_input.paint->baked()==result,
+            "Filter sampling respects the declared work allowance and leaves the historical Bake intact on refusal");
+      NormalPreparationOptions tight;
+      tight.max_angular_error=.01;
+      bool filtered_error=false;
+      try{(void)prepare_source_normals(normal_input,tight);}
+      catch(const std::invalid_argument &error){
+        filtered_error=std::string_view(error.what()).find("front-face filtered normal")!=std::string_view::npos;
+      }
+      check(filtered_error&&normal_input.paint->baked()==result,
+            "A tolerance that admits the texel-center conversion rejects an excessive filtered error without mutating paint");
       auto partial=visible;
       Vec3 center{};
       for(const auto p:partial.positions)center+=p;

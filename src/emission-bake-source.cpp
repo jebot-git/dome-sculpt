@@ -507,7 +507,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     auto sample=[normals=std::shared_ptr<const std::vector<Vec3>>(std::move(normals)),
         tangents=std::move(tangents),normal_image=std::move(normal_image),domain,
         geometry=object.painted->mesh_owner(),cancelled=options.cancelled](uint32_t triangle,std::array<float,3> bary,bool,
-            const SourceBakeNormalResolver::FilteredTextures *){
+            const SourceBakeNormalResolver::FilteredTextures *,bool){
       if(cancelled&&cancelled())throw std::runtime_error("Native paint Bake sampling cancelled");
       TangentFrame frame;
       for(size_t k=0;k<3;++k){
@@ -712,11 +712,12 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   auto sample=[immutable,coordinates=std::move(coordinates),typed,typed_role,has_tangent,prepared,
       current_normals,prepared_coordinates,field,canonical_uv,native_normal=std::move(native_normal),domain,
       source8=std::move(source8)](uint32_t triangle,std::array<float,3> bary,bool mtoon_back,
-          const SourceBakeNormalResolver::FilteredTextures *filtered){
+          const SourceBakeNormalResolver::FilteredTextures *filtered,bool intrinsic_only){
     coordinates.stop();const std::array<double,3> weights{bary[0],bary[1],bary[2]};std::array<Vec3,2> result;
     if(source8){
       const auto original=source8->core_normal(coordinates,immutable->at(0),triangle,bary,
                                              filtered?(*filtered)[0].data():nullptr);
+      if(intrinsic_only)return std::array{original,original};
       result[0]=source8->with_detail(coordinates,original,triangle,bary);
       if(!typed)return std::array{result[0],result[0]};
     }

@@ -26,7 +26,11 @@ public:
  explicit operator bool() const noexcept { return bool(sample_)||bool(native_mtoon_); }
  std::array<Vec3,2> operator()(uint32_t triangle,std::array<float,3> bary,bool mtoon_back=false) const {
    if(!sample_)throw std::logic_error("Native paired Bake normals require their material batch");
-   return sample_(triangle,bary,mtoon_back,nullptr);
+   return sample_(triangle,bary,mtoon_back,nullptr,false);
+ }
+ Vec3 intrinsic_pbr(uint32_t triangle,std::array<float,3> bary) const {
+   if(!sample_)throw std::logic_error("Historical Bake needs its intrinsic normal capture");
+   return sample_(triangle,bary,false,nullptr,true)[0];
  }
  // Original PBR and typed normal images can be filtered in batches before
  // evaluating these same authored tangent columns on the worker.
@@ -37,7 +41,7 @@ public:
  std::array<Vec3,2> with_filtered_textures(uint32_t triangle,std::array<float,3> bary,
      const FilteredTextures &textures,bool mtoon_back=false) const {
    if(!texture_uv_)throw std::logic_error("Normal field has no original texture coordinate capture");
-   return sample_(triangle,bary,mtoon_back,&textures);
+   return sample_(triangle,bary,mtoon_back,&textures,false);
  }
  bool matches_prepared_source(const TextureMaps &) const noexcept;
  bool requires_source_pairing() const noexcept {return bool(projection_)||bool(paired_maps_);}
@@ -47,7 +51,7 @@ public:
  const auto &bake_normal_images() const noexcept {return bake_normal_images_;}
  std::optional<MToonVersion> toon_version() const noexcept {return toon_version_;}
 private:
- using Sample=std::function<std::array<Vec3,2>(uint32_t,std::array<float,3>,bool,const FilteredTextures *)>;
+ using Sample=std::function<std::array<Vec3,2>(uint32_t,std::array<float,3>,bool,const FilteredTextures *,bool)>;
  using TextureUv=std::function<std::array<float,2>(unsigned,uint32_t,std::array<float,3>)>;
  SourceBakeNormalResolver(Sample sample,std::shared_ptr<const PaintNormalProjection> projection,
      std::shared_ptr<const PaintOverlayPacket> packet,std::shared_ptr<const TextureMaps> paired_maps={},

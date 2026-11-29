@@ -3366,6 +3366,15 @@ std::shared_ptr<const PaintNormalProjection> SourceNormalPreparationAccess::reso
   auto result=std::make_shared<PaintNormalProjection>();result->pbr=std::move(pbr);result->mtoon=std::move(toon);
   result->validate(r);stop();return result;
 }
+void SourceNormalPreparationAccess::replace_initial_pbr(PaintedMesh &paint,std::shared_ptr<const Image> pbr) {
+  if(paint.editing_||!paint.normal_projection_||paint.normal_projection_->version!=1||paint.baked_)
+    throw std::invalid_argument("Historical intrinsic conversion requires its detached initial normal planes");
+  auto projection=std::make_shared<PaintNormalProjection>(*paint.normal_projection_);
+  projection->pbr=std::move(pbr);
+  projection->validate(paint.resolution());
+  paint.normal_projection_=std::move(projection);
+  paint.composite_token_=next_composite_token();
+}
 std::shared_ptr<PaintedMesh> SourceNormalPreparationAccess::adopt_canonical(const PaintedMesh &source,
     std::shared_ptr<const PaintNormalProjection> projection,const std::function<bool()> &cancelled){
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Canonical normal adoption cancelled");};stop();

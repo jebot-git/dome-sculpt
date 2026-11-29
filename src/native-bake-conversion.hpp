@@ -31,6 +31,10 @@ ConvertedNativeBakeGrid convert_native_bake_grid(const Mesh &,const NormalFrames
     const BakedTextures &,std::span<const int32_t> padding,
     const std::function<NativeBakeTexel(size_t)> &,const NormalPreparationOptions &);
 
+void sample_normal_filter_footprints(const Mesh &,uint32_t resolution,
+    const std::function<void()> &charge,
+    const std::function<void(uint32_t,std::array<double,3>,std::array<float,2>)> &sample);
+
 // Native baked normals have no separate intrinsic texture. Use the same
 // coverage blend and quantization for the checked candidate and compositor.
 std::array<uint8_t, 4> composite_native_bake_normal(Vec3 detail,float coverage);

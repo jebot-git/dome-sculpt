@@ -74,9 +74,14 @@ of the current object-local pose before a rebake. Coverage, sparse paint,
 resolved color, ORM and emission are preserved during conversion. When a
 new projection misses, the converted texels carry forward. The native
 receipt retains the original canonical Bake and replays its sampled
-conversion error on reopen. The quality check covers authored texel
-centers. Continuous filtering, arbitrary affine placements and future
-poses still need qualification. Portable GLB uses the emitted rest frame.
+conversion error on reopen. Current conversions preserve the prior PBR
+background's derivative normal and compensate detail at partially covered
+texels. The front-face check compares both normal roles after bilinear
+filtering at vertices, edge midpoints and centers of triangle footprints
+clipped to filter cells. Center-only receipts from earlier builds still
+reopen. The check is sampled. MToon back faces with different tangent
+orientations, arbitrary affine placements and later poses still need their
+own adapters or qualification. Portable GLB uses the emitted rest frame.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

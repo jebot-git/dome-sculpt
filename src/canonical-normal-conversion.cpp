@@ -218,10 +218,63 @@ struct FilterCellPolygon {
   }
 };
 
+void visit_filter_cells(const std::array<Point,3> &uv,const auto &charge,const auto &visit) {
+  const int left=int(std::floor(std::min({uv[0][0],uv[1][0],uv[2][0]})));
+  const int right=int(std::floor(std::max({uv[0][0],uv[1][0],uv[2][0]})));
+  const int bottom=int(std::floor(std::min({uv[0][1],uv[1][1],uv[2][1]})));
+  const int top=int(std::floor(std::max({uv[0][1],uv[1][1],uv[2][1]})));
+  for(int y=bottom;y<=top;++y)for(int x=left;x<=right;++x){
+    charge();
+    FilterCellPolygon polygon;
+    for(auto p:uv)polygon.append(p);
+    polygon=polygon.clip(0,x,true).clip(0,x+1,false).clip(1,y,true).clip(1,y+1,false);
+    if(polygon.count)visit(x,y,polygon);
+  }
+}
+
+void visit_filter_points(const FilterCellPolygon &polygon,const auto &sample) {
+  Point center{};
+  for(size_t k=0;k<polygon.count;++k){
+    const auto a=polygon.points[k],b=polygon.points[(k+1)%polygon.count];
+    sample(a);
+    if(polygon.count>1)sample({(a[0]+b[0])*.5,(a[1]+b[1])*.5});
+    center[0]+=a[0];center[1]+=a[1];
+  }
+  if(polygon.count>2)sample({center[0]/polygon.count,center[1]/polygon.count});
+}
+
 Vec3 apply_normal(const NormalBakeBasis &basis,Vec3 value) {
   const auto n=basis.t*value.x+basis.b*value.y+basis.n*value.z;
   return length(n)>1e-20f?normal_bake_math::unit(n):Vec3{0,0,1};
 }
+} // namespace
+
+void sample_normal_filter_footprints(const Mesh &mesh,uint32_t resolution,
+    const std::function<void()> &charge,
+    const std::function<void(uint32_t,std::array<double,3>,std::array<float,2>)> &sample) {
+  for(size_t face=0;face<mesh.indices.size()/3;++face){
+    charge();
+    std::array<Point,3> uv;
+    for(size_t k=0;k<uv.size();++k){
+      const auto point=mesh.uv.at(mesh.indices[face*3+k]);
+      if(point[0]<0||point[0]>1||point[1]<0||point[1]>1)
+        throw std::invalid_argument("Normal filtering requires a unit writable atlas");
+      uv[k]={double(point[0])*resolution-.5,double(point[1])*resolution-.5};
+    }
+    const double dx1=uv[1][0]-uv[0][0],dy1=uv[1][1]-uv[0][1];
+    const double dx2=uv[2][0]-uv[0][0],dy2=uv[2][1]-uv[0][1];
+    const double det=dx1*dy2-dy1*dx2;
+    if(!std::isfinite(det)||det==0)throw std::invalid_argument("Normal filtering requires nondegenerate UVs");
+    visit_filter_cells(uv,charge,[&](int,int,const FilterCellPolygon &polygon){
+      visit_filter_points(polygon,[&](Point point){
+        charge();
+        const double dx=point[0]-uv[0][0],dy=point[1]-uv[0][1];
+        const double w1=(dx*dy2-dy*dx2)/det,w2=(dx1*dy-dy1*dx)/det;
+        sample(uint32_t(face),{1-w1-w2,w1,w2},
+            {float((point[0]+.5)/resolution),float((point[1]+.5)/resolution)});
+      });
+    });
+  }
 }
 
 Pixel composite_native_bake_normal(Vec3 detail,float coverage) {
@@ -283,16 +336,7 @@ ConvertedNativeBakeGrid convert_native_bake_grid(const Mesh &raster,const Normal
   for(size_t face=0;face<corners/3;++face) {
     step();
     const RestBakeTriangle t(raster,old_tangents,frames,face,resolution);
-    const int left=int(std::floor(std::min({t.uv[0][0],t.uv[1][0],t.uv[2][0]})));
-    const int right=int(std::floor(std::max({t.uv[0][0],t.uv[1][0],t.uv[2][0]})));
-    const int bottom=int(std::floor(std::min({t.uv[0][1],t.uv[1][1],t.uv[2][1]})));
-    const int top=int(std::floor(std::max({t.uv[0][1],t.uv[1][1],t.uv[2][1]})));
-    for(int y=bottom;y<=top;++y)for(int x=left;x<=right;++x) {
-      step();
-      FilterCellPolygon poly;
-      for(auto p:t.uv)poly.append(p);
-      poly=poly.clip(0,x,true).clip(0,x+1,false).clip(1,y,true).clip(1,y+1,false);
-      if(!poly.count)continue;
+    visit_filter_cells(t.uv,step,[&](int x,int y,const FilterCellPolygon &poly){
       std::array<float,4> alpha{};
       std::array<Vec3,4> old{},next{};
       for(int k=0;k<4;++k) {
@@ -325,15 +369,8 @@ ConvertedNativeBakeGrid convert_native_bake_grid(const Mesh &raster,const Normal
           throw std::invalid_argument("Native Bake conversion exceeds the sampled rest tolerance after texture filtering");
         result.maximum_sample_error=std::max(result.maximum_sample_error,angle);
       };
-      Point center{};
-      for(size_t k=0;k<poly.count;++k) {
-        const auto a=poly.points[k],b=poly.points[(k+1)%poly.count];
-        check_sample(a);
-        if(poly.count>1)check_sample({(a[0]+b[0])*.5,(a[1]+b[1])*.5});
-        center[0]+=a[0];center[1]+=a[1];
-      }
-      if(poly.count>2)check_sample({center[0]/poly.count,center[1]/poly.count});
-    }
+      visit_filter_points(poly,check_sample);
+    });
   }
   stop();
   return result;

@@ -148,8 +148,14 @@ basis of the current object-local pose. The initial conversion preserves
 coverage and all other channels. A partial rebake inherits converted
 texels at projection misses. The original canonical Bake remains in the
 normal receipt, and Save and Editable GLB reopen with its replayable
-sampled error. Continuous filtering and larger affine and pose changes
-remain open.
+sampled error. The current receipt also checks both front-face normal
+roles after bilinear filtering across clipped triangle footprints. It
+reprojects the old derivative PBR background and compensates for partial
+coverage while carrying the coverage bytes forward. Earlier center-only
+receipts remain readable. A diagnostic fixture shows that MToon back-face
+directions can diverge when the historical and explicit tangent axes
+differ. Back-face preservation, arbitrary affine placements and later
+poses remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

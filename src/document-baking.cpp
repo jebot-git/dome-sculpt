@@ -123,7 +123,7 @@ void Document::queue_bake_locked(std::span<const uint64_t> donors,ObjectBakeSett
     if(result.protected_texels)*report+=", "+std::to_string(result.protected_texels)+" protected by mask";
     if(result.color_prepared){char quality[96];snprintf(quality,sizeof(quality),"; color error bound %.4f",double(*std::max_element(result.color_error_bound.begin(),result.color_error_bound.end())));*report+=quality;}
     if(result.canonical_captured)*report+="; verified normal frame captured";
-    if(result.normal_prepared){char quality[128];snprintf(quality,sizeof(quality),"; portable normal attributes authored (rest quantization %.3f deg)",result.normal_initial_error*57.29577951308232);*report+=quality;}
+    if(result.normal_prepared){char quality[128];snprintf(quality,sizeof(quality),". Portable normals with %.3f deg of error at sampled points",result.normal_initial_error*57.29577951308232);*report+=quality;}
   };
   queue_scene_operation_locked("Bake surface",std::move(bake),expected,report,work,{}, {},0,0,{},
       BakeAdmission{source,settings,std::move(group)},0,{},std::move(lease));
