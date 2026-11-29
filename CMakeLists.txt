@@ -62,7 +62,8 @@ elseif(DOME_COMPUTE_BACKEND STREQUAL "ONEAPI")
   set(volume_compute_source src/volume-binding-sycl.cpp)
   set(surface_heat_compute_source src/surface-heat-sycl.cpp)
   set(weight_transfer_compute_source src/weight-transfer-sycl.cpp src/retopo-transfer-sycl.cpp
-    src/skin-deformation-sycl.cpp src/morph-geometry-sycl.cpp src/normal-frame-pose-sycl.cpp)
+    src/skin-deformation-sycl.cpp src/morph-geometry-sycl.cpp src/normal-frame-pose-sycl.cpp
+    src/source-skin-world-sycl.cpp)
   set_source_files_properties(${weight_transfer_compute_source} PROPERTIES COMPILE_OPTIONS "-fsycl;-ffp-contract=off")
   set(bake_ray_compute_source src/bake-ray-sycl.cpp src/bake-ray-edge-sycl.cpp src/bake-raster-sycl.cpp
     src/bake-cage-ray-sycl.cpp src/bake-material-sycl.cpp src/bake-overlay-sycl.cpp src/bake-padding-sycl.cpp)
@@ -177,6 +178,7 @@ target_sources(dome-sculpt-core PRIVATE src/source-placement.cpp src/source-plac
 target_sources(dome-sculpt-core PRIVATE src/source-skin-link.cpp)
 target_sources(dome-sculpt-core PRIVATE src/skin-joint-transfer.cpp)
 target_sources(dome-sculpt-core PRIVATE src/morph-geometry.cpp src/normal-frame-pose.cpp)
+target_sources(dome-sculpt-core PRIVATE src/source-skin-world-position.cpp)
 target_sources(dome-sculpt-core PRIVATE src/volume-binding.cpp ${volume_compute_source})
 target_sources(dome-sculpt-core PRIVATE src/surface-heat-field.cpp ${surface_heat_compute_source})
 target_sources(dome-sculpt-core PRIVATE ${weight_transfer_compute_source})
@@ -188,6 +190,8 @@ if(DOME_COMPUTE_BACKEND STREQUAL "CPU")
   set_source_files_properties(src/morph-geometry.cpp PROPERTIES COMPILE_DEFINITIONS DOME_MORPH_GEOMETRY_REFERENCE=1
     COMPILE_OPTIONS -ffp-contract=off)
   set_source_files_properties(src/normal-frame-pose.cpp PROPERTIES COMPILE_DEFINITIONS DOME_FRAME_POSE_REFERENCE=1
+    COMPILE_OPTIONS -ffp-contract=off)
+  set_source_files_properties(src/source-skin-world-position.cpp PROPERTIES COMPILE_DEFINITIONS DOME_SOURCE_SKIN_WORLD_REFERENCE=1
     COMPILE_OPTIONS -ffp-contract=off)
   set_source_files_properties(src/weight-edit.cpp PROPERTIES COMPILE_DEFINITIONS DOME_WEIGHT_BRUSH_REFERENCE=1)
   set_source_files_properties(src/key-mirror-correspondence.cpp src/key-mirror-refinement.cpp
@@ -3869,6 +3873,13 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-source-skin-world-test PRIVATE dome-sculpt-core)
   add_test(NAME source-skin-world COMMAND dome-sculpt-source-skin-world-test ${CMAKE_CURRENT_BINARY_DIR}/vrm1-background-fixture/baseline.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/source-skin-world.dsculpt)
   set_tests_properties(source-skin-world PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vrm1-background-model)
+  add_test(NAME source-skin-world-precision COMMAND dome-sculpt-source-skin-world-test --precision)
+  set_tests_properties(source-skin-world-precision PROPERTIES TIMEOUT 300)
+  if(NOT DOME_COMPUTE_BACKEND STREQUAL "CPU")
+    add_test(NAME source-skin-world-missing-gpu COMMAND dome-sculpt-source-skin-world-test --missing-gpu)
+    set_tests_properties(source-skin-world-missing-gpu PROPERTIES TIMEOUT 90
+      ENVIRONMENT "ONEAPI_DEVICE_SELECTOR=opencl:cpu;CUDA_VISIBLE_DEVICES=-1;HIP_VISIBLE_DEVICES=-1;ROCR_VISIBLE_DEVICES=-1")
+  endif()
   add_test(NAME source-skin-world-faults COMMAND dome-sculpt-source-skin-world-test ${CMAKE_CURRENT_BINARY_DIR}/vrm1-background-fixture/baseline.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/source-skin-world-faults.dsculpt --faults)
   set_tests_properties(source-skin-world-faults PROPERTIES TIMEOUT 1800 FIXTURES_REQUIRED vrm1-background-model)
   add_executable(dome-sculpt-source-rig-bake-test tests/source-rig-bake.cpp)

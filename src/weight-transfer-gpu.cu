@@ -14,6 +14,17 @@
 #include "skin-deformation-device.hpp"
 #include "morph-geometry-device.hpp"
 #include "normal-frame-pose-device.hpp"
+#include "source-skin-world-device.hpp"
+
+namespace dome::detail::source_skin_device {
+namespace {
+__global__ void source_world_vertices(const Vertex *points,const Influence *weights,const Joint *joints,
+                                      PointBits origin,Output *result,size_t count){
+  const size_t v=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(v<count)result[v]=evaluate(points[v],weights,joints,origin);
+}
+} // namespace
+} // namespace dome::detail::source_skin_device
 
 namespace dome::detail::frame_pose {
 namespace {
@@ -188,6 +199,14 @@ public:
     wait();
   }
   void reset(uint32_t *value){checked(DOME_GPU(MemsetAsync)(value,0,sizeof(*value),stream_));}
+  void source_skin_world(const source_skin_device::Vertex *points,const Influence *weights,
+      const source_skin_device::Joint *joints,source_skin_device::PointBits origin,
+      source_skin_device::Output *result,size_t count){
+    constexpr unsigned lanes=128;
+    source_skin_device::source_world_vertices<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        points,weights,joints,origin,result,count);
+    checked(DOME_GPU(GetLastError)());
+  }
   void pose_frames(frame_pose::Sample *samples,const frame_pose::Directions *deltas,const frame_pose::Term *terms,
       size_t term_count,const frame_pose::Row *rows,const Influence *influences,const frame_pose::Joint *joints,
       bool has_tangents,size_t count){
@@ -284,6 +303,16 @@ public:
 
 std::unique_ptr<Query> upload(const Surface &surface){return std::make_unique<DeviceQuery<GpuApi>>(surface);}
 } // namespace dome::detail::weight_transfer
+
+namespace dome::detail::source_skin_device {
+std::vector<Vec3> apply(std::span<const Vec3> points,const SkinWeights &skin,
+    std::span<const AffineTransform> matrices,AffineVector origin,size_t scratch_bytes,
+    const std::function<bool()> &cancelled) {
+  const auto capacity=batch_capacity(points.size(),matrices.size(),scratch_bytes);
+  weight_transfer::GpuApi api;
+  return run(api,points,skin,matrices,origin,capacity,cancelled);
+}
+} // namespace dome::detail::source_skin_device
 
 namespace dome::detail::frame_pose {
 void apply(const NormalFrameLayout &layout,const Channels &channels,std::span<const Joint> joints,

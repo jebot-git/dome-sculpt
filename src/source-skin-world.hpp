@@ -5,6 +5,7 @@
 #include "source-rigid-pose.hpp"
 #include "import-skin.hpp"
 #include "morph-geometry.hpp"
+#include "source-skin-world-position.hpp"
 namespace dome::detail {
 // Source skinning is MODEL-joint-world * IBM. The imported float mesh-space
 // inverse is a compatibility representation, not an extra glTF mesh transform.
@@ -76,12 +77,8 @@ inline std::optional<std::vector<Vec3>> source_skin_world_positions(
     if(!terms.empty())morph_geometry(morphed,terms,{},cancelled);
     morphed.validate();
   }
-  std::vector<Vec3> positions;positions.reserve(morphed.positions.size());
-  for(size_t vertex=0;vertex<morphed.positions.size();++vertex){if((vertex&1023)==0)stop();AffineVector position{};
-    bool influenced=false;for(const auto &influence:d->skin->vertices[vertex]){if(!influence.weight)continue;influenced=true;const auto p=matrices.at(influence.joint).point(affine_vector(morphed.positions[vertex]));for(size_t axis=0;axis<3;++axis)position[axis]+=p[axis]*influence.weight;}
-    if(!influenced)position=object_to_output.point({0,0,0}); // Preserve existing native zero-influence policy.
-    positions.push_back(affine_position(position));
-  }
+  auto positions=source_skin_weighted_positions(morphed.positions,*d->skin,matrices,
+      object_to_output.point({0,0,0}),maximum_bytes-scratch_bytes,cancelled);
   stop();return positions;
 }
 inline std::optional<std::vector<Vec3>> source_skin_world_positions(
