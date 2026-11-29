@@ -3,6 +3,7 @@
 #include "emission-package.hpp"
 #include "emission-exr-owned.hpp"
 #include "emission-fallback-metrics.hpp"
+#include <stdexcept>
 namespace dome::detail {
 // The immutable SculptObject owns the writable mesh for this raster's lifetime.
 struct EmissionExportRaster {
@@ -19,6 +20,19 @@ struct Vrm1SourceEmissionAtlas {
  float strength=1;
  ResolvedFallbackMetrics error;
 };
+class Vrm1IndependentEmissionRequired final : public std::invalid_argument {
+public:
+ using std::invalid_argument::invalid_argument;
+};
+struct Vrm1EmissionLayer {
+ PaintSourceTexture coverage,emission;
+ std::array<float,3> factor{};
+ float strength=1;
+ double maximum_linear_error=0,maximum_coverage_error=0;
+};
+Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &,std::array<uint8_t,3> base,
+    std::span<const std::array<float,3>> expression_targets,size_t max_working_bytes,
+    const std::function<bool()> &);
 Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &,
     std::span<const std::array<float,3>> expression_targets,size_t max_working_bytes,
     const std::function<bool()> &);

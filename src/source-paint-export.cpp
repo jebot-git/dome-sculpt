@@ -1295,12 +1295,12 @@ void require_prepared_vrm1_uv_sources(const SculptObject &owner,const nlohmann::
   if(!emission_covered&&!binding.physical_emission)typed(MToonSlot::Emission,emission,"emission");
 }
 
-void require_painted_vrm1_emission_uv_source(const SculptObject &owner,const PreparedVrm1Uv &uv,
+bool painted_vrm1_emission_source_stationary(const SculptObject &owner,const PreparedVrm1Uv &uv,
     std::span<const std::array<float,3>> emission_targets,const std::function<bool()> &cancelled){
   const auto &binding=*owner.material_bindings;
   constexpr auto role=size_t(MToonSlot::Emission);
   const auto &texture=binding.roles[role];
-  if(!texture.image)return;
+  if(!texture.image)return true;
   const auto &transform=binding.material.textures[role];
   const auto &factors=binding.material.parameters.emission;
   std::array active={factors.x!=0,factors.y!=0,factors.z!=0};
@@ -1312,7 +1312,7 @@ void require_painted_vrm1_emission_uv_source(const SculptObject &owner,const Pre
       uv.invariant[1]||uv.scale[1]!=transform.scale[1]};
   const bool x=scale_changes[0]||uv.offset[0]!=transform.offset[0];
   const bool y=scale_changes[1]||uv.offset[1]!=transform.offset[1];
-  if(!x&&!y)return;
+  if(!x&&!y)return true;
   // Rotation mixes the source axes. A change to the scale can also change
   // mip choice along the other axis, even if the image is uniform along
   // the scaled axis at every mip.
@@ -1329,9 +1329,10 @@ void require_painted_vrm1_emission_uv_source(const SculptObject &owner,const Pre
       const size_t sample=((rows?0:row)*image.width+(columns?0:column))*4;
       for(size_t channel=0;channel<active.size();++channel)
         if(active[channel]&&image.rgba[offset+channel]!=image.rgba[sample+channel])
-          throw std::invalid_argument("VRM1 painted HDR UV expressions move varying original emission");
+          return false;
     }
   }
+  return true;
 }
 
 void require_prepared_vrm1_uv_image(const Image &image,const PreparedVrm1Uv &uv,

@@ -13,8 +13,10 @@ class Vrm1SourceEmission final {
   const Mesh *writable_;
   unsigned resolution_;
   std::optional<PreparedVrm1Uv> uv_;
+  bool stationary_;
   Vrm1SourceEmission(const ObjectSurface &surface,const Mesh *writable,unsigned resolution,
-      std::optional<PreparedVrm1Uv> uv):surface_(&surface),writable_(writable),resolution_(resolution),uv_(uv){}
+      std::optional<PreparedVrm1Uv> uv,bool stationary)
+      :surface_(&surface),writable_(writable),resolution_(resolution),uv_(uv),stationary_(stationary){}
 public:
   static Vrm1SourceEmission authenticate(const SculptObject &,const ObjectSurface &,
                                          std::optional<PreparedVrm1Uv>,std::span<const std::array<float,3>>,
@@ -23,6 +25,7 @@ public:
   const Mesh *writable_mesh() const {return writable_;}
   unsigned resolution() const {return resolution_;}
   const std::optional<PreparedVrm1Uv> &uv() const {return uv_;}
+  bool source_stationary() const {return stationary_;}
 };
 VrmExportReport export_vrm1_authoring(const Vrm1AuthoringCompilation &,
     const std::filesystem::path &,const VrmExportOptions &);

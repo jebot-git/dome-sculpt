@@ -11,6 +11,7 @@
 #include "emission-authority.hpp"
 #include "emission-bake-source.hpp"
 #include "paint-overlay-packet.hpp"
+#include "paint-overlay-sample.hpp"
 #include "source-paint-export.hpp"
 #include "source-paint-pairing.hpp"
 #include "native-paint-sampling.hpp"
@@ -429,7 +430,7 @@ Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &o
   for(size_t k=0;k<3;++k){
    peak[k]=std::max(peak[k],pixel[k]);
    if(dynamic[k]&&!basis[k].include((*coeff)[k],float(double((*coeff)[3+k])*parameters.emission_strength+(*coeff)[6+k])))
-    throw std::invalid_argument("VRM1 painted emission expression needs independent fixed and responsive textures");
+    throw Vrm1IndependentEmissionRequired("VRM1 painted emission expression needs independent fixed and responsive textures");
   }
  });
  double strength=std::max({1.,double(peak[0]),double(peak[1]),double(peak[2])});
@@ -458,6 +459,158 @@ Vrm1SourceEmissionAtlas compile_vrm1_source_emission_atlas(const SculptObject &o
  result.texture.image=std::move(image);
  result.texture.wrap_s=result.texture.wrap_t=33071;
  result.texture.min_filter=result.texture.mag_filter=9729;
+ return result;
+}
+
+Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,std::array<uint8_t,3> base,
+    std::span<const std::array<float,3>> targets,size_t max_bytes,const std::function<bool()> &cancelled){
+ using Texel=std::array<float,4>;
+ const auto &paint=*object.painted;
+ const unsigned resolution=paint.resolution();
+ const size_t pixels=size_t(resolution)*resolution;
+ const auto &parameters=object.material_bindings->material.parameters;
+ const std::array initial{parameters.emission.x,parameters.emission.y,parameters.emission.z};
+ const auto strength=parameters.emission_strength;
+ std::array<double,3> lower{initial[0],initial[1],initial[2]},upper=lower;
+ for(const auto &target:targets){
+  stop(cancelled);
+  for(size_t k=0;k<3;++k){
+   const double delta=double(target[k])-initial[k];
+   lower[k]+=std::min(0.,delta);
+   upper[k]+=std::max(0.,delta);
+  }
+ }
+ for(size_t k=0;k<3;++k){
+  upper[k]*=strength;
+  if(lower[k]<0||!std::isfinite(upper[k])||upper[k]>std::numeric_limits<float>::max())
+   throw std::invalid_argument("VRM1 independent emission needs finite nonnegative source expression radiance");
+ }
+ const size_t batch=std::min(pixels,EmissionRasterDevice::mapped_batch);
+ size_t remaining=max_bytes;
+ const auto reserve=[&](size_t bytes){
+  if(bytes>remaining)throw std::length_error("VRM1 separate HDR paint exceeds its working budget");
+  remaining-=bytes;
+ };
+ reserve(pixels*(sizeof(Texel)+8));
+ reserve(batch*(sizeof(EmissionRasterDevice::BakeRadianceSample)+sizeof(EmissionRasterDevice::RadianceProof)));
+ reserve(emission_raster_staging_bytes(paint));
+ const auto packet=PaintOverlayFactory::capture(paint,cancelled);
+ reserve(packet->storage_bytes());
+ std::vector<Texel> native(pixels);
+ if(compute_backend()!="CPU"){
+  auto device=create_bake_radiance_device(packet.get(),nullptr,{},strength,batch,cancelled,reserve,false,true);
+  std::vector<EmissionRasterDevice::BakeRadianceSample> samples(batch);
+  std::vector<EmissionRasterDevice::RadianceProof> output(batch);
+  for(size_t first=0;first<pixels;first+=batch){
+   stop(cancelled);
+   const auto count=std::min(batch,pixels-first);
+   for(size_t i=0;i<count;++i){
+    const auto at=first+i;
+    samples[i].paint_uv[0]=(float(at%resolution)+.5f)/resolution;
+    samples[i].paint_uv[1]=(float(at/resolution)+.5f)/resolution;
+   }
+   device->read_bake_radiance_proof(std::span(samples).first(count),std::span(output).first(count),cancelled);
+   for(size_t i=0;i<count;++i)native[first+i]={output[i][0],output[i][1],output[i][2],output[i][6]};
+  }
+ }else{
+  for(unsigned y=0;y<resolution;++y){
+   stop(cancelled);
+   for(unsigned x=0;x<resolution;++x){
+    const auto values=sample_overlay_texel_values(*packet,int(x),int(y),true);
+    auto &texel=native[size_t(y)*resolution+x];
+    for(size_t k=0;k<3;++k)texel[k]=float(double(values[2][k])*strength+values[4][k]);
+    texel[3]=values[3][3];
+   }
+  }
+ }
+ std::array<double,3> straight_peak{},reference_peak=upper;
+ for(size_t i=0;i<pixels;++i){
+  if(i%resolution==0)stop(cancelled);
+  const auto &p=native[i];
+  if(!std::isfinite(p[3])||p[3]<0||p[3]>1)throw std::invalid_argument("VRM1 HDR paint coverage is outside unit range");
+  for(size_t k=0;k<3;++k){
+   if(!std::isfinite(p[k])||p[k]<0||(!p[3]&&p[k]!=0))
+    throw std::invalid_argument("VRM1 separate HDR paint has invalid associated radiance");
+   if(p[3])straight_peak[k]=std::max(straight_peak[k],double(p[k])/p[3]);
+   reference_peak[k]=std::max(reference_peak[k],double(p[k]));
+  }
+ }
+ const double peak=std::max({1.,straight_peak[0],straight_peak[1],straight_peak[2]});
+ if(peak>std::numeric_limits<float>::max())
+  throw std::invalid_argument("VRM1 straight paint radiance exceeds finite representation");
+ Vrm1EmissionLayer result;
+ result.strength=float(peak);
+ if(result.strength<peak)result.strength=std::nextafter(result.strength,std::numeric_limits<float>::infinity());
+ for(size_t k=0;k<3;++k)result.factor[k]=float(straight_peak[k]/result.strength);
+ auto color=std::make_shared<Image>(Image{resolution,resolution,std::vector<uint8_t>(pixels*4)});
+ auto emission=std::make_shared<Image>(Image{resolution,resolution,std::vector<uint8_t>(pixels*4)});
+ for(unsigned y=0;y<resolution;++y){
+  stop(cancelled);
+  for(unsigned x=0;x<resolution;++x){
+   const size_t at=size_t(y)*resolution+x;
+   const auto &p=native[at];
+   std::array<double,4> associated{p[0],p[1],p[2],p[3]};
+   if(p[3]==0){
+    // Extend straight radiance one texel beyond the paint to preserve
+    // bilinear reconstruction at zero-coverage boundaries.
+    for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
+     const auto nx=std::clamp(int(x)+dx,0,int(resolution)-1),ny=std::clamp(int(y)+dy,0,int(resolution)-1);
+     const auto &next=native[size_t(ny)*resolution+size_t(nx)];
+     for(size_t k=0;k<4;++k)associated[k]+=next[k];
+    }
+   }
+   for(size_t k=0;k<3;++k){
+    color->rgba[at*4+k]=base[k];
+    const double normalized=associated[3]&&straight_peak[k]?associated[k]/associated[3]/straight_peak[k]:0;
+    emission->rgba[at*4+k]=uint8_t(std::clamp(std::lround(srgb(float(normalized))*255),0l,255l));
+   }
+   const auto alpha=uint8_t(std::lround(p[3]*255.f));
+   color->rgba[at*4+3]=alpha;
+   emission->rgba[at*4+3]=255;
+   result.maximum_coverage_error=std::max(result.maximum_coverage_error,std::abs(alpha/255.-p[3]));
+  }
+ }
+ // On a cell, glTF bilinearly filters alpha and straight RGB separately.
+ // The difference from interpolating the corner products is their weighted
+ // covariance. Its absolute value is at most a quarter of the range product.
+ // The texel product error, the covariance and the source attenuation error
+ // therefore bound continuous radiance, including clamp-to-edge cells.
+ std::array<std::array<double,256>,3> decode;
+ for(size_t k=0;k<3;++k)for(size_t i=0;i<256;++i)
+  decode[k][i]=resolved_fallback_radiance(uint8_t(i),result.factor[k],result.strength);
+ std::array<double,3> error{};
+ for(unsigned y=0;y+1<resolution;++y){
+  stop(cancelled);
+  for(unsigned x=0;x+1<resolution;++x){
+   const size_t at=size_t(y)*resolution+x;
+   const std::array corners{at,at+1,at+resolution,at+resolution+1};
+   const std::array alpha{color->rgba[corners[0]*4+3]/255.,color->rgba[corners[1]*4+3]/255.,
+       color->rgba[corners[2]*4+3]/255.,color->rgba[corners[3]*4+3]/255.};
+   const auto [min_alpha,max_alpha]=std::minmax_element(alpha.begin(),alpha.end());
+   for(size_t k=0;k<3;++k){
+    std::array<double,4> straight;
+    double local=0;
+    for(size_t c=0;c<4;++c){
+     straight[c]=decode[k][emission->rgba[corners[c]*4+k]];
+     local=std::max(local,std::abs(alpha[c]*straight[c]-native[corners[c]][k]));
+    }
+    const auto [min_rgb,max_rgb]=std::minmax_element(straight.begin(),straight.end());
+    error[k]=std::max(error[k],local+(*max_alpha-*min_alpha)*(*max_rgb-*min_rgb)*.25);
+   }
+  }
+ }
+ for(size_t k=0;k<3;++k){
+  const double bound=error[k]+upper[k]*result.maximum_coverage_error;
+  if(bound>std::max(1.,reference_peak[k])*(3./255.))
+   throw std::invalid_argument("VRM1 separate HDR paint exceeds its continuous radiance error budget");
+  result.maximum_linear_error=std::max(result.maximum_linear_error,bound);
+ }
+ result.coverage.image=std::move(color);
+ result.emission.image=std::move(emission);
+ for(auto *view:{&result.coverage,&result.emission}){
+  view->wrap_s=view->wrap_t=33071;
+  view->min_filter=view->mag_filter=9729;
+ }
  return result;
 }
 EmissionInterchangeImage canonical_paint_emission_field(const SculptObject &object,

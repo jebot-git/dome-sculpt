@@ -16,6 +16,7 @@
 #include "raw-source-canonical.hpp"
 #include "source-extra-uv-authority.hpp"
 #include "source-paint-export.hpp"
+#include "current-colors.hpp"
 #include <set>
 #include <bit>
 namespace dome::detail {
@@ -34,6 +35,30 @@ bool painted(const Image &image) {
     if (image.rgba[p])
       return true;
   return false;
+}
+std::optional<std::array<uint8_t,3>> emission_layer_base(const ObjectSurface &object,
+    const J &material,const std::optional<PreparedVrm1Uv> &uv,const VrmExportOptions &options){
+  const auto &binding=*object.material_bindings;
+  const auto &parameters=binding.material.parameters;
+  if(material.value("alphaMode",std::string("OPAQUE"))!="OPAQUE"||
+     parameters.outline!=MToonOutline::None||parameters.scroll!=std::array<float,2>{}||
+     parameters.rotation_speed!=0||(uv&&std::ranges::any_of(uv->invariant,std::identity{})))
+    return std::nullopt;
+  // A core glTF renderer multiplies the new alpha by COLOR_0.a. In the
+  // opaque original that channel has no visibility effect.
+  const auto colors=current_vertex_colors(object,options.cancelled);
+  for(size_t i=0;i<colors.size();++i){
+    if((i&4095)==0)stop(options);
+    if(colors[i][3]!=1)return std::nullopt;
+  }
+  const auto &base=binding.roles[size_t(MToonSlot::Base)];
+  if(!base.image)return std::array<uint8_t,3>{255,255,255};
+  const auto &rgba=base.image->rgba;
+  for(size_t i=0;i<rgba.size();i+=4){
+    if((i&16383)==0)stop(options);
+    if(!std::equal(rgba.data()+i,rgba.data()+i+3,rgba.data()))return std::nullopt;
+  }
+  return std::array{rgba[0],rgba[1],rgba[2]};
 }
 } // namespace
 
@@ -153,9 +178,9 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
   const auto *writable=mode==Vrm1SourceEmissionMode::Painted?&owner.painted->mesh():nullptr;
   if(writable){
     require(writable->indices==surface.mesh.indices&&writable->positions.size()==surface.mesh.positions.size(),message);
-    if(uv)require_painted_vrm1_emission_uv_source(owner,*uv,emission_targets,cancelled);
   }else uv.reset();
-  return Vrm1SourceEmission(surface,writable,owner.painted->resolution(),uv);
+  const bool stationary=!uv||painted_vrm1_emission_source_stationary(owner,*uv,emission_targets,cancelled);
+  return Vrm1SourceEmission(surface,writable,owner.painted->resolution(),uv,stationary);
 }
 
 static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &objects,
@@ -207,7 +232,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       for (const auto &extension : node.at("extensions").items())
         require(extension.key() == "VRMC_node_constraint",
                 "node extension has no typed reference remapper");
-  struct ExpressionLayerIdentity {int source,lower,upper;bool forward_uv,shade_alias;std::array<float,3> shade_divisor;};
+  struct ExpressionLayerIdentity {
+    int lower,upper;
+    bool forward_uv,shade_alias,independent_emission;
+    std::array<float,3> shade_divisor;
+  };
   std::vector<ExpressionLayerIdentity> expression_layers;
   std::map<int,std::array<float,3>> baked_shade_scales;
   std::map<int,const PreparedBaseColor *> baked_base_responses;
@@ -805,11 +834,29 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       if (value.contains("extensions"))
         value["extensions"].erase("KHR_materials_emissive_strength");
     }
+    std::optional<Vrm1EmissionLayer> separate_emission;
+    std::optional<Vrm1SourceEmissionAtlas> composed_emission;
     if(keep_emission&&source_emission->writable_mesh()){
       const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
+      const auto &owner=scene.object(object.id);
       const auto values=source_emission_targets(a.source_material);
       const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
-      const auto atlas=compile_vrm1_source_emission_atlas(scene.object(object.id),values,working_limit,options.cancelled);
+      try{
+        if(!source_emission->source_stationary())
+          throw Vrm1IndependentEmissionRequired("VRM1 painted HDR UV expressions move varying original emission");
+        composed_emission=compile_vrm1_source_emission_atlas(owner,values,working_limit,options.cancelled);
+      }catch(const Vrm1IndependentEmissionRequired &error){
+        const auto base=emission_layer_base(object,value,source_emission->uv(),options);
+        if(!base)throw std::invalid_argument(std::string(error.what())+
+            "; separate HDR paint needs opaque outline-free shading, constant base RGB, unit vertex alpha and compatible UV targets");
+        const auto pixels=size_t(source_emission->resolution())*source_emission->resolution();
+        require(pixels<=emission_stream_pixels-source_emission_pixels,"separate HDR paint exceeds aggregate atlas limits");
+        source_emission_pixels+=pixels;
+        separate_emission=compile_vrm1_emission_layer(owner,*base,values,working_limit,options.cancelled);
+      }
+    }
+    if(composed_emission){
+      const auto &atlas=*composed_emission;
       const auto coordinate=emitted.prepared_emission_texcoord.value();
       const auto &uv=source_emission->uv();
       if(uv)require_prepared_vrm1_uv_image(*atlas.texture.image,*uv,options.cancelled);
@@ -829,7 +876,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             {"erasedNonzeroTexelSamples",atlas.error.erased_nonzero_samples}};
       report.diagnostics.push_back("Object "+std::to_string(object.id)+
           ": painted HDR maximum absolute encoded-texel error "+std::to_string(atlas.error.maximum_absolute_error));
-      if(!values.empty())source_emission_responses.emplace(emitted.material,EmissionResponse{atlas.initial,atlas.factor,atlas.response});
+      if(!source_emission_targets(a.source_material).empty())
+        source_emission_responses.emplace(emitted.material,EmissionResponse{atlas.initial,atlas.factor,atlas.response});
     }else if(keep_emission){
       const auto &source=original.at("materials").at(size_t(a.source_material));
       value["emissiveFactor"]=source.at("emissiveFactor");
@@ -842,6 +890,48 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     j["materials"][emitted.material] = std::move(value);
     identities.materials[size_t(a.source_material)].push_back(emitted.material);
+    if(separate_emission){
+      const auto &layer=*separate_emission;
+      const auto coordinate=emitted.prepared_emission_texcoord.value();
+      auto upper=j["materials"][emitted.material];
+      auto texture_info=[&](const PaintSourceTexture &view){
+        J info={{"index",role_texture(view,false)}};
+        if(const auto &uv=source_emission->uv())
+          bind_prepared_vrm1_uv(info,*uv,coordinate,emitted.prepared_uv_carrier.value_or(coordinate));
+        else if(coordinate)info["texCoord"]=coordinate;
+        return info;
+      };
+      auto &pbr=upper["pbrMetallicRoughness"];
+      auto factor=pbr.value("baseColorFactor",std::array{1.f,1.f,1.f,1.f});
+      factor[3]=1;
+      pbr["baseColorFactor"]=factor;
+      pbr["baseColorTexture"]=texture_info(layer.coverage);
+      upper["emissiveTexture"]=texture_info(layer.emission);
+      upper["emissiveFactor"]=layer.factor;
+      auto &extensions=upper["extensions"];
+      if(layer.strength>1)extensions["KHR_materials_emissive_strength"]={{"emissiveStrength",layer.strength}};
+      else extensions.erase("KHR_materials_emissive_strength");
+      upper["alphaMode"]="BLEND";
+      upper.erase("alphaCutoff");
+      extensions["VRMC_materials_mtoon"]["transparentWithZWrite"]=false;
+      upper["name"]=object.name+" HDR paint";
+      upper["extras"]={{"domeSculptPortableEmission",{{"version",1},{"evaluation","independent-hdr-paint"},
+          {"maximumLinearRadianceError",layer.maximum_linear_error},{"maximumCoverageError",layer.maximum_coverage_error},
+          {"lossless",false}}}};
+      (void)MToonMaterial::from_vrm1(upper,j["textures"].size());
+      const int upper_material=int(j["materials"].size());
+      j["materials"].push_back(std::move(upper));
+      auto &primitives=j["meshes"][emitted.mesh]["primitives"];
+      auto primitive=primitives.at(0);
+      primitive.erase("extras");
+      primitive["material"]=upper_material;
+      primitives.push_back(std::move(primitive));
+      if(source_emission->uv())prepared_uv_materials.insert(emitted.material);
+      expression_layers.push_back({emitted.material,upper_material,bool(source_emission->uv()),false,true,{1,1,1}});
+      report.diagnostics.push_back("Object "+std::to_string(object.id)+
+          ": separate HDR paint with continuous linear radiance error bound "+std::to_string(layer.maximum_linear_error));
+      budget();
+    }
     if(const auto *layer=authoring?authoring->expression_layer(object):nullptr){
       // Replay the same owning frame expansion as make_gltf, then authenticate
       // the actual emitted index bytes. Never infer correspondence by position.
@@ -892,7 +982,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       // is a derived standard primitive, with no editor authority of its own.
       upper.erase("extras");(void)MToonMaterial::from_vrm1(upper,j["textures"].size());
       const int upper_material=int(j["materials"].size());j["materials"].push_back(std::move(upper));auto primitive=lower;primitive.erase("extras");primitive["material"]=upper_material;primitive["attributes"]["TEXCOORD_"+std::to_string(channel)]=uv_accessor;j["meshes"][emitted.mesh]["primitives"].push_back(std::move(primitive));
-      expression_layers.push_back({a.source_material,emitted.material,upper_material,layer->forward_uv,layer->shade_alias,layer->shade_divisor});budget();
+      expression_layers.push_back({emitted.material,upper_material,layer->forward_uv,layer->shade_alias,false,layer->shade_divisor});budget();
     }
 
     ++report.meshes;
@@ -992,10 +1082,13 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       for(const char *kind:{"textureTransformBinds","materialColorBinds"})if(expression.contains(kind)){
         const auto original_binds=expression[kind];
         for(const auto &bind:original_binds)for(const auto &layer:expression_layers)if(bind.at("material").get<int>()==layer.lower){
-          if(std::string_view(kind)=="textureTransformBinds"&&!layer.forward_uv)continue;
-          if(std::string_view(kind)=="materialColorBinds"&&(bind.at("type")=="color"||bind.at("type")=="outlineColor"))continue;
+          const bool material_color=std::string_view(kind)=="materialColorBinds";
+          if(!material_color&&!layer.forward_uv)continue;
+          if(material_color&&(bind.at("type")=="outlineColor"||
+              bind.at("type")== (layer.independent_emission?"emissionColor":"color")))continue;
           auto forwarded=bind;forwarded["material"]=layer.upper;
-          if(layer.shade_alias&&std::string_view(kind)=="materialColorBinds"&&bind.at("type")=="shadeColor")for(size_t k=0;k<3;++k){const double value=bind.at("targetValue").at(k).get<double>()/layer.shade_divisor[k];require(std::isfinite(value)&&value>=0&&value<=1e20,"expression layer shade target exceeds finite nonnegative source representation");forwarded["targetValue"][k]=value;}
+          if(layer.independent_emission&&material_color&&bind.at("type")=="color")forwarded["targetValue"][3]=1;
+          if(layer.shade_alias&&material_color&&bind.at("type")=="shadeColor")for(size_t k=0;k<3;++k){const double value=bind.at("targetValue").at(k).get<double>()/layer.shade_divisor[k];require(std::isfinite(value)&&value>=0&&value<=1e20,"expression layer shade target exceeds finite nonnegative source representation");forwarded["targetValue"][k]=value;}
           expression[kind].push_back(std::move(forwarded));
         }
       }

@@ -17,7 +17,7 @@ std::optional<PreparedVrm1Uv> prepared_vrm1_uv(const nlohmann::json &document,in
     const std::function<bool()> &cancelled);
 void require_prepared_vrm1_uv_sources(const SculptObject &,const nlohmann::json &source,
     const PreparedVrm1Uv &,const std::function<bool()> &cancelled);
-void require_painted_vrm1_emission_uv_source(const SculptObject &,const PreparedVrm1Uv &,
+bool painted_vrm1_emission_source_stationary(const SculptObject &,const PreparedVrm1Uv &,
     std::span<const std::array<float,3>> emission_targets,const std::function<bool()> &cancelled);
 void require_prepared_vrm1_uv_image(const Image &,const PreparedVrm1Uv &,
     const std::function<bool()> &cancelled);
