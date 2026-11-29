@@ -11,7 +11,7 @@
     "shared-uv": "b0183c0036feb47402d341d1518cc7e39b052de0b957a2d9a02d9ed71f596478",
     "striped-uv": "39f00502b6719b8416fc1daf9f06cd2b0ee3e0294e3375bf5da10afb87d231d6"
   },
-  "independent_coordinate_samples": "Every emitted corner in four pairs of preset and custom expression weights, including simultaneously active weights. Core glTF uses atlas UV4 and the texture-transform extension uses inverse UV5. Original transformed normal stays on UV3.",
+  "independent_coordinate_samples": "Every emitted corner in four pairs of preset and custom expression weights, including simultaneously active weights. Core glTF uses atlas UV4. The texture-transform extension uses the matching original UV3 in the shared-target case and inverse UV5 in the striped case. The original transformed normal stays on UV3.",
   "exports_intel_uhd_770": {
     "painted-hdr-shared-uv-standard.vrm": {
       "sha256": "73492e970efe914b16fb2108b65d1914bfbf688e9ed7f34d1246e59f4b9c0d15",
