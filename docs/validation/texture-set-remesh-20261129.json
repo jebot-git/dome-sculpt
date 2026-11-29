@@ -1,0 +1,118 @@
+{
+  "date": "2026-11-29",
+  "product": "0b52cf4ca8c6acefb9d940b4825a6ce09957ad78",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Real polygon texture-set IDs, protected material boundaries, independent writable rasters, native typed MToon and retained PBR paint and Bake. Standard GLB uses separate material primitives where the finite material proof succeeds.",
+  "release_regressions": {
+    "headless_reference": 29,
+    "Arc A770": 29
+  },
+  "additional_direct_UHD_cases": 5,
+  "scoped_ASan_UBSan_cases_with_leak_detection": 5,
+  "instrumented_units": [
+    "src/mesh-authoring.cpp",
+    "src/retopo-authoring.cpp",
+    "src/texture-sets.cpp",
+    "src/texture-set-export.cpp",
+    "tests/texture-set-source-export.cpp",
+    "tests/retopo-surface-heat.cpp"
+  ],
+  "selected_Arc_level_zero_dispatches": {
+    "prepared_PBR": {
+      "chart_projection": 14,
+      "bake_filter": 2,
+      "resident_paint_filter": 4
+    },
+    "native_MToon": {
+      "resident_paint_filter": 7,
+      "chart_projection": 34,
+      "source_role_filter": 26
+    }
+  },
+  "profiles": {
+    "pbr-plain": {
+      "direct_domain_checks": 217,
+      "files_sha256": {
+        "prepared-guide.dsculpt": "d290d6d5bbbda9cf60e820bf69bfaa92706ed8fd7636b24b2d8e9481e676d193",
+        "prepared-retopo.dsculpt": "fc69c9b1276784b145adb477a728c29bbf35c861d202be3c5cbf59f42099a8be",
+        "prepared-standard.glb": "fd08797998b5af00299891364467eafa0bcfc006f60d22804d61b60b9e0765cd",
+        "prepared-editable.glb": "07562bbde0dc9a40f6b1bf6367d396a32b70f5e05804e2a6248cf3b588712577"
+      }
+    },
+    "pbr-affine": {
+      "direct_domain_checks": 208,
+      "files_sha256": {
+        "prepared-guide.dsculpt": "c19e0c7c9ba8f027be63f6c8bdf40617ae35b85dd7a32860e777cad57c8a1270",
+        "prepared-retopo.dsculpt": "c9d1f89e546a40dff5dd3bcd83489ce9acc0a579f791edd759c51f4054f0527f",
+        "prepared-standard.glb": "d829242e808bc13b7b61dd8a331f6d65c768a1e4c0e8eaa24200a1889fec516a",
+        "prepared-editable.glb": "a3dad22a36e9834fad4727825d7f7726ae9da1bf6ffeb25bbfbbe0b96b46e876"
+      }
+    },
+    "toon-plain": {
+      "direct_domain_checks": 24,
+      "files_sha256": {
+        "mtoon-before.dsculpt": "403567ce1ac6a6593cbc2990d348dd9a41b108fdd78288178a20f815a420baa6",
+        "mtoon-retopo.dsculpt": "d5f0d0e174fb16e1567dbf87de1c65360ae602878899ef02b34f2092498eeb8b",
+        "mtoon-portable.glb": "d93fd968dd2de205c6ea47c4648523df88d3d5c0a9f0d6bcacbc9d3a5eeded85",
+        "mtoon-retopo.glb": "4c73de67571dcc34b89a4085d536869edaba277e55e526d716a6964286582c20"
+      }
+    },
+    "toon-affine": {
+      "direct_domain_checks": 24,
+      "files_sha256": {
+        "mtoon-before.dsculpt": "592706edc95844c599c9e41175b83340a426a123877d0b1f5d8a93885ea8f38f",
+        "mtoon-retopo.dsculpt": "ce65d208781d8425a55ce69941f7afd39c87ac28cb28a880d2dd41df1dd532aa",
+        "mtoon-portable.glb": "9d7a40247c91f2d5c9bfcbb052b8ee8988f3b797ba2f9d5b61f37b2c9a27b663",
+        "mtoon-retopo.glb": "2b1d9d2804da9d4df15cdf25f36f8a96fbf1d751691ac23b9888cdbd0c407491"
+      }
+    },
+    "toon-v0": {
+      "direct_domain_checks": 13,
+      "files_sha256": {
+        "mtoon-before.dsculpt": "bd69a13fe5c8d0305a86a09c8c3b6f8afb881deb4e61a6a5aa2d06cc4fbaa455",
+        "mtoon-retopo.dsculpt": "3cd7c3e28b44823f6216cd99f5e1377c9bdffb010937936b85c29e579f1d8d97"
+      }
+    }
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "files": 8,
+    "errors": 0,
+    "warnings": 0,
+    "scope": "Core glTF validator. Separate import tests check typed material ranges, normal/tangent ownership, winding and placed geometry."
+  },
+  "runtime": {
+    "prepared_PBR_nested_Wayland": {
+      "checks": 6,
+      "renderer": "Dome compositor renderer: vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))"
+    },
+    "native_MToon_nested_Wayland": {
+      "checks": 6,
+      "renderer": "Dome compositor renderer: vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))"
+    },
+    "prepared_PBR_synthetic_OpenXR": {
+      "checks": 16,
+      "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "acquires": 76,
+      "image_waits": 76,
+      "releases": 76,
+      "left_eye_nonblank": 37,
+      "right_eye_nonblank": 37
+    },
+    "native_MToon_synthetic_OpenXR": {
+      "checks": 16,
+      "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "acquires": 76,
+      "image_waits": 76,
+      "releases": 76,
+      "left_eye_nonblank": 37,
+      "right_eye_nonblank": 37
+    }
+  },
+  "remaining": [
+    "Unprepared raw multi-slot imports",
+    "Separately authored polygon corner colours",
+    "Portable MToon fields that fail the exact alpha or normal proof",
+    "Physical headset and AMD/NVIDIA qualification"
+  ]
+}

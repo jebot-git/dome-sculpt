@@ -141,6 +141,8 @@ MToon path carries shear and reflection in the emitted geometry and retains
 the scene hierarchy. Painted MToon fields whose alpha or normal behaviour
 cannot meet the portable error bounds still require Editable GLB.
 
+[Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)
+
 ## Implemented operations
 
 Each bounded iteration runs the enabled stages:
