@@ -1,0 +1,175 @@
+{
+  "date": "2026-11-29",
+  "product": "eae412b82a3b49b373893ee41f589906e8e4a47f",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Static native paired Core PBR and MToon 1.0, reflected material-set donors, and a standalone slanted donor reached by an off-axis cage. The selected GPU projects and filters both normal planes.",
+  "arc_release": {
+    "device": "Intel Arc A770",
+    "backend": "oneAPI Level Zero",
+    "application_sha256": "3fd6e0f5c38de7b3f868eb1a96fec951ff060ddaf96d984ca52893429cee3f06",
+    "passed": 22,
+    "seconds": 23.21,
+    "tests": [
+      "texture-set-paired-bake-projection",
+      "bake-cage-openxr",
+      "bake-recipes-openxr",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "native-paired-bake-donor",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon",
+      "refined-mtoon-paired-glb",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "bake-recipes",
+      "source-prepared-normal-bake",
+      "bake-projection-policy",
+      "source-advanced-normal-bake",
+      "texture-set-paired-bake-backfaces",
+      "source-artist-normal-bake",
+      "bake-policy-openxr",
+      "dome-sculpt-texture-set-baked-resolution",
+      "texture-set-paired-bake-standard-glb",
+      "bake-custom-cage",
+      "bake-polygon-cage",
+      "cpu-production-config-refused",
+      "application-missing-gpu"
+    ],
+    "log_sha256": "31c1d1c0c372cc5bc5f63e9d979b87b4afa512851d7b0ced278976b21516953f"
+  },
+  "headless_numerical_reference": {
+    "passed": 19,
+    "seconds": 3.66,
+    "tests": [
+      "texture-set-paired-bake-projection",
+      "dome-sculpt-texture-set-baked-resolution",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "source-advanced-normal-bake",
+      "source-prepared-normal-bake",
+      "source-artist-normal-bake",
+      "refined-mtoon-paired-glb",
+      "native-paired-bake-donor",
+      "texture-set-paired-bake-standard-glb",
+      "texture-set-paired-bake-backfaces",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "key-mirror-refinement-mtoon",
+      "cpu-production-config-refused",
+      "bake-recipes",
+      "bake-custom-cage",
+      "bake-polygon-cage",
+      "cpu-reference-install-refused",
+      "bake-projection-policy"
+    ],
+    "log_sha256": "e4d3c75c87f898032a56d389127121be0f2dfc4975184435dff7ef5fbfbaeff1"
+  },
+  "fixture_comparisons": {
+    "reflection": {
+      "texels": 14400,
+      "maximum_angular_error_radians": {
+        "core_pbr": 0.0110919,
+        "mtoon": 6.00685e-08
+      }
+    },
+    "cage": {
+      "texels": 3136,
+      "maximum_angular_error_radians": {
+        "core_pbr": 0.00311334,
+        "mtoon": 0.00391892
+      }
+    }
+  },
+  "fixture_checks": 19,
+  "glb": {
+    "native_files": {
+      "paired-cage-backface-editable.glb": "08c239a152d15ebfdfb309bb4bff43e8d0ad4618cb0ceaf6e3a8114d6b883b97",
+      "paired-cage-backface.dsculpt": "cec6c2913ffdbacf3764505360973fbc088c12cd5de51be852920010b99bf838",
+      "paired-cage-front.glb": "58fe810e92919af706cf4593a0a1f41364544e889c1e04a0f59f02c623a22958",
+      "reflected-members-baked.dsculpt": "579fb8e3fc8fb3203d56c5f4bd04efd88ceccb26bccc7680d3874df96dbfac8a",
+      "reflected-members-editable.glb": "b1b99eec525cad76b43091aff9cdb46aff8df7200234433b1510e200e0c726dd",
+      "reflected-members-interactive.dsculpt": "cb49c25567a4ce187675fe33228e66b58d56d8605ee7a18b37caddfd0fecfbd4"
+    },
+    "arc_and_headless_byte_identical": true,
+    "front_standard_has_two_normal_roles": true,
+    "backface_standard_refuses_atomically": true,
+    "editable_tangents_and_exact_native_state": true,
+    "khronos": {
+      "version": "2.0.0-dev.3.10",
+      "packages": {
+        "paired-cage-front.glb": {
+          "errors": 0,
+          "warnings": 0
+        },
+        "paired-cage-backface-editable.glb": {
+          "errors": 0,
+          "warnings": 0
+        },
+        "reflected-members-editable.glb": {
+          "errors": 0,
+          "warnings": 0
+        }
+      },
+      "report_sha256": "6aabfeb4da172bf9a8c9574f29ba2c96f8efa7bbbed67f33c730de9318547e74"
+    }
+  },
+  "wayland": {
+    "checks": 14,
+    "report_sha256": "76d9c1a321fb7ebafb13db55fcb68fa4dad9769a27a39bed99e8d8b52372bd94",
+    "gpu_material_batches": 2,
+    "project_matches_worker": true,
+    "ctrl_w_undo_redo_exact": true
+  },
+  "openxr": {
+    "checks": 19,
+    "report_sha256": "8db9e8a700c0b99f81c00866d60cf24da0f1a05d8d98954e50c120d010ab2980",
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "b43e05fdfccf47e6d08d9ccdd50cf1aea6e3cdcc429e7515ee6185a31ce1fde2",
+        "native_sha256": "579fb8e3fc8fb3203d56c5f4bd04efd88ceccb26bccc7680d3874df96dbfac8a",
+        "gpu_material_batches": 2
+      },
+      "cancel": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "e75822d24d58868080695f3f45ec0dbb9b2f0d4f23090caa293f3f427ee2029f",
+        "native_sha256": "cb49c25567a4ce187675fe33228e66b58d56d8605ee7a18b37caddfd0fecfbd4"
+      },
+      "focus": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "961ab855a4127f2ce64b0bd72e03873d9d29f3ca202e8a10d3d0c1c2afca0da6",
+        "native_sha256": "cb49c25567a4ce187675fe33228e66b58d56d8605ee7a18b37caddfd0fecfbd4",
+        "focus_losses": 1,
+        "focus_regains": 1
+      }
+    }
+  },
+  "scoped_sanitizers": {
+    "translation_units": [
+      "src/bake.cpp",
+      "src/source-maps.cpp",
+      "src/texture-set-export.cpp",
+      "tests/texture-set-resolution.cpp"
+    ],
+    "arc_asan_ubsan_sha256": "ce781410dfcbf96205bbd2bbd26c8117ccb64fb9892393762f60d818e0028728",
+    "headless_asan_ubsan_lsan_sha256": "ce781410dfcbf96205bbd2bbd26c8117ccb64fb9892393762f60d818e0028728"
+  },
+  "vendors": {
+    "compiled_host_units": [
+      "bake.cpp",
+      "source-maps.cpp",
+      "texture-set-export.cpp"
+    ],
+    "positive_hardware_execution": false
+  },
+  "remaining": [
+    "Prepared and retained-source back-face Bake",
+    "Retopology that preserves both face orientations with independent frames",
+    "Physical XR and positive AMD/NVIDIA hardware runs"
+  ]
+}

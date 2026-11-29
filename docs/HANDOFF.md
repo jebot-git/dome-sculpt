@@ -383,7 +383,6 @@ Arc fixture checked 2,840 interior texels with zero, partial and full coverage
 and a maximum normal error of 0.00655 radians. It also passed ordered
 multi-donor projection and atomic refusal on a single-role recipient.
 Native DomeD Wayland and synthetic OpenXR saved the same complete project.
-Back-face qualification remains open.
 [Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
 
 Native material sets can now donate and receive paired Bake normals. The
@@ -401,8 +400,28 @@ refusal when divergent roles would reach a single-role recipient. All 20
 selected Arc Release and 17 headless numerical tests pass, along with scoped
 ASan and UBSan on both builds and LeakSanitizer on the headless reference.
 The four changed Bake translation units compile for CUDA and ROCm. Prepared
-source members and back faces remain open.
+source members remain open.
 [Paired material-set Bake evidence](validation/paired-member-bake-20261129.json)
+
+When back-face projection is enabled, a native paired donor now follows
+each viewport material's normal convention. Core PBR reverses the complete
+shaded direction. MToon 1.0 reverses its normal and bitangent and preserves
+its tangent, for the intrinsic UV frame and the canonical Bake frame.
+Cage projection uses the actual cage direction for face classification,
+including when it approaches the donor from the opposite side from the
+target's normal. Reflected placement retains the effective winding.
+The worker's reflected material-set fixture checks 14,400 texels. A
+standalone off-axis cage checks 3,136 texels and exercises a rotated
+intrinsic MToon frame. Strict refusal, native Save/Open, Undo/Redo and
+Editable GLB retain both planes. Standalone paired Bakes with a neutral
+Core source now use the same Standard GLB proof as those with an intrinsic
+image. A direction outside that proof keeps its native authoring data and
+the Editable preview keeps its tangent stream. The selected Arc Release suite
+passed 22 tests. DomeD Wayland and synthetic OpenXR reproduced the worker's
+reflected project byte for byte. Khronos validation reported zero errors or
+warnings across three GLBs. Three changed host units compile for CUDA and
+ROCm. Prepared and retained-source back faces remain open.
+[Paired back-face Bake evidence](validation/paired-backface-bake-20261129.json)
 
 Standard GLB exports both normal maps from a static standalone native paired
 Bake. The selected GPU combines each intrinsic and baked direction with the
@@ -2685,7 +2704,7 @@ qualification and the new fixture lifetime comparison remain open.
 
 Inspect live units before taking action. Graphics, display and loader validation
 jobs take the common nonblocking lease, with no idle reservation. Confirmed
-CPU-only workflow checks can run concurrently in memory-bounded units. Record
+Headless CPU reference tests can run concurrently in memory-bounded units. Record
 comparative timings in their own controlled runs. The timing fixture `91a90a67`
 uses the same strict05 core, data, checks and resource limits.
 The strict native/software cohort passed 88,724 checks across the first 11 cases.
