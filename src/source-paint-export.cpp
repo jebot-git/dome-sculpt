@@ -539,14 +539,13 @@ void validate_baked_mtoon_color(const SculptObject &owner) {
 
 PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface &out,
     const PaintOverlayPacket &packet,Material &material,const std::function<bool()> &cancelled,
-    bool paired,bool common_color=false) {
+    bool paired,bool common_color=false,std::optional<std::array<float,3>> shade_factor={}) {
   const auto &paint=*owner.painted;
   const auto &maps=*paint.source_maps();
   const auto padding=EmissionExportAccess::writable_padding(paint);
   const auto r=paint.resolution();
   ProofWork work{cancelled};
-  std::optional<std::array<float,3>> shade_factor;
-  if(owner.material_bindings&&owner.material_bindings->has_mtoon&&mtoon_shared_shade(*owner.material_bindings)){
+  if(!shade_factor&&owner.material_bindings&&owner.material_bindings->has_mtoon&&mtoon_shared_shade(*owner.material_bindings)){
     const auto shade=owner.material_bindings->material.parameters.shade_color;
     shade_factor=std::array{shade.x,shade.y,shade.z};
   }
@@ -1047,8 +1046,10 @@ void prepared_bake_hdr_export(const SculptObject &owner,ObjectSurface &out,Emiss
       // Shade needs the common contribution, independent of the resolved
       // PBR vertex tint. Alpha still comes from the exact native composite.
       material.alpha=Material::AlphaMode::Opaque;
-      auto packet=PaintOverlayFactory::capture_paired_bake(paint,{},cancelled);
-      auto atlas=compile_baked_hdr_atlas(owner,out,*packet,material,cancelled,true,true);
+      auto packet=PaintOverlayFactory::capture_paired_bake(paint,paint.normal_projection(),cancelled);
+      const auto factors=entry.authored_mtoon?
+          std::optional{mtoon_bake_shade_factors(binding,material.color).atlas}:std::nullopt;
+      auto atlas=compile_baked_hdr_atlas(owner,out,*packet,material,cancelled,true,true,factors);
       sources->normal=portable_texture(std::move(atlas.core_normal));
       entry.prepared_mtoon_normal=portable_texture(std::move(atlas.normal));
       entry.prepared_mtoon_shade=portable_texture(std::move(atlas.shade));

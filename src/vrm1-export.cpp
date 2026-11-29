@@ -11,6 +11,7 @@
 #include "native-authoring-attach.hpp"
 #include "texture-set-surface.hpp"
 #include "source-rigid-pose.hpp"
+#include "mtoon-role-sampling.hpp"
 #include <set>
 #include <bit>
 namespace dome::detail {
@@ -81,8 +82,9 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
                 "node extension has no typed reference remapper");
   struct ExpressionLayerIdentity {int source,lower,upper;bool forward_uv,shade_alias;std::array<float,3> shade_divisor;};
   std::vector<ExpressionLayerIdentity> expression_layers;
+  std::map<int,std::array<float,3>> baked_shade_scales;
   std::set<int> uv_expression_materials, color_expression_materials;
-  std::set<int> base_expressions,shade_expressions,emission_expressions;
+  std::set<int> base_expressions,emission_expressions;
   const auto &vrm = original.at("extensions").at("VRMC_vrm");
   if (vrm.contains("expressions"))
     for (const char *table : {"preset", "custom"})
@@ -97,7 +99,6 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
               const auto &type=bind.at("type");
               color_expression_materials.insert(material);
               if(type=="color")base_expressions.insert(material);
-              if(type=="shadeColor")shade_expressions.insert(material);
               if(type=="emissionColor")emission_expressions.insert(material);
             }
         }
@@ -127,9 +128,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     const auto *prepared=prepared_bake(object.id);
     if(prepared)
-      require(!base_expressions.contains(source_material)&&
-              (!shade_expressions.contains(source_material)||!prepared->prepared_mtoon_shade.image),
-              "compiled Bake colour expressions require an exact contribution adapter");
+      require(!base_expressions.contains(source_material),
+              "compiled Bake base colour expressions require an exact contribution adapter");
     if (uv_expression_materials.contains(appearance.source_material)) {
       require(
           !object.paint_sampling_attachment &&
@@ -486,6 +486,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
                 "prepared Bake lost its directly emitted MToon material");
         if(source_material.contains("extras"))material["extras"]=source_material.at("extras");
         identities.materials.at(size_t(a.source_material)).push_back(id);
+        if(prepared->prepared_mtoon_shade.image)
+          baked_shade_scales.emplace(id,mtoon_bake_shade_factors(*object.material_bindings,object.material.color).atlas);
       };
       require(!emitted.prepared_mtoon_variant&&
               bool(emitted.prepared_mtoon_back_material)==bool(prepared->prepared_mtoon_back_normal.image),
@@ -686,6 +688,24 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (auto &extension : extensions.items())
     j["extensions"][extension.key()] = std::move(extension.value());
   remap_vrm1_constraints(j, source, identities, options.cancelled);
+  if(!baked_shade_scales.empty()){
+    auto &metadata=j["extensions"]["VRMC_vrm"];
+    if(auto definitions=metadata.find("expressions");definitions!=metadata.end())
+      for(const auto *table:{"preset","custom"})if(definitions->contains(table))
+        for(auto &expression:definitions->at(table))if(expression.contains("materialColorBinds"))
+          for(auto &bind:expression.at("materialColorBinds")){
+            stop(options);
+            if(bind.at("type")!="shadeColor")continue;
+            const auto scale=baked_shade_scales.find(bind.at("material").get<int>());
+            if(scale==baked_shade_scales.end())continue;
+            auto &target=bind.at("targetValue");
+            for(size_t k=0;k<scale->second.size();++k){
+              const double value=target.at(k).get<double>()/scale->second[k];
+              require(std::isfinite(value)&&std::abs(value)<=1e20,"compiled Bake shade expression exceeds finite representation");
+              target[k]=value;
+            }
+          }
+  }
   if(!expression_layers.empty()){
     auto &definitions=j["extensions"]["VRMC_vrm"]["expressions"];
     for(const auto *table:{"preset","custom"})if(definitions.contains(table))for(auto &expression:definitions[table]){

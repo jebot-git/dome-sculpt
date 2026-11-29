@@ -467,8 +467,19 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
   if(detail::mtoon_shared_shade(*object.material_bindings)){
    const auto &toon=authored.at("extensions").at("VRMC_materials_mtoon");
    const auto &shade=toon.at("shadeMultiplyTexture");
-   if(!same_atlas(shade)||toon.value("shadeColorFactor",std::array{1.f,1.f,1.f})!=std::array{1.f,1.f,1.f})
+   constexpr std::array compiled_factor{1.f,1.f,1.f};
+   const auto factor=toon.value("shadeColorFactor",compiled_factor);
+   // Older packages embedded the neutral factor in every channel.
+   const bool factored=typed&&detail::prepared_vrm1_bake_material(object)&&
+       factor==detail::mtoon_bake_shade_factors(*object.material_bindings,object.material.color).neutral;
+   if(!same_atlas(shade)||(factor!=compiled_factor&&!factored))
     throw std::invalid_argument("Prepared MToon1 Bake lost its compiled shared-shade atlas");
+   if(primitives.size()==2){
+    const auto back=back_mtoon_material(j,primitives.at(1),typed);
+    const auto &back_toon=j.at("materials").at(back).at("extensions").at("VRMC_materials_mtoon");
+    if(back_toon.at("shadeMultiplyTexture")!=shade||back_toon.value("shadeColorFactor",compiled_factor)!=factor)
+     throw std::invalid_argument("Prepared MToon1 Bake sides must share the shade atlas and factor");
+   }
   }
  }
  const auto &info=material.at("emissiveTexture");

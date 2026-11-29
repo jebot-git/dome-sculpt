@@ -18,6 +18,7 @@
 #include "raw-source-emission.hpp"
 #include "native-authoring-compiler.hpp"
 #include "normal-frame-export.hpp"
+#include "mtoon-role-sampling.hpp"
 #include "vrm1-normal-export.hpp"
 #include "prepared-color-state.hpp"
 #include "current-colors.hpp"
@@ -1293,6 +1294,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(shade.image){
       typed.textures[size_t(MToonSlot::Shade)].index=-1;
       effective.shade_color={1,1,1};
+      if(direct&&resolved_color){
+        const auto factors=mtoon_bake_shade_factors(binding,current.color).neutral;
+        effective.shade_color={factors[0],factors[1],factors[2]};
+      }
     }
     if(baked_normal){
       typed.textures[size_t(MToonSlot::Normal)].index=-1;

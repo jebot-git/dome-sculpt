@@ -13,6 +13,8 @@
 #include "dome/texture-sets.hpp"
 #include "import-authoring-fixtures.hpp"
 #include "emission-package.hpp"
+#include "emission-paint-access.hpp"
+#include "paint-overlay-sample.hpp"
 #include "source4-baked.hpp"
 #include "source-bake-normal.hpp"
 #include "source-skin-world.hpp"
@@ -115,9 +117,11 @@ uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
   return uint32_t(bytes[offset])|(uint32_t(bytes[offset+1])<<8)|
       (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
 }
+constexpr std::array shade_happy{.71f,.65f,.29f,1.f};
+constexpr std::array shade_custom{.46f,.33f,.82f,1.f};
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
                         bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false,
-                        bool avatar_bake=false) {
+                        bool avatar_bake=false,bool shade_expression=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -143,6 +147,16 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
     material["extras"]=Json::array({"authored material data",17});
     material.at("pbrMetallicRoughness")["baseColorTexture"]={{"index",0}};
     material["emissiveTexture"]={{"index",2}};
+    if(shade_expression){
+      auto &toon=material.at("extensions").at("VRMC_materials_mtoon");
+      toon["shadeMultiplyTexture"]=material.at("pbrMetallicRoughness").at("baseColorTexture");
+      toon["shadeColorFactor"]={.0001f,0,.64f};
+      material["pbrMetallicRoughness"]["baseColorFactor"]={.73f,.56f,.81f,1.f};
+      happy["materialColorBinds"].push_back({{"material",0},{"type","shadeColor"},{"targetValue",shade_happy}});
+      auto &expressions=fixture.j["extensions"]["VRMC_vrm"]["expressions"];
+      expressions["custom"]["shadowControl"]["materialColorBinds"]={
+          {{"material",0},{"type","shadeColor"},{"targetValue",shade_custom}}};
+    }
   }
   if(!keep_colors)for(auto &mesh:fixture.j.at("meshes"))for(auto &part:mesh.at("primitives"))
     part.at("attributes").erase("COLOR_0");
@@ -187,6 +201,71 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   check(paint.end_stroke(),"Paint on the original writable atlas gives the posed Bake an independent editable layer to keep");
   return std::move(imported.scene);
 }
+void verify_prepared_avatar_shade(const Scene &scene,const Json &gltf,std::span<const uint8_t> bytes,
+    const Json &front,const Json &back,size_t front_id,size_t back_id) {
+  const auto &object=scene.active();
+  const auto &paint=*object.painted;
+  const auto source_shade=object.material_bindings->material.parameters.shade_color;
+  const auto &expressions=gltf.at("extensions").at("VRMC_vrm").at("expressions");
+  const auto &a=front.at("extensions").at("VRMC_materials_mtoon");
+  const auto &b=back.at("extensions").at("VRMC_materials_mtoon");
+  check(a.at("shadeMultiplyTexture")==b.at("shadeMultiplyTexture")&&
+        a.at("shadeColorFactor")==b.at("shadeColorFactor")&&a.at("shadeColorFactor").at(1)==0,
+        "Both MToon sides retain one shared shade coefficient atlas and a neutral zero channel");
+  const auto targets=[&](const Json &expression,size_t material){
+    const auto &binds=expression.at("materialColorBinds");
+    const auto bind=std::ranges::find_if(binds,[&](const auto &item){return item.at("material")==material&&item.at("type")=="shadeColor";});
+    if(bind==binds.end())throw std::runtime_error("Prepared avatar lost an authored shade binding");
+    return bind->at("targetValue").get<std::array<double,4>>();
+  };
+  const auto &happy=expressions.at("preset").at("happy"),&custom=expressions.at("custom").at("shadowControl");
+  const auto happy_factor=targets(happy,front_id),custom_factor=targets(custom,front_id);
+  check(happy_factor==targets(happy,back_id)&&custom_factor==targets(custom,back_id)&&
+        happy_factor[1]>1&&happy_factor[3]==1&&custom_factor[3]==1,
+        "Preset and custom shade bindings reach both sides with their scaled RGB and original alpha");
+  const auto &texture=gltf.at("textures").at(a.at("shadeMultiplyTexture").at("index").get<size_t>());
+  const auto &image=gltf.at("images").at(texture.at("source").get<size_t>());
+  const auto &view=gltf.at("bufferViews").at(image.at("bufferView").get<size_t>());
+  const auto offset=28+word(bytes,12)+view.value("byteOffset",size_t(0));
+  const auto shade=decode_projection_png(bytes.subspan(offset,view.at("byteLength").get<size_t>()));
+  const auto resolution=paint.resolution();
+  check(shade.width==resolution&&shade.height==resolution,"Expression shade uses the existing Bake atlas resolution");
+  const auto packet=detail::PaintOverlayFactory::capture_paired_bake(paint,paint.normal_projection());
+  const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+  const auto &source=paint.source_maps()->color;
+  const auto initial=a.at("shadeColorFactor").get<std::array<double,3>>();
+  const std::array original{source_shade.x,source_shade.y,source_shade.z};
+  constexpr std::array weights{std::array{0.,0.},std::array{1.,0.},std::array{0.,1.},std::array{.4,.6},std::array{.8,.7}};
+  const auto linear=[](double srgb){return srgb<=.04045?srgb/12.92:std::pow((srgb+.055)/1.055,2.4);};
+  size_t uncovered=0,partial=0,full=0;
+  double error=0,green=0;
+  for(size_t texel=0;texel<padding.size();++texel){
+    if(padding[texel]!=int32_t(texel))continue;
+    const auto uv=detail::EmissionExportAccess::writable_source_uv(paint,paint.mesh().uv,texel);
+    const auto background=sample_source_texture(source,uv[0],uv[1],true);
+    const auto contribution=detail::sample_overlay_texel_owner(*packet,texel,false).values;
+    const auto cover=paint.baked()->coverage.at(texel);
+    uncovered+=cover==0;
+    partial+=cover>0&&cover<255;
+    full+=cover==255;
+    for(size_t channel=0;channel<3;++channel){
+      const auto base=object.material.color[channel];
+      const double coefficient=background[channel]*(1.-contribution[3][0])+contribution[0][channel]/(base==0?1:base);
+      const double sampled=linear(shade.rgba.at(4*texel+channel)/255.);
+      for(const auto &weight:weights){
+        const auto evaluate=[&](double rest,double target_a,double target_b){return rest+weight[0]*(target_a-rest)+weight[1]*(target_b-rest);};
+        const auto expected=coefficient*evaluate(original[channel],shade_happy[channel],shade_custom[channel]);
+        const auto actual=sampled*evaluate(initial[channel],happy_factor[channel],custom_factor[channel]);
+        error=std::max(error,std::abs(actual-expected));
+        if(channel==1)green=std::max(green,actual);
+      }
+    }
+  }
+  std::cout<<"PREPARED_SHADE_ERROR "<<error<<" green_peak="<<green<<" uncovered="<<uncovered
+           <<" partial="<<partial<<" full="<<full<<std::endl;
+  check(error<.009&&green>.1&&uncovered>0&&partial>0&&full>0,
+        "Independent shade evaluation preserves mixed expression weights and activates the zero channel across Bake coverage");
+}
 void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out){
   auto scene=baked.snapshot();
   const auto source=scene.active().appearance->asset;
@@ -227,6 +306,8 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out)
     for(const auto material:{front,back})
       check(std::ranges::any_of(happy.at("materialColorBinds"),[&](const auto &bind){return bind.at("material")==material&&bind.at("type")=="rimColor";}),
             "The authored rim expression targets each emitted MToon side");
+    if(metadata.at("expressions").contains("custom")&&metadata.at("expressions").at("custom").contains("shadowControl"))
+      verify_prepared_avatar_shade(scene,gltf,bytes,a,b,front,back);
     check(std::ranges::any_of(happy.at("morphTargetBinds"),[&](const auto &bind){return bind.at("node")==node_id&&bind.at("index")==0;})&&
           std::ranges::any_of(metadata.at("firstPerson").at("meshAnnotations"),[&](const auto &entry){return entry.at("node")==node_id;})&&
           metadata.contains("lookAt")&&gltf.at("extensions").contains("VRMC_springBone"),
@@ -853,6 +934,9 @@ int main(int argc,char **argv) try {
   const auto avatar=out/"prepared-bake-avatar";
   std::filesystem::create_directories(avatar);
   verify_color_bake(import_bake_scene(argv[1],avatar,true,false,true,true),avatar,false,true,true,true);
+  const auto shade=out/"prepared-bake-avatar-shade";
+  std::filesystem::create_directories(shade);
+  verify_color_bake(import_bake_scene(argv[1],shade,true,false,true,true,true),shade,false,true,true,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});
