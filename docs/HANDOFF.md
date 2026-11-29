@@ -235,12 +235,19 @@ coverage. Its separate emissive texture carries fixed HDR paint. The
 selected GPU resolves the original editable layer coefficients. The
 compiler bounds linear-radiance error between texels after alpha and RGB
 filtering, and retains the original source texture and expression targets.
-This representation requires an opaque, outline-free original with
-constant base RGB, unit vertex alpha and compatible UV expression targets.
-Editable recovers the original single native mesh with exact layers. Explicit
-HDR transfer to a new atlas, other simultaneously painted material roles,
-varying base RGB in the blended path, moving cutouts, topology changes,
-arbitrary affine placements, later poses and outline lighting remain open.
+This representation requires an opaque, outline-free original with unit
+vertex alpha and compatible UV expression targets. Patterned base colour can
+now be projected onto the existing coverage atlas if the base sampling
+stays fixed and uses linear filtering without mipmaps. The selected GPU
+samples the original image, including its UV transform and wrap modes. The
+exporter certifies coverage-weighted RGB error between texels while the
+opaque primitive keeps its original image and transform. An excessively
+fine source pattern preserves the previous destination on refusal.
+Editable recovers the original single native mesh with exact layers.
+Explicit HDR transfer to a new atlas, other simultaneously painted material
+roles, moving or mipmapped patterned base colour, moving cutouts, topology
+changes, arbitrary affine placements, later poses and outline lighting
+remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -260,6 +267,7 @@ arbitrary affine placements, later poses and outline lighting remain open.
 [VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
 [VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
 [VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
+[VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

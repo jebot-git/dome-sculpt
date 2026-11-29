@@ -1,0 +1,156 @@
+{
+  "date": "2026-11-29",
+  "product": "358ab42aba527c1a7dffc045b4d0792630ecdde0",
+  "scope": "Standard and Editable VRM 1.0 with independent source emission motion, fixed FLOAT HDR paint and a spatially varying stationary base image.",
+  "gltf_linear_sampling_reference": "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#material-pbrmetallicroughness-basecolortexture",
+  "fixture": {
+    "source_sha256": "05afcc7719cff8757611dfac702ee1e6a884e4dd1a66729d0789ea6c2d6be45a",
+    "authored_base_image_size": [
+      3,
+      2
+    ],
+    "writable_atlas_size": [
+      64,
+      64
+    ],
+    "source_uv_rotation_radians": 0.1875,
+    "source_wrap_s": "REPEAT",
+    "source_wrap_t": "MIRRORED_REPEAT",
+    "source_minification": "LINEAR",
+    "source_magnification": "LINEAR",
+    "upper_base_rgb_and_coverage_sampling": "The selected GPU samples authored RGB through its UV transform. The new RGBA image retains the independent paint alpha and uses a fixed inverse UV set. The lower primitive retains the original image and transform.",
+    "continuous_certificate": "Each paint-visible triangle is split at both sampling grids. Degree-two Bernstein coefficients enclose the linear RGB difference. The cell maximum paint alpha bounds the weighted contribution.",
+    "rejects_excessive_rgb_error_of_stationary_127_by_113_checkerboard": true,
+    "rejects_moving_pattern_and_mipmapped_pattern_with_prior_file_intact": true
+  },
+  "portable_exports": {
+    "painted-hdr-patterned-base-standard.vrm": {
+      "sha256": "69c3d26088d7596cb4eb1f1c45241dbf7d48031e23ca966f49048c2dc2f8d1b6",
+      "fractional_surface_samples_with_coverage": 247,
+      "maximum_sampled_coverage_weighted_linear_rgb_error": 0.00160029,
+      "coverage_weighted_linear_rgb_certificate": 0.00491886,
+      "sampled_red_channel_range": 0.269199,
+      "khronos_validation_errors": 0,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    },
+    "painted-hdr-patterned-base-editable.vrm": {
+      "sha256": "e8b09111262d011a5321563b8a2960491f08c6cce02c081da5d6810111460796",
+      "fractional_surface_samples_with_coverage": 247,
+      "maximum_sampled_coverage_weighted_linear_rgb_error": 0.00160029,
+      "coverage_weighted_linear_rgb_certificate": 0.00491886,
+      "sampled_red_channel_range": 0.269199,
+      "khronos_validation_errors": 0,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    }
+  },
+  "independently_parsed_vrm_vs_native_rgba32f": {
+    "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)": [
+      {
+        "preset_happy_and_paintedHDR_weight": 0.0,
+        "uvAgain_weight": 0.0,
+        "compared_pixels": 5032,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0133953,
+        "mean_linear_rgb_error": 9.79317e-05,
+        "native_peak_linear_radiance": 8.87426,
+        "maximum_portable_response": 0.0
+      },
+      {
+        "preset_happy_and_paintedHDR_weight": 0.37,
+        "uvAgain_weight": 0.23125,
+        "compared_pixels": 5128,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0145764,
+        "mean_linear_rgb_error": 0.000100294,
+        "native_peak_linear_radiance": 8.68668,
+        "maximum_portable_response": 2.44503
+      },
+      {
+        "preset_happy_and_paintedHDR_weight": 1.0,
+        "uvAgain_weight": 0.625,
+        "compared_pixels": 5231,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0127156,
+        "mean_linear_rgb_error": 9.67821e-05,
+        "native_peak_linear_radiance": 8.55002,
+        "maximum_portable_response": 5.86482
+      }
+    ],
+    "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)": [
+      {
+        "preset_happy_and_paintedHDR_weight": 0.0,
+        "uvAgain_weight": 0.0,
+        "compared_pixels": 5032,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0133953,
+        "mean_linear_rgb_error": 9.79321e-05,
+        "native_peak_linear_radiance": 8.87426,
+        "maximum_portable_response": 0.0
+      },
+      {
+        "preset_happy_and_paintedHDR_weight": 0.37,
+        "uvAgain_weight": 0.23125,
+        "compared_pixels": 5128,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0145764,
+        "mean_linear_rgb_error": 0.000100294,
+        "native_peak_linear_radiance": 8.68668,
+        "maximum_portable_response": 2.44503
+      },
+      {
+        "preset_happy_and_paintedHDR_weight": 1.0,
+        "uvAgain_weight": 0.625,
+        "compared_pixels": 5231,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0127156,
+        "mean_linear_rgb_error": 9.67821e-05,
+        "native_peak_linear_radiance": 8.55002,
+        "maximum_portable_response": 5.86482
+      }
+    ]
+  },
+  "regressions": {
+    "intel_arc_a770_oneapi_release_ctest": 3,
+    "headless_cpu_reference_ctest": 7,
+    "intel_uhd_770_focused_checks": 175,
+    "scoped_asan_ubsan_lsan": {
+      "focused_checks": 175,
+      "instrumented_library_units": [
+        "emission-export.cpp",
+        "vrm1-emission-base.cpp",
+        "vrm1-export.cpp"
+      ]
+    },
+    "previous_constant_base_standard_and_editable_exports_byte_identical": true
+  },
+  "domed_nested_wayland_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_arc_a770_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export writes one independent blended HDR layer with its own UV channel",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}

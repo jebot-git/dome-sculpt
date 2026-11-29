@@ -128,14 +128,18 @@ when the folded source emission is unchanged and the exported paint atlas
 has an inverse coordinate set for each shared nonzero target or an invariant
 axis where targets conflict. The source rim and normal retain their own
 texture transforms and the relative UV motion. When one texture cannot
-represent both contributions, an opaque, outline-free source with constant
-base RGB and unit vertex alpha can keep its animated original role and add
+represent both contributions, an opaque, outline-free source with unit
+vertex alpha can keep its animated original role and add
 an independently blended HDR paint primitive. Both VRM export modes reuse
 the exact geometry, skin and morph accessors. Compatible UV targets leave
 only the paint textures fixed. The selected GPU resolves the native FLOAT
 paint and coverage, and the compiler bounds continuous linear-radiance
-error before export. Editable restores the original Scene. Varying base RGB
-in the blended path, explicit HDR raster transfer, simultaneous painting of
+error before export. For a stationary patterned base with linear sampling
+and no mipmaps, the GPU projects base RGB onto the paint coverage image.
+The continuous certificate covers the contribution of that RGB between the
+atlas and source texel boundaries. The opaque primitive keeps its exact
+source texture. Editable restores the original Scene. Moving or mipmapped
+patterned base RGB, explicit HDR raster transfer, simultaneous painting of
 other material roles, moving cutouts, independent base-colour contributions,
 outline lighting, transfers to new topology, arbitrary affine placement and
 later pose changes require further work.
@@ -158,6 +162,7 @@ later pose changes require further work.
 [VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
 [VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
 [VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
+[VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
