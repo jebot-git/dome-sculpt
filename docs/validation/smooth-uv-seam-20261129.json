@@ -1,0 +1,243 @@
+{
+  "date": "2026-11-29",
+  "product": "5b9f893df2327f8a903d7aa1328b374d9cdc16da",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Standalone retained native MToon patch with local blended skin and a curved shape key. Native UV seam, Scale, Rotate and Pack before cold Open and Bake.",
+  "posed_frame": {
+    "previous_max_normal_vector_distance": 0.0315856,
+    "current_max_normal_vector_distance": 0.0,
+    "evaluated_positions_exact": true,
+    "mikk_tangents_exact": true,
+    "detached_controls": [
+      "separate morph delta",
+      "separate active skin weights"
+    ]
+  },
+  "actual_arc_pixels": [
+    {
+      "baked": true,
+      "shading": "MToon",
+      "covered_pixels": 2319,
+      "max_rgba8_delta": 0
+    },
+    {
+      "baked": true,
+      "shading": "PBR",
+      "covered_pixels": 2319,
+      "max_rgba8_delta": 0
+    },
+    {
+      "baked": false,
+      "shading": "MToon",
+      "covered_pixels": 2319,
+      "max_rgba8_delta": 0
+    },
+    {
+      "baked": false,
+      "shading": "PBR",
+      "covered_pixels": 2319,
+      "max_rgba8_delta": 0
+    }
+  ],
+  "masked_projection": {
+    "interior_texels": 1074,
+    "protected_zero_material_texels": 116,
+    "maximum_normal_error_radians": 0.00436674,
+    "four_samples": true,
+    "cage_rays": true
+  },
+  "arc_release": {
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "passed": 76,
+    "tests": [
+      "source-retained-bake-retopology",
+      "texture-set-paired-bake-projection",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "deformable-paired-bake-uv",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "native-paired-bake-donor",
+      "bake-cage-caller-admission",
+      "curved-retained-paint-seam-render",
+      "deformable-paired-bake-uv-render",
+      "source-resolved-bake-editing",
+      "retopology-affine",
+      "key-mirror-refinement-retopology",
+      "shapekey-authoring",
+      "source-prepared-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "texture-set-retained-bake-source",
+      "uv-authoring",
+      "bake-recipes",
+      "retopology-save-handoff",
+      "key-uv-commutation",
+      "rig-editing",
+      "source-prepared-normal-bake",
+      "bake-projection-policy",
+      "native-paint32-export",
+      "retopology-mixed-float-normal-mtoon-native",
+      "native-paint32-render",
+      "weight-authoring",
+      "native-retained-paint-resolution",
+      "rig-authoring",
+      "vrm1-source-export",
+      "retopology-authoring",
+      "key-mirror-refinement-mtoon-retopology",
+      "texture-set-retained-retopology-affine",
+      "source-uv-bake",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "retopology-imported-mtoon-mixed-ldr",
+      "texture-set-paired-bake-backfaces",
+      "texture-set-retained-retopology-plain",
+      "retopology-mtoon-bounded",
+      "source-prepared-normal-bake-backfaces",
+      "native-paint32-skin-export",
+      "retopology-imported-mtoon-tinted",
+      "retopology-first-material-posed-affine",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-affine",
+      "retopology-first-material-posed-plain",
+      "retopology-mtoon-detached",
+      "retopology-baked-mtoon-native",
+      "retopology-prepared-affine",
+      "source-paired-bake-uv",
+      "retopology-prepared-plain",
+      "bake-custom-cage",
+      "uv-accepted-save",
+      "retopology-first-prepared-posed-affine",
+      "retopology-mtoon-v0",
+      "bake-polygon-cage",
+      "retopology-imported-prior-bake",
+      "normal-uv-document",
+      "retopology-imported-pbr",
+      "cpu-production-config-refused",
+      "native-paint-sampling-transitions",
+      "retopology-first-prepared-posed-plain",
+      "skin-affine-export",
+      "shapekey-document",
+      "application-missing-gpu",
+      "uv-worker-cancellation",
+      "rig-rest-pose",
+      "native-paint-sampling",
+      "compute-missing-gpu",
+      "uv-workflow",
+      "normal-frame-export",
+      "shapekey-sculpt",
+      "affine-export"
+    ],
+    "fltk_dir": "/opt/fltk-vr/toolkit/share/fltk",
+    "cpu_reference": false,
+    "application_sha256": "4b7d8ea24200aadea4c2f67b82d4da33111d03f6bc0f6a5ff53bfc2ee48ed7cb",
+    "log_sha256": "c22de736c73c7ed2137dc8f774e6848bf5071079fdfbcaedc4998dac5a1cbcc2"
+  },
+  "gpu_only_admission": {
+    "production_tests": [
+      "cpu-production-config-refused",
+      "application-missing-gpu",
+      "compute-missing-gpu"
+    ],
+    "cpu_reference_install_refused": true,
+    "install_test_log_sha256": "4e4b745d2de181b1a6829f87f49a80da7250e99791b06c6d3611bd20b7466e1a"
+  },
+  "headless_reference": {
+    "passed": 4,
+    "log_sha256": "e64fed5ec921369ae4712ff686b8e4ee3346d432a17405936da7a6eb7447c2d2"
+  },
+  "exact_arc_and_reference_artifacts": {
+    "smooth-seam-before.dsculpt": "660dbee312f37db5acaf25f0c5a6f07084dbcbcc1724cfde70fc627313c61937",
+    "posed-rebake-input.dsculpt": "db32985ac28fd34ff91b64f46e9db2d28904f3a4f21c35213172f371d7621111",
+    "posed-rebake-interactive.dsculpt": "dca2d493f1038950f4d306fd739b87ffa8640b175d5069b9abfa1dad4f5bbec0",
+    "posed-rebake-result.dsculpt": "fff34911205d0b76298c5c9f3ceab0a1c221dc72ea430f6ad14c3c5e5be10f5d",
+    "posed-rebake-resized.dsculpt": "ee987c2934080e2ac8f3ba4a9f852d4b85ca45ab2ad2f2a5decc4f603fee3e30",
+    "posed-rebake-resized-editable.glb": "04e74c21d8cd4cc27bdad708c13df528637f63a4eb8f986bc11e68a100aafd81"
+  },
+  "nested_domed_wayland": {
+    "passed": 14,
+    "report_sha256": "76d9c1a321fb7ebafb13db55fcb68fa4dad9769a27a39bed99e8d8b52372bd94",
+    "exact_accepted_project_sha256": "fff34911205d0b76298c5c9f3ceab0a1c221dc72ea430f6ad14c3c5e5be10f5d"
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "saved_project_sha256": "fff34911205d0b76298c5c9f3ceab0a1c221dc72ea430f6ad14c3c5e5be10f5d"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "saved_project_sha256": "dca2d493f1038950f4d306fd739b87ffa8640b175d5069b9abfa1dad4f5bbec0"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "saved_project_sha256": "dca2d493f1038950f4d306fd739b87ffa8640b175d5069b9abfa1dad4f5bbec0"
+      }
+    },
+    "physical_headset": false,
+    "report_sha256": "fe4a99a751fc1d18b7d8d4fd7787aa5c99693869cdaf0156a82aaa3d1b293c72",
+    "gpu_bake_trace_sha256": "9dfe7b9cceb9030944bc75044e34c75945c8c4742d51c9de2bcd7af6c879780f"
+  },
+  "scoped_sanitizers": {
+    "translation_units": [
+      "rig.cpp",
+      "deformation.cpp",
+      "native-paint-sampling.cpp",
+      "test fixture"
+    ],
+    "backends": {
+      "arc": {
+        "checks": 83,
+        "leak_detection": false,
+        "log_sha256": "75d7fbd86867e11b77c436531a2dc4552be73028f567f9b6c9e111c5648fe364"
+      },
+      "headless": {
+        "checks": 83,
+        "leak_detection": true,
+        "log_sha256": "75d7fbd86867e11b77c436531a2dc4552be73028f567f9b6c9e111c5648fe364"
+      }
+    }
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "host_translation_units": [
+        "rig.cpp",
+        "deformation.cpp",
+        "native-paint-sampling.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "830c133c97e367c0284a94c0450d6cc4a198b50cfb816ffbd605818e40b13fa7"
+    },
+    "rocm": {
+      "host_translation_units": [
+        "rig.cpp",
+        "deformation.cpp",
+        "native-paint-sampling.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "6b7621f5c700999afdc2d280bb9e1d2a923bdd6ea52c09245981c27581a9a2d4"
+    }
+  },
+  "editable_glb": {
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "exact_native_reopen": true,
+    "warnings": [
+      "NODE_SKINNED_MESH_NON_ROOT"
+    ],
+    "report_sha256": "0a1ce73a6b08706f7e76e1cbcc6b97b3264e62600522b09e9f75f107e241d33a"
+  },
+  "remaining": [
+    "Placed linked source-rig Bake targets",
+    "Shape-key authoring on the already retained typed patch",
+    "Portable blended-skin Bake normal exports",
+    "Physical headset and positive NVIDIA and AMD hardware runs"
+  ]
+}

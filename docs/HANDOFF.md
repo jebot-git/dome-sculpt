@@ -467,10 +467,22 @@ maps and material coverage on the original cells. The saved recipe works
 after resizing and reopening. The native material archive also reopens these
 paired Bake histories when the project contains no prepared-normal records.
 Linked source rig poses need their own verified Bake target evaluation.
-A curved shape-key audit found a 0.0316-radian normal change at UV split
-vertices with identical evaluated positions. Bake follows the displayed
-frame. Preserving smooth normal continuity across the split remains open.
 [Posed retained Bake evidence](validation/posed-retained-rebake-20261129.json)
+
+Curved shape keys now preserve the smooth frame across authored UV seams on
+retained native MToon patches. Area-weighted face normals accumulate in
+original corner order before skinning. Copies share the result when their
+original vertex, evaluated position and active skin rows agree. Separate
+original vertices and independently deformed copies retain their own normals.
+The viewport, paint projection and Bake use the same posed evaluation. The
+curved fixture compares original and split positions, normals and Mikk
+tangents after a nonuniform blended skin pose and cold Open.
+It also reopens the unsplit paired Bake archive without a retained material
+history. Intel Arc rendered identical MToon and PBR pixels across the UV edit,
+with and without the Bake. The optimized oneAPI build passed all 76 selected
+tests. Nested DomeD and synthetic OpenXR reproduced the same saved result.
+Shape-key authoring after retention still needs integration with this evaluator.
+[Curved retained UV seam evidence](validation/smooth-uv-seam-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters
