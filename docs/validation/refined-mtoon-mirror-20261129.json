@@ -1,0 +1,201 @@
+{
+  "date": "2026-11-29",
+  "product": "0518fb53a819c356da5c4d8b57e7083f7bc3cc65",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Refined surface Mirror of imported MToon 1.0 glTF primitives with representable normal frames and original UV0 or UV1. Covers independently painted and direct unpainted inputs.",
+  "material_and_history": {
+    "native": "The existing typed material, original samplers and transforms, artist frames, UV animation, native keys, linear RGBA seams and hidden and visible writable layer bytes retain their respective owners. Cancel, Undo, Redo and Shape Restore keep exact endpoints.",
+    "picking_authored_only_face_centers": 6,
+    "standard_glb": "Independent cgltf verifies preserved COLOR_0, UV1 used only by typed roles, tangent space, both morph targets and the exact typed shade transform, UV scrolling and outline controls. An incompatible typed base role fails before output.",
+    "standard_glb_sha256": "07d4cc875c6cac4cbc116604ace35c02f7dd969e7d92f0b96052e7229a30fc66",
+    "editable_glb": "Cold Open recovers exactly the painted native project and original shape checkpoint.",
+    "editable_glb_sha256": "76aba2c8f55d848b62aaf77e517973c3b31d0fad59ec4fee85d06b948672232e"
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "finish_focused": {
+      "tests": [
+        "key-mirror-refinement-mtoon"
+      ],
+      "sha256": "cf637529ad48c467ec957e7c85332388e8dd453fa562fc72bc0f03b91055128f"
+    },
+    "selected_regressions_before_final_role_guard": {
+      "tests": [
+        "application-missing-gpu",
+        "baked-emission-native",
+        "baked-emission-workflow",
+        "cpu-production-config-refused",
+        "hdr-polygon-openxr",
+        "key-mirror-refinement",
+        "key-mirror-refinement-baked",
+        "key-mirror-refinement-baked-polygon",
+        "key-mirror-refinement-color",
+        "key-mirror-refinement-color-bake",
+        "key-mirror-refinement-hdr-polygon",
+        "key-mirror-refinement-imported",
+        "key-mirror-refinement-imported-rest",
+        "key-mirror-refinement-imported-skin",
+        "key-mirror-refinement-mtoon",
+        "key-mirror-refinement-polygon",
+        "key-mirror-refinement-prepared-polygon",
+        "key-mirror-refinement-retopology",
+        "key-mirror-refinement-rigged",
+        "key-mirror-topology-bake",
+        "retopology-affine",
+        "retopology-authoring",
+        "retopology-baked-mtoon-affine-ui-fixture",
+        "retopology-baked-mtoon-native",
+        "retopology-imported-pbr",
+        "retopology-imported-prior-bake",
+        "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+        "retopology-mixed-float-normal-mtoon-native",
+        "retopology-painted-mtoon-affine-ui-fixture",
+        "retopology-painted-mtoon-native",
+        "shapekey-mirror-openxr"
+      ],
+      "sha256": "d98aabdc8c50059fc5df6f7de1f49ca4c5047c954eff7b930a9aff0659e03e2b"
+    },
+    "binary_sha256": "e08d3350429b9b1e14b00004bb910b8b82923518863b779592976c4c531f3edb",
+    "pixel_comparisons": {
+      "viewport": "96 by 96, original narrow imported fixture and same evaluated pose after refinement, before engaging the new key, at times 0 and 1.7 seconds.",
+      "results": [
+        {
+          "fixture": "painted",
+          "view": "mtoon",
+          "seconds": 0.0,
+          "covered_pixels": 1674,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.000398248,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "painted",
+          "view": "mtoon",
+          "seconds": 1.7,
+          "covered_pixels": 1674,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.000398248,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "painted",
+          "view": "pbr",
+          "seconds": 0.0,
+          "covered_pixels": 718,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.0338904,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "painted",
+          "view": "pbr",
+          "seconds": 1.7,
+          "covered_pixels": 718,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.0338904,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "unpainted_typed_only_uv1",
+          "view": "mtoon",
+          "seconds": 0.0,
+          "covered_pixels": 1674,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.000398248,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "unpainted_typed_only_uv1",
+          "view": "mtoon",
+          "seconds": 1.7,
+          "covered_pixels": 1674,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 0,
+          "mean_rgb_byte_difference": 0.0,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "unpainted_typed_only_uv1",
+          "view": "pbr",
+          "seconds": 0.0,
+          "covered_pixels": 718,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.0510678,
+          "rgb_samples_over_four_bytes": 0
+        },
+        {
+          "fixture": "unpainted_typed_only_uv1",
+          "view": "pbr",
+          "seconds": 1.7,
+          "covered_pixels": 718,
+          "coverage_disagreements": 0,
+          "maximum_rgb_byte_difference": 1,
+          "mean_rgb_byte_difference": 0.0510678,
+          "rgb_samples_over_four_bytes": 0
+        }
+      ],
+      "sha256": "8a14b0dafe02d206b9ad04bddc06c113f7a531a298bd352382abf6142d25b36d"
+    },
+    "native_wayland": {
+      "report": {
+        "checks": 9,
+        "sha256": "d9cd90752dd8d780991190b4372a015d79da7ce0f5f9329c584f1ccddc98d978"
+      },
+      "renderer": "DomeD Vulkan through Zink on Intel Arc A770, nested on Xvfb",
+      "workflow": "Universal menu, FLTK Mirror settings, Refined surface, ordered Save and exact Undo and Redo"
+    },
+    "synthetic_openxr": {
+      "report": {
+        "checks": 6,
+        "sha256": "68bbdfd71a152a14a007e586ab963cac78d59ca12961544cfde2b6f370e0738c"
+      },
+      "workflow": "OpenXR loader, joystick/ray editing of Mirror settings, Refined surface, Save and original source Restore verification",
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames_ended": 126,
+      "balanced_eye_acquires": 216,
+      "nonblank_left_eye": 107,
+      "nonblank_right_eye": 107,
+      "physical_headset": false
+    }
+  },
+  "headless_tests_only": {
+    "tests": [
+      "cpu-production-config-refused",
+      "cpu-reference-install-refused",
+      "key-mirror-refinement-color",
+      "key-mirror-refinement-hdr-polygon",
+      "key-mirror-refinement-imported",
+      "key-mirror-refinement-mtoon",
+      "key-mirror-refinement-retopology"
+    ],
+    "sha256": "f86a3aed05b39c16a2ec90179fc8fd77e4f7a05f131fba8b6bc0f82a9a125fd8"
+  },
+  "scoped_sanitizers": {
+    "units": [
+      "key-mirror-refinement test",
+      "shapekey-refinement",
+      "material-bindings",
+      "source-uv-bake",
+      "export"
+    ],
+    "headless_asan_ubsan_lsan_sha256": "1f1a53c4d261e2f4b1788d7b6cd13121ad614a97440e321caee43f45d54a3c14",
+    "arc_asan_ubsan_leak_detection_disabled_sha256": "1f1a53c4d261e2f4b1788d7b6cd13121ad614a97440e321caee43f45d54a3c14",
+    "arc_lsan": {
+      "bytes": 1664,
+      "allocations": 12,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "sha256": "e080889a01790e6a0215eb83d563bf102b7c988c00ea9366f64a2114a06844c5"
+    }
+  },
+  "remaining": [
+    "VRM0 and VRM1 source graph refinement and avatar export",
+    "Portable painted Standard MToon, independent prepared and Bake domains, and refined polygon or retopology conversion",
+    "Physical headset and positive CUDA and ROCm qualification"
+  ]
+}

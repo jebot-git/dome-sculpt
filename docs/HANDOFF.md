@@ -304,6 +304,24 @@ Scoped ASan and UBSan pass. The headless reference also passes LeakSanitizer.
 On Arc, LeakSanitizer reports 1,664 bytes in the Level Zero program path.
 [Refined vertex color evidence](validation/refined-vertex-color-20261128.json)
 
+Refined surface Mirror now preserves MToon 1.0 glTF materials, including
+typed-only UV1, the original samplers and transforms, and live UV animation.
+The new vertices keep editable paint and the PBR fallback's linear RGBA at
+seams. Authored MToon and Core PBR each use their own picking policy. The
+native archive and Editable GLB retain the painted source and its exact
+Shape Restore. Standard GLB preserves the unpainted typed material when
+PBR and MToon share the emitted base, normal and emission textures and
+normal frame. Divergent shared-role inputs fail before writing. Across
+eight Arc render comparisons of painted and unpainted source and refined
+meshes, alpha coverage agrees and RGB differs by at most one byte.
+Native DomeD Wayland and synthetic OpenXR confirm refinement through their
+usual controls. All 31 selected Arc regressions and the final shared-role
+test pass. Scoped ASan and UBSan pass on Arc with leak detection disabled.
+LeakSanitizer reports 1,664 bytes in the Level Zero adapter. The headless
+instrumentation passes all three checks. VRM source graph refinement and
+broadly portable painted MToon remain open.
+[Refined MToon evidence](validation/refined-mtoon-mirror-20261129.json)
+
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
 colors action now resolves the original texture roles on the selected GPU
