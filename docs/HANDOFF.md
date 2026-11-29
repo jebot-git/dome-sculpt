@@ -371,10 +371,25 @@ reopens its exact project from either GLB format. Native DomeD Wayland passed
 Apply, Undo/Redo and Clear Bake. Synthetic OpenXR passed Apply and exact
 unconfirmed-draft shutdown. All 32 selected Arc Release tests and six headless
 reference tests pass. Scoped ASan/UBSan and both Khronos GLB validation runs
-pass. The changed host units compile for CUDA and ROCm. Active Bake detail on
-an independent retained normal grid, prepared typed polygon collections and
-incompatible front/back frame pairs remain open.
+pass. The changed host units compile for CUDA and ROCm.
 [Prepared MToon retopology evidence](validation/prepared-mtoon-retopology-20261129.json)
+
+Retopology also handles a static prepared guide with active Bake detail on
+independent normal UVs. The GPU filters the visible resolved normal maps in
+their retained charts and uses the current paint atlas for material coverage.
+The new patch keeps complete Core PBR and MToon normal overrides independent
+of RGB8 material Bake. Clear Bake reveals both intrinsic projections. The
+native mask fixture checks 600 interior texels, including 31 with fractional
+or zero material coverage, and verifies the patch as a paired Bake donor.
+Native and Editable GLB reopen exactly. Standard GLB exports distinct normal
+textures for both material variants. DomeD Wayland and synthetic OpenXR drive
+Apply through the actual editor. All 37 selected Arc Release tests pass, and
+the headless reference reproduces all five artifacts byte for byte. Scoped
+ASan/UBSan pass on both builds. Both GLBs pass Khronos validation. The affected
+Bake kernel and host units compile for CUDA and ROCm. Active-patch rebake, UV
+and resolution edits, prepared typed collections and incompatible front/back
+frame pairs remain open. Retained-guide RGB8 emission is covered here.
+[Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

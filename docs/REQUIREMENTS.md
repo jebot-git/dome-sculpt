@@ -157,11 +157,21 @@ baked normal maps through Retopology, alongside editable paint and FLOAT
 radiance. The selected GPU filters the normal samples. The worker evaluates
 the actual prepared columns before encoding them in the patch's frames.
 Unbaked guides with independently retained normal UVs keep both intrinsic
-roles after a writable atlas edit. The tested prepared Bake uses its current
-normal grid. Additional support is needed for active detail in a retained
-normal domain, mixed prepared typed collections and incompatible two-sided
-normal frames.
+roles after a writable atlas edit. Earlier validation covers prepared Bake
+on its current normal grid.
 [Prepared MToon retopology evidence](validation/prepared-mtoon-retopology-20261129.json)
+
+Retopology transfers an active retained normal domain as two complete
+resolved normal maps. Material Bake coverage and paint stay independent,
+including fractional and protected samples. Clear Bake reveals both original
+intrinsic roles on the patch. A later topology edit and use as a paired Bake
+donor preserve the two resolved maps. Standard GLB exports both normal
+roles, and native Save/Open and Editable GLB preserve the complete project.
+The tested retained input uses RGB8 baked emission. Direct rebakes, UV
+changes and resolution changes of an active resolved patch need their own
+adapters, alongside mixed prepared typed collections and incompatible
+two-sided normal frames.
+[Retained Bake retopology evidence](validation/retained-bake-retopology-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells
