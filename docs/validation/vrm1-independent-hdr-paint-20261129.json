@@ -1,0 +1,170 @@
+{
+  "date": "2026-11-29",
+  "product": "b8d90e0f78223d44691ecb8eacc4bb145ae058f7",
+  "scope": "Standard and Editable VRM 1.0 lower opaque authored emission and upper blended fixed HDR paint on the same existing geometry and writable atlas.",
+  "reference": {
+    "gltf_alpha_mode": "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#material-alphamode",
+    "mtoon_render_queue": "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_materials_mtoon-1.0/README.md#render-queue"
+  },
+  "fixture_cases": {
+    "separate-color": "Absent base texture. Authored emission-color binding varies blue where the fixed paint also emits blue. Upper base RGB tracks the original color expression and upper base alpha stays at one.",
+    "separate-motion": "Constant base texture RGB with varying original alpha. Two original UV targets change emission sampling on a checkerboard. Original tint, shade, rim and transformed normal stay associated with their authored roles. The upper coverage and emission share an inverse UV coordinate set."
+  },
+  "portable_exports": {
+    "painted-hdr-separate-color-standard.vrm": {
+      "sha256": "7a0a01a10dba2ad751e4b15b61ed0abc4b707306c6fe5aab3abac08ece55a98f",
+      "fractional_paint_samples": 672,
+      "maximum_sampled_linear_radiance_error": 0.0134658,
+      "continuous_linear_radiance_error_bound": 0.035671,
+      "maximum_sampled_coverage_error": 0.00122422,
+      "source_texture_motion_radiance_sensitivity": 0.0,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    },
+    "painted-hdr-separate-color-editable.vrm": {
+      "sha256": "6f3e9a26efc8e4536248199480acb4c148f5077ea0e78c4c615dd69c5f6c6767",
+      "fractional_paint_samples": 672,
+      "maximum_sampled_linear_radiance_error": 0.0134658,
+      "continuous_linear_radiance_error_bound": 0.035671,
+      "maximum_sampled_coverage_error": 0.00122422,
+      "source_texture_motion_radiance_sensitivity": 0.0,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    },
+    "painted-hdr-separate-motion-standard.vrm": {
+      "sha256": "eb52d7869e6059dfc2ea250e722022d28e79185925de096bfb079cbbc86bb7fd",
+      "fractional_paint_samples": 672,
+      "maximum_sampled_linear_radiance_error": 0.00978003,
+      "continuous_linear_radiance_error_bound": 0.035671,
+      "maximum_sampled_coverage_error": 0.00122422,
+      "source_texture_motion_radiance_sensitivity": 3.58426,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    },
+    "painted-hdr-separate-motion-editable.vrm": {
+      "sha256": "f4513f9fd5603fc3b1bf036e43c9478c9e70d648dca6e0f4a7f0cb4764f10669",
+      "fractional_paint_samples": 672,
+      "maximum_sampled_linear_radiance_error": 0.00978003,
+      "continuous_linear_radiance_error_bound": 0.035671,
+      "maximum_sampled_coverage_error": 0.00122422,
+      "source_texture_motion_radiance_sensitivity": 3.58426,
+      "khronos_validation_warnings": 4,
+      "official_vrm_schema_checks": 7
+    }
+  },
+  "floating_point_native_vs_independent_gpu_render": {
+    "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)": [
+      {
+        "preset_happy_weight": 0.0,
+        "paintedHDR_color_weight": 0.0,
+        "uvAgain_weight": 0.0,
+        "compared_pixels": 5032,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0135179,
+        "mean_linear_rgb_error": 9.67622e-05,
+        "peak_native_linear_radiance": 8.69613,
+        "maximum_portable_response": 0.0
+      },
+      {
+        "preset_happy_weight": 0.37,
+        "paintedHDR_color_weight": 0.37,
+        "uvAgain_weight": 0.23125,
+        "compared_pixels": 5128,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0149364,
+        "mean_linear_rgb_error": 9.91755e-05,
+        "peak_native_linear_radiance": 8.51179,
+        "maximum_portable_response": 2.44507
+      },
+      {
+        "preset_happy_weight": 1.0,
+        "paintedHDR_color_weight": 1.0,
+        "uvAgain_weight": 0.625,
+        "compared_pixels": 5231,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0128329,
+        "mean_linear_rgb_error": 9.6411e-05,
+        "peak_native_linear_radiance": 8.40176,
+        "maximum_portable_response": 5.89355
+      }
+    ],
+    "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)": [
+      {
+        "preset_happy_weight": 0.0,
+        "paintedHDR_color_weight": 0.0,
+        "uvAgain_weight": 0.0,
+        "compared_pixels": 5032,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0135179,
+        "mean_linear_rgb_error": 9.67627e-05,
+        "peak_native_linear_radiance": 8.69613,
+        "maximum_portable_response": 0.0
+      },
+      {
+        "preset_happy_weight": 0.37,
+        "paintedHDR_color_weight": 0.37,
+        "uvAgain_weight": 0.23125,
+        "compared_pixels": 5128,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0149364,
+        "mean_linear_rgb_error": 9.91756e-05,
+        "peak_native_linear_radiance": 8.51179,
+        "maximum_portable_response": 2.44507
+      },
+      {
+        "preset_happy_weight": 1.0,
+        "paintedHDR_color_weight": 1.0,
+        "uvAgain_weight": 0.625,
+        "compared_pixels": 5231,
+        "coverage_mismatches": 0,
+        "maximum_linear_rgb_error": 0.0128329,
+        "mean_linear_rgb_error": 9.64117e-05,
+        "peak_native_linear_radiance": 8.40176,
+        "maximum_portable_response": 5.89355
+      }
+    ]
+  },
+  "regressions": {
+    "arc_a770_release_ctest": 3,
+    "headless_cpu_reference_ctest": 7,
+    "uhd_770_focused_checks": 143,
+    "scoped_asan_ubsan_lsan": {
+      "focused_checks": 143,
+      "instrumented_library_units": [
+        "emission-export.cpp",
+        "source-paint-export.cpp",
+        "vrm1-export.cpp"
+      ]
+    },
+    "same_native_scene_and_prior_output_when_representation_is_refused": true,
+    "independent_native_and_glTF_rgba32f_comparison": true
+  },
+  "domed_nested_wayland_uhd_770_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_synthetic_tracking_arc_a770_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export writes one independent blended HDR layer with its own UV channel",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}

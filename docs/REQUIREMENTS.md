@@ -127,12 +127,18 @@ channel share one spatial response. Texture-transform expressions survive
 when the folded source emission is unchanged and the exported paint atlas
 has an inverse coordinate set for each shared nonzero target or an invariant
 axis where targets conflict. The source rim and normal retain their own
-texture transforms and the relative UV motion. Explicit HDR raster transfer
-and simultaneous paint on other material roles remain open. Motion in a
-varying, folded source texture, moving cutouts,
-independent fixed and animated terms within one color or emission channel,
-outline lighting, transfers to a new atlas or topology, arbitrary affine
-placement and later pose changes require further work.
+texture transforms and the relative UV motion. When one texture cannot
+represent both contributions, an opaque, outline-free source with constant
+base RGB and unit vertex alpha can keep its animated original role and add
+an independently blended HDR paint primitive. Both VRM export modes reuse
+the exact geometry, skin and morph accessors. Compatible UV targets leave
+only the paint textures fixed. The selected GPU resolves the native FLOAT
+paint and coverage, and the compiler bounds continuous linear-radiance
+error before export. Editable restores the original Scene. Varying base RGB
+in the blended path, explicit HDR raster transfer, simultaneous painting of
+other material roles, moving cutouts, independent base-colour contributions,
+outline lighting, transfers to new topology, arbitrary affine placement and
+later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -151,6 +157,7 @@ placement and later pose changes require further work.
 [VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
 [VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
 [VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
+[VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
