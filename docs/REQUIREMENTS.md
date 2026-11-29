@@ -91,6 +91,9 @@ avatar mesh node and preserve the native project in the package. The
 fixture verifies skin and morph positions, rim expression targets, and
 first-person, look-at and spring metadata on the saved posed avatar. Both
 export modes preserve the resolution of an existing Bake atlas.
+Shared MToon shade expressions on that atlas apply to both sides, including
+mixed preset and custom weights and a neutral zero channel. The portable
+shade coefficient is quantized. The exact original project is embedded.
 Dynamic UV, baked base and baked emission expression adapters, outline
 lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
@@ -103,6 +106,7 @@ placement and later pose changes require further work.
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
+[Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

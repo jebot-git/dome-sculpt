@@ -169,8 +169,13 @@ history can be recovered from either package. Prepared materials retain
 the existing Bake atlas resolution. Editable export resolution applies to
 newly compiled source paint. The release passes 152 targeted regressions
 on Arc A770, six checks under nested DomeD Wayland, and 23 OpenXR checks
-with synthetic tracking and hardware stereo. UV, compiled base and
-emission expressions on the baked part still need sampling or factor
+with synthetic tracking and hardware stereo. Prepared VRM materials that
+share their source base and shade image now keep the compiled shade atlas
+separate from its expression factor. Both sides apply the same preset and
+custom shade targets. Mixed weights match the native reference across
+partial Bake coverage, including a shade channel with a neutral value of
+zero. Earlier Standard and Editable packages still reopen. UV, compiled
+base and emission expressions on the baked part still need sampling or factor
 adapters. Transfers to new UVs or topology, arbitrary affine placements,
 later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
@@ -182,6 +187,7 @@ later poses and outline lighting remain open.
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
+[Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

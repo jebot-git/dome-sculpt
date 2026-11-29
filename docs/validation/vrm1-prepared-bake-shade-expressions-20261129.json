@@ -1,0 +1,165 @@
+{
+  "product_commit": "1b9db45b9a026aa30ea971fcb41a2e5e73f1b8de",
+  "scope": "Standard and Editable VRM 1.0 export of shared MToon shade expressions on a source-authenticated two-sided posed Bake.",
+  "implementation": "The compiled texture stores the shared shade coefficient in scaled linear RGB, using the existing Bake atlas. Both materials use the corresponding neutral factor. Preset and custom shade targets are adjusted per emitted side so resetting and combining expression weights reproduce the original factor response before PNG quantization.",
+  "source_specs": [
+    "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_materials_mtoon-1.0"
+  ],
+  "fixture": {
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        0.4,
+        0.6
+      ],
+      [
+        0.8,
+        0.7
+      ]
+    ],
+    "coverage": "All original writable texel centers across uncovered, partly covered and fully covered Bake areas, with exact native project recovery.",
+    "neutral_shade_contains_near_zero_and_zero": true,
+    "shade_png_resolution": [
+      64,
+      64
+    ]
+  },
+  "release_and_oracle_results": {
+    "Intel Arc A770": {
+      "fixture_assertions": 412,
+      "max_absolute_linear_shade_error": 0.00507559,
+      "maximum_activated_green": 1.10341,
+      "uncovered_partial_full_texels": [
+        512,
+        408,
+        3176
+      ]
+    },
+    "Intel UHD 770": {
+      "fixture_assertions": 412,
+      "max_absolute_linear_shade_error": 0.00507559,
+      "maximum_activated_green": 1.10341,
+      "uncovered_partial_full_texels": [
+        512,
+        408,
+        3176
+      ]
+    },
+    "Headless CPU oracle": {
+      "fixture_assertions": 406,
+      "max_absolute_linear_shade_error": 0.00507559,
+      "maximum_activated_green": 1.10341,
+      "uncovered_partial_full_texels": [
+        512,
+        408,
+        3176
+      ]
+    },
+    "Scoped ASan and UBSan oracle": {
+      "fixture_assertions": 406,
+      "max_absolute_linear_shade_error": 0.00507559,
+      "maximum_activated_green": 1.10341,
+      "uncovered_partial_full_texels": [
+        512,
+        408,
+        3176
+      ]
+    }
+  },
+  "targeted_oneapi_release_regressions_passed_on_arc": 152,
+  "scoped_sanitizers": {
+    "translation_units": [
+      "source-rig-bake test",
+      "export.cpp",
+      "source-paint-export.cpp",
+      "vrm1-export.cpp",
+      "emission-package.cpp"
+    ],
+    "address_undefined_and_leak_detection": true
+  },
+  "three_vrm_consumer": {
+    "release": "3.6.0",
+    "three": "0.179.1",
+    "mode": "Node loader and expression-manager interoperability with actual embedded PNG data.",
+    "scope": "Two target materials per avatar, six updates including reset and overlapping weights.",
+    "checks_across_both_files": 24,
+    "peak_green_after_expression": {
+      "prepared-standard.vrm": 1.1034144478212793,
+      "prepared-editable.vrm": 1.1034144478212793
+    },
+    "cc0_source_license_explicitly_allowed": true,
+    "loader_messages": [
+      "Unknown custom extensions reported by the core GLTFLoader before the VRM plugin handles them.",
+      "The MToon shader ignores Core PBR metalness, roughness and occlusion map properties."
+    ]
+  },
+  "openxr": {
+    "checks": 23,
+    "native_app_hardware_stereo_synthetic_tracking": true,
+    "physical_headset": false,
+    "editable_export_byte_identical": true
+  },
+  "native_wayland": {
+    "checks": 6,
+    "canonical_fltk": "/opt/fltk-vr/toolkit",
+    "compositor_source": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "renderer": "Intel Arc A770 Vulkan in private nested DomeD",
+    "editable_export_byte_identical": true
+  },
+  "official_offline_schemas": {
+    "errors": 0,
+    "checks_per_file": 6,
+    "resolver_controls": 2
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "prepared-standard.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "prepared-editable.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      }
+    ]
+  },
+  "compatibility": {
+    "previous_matching_project_and_interchange_artifacts": 47,
+    "previous_standard_and_editable_vrm_reopen": true,
+    "mismatched_back_shade_factor_rejected": true
+  },
+  "artifact_sha256_across_arc_uhd_reference_and_sanitized_reference": {
+    "prepared-standard.vrm": "21bd9431b6acece7ddf527669185309675309c8ba3dc216250d0b12708e6a9b7",
+    "prepared-editable.vrm": "13458522d60bd4cadf371d3f9a6bbff5d84b8d20977187b6920ccf091fe6ff9d"
+  },
+  "remaining": [
+    "Animated UV, baked base color and emission expressions on prepared Bakes.",
+    "Outline-lighting equivalence, transfer of these fields to new atlas or topology, and later poses.",
+    "Physical OpenXR, positive CUDA and positive ROCm execution."
+  ]
+}
