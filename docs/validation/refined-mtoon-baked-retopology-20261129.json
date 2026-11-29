@@ -1,0 +1,134 @@
+{
+  "date": "2026-11-29",
+  "product": "d30f0a64ef70d6bb6b0c011399e8ed521751eab4",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Retopology of a static refined MToon 1.0 glTF guide carrying a canonical Bake and no vertex tint, with posed frames, protected coverage, editable paint and a FLOAT bake.",
+  "arc_release": {
+    "tests": [
+      "retopology-painted-mtoon-affine-ui-fixture",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "retopology-imported-mtoon-resize",
+      "emission-raster-compute",
+      "baked-emission-workflow",
+      "key-mirror-refinement-hdr-polygon",
+      "retopology-affine",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon",
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-baked",
+      "retopology-authoring",
+      "emission-raster-mapped-compute",
+      "retopology-mixed-float-normal-mtoon-native",
+      "retopology-imported-bake-resize",
+      "source-paint-bake",
+      "retopology-imported-mtoon-painted",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-tinted",
+      "retopology-baked-mtoon-native",
+      "retopology-painted-mtoon-native",
+      "retopology-imported-mtoon-unprepared",
+      "retopology-imported-pbr",
+      "retopology-imported-prior-bake",
+      "application-missing-gpu",
+      "emission-raster-mapped-missing-gpu",
+      "baked-emission-native",
+      "source-paint-export"
+    ],
+    "seconds": 89.94,
+    "log_sha256": "95d10f7d948aa770067bb6a655b67ac12793a08e00f3bcc0512517c1f69bc96e",
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "binary_sha256": "06d4ce1efeae2ee293bd41c8f341a2657cc8fbd1d299ed7ea24485feb0ed9e27"
+  },
+  "headless_numerical_reference": {
+    "tests": [
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology"
+    ],
+    "seconds": 0.8,
+    "log_sha256": "857c6c39b955e7e4247ee27469159455674612cedbe53ff3ea3a8bc58975f83e"
+  },
+  "paired_filter_oracle": {
+    "tests": [
+      "emission-raster-finite-compute"
+    ],
+    "seconds": 20.07,
+    "log_sha256": "387eac9f16d63fb7b38332bf8882d0574ed7f5994d94f5b85ff94de61f176bc2",
+    "texels": 8192,
+    "resident_and_staged_exact": true
+  },
+  "paired_projection": {
+    "interior_samples": 708,
+    "distinct_role_samples": 708,
+    "maximum_shared_coverage_error": 0.00195831,
+    "maximum_normal_error_radians": 0.00599551,
+    "native_sha256": "622d0857c39283e2b8f816d8385c7b634c08b8d497dbd2786bfe3e40b19519e6",
+    "editable_glb_sha256": "5927729beafc331402e8588635a1c0f1d6efb7dac39fbc1451be6a3998a1d777"
+  },
+  "openxr": {
+    "checks": 11,
+    "report_sha256": "47817a63344fbfc00b56992f13c6b30ed215d688b48416237bb1e60e45b55bc4",
+    "synthetic_tracking": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames": 83,
+    "balanced_swapchain_images": 144,
+    "accepted_project_sha256": "ea20bb899a59626ca2807097f7c95209d0ee32253a3131f333e78ff06b8d8c86"
+  },
+  "wayland": {
+    "checks": 11,
+    "report_sha256": "76072cc712de768c6e8ae6d02e5ba7a92006d53fbcbb1080dca37d1af5ca3ac1",
+    "hardware_renderer": true,
+    "clear_bake_undo_exact": true,
+    "project_sha256": "a19ed155565f4bcbb6ee7b71b0bdb70c84637ccb3cfdb55415faadd7ceae8dc9",
+    "authored_material_capture_sha256": "193358720ace27a39755c8e7a014acb125f5d0d809d0495c098e6de4cfa9b07c",
+    "core_pbr_capture_sha256": "d11fbb80d6d5762ac7243789e1dc631d3ea1069b19e40ba9e5401d8ee6fbfd7b"
+  },
+  "sanitizers": {
+    "arc": {
+      "scope": [
+        "test",
+        "retopo-authoring",
+        "bake-authoring",
+        "emission-raster-device"
+      ],
+      "address": true,
+      "undefined_behavior": true,
+      "detect_leaks": false,
+      "log_sha256": "b863cc9b13c70027f1c75e7ae9650127f87d9ee65cfaa9361c923ddc173a4eca"
+    },
+    "headless": {
+      "scope": [
+        "test",
+        "retopo-authoring",
+        "bake-authoring",
+        "emission-raster-device",
+        "paint"
+      ],
+      "address": true,
+      "undefined_behavior": true,
+      "detect_leaks": true,
+      "log_sha256": "b863cc9b13c70027f1c75e7ae9650127f87d9ee65cfaa9361c923ddc173a4eca"
+    }
+  },
+  "vendor_compile_only": {
+    "cuda_sm86": {
+      "object_sha256": "93edab27a81faee773a7a83e46eaa61283a1bfd73544266dd53b89bfc921e775",
+      "log_sha256": "d3ef2803dbbb71fc9c6bd424c8acdc2b9d3a41582917b9e22046848e32569f9b",
+      "nvcc_host_constexpr_warnings": true
+    },
+    "rocm_gfx1030": {
+      "object_sha256": "52e70ce6c65dd48d03ed1208961bb7f1e5e3d40a50bf3d69c37cbd28d37c305d",
+      "log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "remaining": [
+    "Retopology adapters for prepared or vertex-tinted Bake, animated sampling, and incompatible back-facing normal frames",
+    "Paired native Bake donor, paired resolution changes, and Standard GLB proof for the combined Core and typed painted Bake",
+    "Physical OpenXR and positive CUDA and ROCm execution"
+  ]
+}

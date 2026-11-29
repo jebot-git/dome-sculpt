@@ -338,9 +338,28 @@ when closing an unconfirmed draft. All 24 selected Arc Release tests and four
 headless reference tests passed. Scoped ASan and UBSan passed on Arc. The
 instrumented headless reference also passed LeakSanitizer. The measured Core
 alpha error stayed within half an 8-bit step. Live UV animation,
-simultaneous vertex tint and color paint, prior Bake, incompatible front/back
+simultaneous vertex tint and color paint, incompatible front/back
 normals and broader portable painted MToon exports remain open.
 [Refined MToon retopology evidence](validation/refined-mtoon-retopology-20261129.json)
+
+Retopology now carries a prior canonical Bake from a static refined MToon
+glTF guide without vertex tint. The GPU filters both normal images with
+their shared coverage and carries the independent FLOAT radiance field.
+The worker re-encodes each direction in the patch's canonical frame and
+checks back-facing normals when the material draws them. The patch keeps
+the original projected normal textures beneath the Bake. Clear Bake reveals
+those textures with the editable paint intact, and Undo restores both baked
+normal planes. Native Save/Open, a subsequent topology edit and Editable
+GLB retain the complete Bake. Nested DomeD Wayland exercised both shading
+views and exact Clear Bake Undo. Synthetic OpenXR passed controller Apply
+and exact unconfirmed-draft shutdown. The Arc sample had less than 0.35 degrees
+maximum normal error across 708 interior texels. All 32 selected Arc tests
+passed, including bitwise agreement for both GPU filtering paths. Scoped
+ASan and UBSan passed. The headless reference also passed LeakSanitizer.
+The shared kernel compiles for CUDA and ROCm. Paired normal grid resize,
+using the new native patch as a two-role Bake donor, and portable baked
+MToon export for the combined Core and typed textures remain open.
+[Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source

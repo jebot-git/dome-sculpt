@@ -138,9 +138,20 @@ Core vertex tint remains independent of MToon, and the guide keeps its
 original materials, pose, and Shape Restore. Native Open and Editable GLB
 restore both authoring endpoints. Standard GLB carries the tested unpainted
 tinted patch as independent Core PBR and MToon materials. Live UV animation,
-simultaneous vertex tint and color paint, prior Bake, and incompatible
+simultaneous vertex tint and color paint, and incompatible
 front/back normal frames still need sampling adapters.
 [Refined MToon retopology evidence](validation/refined-mtoon-retopology-20261129.json)
+
+Static refined MToon guides with an unprepared canonical Bake and no vertex
+tint can transfer both Bake normal planes. The selected GPU filters their
+shared coverage and independent RGB8 or FLOAT radiance data. The patch owns
+separate baked and intrinsic textures for each shading view. Clear Bake
+reveals its intrinsic maps with the original editable paint intact. Undo,
+retopology reapply, native Save/Open and Editable GLB preserve both normal
+planes. Prepared or tinted Bake, arbitrary back-face frame conversion,
+portable export of the combined Bake, paired normal resolution changes and
+use of a paired native patch as a Bake donor remain incomplete.
+[Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
