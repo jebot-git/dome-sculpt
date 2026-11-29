@@ -832,6 +832,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     uint32_t material_id;
     std::optional<detail::RetainedSourceBakeHit> retained;
     std::array<float,2> high_uv,paint_uv;
+    Vec3 toward_projector;
     bool backface;
   };
   namespace shade_device=detail::bake_material;
@@ -887,7 +888,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     result.coverage[at]=1; ++result.projected;
   };
   auto shade_resolved=[&](const ShadePoint &point,const shade_device::Values *sampled){
-    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv,backface]=point;
+    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv,toward_projector,backface]=point;
     const auto *hit=&projection;
     const auto &m=source.materials[material_id];
     const auto &donor=donor_at(material_id);
@@ -941,6 +942,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         else encoded=sample_source_texture(field.normal_image,retained->normal_uv[0],retained->normal_uv[1],false);
       }
       high_normal=field.transport_normal(hit->triangle,hit->barycentric,encoded);
+      if(backface)high_normal=high_normal*-1.f;
     }
     else if(!normals){
     if (normal_image(m)&&m.normal_strength>0) {
@@ -1031,7 +1033,24 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         }
       }
       if(backface)desired[0]=desired[0]*-1.f;
-    }else if(normals)desired=normals(hit->triangle,hit->barycentric);
+    }else if(normals){
+#ifndef DOME_BAKE_RAY_REFERENCE
+      if(normals.bake_normal_images()){
+        if(!sampled)throw std::logic_error("Prepared Bake donor requires GPU normal samples");
+        detail::SourceBakeNormalResolver::FilteredTextures filtered;
+        std::ranges::copy(sampled->normal,filtered[0].begin());
+        std::ranges::copy(sampled->mtoon_normal,filtered[1].begin());
+        desired=normals.with_filtered_textures(hit->triangle,hit->barycentric,filtered,backface);
+      }else
+#endif
+        desired=normals(hit->triangle,hit->barycentric,backface);
+      if(backface){
+        desired[0]=desired[0]*-1.f;
+        const auto version=normals.toon_version();
+        if(!version||(*version==MToonVersion::V0&&dot(desired[1],toward_projector)<0))
+          desired[1]=desired[1]*-1.f;
+      }
+    }
     if(normals)for(auto &direction:desired){if(!finite(direction)||length(direction)<1e-10f)throw std::invalid_argument("Source normal resolver returned a singular direction");direction=normalized(direction);}
     if(!canonical_pair_error&&(!o.encode_target_normal||!dual_normal)&&normals&&length(desired[0]-desired[1])>1e-6f)
       throw std::invalid_argument("Source PBR/MToon normals differ; enable genuine target normal preparation to retain both roles");
@@ -1079,7 +1098,8 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     const auto &input=material_inputs.emplace_back(material,o.separate_pbr_color,
         sample_normals&&needs_map(i)?normal_image(material):nullptr,sample_normals,retained_image,
         retained_field(i)?source_fields[i].atlas.get():nullptr,
-        retained_field(i)&&source_fields[i].emission_background.has_value(),normals.native_mtoon().get());
+        retained_field(i)&&source_fields[i].emission_background.has_value(),normals.native_mtoon().get(),
+        normals.bake_normal_images()?&normals:nullptr);
     device_material[i]=input.needs_sampling();
     maximum_coordinate_columns=std::max(maximum_coordinate_columns,size_t(input.transfer.coordinates.count));
   }
@@ -1160,7 +1180,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     if(retained)high_uv=retained->paint_uv;
     const auto paint_uv=detail::bake_paint_coordinates(normals_at(material_id).paint_domain().get(),
         local_hit.triangle,local_hit.barycentric,high_uv);
-    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv,backface};
+    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv,toward_projector,backface};
 #ifndef DOME_BAKE_RAY_REFERENCE
     if(device_material[material_id]||!material_points.empty()){
       material_points.push_back(std::move(point));

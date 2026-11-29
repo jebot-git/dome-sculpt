@@ -738,7 +738,7 @@ void audit(bool prepared,bool reflected,bool varying=false){
      (varying?"-smooth":"")+(reflected?"-reflected.glb":"-sheared.glb");export_glb(surfaces,file);cgltf_options options{};cgltf_data*data=nullptr;check(cgltf_parse_file(&options,file.c_str(),&data)==cgltf_result_success,"Independent cgltf parses the actual durable GLB");struct Free{cgltf_data*p;~Free(){cgltf_free(p);}}free{data};check(cgltf_load_buffers(&options,data,file.c_str())==cgltf_result_success&&cgltf_validate(data)==cgltf_result_success,"Independent standard glTF consumer validates actual buffers, materials and attributes");check(data->meshes_count==1&&data->meshes[0].primitives_count==2,"Independent consumer sees one geometry with both material primitives");
  check(scene.encode()==exact,"Portable source compilation leaves all original normal/paint/recipe/native history exact");
 }
-void retained_bake_source(bool prepared,bool physical,bool affine=false,bool reflected=false) {
+void retained_bake_source(bool prepared,bool physical,bool affine=false,bool reflected=false,bool backface=false) {
  auto scene=source(prepared,reflected,physical);
  const auto source_id=scene.active().id;
  if(!affine)scene.active().affine_edit.reset();
@@ -757,7 +757,12 @@ void retained_bake_source(bool prepared,bool physical,bool affine=false,bool ref
   }),"Current retained fields each contain real distinct editable paint");
  }
  auto low=scene.active().painted->mesh();
- low.normals.assign(low.positions.size(),{0,0,1});
+ const float side=backface?-1.f:1.f;
+ // The retained fixture explicitly flips its polygon faces before capture.
+ // Reflection preserves that declared front side during placement.
+ const auto a=low.positions[low.indices[0]],b=low.positions[low.indices[1]],c=low.positions[low.indices[2]];
+ const float ray_side=std::copysign(1.f,cross(b-a,c-a).z)*side;
+ low.normals.assign(low.positions.size(),{0,0,ray_side});
  CanvasTransform recipient_world;
  if(affine)recipient_world={{-.12f,.06f,.02f},{0,0,.2588190451f,.9659258263f},.75f};
  const auto recipient_inverse=ob::inverse(recipient_world);
@@ -767,14 +772,19 @@ void retained_bake_source(bool prepared,bool physical,bool affine=false,bool ref
  target.mesh_active=true;
  for(auto &p:low.positions) {
   const auto q=target_from_source.point({p.x,p.y,p.z});
-  p={float(q[0]),float(q[1]),float(q[2]+.015/recipient_world.scale)};
+  p={float(q[0]),float(q[1]),float(q[2]+ray_side*.015/recipient_world.scale)};
  }
  target.painted=std::make_shared<PaintedMesh>(low,64);
  scene.object(source_id).visible=false;
  scene.object(source_id).locked=true;
  const auto original=scene.encode();
  ObjectBakeSettings settings;
- settings.allow_backfaces=true;settings.padding=0;settings.ao_samples=0;
+ settings.padding=0;settings.ao_samples=0;
+ if(backface){
+  refuses([&]{bake_object(scene,source_id,settings);},"A strict Bake refuses back-facing retained material members");
+  check(scene.encode()==original,"Strict retained back-face refusal leaves both editable endpoints exact");
+ }
+ settings.allow_backfaces=true;
  Document doc;doc.replace(scene);ready(doc);
  check(doc.frame().state->can_bake,"Document lists the authenticated retained multi-material source");
  doc.bake_from_object(source_id,settings);
@@ -848,7 +858,7 @@ void retained_bake_source(bool prepared,bool physical,bool affine=false,bool ref
      ++distinct_coordinates;
     const auto expected_world=member.source->normal(triangle,weights,source_world,true);
     const auto expected=ob::rotate(recipient_inverse.orientation,{expected_world.x,expected_world.y,expected_world.z});
-    const Vec3 expected_normal{expected.x,expected.y,expected.z};
+    const Vec3 expected_normal=Vec3{expected.x,expected.y,expected.z}*side;
     const auto got=tangent_frame(low,tangents,triangle,{float(weights[0]),float(weights[1]),float(weights[2])}).to_world(
         {baked->maps.normal.rgba[pixel*4]/255.f*2-1,baked->maps.normal.rgba[pixel*4+1]/255.f*2-1,baked->maps.normal.rgba[pixel*4+2]/255.f*2-1});
     check(length(normalized(got)-expected_normal)<.015f,"Projected normal retains the original role in the current physical corner frame");
@@ -868,6 +878,8 @@ void retained_bake_source(bool prepared,bool physical,bool affine=false,bool ref
  check(authorized_pixels>=8&&field_pixels[0]&&field_pixels[1],"Oracle covers both source material ranges");
  if(!physical)check(distinct_coordinates>0,"Original paint and edited UV0 produce demonstrably different colors");
  if(physical)check(physical_pixels>0,"Fixture verifies genuine above-one radiance");
+ if(backface)std::cout<<"RETAINED_BACKFACE prepared="<<prepared<<" reflected="<<reflected
+                      <<" samples="<<authorized_pixels<<" float="<<physical<<'\n';
  check(doc.undo()&&doc.copy_scene().encode()==original&&doc.redo()&&doc.copy_scene().encode()==result.encode(),
        "Retained donor Bake is exactly one Undo and Redo");
  auto cancelled=scene.snapshot();bool stop=false;
@@ -3666,6 +3678,8 @@ int main(int argc,char **argv)try {
   retained_bake_source(false,false);retained_bake_source(true,false);retained_bake_source(false,true);
   retained_bake_source(true,false,true);retained_bake_source(true,false,true,true);
   retained_bake_source(false,true,true,true);
+  retained_bake_source(false,false,true,true,true);
+  retained_bake_source(true,true,true,true,true);
   affine_plain_bake_source(false);affine_plain_bake_source(true);
   affine_bake_target(false,false,false);affine_bake_target(true,false,true);
   affine_bake_target(false,true,true);

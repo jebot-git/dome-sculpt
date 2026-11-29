@@ -658,11 +658,33 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   for(size_t role=0;role<(typed?2u:1u);++role)for(size_t c=0;c<corners;c+=3){if((c&1023)==0)stop();if(vertices->at(role)[c].w!=vertices->at(role)[c+1].w||vertices->at(role)[c].w!=vertices->at(role)[c+2].w)throw std::invalid_argument("Artist source tangent handedness changes inside a triangle");}
   stop();std::shared_ptr<const std::array<std::vector<NormalBakeVertex>,2>> immutable=std::move(vertices);
   const auto packet=coordinates.packet;
+  const auto prepared_coordinates=[geometry=coordinates.mesh,retained](unsigned role,uint32_t triangle,
+      std::array<float,3> bary) {
+    const auto &values=retained?(role&&!retained->mtoon_coordinates.empty()?retained->mtoon_coordinates:
+        retained->coordinates):geometry->uv;
+    const auto &indices=retained?retained->indices:geometry->indices;
+    std::array<double,2> point{};
+    for(size_t k=0;k<3;++k){
+      const auto q=values.at(indices.at(size_t(triangle)*3+k));
+      for(size_t c=0;c<2;++c)point[c]+=double(q[c])*bary[k];
+    }
+    return std::array{float(point[0]),float(point[1])};
+  };
   SourceBakeNormalResolver::TextureUv texture_uv;
-  if(prepared&&!retained&&!typed&&options.purpose==SourceBakeNormalPurpose::PolygonConversion){
-    texture_uv=[coordinates](unsigned,uint32_t triangle,std::array<float,3> bary) {
-      return coordinates.coordinates(triangle,bary,0,false);
-    };
+  std::shared_ptr<const SourceBakeNormalResolver::NormalImages> bake_images;
+  if(prepared&&(options.purpose==SourceBakeNormalPurpose::Bake||(!retained&&!typed))){
+    texture_uv=prepared_coordinates;
+    if(options.purpose==SourceBakeNormalPurpose::Bake){
+      SourceBakeNormalResolver::NormalImages images;
+      for(auto &image:images){
+        image.wrap_s=image.wrap_t=33071;
+        image.min_filter=image.mag_filter=9729;
+      }
+      if(has_tangent[0])images[0].image=current_normals->pbr;
+      if(has_tangent[1]&&typed->parameters.normal_enabled)images[1].image=current_normals->mtoon;
+      if(images[0].image||images[1].image)
+        bake_images=std::make_shared<const SourceBakeNormalResolver::NormalImages>(std::move(images));
+    }
   }else if(!prepared&&!field&&!native_normal.image&&(!source8||!typed)) {
     texture_uv=[coordinates,typed,derivative=bool(source8)](unsigned role,uint32_t triangle,std::array<float,3> bary) {
       if(derivative)
@@ -674,7 +696,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     };
   }
   auto sample=[immutable,coordinates=std::move(coordinates),typed,typed_role,has_tangent,prepared,
-      current_normals,retained,field,canonical_uv,native_normal=std::move(native_normal),domain,
+      current_normals,prepared_coordinates,field,canonical_uv,native_normal=std::move(native_normal),domain,
       source8=std::move(source8)](uint32_t triangle,std::array<float,3> bary,bool mtoon_back,
           const SourceBakeNormalResolver::FilteredTextures *filtered){
     coordinates.stop();const std::array<double,3> weights{bary[0],bary[1],bary[2]};std::array<Vec3,2> result;
@@ -727,17 +749,8 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
       if(enabled&&view.image){
         const auto value=[&] {
           if(filtered)return (*filtered)[role];
-          auto uv=retained?std::array<float,2>{}:coordinates.coordinates(triangle,bary,
-              prepared?0:role==0?view.texcoord:mtoon_coordinate(typed->textures[size_t(MToonSlot::Normal)]),!prepared&&role!=0);
-          if(retained){
-            const auto &values=role&&!retained->mtoon_coordinates.empty()?retained->mtoon_coordinates:retained->coordinates;
-            std::array<double,2> point{};
-            for(size_t k=0;k<3;++k){
-              const auto q=values[retained->indices[size_t(triangle)*3+k]];
-              for(size_t c=0;c<2;++c)point[c]+=double(q[c])*bary[k];
-            }
-            uv={float(point[0]),float(point[1])};
-          }
+          auto uv=prepared?prepared_coordinates(unsigned(role),triangle,bary):coordinates.coordinates(triangle,bary,
+              role==0?view.texcoord:mtoon_coordinate(typed->textures[size_t(MToonSlot::Normal)]),role!=0);
           if(role&&!prepared)uv=mtoon_uv(*typed,MToonSlot::Normal,uv,0);
           view.texcoord=0;
           return sample_source_texture(view,uv[0],uv[1],false);
@@ -752,8 +765,11 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     else if(!typed)result[1]=result[0];
     return result;
   };
-  return SourceBakeNormalResolver(std::move(sample),prepared?object.painted->normal_projection():nullptr,
+  auto result=SourceBakeNormalResolver(std::move(sample),prepared?object.painted->normal_projection():nullptr,
       packet,std::move(paired_maps),domain,std::move(texture_uv));
+  result.bake_normal_images_=std::move(bake_images);
+  if(typed)result.toon_version_=typed->version();
+  return result;
 }
 std::shared_ptr<const TextureMaps> raw_bake_source(const SculptObject &object,
     const std::function<bool()> &cancelled,const SourceBakeNormalResolver *captured_normals){

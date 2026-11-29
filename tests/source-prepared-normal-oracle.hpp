@@ -23,18 +23,23 @@ D sample(const Image &im,std::array<double,2> uv,bool srgb=false){
  finite_sample(out);return out;
 }
 D direction(const SculptObject &o,size_t triangle,std::array<float,3> bary,size_t role,
-    const AffineTransform &world={}){
+    const AffineTransform &world={},bool back=false){
  const auto &binding=*o.material_bindings;const auto &frames=role==0?*binding.normal_frames->pbr:*binding.normal_frames->mtoon;
  D n{},t{},b{};std::array<double,2> uv{};const auto &mesh=o.painted->mesh();
+ const auto &domain=o.painted->normal_projection()->sampling_domain;
+ const auto &coordinates=domain?(role&&!domain->mtoon_coordinates.empty()?domain->mtoon_coordinates:domain->coordinates):mesh.uv;
+ const auto &indices=domain?domain->indices:mesh.indices;
  const auto &m=world.matrix();
  const double determinant=m[0]*(m[5]*m[10]-m[9]*m[6])-m[4]*(m[1]*m[10]-m[9]*m[2])+m[8]*(m[1]*m[6]-m[5]*m[2]);
  const double orientation=determinant<0?-1:1;
- for(size_t k=0;k<3;++k){const auto c=triangle*3+k;const auto v=mesh.indices[c];const auto nt=unit(vc(source_artist_oracle::normal(m,frames.normals[c])));const auto tt=frames.tangents[c];const auto tangent=unit(vc(source_artist_oracle::direction(m,{tt[0],tt[1],tt[2]})));n=add(n,mul(nt,bary[k]));t=add(t,mul(tangent,bary[k]));b=add(b,mul(unit(crossd(nt,tangent)),bary[k]*tt[3]*orientation));for(size_t q=0;q<2;++q)uv[q]+=mesh.uv[v][q]*bary[k];}
+ for(size_t k=0;k<3;++k){const auto c=triangle*3+k;const auto v=indices[c];const auto nt=unit(vc(source_artist_oracle::normal(m,frames.normals[c])));const auto tt=frames.tangents[c];const auto tangent=unit(vc(source_artist_oracle::direction(m,{tt[0],tt[1],tt[2]})));n=add(n,mul(nt,bary[k]));t=add(t,mul(tangent,bary[k]));b=add(b,mul(unit(crossd(nt,tangent)),bary[k]*tt[3]*orientation));for(size_t q=0;q<2;++q)uv[q]+=coordinates[v][q]*bary[k];}
  const bool legacy=binding.material.version()==MToonVersion::V0;
  if(role==0){n=unit(n);t=unit(t);b=unit(b);}else if(!legacy){n=unit(n);t=unit(t);b=mul(unit(crossd(n,t)),frames.tangents[triangle*3][3]*orientation);}
+ if(back&&role&&!legacy){n=mul(n,-1);b=mul(b,-1);}
  const auto maps=o.painted->preview(o.material);const auto encoded=sample(role==0?maps->normal:maps->mtoon_normal,uv);const double scale=role==0?1:binding.material.parameters.normal_scale;
  D ts{(encoded[0]*2-1)*scale,(encoded[1]*2-1)*scale,encoded[2]*2-1};
- return unit(add(add(mul(t,ts[0]),mul(b,ts[1])),mul(n,ts[2])));
+ const auto result=unit(add(add(mul(t,ts[0]),mul(b,ts[1])),mul(n,ts[2])));
+ return back&&(!role||(legacy&&result[2]>0))?mul(result,-1):result;
 }
 double error(D a,Vec3 b){finite_sample(a);finite_sample(vc(b));double e=0;for(size_t k=0;k<3;++k)e=std::max(e,std::abs(a[k]-vc(b)[k]));return e;}
 std::shared_ptr<const SourceMaterialBindings> blank_typed(bool legacy){

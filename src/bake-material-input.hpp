@@ -5,6 +5,7 @@
 #include "dome/source-maps.hpp"
 #include "paint-composite-backend.hpp"
 #include "paint-overlay-packet.hpp"
+#include "source-bake-normal.hpp"
 
 namespace dome::detail::bake_material {
 inline const Image *covered_normal_image(const BakeMaterial &material){
@@ -20,13 +21,15 @@ struct MaterialInput {
   const PaintSourceMaps *source=nullptr;
   const PaintOverlayPacket *overlay=nullptr;
   const PaintSourceTexture *retained_normal=nullptr;
+  const SourceBakeNormalResolver *resolved_normals=nullptr;
   const paint_compute::MaterialAtlas *atlas=nullptr;
   TransferLayout transfer{};
 
   MaterialInput(const BakeMaterial &material,bool separate_pbr,const Image *normal,bool sample_normals=false,
                 const PaintSourceTexture *retained=nullptr,const paint_compute::MaterialAtlas *resident=nullptr,
-                bool retained_radiance=false,const PaintSourceMaps *native_mtoon=nullptr)
-      :retained_normal(retained),atlas(resident) {
+                bool retained_radiance=false,const PaintSourceMaps *native_mtoon=nullptr,
+                const SourceBakeNormalResolver *resolved=nullptr)
+      :retained_normal(retained),resolved_normals(resolved),atlas(resident) {
     const auto &factor=material.material;
     std::copy_n(factor.color.begin(),4,parameters.color);
     std::copy_n(factor.emissive.begin(),3,parameters.emission);
@@ -62,6 +65,11 @@ struct MaterialInput {
       images[TangentNormal]={source->normal.image.get(),&source->normal};
     if(native_mtoon&&native_mtoon->normal.image)
       images[MToonNormal]={native_mtoon->normal.image.get(),&native_mtoon->normal};
+    if(resolved_normals){
+      const auto &normals=*resolved_normals->bake_normal_images();
+      images[TangentNormal]={normals[0].image.get(),&normals[0]};
+      images[MToonNormal]={normals[1].image.get(),&normals[1]};
+    }
     parameters.include_baked_normal=(sample_normals||native_mtoon)&&covered_normal_image(material);
     parameters.include_baked_mtoon_normal=bool(native_mtoon);
     auto &layout=transfer.coordinates;
@@ -76,7 +84,9 @@ struct MaterialInput {
     for(unsigned i=0;i<RoleCount;++i){
       if(!images[i].image&&(!atlas||i>Emission||!atlas->plane(i)))continue;
       auto domain=uint8_t(i==TangentNormal?High:Paint);
-      if(i==TangentNormal&&retained_normal)domain=RetainedNormal;
+      if(resolved_normals&&i==TangentNormal)domain=ResolvedPbrNormal;
+      else if(resolved_normals&&i==MToonNormal)domain=ResolvedMToonNormal;
+      else if(i==TangentNormal&&retained_normal)domain=RetainedNormal;
       else if(const auto *original=images[i].original){
         if(unsigned(original->texcoord)>=Paint)throw std::invalid_argument("Bake texture coordinate set exceeds bounds");
         domain=original->texcoord;
@@ -106,13 +116,15 @@ struct MaterialInput {
         case Paint: row[i]=paint_uv;break;
         case High: row[i]=high_uv;break;
         case RetainedNormal: row[i]=normal_uv;break;
+        case ResolvedPbrNormal: row[i]=resolved_normals->texture_uv(0,triangle,bary);break;
+        case ResolvedMToonNormal: row[i]=resolved_normals->texture_uv(1,triangle,bary);break;
         default: row[i]=source_texture_uv(mesh,*source,domain,triangle,bary);break;
       }
     }
   }
 private:
   // glTF coordinate sets occupy the eight lower domain IDs.
-  enum : uint8_t { Paint=8,High,RetainedNormal };
+  enum : uint8_t { Paint=8,High,RetainedNormal,ResolvedPbrNormal,ResolvedMToonNormal };
   std::array<uint8_t,RoleCount+2> domains{};
 };
 } // namespace dome::detail::bake_material

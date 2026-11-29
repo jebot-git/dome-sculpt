@@ -3,6 +3,7 @@
 #include "source-prepared-normal-oracle.hpp"
 #include "affine-surface.hpp"
 #include "emission-bake-source.hpp"
+#include "dome/bake-recipe.hpp"
 #include "dome/source-uv-bake.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
@@ -102,6 +103,109 @@ void rebake_uv_edited_source(const Scene &baseline,uint64_t source,const ObjectB
  }
 }
 
+void backface_case(bool legacy,bool retained,const std::filesystem::path &folder){
+ auto fixture_source=fixture(legacy,false);
+ auto &scene=fixture_source.scene;
+ const auto source_mesh=scene.object(fixture_source.source).painted->mesh();
+ const auto donor=target(scene,source_mesh,legacy);
+ ObjectBakeSettings settings;
+ settings.prepare_normals=true;
+ settings.normal_error=.03f;
+ settings.front_mm=settings.back_mm=60;
+ settings.ao_samples=settings.padding=0;
+ check(bake_object(scene,fixture_source.source,settings).projected>500,
+       "First real Bake authors a prepared donor with independent normal maps");
+ if(retained){
+  const auto &source=scene.object(donor);
+  SourceUvBakeInput input;
+  input.paint=source.painted;
+  input.current_material=source.material_bindings;
+  input.target=source.painted->mesh();
+  input.source_vertices.resize(input.target.positions.size());
+  std::iota(input.source_vertices.begin(),input.source_vertices.end(),0);
+  for(auto &uv:input.target.uv){uv[0]=.08f+uv[0]*.83f;uv[1]=.06f+uv[1]*.87f;}
+  SourceUvBakeOptions uv_settings;
+  uv_settings.normal_sampling=SourceNormalUvMethod::RetainSource;
+  uv_settings.max_normal_sample_error=.03;
+  auto adopted=adopt_source_uv_bake(bake_source_uv(input,uv_settings));
+  auto &edited=scene.object(donor);
+  edited.painted=std::move(adopted.paint);
+  edited.material_bindings=std::move(adopted.material_bindings);
+  edited.deformation=std::move(adopted.deformation);
+  const auto &domain=edited.painted->normal_projection()->sampling_domain;
+  check(domain&&domain->coordinates!=edited.painted->mesh().uv,
+        "UV editing retains an independent prepared normal sampling domain");
+ }
+ auto low=source_mesh;
+ for(auto &p:low.positions)p.z-=.018f;
+ low.normals.assign(low.positions.size(),{0,0,-1});
+ for(size_t c=0;c<low.indices.size();c+=3)std::swap(low.indices[c+1],low.indices[c+2]);
+ const auto receiver=target(scene,low,legacy);
+ scene.select(receiver);
+ scene.object(fixture_source.source).visible=false;
+ scene.object(donor).visible=false;
+ scene.object(donor).name="Prepared back-face donor";
+ scene.validate();
+ const auto before=scene.encode();
+ check(refuses([&]{bake_object(scene,donor,settings);})&&scene.encode()==before,
+       "Strict back-face refusal preserves both prepared endpoints");
+ settings.allow_backfaces=true;
+ Document document;
+ document.replace(scene.snapshot());
+ check(document.wait_mesh(),"Document exposes the prepared back-face donor");
+ document.bake_from_object(donor,settings);
+ const auto label=legacy?"legacy":retained?"retained":"prepared";
+ const auto output=folder/(std::string(label)+".dsculpt");
+ document.save_async(output).get();
+ check(document.wait_asset(std::chrono::seconds(120))&&document.wait_mesh()&&document.frame().state->error.empty(),
+       "Actual Document Bake and ordered Save accept the prepared back face");
+ const auto after=document.copy_scene();
+ const auto &bake=*after.active().painted->baked();
+ const auto &source=after.object(donor);
+ const auto &mesh=source.painted->mesh();
+ std::array<double,2> maximum{};
+ double role_gap=0;
+ size_t inspected=0;
+ for(size_t y=0;y<64;++y)for(size_t x=0;x<64;++x){
+  const std::array<double,2> uv{(x+.5)/64.,(y+.5)/64.};
+  for(size_t tri=0;tri<mesh.indices.size()/3;++tri){
+   const auto a=source_mesh.uv[source_mesh.indices[tri*3]],b=source_mesh.uv[source_mesh.indices[tri*3+1]],
+       c=source_mesh.uv[source_mesh.indices[tri*3+2]];
+   const double det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);
+   const double u=((b[1]-c[1])*(uv[0]-c[0])+(c[0]-b[0])*(uv[1]-c[1]))/det;
+   const double v=((c[1]-a[1])*(uv[0]-c[0])+(a[0]-c[0])*(uv[1]-c[1]))/det;
+   if(std::min({u,v,1-u-v})<.08)continue;
+   if(!bake.coverage[y*64+x])throw std::runtime_error("Prepared back-face Bake missed an interior texel");
+   const std::array<float,3> from{float(u),float(v),float(1-u-v)},to{from[0],from[2],from[1]};
+   const auto core=direction(source,tri,from,0,{},true),toon=direction(source,tri,from,1,{},true);
+   for(size_t axis=0;axis<3;++axis)role_gap=std::max(role_gap,std::abs(core[axis]-toon[axis]));
+   const std::array expected{core,toon};
+   for(size_t role=0;role<expected.size();++role){
+    const auto got=direction(after.active(),tri,to,role);
+    maximum[role]=std::max(maximum[role],error(expected[role],{float(got[0]),float(got[1]),float(got[2])}));
+   }
+   ++inspected;
+   break;
+  }
+ }
+ std::cout<<"PREPARED_BACKFACE "<<label<<" inspected="<<inspected<<" errors="<<maximum[0]<<','<<maximum[1]
+          <<" role_gap="<<role_gap<<'\n';
+ check(inspected>500&&maximum[0]<.02&&maximum[1]<.02&&role_gap>.06,
+       "Independent texel decoder verifies the back orientation of both normal roles");
+ const auto exact=after.encode();
+ check(after.active().bake_recipe&&after.active().bake_recipe->settings.allow_backfaces&&Scene::load(output).encode()==exact&&
+       document.undo()&&document.copy_scene().encode()==before&&document.redo()&&document.copy_scene().encode()==exact,
+       "Prepared back-face result reopens exactly with its Bake setting and one Undo/Redo");
+ if(retained){
+  auto interactive=scene.snapshot();
+  interactive.active().bake_recipe=capture_bake_recipe(interactive,donor,settings);
+  interactive.save(folder/"retained-interactive.dsculpt");
+ }
+ const auto editable=folder/(std::string(label)+".glb");
+ document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(editable).encode()==exact,"Editable GLB preserves the exact prepared back-face result");
+}
+
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
  auto f=fixture(legacy,posed);auto mesh=f.scene.object(f.source).deformation->preview(f.scene.object(f.source).painted->mesh());
  const auto first=target(f.scene,mesh,legacy);ObjectBakeSettings options;options.prepare_normals=true;options.normal_error=.03f;options.front_mm=options.back_mm=300;options.ao_samples=0;options.padding=0;
@@ -147,4 +251,31 @@ void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
 }
 }
 #include "source-prepared-normal-public.hpp"
-int main(int argc,char **argv)try{if(argc==3&&std::string_view(argv[1])=="--public-fixtures"){prepared_public::emit(argv[2]);std::cout<<"PASS "<<prepared_public::checks<<" public prepared-source capsule checks\n";return 0;}if(argc==3&&std::string_view(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}if(argc==6&&std::string_view(argv[1])=="--verify-public"){std::cout<<prepared_public::verify(argv[2],argv[3],argv[4],argv[5]).dump()<<'\n';return 0;}if(argc!=2)return 2;std::filesystem::create_directories(argv[1]);for(bool legacy:{false,true})for(bool posed:{false,true})run_case(legacy,posed,argv[1]);std::cout<<"PASS "<<checks<<" prepared source controls\n";return 0;}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
+int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--backfaces"){
+  std::filesystem::create_directories(argv[2]);
+  backface_case(false,false,argv[2]);
+  backface_case(true,false,argv[2]);
+  backface_case(false,true,argv[2]);
+  std::cout<<"PASS "<<checks<<" prepared back-face controls\n";
+  return 0;
+ }
+ if(argc==3&&std::string_view(argv[1])=="--public-fixtures"){
+  prepared_public::emit(argv[2]);
+  std::cout<<"PASS "<<prepared_public::checks<<" public prepared-source capsule checks\n";
+  return 0;
+ }
+ if(argc==3&&std::string_view(argv[1])=="--inspect"){
+  std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';
+  return 0;
+ }
+ if(argc==6&&std::string_view(argv[1])=="--verify-public"){
+  std::cout<<prepared_public::verify(argv[2],argv[3],argv[4],argv[5]).dump()<<'\n';
+  return 0;
+ }
+ if(argc!=2)return 2;
+ std::filesystem::create_directories(argv[1]);
+ for(bool legacy:{false,true})for(bool posed:{false,true})run_case(legacy,posed,argv[1]);
+ std::cout<<"PASS "<<checks<<" prepared source controls\n";
+ return 0;
+}catch(const std::exception &e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

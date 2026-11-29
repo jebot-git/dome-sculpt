@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/bake.hpp"
+#include "dome/mtoon.hpp"
 #include "dome/source-maps.hpp"
 #include <span>
 namespace dome::paint_compute {class MaterialAtlas;}
@@ -20,6 +21,7 @@ struct SourceBakeNormalOptions {
 class SourceBakeNormalResolver {
 public:
  using FilteredTextures=std::array<std::array<float,4>,2>;
+ using NormalImages=std::array<PaintSourceTexture,2>;
  SourceBakeNormalResolver()=default;
  explicit operator bool() const noexcept { return bool(sample_)||bool(native_mtoon_); }
  std::array<Vec3,2> operator()(uint32_t triangle,std::array<float,3> bary,bool mtoon_back=false) const {
@@ -42,6 +44,8 @@ public:
  const auto &paired_maps() const noexcept {return paired_maps_;}
  const auto &paint_domain() const noexcept {return paint_domain_;}
  const auto &native_mtoon() const noexcept {return native_mtoon_;}
+ const auto &bake_normal_images() const noexcept {return bake_normal_images_;}
+ std::optional<MToonVersion> toon_version() const noexcept {return toon_version_;}
 private:
  using Sample=std::function<std::array<Vec3,2>(uint32_t,std::array<float,3>,bool,const FilteredTextures *)>;
  using TextureUv=std::function<std::array<float,2>(unsigned,uint32_t,std::array<float,3>)>;
@@ -57,6 +61,8 @@ private:
  std::shared_ptr<const PaintSamplingDomain> paint_domain_;
  std::shared_ptr<const PaintSourceMaps> native_mtoon_;
  TextureUv texture_uv_;
+ std::shared_ptr<const NormalImages> bake_normal_images_;
+ std::optional<MToonVersion> toon_version_;
  friend SourceBakeNormalResolver source_bake_normals(
      const SculptObject &,CanvasTransform,const SourceBakeNormalOptions &);
 };
