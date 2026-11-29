@@ -19,6 +19,7 @@
 #include "polygon-paint.hpp"
 #include "remesh-surface.hpp"
 #include "retopo-transfer.hpp"
+#include "retopo-framed-paint.hpp"
 #include "retopo-surface.hpp"
 #include "skin-affine.hpp"
 #include "source-bake-normal.hpp"
@@ -263,6 +264,53 @@ detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetVi
   auto material = binding ? TextureSetPaintAccess::reproject_retopology_roles(
       source,*output,field.material,binding,projection) : nullptr;
   return {std::move(output),std::move(material),{}};
+}
+
+bool detail::prepared_retopology_mtoon(const SculptObject &source) noexcept {
+  return source.mesh_active&&source.painted&&source.material_bindings&&source.material_bindings->has_mtoon&&
+      source.painted->normal_projection()&&source.material_bindings->normal_preparation;
+}
+
+detail::RetopoPreparedNormals detail::capture_prepared_retopology_normals(const SculptObject &source,
+    const AffineTransform &world,const std::function<bool()> &cancelled) {
+  const auto &paint=*source.painted;
+  RetopoPreparedNormals result;
+  auto intrinsic=source;
+  if(paint.baked()){
+    intrinsic.painted=paint.snapshot();
+    intrinsic.painted->clear_bake();
+  }
+  // The preparation replay has its own scratch limit. Finish that replay
+  // before allocating the destination atlas or GPU transfer batches.
+  const AffineInteractionFrame placement(world);
+  SourceBakeNormalOptions capture;
+  capture.cancelled=cancelled;
+  capture.placement=&placement;
+  result.intrinsic=source_bake_normals(intrinsic,{},capture);
+  if(!result.intrinsic.bake_normal_images())
+    throw std::invalid_argument("Material transfer lost its prepared MToon normal maps and frames");
+  if(paint.baked()&&paint.baked()->normal_authority){
+    result.active_bake=source_bake_normals(source,{},capture);
+    if(!result.active_bake.bake_normal_images())
+      throw std::invalid_argument("Material transfer lost its active retained normal maps");
+  }
+  return result;
+}
+
+std::shared_ptr<const SourceMaterialBindings> detail::reproject_framed_retopology_paint(
+    const SculptObject &source,PaintedMesh &replacement,RetopoTransfer &projection,const RetopoPreparedNormals &normals) {
+  const auto &paint=*source.painted;
+  const auto &binding=source.material_bindings;
+  const auto *prepared=normals.intrinsic?&normals.intrinsic:nullptr;
+  const auto *resolved=normals.active_bake?&normals.active_bake:nullptr;
+  if(prepared)projection.reserve(paint.mesh().indices.size(),(resolved?4:2)*sizeof(NormalBakeVertex));
+  std::shared_ptr<const SourceMaterialBindings> material;
+  if(binding->has_mtoon)
+    material=TextureSetPaintAccess::reproject_retopology_roles(paint,replacement,source.material,
+        binding,projection,&source,nullptr,prepared);
+  TextureSetPaintAccess::reproject_retopology(paint,replacement,projection,false,nullptr,&source,
+      binding->has_mtoon,mtoon_bake_backfaces(binding.get(),source.material),prepared,resolved);
+  return material;
 }
 
 void detail::RetopoTransferBudget::work(size_t amount) {
@@ -1488,37 +1536,15 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     const bool refined_toon = source_mesh &&
         !previous.appearance && binding && binding->has_mtoon && binding->normal_frames &&
         binding->uv_origin && binding->uv_origin->material && previous.painted->source_sampling_prepared();
-    const bool prepared_toon = source_mesh && binding && binding->has_mtoon &&
-        previous.painted->normal_projection() && binding->normal_preparation;
+    const bool prepared_toon = source_mesh && detail::prepared_retopology_mtoon(previous);
     const bool native = source_mesh && !previous.appearance &&
         (detail::TextureSetPaintAccess::has_authored_layers(*previous.painted) ||
          binding || previous.bake_recipe || previous.painted->source_maps());
     if (native && previous.polygon && previous.polygon->colors)
       throw std::invalid_argument("Retopology needs a source adapter for the guide's authored corner colors");
-    detail::SourceBakeNormalResolver prepared_frames,resolved_frames;
-    if (prepared_toon) {
-      auto intrinsic=previous;
-      if(previous.painted->baked()){
-        intrinsic.painted=previous.painted->snapshot();
-        intrinsic.painted->clear_bake();
-      }
-      // Validate the retained normal recipe before allocating the new raster
-      // and transfer batches. Both passes reuse the same placed corner frames.
-      const detail::AffineInteractionFrame placement(scene.world_matrix(source));
-      detail::SourceBakeNormalOptions capture;
-      capture.cancelled=cancelled;
-      capture.placement=&placement;
-      prepared_frames=detail::source_bake_normals(intrinsic,{},capture);
-      if(!prepared_frames.bake_normal_images())
-        throw std::invalid_argument("Retopology lost its prepared MToon normal maps and frames");
-      if(previous.painted->baked()&&previous.painted->baked()->normal_authority){
-        resolved_frames=detail::source_bake_normals(previous,{},capture);
-        if(!resolved_frames.bake_normal_images())
-          throw std::invalid_argument("Retopology lost its active retained normal maps");
-      }
-    }
-    const auto *prepared=prepared_toon?&prepared_frames:nullptr;
-    const auto resolution = project_materials || imported || native ? previous.painted->resolution() : 512;
+    const auto normals=prepared_toon?detail::capture_prepared_retopology_normals(previous,
+        scene.world_matrix(source),cancelled):detail::RetopoPreparedNormals{};
+    const auto resolution = project_materials || imported || native || prepared_toon ? previous.painted->resolution() : 512;
     unwrap(triangles.mesh, resolution, 4, cancelled);
     PaintSurfaceOptions options;
     options.cancelled = cancelled;
@@ -1526,16 +1552,9 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     if (imported || refined_toon || prepared_toon) {
       detail::RetopoTransferBudget budget(cancelled);
       budget.reserve(1,detail::TextureSetPaintAccess::working_bytes(*painted,resolution));
-      if (prepared)budget.reserve(previous.painted->mesh().indices.size(),
-          (resolved_frames?4:2)*sizeof(detail::NormalBakeVertex));
       detail::RetopoTransfer projection(previous.painted->mesh(),scene.world_matrix(source),staged.world_matrix(id),
           budget,{},true,previous.deformation.get());
-      if (binding->has_mtoon)
-        material=detail::TextureSetPaintAccess::reproject_retopology_roles(*previous.painted,*painted,previous.material,
-            binding,projection,&previous,nullptr,prepared);
-      detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,
-          binding->has_mtoon,mtoon_bake_backfaces(binding.get(),previous.material),prepared,
-          resolved_frames?&resolved_frames:nullptr);
+      material=detail::reproject_framed_retopology_paint(previous,*painted,projection,normals);
       recipe = previous.bake_recipe;
     } else if (project_materials || native) {
       const auto world=scene.world_matrix(source);

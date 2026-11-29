@@ -118,9 +118,17 @@ stores the complete native scene, including the exact object placement and the
 original source. Native paint resolution can change independently of the
 projected role images and polygon topology.
 
-Live animated roles, independent vertex tint with authored colour paint or
-Bake, and independently prepared standalone MToon source-normal domains remain
-open for isotropic transfer.
+Prepared MToon guides can keep the intrinsic normals and the active Bake in
+independent sampling domains. Remeshing uses the authentic coordinates for
+each normal role, projects the writable paint and masks separately, and
+encodes the result in the new mesh's tangent frame. Fractional material
+coverage and FLOAT emission remain separate from a retained normal override.
+Clear Bake reveals the transferred intrinsic normals. The hidden source keeps
+its original preparation and remains available for exact restoration.
+
+Live animated roles, separate MToon back-face Bake images, and independent
+vertex tint with authored colour paint or Bake remain open for isotropic
+transfer.
 
 [Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
 

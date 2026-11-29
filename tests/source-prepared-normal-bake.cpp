@@ -6,6 +6,8 @@
 #include "emission-bake-source.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/import-image.hpp"
+#include "dome/mesh-authoring.hpp"
+#include "dome/polygon-scene.hpp"
 #include "dome/retopo-authoring.hpp"
 #include "dome/shapekey-sculpt.hpp"
 #include "dome/source-uv-bake.hpp"
@@ -217,7 +219,50 @@ void backface_case(bool legacy,bool retained,const std::filesystem::path &folder
  check(Scene::load(editable).encode()==exact,"Editable GLB preserves the exact prepared back-face result");
 }
 
-void prepared_retopology(const std::filesystem::path &folder){
+uint64_t apply_prepared_geometry(Scene &scene,const RetopoMesh &patch,uint64_t guide,bool remesh,
+                                 const std::function<bool()> &cancelled={}){
+ return remesh?create_triangle_remesh(scene,220,cancelled):publish_retopology(scene,patch,guide,{},cancelled);
+}
+
+TangentFrame placed_remesh_frame(const Mesh &mesh,std::span<const Tangent> corners,uint32_t face,
+    std::array<float,3> bary,const AffineTransform &world){
+ if(world.matrix()==AffineTransform{}.matrix())return tangent_frame(mesh,corners,face,bary);
+ const auto handedness=world.orientation()==AffineOrientation::Reversing?-1.f:1.f;
+ const auto direction=[](const AffineVector &v){return normalized(Vec3{float(v[0]),float(v[1]),float(v[2])});};
+ TangentFrame frame;
+ for(size_t k=0;k<3;++k){
+  const auto c=size_t(face)*3+k;
+  const auto &normal=mesh.normals[mesh.indices[c]];
+  const auto &tangent=corners[c];
+  const auto n=direction(world.normal({normal.x,normal.y,normal.z}));
+  const auto t=direction(world.direction({tangent[0],tangent[1],tangent[2]}));
+  frame.normal+=n*bary[k];
+  frame.tangent+=t*bary[k];
+  frame.bitangent+=cross(n,t)*(bary[k]*handedness*tangent[3]);
+ }
+ return frame;
+}
+
+void verify_paired_remesh_glb(const std::filesystem::path &file){
+ cgltf_options options{};
+ cgltf_data *data=nullptr;
+ check(cgltf_parse_file(&options,file.c_str(),&data)==cgltf_result_success,
+       "An independent GLB reader opens the paired remesh");
+ const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,cgltf_free);
+ check(cgltf_load_buffers(&options,data,file.c_str())==cgltf_result_success&&
+       cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
+       "The paired remesh has a valid shared primitive");
+ const auto &primitive=data->meshes[0].primitives[0];
+ check(data->variants_count==1&&std::string_view(data->variants[0].name)=="MToon"&&
+       primitive.mappings_count==1&&primitive.mappings[0].variant==0&&primitive.material&&primitive.mappings[0].material,
+       "Portable remesh exposes the typed MToon variant alongside Core PBR");
+ const auto *core=primitive.material->normal_texture.texture;
+ const auto *toon=primitive.mappings[0].material->normal_texture.texture;
+ check(core&&toon&&core!=toon&&core->image!=toon->image&&cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0),
+       "The two normal roles have independent images and share an explicit tangent frame");
+}
+
+void prepared_retopology(const std::filesystem::path &folder,bool remesh=false){
  auto f=fixture(false,false);
  auto &scene=f.scene;
  auto mesh=scene.object(f.source).painted->mesh();
@@ -273,23 +318,29 @@ void prepared_retopology(const std::filesystem::path &folder){
  retained.active().material_bindings=std::move(adopted.material_bindings);
  check(retained.active().painted->normal_projection()->sampling_domain!=nullptr,
        "Unbaked alternative carries independent prepared UVs after a real atlas edit");
- publish_retopology(retained,patch,guide_id,{});
- publish_retopology(cleared,patch,guide_id,{});
+ apply_prepared_geometry(retained,patch,guide_id,remesh);
+ apply_prepared_geometry(cleared,patch,guide_id,remesh);
  constexpr auto normal=size_t(MToonSlot::Normal);
  check(retained.active().painted->source_maps()->normal.image->rgba==cleared.active().painted->source_maps()->normal.image->rgba&&
        retained.active().material_bindings->roles[normal].image->rgba==cleared.active().material_bindings->roles[normal].image->rgba,
        "First patch produces both intrinsic maps independently of the writable atlas coordinates");
  auto cancelled=scene.snapshot();
- check(refuses([&]{publish_retopology(cancelled,patch,guide_id,{},[]{return true;});})&&cancelled.encode()==baseline,
-       "Cancelled Retopology leaves the complete prepared guide unchanged");
- const auto patch_id=publish_retopology(scene,patch,guide_id,{});
+ check(refuses([&]{apply_prepared_geometry(cancelled,patch,guide_id,remesh,[]{return true;});})&&cancelled.encode()==baseline,
+       "Cancelled geometry transfer leaves the complete prepared guide unchanged");
+ const auto patch_id=apply_prepared_geometry(scene,patch,guide_id,remesh);
  const auto &original=scene.object(guide_id);
  const auto &paint=*scene.active().painted;
+ check(bool(paint.baked()),"The geometry derivative has its own retained Bake event");
  const auto &bake=*paint.baked();
- check(scene.active().id==patch_id&&scene.active().material_bindings->has_mtoon&&
+ check(scene.active().id==patch_id&&scene.active().material_bindings&&scene.active().material_bindings->has_mtoon&&
        scene.active().bake_recipe==original.bake_recipe&&bake.emission_field&&
        bake.maps.normal.rgba!=bake.maps.mtoon_normal.rgba&&paint.layers().back().name=="Paint above prepared Bake",
        "Retopology keeps the Bake, both normals and the editable layer on the new patch");
+ if(remesh)
+  check(scene.active().polygon&&scene.active().polygon->origin->source_object==guide_id&&
+        !original.visible&&!paint.normal_projection()&&paint.resolution()==original.painted->resolution()&&
+        scene.active().polygon->origin->paint->baked()==original.painted->baked(),
+        "Remeshing gives the derivative a writable atlas and retains the original prepared owner");
  const auto &new_mesh=paint.mesh();
  const auto new_tangents=tangent_corners(new_mesh);
  const auto writable=detail::EmissionExportAccess::writable_padding(paint);
@@ -330,7 +381,8 @@ void prepared_retopology(const std::filesystem::path &folder){
  check(reopened.encode()==exact,"Native reopen recovers the guide, paired Bake and patch exactly");
  auto subdivided=patch;
  subdivided.subdivide_edge(subdivided.edges().begin()->first);
- publish_retopology(reopened,subdivided,guide_id,{});
+ if(remesh)create_triangle_remesh(reopened,175);
+ else publish_retopology(reopened,subdivided,guide_id,{});
  check(reopened.active().painted->baked()->emission_field&&
        !reopened.active().painted->baked()->maps.mtoon_normal.rgba.empty(),
        "A later topology edit continues to carry both Bake roles and FLOAT radiance");
@@ -339,6 +391,12 @@ void prepared_retopology(const std::filesystem::path &folder){
  const auto editable=folder/"patch-editable.glb";
  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
  check(Scene::load(editable).encode()==exact,"Editable GLB recovers the complete prepared-source workflow");
+ if(remesh){
+  const auto standard=folder/"patch-standard.glb";
+  document.export_asset(standard,AssetExportFormat::Glb).get();
+  verify_paired_remesh_glb(standard);
+  verify_paired_remesh_glb(editable);
+ }
  document.clear_bake();
  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),"Clear Bake uses the real worker");
  const auto revealed=document.copy_scene();
@@ -368,7 +426,7 @@ void verify_prepared_retopology_ui(const std::filesystem::path &before_path,cons
        "Interactive patch retains both Bake roles, the original emission model and the editable paint layer");
 }
 
-void retained_bake_retopology(const std::filesystem::path &folder){
+void retained_bake_retopology(const std::filesystem::path &folder,bool remesh=false,bool affine=false){
  auto f=fixture(false,false);
  auto &scene=f.scene;
  auto mesh=scene.object(f.source).painted->mesh();
@@ -403,6 +461,8 @@ void retained_bake_retopology(const std::filesystem::path &folder){
  auto adopted=adopt_source_uv_bake(bake_source_uv(input,options));
  scene.active().painted=std::move(adopted.paint);
  scene.active().material_bindings=std::move(adopted.material_bindings);
+ if(affine)scene.active().affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(
+     std::array<double,16>{-1.14,.12,0,0,.19,.91,0,0,.06,0,1.21,0,.17,-.25,.12,1}));
  const auto &before=scene.active();
  const auto &domain=before.painted->normal_projection()->sampling_domain;
  check(domain&&domain->detail==before.painted->baked()->normal_authority&&domain->coordinates!=before.painted->mesh().uv,
@@ -423,15 +483,17 @@ void retained_bake_retopology(const std::filesystem::path &folder){
   patch.add_face(corners);
  }
  auto unbaked=scene.snapshot();unbaked.active().painted->clear_bake();
- publish_retopology(unbaked,patch,guide_id,{});
- publish_retopology(scene,patch,guide_id,{});
+ apply_prepared_geometry(unbaked,patch,guide_id,remesh);
+ apply_prepared_geometry(scene,patch,guide_id,remesh);
  const auto &original=scene.object(guide_id);
  const auto &paint=*scene.active().painted;
+ check(bool(paint.baked()),"The geometry derivative keeps the retained normal Bake event");
  const auto &bake=*paint.baked();
  check(bake.resolved_normal_override&&bake.maps.normal.rgba!=bake.maps.mtoon_normal.rgba&&
        original.painted->baked()->normal_authority&&paint.layers().back().name=="Protected material area",
        "Applied patch keeps independently resolved directions and the editable mask");
  const auto &new_mesh=paint.mesh();
+ const auto target_world=scene.world_matrix(scene.active().id),source_world=scene.world_matrix(guide_id);
  const auto tangents=tangent_corners(new_mesh);
  const auto padding=detail::EmissionExportAccess::writable_padding(paint);
  SurfaceQuery query(mesh);
@@ -444,9 +506,9 @@ void retained_bake_retopology(const std::filesystem::path &folder){
   Vec3 position;
   for(size_t k=0;k<3;++k)position+=new_mesh.positions[new_mesh.indices[3*face+k]]*bary[k];
   const auto hit=query.closest(position);
-  const auto frame=tangent_frame(new_mesh,tangents,face,bary);
+  const auto frame=placed_remesh_frame(new_mesh,tangents,face,bary,target_world);
   for(size_t role=0;role<2;++role){
-   const auto expected=direction(original,hit.triangle,hit.barycentric,role);
+   const auto expected=direction(original,hit.triangle,hit.barycentric,role,source_world);
    const auto &image=role?bake.maps.mtoon_normal:bake.maps.normal;
    const auto *p=image.rgba.data()+4*at;
    error_max=std::max(error_max,error(expected,frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1})));
@@ -461,6 +523,7 @@ void retained_bake_retopology(const std::filesystem::path &folder){
  auto onward=scene.snapshot();
  const auto donor=onward.active().id;
  target(onward,new_mesh,false);
+ if(affine)onward.active().affine_edit=onward.object(donor).affine_edit;
  ObjectBakeSettings donor_settings;
  donor_settings.prepare_normals=true;
  donor_settings.corresponding_topology=true;
@@ -473,12 +536,12 @@ void retained_bake_retopology(const std::filesystem::path &folder){
   if(padding[at]!=int32_t(at)||bake.coverage[at]==255)continue;
   const auto [face,bary]=detail::EmissionExportAccess::writable_sample(paint,at);
   if(std::ranges::min(bary)<.12f)continue;
-  const auto frame=tangent_frame(new_mesh,tangents,face,bary);
+  const auto frame=placed_remesh_frame(new_mesh,tangents,face,bary,target_world);
   for(size_t role=0;role<2;++role){
    const auto &image=role?bake.maps.mtoon_normal:bake.maps.normal;
    const auto *p=image.rgba.data()+4*at;
    const auto expected=frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
-   const auto actual=direction(onward.active(),face,bary,role);
+   const auto actual=direction(onward.active(),face,bary,role,target_world);
    donor_error=std::max(donor_error,error(actual,expected));
   }
   ++donor_samples;
@@ -490,13 +553,15 @@ void retained_bake_retopology(const std::filesystem::path &folder){
  auto reopened=Scene::load(folder/"retained-patch.dsculpt");
  check(reopened.encode()==exact,"Cold native reopen retains normal and material coverage interpretations exactly");
  auto next=patch;next.subdivide_edge(next.edges().begin()->first);
- publish_retopology(reopened,next,guide_id,{});
+ if(remesh)create_triangle_remesh(reopened,175);
+ else publish_retopology(reopened,next,guide_id,{});
  check(reopened.active().painted->baked()->resolved_normal_override,
        "A subsequent topology edit retains the complete normal override");
  Document document;document.replace(scene.snapshot());
  for(const auto format:{AssetExportFormat::Glb,AssetExportFormat::EditableGlb256}){
   const auto path=folder/(format==AssetExportFormat::Glb?"retained-standard.glb":"retained-editable.glb");
   document.export_asset(path,format).get();
+  if(remesh)verify_paired_remesh_glb(path);
   if(format==AssetExportFormat::EditableGlb256)
    check(Scene::load(path).encode()==exact,"Editable GLB restores the complete retained workflow");
  }
@@ -1420,9 +1485,11 @@ int main(int argc,char **argv)try{
   std::cout<<"PASS "<<checks<<" resolved Bake editing controls\n";
   return 0;
  }
- if(argc==3&&std::string_view(argv[1])=="--retained-bake-retopology"){
+ if(argc==3&&(std::string_view(argv[1])=="--retained-bake-retopology"||
+             std::string_view(argv[1])=="--retained-bake-remesh"||std::string_view(argv[1])=="--retained-bake-remesh-affine")){
   std::filesystem::create_directories(argv[2]);
-  retained_bake_retopology(argv[2]);
+  const std::string_view mode=argv[1];
+  retained_bake_retopology(argv[2],mode.starts_with("--retained-bake-remesh"),mode.ends_with("-affine"));
   std::cout<<"PASS "<<checks<<" retained Bake retopology controls\n";
   return 0;
  }
@@ -1430,9 +1497,9 @@ int main(int argc,char **argv)try{
   verify_prepared_retopology_ui(argv[2],argv[3]);
   return 0;
  }
- if(argc==3&&std::string_view(argv[1])=="--retopology"){
+ if(argc==3&&(std::string_view(argv[1])=="--retopology"||std::string_view(argv[1])=="--prepared-remesh")){
   std::filesystem::create_directories(argv[2]);
-  prepared_retopology(argv[2]);
+  prepared_retopology(argv[2],std::string_view(argv[1])=="--prepared-remesh");
   std::cout<<"PASS "<<checks<<" prepared retopology controls\n";
   return 0;
  }

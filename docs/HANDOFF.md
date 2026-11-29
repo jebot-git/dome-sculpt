@@ -75,9 +75,17 @@ Core PBR roles. The output retains shared Base/Shade images, view-space MatCap,
 hidden layers and supported paired Bake. The portable compiler carries shear
 and reflection into mesh geometry and retains the parent hierarchy so both
 GLB materials share an explicit tangent frame. Editable GLB preserves the
-exact native project. Independently prepared standalone MToon source-normal
-domains and combined vertex tint with colour paint or Bake remain open.
+exact native project. Combined vertex tint with colour paint or Bake remains
+open.
 [Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
+
+Prepared MToon normal domains now transfer through isotropic remesh. The
+worker keeps both intrinsic normal roles independent from the active Bake,
+including retained normal overrides, partial material coverage, masks and
+FLOAT emission. Clear Bake reveals the intrinsic detail on the new atlas.
+Standard and Editable GLB expose the supported paired normals, and the native
+project preserves the original preparation. Separate back-face Bake images
+still need a transfer path.
 
 Isotropic remesh now retains native texture sets and prepared PBR fields.
 Material seams constrain the GPU source charts, the new collection binds

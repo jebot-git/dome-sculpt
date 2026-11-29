@@ -277,6 +277,12 @@ if(BUILD_TESTING)
     --retopology ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-mtoon-retopology)
   add_test(NAME source-retained-bake-retopology COMMAND dome-sculpt-source-prepared-normal-bake-test
     --retained-bake-retopology ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology)
+  add_test(NAME source-prepared-mtoon-isotropic-remesh COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --prepared-remesh ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-mtoon-isotropic-remesh)
+  add_test(NAME source-retained-bake-isotropic-remesh COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --retained-bake-remesh ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-isotropic-remesh)
+  add_test(NAME source-retained-bake-isotropic-remesh-affine COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --retained-bake-remesh-affine ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-isotropic-remesh-affine)
   set_tests_properties(source-retained-bake-retopology PROPERTIES FIXTURES_SETUP retained_bake_retopology)
   add_test(NAME source-resolved-bake-editing COMMAND dome-sculpt-source-prepared-normal-bake-test
     --resolved-bake-editing ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology/retained-patch.dsculpt
@@ -291,7 +297,9 @@ if(BUILD_TESTING)
     PROPERTIES FIXTURES_REQUIRED retained_bake_retopology TIMEOUT 900)
   set_tests_properties(deformable-paired-bake-uv PROPERTIES FIXTURES_SETUP deformable_paired_bake_uv)
   set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
-    source-prepared-mtoon-retopology source-retained-bake-retopology PROPERTIES TIMEOUT 900)
+    source-prepared-mtoon-retopology source-retained-bake-retopology
+    source-prepared-mtoon-isotropic-remesh source-retained-bake-isotropic-remesh
+    source-retained-bake-isotropic-remesh-affine PROPERTIES TIMEOUT 900)
   add_executable(dome-sculpt-source-advanced-normal-bake-test tests/source-advanced-normal-bake.cpp)
   target_include_directories(dome-sculpt-source-advanced-normal-bake-test PRIVATE src)
   target_link_libraries(dome-sculpt-source-advanced-normal-bake-test PRIVATE dome-sculpt-core)

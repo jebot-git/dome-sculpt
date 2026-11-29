@@ -6,7 +6,7 @@
 #include "dome/polygon-scene.hpp"
 #include "deformation-active.hpp"
 #include "polygon-conversion.hpp"
-#include "retopo-transfer.hpp"
+#include "retopo-framed-paint.hpp"
 #include "text-utf8.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-surface.hpp"
@@ -115,19 +115,22 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   const auto &original_paint = source.painted;
   const auto &binding = source.material_bindings;
-  const bool standalone = source.mesh_active && original_paint && !sets &&
+  const bool independent_field = source.mesh_active && original_paint && !sets &&
       (!source.polygon || !source.polygon->colors) && !original_paint->paint_sampling_domain() &&
-      !original_paint->color_projection() && !original_paint->normal_projection();
+      !original_paint->color_projection();
+  const bool standalone = independent_field && !original_paint->normal_projection();
   const bool native_paint = standalone && !source.appearance && !source.material_bindings &&
       !original_paint->source_maps() && original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
       detail::TextureSetPaintAccess::has_authored_layers(*original_paint);
   const bool imported = standalone && source.appearance && binding && original_paint->source_maps();
   const bool imported_pbr = imported && !binding->has_mtoon && !source.material.toon;
   const bool imported_toon = imported && binding->has_mtoon;
+  const bool prepared_toon = independent_field && detail::prepared_retopology_mtoon(source);
+  const bool framed = imported_pbr || imported_toon || prepared_toon;
   const bool native_toon = standalone && detail::native_texture_set_mtoon(
       original_paint.get(), source.appearance.get(), binding.get());
-  const bool transfer_toon = imported_toon || native_toon;
-  const bool transfer_paint = native_paint || imported_pbr || transfer_toon || bool(sets);
+  const bool transfer_toon = imported_toon || prepared_toon || native_toon;
+  const bool transfer_paint = native_paint || framed || native_toon || bool(sets);
   const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
   auto atlas_resolution=resolution;
   if (sets) for (const auto &field : sets->additional())
@@ -148,6 +151,8 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   // Projection and edge lengths use the full affine world frame. No TRS fit or
   // uniform-scale approximation changes a sheared/reflected source shape.
   const auto world=scene.world_matrix(source.id);
+  const auto normals=prepared_toon?detail::capture_prepared_retopology_normals(source,world,cancelled):
+      detail::RetopoPreparedNormals{};
   auto point=[](AffineVector p){Vec3 out{float(p[0]),float(p[1]),float(p[2])};
     if(!std::isfinite(out.x)||!std::isfinite(out.y)||!std::isfinite(out.z)||
        (p[0]!=0&&out.x==0)||(p[1]!=0&&out.y==0)||(p[2]!=0&&out.z==0))
@@ -224,13 +229,15 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
           },&derivative);
       paint=std::move(projected_sets.primary);
       material_binding=std::move(projected_sets.primary_binding);
+    } else if (framed) {
+      material_binding=detail::reproject_framed_retopology_paint(source,*paint,transfer,normals);
     } else {
-      if (transfer_toon) {
+      if (native_toon) {
         material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
-            *original_paint, *paint, source.material, binding, transfer, imported_toon ? &source : nullptr);
+            *original_paint, *paint, source.material, binding, transfer);
       }
       detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
-          imported_pbr || imported_toon ? &source : nullptr, transfer_toon,
+          nullptr, native_toon,
           detail::mtoon_bake_backfaces(binding.get(), source.material));
     }
   }
