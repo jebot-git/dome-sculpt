@@ -46,8 +46,8 @@ candidates and output corners on the selected GPU. The worker retains chart
 and facing constraints, applies topology changes in order and rejects partial
 hits when a query reaches its work limit. Arc A770 and UHD 770 reproduce five
 archived host results byte for byte. Nested DomeD and synthetic OpenXR exercise
-source retention and exact Undo through the native controls. Paint transfer
-onto the result and quad remeshing are open.
+source retention and exact Undo through the native controls. Quad remeshing
+remains open.
 [GPU triangle remeshing evidence](validation/gpu-triangle-remeshing-20261129.json)
 
 Triangle remeshing now submits up to 4,096 projections per batch. The median
@@ -56,6 +56,13 @@ Triangle remeshing now submits up to 4,096 projections per batch. The median
 and native project saves matched the previous results. Larger fixtures still
 need latency work.
 [Triangle remeshing batch evidence](validation/gpu-triangle-remeshing-batches-20261129.json)
+
+Isotropic remesh reprojects standalone native paint onto the new object. Source
+chart constraints carry through texel matching, including UV seams and reflected
+placement. The output keeps the editable layer stack, HDR emission and native
+Bake maps at the source resolution. Imported roles, retained MToon and texture
+sets remain open for remesh transfer.
+[Native remesh paint evidence](validation/triangle-remesh-native-paint-20261129.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless

@@ -65,8 +65,27 @@ Every output index has source triangle identity and barycentric coordinates in
 or other imported attributes, using the original source snapshot. Existing UV0
 and display normals are sampled/interpolated from that source; new protected-edge
 vertices interpolate within their source boundary. Output triangles carry
-material indices. Paint remains editable on the preserved source. Transferring
-its paint layers or rebaking them onto the separate result remains open.
+material indices.
+
+## Native paint reprojection
+
+Isotropic remesh builds a new writable atlas at the source resolution for a
+standalone native paint surface. It keeps the layer order, IDs, names, visibility,
+opacity and active layer. Existing color, metallic, roughness, mask and FLOAT
+emission planes travel independently, as do supported canonical Bake maps.
+
+The source chart of every output face comes from its corner provenance. The
+worker projects its covered texels through the selected GPU with the same
+chart, facing and distance restrictions as the geometry. The sampler then
+filters each source plane independently on the GPU. Reflected placement uses
+world winding for projection and the original local corner order for sampling.
+An unmatched covered texel aborts Apply before any object is published.
+
+Imported material graphs, typed MToon and multi-slot texture sets remain on
+the preserved original. Their reprojection onto the new object is open, as is
+rebinding old Bake recipes to the new topology.
+
+[Native remesh paint evidence](validation/triangle-remesh-native-paint-20261129.json)
 
 ## Implemented operations
 

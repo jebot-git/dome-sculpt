@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-29",
+  "product": "e188f1b0d96e442b14ccf972413921b851d0e6f4",
+  "preceding_product": "ef8fb6dad9a02c2253e64ab256d6f091704072b4",
+  "scope": "Standalone native painted mesh with a strict atlas. Isotropic remesh builds a writable native polygon atlas at the original resolution.",
+  "transfer": "Each destination face derives its source chart from the ordered corner provenance. Closest queries use the selected GPU, posed world geometry, a facing predicate and the remesh distance bound. The native retopology sampler filters editable layers and canonical Bake planes on the GPU. Reflected placement restores the original corner order for sampling.",
+  "verified_channels": [
+    "editable color, metallic, roughness and hidden mask",
+    "editable absolute FLOAT emission",
+    "canonical color, roughness and normal Bake",
+    "independent Bake radiance above the editable brush range"
+  ],
+  "verified_layer_state": [
+    "original atlas resolution",
+    "layer order and numeric IDs",
+    "names, visibility and opacity",
+    "active layer"
+  ],
+  "independent_fixture": "Two separately painted charts share a geometric seam. Probes check red and blue surface color with distinct HDR emission, metallic and roughness, plus canonical normal and independent 24,000 cd/m² Bake radiance. Separate posed tests include negative determinant placement, source retention and exact Undo/Redo.",
+  "exact_native_scene_archives_on_arc_uhd_headless_and_sanitizer": {
+    "immediate-save.dsculpt": "1203cfd9bcde58137ddb8d0b895b1b9ed936c7c7aeaff6e56e8918fc6173eac2",
+    "painted-seam.dsculpt": "4e71b851f9ca8898cd7d005ed187278cb5184a699f0ed47f6d3c3c64e0805530",
+    "roundtrip-0.dsculpt": "557e241fb77fffbad4042bfba800ef807b4f45d2fe18c036a664183d60fb0999",
+    "roundtrip-1.dsculpt": "1203cfd9bcde58137ddb8d0b895b1b9ed936c7c7aeaff6e56e8918fc6173eac2",
+    "roundtrip-2.dsculpt": "0ef906a2ba3aa751574fa8e1563a8fa8ffddadbc6bf44d6a83fb2a62df992d61"
+  },
+  "native_triangle_checks": {
+    "headless reference": 2118,
+    "Arc A770": 2118,
+    "UHD 770": 2118,
+    "scoped sanitizer": 2118
+  },
+  "selected_release_ctest": {
+    "Arc A770": 6,
+    "headless reference": 6
+  },
+  "scoped_address_undefined_and_leak_sanitizers": {
+    "instrumented": [
+      "tests/triangle-remesh.cpp",
+      "src/mesh-authoring.cpp",
+      "src/retopo-authoring.cpp",
+      "src/mesh-processing.cpp"
+    ],
+    "linked_remaining_owners": "Release core"
+  },
+  "headless_allocation_fault_windows": [
+    "PASS range [1,33) refused=32 optional=0 endpoint=0",
+    "PASS range [64100,64132) refused=32 optional=0 endpoint=0",
+    "PASS range [128201,128233) refused=31 optional=0 endpoint=1"
+  ],
+  "nested_DomeD_Wayland_UHD_770": {
+    "input_edge_setting_mm": "50 default",
+    "passing_checks": 6,
+    "editable_output_triangles": 194,
+    "atlas_resolution": 128,
+    "stored_texels_with_authored_color_coverage": 13224,
+    "project_sha256": "68d4b4b0201538298a3f37d92f2fd0c71b150a0b18a4c48a91f52a4972c77c46"
+  },
+  "synthetic_OpenXR_Arc_A770": {
+    "input_edge_setting_mm": "about 140 via aim slider",
+    "passing_checks": 16,
+    "editable_output_triangles": 48,
+    "atlas_resolution": 128,
+    "stored_texels_with_authored_color_coverage": 13224,
+    "project_sha256": "f19d2fa89977988f3b2247d4793f677b517f7f2c391b393a9f33430a6133ea4d"
+  },
+  "runtime_context": "Both UI runs inspect genuine covered paint data on the selected output and recover the exact original scene on Undo. The two different edge settings create different meshes and atlases.",
+  "Arc A770_traced_successful_kernel_launches_in_native_suite": {
+    "geometry and chart-restricted texel matching": 205,
+    "resident editable layer filtering": 44,
+    "native Bake filtering": 4
+  },
+  "remaining": [
+    "Imported material graphs",
+    "Retained typed MToon",
+    "Texture-set transfer",
+    "Rebinding Bake recipes to changed topology",
+    "Large-atlas transfer latency",
+    "Physical XR controllers and positive AMD/NVIDIA paint reprojection"
+  ]
+}
