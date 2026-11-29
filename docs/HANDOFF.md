@@ -335,8 +335,9 @@ exports the tested unpainted tinted patch with a MToon variant beside Core PBR.
 Nested DomeD Wayland passed Apply and byte-identical Undo/Redo. Synthetic OpenXR
 passed controller Apply and byte-identical save of the committed prefix
 when closing an unconfirmed draft. All 24 selected Arc Release tests and four
-headless reference tests passed. Scoped ASan and UBSan passed on Arc; the
-instrumented headless reference also passed LeakSanitizer. Live UV animation,
+headless reference tests passed. Scoped ASan and UBSan passed on Arc. The
+instrumented headless reference also passed LeakSanitizer. The measured Core
+alpha error stayed within half an 8-bit step. Live UV animation,
 simultaneous vertex tint and color paint, prior Bake, incompatible front/back
 normals and broader portable painted MToon exports remain open.
 [Refined MToon retopology evidence](validation/refined-mtoon-retopology-20261129.json)
