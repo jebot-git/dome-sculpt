@@ -417,9 +417,26 @@ real Apply and Cancel controls on Arc A770. Standard GLB exports distinct
 Core PBR and MToon normal textures for the charted fixture. Both GLBs pass
 Khronos validation. The 50 selected Arc Release tests pass, and the focused
 headless reference and scoped sanitizer builds reproduce both native and
-Editable GLB artifacts byte for byte. Skinned and morphed paired UV transfer
-and prepared typed collections remain open.
+Editable GLB artifacts byte for byte. Prepared typed collections remain open.
 [Paired Bake UV evidence](validation/paired-bake-uv-20261129.json)
+
+Deformable standalone patches with an active paired Bake now support chart
+translations. Drag and stick movement accumulate and snap to paint texels.
+Apply preserves both normal maps' encoded values on the moved chart when
+the new layout preserves the exact tangent basis under deformation. The
+fixture keeps the same tangent and handedness values in two different
+nonuniform poses. It checks 300 translated texels, including five with zero
+material coverage, and rejects a frame-changing UV edit atomically. Native
+Open, Editable GLB and Undo/Redo keep the rig, current pose, shape key and
+paint. Actual nested DomeD Wayland mouse drag snaps two texels and matches
+the native reference project. Synthetic OpenXR stick input snaps one texel
+and tests both Apply and Cancel. All 51 selected Arc Release tests pass.
+Scoped sanitizers and the headless numerical reference reproduce the same
+native and Editable GLB artifacts. Khronos reports zero errors and two
+preview warnings for generated tangents and a non-root skinned node. Standard
+paired GLB for deformable meshes and frame-changing UV edits still need
+additional support.
+[Deformable paired Bake UV evidence](validation/deformable-paired-bake-uv-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

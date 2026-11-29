@@ -188,9 +188,19 @@ textures, material Bake and the editable paint layers. The worker encodes
 directions in the new tangent basis and retains the separate normal coverage.
 Pin-only edits keep the original Bake owner. Native Save/Open, Undo/Redo and
 Editable GLB preserve the resolved project. The fixture exercises RGB8
-emission. Paired UV transfer for skinned or morphed surfaces and prepared
-typed texture-set collections remains open.
+emission. Prepared typed texture-set collections remain open.
 [Paired Bake UV evidence](validation/paired-bake-uv-20261129.json)
+
+A standalone skinned or morphed atlas with an active canonical paired Bake
+can translate charts with aligned intrinsic normal UV0. Mouse, ray and stick
+motion snap to the paint grid. Apply certifies exact triangle UV derivatives
+and the global UV equality partition so the renderer can recompute the same
+tangent frame in each pose. The GPU transfers both normal components and the
+editable paint. Native Save/Open and Editable GLB retain the skin, pose and
+shape keys. Frame-changing UV operations still need retained shading coordinates
+for deformable pairs. Portable paired GLB export for deformable meshes remains
+open.
+[Deformable paired Bake UV evidence](validation/deformable-paired-bake-uv-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells
