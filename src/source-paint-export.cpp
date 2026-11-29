@@ -981,8 +981,152 @@ PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface
 }
 } // namespace
 
+static std::pair<Vrm1PaintedColorResponse,std::array<double,4>> fit_vrm1_base_expression(
+    const SculptObject &owner,const PaintSourceTexture &background,const PaintOverlayPacket &packet,
+    const Vrm1BaseColorRange &range,double projection_error,Image &texture,size_t max_bytes,ProofWork &work){
+  using Coefficients=SourceMaterialRaster::ColorCoefficients;
+  const auto &paint=*owner.painted;
+  const unsigned resolution=paint.resolution();
+  const size_t pixels=size_t(resolution)*resolution;
+  if(pixels>max_bytes/(sizeof(Coefficients)+1))
+    throw std::length_error("VRM1 base expression coefficients exceed working storage");
+  max_bytes-=pixels*(sizeof(Coefficients)+1);
+  work.charge(pixels*18);
+  std::vector<uint8_t> reached(pixels);
+  for(size_t face=0;face<paint.mesh().indices.size();face+=3)
+    visit_triangle_footprint(paint.mesh(),face,int(resolution),work,[&](size_t at){
+      reached[at]=1;
+      return true;
+    });
+  std::vector<Coefficients> coefficients(pixels);
+  const auto background_at=[&](size_t at,unsigned channel){
+    if(!background.image)return 1.;
+    const auto &image=*background.image;
+    const auto byte=image.rgba[4*(image.width==1?0:at)+channel];
+    return channel==3?double(byte)/255:double(overlay_linear_byte(byte));
+  };
+  if(compute_backend()!="CPU"){
+    auto device=create_source_material_raster(paint,owner.material,{background.image?&background:nullptr,nullptr,nullptr,nullptr},
+        1,resolution,max_bytes,work.cancelled,false,{},true,true);
+    const size_t batch=device->capacity();
+    std::vector<uint32_t> texels(batch);
+    for(size_t first=0;first<pixels;first+=batch){
+      work.stop();
+      const auto count=std::min(batch,pixels-first);
+      std::iota(texels.begin(),texels.begin()+count,uint32_t(first));
+      device->read_base_color(std::span(texels).first(count),[&](unsigned,std::span<SourceUvSampler::Coordinate> coordinates){
+        for(size_t i=0;i<count;++i){
+          const auto at=first+i;
+          coordinates[i]={(float(at%resolution)+.5f)/resolution,(float(at/resolution)+.5f)/resolution};
+        }
+      },std::span(coefficients).subspan(first,count),work.cancelled);
+    }
+  }else{
+    const auto &padding=*packet.padding();
+    for(size_t at=0;at<pixels;++at){
+      if(at%resolution==0)work.stop();
+      const auto sample=padding[at]<0?PaintOverlayTexel{}:sample_overlay_texel_owner(packet,size_t(padding[at]),true);
+      work.charge(sample.work);
+      auto &value=coefficients[at];
+      value.coverage=sample.values[3][0];
+      for(unsigned k=0;k<4;++k){
+        value.source[k]=float(background_at(at,k))*(1-value.coverage);
+        value.paint[k]=sample.values[0][k];
+      }
+    }
+  }
+
+  Vrm1PaintedColorResponse response{owner.material.color};
+  std::array<double,4> bounds{};
+  for(unsigned k=0;k<4;++k){
+    const double low=range.minimum[k],high=range.maximum[k];
+    if(low==high)continue;
+    if(!std::isfinite(low)||!std::isfinite(high)||low<0||(k==3&&high>1))
+      throw Vrm1IndependentColorRequired("varying color expressions exceed the finite unclamped base-color range");
+    const double pivot=std::midpoint(low,high);
+    const auto reference=[&](size_t at,double factor){
+      return factor*coefficients[at].source[k]+coefficients[at].paint[k];
+    };
+    double peak=0,covariance=0;
+    for(size_t y=0;y<resolution;++y){
+      work.stop();
+      for(size_t x=0;x<resolution;++x){
+        const auto at=y*resolution+x;
+        if(reached[at])peak=std::max(peak,reference(at,pivot));
+        if(!x||!y)continue;
+        const std::array corners{at-resolution-1,at-resolution,at-1,at};
+        if(std::ranges::none_of(corners,[&](auto i){return reached[i]!=0;}))continue;
+        const auto [lo,hi]=std::ranges::minmax_element(corners,{},[&](auto i){return background_at(i,k);});
+        const auto [first,last]=std::ranges::minmax_element(corners,{},[&](auto i){return coefficients[i].coverage;});
+        covariance=std::max(covariance,(background_at(*hi,k)-background_at(*lo,k))*
+            (coefficients[*last].coverage-coefficients[*first].coverage)*.25);
+      }
+    }
+    if(peak==0)continue;
+    // Match the two endpoints of the whole expression weight box. At each
+    // quantized knot, both inequalities are linear in the one response slope.
+    // The image remains stationary while its factor follows the authored delta.
+    const double filtering=high*(projection_error+covariance);
+    const double rounding=16*std::numeric_limits<float>::epsilon()*(double(range.bindings)+4)*(1+high);
+    const double tolerance=3./255.-filtering-rounding;
+    if(tolerance<=0||peak>1)
+      throw Vrm1IndependentColorRequired("varying color expressions exceed the portable base-color interpolation budget");
+    double lower=0,upper=std::min(1/(pivot-low),(1/peak-1)/(high-pivot));
+    double cross=0,norm=0;
+    const auto decoded=[&](size_t at){
+      const auto byte=texture.rgba[4*at+k];
+      return k==3?double(byte)/255:double(overlay_linear_byte(byte));
+    };
+    for(size_t at=0;at<pixels;++at){
+      if(at%resolution==0)work.stop();
+      if(!reached[at]){
+        texture.rgba[4*at+k]=0;
+        continue;
+      }
+      const auto normalized=float(reference(at,pivot)/peak);
+      texture.rgba[4*at+k]=unorm8(k==3?normalized:linear_to_srgb(normalized));
+      const auto encoded=peak*decoded(at);
+      cross+=encoded*coefficients[at].source[k];
+      norm+=encoded*encoded;
+      for(double weight:{low,high}){
+        const auto intercept=encoded-reference(at,weight);
+        const auto coefficient=(weight-pivot)*encoded;
+        if(coefficient==0){
+          if(std::abs(intercept)>tolerance)lower=std::numeric_limits<double>::infinity();
+          continue;
+        }
+        const auto a=(-tolerance-intercept)/coefficient,b=(tolerance-intercept)/coefficient;
+        lower=std::max(lower,std::min(a,b));
+        upper=std::min(upper,std::max(a,b));
+      }
+    }
+    if(lower>upper)
+      throw Vrm1IndependentColorRequired("varying color expressions cannot share one base texture within the interpolation budget");
+    const double slope=peak*std::clamp(norm==0?0.:cross/norm,lower,upper);
+    response.neutral[k]=float(std::clamp(peak+slope*(response.initial[k]-pivot),0.,1.));
+    response.slope[k]=slope;
+    double maximum=0;
+    for(const double weight:{low,high}){
+      const double factor=response.neutral[k]+slope*(weight-response.initial[k]);
+      if(factor< -1e-7||factor>1+1e-7)
+        throw Vrm1IndependentColorRequired("varying color expressions exceed the portable unit factor range");
+      for(size_t at=0;at<pixels;++at){
+        if(at%resolution==0)work.stop();
+        if(reached[at])maximum=std::max(maximum,std::abs(decoded(at)*factor-reference(at,weight)));
+      }
+    }
+    // Interpolating knot errors is conservative. The covariance term bounds
+    // the difference between filtering the product and the two native fields.
+    bounds[k]=maximum+filtering+rounding;
+    if(bounds[k]>3./255.)
+      throw Vrm1IndependentColorRequired("varying color expressions exceed the certified base-color error limit");
+  }
+  return {response,bounds};
+}
+
 Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const ObjectSurface &surface,
     const std::optional<PreparedVrm1Uv> &uv,MToonAlpha alpha_mode,float cutoff,
+    const std::optional<Vrm1BaseColorRange> &expression,
     size_t max_bytes,const std::function<bool()> &cancelled){
   const auto &paint=*owner.painted;
   const auto &binding=*owner.material_bindings;
@@ -1017,7 +1161,8 @@ Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const Obje
     std::array<uint8_t,4> constant{255,255,255,255};
     bool varying=false;
     for(unsigned k=0;k<components;++k){
-      const bool active=owner.material.color[k]!=0||(shared_shade&&k<3);
+      const bool active=owner.material.color[k]!=0||(shared_shade&&k<3)||
+          (expression&&expression->maximum[k]!=0);
       if(active&&!constant_source_channel(*source.image,k,k<3,work))varying=true;
       if(active)constant[k]=source.image->rgba[k];
     }
@@ -1107,12 +1252,25 @@ Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const Obje
     }
     row.swap(previous);
   }
-  const double bound=projection_error+*std::ranges::max_element(error);
+  double bound=projection_error+*std::ranges::max_element(error);
   if(bound>3./255.)
     throw std::invalid_argument("VRM1 painted base color exceeds its continuous interpolation error budget");
+  std::optional<Vrm1PaintedColorResponse> response;
+  std::array<double,4> animated_error{};
+  if(expression){
+    auto fitted=fit_vrm1_base_expression(owner,background,*packet,*expression,projection_error,*base,max_bytes,work);
+    response=fitted.first;
+    animated_error=fitted.second;
+    bound=std::max(bound,*std::ranges::max_element(animated_error));
+  }
   if(alpha_mode==MToonAlpha::Mask&&cutoff>0){
     const auto colors=current_vertex_colors(surface,cancelled);
-    const auto alpha_error=projection_error+error[3]+1e-6;
+    const auto alpha_error=std::max(projection_error+error[3],animated_error[3])+1e-6;
+    std::array<double,2> alpha_factor{1,1};
+    if(response)for(unsigned i=0;i<2;++i){
+      const auto authored=i==0?expression->minimum[3]:expression->maximum[3];
+      alpha_factor[i]=response->neutral[3]+response->slope[3]*(authored-response->initial[3]);
+    }
     for(size_t face=0;face<paint.mesh().indices.size();face+=3){
       double low=1,high=0;
       bool reached=false;
@@ -1131,7 +1289,7 @@ Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const Obje
         }
       }
       const auto stable=[&](double a,double b){
-        return (low-alpha_error)*a>=cutoff||(high+alpha_error)*b<cutoff;
+        return (low*alpha_factor[0]-alpha_error)*a>=cutoff||(high*alpha_factor[1]+alpha_error)*b<cutoff;
       };
       if(!reached||!stable(1,1)||!stable(vertex_low,vertex_high))
         throw std::invalid_argument("VRM1 painted base alpha cannot certify its original mask threshold");
@@ -1139,7 +1297,7 @@ Vrm1PaintedColor compile_vrm1_painted_color(const SculptObject &owner,const Obje
   }
   auto color_view=background,shade_view=background;
   color_view.image=std::move(base);shade_view.image=std::move(shade);
-  return {std::move(color_view),std::move(shade_view),factors.atlas,bound};
+  return {std::move(color_view),std::move(shade_view),factors.atlas,bound,response};
 }
 
 Vrm1PaintedOrm compile_vrm1_painted_orm(const SculptObject &owner,const PaintSourceTexture &source,

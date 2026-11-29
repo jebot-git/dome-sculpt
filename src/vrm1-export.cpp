@@ -290,7 +290,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   };
   struct EmissionResponse {std::array<float,3> initial,factor;std::array<double,3> response;};
   std::map<int,EmissionResponse> source_emission_responses;
-  std::set<int> painted_base_materials;
+  std::map<int,std::optional<Vrm1PaintedColorResponse>> painted_base_materials;
   std::set<int> uv_expression_materials, color_expression_materials;
   std::map<int,std::vector<std::array<float,4>>> base_targets;
   std::vector<Vrm1SourceEmission> retained_emission;
@@ -898,40 +898,48 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       const auto &owner=scene.object(object.id);
       const auto alpha_name=value.value("alphaMode",std::string("OPAQUE"));
       const auto alpha=alpha_name=="OPAQUE"?MToonAlpha::Opaque:alpha_name=="MASK"?MToonAlpha::Mask:MToonAlpha::Blend;
-      bool varying_color=false;
       const auto targets=base_targets.find(a.source_material);
+      Vrm1BaseColorRange range;
+      std::ranges::copy(owner.material.color,range.minimum.begin());
+      range.maximum=range.minimum;
       if(targets!=base_targets.end()){
+        range.bindings=targets->second.size();
         for(const auto &target:targets->second){
           stop(options);
-          varying_color|=!std::equal(target.begin(),target.begin()+(alpha==MToonAlpha::Opaque?3:4),owner.material.color.begin());
+          for(unsigned k=0;k<(alpha==MToonAlpha::Opaque?3u:4u);++k){
+            const double delta=double(target[k])-owner.material.color[k];
+            range.minimum[k]+=std::min(0.,delta);
+            range.maximum[k]+=std::max(0.,delta);
+          }
         }
       }
-      std::string independent_reason;
-      if(!varying_color)try{
-        painted_color=compile_vrm1_painted_color(owner,object,source_emission->uv(),alpha,
-            value.value("alphaCutoff",.5f),working_limit,options.cancelled);
-      }catch(const Vrm1IndependentColorRequired &error){
-        independent_reason=error.what();
-      }
-      if(!painted_color){
+      const bool varying_color=range.minimum!=range.maximum;
+      const auto can_layer=[&]{
         // Core metallic/roughness BRDF is affine in base RGB at metallicity
         // zero or one. Intermediate metal values add a quadratic diffuse term
         // which two independently shaded primitives would change.
+        if(source_emission->paint().metallic||!can_blend_emission_layer(object,value,source_emission->uv(),options))
+          return false;
         const auto &pbr=value.at("pbrMetallicRoughness");
         const float metallic=pbr.value("metallicFactor",1.f);
+        if(metallic==0)return true;
+        if(metallic!=1)return false;
         const auto &metal_image=object.textures->source_maps->metal_rough.image;
-        bool fully_metallic=metallic==1;
-        if(fully_metallic&&metal_image)for(size_t at=2;at<metal_image->rgba.size();at+=4){
+        if(metal_image)for(size_t at=2;at<metal_image->rgba.size();at+=4){
           if((at&16383)==2)stop(options);
-          if(metal_image->rgba[at]!=255){fully_metallic=false;break;}
+          if(metal_image->rgba[at]!=255)return false;
         }
+        return true;
+      };
+      const bool use_layer=varying_color&&can_layer();
+      if(!use_layer)try{
+        painted_color=compile_vrm1_painted_color(owner,object,source_emission->uv(),alpha,
+            value.value("alphaCutoff",.5f),varying_color?std::optional{range}:std::nullopt,working_limit,options.cancelled);
+      }catch(const Vrm1IndependentColorRequired &){
+        if(varying_color||!can_layer())throw;
+      }
+      if(!painted_color){
         const auto &uv=source_emission->uv();
-        const bool can_layer=!source_emission->paint().metallic&&(metallic==0||fully_metallic)&&
-            can_blend_emission_layer(object,value,uv,options);
-        if(!can_layer&&!independent_reason.empty())
-          throw std::invalid_argument(independent_reason);
-        require(can_layer,
-                "varying color expressions with fixed paint require an opaque outline-free dielectric or pure metal without metallic strokes");
         SourceUvBakeOptions limits;
         limits.max_working_bytes=working_limit;
         limits.max_output_bytes=options.max_output_bytes;
@@ -943,10 +951,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
         require(!uv||(independent_color->forward_uv&&independent_color->scale==uv->scale&&
                       independent_color->offset==uv->offset),"independent base paint lost its fixed UV carrier");
       }else{
-        if(targets!=base_targets.end())painted_base_materials.insert(emitted.material);
+        if(targets!=base_targets.end())painted_base_materials.emplace(emitted.material,painted_color->response);
         auto &pbr=value["pbrMetallicRoughness"];
         pbr["baseColorTexture"]=fixed_texture_info(painted_color->base);
         pbr["baseColorFactor"]={1,1,1,1};
+        if(painted_color->response)pbr["baseColorFactor"]=painted_color->response->neutral;
         if(painted_color->shade.image){
           auto &toon=value["extensions"]["VRMC_materials_mtoon"];
           toon["shadeMultiplyTexture"]=fixed_texture_info(painted_color->shade);
@@ -1242,8 +1251,17 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             stop(options);
             const auto material=bind.at("material").get<int>();
             if(bind.at("type")=="color"){
-              if(painted_base_materials.contains(material)){
-                bind["targetValue"]={1,1,1,1};
+              if(const auto painted=painted_base_materials.find(material);painted!=painted_base_materials.end()){
+                if(painted->second){
+                  const auto &response=*painted->second;
+                  for(unsigned k=0;k<4;++k){
+                    auto &target=bind["targetValue"][k];
+                    const double factor=response.neutral[k]+response.slope[k]*(double(target.get<float>())-response.initial[k]);
+                    require(std::isfinite(factor)&&factor>=-1e-7&&factor<=1+1e-7,
+                            "compiled paint expression exceeds the portable unit factor range");
+                    target=float(std::clamp(factor,0.,1.));
+                  }
+                }else bind["targetValue"]={1,1,1,1};
                 continue;
               }
               const auto found=baked_base_responses.find(material);

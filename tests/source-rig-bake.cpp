@@ -677,6 +677,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     SeparateColor, SeparateMotion, PatternedBase, UndersampledBase,
     Mixed, MovingOrm, BlankMixed, PaintedColor, SharedPaintedShade, SeparatePaintedColor,
     MaskPaintedColor, MovingPaintedColor, AnimatedPaintedColor, CrossingPaintedMask,
+    FittedColor, FittedRed, FittedBlend, FittedMask, FittedSeparateHdr, FittedMaskCrossing,
     AnimatedDielectric, AnimatedPureMetal, MippedDielectric, IndependentColorAndHdr
   };
   const std::pair<PaintCase,const char *> cases[]{
@@ -690,6 +691,9 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     {PaintCase::SeparatePaintedColor,"mixed-color-separate"},{PaintCase::MaskPaintedColor,"mixed-color-mask"},
     {PaintCase::MovingPaintedColor,"moving-painted-color"},{PaintCase::AnimatedPaintedColor,"animated-painted-color"},
     {PaintCase::CrossingPaintedMask,"crossing-painted-mask"},
+    {PaintCase::FittedColor,"fitted-color"},{PaintCase::FittedRed,"fitted-red"},{PaintCase::FittedBlend,"fitted-blend"},
+    {PaintCase::FittedMask,"fitted-mask"},{PaintCase::FittedSeparateHdr,"fitted-separate-hdr"},
+    {PaintCase::FittedMaskCrossing,"fitted-mask-crossing"},
     {PaintCase::AnimatedDielectric,"animated-dielectric"},{PaintCase::AnimatedPureMetal,"animated-pure-metal"},
     {PaintCase::MippedDielectric,"mipped-dielectric"},
     {PaintCase::IndependentColorAndHdr,"independent-color-and-hdr"}
@@ -698,18 +702,22 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     const bool blank=test==PaintCase::BlankMixed;
     const bool mixed=test>=PaintCase::Mixed;
     const bool painted_color=test>=PaintCase::PaintedColor;
+    const bool fitted=test>=PaintCase::FittedColor&&test<=PaintCase::FittedMaskCrossing;
+    const bool fitted_red=test==PaintCase::FittedRed;
+    const bool fitted_alpha=test==PaintCase::FittedBlend||test==PaintCase::FittedMask||test==PaintCase::FittedMaskCrossing;
     const bool independent_color=test>=PaintCase::AnimatedDielectric;
     const bool mipped=test==PaintCase::MippedDielectric;
-    const bool shared_shade=test==PaintCase::SharedPaintedShade||test==PaintCase::AnimatedPureMetal;
-    const bool masked_base=test==PaintCase::MaskPaintedColor||test==PaintCase::CrossingPaintedMask;
+    const bool shared_shade=test==PaintCase::SharedPaintedShade||test==PaintCase::AnimatedPureMetal||test==PaintCase::FittedBlend;
+    const bool masked_base=test==PaintCase::MaskPaintedColor||test==PaintCase::CrossingPaintedMask||
+        test==PaintCase::FittedMask||test==PaintCase::FittedMaskCrossing;
     const bool animated=test!=PaintCase::Static&&!blank;
-    const bool separate=(test>=PaintCase::SeparateColor&&!mixed)||test==PaintCase::SeparatePaintedColor;
+    const bool separate=(test>=PaintCase::SeparateColor&&!mixed)||test==PaintCase::SeparatePaintedColor||test==PaintCase::FittedSeparateHdr;
     const bool patterned=test==PaintCase::PatternedBase||test==PaintCase::UndersampledBase;
     const bool moving_texture=test==PaintCase::MovingSource||test==PaintCase::SeparateMotion||patterned;
     const bool rejected_motion=test==PaintCase::MovingSource||test==PaintCase::ConflictingUv||
         test==PaintCase::UndersampledBase||test==PaintCase::MovingOrm||
         test==PaintCase::MovingPaintedColor||test==PaintCase::AnimatedPaintedColor||test==PaintCase::CrossingPaintedMask||
-        test==PaintCase::IndependentColorAndHdr;
+        test==PaintCase::IndependentColorAndHdr||test==PaintCase::FittedMaskCrossing;
     const bool expression_uv=test>=PaintCase::SharedUv&&test!=PaintCase::SeparateColor&&!blank;
     const std::string file_prefix="painted-hdr-"+std::string(label);
     fixture.j=gltf;
@@ -834,7 +842,8 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         base["extensions"]["KHR_texture_transform"]["offset"]={.4375f,source_offset[1]};
       if(masked_base){
         material_source["alphaMode"]="MASK";
-        material_source["alphaCutoff"]=test==PaintCase::MaskPaintedColor?.375f:.725f;
+        material_source["alphaCutoff"]=test==PaintCase::CrossingPaintedMask?.725f:
+            test==PaintCase::FittedMaskCrossing?.55f:.375f;
       }
       if(shared_shade){
         pbr["baseColorFactor"]={.7f,.8f,.75f,1.f};
@@ -845,7 +854,15 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
             {"type","shadeColor"},{"targetValue",{.4f,.5f,.6f,1}}});
       }
       auto initial=pbr.at("baseColorFactor").get<std::array<float,4>>();
-      if(test==PaintCase::AnimatedPaintedColor)initial[0]=.75f;
+      if(test==PaintCase::AnimatedPaintedColor)initial[0]=0;
+      if(fitted){
+        if(!fitted_red)pbr["baseColorFactor"]={.63f,.79f,test==PaintCase::FittedBlend?0.f:.66f,.95f};
+        initial=fitted_red?std::array{.75f,1.f,1.f,1.f}:
+            std::array{.72f,.73f,test==PaintCase::FittedBlend?.32f:.62f,fitted_alpha?.83f:.95f};
+        expressions["custom"]["uvAgain"]["materialColorBinds"].push_back({{"material",front},
+            {"type","color"},{"targetValue",fitted_red?Json({1,1,1,1}):
+                Json({.56f,.87f,test==PaintCase::FittedBlend?.08f:.69f,fitted_alpha?.89f:.95f})}});
+      }
       if(independent_color){
         if(test!=PaintCase::AnimatedPureMetal)pbr["metallicFactor"]=0.f;
         if(!mipped)initial={.49f,.57f,.54f,.33f};
@@ -909,6 +926,9 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       auto diffuse=ink;
       diffuse.channel=PaintChannel::Color;
       diffuse.color={.12f,.62f,.25f,.82f};
+      if(fitted&&!fitted_red)diffuse.flow=.14f;
+      if(test==PaintCase::FittedBlend)diffuse.color[2]=0;
+      if(test==PaintCase::AnimatedPaintedColor)diffuse.color[0]=1;
       auto shifted=spot;
       shifted.from.y+=.007f;shifted.to=shifted.from;
       paint.begin_stroke();paint.stamp(shifted,diffuse);
@@ -931,7 +951,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
               test==PaintCase::MovingOrm?"painted metallic/roughness needs stationary linear":
               test==PaintCase::MovingPaintedColor?"painted base color needs stationary linear":
               test==PaintCase::AnimatedPaintedColor?"varying color expressions":
-              test==PaintCase::CrossingPaintedMask?"cannot certify its original mask threshold":
+              test==PaintCase::CrossingPaintedMask||test==PaintCase::FittedMaskCrossing?"cannot certify its original mask threshold":
               test==PaintCase::IndependentColorAndHdr?"independent color and independent HDR emission layers":
               "continuous base RGB error budget";
           rejected=std::string_view(error.what()).find(problem)!=std::string_view::npos;
@@ -1176,7 +1196,9 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         const auto shade_factors=toon.at("shadeColorFactor").get<std::array<double,3>>();
         const auto shade_view=shared_shade?decoded_view(shade_info.at("index").get<int>()):PaintSourceTexture{};
         const auto source_shade=object.material_bindings->material.parameters.shade_color;
-        check(pbr.at("baseColorFactor")==Json({1,1,1,1})&&gl_base.value("texCoord",0u)==coordinate&&
+        const auto base_factor=pbr.at("baseColorFactor").get<std::array<float,4>>();
+        check((fitted?std::ranges::all_of(base_factor,[](float v){return v>=0&&v<=1;}):base_factor==std::array{1.f,1.f,1.f,1.f})&&
+              gl_base.value("texCoord",0u)==coordinate&&
               gl_base.value("extensions",Json::object())==info.value("extensions",Json::object())&&
               (shared_shade?shade_info.at("extensions")==gl_base.at("extensions"):
                   shade_info.at("extensions")==material_source.at("extensions").at("VRMC_materials_mtoon").
@@ -1199,6 +1221,24 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         const std::array shade_neutral{source_shade.x,source_shade.y,source_shade.z};
         const std::array shade_target{.4f,.5f,.6f};
         std::array<double,3> portable_target{};
+        std::array<std::array<float,4>,2> portable_base{};
+        const std::array authored_base=fitted_red?std::array{std::array{.75f,1.f,1.f,1.f},std::array{1.f,1.f,1.f,1.f}}:std::array{
+          std::array{.72f,.73f,test==PaintCase::FittedBlend?.32f:.62f,fitted_alpha?.83f:.95f},
+          std::array{.56f,.87f,test==PaintCase::FittedBlend?.08f:.69f,fitted_alpha?.89f:.95f}};
+        if(fitted){
+          const auto &body=json.at("extensions").at("VRMC_vrm").at("expressions");
+          const std::array definitions{&body.at("preset").at("happy"),&body.at("custom").at("uvAgain")};
+          for(size_t i=0;i<definitions.size();++i){
+            const auto &binds=definitions[i]->at("materialColorBinds");
+            const auto entry=std::ranges::find_if(binds,[&](const auto &bind){
+              return bind.at("type")=="color"&&bind.at("material")==material_owner;
+            });
+            if(entry==binds.end())throw std::runtime_error("The fitted base material lost a color expression");
+            portable_base[i]=entry->at("targetValue").get<std::array<float,4>>();
+            check(std::ranges::all_of(portable_base[i],[](float v){return v>=0&&v<=1;}),
+                  "Portable color and opacity expression targets stay in unit range");
+          }
+        }
         if(shared_shade){
           const auto &bindings=json.at("extensions").at("VRMC_vrm").at("expressions").at("preset").
               at("happy").at("materialColorBinds");
@@ -1209,7 +1249,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
           for(size_t k=0;k<3;++k)portable_target[k]=target->at("targetValue").at(k).get<double>();
         }
         const auto linear=[](uint8_t code){const double s=code/255.;return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);};
-        double color_error=0,shade_error=0;
+        double color_error=0,shade_error=0,response_motion=0;
         size_t samples=0,painted_samples=0;
         for(size_t face=0;face<mesh.indices.size();face+=3)
           for(int cy=0;cy<48;++cy)for(int cx=0;cx+cy<48;++cx){
@@ -1238,10 +1278,18 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
               coverage+=weight;
               for(size_t k=0;k<4;++k)ink[k]+=weight*(k<3?linear(q[k]):q[k]/255.);
             }
-            for(size_t k=0;k<4;++k){
-              const auto factor=object.material.color[k];
+            constexpr std::array weights_to_test{std::array{0.,0.},std::array{.37,.23},std::array{1.,0.},
+                std::array{0.,1.},std::array{1.,1.}};
+            for(const auto &weights:weights_to_test)for(size_t k=0;k<4;++k){
+              const auto initial=object.material.color[k];
+              double factor=initial,encoded=base_factor[k];
+              if(fitted)for(size_t j=0;j<2;++j){
+                factor+=weights[j]*(authored_base[j][k]-initial);
+                encoded+=weights[j]*(portable_base[j][k]-base_factor[k]);
+              }
               const auto expected=(k!=3||shared_shade||masked_base)?factor*background[k]*(1-coverage)+ink[k]:1.;
-              color_error=std::max(color_error,std::abs(actual[k]-expected));
+              color_error=std::max(color_error,std::abs(actual[k]*encoded-expected));
+              if(coverage>0)response_motion=std::max(response_motion,std::abs(actual[k]*(encoded-base_factor[k])));
             }
             if(shared_shade){
               const auto evaluated=sample_source_texture(shade_view,float(p_uv[0]),float(p_uv[1]),true);
@@ -1257,6 +1305,11 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         std::cout<<"PAINTED_BASE_VRM_HDR case="<<label<<" editable="<<editable<<" samples="<<samples
                  <<" painted="<<painted_samples<<" color_error="<<color_error<<" shade_error="<<shade_error
                  <<" bound="<<proof<<std::endl;
+        if(fitted){
+          std::cout<<"FITTED_BASE_VRM_HDR case="<<label<<" editable="<<editable<<" bound="<<proof
+                   <<" error="<<color_error<<" response="<<response_motion<<std::endl;
+          check(response_motion>.035,"The compact base texture retains its authored response through painted cells");
+        }
         check(painted_samples>20&&proof<.012&&std::max(color_error,shade_error)<=proof+1e-5,
               "Portable glTF filtering preserves painted color, applicable alpha and the animated shared MToon shade");
       }
@@ -1280,9 +1333,13 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         const auto upper_color=std::ranges::find_if(happy.at("materialColorBinds"),[&](const auto &bind){
           return bind.at("type")=="color"&&bind.at("material")==material;
         });
+        const auto lower_color=std::ranges::find_if(happy.at("materialColorBinds"),[&](const auto &bind){
+          return bind.at("type")=="color"&&bind.at("material")==lower_id;
+        });
         check(light.size()==1&&light.at(0).at("material")==lower_id&&light.at(0).at("targetValue")==Json({target[0],target[1],target[2],1})&&
               upper_color!=happy.at("materialColorBinds").end()&&
-              upper_color->at("targetValue")== (painted_color?Json({1,1,1,1}):Json({.75f,.5f,.625f,1})),
+              upper_color->at("targetValue")== (fitted?lower_color->at("targetValue"):
+                  painted_color?Json({1,1,1,1}):Json({.75f,.5f,.625f,1})),
               "Source emission targets the opaque primitive and the paint coverage ignores source alpha animation");
         if(expression_uv){
           const auto &carrier=info.at("extensions").at("KHR_texture_transform");
