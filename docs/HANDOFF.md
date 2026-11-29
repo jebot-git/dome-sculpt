@@ -356,8 +356,7 @@ and exact unconfirmed-draft shutdown. The Arc sample had less than 0.35 degrees
 maximum normal error across 708 interior texels. All 32 selected Arc tests
 passed, including bitwise agreement for both GPU filtering paths. Scoped
 ASan and UBSan passed. The headless reference also passed LeakSanitizer.
-The shared kernel compiles for CUDA and ROCm. Portable MToon export for the
-combined Core and typed Bake remains open.
+The shared kernel compiles for CUDA and ROCm.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
@@ -384,9 +383,30 @@ Arc fixture checked 2,840 interior texels with zero, partial and full coverage
 and a maximum normal error of 0.00655 radians. It also passed ordered
 multi-donor projection and atomic refusal on a single-role recipient.
 Native DomeD Wayland and synthetic OpenXR saved the same complete project.
-Back-face qualification, paired material-set Bake and portable Standard GLB
-export of the combined painted Bake remain open.
+Back-face qualification and paired material-set Bake remain open.
 [Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
+
+Standard GLB exports both normal maps from a static standalone native paired
+Bake. The selected GPU combines each intrinsic and baked direction with the
+shared coverage, and the exporter publishes independent Core PBR and MToon
+materials through `KHR_materials_variants`. The materials share the certified
+tangent frame and retain separate FLOAT emission. The tested writable grids
+include the original 64 grid and a 128 grid with independently sized source
+maps. Across 1,482 independent continuous UV samples per export, the maximum
+normal error was 0.0057911 radians (0.332 degrees). The Khronos validator found
+zero errors and warnings in both Standard packages and the Editable package.
+The worker, CLI, DomeD Wayland universal menu and synthetic OpenXR controller
+export produced the same Standard GLB byte for byte. Traces confirmed the
+normal raster dispatches on Arc A770. The Wayland chooser passed Ctrl+W
+cancellation. All 32 selected Arc Release and 19 headless numerical tests
+passed. Scoped ASan and UBSan passed on both builds, with LeakSanitizer enabled
+for the headless reference. Both changed exporter units compile for CUDA and
+ROCm. Standard export refuses maps outside its error bound before replacing
+an existing file. Editable GLB retains the original normal data and paint for
+those projects. Animated samplers, arbitrary tangent frames, imported and
+material-set paired variants, physical XR and positive vendor hardware runs
+remain open.
+[Paired Bake Standard GLB evidence](validation/paired-mtoon-standard-glb-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source

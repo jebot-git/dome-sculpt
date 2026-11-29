@@ -149,8 +149,7 @@ separate baked and intrinsic textures for each shading view. Clear Bake
 reveals its intrinsic maps with the original editable paint intact. Undo,
 retopology reapply, native Save/Open and Editable GLB preserve both normal
 planes. Retopology adapters for prepared or tinted Bake and arbitrary
-back-face frame conversion remain incomplete. Portable export of the
-combined Bake remains open.
+back-face frame conversion remain incomplete.
 [Paired Bake retopology evidence](validation/refined-mtoon-baked-retopology-20261129.json)
 
 Paint resolution supports both canonical Bake normals on a native patch and
@@ -174,6 +173,17 @@ Undo, Redo and cancellation preserve the donor and its editable paint.
 Back-face qualification and paired native material-set donors and recipients
 remain open.
 [Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
+
+Standard GLB now preserves both normal roles and separate FLOAT emission from
+a painted standalone native paired Bake. The selected GPU composes the two
+normal maps from independent intrinsic sources and the shared Bake coverage.
+The exporter assigns the Core PBR and MToon 1.0 maps to separate materials on
+the same tangent frame and certifies the sampled output domain. The fixture
+covers aligned and independently sized clamp-linear grids and exact native
+recovery through Editable GLB. Standard export refuses unrepresentable
+directions atomically. Animated or deformed sources, arbitrary frames and
+paired material-set portability remain open.
+[Paired Bake Standard GLB evidence](validation/paired-mtoon-standard-glb-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
