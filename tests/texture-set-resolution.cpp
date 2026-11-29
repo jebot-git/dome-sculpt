@@ -3,6 +3,7 @@
 #include "dome/bake-recipe.hpp"
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/source-placement.hpp"
 #include "paint-color-access.hpp"
 #include "texture-set-bake.hpp"
 #include "texture-set-controls.hpp"
@@ -1073,8 +1074,195 @@ void paired_member_projection() {
           "Cancellation reaches the running paired projection");
   check(cancelled.encode()==input,"Cancellation preserves every source and recipient member");
 }
+
+void reflected_paired_members(const std::filesystem::path &fixture) {
+  auto scene=Scene::load(fixture/"paired-member-input.dsculpt");
+  const auto front=Scene::load(fixture/"paired-member-ray.dsculpt");
+  const auto target=scene.active().id;
+  const auto donor_entry=std::ranges::find(scene.objects(),"Paired material collection",&SculptObject::name);
+  check(donor_entry!=scene.objects().end(),"Fixture supplies the actual paired collection");
+  const auto donor=donor_entry->id;
+  auto &source=scene.object(donor);
+  source.name="Reflected paired collection";
+  source.transform.position={};
+  source.affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(std::array<double,16>{
+      1,0,0,0, 0,1,0,0, 0,0,-1.6,0, 0,0,.018,1}));
+  ObjectBakeSettings settings;
+  settings.ao_samples=0;
+  settings.padding=2;
+  const auto input=scene.encode();
+  Document doc;
+  doc.replace(scene);
+  settle(doc);
+  doc.bake_from_object(donor,settings);
+  check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.find("Projection missed")!=std::string::npos&&
+        doc.copy_scene().encode()==input&&!doc.frame().state->can_undo,
+        "The reflected donor is strictly refused until back-face projection is enabled");
+  settings.allow_backfaces=true;
+  auto interactive=scene.snapshot();
+  auto &active=interactive.active();
+  const auto selected=active_texture_set(active);
+  const auto collection=active.texture_sets;
+  detail::stage_texture_set_bake(active,collection,selected,selected.painted->snapshot(),
+      capture_bake_recipe(interactive,donor,settings),{});
+  interactive.save("reflected-members-interactive.dsculpt");
+  doc.bake_from_object(donor,settings);
+  doc.save_async("reflected-members-baked.dsculpt").get();
+  settle(doc);
+  const auto baked=doc.copy_scene();
+  const auto exact=baked.encode();
+  check(active_texture_set(baked.active()).bake_recipe->settings.allow_backfaces&&
+        Scene::load("reflected-members-baked.dsculpt").encode()==exact&&doc.undo()&&doc.copy_scene().encode()==input&&
+        doc.redo()&&doc.copy_scene().encode()==exact,"The normal orientation and back-face policy survive Save, Undo and Redo");
+  const auto &before=*active_texture_set(front.active()).painted->baked();
+  const auto &after=*active_texture_set(baked.active()).painted->baked();
+  check(before.coverage==after.coverage&&before.emission_field->encode()==after.emission_field->encode(),
+        "Reflected back-facing hits preserve the same coverage and physical radiance");
+  const auto direction=[](const Image &image,size_t at){
+    const auto *p=image.rgba.data()+4*at;
+    return normalized(Vec3{p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
+  };
+  size_t samples=0;
+  std::array<float,2> maximum{};
+  for(size_t at=0;at<after.coverage.size();++at){
+    const auto r=after.maps.normal.width;
+    if(!after.coverage[at]||at%r<4||at%r+4>=r||at/r<4||at/r+4>=r)continue;
+    const auto core=direction(before.maps.normal,at),toon=direction(before.maps.mtoon_normal,at);
+    const std::array expected{Vec3{-core.x,-core.y,core.z},Vec3{toon.x,-toon.y,toon.z}};
+    const std::array actual{direction(after.maps.normal,at),direction(after.maps.mtoon_normal,at)};
+    for(size_t role=0;role<2;++role)
+      maximum[role]=std::max(maximum[role],std::atan2(length(cross(expected[role],actual[role])),dot(expected[role],actual[role])));
+    ++samples;
+  }
+  std::cout<<"PAIRED_REFLECTION samples="<<samples<<" max_radians="<<maximum[0]<<','<<maximum[1]<<'\n';
+  check(samples>10000&&std::ranges::max(maximum)<.012f,
+        "Reflected native Bake applies the independent Core and MToon back-face orientations");
+  const auto donor_before=texture_set_view(scene.object(donor),1),donor_after=texture_set_view(baked.object(donor),1);
+  check(donor_before.painted->baked()==donor_after.painted->baked(),"The reflected donor retains its original paired Bake owner");
+  doc.export_asset("reflected-members-editable.glb",AssetExportFormat::EditableGlb256).get();
+  check(Scene::load("reflected-members-editable.glb").encode()==exact,"Editable GLB preserves the reflected back-face result exactly");
+}
+
+void cage_paired_backface() {
+  const auto quad=[](float x,float y,float slope){
+    Mesh mesh;
+    mesh.positions={{-x,-y,-x*slope},{x,-y,x*slope},{x,y,x*slope},{-x,y,-x*slope}};
+    mesh.normals.assign(4,normalized(Vec3{-slope,0,1}));
+    mesh.uv={{{0,0}},{{1,0}},{{1,1}},{{0,1}}};
+    mesh.indices={0,1,2,0,2,3};
+    return mesh;
+  };
+  Scene scene;
+  const auto target=scene.active().id;
+  scene.active().mesh_active=true;
+  const auto low=quad(.01f,.04f,0);
+  scene.active().painted=std::make_shared<PaintedMesh>(low,64);
+  const auto donor=scene.add("Slanted normal donor",Volume{});
+  auto &source=scene.object(donor);
+  source.mesh_active=true;
+  source.visible=false;
+  source.material.double_sided=true;
+  source.transform.position.z=.003f;
+  const auto high=quad(.08f,.05f,4.f/3);
+  constexpr std::array<uint8_t,4> core_pixel{153,103,249,255},toon_pixel{173,149,245,255},
+      core_detail{166,126,249,255},toon_detail{141,175,245,255};
+  auto maps=std::make_shared<PaintSourceMaps>();
+  maps->normal.image=std::make_shared<const Image>(1,1,std::vector<uint8_t>(core_pixel.begin(),core_pixel.end()));
+  source.painted=PaintedMesh::from_maps(high,maps,64);
+  SourceMaterialBindings binding;
+  constexpr auto slot=MToonSlot::Normal;
+  binding.material=MToonMaterial::from_vrm1({{"normalTexture",{{"index",0}}},{"doubleSided",true},
+      {"extensions",{{"VRMC_materials_mtoon",{{"specVersion","1.0"}}}}}},1);
+  binding.material.textures[size_t(slot)].rotation=.43f;
+  binding.roles[size_t(slot)].image=std::make_shared<const Image>(1,1,std::vector<uint8_t>(toon_pixel.begin(),toon_pixel.end()));
+  binding.native_reference.double_sided=true;
+  source.material_bindings=std::make_shared<const SourceMaterialBindings>(binding);
+  auto recipient=binding;
+  recipient.material.textures[size_t(slot)].rotation=0;
+  scene.object(target).material_bindings=std::make_shared<const SourceMaterialBindings>(std::move(recipient));
+  const auto fill=[](std::array<uint8_t,4> value){
+    Image image{64,64,std::vector<uint8_t>(64*64*4)};
+    for(size_t at=0;at<image.rgba.size();at+=4)std::ranges::copy(value,image.rgba.begin()+at);
+    return image;
+  };
+  BakedTextures event;
+  event.coverage.assign(64*64,118);
+  event.maps.normal=fill(core_detail);
+  event.maps.mtoon_normal=fill(toon_detail);
+  event.maps.color=fill({183,160,98,255});
+  event.maps.metal_rough=fill({255,142,39,255});
+  event.maps.emission=fill({25,43,69,255});
+  source.painted->install_bake(std::move(event));
+  const auto cage=scene.add("Off-axis cage",Volume{});
+  auto &shell=scene.object(cage);
+  shell.mesh_active=true;
+  shell.visible=false;
+  auto raised=low;
+  for(auto &p:raised.positions)p+=Vec3{.024f,0,.012f};
+  shell.painted=std::make_shared<PaintedMesh>(std::move(raised),64);
+  scene.select(target);
+  ObjectBakeSettings settings;
+  settings.ao_samples=0;
+  settings.padding=0;
+  auto front=scene.snapshot();
+  check(bake_object(front,donor,settings).projected==4096,"The target-normal ray approaches the slanted donor from its front");
+  settings.cage_object=cage;
+  const auto before=scene.encode();
+  refuses([&]{bake_object(scene,donor,settings);},"Strict projection rejects the actual back side of the off-axis cage ray");
+  check(scene.encode()==before,"Cage back-face refusal leaves the source and recipient unchanged");
+  settings.allow_backfaces=true;
+  check(bake_object(scene,donor,settings).projected==4096,"The permitted off-axis cage ray reaches each paired texel");
+
+  const auto map=[](const std::array<uint8_t,4> &bytes){
+    return normalized(Vec3{bytes[0]/127.5f-1,bytes[1]/127.5f-1,bytes[2]/127.5f-1});
+  };
+  const Vec3 normal=high.normals.front(), tangent=normalized(high.positions[1]-high.positions[0]), bitangent{0,1,0};
+  const auto uv0=mtoon_uv(binding.material,slot,{0.f,0.f},0),
+      uv1=mtoon_uv(binding.material,slot,{1.f,0.f},0),uv2=mtoon_uv(binding.material,slot,{0.f,1.f},0);
+  const auto x=high.positions[1]-high.positions[0],y=high.positions[3]-high.positions[0];
+  const float du=uv1[0]-uv0[0],dv=uv1[1]-uv0[1],eu=uv2[0]-uv0[0],ev=uv2[1]-uv0[1];
+  const auto typed_t=normalized((x*ev-y*dv)/(du*ev-dv*eu));
+  const auto typed_b=normalized(cross(normal,typed_t));
+  const auto intrinsic_core=map(core_pixel),intrinsic_toon=map(toon_pixel),
+      baked_core=map(core_detail),baked_toon=map(toon_detail);
+  constexpr float a=118/255.f;
+  const std::array expected{
+      normalized((tangent*intrinsic_core.x+bitangent*intrinsic_core.y+normal*intrinsic_core.z)*(a-1)-
+          (tangent*baked_core.x+bitangent*baked_core.y+normal*baked_core.z)*a),
+      normalized((typed_t*intrinsic_toon.x-typed_b*intrinsic_toon.y-normal*intrinsic_toon.z)*(1-a)+
+          (tangent*baked_toon.x-bitangent*baked_toon.y-normal*baked_toon.z)*a)};
+  const auto &output=*scene.active().painted->baked();
+  const std::array images{&output.maps.normal,&output.maps.mtoon_normal};
+  std::array<float,2> error{};
+  for(size_t role=0;role<2;++role){
+    for(size_t y=4;y<60;++y)for(size_t x=4;x<60;++x){
+      std::array<uint8_t,4> pixel{};
+      std::copy_n(images[role]->rgba.data()+4*(y*64+x),4,pixel.begin());
+      const auto actual=map(pixel);
+      error[role]=std::max(error[role],std::atan2(length(cross(expected[role],actual)),dot(expected[role],actual)));
+    }
+  }
+  std::cout<<"PAIRED_CAGE samples=3136 max_radians="<<error[0]<<','<<error[1]<<'\n';
+  check(std::ranges::max(error)<.012f,"Back-face cage output matches independent intrinsic and baked directions, including the rotated MToon UV frame");
+  scene.save("paired-cage-backface.dsculpt");
+  Document document;
+  document.replace(front);
+  settle(document);
+  document.export_asset("paired-cage-front.glb",AssetExportFormat::Glb).get();
+  const auto exact=scene.encode();
+  document.replace(scene);
+  settle(document);
+  refuses([&]{document.export_asset("paired-cage-backface.glb",AssetExportFormat::Glb).get();},
+          "Standard GLB refuses the actual cage directions behind the target's tangent plane");
+  check(!std::filesystem::exists("paired-cage-backface.glb")&&document.copy_scene().encode()==exact,
+        "Refused Standard GLB leaves the paired Bake intact");
+  document.export_asset("paired-cage-backface-editable.glb",AssetExportFormat::EditableGlb256).get();
+  check(Scene::load("paired-cage-backface-editable.glb").encode()==exact,
+        "Editable GLB reopens the complete standalone cage Bake without a Core source image");
+}
 } // namespace
 int main(int argc, char **argv) try {
+  const auto argument=argc==4?std::filesystem::absolute(argv[3]):std::filesystem::path{};
   if (argc > 1) {
     std::filesystem::create_directories(argv[1]);
     std::filesystem::current_path(argv[1]);
@@ -1082,6 +1270,10 @@ int main(int argc, char **argv) try {
   if(argc==3&&std::string_view(argv[2])=="baked-mtoon"){baked_member(true);typed_source_grid();}
   else if(argc==3&&std::string_view(argv[2])=="baked")baked_member(false);
   else if(argc==3&&std::string_view(argv[2])=="paired-projection")paired_member_projection();
+  else if(argc==4&&std::string_view(argv[2])=="paired-backfaces"){
+    reflected_paired_members(argument);
+    cage_paired_backface();
+  }
   else {numeric();native();}
   std::cout << "PASS " << checks << " measured texture resolution checks\n";
   return 0;

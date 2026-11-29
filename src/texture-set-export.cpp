@@ -705,8 +705,8 @@ bool native_mtoon_float_bake(const TextureSetView &field) {
      !field.painted->baked()->maps.normal.rgba.empty();
 }
 
-bool paired_retopo_bake(const TextureSetView &field) {
- return !field.domain&&!field.source&&field.painted->source_maps()&&has_native_paired_bake(field.painted.get());
+bool paired_standalone_bake(const TextureSetView &field) {
+ return !field.domain&&!field.source&&has_native_paired_bake(field.painted.get());
 }
 
 bool paired_native_set(const TextureSetView &field) {
@@ -718,7 +718,7 @@ bool native_mtoon_hdr_grid(const TextureSetView &field) {
  return !field.source&&!field.material.unlit&&
      native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get())&&
      field.material_bindings->material.version()==MToonVersion::V1&&
-     (field.domain?paired_native_set(field):native_hdr_grid(*field.painted)||paired_retopo_bake(field));
+     (field.domain?paired_native_set(field):native_hdr_grid(*field.painted)||paired_standalone_bake(field));
 }
 
 // Padding refers to the actual writable owner texel, which can be in a
@@ -2237,7 +2237,7 @@ std::shared_ptr<const Image> compose_retopo_mtoon_role(const TextureSetView &fie
  }
  const auto &mesh=field.painted->mesh();
  // Test every cell that the emitted material's UV triangles sample.
- const bool paired=paired_retopo_bake(field)||paired_native_set(field);
+ const bool paired=paired_standalone_bake(field)||paired_native_set(field);
  const bool unit_uv=(smaller_source||!core||paired)&&std::ranges::all_of(mesh.uv,[](const auto &uv){
   return uv[0]>=0&&uv[0]<=1&&uv[1]>=0&&uv[1]<=1;
  });
@@ -2451,7 +2451,7 @@ bool texture_set_physical_emission(const TextureSetView &field) {
 }
 
 bool RetopoMToonExport::requires_paired_normals() const {
- return paired_retopo_bake(field_);
+ return paired_standalone_bake(field_);
 }
 
 namespace {
@@ -2504,7 +2504,7 @@ std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const Sculpt
  const auto &params=binding->material.parameters;
  const auto &core=paint->source_maps();
  const auto field=texture_set_view(object,0);
- const bool paired=paired_retopo_bake(field);
+ const bool paired=paired_standalone_bake(field);
  if(!paired){
   if(!object.retopology||object.deformation||params.rotation_speed!=0||params.scroll!=std::array<float,2>{})return {};
   const bool standalone=native_mtoon_hdr_grid(field);
@@ -2582,10 +2582,12 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
   normal_limits.maximum_bytes-=bytes;
   try {
    out.core_normal=compile_paired_core_normal(field,normal_limits);
-  }catch(const ExportBudgetExceeded &){return unavailable("a Core normal grid within the export budget");}
+  }catch(const ExportBudgetExceeded &){
+   if(require_pair)return unavailable("a Core normal grid within the export budget");
+  }
   limits.maximum_work=normal_limits.maximum_work;
-  if(!out.core_normal.image)return unavailable("a Core normal grid within the portable error bound");
-  out.working_bound+=out.core_normal.image->rgba.size();
+  if(out.core_normal.image)out.working_bound+=out.core_normal.image->rgba.size();
+  else if(require_pair)return unavailable("a Core normal grid within the portable error bound");
  }
  out.surface=object;
  auto &emitted=out.surface.mesh;

@@ -832,6 +832,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     uint32_t material_id;
     std::optional<detail::RetainedSourceBakeHit> retained;
     std::array<float,2> high_uv,paint_uv;
+    bool backface;
   };
   namespace shade_device=detail::bake_material;
   const auto write_normal=[&](size_t at,size_t triangle,const std::array<float,3> &bary,
@@ -886,7 +887,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     result.coverage[at]=1; ++result.projected;
   };
   auto shade_resolved=[&](const ShadePoint &point,const shade_device::Values *sampled){
-    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv]=point;
+    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv,backface]=point;
     const auto *hit=&projection;
     const auto &m=source.materials[material_id];
     const auto &donor=donor_at(material_id);
@@ -1018,15 +1019,18 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       const std::array intrinsic{sampled->normal,sampled->mtoon_normal};
       const std::array baked{sampled->baked_normal,sampled->baked_mtoon_normal};
       for(size_t role=0;role<desired.size();++role){
+        const bool mtoon_back=role==1&&backface;
         const auto original=detail::source_sampled_normal_placed(local.mesh,*maps[role],hit->triangle,
-            hit->barycentric,canonical.normal,AffineTransform{},intrinsic[role]);
+            hit->barycentric,canonical.normal,AffineTransform{},intrinsic[role],1,mtoon_back);
         desired[role]=original;
         if(coverage>1e-8f){
           const auto *rgb=baked[role];
-          const auto detail=canonical.to_world({rgb[0],rgb[1],rgb[2]});
+          const auto detail=mtoon_back?canonical.to_world({rgb[0],-rgb[1],-rgb[2]}):
+                                        canonical.to_world({rgb[0],rgb[1],rgb[2]});
           desired[role]=normalized(original*(1-coverage)+detail*coverage);
         }
       }
+      if(backface)desired[0]=desired[0]*-1.f;
     }else if(normals)desired=normals(hit->triangle,hit->barycentric);
     if(normals)for(auto &direction:desired){if(!finite(direction)||length(direction)<1e-10f)throw std::invalid_argument("Source normal resolver returned a singular direction");direction=normalized(direction);}
     if(!canonical_pair_error&&(!o.encode_target_normal||!dual_normal)&&normals&&length(desired[0]-desired[1])>1e-6f)
@@ -1124,7 +1128,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     material_points.clear();
   };
 #endif
-  auto shade=[&](size_t at,size_t triangle,const std::array<float,3> &bary,Vec3 normal,
+  auto shade=[&](size_t at,size_t triangle,const std::array<float,3> &bary,Vec3 toward_projector,
                  const TangentFrame &frame,const std::optional<SurfaceHit> &hit){
     uint32_t material_id=0;
     bool backface=false;
@@ -1134,7 +1138,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       const auto a=source.mesh.positions[source.mesh.indices[first]],
           b=source.mesh.positions[source.mesh.indices[first+1]],
           c=source.mesh.positions[source.mesh.indices[first+2]];
-      auto facing=dot(cross(b-a,c-a),normal);
+      auto facing=dot(cross(b-a,c-a),toward_projector);
       if(donor_at(material_id).domain.reverse_winding)facing=-facing;
       backface=facing<=0;
     }
@@ -1156,7 +1160,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     if(retained)high_uv=retained->paint_uv;
     const auto paint_uv=detail::bake_paint_coordinates(normals_at(material_id).paint_domain().get(),
         local_hit.triangle,local_hit.barycentric,high_uv);
-    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv};
+    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv,backface};
 #ifndef DOME_BAKE_RAY_REFERENCE
     if(device_material[material_id]||!material_points.empty()){
       material_points.push_back(std::move(point));
@@ -1194,6 +1198,16 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       if(owner!=chart[triangle])return;
     }
     const auto [frame,normal]=target_frame(triangle,bary);
+    Vec3 toward_projector=normal;
+    Vec3 cage_offset;
+    if(!o.cage_positions.empty()){
+      Vec3 cage;
+      for(size_t i=0;i<3;++i)cage+=o.cage_positions[low.indices[triangle*3+i]]*bary[i];
+      cage_offset=cage-interpolate(low,triangle,bary,false);
+      // The cage ray can approach the donor from a different side than the
+      // target normal points toward. Classify the side of the actual ray.
+      if(length(cage_offset)>1e-8f)toward_projector=cage_offset;
+    }
     std::optional<SurfaceHit> hit;
     if(!ray_projection){
       const auto source_triangle=o.source_triangles.empty()?uint32_t(triangle):o.source_triangles[triangle];
@@ -1210,12 +1224,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     }else{
 #ifdef DOME_BAKE_RAY_REFERENCE
       const auto position=interpolate(low,triangle,bary,false);
-      Vec3 offset=normal*o.front_distance;
-      if(!o.cage_positions.empty()){
-        Vec3 cage;
-        for(int i=0;i<3;++i)cage+=o.cage_positions[low.indices[triangle*3+i]]*bary[i];
-        offset=cage-position;
-      }
+      const auto offset=o.cage_positions.empty()?normal*o.front_distance:cage_offset;
       const float front=length(offset);
       const auto direction=front>1e-8f?offset/front:normal;
       hit=detail::BakeRayQuery::cast(*query,position+offset,direction*-1,front+o.back_distance,
@@ -1224,7 +1233,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       hit=detail::BakeRayQuery::resolve(*query,*projected);
 #endif
     }
-    shade(at,triangle,bary,normal,frame,hit);
+    shade(at,triangle,bary,toward_projector,frame,hit);
   };
 #ifdef DOME_BAKE_RAY_REFERENCE
   std::vector<uint32_t> owner(sample_sites,UINT32_MAX);

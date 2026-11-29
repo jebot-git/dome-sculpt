@@ -311,10 +311,12 @@ std::array<float,4> sample_surface_texture(const Mesh &mesh,const PaintSourceMap
 }
 namespace {
 Vec3 derivative_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size_t triangle,
-    std::array<float,3> bary,Vec3 n,const AffineTransform *placement,float strength,const float *encoded=nullptr) {
+    std::array<float,3> bary,Vec3 n,const AffineTransform *placement,float strength,const float *encoded,
+    bool mtoon_back=false) {
   if(!std::isfinite(strength)||strength<0||strength>4)throw std::invalid_argument("Invalid source normal strength");
   n=normalized(n);
-  if(!maps.normal.image||(!placement&&maps.normal_scale==0)||strength==0)return n;
+  const auto facing=mtoon_back?n*-1.f:n;
+  if(!maps.normal.image||(!placement&&maps.normal_scale==0)||strength==0)return facing;
   std::array<uint32_t,3> ids{};
   for(size_t c=0;c<3;++c)ids[c]=mesh.indices.at(triangle*3+c);
   const auto coordinates=source_texture_coordinates(mesh,maps,maps.normal.texcoord);
@@ -325,7 +327,7 @@ Vec3 derivative_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size
   double x1=a[0]*u1+a[1]*v1,y1=a[2]*u1+a[3]*v1,
          x2=a[0]*u2+a[1]*v2,y2=a[2]*u2+a[3]*v2;
   double determinant=x1*y2-x2*y1,scale=std::hypot(x1,y1)*std::hypot(x2,y2);
-  if(!scale||std::abs(determinant)<=scale*1e-8)return n;
+  if(!scale||std::abs(determinant)<=scale*1e-8)return facing;
   auto e1=mesh.positions[ids[1]]-mesh.positions[ids[0]],e2=mesh.positions[ids[2]]-mesh.positions[ids[0]];
   if(placement) {
     const auto edge=[&](Vec3 value){const auto p=placement->direction({value.x,value.y,value.z});return Vec3{float(p[0]),float(p[1]),float(p[2])};};
@@ -337,8 +339,11 @@ Vec3 derivative_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size
   };
   auto t=direction(e1.x*y2-e2.x*y1,e1.y*y2-e2.y*y1,e1.z*y2-e2.z*y1),
        raw_b=direction(e2.x*x1-e1.x*x2,e2.y*x1-e1.y*x2,e2.z*x1-e1.z*x2);
-  t=t-n*dot(n,t);if(length(t)<1e-8f)return n;t=normalized(t);
-  auto b=cross(n,t)*(dot(cross(n,t),raw_b)<0?-1.f:1.f);
+  t=t-n*dot(n,t);if(length(t)<1e-8f)return facing;t=normalized(t);
+  const auto front_bitangent=cross(n,t);
+  const auto hand=dot(front_bitangent,raw_b)<0?-1.f:1.f;
+  // MToon determines handedness from the front basis, then reverses N and B.
+  const auto b=(mtoon_back?front_bitangent*-1.f:front_bitangent)*hand;
   std::array<float,4> sample;
   if(!encoded){
     sample=sample_surface_texture(mesh,maps,maps.normal,triangle,bary,false);
@@ -346,10 +351,10 @@ Vec3 derivative_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size
   }
   double factor=double(maps.normal_scale)*strength;
   double dx=(encoded[0]*2-1)*factor,dy=(encoded[1]*2-1)*factor,dz=encoded[2]*2-1;
-  double magnitude=std::hypot(dx,dy,dz);if(magnitude<1e-20)return n;
+  double magnitude=std::hypot(dx,dy,dz);if(magnitude<1e-20)return facing;
   Vec3 detail{float(dx/magnitude),float(dy/magnitude),float(dz/magnitude)};
-  auto result=t*detail.x+b*detail.y+n*detail.z;
-  return length(result)>1e-8f?normalized(result):n;
+  auto result=t*detail.x+b*detail.y+facing*detail.z;
+  return length(result)>1e-8f?normalized(result):facing;
 }
 }
 Vec3 source_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size_t triangle,
@@ -367,7 +372,8 @@ Vec3 source_texture_normal_placed(const Mesh &mesh,const PaintSourceMaps &maps,s
   return detail::source_sampled_normal_placed(mesh,maps,triangle,bary,normal,placement,nullptr,strength);
 }
 Vec3 detail::source_sampled_normal_placed(const Mesh &mesh,const PaintSourceMaps &maps,size_t triangle,
-    std::array<float,3> bary,Vec3 normal,const AffineTransform &placement,const float *encoded,float strength) {
-  return derivative_texture_normal(mesh,maps,triangle,bary,normal,&placement,strength,encoded);
+    std::array<float,3> bary,Vec3 normal,const AffineTransform &placement,const float *encoded,float strength,
+    bool mtoon_back) {
+  return derivative_texture_normal(mesh,maps,triangle,bary,normal,&placement,strength,encoded,mtoon_back);
 }
 } // namespace dome
