@@ -3860,6 +3860,13 @@ if(BUILD_TESTING)
   set_tests_properties(source-skin-world PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vrm1-background-model)
   add_test(NAME source-skin-world-faults COMMAND dome-sculpt-source-skin-world-test ${CMAKE_CURRENT_BINARY_DIR}/vrm1-background-fixture/baseline.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/source-skin-world-faults.dsculpt --faults)
   set_tests_properties(source-skin-world-faults PROPERTIES TIMEOUT 1800 FIXTURES_REQUIRED vrm1-background-model)
+  add_executable(dome-sculpt-source-rig-bake-test tests/source-rig-bake.cpp)
+  target_include_directories(dome-sculpt-source-rig-bake-test PRIVATE src)
+  target_link_libraries(dome-sculpt-source-rig-bake-test PRIVATE dome-sculpt-core)
+  add_test(NAME source-rig-bake COMMAND dome-sculpt-source-rig-bake-test
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-background-fixture/source.vrm
+    ${CMAKE_CURRENT_BINARY_DIR}/source-rig-bake)
+  set_tests_properties(source-rig-bake PROPERTIES TIMEOUT 600 FIXTURES_REQUIRED vrm1-background-model)
   add_executable(dome-sculpt-vrm1-expression-preview-render-test tests/vrm1-expression-preview-render.cpp)
   target_include_directories(dome-sculpt-vrm1-expression-preview-render-test PRIVATE src third_party/cgltf)
   target_link_libraries(dome-sculpt-vrm1-expression-preview-render-test PRIVATE dome-sculpt-render)

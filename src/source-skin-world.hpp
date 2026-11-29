@@ -2,6 +2,7 @@
 #pragma once
 #include "affine-surface.hpp"
 #include "source-rest-graph.hpp"
+#include "source-rigid-pose.hpp"
 #include "import-skin.hpp"
 namespace dome::detail {
 // Source skinning is MODEL-joint-world * IBM. The imported float mesh-space
@@ -76,5 +77,29 @@ inline std::optional<std::vector<Vec3>> source_skin_world_positions(
     positions.push_back(affine_position(position));
   }
   stop();return positions;
+}
+inline std::optional<std::vector<Vec3>> source_skin_world_positions(
+    const Scene &scene,const SculptObject &object,const AffineTransform &output_from_world,
+    const std::function<bool()> &cancelled={}) {
+  if(!object.mesh_active||!object.painted||!object.deformation||!object.deformation->skin||
+      (!object.appearance&&!object.deformation->refined_skin_source))return {};
+  if(cancelled&&cancelled())throw std::runtime_error("Source skin world capture cancelled");
+  const auto &mesh=object.painted->mesh();
+  constexpr size_t maximum_bytes=256u*1024u*1024u;
+  const auto mesh_bytes=(mesh.positions.size()+mesh.normals.size())*sizeof(Vec3)+
+      mesh.indices.size()*sizeof(uint32_t)+mesh.uv.size()*sizeof(std::array<float,2>)+
+      mesh.uv_pins.size()+mesh.uv_seams.size();
+  if(mesh_bytes>=maximum_bytes)throw std::length_error("Source skin world capture exceeds its mesh budget");
+  ObjectSurface surface;
+  surface.id=object.id;
+  surface.transform=object.transform;
+  surface.mesh=mesh;
+  surface.deformation=object.deformation;
+  surface.groups=scene.group_path(object.group);
+  surface.appearance=object.appearance;
+  surface.affine_edit=object.affine_edit;
+  surface.rig_source=object.rig_source;
+  if(!surface.appearance)surface.refined_skin_appearance=source_rig_appearance(object);
+  return source_skin_world_positions(surface,cancelled,maximum_bytes-mesh_bytes,&output_from_world);
 }
 } // namespace dome::detail

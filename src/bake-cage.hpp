@@ -5,6 +5,8 @@
 #include "bake-cage-polygon.hpp"
 #include "native-paint-sampling.hpp"
 #include "refined-bake.hpp"
+#include "source-skin-link.hpp"
+#include "source-skin-world.hpp"
 #include <limits>
 namespace dome::detail {
 // Worker-only: no nearest-position/weld inference. Cage IDs are the explicit
@@ -21,6 +23,7 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
   const auto &object=scene.object(cage_id);
   if(!object.mesh_active||!object.painted)
     throw std::invalid_argument("The selected bake cage is no longer a prepared mesh; reselect it");
+  authenticate_native_source_skin(scene,object,cancelled);
   const auto &rest=object.painted->mesh();
   if(low.indices.size()!=target.indices.size())
     throw std::invalid_argument("Low bake basis lost the ordered target corners");
@@ -61,8 +64,9 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
   }
   std::vector<uint32_t> refined_corner;
   if(refinement)refined_corner.resize(target.positions.size(),UINT32_MAX);
-  const auto relative=(metric_from_world?*metric_from_world:scene.world_matrix(target_id).inverse())*
-      scene.world_matrix(cage_id);
+  const auto output_from_world=metric_from_world?*metric_from_world:scene.world_matrix(target_id).inverse();
+  const auto relative=output_from_world*scene.world_matrix(cage_id);
+  auto linked=source_skin_world_positions(scene,object,output_from_world,cancelled);
   std::vector<uint32_t> identity(low.positions.size(),UINT32_MAX);
   for(size_t c=0;c<target.indices.size();++c){
     if((c&1023)==0)stop();
@@ -86,7 +90,7 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
       (original<cage_identity.size()?cage_identity[original]:UINT32_MAX);
     if(index>=visible.positions.size())
       throw std::invalid_argument("Low bake basis has an unwitnessed cage vertex");
-    return visible.positions[index];
+    return linked?linked->at(index):visible.positions[index];
   };
   for(size_t v=0;v<low.positions.size();++v){
     if((v&1023)==0)stop();
@@ -108,7 +112,7 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
       const auto q=coordinate(original);
       p={q.x,q.y,q.z};
     }
-    const auto q=relative.point(p);Vec3 converted;
+    const auto q=linked?p:relative.point(p);Vec3 converted;
     float *axes[]{&converted.x,&converted.y,&converted.z};
     for(size_t axis=0;axis<3;++axis){
       if(!std::isfinite(q[axis])||std::abs(q[axis])>std::numeric_limits<float>::max())

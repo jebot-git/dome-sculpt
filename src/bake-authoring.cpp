@@ -32,7 +32,8 @@
 #include "emission-paint-access.hpp"
 #include "affine-surface.hpp"
 #include "source-skin-world.hpp"
-#include "source-rigid-pose.hpp"
+#include "source-skin-link.hpp"
+#include "source-rest-graph.hpp"
 #include "deformation-active.hpp"
 #include <set>
 namespace dome {
@@ -210,7 +211,8 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
 }
 
 std::vector<Tangent> place_bake_target(Mesh &mesh,BakeOptions &options,
-    const detail::AffineInteractionFrame &placement,const AffineTransform &metric_from_world) {
+    const detail::AffineInteractionFrame &placement,const AffineTransform &metric_from_world,
+    std::span<const Vec3> exact_positions,std::span<const uint32_t> rest_corners) {
   if(mesh.positions.size()>2'000'000||mesh.indices.size()/3>2'000'000)
     throw std::length_error("Low bake mesh exceeds surface limits");
   const auto stop=[&](size_t i) {
@@ -233,11 +235,25 @@ std::vector<Tangent> place_bake_target(Mesh &mesh,BakeOptions &options,
     stop(c);
     corners[c]=detail::placed_tangent(placement,corners[c]);
   }
+  std::vector<uint32_t> vertices;
+  if(!exact_positions.empty()){
+    if(rest_corners.size()!=mesh.indices.size())
+      throw std::invalid_argument("Linked Bake target lost its ordered REST corners");
+    vertices.assign(mesh.positions.size(),UINT32_MAX);
+    for(size_t c=0;c<rest_corners.size();++c){
+      stop(c);
+      const auto source=rest_corners[c];
+      auto &vertex=vertices.at(mesh.indices[c]);
+      if(source>=exact_positions.size()||(vertex!=UINT32_MAX&&vertex!=source))
+        throw std::invalid_argument("Linked Bake target changed its REST vertex identity");
+      vertex=source;
+    }
+  }
   const auto metric_from_target=metric_from_world*placement.world();
   for(size_t v=0;v<mesh.positions.size();++v){
     stop(v);
-    const auto p=metric_from_target.point(detail::affine_vector(mesh.positions[v]));
-    mesh.positions[v]=detail::affine_position(p);
+    if(!vertices.empty()&&vertices[v]!=UINT32_MAX)mesh.positions[v]=exact_positions[vertices[v]];
+    else mesh.positions[v]=detail::affine_position(metric_from_target.point(detail::affine_vector(mesh.positions[v])));
     mesh.normals[v]=detail::placed_normal(placement,mesh.normals[v]);
   }
   return corners;
@@ -258,6 +274,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const auto &cancelled=pose.cancelled;
   const auto check=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake source capture cancelled");};
   check();
+  detail::authenticate_native_source_skin(scene,source,cancelled);
   const bool source_affine=scene.has_affine_placement(source.id);
   if((source.texture_sets||source_affine)&&!detail::bake_source_supported(source,source_affine))
     throw std::logic_error("A Bake source needs an eligible material and normal frame adapter");
@@ -341,23 +358,14 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
       source_to_bake=AffineTransform(matrix);
     }
     const auto transform=target_affine?metric_from_world*source_to_bake:source_to_bake;
-    std::optional<std::vector<Vec3>> source_positions;
-    if(placement&&source.mesh_active&&source.deformation&&source.deformation->skin&&
-       (source.appearance||source.deformation->refined_skin_source)){
-      // The retained mesh node and original joint graph can have different
-      // spaces. Use the same authenticated evaluation as the viewport, and
-      // center the result before converting the skin positions to float.
-      ObjectSurface surface;
-      surface.id=source.id;surface.transform=source.transform;surface.mesh=source.painted->mesh();
-      surface.deformation=source.deformation;surface.groups=scene.group_path(source.group);
-      surface.appearance=source.appearance;surface.affine_edit=source.affine_edit;surface.rig_source=source.rig_source;
-      if(!source.appearance)surface.refined_skin_appearance=detail::source_rig_appearance(source);
-      auto matrix=affine_similarity(target_inverse).matrix();
-      for(size_t axis=0;axis<3;++axis)matrix[12+axis]-=bake_origin[axis];
-      const auto output_from_world=target_affine?metric_from_world:AffineTransform(matrix);
-      source_positions=detail::source_skin_world_positions(surface,cancelled,256u*1024u*1024u,&output_from_world);
-      if(source_positions)high.mesh.positions=std::move(*source_positions);
-    }
+    // Evaluate original joint products in the centered Bake metric before
+    // converting to float, as for the matching target and the viewport.
+    auto matrix=affine_similarity(target_inverse).matrix();
+    for(size_t axis=0;axis<3;++axis)matrix[12+axis]-=bake_origin[axis];
+    const auto output_from_world=target_affine?metric_from_world:AffineTransform(matrix);
+    auto source_positions=placement?detail::source_skin_world_positions(scene,source,output_from_world,cancelled):
+        std::nullopt;
+    if(source_positions)high.mesh.positions=std::move(*source_positions);
     for(size_t i=0;i<high.mesh.positions.size();++i){
       if((i&1023)==0)check();
       if(!source_positions)
@@ -521,8 +529,15 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     if (!std::isfinite(mm) || mm < 0 || mm > 100'000)
       throw std::invalid_argument("Invalid world-millimetre bake distance");
   const bool retained_target=recipient&&bool(recipient->source);
+  const bool native_linked=recipient&&deformation&&!deformation->source_skin_joints.empty();
+  const bool original_linked=!recipient&&deformation&&deformation->skin&&
+      target.painted->source_sampling_prepared()&&
+      target.painted->valid_source_sampling_attachment()&&
+      !settings.prepare_colors&&!settings.prepare_normals&&
+      bool(detail::source_rest_identity(scene,target));
+  if(native_linked)detail::authenticate_native_source_skin(scene,target,cancelled);
   std::optional<Mesh> posed_target;
-  if(retained_target||posed_native){
+  if(retained_target||posed_native||native_linked||original_linked){
     if(detail::evaluates_geometry(target.deformation.get())){
       check();
       posed_target=detail::native_paint_pose(target,cancelled);
@@ -582,6 +597,13 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     const auto &world=target_placement->world().matrix();
     for(size_t i=12;i<15;++i)matrix[i]=-world[i];
     metric_from_world=AffineTransform(matrix);
+  }
+  std::optional<std::vector<Vec3>> linked_positions;
+  if(original_linked){
+    if(target_placement)
+      linked_positions=detail::source_skin_world_positions(scene,target,metric_from_world,cancelled);
+    if(!linked_positions)
+      throw std::invalid_argument("Linked Bake target cannot evaluate its original mesh and joint placement");
   }
   const bool multiple=source_ids.size()>1;
   AffineVector bake_origin{};
@@ -701,7 +723,10 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       low->normals.push_back(frame.normals[c]);
       options.low_tangents.push_back(frame.tangents[c]);
     }
-  }else low=detail::retained_bake_basis(target,options);
+  }else{
+    low=detail::retained_bake_basis(target,options,posed_target?&*posed_target:nullptr);
+    if(!low&&posed_target)low=*posed_target;
+  }
   bool refined_cage=false;
   if(settings.cage_object)
     options.cage_positions=detail::object_bake_cage(scene,target.id,settings.cage_object,
@@ -710,7 +735,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   std::vector<Tangent> target_metric_corners;
   if(target_placement){
     if(!low)low=target.painted->mesh();
-    target_metric_corners=place_bake_target(*low,options,*target_placement,metric_from_world);
+    target_metric_corners=place_bake_target(*low,options,*target_placement,metric_from_world,
+        linked_positions?std::span<const Vec3>(*linked_positions):std::span<const Vec3>{},
+        target.painted->mesh().indices);
   }else if(bake_origin!=AffineVector{}){
     if(!low)low=target.painted->mesh();
     const auto recenter=[&](std::span<Vec3> positions){

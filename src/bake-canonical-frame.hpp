@@ -44,14 +44,24 @@ inline bool capture_new_bake_frame(SculptObject &target,const std::function<bool
   auto next=std::make_shared<SourceMaterialBindings>(*binding);next->normal_frames=std::move(set);next->validate();
   target.material_bindings=std::move(next);return true;
 }
-inline std::optional<Mesh> retained_bake_basis(const SculptObject &target,BakeOptions &options) {
+inline std::optional<Mesh> retained_bake_basis(const SculptObject &target,BakeOptions &options,
+                                               const Mesh *evaluated=nullptr) {
   const auto &mesh=target.painted->mesh();auto binding=target.material_bindings;
   if(!binding||!binding->normal_frames||!binding->normal_frames->canonical)return {};
   const auto &set=*binding->normal_frames;const auto &frame=*set.canonical;
   if(!constant_bake_frame(frame,mesh,target.deformation.get(),false,options.cancelled))
     throw std::invalid_argument("Retained canonical directions require an explicit supported bake basis; original data retained");
   auto layout=normal_frame_layout(mesh,set,options.cancelled);Mesh low;low.indices=std::move(layout.indices);
-  for(size_t v=0;v<layout.vertices.size();++v){auto source=layout.vertices[v],corner=layout.corners[v];low.positions.push_back(mesh.positions[source]);low.normals.push_back(frame.normals[corner]);low.uv.push_back(mesh.uv[source]);options.low_tangents.push_back(frame.tangents[corner]);}
+  std::optional<PosedNormalFrames> pose;
+  if(evaluated)pose=normal_frame_preview(set,layout,target.deformation.get(),options.cancelled,4);
+  for(size_t v=0;v<layout.vertices.size();++v){
+    if((v&1023)==0&&options.cancelled&&options.cancelled())throw std::runtime_error("Canonical bake placement cancelled");
+    const auto source=layout.vertices[v],corner=layout.corners[v];
+    low.positions.push_back((evaluated?*evaluated:mesh).positions[source]);
+    low.normals.push_back(pose?pose->normals[2][v]:frame.normals[corner]);
+    low.uv.push_back(mesh.uv[source]);
+    options.low_tangents.push_back(pose?pose->tangents[2][v]:frame.tangents[corner]);
+  }
   low.validate();return std::optional<Mesh>(std::move(low));
 }
 } // namespace dome::detail
