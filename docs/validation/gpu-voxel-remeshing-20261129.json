@@ -1,0 +1,120 @@
+{
+  "date": "2026-11-29",
+  "product": "320e10e9d3457f18b22a24f4853b3d0ebaf4e130",
+  "scope": "Source-retaining closed-shell voxel remeshing in the normal native FLTK and OpenXR sculpt workflows.",
+  "device_work": "Exact closest surface distance and ordered shell-crossing parity are evaluated on the selected device. One BVH and its ray constants stay resident through all lattice batches. The host receives one signed binary64 squared distance per lattice point and assembles the immutable sparse volume.",
+  "work_limits": {
+    "lattice_batch": 8192,
+    "node_steps_per_phase_dispatch": 256,
+    "sorted_crossings_before_continuation": 8
+  },
+  "numerical_fields": {
+    "Analytic cube": {
+      "triangles": 12,
+      "stored_samples": 3187,
+      "interior_samples": 343,
+      "ordered_signed_sample_sha256": "fe446342da1c5c4af187dd72aeddc3736307fce8d70f3596aaa9b662a923250d",
+      "wall_seconds_median": {
+        "Arc A770": 0.0805153,
+        "UHD 770": 6.0545,
+        "Headless reference": 0.00337843
+      }
+    },
+    "Fourteen nested cube shells": {
+      "triangles": 168,
+      "stored_samples": 18239,
+      "interior_samples": 2574,
+      "ordered_signed_sample_sha256": "79ce0befba95c93c6ef8faa6a3011d13fe39d6f871ed67ad734954cfeb7a4470",
+      "wall_seconds_median": {
+        "Arc A770": 0.147041,
+        "UHD 770": 0.140145,
+        "Headless reference": 0.0603728
+      }
+    },
+    "Closely spaced nested crossings": {
+      "triangles": 72,
+      "stored_samples": 23401,
+      "interior_samples": 7793,
+      "ordered_signed_sample_sha256": "f1e6f990b95e00a47902aba1d59a4a68000d2ec607f250cb7d35381091f7288c",
+      "wall_seconds_median": {
+        "Arc A770": 0.0720995,
+        "UHD 770": 0.0844447,
+        "Headless reference": 0.0523845
+      }
+    },
+    "Oblique irregular solid, 8 mm": {
+      "triangles": 4608,
+      "stored_samples": 81204,
+      "interior_samples": 47328,
+      "ordered_signed_sample_sha256": "926d159f1a08f02645bad65ecdf15ce414240de0be3a6c56218e8b8f5f969eab",
+      "wall_seconds_median": {
+        "Arc A770": 2.23533,
+        "UHD 770": 1.91523,
+        "Headless reference": 0.799149
+      }
+    },
+    "Oblique irregular solid, 4.5 mm": {
+      "triangles": 4608,
+      "stored_samples": 365646,
+      "interior_samples": 265966,
+      "ordered_signed_sample_sha256": "91b62543aaf387f8badb8cd48f636b22515072a6c9545c8a4761a7d5ab1abf35",
+      "wall_seconds_median": {
+        "Arc A770": 5.327,
+        "UHD 770": 4.2939,
+        "Headless reference": 3.3058
+      }
+    }
+  },
+  "timing_context": "Same fixture geometry and complete mesh-to-volume operation. Arc and headless reference alternate three runs. UHD executes one run. The first cube also includes first use of the accelerator, including a cold shader JIT on UHD. The larger irregular fixture is slower than the headless reference on both Intel devices.",
+  "release_ctest": {
+    "Arc A770": 5,
+    "Headless reference": 5
+  },
+  "desktop_wayland_uhd_770": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "The native voxel options retain the Dome Sculpt Wayland identity",
+    "Closing the native options preserves the original project and history",
+    "The native worker saves an editable sculpt and the exact hidden painted source",
+    "One universal Undo and ordered Save recover the exact original scene",
+    "The native Wayland app closes through normal worker and GL teardown"
+  ],
+  "openxr_synthetic_arc_a770": [
+    "Native XR client initializes EGL/OpenXR through the real loader",
+    "Native OpenXR voxel accept finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in voxel accept",
+    "Joystick Mesh tools and aim slider create a sculpt at exactly 50 mm",
+    "Native OpenXR remeshing retains the complete source and selects a visible result",
+    "Native OpenXR voxel cancel finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in voxel cancel",
+    "Native OpenXR voxel cancel restores the exact initial scene",
+    "Native OpenXR voxel focus finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in voxel focus",
+    "The voxel focus fixture reaches session focus loss without earlier tracking cancellation",
+    "Native OpenXR voxel focus restores the exact initial scene",
+    "Native OpenXR voxel undo finishes with a saved scene",
+    "Both-eye native runtime rendering and balanced ownership in voxel undo",
+    "The real palette shows the root and enabled Undo before activation",
+    "Native OpenXR voxel undo restores the exact initial scene"
+  ],
+  "scoped_address_undefined_and_leak_sanitizers": {
+    "native_precision_samples": 1158,
+    "software_binary64_samples": 1158,
+    "nested_crossing_continuations_each": 76,
+    "integrated_mesh_processing_test": true
+  },
+  "vendor_kernel_build": {
+    "CUDA": "nvcc 13.4.59, sm_86",
+    "ROCm": "AMD clang 20, gfx1030"
+  },
+  "missing_accelerator_refusals": {
+    "ONEAPI": "PASS no device: No device of requested type 'info::device_type::gpu' available.",
+    "CUDA": "PASS missing voxelization GPU: CUDA driver version is insufficient for CUDA runtime version",
+    "ROCm": "PASS missing voxelization GPU: no ROCm-capable device is detected"
+  },
+  "remaining": [
+    "Production-size latency reduction",
+    "Positive CUDA and ROCm execution",
+    "Physical headset/controller acceptance",
+    "Editable paint transfer onto remeshed topology"
+  ]
+}

@@ -28,6 +28,19 @@ passed 18 lifecycle checks across three hide/show cycles, six selected CTest
 checks for hardware rendering, software refusal and compute availability, and
 both hardware and software-refusal cases under nested DomeD Wayland. The headless
 reference passed both CPU configuration and installation refusal tests.
+Voxel remeshing now evaluates closest distance and shell parity on the
+selected GPU. The worker authenticates the closed source and uploads one
+BVH. Lattice batches keep traversal and crossing state on the device.
+Sorted crossing continuations retain nested cavities, including rays with
+more crossings than the local buffer can hold. The worker publishes only
+the complete sparse sculpt, and keeps the original mesh, paint, rig and
+pose. An exterior point outside the source bounds stays exterior even
+when very close crossings merge on a thin shell. Arc A770 and UHD 770
+match the reference fields exactly across five fixtures. Native Wayland
+and synthetic OpenXR exercise the normal remesh controls. Larger oneAPI
+voxel jobs still need latency work.
+[GPU voxel remeshing evidence](validation/gpu-voxel-remeshing-20261129.json)
+
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
 reference by at most `5.96e-8` in the two tested resolutions. Native FLTK and

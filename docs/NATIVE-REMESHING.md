@@ -1,4 +1,25 @@
-# Native triangle remeshing foundation
+# Native remeshing
+
+## Voxel remeshing
+
+The Mesh → Voxel remesh command evaluates signed-distance fields on the
+configured GPU. It accepts closed, consistently wound manifold shells and
+uses odd–even filling, including nested cavities. It takes the displayed
+surface as input and creates a separate sculpt. The original editable mesh,
+materials, paint and rig remain on the hidden source object. Undo restores
+its visibility and selection as one transaction.
+
+The worker validates topology and builds the immutable BVH. It uploads that
+tree, indexed triangles and ray coefficients once. Each GPU batch takes a
+range of lattice indices and walks the BVH for distance and parity. A bounded
+ordered crossing buffer can resume deeper rays without changing the crossing
+merge rule. The worker reads the resulting signed squared distances and
+assembles the sparse sculpt. Cancellation discards the detached result.
+CPU field evaluation is available in the headless reference build.
+
+[GPU voxel remeshing evidence](validation/gpu-voxel-remeshing-20261129.json)
+
+## Triangle remeshing
 
 `remesh_triangles()` provides a native CPU reference path for isotropic or
 adaptively sized triangle remeshing. It implements edge splitting, manifold-link
