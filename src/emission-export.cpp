@@ -701,7 +701,7 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
   const bool prepared_color=prepare_colors(owner);
   if(!object_has_hdr(owner)&&!prepared_color)continue;
   if(!owner.mesh_active||!owner.painted)throw std::invalid_argument("HDR export requires its editable mesh owner");
-  if(authored_mtoon&&vrm1_source_emission_mode(owner,cancelled)!=Vrm1SourceEmissionMode::Unsupported){
+  if(authored_mtoon&&vrm1_source_paint(owner,cancelled)){
    retained_vrm1.insert(owner.id);
    continue;
   }

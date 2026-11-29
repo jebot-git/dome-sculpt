@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 
+namespace dome { struct PaintSourceTexture; }
 namespace dome::detail {
 struct Vrm1EmissionBase {
   std::array<uint8_t,3> constant{255,255,255};
@@ -12,5 +13,7 @@ struct Vrm1EmissionBase {
 std::optional<Vrm1EmissionBase> vrm1_emission_layer_base(const SculptObject &,
     const std::optional<PreparedVrm1Uv> &,const std::function<bool()> &cancelled);
 double project_vrm1_emission_base(const SculptObject &,Image &,
+    const std::function<void(size_t)> &reserve,const std::function<bool()> &cancelled);
+double project_vrm1_orm_source(const SculptObject &,const PaintSourceTexture &,Image &,
     const std::function<void(size_t)> &reserve,const std::function<bool()> &cancelled);
 }

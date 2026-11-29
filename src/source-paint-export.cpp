@@ -17,6 +17,7 @@
 #include "source-paint-pairing.hpp"
 #include "source-bake-normal.hpp"
 #include "vrm1-prepared-uv.hpp"
+#include "vrm1-emission-base.hpp"
 #include <limits>
 #include <numeric>
 
@@ -979,6 +980,124 @@ PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface
   return shade;
 }
 } // namespace
+
+Vrm1PaintedOrm compile_vrm1_painted_orm(const SculptObject &owner,const PaintSourceTexture &source,
+    const std::optional<PreparedVrm1Uv> &uv,size_t max_bytes,const std::function<bool()> &cancelled){
+  const auto &paint=*owner.painted;
+  const auto r=paint.resolution();
+  const size_t pixels=size_t(r)*r;
+  auto material=owner.material;
+  material.color={};
+  material.emissive={};
+  const std::array factors{material.roughness,material.metallic};
+  ProofWork work{cancelled};
+  work.charge(pixels*6);
+  const auto reserve=[&](size_t n){
+    if(n>max_bytes)throw std::length_error("VRM1 metallic/roughness atlas exceeds its working budget");
+    max_bytes-=n;
+  };
+  reserve(pixels*4);
+  auto output=std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(pixels*4,255)});
+  PaintSourceTexture background;
+  background.wrap_s=background.wrap_t=33071;
+  background.min_filter=background.mag_filter=9729;
+  double source_error=0;
+  if(source.image){
+    const auto &image=*source.image;
+    const bool varying=(factors[0]!=0&&!constant_source_channel(image,1,false,work))||
+                       (factors[1]!=0&&!constant_source_channel(image,2,false,work));
+    if(varying){
+      const auto &appearance=*owner.appearance;
+      const auto &transform=appearance.asset->materials.at(size_t(appearance.material)).metal_rough_transform;
+      if(source.min_filter!=9729||source.mag_filter!=9729||
+         (uv&&(uv->scale!=transform.scale||uv->offset!=transform.offset||
+             std::ranges::any_of(uv->invariant,std::identity{}))))
+        throw std::invalid_argument("VRM1 painted metallic/roughness needs stationary linear sampling of its varying source");
+      reserve(pixels*4);
+      auto projected=std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(pixels*4,255)});
+      source_error=project_vrm1_orm_source(owner,source,*projected,reserve,cancelled)*
+          std::max(factors[0],factors[1]);
+      background.image=std::move(projected);
+    }else{
+      material.roughness*=image.rgba.at(1)/255.f;
+      material.metallic*=image.rgba.at(2)/255.f;
+    }
+  }
+  const std::array atlas_factors{material.roughness,material.metallic};
+  const auto packet=PaintOverlayFactory::capture(paint,cancelled);
+  reserve(packet->storage_bytes());
+  const auto value_at=[&](size_t at){
+    const auto &padding=*packet->padding();
+    if(padding[at]<0)return PaintOverlayValues{};
+    const auto sample=sample_overlay_texel_owner(*packet,size_t(padding[at]),true);
+    work.charge(sample.work);
+    return sample.values;
+  };
+  const auto base_at=[&](size_t at,size_t k){
+    return atlas_factors[k]*(background.image?background.image->rgba[at*4+1+k]/255.:1.);
+  };
+  const bool gpu=compute_backend()!="CPU";
+  if(gpu){
+    auto device=create_source_material_raster(paint,material,{nullptr,background.image?&background:nullptr,nullptr,nullptr},
+        1,r,max_bytes,cancelled,false);
+    const size_t batch=device->capacity();
+    std::vector<uint32_t> indices(batch);
+    std::vector<paint_compute::Output> encoded(batch);
+    for(size_t first=0;first<pixels;first+=batch){
+      work.stop();
+      const auto count=std::min(batch,pixels-first);
+      std::iota(indices.begin(),indices.begin()+count,uint32_t(first));
+      device->read_material(std::span(indices).first(count),[&](unsigned,std::span<SourceUvSampler::Coordinate> coordinates){
+        for(size_t i=0;i<count;++i){
+          const auto at=first+i;
+          coordinates[i]={(float(at%r)+.5f)/r,(float(at/r)+.5f)/r};
+        }
+      },std::span(encoded).first(count),cancelled);
+      for(size_t i=0;i<count;++i)std::copy_n(encoded[i].orm,4,output->rgba.data()+4*(first+i));
+    }
+  }
+  // The authored background and paint coverage are independently bilinear
+  // over the writable grid. Compare the knot products and bound covariance
+  // inside each cell, then include the source-to-grid interpolation error.
+  struct Knot {std::array<double,2> base,coverage,error;};
+  reserve(2*size_t(r)*sizeof(Knot));
+  std::vector<Knot> previous(r),row(r);
+  double composition_error=0;
+  for(size_t y=0;y<r;++y){
+    work.stop();
+    for(size_t x=0;x<r;++x){
+      const auto at=y*r+x;
+      const auto value=value_at(at);
+      auto &current=row[x];
+      for(size_t k=0;k<2;++k){
+        current.base[k]=base_at(at,k);
+        current.coverage[k]=value[3][2-k];
+        const auto radiance=current.base[k]*(1-current.coverage[k])+value[1][1+k];
+        auto &byte=output->rgba[at*4+1+k];
+        if(!gpu)byte=unorm8(float(radiance));
+        current.error[k]=std::abs(byte/255.-radiance);
+        composition_error=std::max(composition_error,current.error[k]);
+      }
+      if(!x||!y)continue;
+      const std::array cell{&previous[x-1],&previous[x],&row[x-1],&current};
+      for(size_t k=0;k<2;++k){
+        double base_min=1,base_max=0,cov_min=1,cov_max=0,knot_error=0;
+        for(const auto *knot:cell){
+          base_min=std::min(base_min,knot->base[k]);base_max=std::max(base_max,knot->base[k]);
+          cov_min=std::min(cov_min,knot->coverage[k]);cov_max=std::max(cov_max,knot->coverage[k]);
+          knot_error=std::max(knot_error,knot->error[k]);
+        }
+        composition_error=std::max(composition_error,knot_error+(base_max-base_min)*(cov_max-cov_min)*.25);
+      }
+    }
+    row.swap(previous);
+  }
+  const double bound=source_error+composition_error;
+  if(bound>3./255.)
+    throw std::invalid_argument("VRM1 painted metallic/roughness exceeds its continuous interpolation error budget");
+  background.image=std::move(output);
+  return {std::move(background),bound};
+}
 
 bool prepared_mtoon_back_surface(const SculptObject &object) {
   if(!object.painted||!object.painted->baked()||!object.painted->baked()->maps.mtoon_back_normal||

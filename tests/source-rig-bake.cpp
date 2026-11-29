@@ -674,23 +674,27 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
 
   enum class PaintCase {
     Static, Color, SharedUv, StripedUv, MovingSource, ConflictingUv,
-    SeparateColor, SeparateMotion, PatternedBase, UndersampledBase
+    SeparateColor, SeparateMotion, PatternedBase, UndersampledBase,
+    Mixed, MovingOrm, BlankMixed
   };
-  for(const auto test:{PaintCase::Static,PaintCase::Color,PaintCase::SharedUv,PaintCase::StripedUv,
-                       PaintCase::MovingSource,PaintCase::ConflictingUv,PaintCase::SeparateColor,
-                       PaintCase::SeparateMotion,PaintCase::PatternedBase,PaintCase::UndersampledBase}){
-    const bool animated=test!=PaintCase::Static;
-    const bool separate=test>=PaintCase::SeparateColor;
-    const bool patterned=test>=PaintCase::PatternedBase;
+  const std::pair<PaintCase,const char *> cases[]{
+    {PaintCase::Static,"static"},{PaintCase::Color,"expression"},
+    {PaintCase::SharedUv,"shared-uv"},{PaintCase::StripedUv,"striped-uv"},
+    {PaintCase::MovingSource,"moving-uv"},{PaintCase::ConflictingUv,"conflicting-uv"},
+    {PaintCase::SeparateColor,"separate-color"},{PaintCase::SeparateMotion,"separate-motion"},
+    {PaintCase::PatternedBase,"patterned-base"},{PaintCase::UndersampledBase,"undersampled-base"},
+    {PaintCase::Mixed,"mixed-orm"},{PaintCase::MovingOrm,"moving-orm"},{PaintCase::BlankMixed,"blank-mixed"}
+  };
+  for(const auto &[test,label]:cases){
+    const bool blank=test==PaintCase::BlankMixed;
+    const bool mixed=test>=PaintCase::Mixed;
+    const bool animated=test!=PaintCase::Static&&!blank;
+    const bool separate=test>=PaintCase::SeparateColor&&!mixed;
+    const bool patterned=test==PaintCase::PatternedBase||test==PaintCase::UndersampledBase;
     const bool moving_texture=test==PaintCase::MovingSource||test==PaintCase::SeparateMotion||patterned;
     const bool rejected_motion=test==PaintCase::MovingSource||test==PaintCase::ConflictingUv||
-        test==PaintCase::UndersampledBase;
-    const bool expression_uv=test>=PaintCase::SharedUv&&test!=PaintCase::SeparateColor;
-    const char *label=test==PaintCase::Static?"static":test==PaintCase::Color?"expression":
-        test==PaintCase::SharedUv?"shared-uv":test==PaintCase::StripedUv?"striped-uv":
-        test==PaintCase::MovingSource?"moving-uv":test==PaintCase::ConflictingUv?"conflicting-uv":
-        test==PaintCase::SeparateColor?"separate-color":test==PaintCase::SeparateMotion?"separate-motion":
-        test==PaintCase::PatternedBase?"patterned-base":"undersampled-base";
+        test==PaintCase::UndersampledBase||test==PaintCase::MovingOrm;
+    const bool expression_uv=test>=PaintCase::SharedUv&&test!=PaintCase::SeparateColor&&!blank;
     const std::string file_prefix="painted-hdr-"+std::string(label);
     fixture.j=gltf;
     fixture.j.erase("extras");
@@ -795,6 +799,14 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       expressions["preset"]["happy"]["materialColorBinds"].push_back(
           {{"material",front},{"type","color"},{"targetValue",{.75f,.5f,.625f,.3f}}});
     }
+    if(mixed){
+      auto &orm=material_source.at("pbrMetallicRoughness").at("metallicRoughnessTexture");
+      replace_image(orm,Image{2,2,{61,152,119,255,117,182,145,255,
+                                  153,161,128,255,203,190,154,255}});
+      set_sampler(orm,9729,33071,33071);
+      if(test==PaintCase::MovingOrm)
+        orm["extensions"]["KHR_texture_transform"]["offset"]={.4375f,source_offset[1]};
+    }
     if(expression_uv){
       expressions["preset"]["happy"]["textureTransformBinds"].push_back(
           {{"material",front},{"scale",source_scale},{"offset",requested_offset}});
@@ -802,6 +814,16 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       if(test==PaintCase::ConflictingUv)custom_offset[0]-=.25f;
       expressions["custom"]["uvAgain"]["textureTransformBinds"].push_back(
           {{"material",front},{"scale",source_scale},{"offset",custom_offset}});
+    }
+    if(blank){
+      for(auto &entry:fixture.j["materials"])if(entry.contains("extensions"))entry["extensions"].erase(strength);
+      for(const auto *table:{"extensionsUsed","extensionsRequired"})if(fixture.j.contains(table)){
+        auto &names=fixture.j[table];
+        names.erase(std::remove(names.begin(),names.end(),Json(strength)),names.end());
+        if(names.empty())fixture.j.erase(table);
+      }
+      material_source.erase("emissiveTexture");
+      material_source.erase("emissiveFactor");
     }
     const auto source=out/(file_prefix+"-source.vrm");
     fixture.save(source);
@@ -819,6 +841,19 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     ink.emission={11,.007f,animated&&!separate?0.f:4.f};ink.front_only=false;
     paint.add_layer("Painted HDR");paint.begin_stroke();paint.stamp(spot,ink);
     check(paint.end_stroke(),"The original HDR surface retains a visible nonuniform FLOAT layer");
+    if(mixed){
+      auto scalar=ink;
+      scalar.channel=PaintChannel::Roughness;
+      scalar.roughness=.22f;
+      paint.begin_stroke();paint.stamp(spot,scalar);
+      check(paint.end_stroke(),"The HDR surface owns separately painted roughness");
+      scalar.channel=PaintChannel::Metallic;
+      scalar.metallic=.84f;
+      auto shifted=spot;
+      shifted.from.x+=.009f;shifted.to=shifted.from;
+      paint.begin_stroke();paint.stamp(shifted,scalar);
+      check(paint.end_stroke(),"The HDR surface owns a separate metallic footprint");
+    }
     paint.layer_properties("Painted HDR",true,.625f);
     const auto subset=detail::emission_export_subset(imported.scene,imported.objects);
     Document document;document.replace(imported.scene);settled(document);
@@ -832,7 +867,9 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         try{document.export_asset(output,format).get();}
         catch(const std::exception &error){
           const auto problem=test==PaintCase::MovingSource?"move varying original emission":
-              test==PaintCase::ConflictingUv?"move a varying axis of the fixed atlas":"continuous base RGB error budget";
+              test==PaintCase::ConflictingUv?"move a varying axis of the fixed atlas":
+              test==PaintCase::MovingOrm?"painted metallic/roughness needs stationary linear":
+              "continuous base RGB error budget";
           rejected=std::string_view(error.what()).find(problem)!=std::string_view::npos;
         }
         std::ifstream retained(output,std::ios::binary);
@@ -867,6 +904,83 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       const auto &normal=found->at("normalTexture");
       check(normal.at("extensions").at("KHR_texture_transform")==gltf.at("materials").at(front).at("normalTexture").at("extensions").at("KHR_texture_transform"),
             "Painted HDR preserves the independent authored normal transform");
+      if(mixed){
+        const auto &core=loaded.materials.at(size_t(material+1));
+        const auto &pbr=found->at("pbrMetallicRoughness");
+        const auto &orm_info=pbr.at("metallicRoughnessTexture");
+        const auto decode=[&](int texture){
+          return decode_import_image(loaded.images.at(loaded.textures.at(texture).image));
+        };
+        const auto &original_maps=*paint.source_sampling_original()->source_maps();
+        const auto occlusion_uv=core.occlusion_transform.texcoord>=0?
+            core.occlusion_transform.texcoord:core.occlusion_texcoord;
+        check(pbr.at("metallicFactor")==1&&pbr.at("roughnessFactor")==1&&orm_info.value("texCoord",0u)==coordinate&&
+              orm_info.value("extensions",Json::object())==info.value("extensions",Json::object())&&
+              decode(core.occlusion_texture).rgba==original_maps.occlusion.image->rgba&&
+              occlusion_uv==original_maps.occlusion.texcoord,
+              "Core metallic/roughness shares the fixed writable atlas and retains independent authored occlusion");
+        if(blank){
+          const auto &extensions=json.at("extensionsUsed");
+          check(core.emissive_strength>1&&std::ranges::find(extensions,Json(strength))!=extensions.end(),
+                "HDR paint creates a declared strength extension on a blank original emission channel");
+        }
+        auto source=original_maps.metal_rough;
+        const auto original_uv=detail::EmissionExportAccess::prepared_role_uv(paint,source.texcoord,{});
+        source.texcoord=0;
+        PaintSourceTexture portable;
+        portable.image=std::make_shared<Image>(decode(core.metal_rough_texture));
+        portable.wrap_s=portable.wrap_t=33071;
+        portable.min_filter=portable.mag_filter=9729;
+        const auto n=paint.resolution();
+        const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+        const auto &layer=paint.layers().back();
+        const auto proof=found->at("extras").at("domeSculptPaintedMetalRoughness").at("maximumContinuousLinearError").get<double>();
+        std::array<double,2> error{},minimum{1,1},maximum{};
+        size_t painted=0,samples=0;
+        for(size_t face=0;face<mesh.indices.size();face+=3)
+          for(int cy=0;cy<48;++cy)for(int cx=0;cx+cy<48;++cx){
+            const double b=(cx+.23)/48,c=(cy+.37)/48;
+            const std::array weights{1-b-c,b,c};
+            std::array<double,2> a_uv{},p_uv{};
+            for(size_t k=0;k<3;++k){
+              const auto v=mesh.indices[face+k];
+              for(size_t axis=0;axis<2;++axis){
+                a_uv[axis]+=weights[k]*original_uv->at(v)[axis];
+                p_uv[axis]+=weights[k]*mesh.uv.at(v)[axis];
+              }
+            }
+            const auto background=sample_source_texture(source,float(a_uv[0]),float(a_uv[1]),false);
+            const auto emitted_orm=sample_source_texture(portable,float(p_uv[0]),float(p_uv[1]),false);
+            const auto gx=std::clamp(p_uv[0]*n-.5,0.,double(n-1)),gy=std::clamp(p_uv[1]*n-.5,0.,double(n-1));
+            std::array<double,2> coverage{},contribution{};
+            for(unsigned y=0;y<2;++y)for(unsigned x=0;x<2;++x){
+              const auto tx=std::min(unsigned(gx)+x,n-1),ty=std::min(unsigned(gy)+y,n-1);
+              const auto view=padding[size_t(ty)*n+tx];
+              if(view<0)continue;
+              const auto &q=paint.pixel(layer.id,unsigned(view)%n,unsigned(view)/n).data;
+              const auto dx=gx-unsigned(gx),dy=gy-unsigned(gy);
+              const double weight=(x?dx:1-dx)*(y?dy:1-dy)*layer.opacity*q[13]/255.;
+              for(size_t k=0;k<2;++k){
+                const auto cover=weight*q[11-k]/255.;
+                coverage[k]+=cover;
+                contribution[k]+=cover*q[5-k]/255.;
+              }
+            }
+            const std::array native_factors{object.material.roughness,object.material.metallic};
+            for(size_t k=0;k<2;++k){
+              const double expected=native_factors[k]*background[1+k]*(1-coverage[k])+contribution[k];
+              error[k]=std::max(error[k],std::abs(expected-emitted_orm[1+k]));
+              minimum[k]=std::min(minimum[k],double(emitted_orm[1+k]));
+              maximum[k]=std::max(maximum[k],double(emitted_orm[1+k]));
+            }
+            ++samples;painted+=coverage[0]!=0||coverage[1]!=0;
+          }
+        std::cout<<"MIXED_VRM_HDR case="<<label<<" editable="<<editable<<" samples="<<samples<<" painted="<<painted
+                 <<" roughness_error="<<error[0]<<" metallic_error="<<error[1]<<" bound="<<proof<<std::endl;
+        check(painted>20&&maximum[0]-minimum[0]>.05&&maximum[1]-minimum[1]>.05&&proof<.012&&
+              std::max(error[0],error[1])<=proof+1e-5,
+              "Fractional glTF samples preserve separate roughness and metallic strokes with HDR paint");
+      }
       if(separate){
         const auto &group=json.at("meshes").at(prim->source_mesh).at("primitives");
         const auto &lower_part=group.at(0),&upper_part=group.at(prim->source_primitive);
@@ -1091,7 +1205,8 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         painted+=cover!=0;
         const auto point=detail::EmissionExportAccess::writable_sample(paint,i);
         const auto texture=sample_surface_texture(mesh,maps,maps.emission,point.face,point.bary,true);
-        const auto original_scale=gltf.at("materials").at(front).at("extensions").at(strength).at("emissiveStrength").get<float>();
+        const auto original_scale=material_source.value("extensions",Json::object())
+            .value(strength,Json::object()).value("emissiveStrength",1.f);
         for(size_t k=0;k<3;++k){
           const auto source_term=texture[k]*(1-cover);
           const auto fixed=sample.physical[k]*cover;

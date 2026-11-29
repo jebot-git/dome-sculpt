@@ -2,6 +2,7 @@
 #pragma once
 #include "dome/scene.hpp"
 #include "dome/source-maps.hpp"
+#include "vrm1-prepared-uv.hpp"
 
 namespace dome::detail {
 struct EmissionExportImage;
@@ -10,6 +11,12 @@ struct PreparedBaseColor {
  std::array<float,4> initial{},neutral{1,1,1,1},response{};
 };
 struct BaseColorMaskRange { double minimum_factor,maximum_factor; float cutoff; };
+struct Vrm1PaintedOrm {
+ PaintSourceTexture texture;
+ double linear_error=0;
+};
+Vrm1PaintedOrm compile_vrm1_painted_orm(const SculptObject &,const PaintSourceTexture &,
+    const std::optional<PreparedVrm1Uv> &,size_t max_working_bytes,const std::function<bool()> &);
 PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &,const Image &,
     std::array<float,4> initial,std::array<bool,4> animated,std::optional<BaseColorMaskRange>,
     const std::function<bool()> &);

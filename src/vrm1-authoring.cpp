@@ -82,16 +82,17 @@ std::shared_ptr<const Vrm1AuthoringCompilation> compile_vrm1_authoring(
    continue;
   }
   if(object.painted->has_physical_emission()||hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings))){
-   const auto mode=vrm1_source_emission_mode(object,stop);
-   if(mode==Vrm1SourceEmissionMode::Unsupported)
+   const auto mode=vrm1_source_paint(object,stop);
+   if(!mode)
     throw std::invalid_argument("VRM1 physical authoring requires its precision-qualified typed adapter");
-   if(mode==Vrm1SourceEmissionMode::Painted){
+   if(mode->emission||mode->orm){
     const size_t pixels=size_t(object.painted->resolution())*object.painted->resolution();
-    const size_t work_per_texel=32+4*object.painted->layers().size();
-    if(pixels>policy.max_image_pixels||images>image_limit||pixels>(image_limit-images)/4||
+    const size_t image_bytes=4*(size_t(mode->emission)+size_t(mode->orm));
+    const size_t work_per_texel=(32+4*object.painted->layers().size())*(image_bytes/4);
+    if(pixels>policy.max_image_pixels||images>image_limit||pixels>(image_limit-images)/image_bytes||
        samples>policy.max_sample_operations||pixels>(policy.max_sample_operations-samples)/work_per_texel)
      throw std::length_error("VRM1 painted emission exceeds the editable material budget");
-    images+=pixels*4;
+    images+=pixels*image_bytes;
     samples+=pixels*work_per_texel;
    }
    retained_emission.insert(object.id);

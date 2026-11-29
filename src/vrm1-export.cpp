@@ -55,8 +55,7 @@ bool can_blend_emission_layer(const ObjectSurface &object,
 }
 } // namespace
 
-Vrm1SourceEmissionMode vrm1_source_emission_mode(const SculptObject &object,const std::function<bool()> &cancelled) {
-  using Mode=Vrm1SourceEmissionMode;
+std::optional<Vrm1SourcePaint> vrm1_source_paint(const SculptObject &object,const std::function<bool()> &cancelled) {
   const auto &appearance=object.appearance;
   const auto &binding=object.material_bindings;
   const auto &paint=object.painted;
@@ -66,39 +65,42 @@ Vrm1SourceEmissionMode vrm1_source_emission_mode(const SculptObject &object,cons
      binding->sampling_reparameterized||binding->animation_frozen||binding->normal_preparation||
      binding->color_preparation||binding->key_derivation||paint->baked()||paint->color_projection()||
      paint->normal_projection()||paint->paint_sampling_domain()||paint->in_stroke()||object.polygon)
-    return Mode::Unsupported;
+    return std::nullopt;
   const auto &material=appearance->asset->materials.at(size_t(appearance->material));
   auto native=material.emissive;
   for(auto &channel:native)channel*=material.emissive_strength;
-  if(!hdr_emission(native)||native!=object.material.emissive||native!=binding->native_reference.emission)
-    return Mode::Unsupported;
+  if((!hdr_emission(native)&&!paint->has_physical_emission())||
+     native!=object.material.emissive||native!=binding->native_reference.emission)
+    return std::nullopt;
   const auto source=paint->source_sampling_prepared()?paint->source_sampling_original():paint;
   if(!source||!source->source_maps()||source->surface_diagnostics().policy!=PaintUvPolicy::SourceAuthored||
      (paint->source_sampling_prepared()&&!paint->valid_source_sampling_attachment()))
-    return Mode::Unsupported;
-  bool emission_paint=false;
+    return std::nullopt;
+  Vrm1SourcePaint result;
   for(const auto &layer:paint->layers()){
     if(cancelled&&cancelled())throw std::runtime_error("VRM1 source emission validation cancelled");
     if(!layer.visible||layer.opacity==0)continue;
     const auto contributes=[](const auto &tiles){return std::ranges::any_of(tiles,[](const auto &tile){return bool(tile);});};
-    if(contributes(layer.pbr_tiles))return Mode::Unsupported;
-    emission_paint|=contributes(layer.emission_tiles);
+    if(contributes(layer.pbr_tiles))return std::nullopt;
+    result.emission|=contributes(layer.emission_tiles);
     for(const auto &tile:layer.tiles)if(tile){
       if(cancelled&&cancelled())throw std::runtime_error("VRM1 paint contribution check cancelled");
       for(const auto &pixel:tile->pixels)if(pixel.data[13]){
-        if(pixel.data[9]||pixel.data[10]||pixel.data[11])return Mode::Unsupported;
-        emission_paint|=pixel.data[12]!=0;
+        if(pixel.data[9])return std::nullopt;
+        result.orm|=pixel.data[10]!=0||pixel.data[11]!=0;
+        result.emission|=pixel.data[12]!=0;
       }
     }
   }
-  if(!emission_paint)return Mode::Original;
-  return paint->source_sampling_prepared()&&binding->has_mtoon&&binding->material.version()==MToonVersion::V1&&
-         !object.material.unlit?Mode::Painted:Mode::Unsupported;
+  if((result.emission||result.orm)&&(!paint->source_sampling_prepared()||!binding->has_mtoon||
+      binding->material.version()!=MToonVersion::V1||object.material.unlit))
+    return std::nullopt;
+  return result;
 }
 
 void prepare_vrm1_source_emission_view(const SculptObject &owner,ObjectSurface &surface,
                                       const std::function<bool()> &cancelled) {
-  if(vrm1_source_emission_mode(owner,cancelled)==Vrm1SourceEmissionMode::Unsupported||surface.id!=owner.id||
+  if(!vrm1_source_paint(owner,cancelled)||surface.id!=owner.id||
      !surface.textures||!surface.textures->source_only||
      surface.textures->source_maps!=owner.painted->source_maps())
     throw std::invalid_argument("VRM1 HDR view needs its unmodified source and original image sampling");
@@ -117,8 +119,8 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
                                                     std::span<const std::array<float,3>> emission_targets,
                                                     const std::function<bool()> &cancelled) {
   constexpr auto message="HDR material requires unchanged original VRM1 emission authority";
-  const auto mode=vrm1_source_emission_mode(owner,cancelled);
-  require(mode!=Vrm1SourceEmissionMode::Unsupported&&surface.id==owner.id&&
+  const auto mode=vrm1_source_paint(owner,cancelled);
+  require(bool(mode)&&surface.id==owner.id&&
           surface.appearance==owner.appearance&&surface.material_bindings==owner.material_bindings&&
           surface.material.emissive==owner.material.emissive&&surface.textures&&surface.textures->source_only&&
           !surface.textures->overlay&&surface.textures->source_maps,message);
@@ -131,8 +133,8 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
   require(original,message);
   std::array<float,3> factors;
   std::copy_n(original->emissive_factor,3,factors.begin());
-  require(factors==material.emissive&&original->has_emissive_strength&&
-          original->emissive_strength.emissive_strength==material.emissive_strength,message);
+  const float strength=original->has_emissive_strength?original->emissive_strength.emissive_strength:1.f;
+  require(factors==material.emissive&&strength==material.emissive_strength,message);
   canonical.role(original->emissive_texture,material.emissive_texture,material.emissive_texcoord,material.emissive_transform);
   const auto &binding=*surface.material_bindings;
   const auto &parameters=binding.material.parameters;
@@ -168,12 +170,36 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
       require(current[vertex]==uv->at(appearance.source_vertices[vertex]),message);
     }
   }
-  const auto *writable=mode==Vrm1SourceEmissionMode::Painted?&owner.painted->mesh():nullptr;
+  if(mode->orm){
+    const auto &source=surface.textures->source_maps->metal_rough;
+    canonical.role(original->pbr_metallic_roughness.metallic_roughness_texture,material.metal_rough_texture,
+                   material.metal_rough_texcoord,material.metal_rough_transform);
+    require(bool(source.image)==(material.metal_rough_texture>=0),message);
+    if(source.image){
+      const auto &texture=appearance.asset->textures.at(size_t(material.metal_rough_texture));
+      require(source.image==appearance.decoded_images->at(size_t(texture.image))&&source.wrap_s==texture.wrap_s&&
+              source.wrap_t==texture.wrap_t&&source.min_filter==texture.min_filter&&source.mag_filter==texture.mag_filter&&
+              source.texcoord==imported_texture_coordinate(material.metal_rough_texcoord,material.metal_rough_transform)&&
+              source.uv_transform==imported_texture_matrix(material.metal_rough_transform),message);
+      const auto *original_uv=imported_uv_set(primitive,source.texcoord);
+      require(original_uv&&original_uv->size()==primitive.mesh.positions.size(),message);
+      canonical.coordinates(source.texcoord,*original_uv);
+      const auto current=source_texture_coordinates(surface.mesh,*surface.textures->source_maps,source.texcoord);
+      require(current.size()==appearance.source_vertices.size(),message);
+      for(size_t vertex=0;vertex<current.size();++vertex){
+        if((vertex&1023)==0&&cancelled&&cancelled())
+          throw std::runtime_error("VRM1 metallic/roughness coordinate validation cancelled");
+        require(current[vertex]==original_uv->at(appearance.source_vertices[vertex]),message);
+      }
+    }
+    require(surface.material.metallic==owner.material.metallic&&surface.material.roughness==owner.material.roughness,message);
+  }
+  const auto *writable=mode->emission||mode->orm?&owner.painted->mesh():nullptr;
   if(writable){
     require(writable->indices==surface.mesh.indices&&writable->positions.size()==surface.mesh.positions.size(),message);
   }else uv.reset();
-  const bool stationary=!uv||painted_vrm1_emission_source_stationary(owner,*uv,emission_targets,cancelled);
-  return Vrm1SourceEmission(surface,writable,owner.painted->resolution(),uv,stationary);
+  const bool stationary=!mode->emission||!uv||painted_vrm1_emission_source_stationary(owner,*uv,emission_targets,cancelled);
+  return Vrm1SourceEmission(surface,writable,owner.painted->resolution(),uv,*mode,stationary);
 }
 
 static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &objects,
@@ -292,24 +318,27 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             "parts do not share one immutable original model");
     require(!object.source_dormant, "original source is dormant");
     const auto &appearance = *object.appearance;
-    if(hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings))){
-      const auto *scene=authoring?&authoring->capture().scene():
-          physical&&options.emission?options.emission->scene.get():nullptr;
+    const auto source_material=appearance.source_material;
+    const bool hdr_object=bakes&&std::ranges::any_of(bakes->images,[&](const auto &image){return image.object==object.id;});
+    const auto *scene=authoring?&authoring->capture().scene():
+        physical&&options.emission?options.emission->scene.get():nullptr;
+    const auto *captured=scene?&scene->object(object.id):nullptr;
+    if(hdr_emission(object.material.emissive)||(object.material_bindings&&physical_emission(*object.material_bindings))||
+       (!hdr_object&&captured&&captured->painted&&captured->painted->has_physical_emission())){
       require(scene,"physical emission requires its owning VRM1 export adapter");
-      const auto &owner=scene->object(object.id);
+      const auto &owner=*captured;
       const auto uv=uv_expression_materials.contains(appearance.source_material)?
           prepared_vrm1_uv(original,appearance.source_material,options.cancelled):std::nullopt;
       auto proof=Vrm1SourceEmission::authenticate(owner,object,uv,
           source_emission_targets(appearance.source_material),options.cancelled);
       if(proof.writable_mesh()){
-        const size_t pixels=size_t(owner.painted->resolution())*owner.painted->resolution();
+        const size_t pixels=size_t(proof.resolution())*proof.resolution()*
+            (size_t(proof.paint().emission)+size_t(proof.paint().orm));
         require(pixels<=emission_stream_pixels-source_emission_pixels,"painted HDR exceeds aggregate atlas limits");
         source_emission_pixels+=pixels;
       }
       retained_emission.push_back(proof);
     }
-    const auto source_material=appearance.source_material;
-    const bool hdr_object=bakes&&std::ranges::any_of(bakes->images,[&](const auto &image){return image.object==object.id;});
     auto *prepared=prepared_bake(object.id);
     if(prepared&&uv_expression_materials.contains(source_material)){
       const auto &scene=physical?*options.emission->scene:authoring->capture().scene();
@@ -829,11 +858,32 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
     std::optional<Vrm1EmissionLayer> separate_emission;
     std::optional<Vrm1SourceEmissionAtlas> composed_emission;
-    if(keep_emission&&source_emission->writable_mesh()){
+    const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
+    if(keep_emission&&source_emission->paint().orm){
+      const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
+      const auto &uv=source_emission->uv();
+      const auto compiled=compile_vrm1_painted_orm(scene.object(object.id),object.textures->source_maps->metal_rough,
+          uv,working_limit,options.cancelled);
+      if(uv)require_prepared_vrm1_uv_image(*compiled.texture.image,*uv,options.cancelled);
+      const auto coordinate=emitted.prepared_emission_texcoord.value();
+      J info={{"index",role_texture(compiled.texture,false)}};
+      if(uv){
+        bind_prepared_vrm1_uv(info,*uv,coordinate,emitted.prepared_uv_carrier.value_or(coordinate));
+        prepared_uv_materials.insert(emitted.material);
+      }else if(coordinate)info["texCoord"]=coordinate;
+      auto &pbr=value["pbrMetallicRoughness"];
+      pbr["metallicRoughnessTexture"]=std::move(info);
+      pbr["metallicFactor"]=pbr["roughnessFactor"]=1;
+      if(!value.contains("extras")||value.at("extras").is_object())
+        value["extras"]["domeSculptPaintedMetalRoughness"]={
+            {"maximumContinuousLinearError",compiled.linear_error}};
+      report.diagnostics.push_back("Object "+std::to_string(object.id)+
+          ": painted metallic/roughness maximum continuous linear error "+std::to_string(compiled.linear_error));
+    }
+    if(keep_emission&&source_emission->paint().emission){
       const auto &scene=authoring?authoring->capture().scene():*options.emission->scene;
       const auto &owner=scene.object(object.id);
       const auto values=source_emission_targets(a.source_material);
-      const auto working_limit=authoring?authoring->source_emission_working_limit():size_t(256)*1024*1024;
       try{
         if(!source_emission->source_stationary())
           throw Vrm1IndependentEmissionRequired("VRM1 painted HDR UV expressions move varying original emission");
@@ -875,8 +925,12 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
         source_emission_responses.emplace(emitted.material,EmissionResponse{atlas.initial,atlas.factor,atlas.response});
     }else if(keep_emission){
       const auto &source=original.at("materials").at(size_t(a.source_material));
-      value["emissiveFactor"]=source.at("emissiveFactor");
-      value["extensions"]["KHR_materials_emissive_strength"]=source.at("extensions").at("KHR_materials_emissive_strength");
+      if(source.contains("emissiveFactor"))value["emissiveFactor"]=source.at("emissiveFactor");
+      else value.erase("emissiveFactor");
+      const auto extensions=source.find("extensions");
+      if(extensions!=source.end()&&extensions->contains("KHR_materials_emissive_strength"))
+        value["extensions"]["KHR_materials_emissive_strength"]=extensions->at("KHR_materials_emissive_strength");
+      else if(value.contains("extensions"))value["extensions"].erase("KHR_materials_emissive_strength");
       value.erase("emissiveTexture");
       if(source.contains("emissiveTexture")){
         value["emissiveTexture"]=source.at("emissiveTexture");
@@ -1121,6 +1175,10 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (const auto &extension : original.value("extensionsUsed", J::array()))
     use(extension);
   use("VRMC_vrm");
+  if(std::ranges::any_of(j.at("materials"),[](const auto &material){
+      const auto extensions=material.find("extensions");
+      return extensions!=material.end()&&extensions->contains("KHR_materials_emissive_strength");
+    }))use("KHR_materials_emissive_strength");
   if(!expression_layers.empty()||std::ranges::any_of(retained_emission,[](const auto &proof){
       return proof.uv()&&!proof.uv()->identity();
     }))use("KHR_texture_transform");
