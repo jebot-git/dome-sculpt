@@ -678,6 +678,7 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
     throw std::runtime_error(
         "Remesh result failed geometric topology preservation");
   w.stop();
+  w.result.source_charts=std::move(w.source_charts);
   return std::move(w.result);
 }
 } // namespace dome

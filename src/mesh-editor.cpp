@@ -115,7 +115,7 @@ static void edit_remesh(Document &doc,bool triangle) {
     Fl::screen_work_area(sx, sy, sw, sh);
     width = std::min(width, sw - 40);
     const char *description_text = triangle?
-        "Create a new unpainted polygon surface.\nSource paint, rig and layers stay in a hidden object.":
+        "Create an editable polygon and reproject native paint.\nThe original surface, paint and rig stay on the hidden source.":
         "Create a new sculpt from the displayed shape.\nSource paint, rig and layers stay in a hidden object.";
     const char *hint_text = "Drag, wheel or arrow keys";
     fl_font(dx::font, dx::size);

@@ -3,6 +3,7 @@
 #define main legacy_voxel_main
 #include "voxel-authoring.cpp"
 #undef main
+#include "dome/baked-emission.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
 #include "polygon-conversion.hpp"
@@ -40,7 +41,20 @@ void retained(const Scene &before,const Scene &after,uint64_t source){
  const auto &a=before.object(source),&b=after.object(source);
  expect(!b.visible&&a.name==b.name&&a.group==b.group&&a.affine_edit==b.affine_edit,"New polygon retains the genuine hidden source and placement identity");
  expect(a.painted->encode()==b.painted->encode()&&a.volume->encode()==b.volume->encode()&&a.deformation->encode(a.painted->mesh())==b.deformation->encode(b.painted->mesh()),"All original paint layers, rig, pose, morphs and volume remain exact");
- const auto &out=after.active();expect(out.id!=source&&out.mesh_active&&out.painted&&out.polygon&&out.polygon->active&&!out.deformation&&!out.appearance&&!out.material_bindings,"Actual isotropic kernel produces an independent editable unpainted polygon object");
+ const auto &out=after.active();expect(out.id!=source&&out.mesh_active&&out.painted&&out.polygon&&out.polygon->active&&!out.deformation&&!out.appearance&&!out.material_bindings,"Actual isotropic kernel produces an independent editable polygon object");
+ const auto &paint=*out.painted;
+ const auto &layers=paint.layers(), &original_layers=a.painted->layers();
+ expect(paint.resolution()==a.painted->resolution()&&paint.active_layer()==a.painted->active_layer()&&
+        layers.size()==original_layers.size()&&std::ranges::equal(layers,original_layers,[](const auto &x,const auto &y){
+          return x.id==y.id&&x.name==y.name&&x.visible==y.visible&&x.opacity==y.opacity;
+        }),"Remeshing preserves the native atlas resolution and complete editable layer stack");
+ size_t color_texels=0,masked_texels=0;
+ for(uint32_t y=0;y<paint.resolution();++y)for(uint32_t x=0;x<paint.resolution();++x){
+  const auto &ink=paint.pixel(layers[0].id,x,y).data;
+  color_texels+=ink[2]>190&&ink[9]>85;
+  masked_texels+=paint.pixel(layers[1].id,x,y).data[13]<190;
+ }
+ expect(color_texels>500&&masked_texels>500,"Reprojected native pixels carry both visible color and the real hidden mask");
  expect(out.transform.position.x==a.transform.position.x&&out.transform.position.y==a.transform.position.y&&out.transform.position.z==a.transform.position.z&&out.transform.scale==a.transform.scale&&out.group==a.group&&out.affine_edit==a.affine_edit,"New authority keeps the real original placement rather than a world-baked identity");
  expect(out.polygon->origin&&out.polygon->origin->source_object==source&&out.polygon->origin->paint->encode()==a.painted->encode(),"Restorable origin is the authentic complete before source");
  auto restored=after.snapshot();restore_polygon_origin(restored,out.id);
@@ -54,6 +68,96 @@ void retained(const Scene &before,const Scene &after,uint64_t source){
  for(size_t i=0;i<mesh.indices.size();i+=3){auto a=mesh.positions[mesh.indices[i]],b=mesh.positions[mesh.indices[i+1]],c=mesh.positions[mesh.indices[i+2]];auto n=cross(b-a,c-a);auto center=(a+b+c)/3.f-Vec3{.15f,0,.014f};
   expect(dot(n,center)>0,"Derived local topology keeps outward winding after reflection and inverse placement");}
 }
+
+void painted_chart_seam(const std::filesystem::path &output){
+ Mesh mesh;
+ mesh.positions={{-.16f,-.1f,0},{0,-.1f,0},{0,.1f,0},{-.16f,.1f,0},
+                 {0,-.1f,0},{.16f,-.1f,0},{.16f,.1f,0},{0,.1f,0}};
+ mesh.normals.assign(mesh.positions.size(),{0,0,1});
+ mesh.indices={0,1,2,0,2,3,4,5,6,4,6,7};
+ constexpr uint32_t resolution=128;
+ unwrap(mesh,resolution);
+ Scene scene;
+ const auto id=scene.active().id;
+ scene.active().mesh_active=true;
+ scene.active().painted=std::make_shared<PaintedMesh>(mesh,resolution);
+ auto &source=*scene.active().painted;
+ Brush brush;
+ brush.normal={0,0,1};
+ brush.radius=.078f;
+ PaintSettings ink;
+ for(size_t side=0;side<2;++side){
+  brush.from=brush.to={side?.08f:-.08f,0,0};
+  ink.channel=PaintChannel::Color;
+  ink.color=side?std::array{0.f,0.f,1.f,1.f}:std::array{1.f,0.f,0.f,1.f};
+  source.begin_stroke();
+  source.stamp(brush,ink);
+  ink.channel=PaintChannel::Emission;
+  ink.emission_units=PaintEmissionUnits::Physical;
+  ink.emission=side?std::array{0.f,0.f,40.f}:std::array{20.f,0.f,0.f};
+  source.stamp(brush,ink);
+  ink.channel=PaintChannel::Metallic;
+  ink.metallic=.70f;
+  source.stamp(brush,ink);
+  ink.channel=PaintChannel::Roughness;
+  ink.roughness=.35f;
+  source.stamp(brush,ink);
+  expect(source.end_stroke(),"A real source chart owns distinct native color and HDR layer texels");
+ }
+ const auto solid=[](std::array<uint8_t,4> color){
+  Image image{resolution,resolution,std::vector<uint8_t>(4*resolution*resolution)};
+  for(size_t i=0;i<image.rgba.size();i+=4)std::copy(color.begin(),color.end(),image.rgba.begin()+i);
+  return image;
+ };
+ BakedTextures bake;
+ bake.coverage.assign(resolution*resolution,255);
+ bake.maps.color=solid({64,119,193,255});
+ bake.maps.metal_rough=solid({182,72,39,255});
+ bake.maps.normal=solid({128,128,255,255});
+ bake.emission_field=BakedEmissionField::generate_compact(resolution,[](size_t){
+  return BakedEmissionSample{{},{24000.f,140.f,3.f},1.f};
+ });
+ source.install_bake(std::move(bake));
+ const auto original=scene.encode();
+ auto detached=scene.snapshot();
+ create_triangle_remesh(detached,42);
+ const auto &paint=*detached.active().painted;
+ const auto &result=paint.mesh();
+ expect(paint.baked()&&paint.baked()->emission_field&&paint.has_physical_emission(),
+        "Native HDR layer emission and independent HDR Bake survive a changed atlas");
+ std::array<size_t,2> witnessed{};
+ bool correct=true;
+ for(size_t corner=0;corner<result.indices.size();corner+=3){
+  Vec3 center{};
+  std::array<float,2> uv{};
+  for(size_t k=0;k<3;++k){
+   const auto vertex=result.indices[corner+k];
+   center+=result.positions[vertex]/3.f;
+   for(size_t axis=0;axis<2;++axis)uv[axis]+=result.uv[vertex][axis]/3.f;
+  }
+  const bool right=center.x>0;
+  if(length(center-Vec3{right?.08f:-.08f,0,0})>.035f)continue;
+  const auto x=uint32_t(uv[0]*resolution),y=uint32_t(uv[1]*resolution);
+  const auto &pixel=paint.pixel(paint.active_layer(),x,y).data;
+  const auto emission=paint.emission_pixel(paint.active_layer(),x,y);
+  const auto channel=right?2:0,other=right?0:2;
+  const auto at=size_t(y)*resolution+x;
+  const auto &maps=*paint.baked();
+  correct&=pixel[channel]>190&&pixel[other]<5&&pixel[9]>128&&
+           pixel[4]>150&&pixel[5]>65&&pixel[5]<120&&pixel[10]>128&&pixel[11]>128&&
+           emission.physical[channel]>10&&emission.physical[other]==0&&
+           maps.coverage[at]==255&&maps.maps.color.rgba[4*at+2]==193&&
+           maps.maps.metal_rough.rgba[4*at+1]==72&&maps.maps.normal.rgba[4*at+2]>=254&&
+           maps.emission_field->texel(at).absolute[0]==24000.f;
+  ++witnessed[right];
+ }
+ expect(correct&&witnessed[0]>1&&witnessed[1]>1,"Independent texel probes keep both seam colors and HDR values on their own faces");
+ expect(!detached.object(id).visible&&detached.object(id).painted->encode()==source.encode()&&scene.encode()==original,
+        "Seam projection retains the original paint surface and Bake byte for byte");
+ const auto file=output/"painted-seam.dsculpt";
+ detached.save(file);
+ expect(Scene::load(file).encode()==detached.encode(),"The projected HDR atlas saves and cold-opens with its native layers and Bake");
+}
 }
 int main(int argc,char **argv)try{
  const std::filesystem::path out=argc>1?argv[1]:std::filesystem::temp_directory_path()/"dome-triangle-remesh-native";std::filesystem::create_directories(out);
@@ -61,6 +165,7 @@ int main(int argc,char **argv)try{
   auto path=out/("roundtrip-"+std::to_string(kind)+".dsculpt");result.save(path);expect(Scene::load(path).encode()==result.encode(),"Actual new polygon/origin/placement survives native Save/Open exactly");
   auto cancelled=source.snapshot();size_t polls=0;expect(rejected([&]{create_triangle_remesh(cancelled,140,[&]{return ++polls==8;});})&&cancelled.encode()==exact,"Cancellation during actual world extraction preserves the complete caller");
  }
+ painted_chart_seam(out);
  expect(legacy_remesh_main()==0,"Unchanged complete triangle kernel regression still passes");
  std::cout<<"STAGE shaped"<<std::endl;auto source=shaped(1);auto exact=source.encode();std::cout<<"STAGE Document ctor"<<std::endl;Document doc;std::cout<<"STAGE replace"<<std::endl;doc.replace(source.snapshot());std::cout<<"STAGE controls"<<std::endl;
  doc.begin_triangle_remesh();doc.edit_triangle_edge(140);expect(doc.frame().state->controls.parameter==VrParameter::TriangleEdge&&doc.copy_scene().encode()==exact&&!doc.frame().state->dirty,"Continuous native controls stage physical edge length without editing the scene");doc.end_triangle_remesh(false);expect(doc.copy_scene().encode()==exact,"Native Cancel leaves exact original source/history");

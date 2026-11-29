@@ -4,8 +4,11 @@
 #include "dome/mesh-processing.hpp"
 #include "dome/remesh.hpp"
 #include "dome/polygon-scene.hpp"
+#include "deformation-active.hpp"
 #include "polygon-conversion.hpp"
+#include "retopo-transfer.hpp"
 #include "text-utf8.hpp"
+#include "texture-set-paint-access.hpp"
 #include <cmath>
 namespace dome {
 size_t condition_sculpt_normals(Mesh &mesh,const std::function<bool()> &cancelled) {
@@ -105,10 +108,27 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     mesh=detail::native_paint_pose(source,cancelled);
   }else mesh=surface_mesh(*source.volume,cancelled);
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
+  const auto &original_paint = source.painted;
+  const bool transfer_paint = source.mesh_active && original_paint && !source.appearance &&
+      !source.material_bindings && !source.texture_sets && (!source.polygon || !source.polygon->colors) &&
+      original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
+      !original_paint->source_maps() && !original_paint->paint_sampling_domain() &&
+      !original_paint->color_projection() && !original_paint->normal_projection() &&
+      detail::TextureSetPaintAccess::has_authored_layers(*original_paint);
+  const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
   RemeshOptions options;options.target_length=world_edge_mm*.001f;
   options.maximum_projection_distance=options.target_length*.6f;options.cancelled=cancelled;
   if(mesh.positions.size()>options.max_vertices||mesh.indices.size()/3>options.max_triangles)
     throw std::length_error("Remesh input exceeds its vertex/triangle budget");
+  // The paint sampler needs the original local corner order and tangent basis.
+  // Remeshing and chart-restricted closest queries use the placed geometry.
+  std::optional<Mesh> posed_paint;
+  if (transfer_paint) {
+    const auto &rest = original_paint->mesh();
+    if (mesh.indices != rest.indices || mesh.uv != rest.uv)
+      throw std::logic_error("Posed remesh lost its original paint corners");
+    posed_paint = mesh;
+  }
   // Projection and edge lengths use the full affine world frame. No TRS fit or
   // uniform-scale approximation changes a sheared/reflected source shape.
   const auto world=scene.world_matrix(source.id);
@@ -144,12 +164,35 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     for(size_t i=0;i<result.mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(result.mesh.indices[i+1],result.mesh.indices[i+2]);
       if(!result.mesh.uv_seams.empty())std::swap(result.mesh.uv_seams[i],result.mesh.uv_seams[i+2]);}
   PolygonLimits limits;limits.cancelled=cancelled;
-  auto topology=prepare_unpainted_polygon_atlas(PolygonMesh::from_triangles(result.mesh,limits),512,cancelled);
+  auto topology=prepare_unpainted_polygon_atlas(PolygonMesh::from_triangles(result.mesh,limits),resolution,cancelled);
   auto authority=std::make_shared<PolygonAuthority>();authority->topology=std::move(topology);
   authority->origin=capture_polygon_origin(scene,source.id);
-  auto derivative=authority->topology.triangulate(limits).mesh;
+  auto derivative = authority->topology.triangulate(limits);
   PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
-  auto paint=PaintedMesh::from_mesh(std::move(derivative),512,paint_options);
+  auto paint = PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
+  if (posed_paint) {
+    const auto &faces = authority->topology.faces();
+    if (derivative.triangle_faces.size() != faces.size() || 3 * faces.size() != result.source_corners.size())
+      throw std::logic_error("Remesh atlas lost its source chart correspondence");
+    std::vector<uint32_t> target_charts;
+    target_charts.reserve(faces.size());
+    for (size_t face = 0; face < faces.size(); ++face) {
+      stop();
+      if (derivative.triangle_faces[face] != faces[face].id)
+        throw std::logic_error("Remesh atlas reordered source charts");
+      const auto chart = result.source_charts.at(result.source_corners[3 * face].triangle);
+      for (size_t corner = 1; corner < 3; ++corner)
+        if (result.source_charts.at(result.source_corners[3 * face + corner].triangle) != chart)
+          throw std::logic_error("A remesh face crosses its source chart");
+      target_charts.push_back(chart);
+    }
+    detail::RetopoTransferBudget budget(cancelled);
+    budget.reserve(1, detail::TextureSetPaintAccess::working_bytes(*paint, resolution));
+    detail::RetopoTransfer transfer(*posed_paint, mesh, world, budget,
+        {result.source_charts, target_charts, options.maximum_projection_distance},
+        detail::evaluates_geometry(source.deformation.get()));
+    detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer);
+  }
   // Construct every heavy value before mutating even a detached caller. Keep
   // the original source and its complete pose/paint/material/placement intact.
   auto prepared=scene.snapshot();

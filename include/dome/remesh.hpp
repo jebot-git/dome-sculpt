@@ -23,9 +23,10 @@ struct RemeshResult {
   Mesh mesh;
   std::vector<uint32_t> materials;                // Per triangle.
   std::vector<RemeshCornerSource> source_corners; // Per mesh index.
+  std::vector<uint32_t> source_charts;             // Per input triangle.
   size_t splits = 0, collapses = 0, flips = 0, relaxed_vertices = 0;
 };
-// Native CPU split/collapse/valence-flip/projected-relax reference kernel.
+// Native split, collapse, valence flip and GPU surface projection.
 // Immutable source charts prevent crossing disconnected surfaces, UV seams,
 // sharp creases or material borders. Pins and protected vertices stay fixed;
 // protected edges may be split canonically. Source provenance supports explicit

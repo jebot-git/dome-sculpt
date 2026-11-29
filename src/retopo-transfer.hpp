@@ -46,6 +46,11 @@ struct RetopoPatchPoint {
   std::array<float,3> barycentric;
 };
 
+struct RemeshPaintCharts {
+  std::span<const uint32_t> source, target;
+  float maximum_distance;
+};
+
 class RetopoTransfer {
 public:
   RetopoTransfer(const Mesh &, const AffineTransform &previous,
@@ -55,6 +60,9 @@ public:
   // UV Apply has already authenticated the ordered source corners.
   RetopoTransfer(const Mesh &, const AffineTransform &placement, RetopoTransferBudget &,
                  bool preserve_normal_basis);
+  RetopoTransfer(const Mesh &posed, const Mesh &world, const AffineTransform &placement,
+                 RetopoTransferBudget &, const RemeshPaintCharts &, bool posed_source);
+  ~RetopoTransfer();
   RetopoTransfer(const RetopoTransfer &) = delete;
   RetopoTransfer &operator=(const RetopoTransfer &) = delete;
   void reserve_query_staging(const TextureSetFaceDomain *domain=nullptr);
@@ -66,7 +74,7 @@ public:
   bool has_retained(uint32_t face) const noexcept;
   bool first_patch() const noexcept { return first_patch_; }
   bool posed_source() const noexcept { return posed_source_; }
-  const Mesh &source_geometry() const { return ordered_uv_ ? *ordered_uv_ : old_surface_->mesh(); }
+  const Mesh &source_geometry() const;
   bool ordered_uv() const noexcept { return ordered_uv_ != nullptr; }
   bool preserves_normal_basis() const noexcept { return preserve_normal_basis_; }
   void work(size_t amount = 1) { budget_.work(amount); }
@@ -90,6 +98,8 @@ private:
   std::vector<Vec3> world_normals_;
   std::unique_ptr<RetopoSurface> projection_;
   std::vector<RetopoMatchPoint> queries_;
+  struct RemeshProjection;
+  std::unique_ptr<RemeshProjection> remesh_;
   void submit(std::span<RetopoMatch>,const TextureSetFaceDomain *);
 };
 

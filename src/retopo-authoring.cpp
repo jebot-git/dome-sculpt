@@ -17,6 +17,7 @@
 #include "native-paint-sampling.hpp"
 #include "paint-normal-access.hpp"
 #include "polygon-paint.hpp"
+#include "remesh-surface.hpp"
 #include "retopo-transfer.hpp"
 #include "retopo-surface.hpp"
 #include "skin-affine.hpp"
@@ -92,6 +93,21 @@ Vec3 normal_direction(const AffineTransform &frame, Vec3 normal) {
 }
 }
 
+struct detail::RetopoTransfer::RemeshProjection {
+  const Mesh &posed;
+  RemeshPaintCharts charts;
+  RemeshSurface surface;
+  std::vector<retopo_surface::ChartPoint> points;
+  std::vector<detail::RemeshProjection> hits;
+};
+
+detail::RetopoTransfer::~RetopoTransfer() = default;
+
+const Mesh &detail::RetopoTransfer::source_geometry() const {
+  if (remesh_) return remesh_->posed;
+  return ordered_uv_ ? *ordered_uv_ : old_surface_->mesh();
+}
+
 detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
     const AffineTransform &previous, const AffineTransform &replacement,
     RetopoTransferBudget &budget, std::span<const RetopoCorrespondence> retained, bool first_patch,
@@ -147,6 +163,32 @@ detail::RetopoTransfer::RetopoTransfer(const Mesh &mesh,const AffineTransform &p
   auto metric=placement.matrix();
   std::fill_n(metric.begin()+12,3,0.);
   previous_metric_=replacement_metric_=AffineTransform(metric);
+}
+
+detail::RetopoTransfer::RetopoTransfer(const Mesh &posed, const Mesh &world,
+    const AffineTransform &placement, RetopoTransferBudget &budget,
+    const RemeshPaintCharts &charts, bool posed_source)
+    : budget_(budget), first_patch_(true), posed_source_(posed_source),
+      previous_metric_(placement), replacement_metric_(placement) {
+  const size_t faces = world.indices.size() / 3;
+  if (!faces || charts.source.size() != faces || charts.target.empty() ||
+      world.indices.size() != posed.indices.size() ||
+      !std::isfinite(charts.maximum_distance) || charts.maximum_distance <= 0)
+    throw std::invalid_argument("Invalid remesh paint correspondence");
+  reserve(world.positions.size(), 2 * sizeof(Vec3) + sizeof(std::array<float, 2>) + 1);
+  reserve(faces, 224);
+  work(world.positions.size() + world.indices.size());
+  old_surface_ = std::make_unique<SurfaceQuery>(world, cancelled());
+  world_normals_.reserve(faces);
+  for (size_t face = 0; face < faces; ++face) {
+    if ((face & 255) == 0) stop(cancelled());
+    const auto a = world.positions[world.indices[3 * face]];
+    const auto b = world.positions[world.indices[3 * face + 1]];
+    const auto c = world.positions[world.indices[3 * face + 2]];
+    world_normals_.push_back(normalized(cross(b - a, c - a)));
+  }
+  remesh_.reset(new RemeshProjection{posed, charts,
+      RemeshSurface(*old_surface_, charts.source, world_normals_), {}, {}});
 }
 
 bool detail::native_paired_bake_uv(const SculptObject &source) noexcept {
@@ -207,6 +249,16 @@ void detail::RetopoTransferBudget::reserve(size_t count, size_t stride) {
 }
 
 void detail::RetopoTransfer::reserve_query_staging(const TextureSetFaceDomain *domain) {
+  if (remesh_) {
+    if (domain) throw std::logic_error("Remesh paint projection has its own chart membership");
+    if (remesh_->points.capacity()) return;
+    constexpr auto capacity = retopo_surface::transfer_capacity;
+    reserve(capacity, sizeof(retopo_surface::ChartPoint) + sizeof(detail::RemeshProjection));
+    reserve(retopo_surface::chart_batch_capacity, sizeof(retopo_surface::ChartHit));
+    remesh_->points.reserve(capacity);
+    remesh_->hits.reserve(capacity);
+    return;
+  }
   if(!queries_.capacity()){
     const auto capacity=retopo_surface::transfer_capacity;
     reserve(capacity,sizeof(RetopoMatchPoint)+sizeof(retopo_surface::TransferPoint)+sizeof(retopo_surface::TransferHit));
@@ -226,6 +278,7 @@ void detail::RetopoTransfer::submit(std::span<RetopoMatch> hits,const TextureSet
                           uint32_t(remaining_work()),cancelled()));
 }
 void detail::RetopoTransfer::match(std::span<const RetopoMatchPoint> points,std::span<RetopoMatch> hits){
+  if (remesh_) throw std::logic_error("Remesh paint projection needs a target face chart");
   if(points.size()!=hits.size()||points.size()>retopo_surface::transfer_capacity)
     throw std::logic_error("Invalid Retopology transfer batch");
   work(points.size());
@@ -263,6 +316,31 @@ void detail::RetopoTransfer::match_patch(std::span<const RetopoPatchPoint> point
   if(points.size()!=hits.size()||points.size()>retopo_surface::transfer_capacity)
     throw std::logic_error("Invalid Retopology patch batch");
   work(points.size());
+  if (remesh_) {
+    reserve_query_staging(domain);
+    auto &state = *remesh_;
+    state.points.clear();
+    for (const auto &point : points) {
+      if (point.face >= state.charts.target.size())
+        throw std::logic_error("Remesh paint texel lost its target chart");
+      state.points.push_back({skin_affine_point(replacement_metric_, point.position),
+          normal_direction(replacement_metric_, point.normal), state.charts.target[point.face], true});
+    }
+    state.hits.resize(points.size());
+    const auto allowance = std::max<size_t>(1, std::min(state.charts.source.size(), remaining_work()));
+    state.surface.project(state.points, state.hits, uint32_t(allowance), cancelled());
+    const bool reverse = previous_metric_.orientation() == AffineOrientation::Reversing;
+    for (size_t i = 0; i < hits.size(); ++i) {
+      const auto &hit = state.hits[i];
+      work(hit.visits);
+      if (!hit.hit || hit.hit->distance > state.charts.maximum_distance)
+        throw std::invalid_argument("A remesh paint texel has no matching source in its chart");
+      auto bary = hit.hit->barycentric;
+      if (reverse) std::swap(bary[1], bary[2]);
+      hits[i] = {hit.hit->triangle, bary};
+    }
+    return;
+  }
   queries_.clear();
   if(!points.empty())reserve_query_staging(domain);
   for(const auto &point:points){

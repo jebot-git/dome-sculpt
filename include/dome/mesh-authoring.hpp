@@ -13,8 +13,8 @@ size_t condition_sculpt_normals(Mesh &, const std::function<bool()> &cancelled =
 uint64_t create_voxel_sculpt(Scene &, float world_voxel_mm,
                              const std::function<bool()> &cancelled = {});
 // Isotropic remeshing of the current posed surface in WORLD metres. Creates a
-// new unpainted editable polygon authority; the full original stays hidden and
-// in a restorable origin. Existing paint/rig are never implicitly transferred.
+// new editable polygon authority and reprojects supported native paint fields.
+// The full original, including its rig, stays hidden and in a restorable origin.
 uint64_t create_triangle_remesh(Scene &, float world_edge_mm,
                                const std::function<bool()> &cancelled = {});
 } // namespace dome
