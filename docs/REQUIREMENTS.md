@@ -123,9 +123,13 @@ authored HDR source. Standard and Editable carry the composed emission in
 its own UV channel and keep the authored normal frame and other material
 roles. Editable keeps the native FLOAT layers exactly. An emission-color
 binding is preserved when the painted and original contributions in that
-channel share one spatial response. UV motion on the painted material,
-explicit HDR raster transfer and simultaneous paint on other material roles
-remain open. Motion in a varying, folded source texture, moving cutouts,
+channel share one spatial response. Texture-transform expressions survive
+when the folded source emission is unchanged and the exported paint atlas
+has an inverse coordinate set for each shared nonzero target or an invariant
+axis where targets conflict. The source rim and normal retain their own
+texture transforms and the relative UV motion. Explicit HDR raster transfer
+and simultaneous paint on other material roles remain open. Motion in a
+varying, folded source texture, moving cutouts,
 independent fixed and animated terms within one color or emission channel,
 outline lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
@@ -146,6 +150,7 @@ placement and later pose changes require further work.
 [VRM 1.0 transformed normal re-export evidence](validation/vrm1-transformed-normal-reexport-20261129.json)
 [VRM 1.0 authored HDR re-export evidence](validation/vrm1-source-hdr-reexport-20261129.json)
 [VRM 1.0 visible HDR paint re-export evidence](validation/vrm1-visible-hdr-reexport-20261129.json)
+[VRM 1.0 painted HDR UV expression evidence](validation/vrm1-painted-hdr-uv-expressions-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

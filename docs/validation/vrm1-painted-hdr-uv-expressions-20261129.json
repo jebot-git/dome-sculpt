@@ -1,0 +1,111 @@
+{
+  "date": "2026-11-29",
+  "product": "703e5ac7501482923bf21cca3e553def1e4180d9",
+  "scope": "Standard and Editable VRM 1.0 with visible emission-only FLOAT paint, simultaneous emission-color and texture-transform expressions, and the existing writable atlas.",
+  "expression_reference": "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md#texturetransformbind",
+  "source_cases": {
+    "shared-uv": "Each expression uses the same nonidentity target as the original emission transform. The rim has a different original transform and continues to move.",
+    "striped-uv": "Each expression changes the source emission U offset. The original image is uniform across U and varies along V, so its emission is stationary. The rim continues to move."
+  },
+  "source_sha256": {
+    "shared-uv": "b0183c0036feb47402d341d1518cc7e39b052de0b957a2d9a02d9ed71f596478",
+    "striped-uv": "39f00502b6719b8416fc1daf9f06cd2b0ee3e0294e3375bf5da10afb87d231d6"
+  },
+  "independent_coordinate_samples": "Every emitted corner in four pairs of preset and custom expression weights, including simultaneously active weights. Core glTF uses atlas UV4 and the texture-transform extension uses inverse UV5. Original transformed normal stays on UV3.",
+  "exports_intel_uhd_770": {
+    "painted-hdr-shared-uv-standard.vrm": {
+      "sha256": "73492e970efe914b16fb2108b65d1914bfbf688e9ed7f34d1246e59f4b9c0d15",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "maximum_neutral_linear_texel_error": 0.0302577,
+      "maximum_expression_target_linear_texel_error": 0.0302577,
+      "maximum_fixed_atlas_uv_error": 4.47035e-08,
+      "maximum_original_rim_uv_error": 0.0,
+      "maximum_original_rim_uv_motion": 0.375,
+      "khronos_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-shared-uv-editable.vrm": {
+      "sha256": "7e0248e6ff23c6192fe0b7594fed2e3db73fe8018cb8cf91a946362bce37607f",
+      "painted_texels": 193,
+      "peak_linear_radiance": 8.0,
+      "maximum_neutral_linear_texel_error": 0.0302577,
+      "maximum_expression_target_linear_texel_error": 0.0302577,
+      "maximum_fixed_atlas_uv_error": 4.47035e-08,
+      "maximum_original_rim_uv_error": 0.0,
+      "maximum_original_rim_uv_motion": 0.375,
+      "khronos_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-striped-uv-standard.vrm": {
+      "sha256": "e60f0abe95fdd8a6492556311eca88fc1170d9634b7b60c74a68423f5472f455",
+      "painted_texels": 193,
+      "peak_linear_radiance": 9.50537,
+      "maximum_neutral_linear_texel_error": 0.039998,
+      "maximum_expression_target_linear_texel_error": 0.039998,
+      "maximum_fixed_atlas_uv_error": 4.47035e-08,
+      "maximum_original_rim_uv_error": 0.0,
+      "maximum_original_rim_uv_motion": 0.75,
+      "khronos_warnings": 4,
+      "VRM_schema_checks": 6
+    },
+    "painted-hdr-striped-uv-editable.vrm": {
+      "sha256": "3d4851a6a909d0683ca469134bb73ef99ccbb4e643f40055e37a3123ff4ac7cb",
+      "painted_texels": 193,
+      "peak_linear_radiance": 9.50537,
+      "maximum_neutral_linear_texel_error": 0.039998,
+      "maximum_expression_target_linear_texel_error": 0.039998,
+      "maximum_fixed_atlas_uv_error": 4.47035e-08,
+      "maximum_original_rim_uv_error": 0.0,
+      "maximum_original_rim_uv_motion": 0.75,
+      "khronos_warnings": 4,
+      "VRM_schema_checks": 6
+    }
+  },
+  "regressions": {
+    "arc_a770_ctest_suite": 15,
+    "headless_cpu_reference_ctest": 14,
+    "uhd_770_focused_checks": 105,
+    "scoped_asan_ubsan_lsan": {
+      "focused_checks": 105,
+      "instrumented_library_units": [
+        "export.cpp",
+        "source-paint-export.cpp",
+        "vrm1-export.cpp",
+        "vrm1-metadata.cpp"
+      ]
+    },
+    "preserved_prior_destination_and_scene_on": [
+      "Expression moves a varying folded HDR source image",
+      "Conflicting expression targets would move the varying compiled paint atlas"
+    ]
+  },
+  "domed_nested_wayland_uhd_770_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_synthetic_tracking_arc_a770_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export writes one composed HDR atlas with its own UV channel",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}
