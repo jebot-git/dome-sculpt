@@ -34,6 +34,7 @@
 #include "source-skin-world.hpp"
 #include "source-skin-link.hpp"
 #include "source-rest-graph.hpp"
+#include "source-paint-pairing.hpp"
 #include "deformation-active.hpp"
 #include <set>
 namespace dome {
@@ -531,9 +532,10 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   const bool retained_target=recipient&&bool(recipient->source);
   const bool native_linked=recipient&&deformation&&!deformation->source_skin_joints.empty();
   const bool original_linked=!recipient&&deformation&&deformation->skin&&
-      target.painted->source_sampling_prepared()&&
-      target.painted->valid_source_sampling_attachment()&&
-      !settings.prepare_colors&&!settings.prepare_normals&&
+      ((target.painted->source_sampling_prepared()&&target.painted->valid_source_sampling_attachment())||
+       detail::prepared_original_atlas(target.painted.get(),target.material_bindings.get(),target.appearance.get()))&&
+      !settings.prepare_normals&&!target.painted->normal_projection()&&
+      !(target.material_bindings&&target.material_bindings->canonical_attributes)&&
       bool(detail::source_rest_identity(scene,target));
   if(native_linked)detail::authenticate_native_source_skin(scene,target,cancelled);
   std::optional<Mesh> posed_target;
@@ -854,12 +856,14 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   };
   if(retained_recipient&&!split_recipient)encode_retained(options);
   if(separate_normal_pass&&progress)options.progress=[&](float value){progress(.1f+.4f*value);};
+  const bool prepared_atlas=detail::prepared_original_atlas(
+      target.painted.get(),target.material_bindings.get(),target.appearance.get());
   const bool framed_mtoon=target.material_bindings&&target.material_bindings->has_mtoon&&
-      target.material_bindings->normal_frames&&target.painted->source_sampling_prepared();
+      target.material_bindings->normal_frames&&(target.painted->source_sampling_prepared()||prepared_atlas);
   const bool native_mtoon=(detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
       target.material_bindings.get())||retained_mtoon)&&
       target.material_bindings->material.version()==MToonVersion::V1;
-  const bool paired_canonical=!(recipient&&recipient->source)&&!prepared_normals&&!separate&&
+  const bool paired_canonical=!(recipient&&recipient->source)&&!prepared_normals&&(!separate||prepared_atlas)&&
       (framed_mtoon||native_mtoon)&&
       (have_mtoon_source||
        (old_bake&&!old_bake->maps.mtoon_normal.rgba.empty()));

@@ -298,11 +298,14 @@ ColorPreparationResult prepare_source_colors(const ColorPreparationInput &source
     return {input.paint->snapshot(),input.material_bindings,false};
   if(input.paint->surface_diagnostics().policy==PaintUvPolicy::PolygonAuthored)
     throw std::invalid_argument("Color preparation requires explicit strict conversion of polygon-authored paint; original paint was retained");
-  if(refined&&input.paint->source_sampling_prepared()){
+  if((refined||input.appearance)&&input.paint->source_sampling_prepared()){
     if(input.paint->baked())
-      throw std::invalid_argument("Clear the independent source Bake before preparing refined vertex colors");
+      throw std::invalid_argument("Color preparation cannot yet transfer an existing independent source Bake");
+    // Resolve image roles onto the current atlas. The identity map keeps
+    // editable tile owners and leaves the original sampler provenance intact.
     SourceUvBakeInput atlas;
     atlas.paint=input.paint;
+    atlas.appearance=input.appearance;
     atlas.current_material=input.material_bindings;
     atlas.current_deformation=input.deformation;
     atlas.target=input.paint->mesh();

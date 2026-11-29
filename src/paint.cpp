@@ -5336,8 +5336,7 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
       !incoming.maps.mtoon_normal.rgba.empty();
   if(canonical_pair&&(paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
       (sampling&&(sampling->version()!=1||!paint.valid_paint_sampling_attachment()))||
-      paint.normal_projection_||paint.color_projection_||
-      incoming.color_interpretation!=BakedColorInterpretation::VertexComponent))
+      paint.normal_projection_))
     throw std::invalid_argument("Paired Mikk normals require their strict writable atlas");
   const bool preserve_normal=normal_write==BakedNormalWrite::PreserveRetained;
   if(paint.baked_&&incoming.resolved_normal_override)
@@ -7426,7 +7425,7 @@ std::shared_ptr<PaintedMesh> PaintedMesh::decode_impl(const nlohmann::json &inpu
         else if(!retained&&(kind=="native-paired-mikk-v1"||kind=="native-resolved-paired-mikk-v1")){
           const auto domain=result->paint_sampling_domain();
           if(independent||(domain&&domain->version()!=1)||result->surface_diagnostics().policy!=PaintUvPolicy::Strict||
-             baked.color_interpretation!=BakedColorInterpretation::VertexComponent||
+             (kind=="native-resolved-paired-mikk-v1"&&baked.color_interpretation!=BakedColorInterpretation::VertexComponent)||
              !v.at("mtoon_normal").is_binary()||v.at("mtoon_normal").get_binary().empty())
             throw std::invalid_argument("Paired native Mikk normals require their strict writable atlas and role image");
           baked.resolved_normal_override=kind=="native-resolved-paired-mikk-v1";

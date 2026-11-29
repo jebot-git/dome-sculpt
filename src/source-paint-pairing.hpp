@@ -2,6 +2,7 @@
 #pragma once
 #include "dome/normal-preparation.hpp"
 #include "dome/color-paint-sampling.hpp"
+#include "dome/humanoid-creator.hpp"
 #include "normal-projection-identity.hpp"
 #include "baked-normal-field.hpp"
 #include "canonical-normal-uv.hpp"
@@ -11,6 +12,25 @@
 #include "polygon-surface-owner.hpp"
 #include "texture-set-surface.hpp"
 namespace dome::detail {
+inline bool prepared_original_atlas(const PaintedMesh *paint,const SourceMaterialBindings *binding,
+                                    const CreatorAppearance *appearance){
+  if(!paint||!appearance||!appearance->asset||!binding||!binding->sampling_reparameterized||
+     !binding->color_preparation||!binding->color_preparation->original_material||
+     !binding->color_preparation->original_paint||!paint->color_projection()||
+     paint->source_sampling_prepared()||paint->paint_sampling_domain()||
+     !binding->uv_origin||!binding->uv_origin->paint||!binding->uv_origin->appearance)
+    return false;
+  const auto &recipe=*binding->color_preparation;
+  const auto same_source=[&](const std::shared_ptr<const CreatorAppearance> &source){
+    return source&&source->asset==appearance->asset&&source->original_bytes==appearance->original_bytes&&
+        source->source_node==appearance->source_node&&source->source_mesh==appearance->source_mesh&&
+        source->source_primitive==appearance->source_primitive&&source->source_material==appearance->source_material;
+  };
+  return same_source(recipe.original_appearance)&&same_source(binding->uv_origin->appearance)&&
+      recipe.original_appearance->source_vertices==appearance->source_vertices&&
+      recipe.original_material->uv_origin==binding->uv_origin&&
+      recipe.original_material->sampling_reparameterized;
+}
 // Call after holder validation. A retained paint needs its OWN interpretation;
 // a current object or a neighboring Origin cannot authenticate that before-state.
 inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBindings *binding,
@@ -31,7 +51,9 @@ inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBi
         binding&&binding->has_mtoon&&binding->uv_origin&&binding->normal_frames&&
         binding->normal_frames->pbr&&binding->normal_frames->mtoon;
     const bool retained=!appearance&&retains_mtoon_sampling(binding)&&binding->native_paint_sampling->matches_current(*paint);
-    if(!original&&!retained&&!native_texture_set_mtoon(paint,appearance,binding))
+    const bool prepared=prepared_original_atlas(paint,binding,appearance)&&binding->has_mtoon&&
+        binding->normal_frames&&binding->normal_frames->pbr&&binding->normal_frames->mtoon;
+    if(!original&&!retained&&!prepared&&!native_texture_set_mtoon(paint,appearance,binding))
       throw std::invalid_argument("Paired Mikk normals lost their actual source and material frames");
   }
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::NativeAttributes&&

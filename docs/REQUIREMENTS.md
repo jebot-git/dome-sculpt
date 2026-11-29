@@ -20,8 +20,7 @@ Native skin deformation evaluates ordered weighted positions and authored
 inverse-transpose normals on the selected GPU. The worker uploads joint
 palettes once per detached pose and checks cancellation between bounded
 batches. The 32-influence limit, split UV topology and singular-normal
-rejection still apply. Concurrent color or normal preparation on an imported
-writable Bake target remains open.
+rejection still apply.
 [GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
 
 Native morph geometry blends active shape keys in authored order and
@@ -48,6 +47,16 @@ native extended precision. Host graph authentication and matrix composition
 still supply the exact original joint and inverse-bind identities. The worker
 enforces the existing scratch budget before submitting bounded batches.
 [GPU original rig placement evidence](validation/gpu-source-skin-world-20261129.json)
+
+An imported linked rig on its writable atlas can prepare PBR vertex colors
+and receive a projected Bake in the same operation. Explicit color
+preparation samples the original image roles onto the existing paint UV
+grid on the selected GPU. The project retains the original source
+material and the existing editable tile owners. The posed Bake keeps
+separate PBR and MToon normal images and a FLOAT emission field. A rebake
+uses the same prepared color field. Preparing colors over a pre-existing
+independent source Bake, concurrent intrinsic normal preparation, and
+portable export of this combined color-and-normal result remain open.
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

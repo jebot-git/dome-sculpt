@@ -28,7 +28,7 @@ uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
   return uint32_t(bytes[offset])|(uint32_t(bytes[offset+1])<<8)|
       (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
 }
-Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out) {
+Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,bool keep_colors=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -38,9 +38,9 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   import_fixture::Fixture fixture;
   fixture.j=nlohmann::json::parse(bytes.begin()+20,bytes.begin()+bin);
   fixture.bin.assign(bytes.begin()+bin+8,bytes.end());
-  for(auto &mesh:fixture.j.at("meshes"))for(auto &part:mesh.at("primitives"))
+  if(!keep_colors)for(auto &mesh:fixture.j.at("meshes"))for(auto &part:mesh.at("primitives"))
     part.at("attributes").erase("COLOR_0");
-  const auto input=out/"source.vrm";
+  const auto input=out/(keep_colors?"colored-source.vrm":"source.vrm");
   fixture.save(input);
   Scene empty;empty.active().visible=false;
   ImportAuthoringOptions options;options.prepare_texture_atlas=true;options.paint_resolution=64;
@@ -169,6 +169,17 @@ uint64_t donor(Scene &scene,Mesh visible,bool paired) {
   }
   return id;
 }
+uint64_t linked_cage(Scene &scene,uint64_t target) {
+  const auto cage=scene.duplicate(target);
+  auto &object=scene.object(cage);
+  auto shift=AffineTransform{}.matrix();shift[14]=.004;
+  const auto parent=scene.parent_matrix(cage);
+  object.affine_edit=std::make_shared<NativeAffineEdit>(parent.inverse()*AffineTransform(shift)*parent*
+      (object.affine_edit?object.affine_edit->matrix():AffineTransform{}));
+  object.visible=false;object.name="Linked original rig cage";
+  scene.select(target);
+  return cage;
+}
 void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
@@ -187,17 +198,7 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   settings.ao_samples=settings.padding=0;
   settings.supersample=true;
   settings.allow_partial=true;
-  if(imported){
-    const auto cage=scene.duplicate(target);
-    auto &object=scene.object(cage);
-    auto shift=AffineTransform{}.matrix();shift[14]=.004;
-    const auto parent=scene.parent_matrix(cage);
-    object.affine_edit=std::make_shared<NativeAffineEdit>(parent.inverse()*AffineTransform(shift)*parent*
-        (object.affine_edit?object.affine_edit->matrix():AffineTransform{}));
-    object.visible=false;object.name="Linked original rig cage";
-    settings.cage_object=cage;
-    scene.select(target);
-  }
+  if(imported)settings.cage_object=linked_cage(scene,target);
   const auto base=scene.encode();
   const auto &before=scene.active();
   const auto previous=before.painted->layers().front().tiles;
@@ -249,6 +250,72 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
         document.redo()&&document.copy_scene().encode()==expected.encode(),
         "One Undo and Redo restores the complete Bake and rig endpoints");
 }
+void verify_color_bake(Scene scene,const std::filesystem::path &out) {
+  const auto target=scene.active().id;
+  const auto before_pose=visible_mesh(scene);
+  const auto joint=scene.active().deformation->humanoid->joints.at("head");
+  RigEdit pose;
+  pose.joint=JointAdjustment{joint,{0,12,0},{.032f,0,.07f}};
+  pose.morph=MorphWeightEdit{0,.55f};
+  edit_rig(scene,target,pose);
+  const auto visible=visible_mesh(scene);
+  check(length(visible.positions[0]-before_pose.positions[0])>.035f,
+        "The colored source has an actual pose and morph outside the projection distance");
+  const auto source=donor(scene,visible,true);
+  scene.select(target);
+  ObjectBakeSettings settings;
+  settings.front_mm=settings.back_mm=4;
+  settings.ao_samples=settings.padding=0;
+  settings.supersample=true;
+  settings.allow_partial=true;
+  settings.prepare_colors=true;
+  settings.cage_object=linked_cage(scene,target);
+  scene.active().bake_recipe=capture_bake_recipe(scene,source,settings);
+  const auto &before=scene.active();
+  const auto previous=before.painted->layers().front().tiles;
+  const auto base=scene.encode();
+  scene.save(out/"linked-rig-colored-input.dsculpt");
+  auto interrupted=scene.snapshot();
+  bool cancel=false;
+  try {
+    bake_object(interrupted,source,settings,[&]{return cancel;},[&](float n){cancel=n>=.9f;});
+    throw std::logic_error("Cancelled color preparation and Bake unexpectedly returned");
+  } catch(const std::runtime_error &) {
+    check(cancel&&interrupted.encode()==base,"Late cancellation rolls back both source color preparation and the posed Bake");
+  }
+  auto expected=scene.snapshot();
+  const auto report=bake_object(expected,source,settings);
+  const auto &after=expected.active();
+  const auto baked=after.painted->baked();
+  const auto projection=after.painted->color_projection();
+  check(report.projected>600&&report.color_prepared&&projection&&
+        std::ranges::any_of(projection->vertex_rgba->rgba,[](uint8_t value){return value>0&&value<255;})&&
+        baked&&baked->color_interpretation==BakedColorInterpretation::ResolvedPbr&&!baked->maps.pbr_color.rgba.empty(),
+        "One Bake prepares the imported accessor colors and projects the deformed surface");
+  check(baked->maps.normal.rgba!=baked->maps.mtoon_normal.rgba&&!baked->maps.mtoon_normal.rgba.empty()&&
+        baked->emission_field&&after.deformation==before.deformation&&after.appearance==before.appearance&&
+        after.material_bindings->uv_origin==before.material_bindings->uv_origin&&
+        after.painted->mesh().indices==before.painted->mesh().indices&&after.painted->mesh().uv==before.painted->mesh().uv&&
+        after.painted->layers().front().tiles==previous,
+        "Color preparation keeps the independent normal roles, HDR Bake, rig, UVs and editable layer");
+  auto repeat=expected.snapshot();
+  settings.prepare_colors=false;
+  const auto repeated=bake_object(repeat,source,settings);
+  check(repeated.projected==report.projected&&!repeated.color_prepared&&
+        repeat.active().painted->color_projection()==projection,
+        "Rebake keeps the prepared color field and reuses the original posed projection");
+  settings.prepare_colors=true;
+  Document document;document.replace(scene);settled(document);
+  document.bake_from_object(source,settings);
+  const auto path=out/"linked-rig-colored.dsculpt";
+  document.save_async(path).get();settled(document);
+  const auto encoded=expected.encode();
+  check(document.copy_scene().encode()==encoded&&Scene::load(path).encode()==encoded,
+        "Ordered Save reopens the complete original rig and prepared color Bake");
+  check(document.undo()&&document.copy_scene().encode()==base&&
+        document.redo()&&document.copy_scene().encode()==encoded,
+        "Prepared color Bake has one exact Undo and Redo");
+}
 }
 
 int main(int argc,char **argv) try {
@@ -260,6 +327,7 @@ int main(int argc,char **argv) try {
         detail::source_rest_identity(scene,scene.active()),
         "The fixture is a genuinely imported source skin on its own writable atlas");
   verify_bake(scene.snapshot(),out,true);
+  verify_color_bake(import_bake_scene(argv[1],out,true),out);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

@@ -208,9 +208,16 @@ bool same(const Plan&a,const Plan&b){return a.view.image==b.view.image&&a.srgb==
 // still require linear paint transport.
 bool same_independent_hdr_grid(const SourceUvBakeInput &input,const SourceUvBakeOptions &options) {
  const auto &paint=*input.paint;
- if(options.resolution||input.polygon_authority||input.target_polygon||input.appearance||
-    !input.current_material||input.current_material->has_mtoon||!input.current_material->normal_frames||
-    !input.current_material->normal_frames->vertex_colors||!paint.source_sampling_prepared()||
+ const auto &binding=input.current_material;
+ const bool original=input.appearance&&binding&&binding->uv_origin&&binding->uv_origin->appearance&&
+    binding->uv_origin->appearance->asset==input.appearance->asset&&
+    binding->uv_origin->appearance->original_bytes==input.appearance->original_bytes&&
+    binding->uv_origin->appearance->source_node==input.appearance->source_node&&
+    binding->uv_origin->appearance->source_primitive==input.appearance->source_primitive;
+ const bool refined=!input.appearance&&binding&&!binding->has_mtoon&&binding->normal_frames&&
+    binding->normal_frames->vertex_colors;
+ if(options.resolution||input.polygon_authority||input.target_polygon||
+    (!original&&!refined)||!paint.source_sampling_prepared()||
     !paint.valid_source_sampling_attachment()||paint.paint_sampling_domain()||
     paint.baked()||paint.color_projection()||paint.normal_projection())
   return false;
