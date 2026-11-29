@@ -83,8 +83,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   struct ExpressionLayerIdentity {int source,lower,upper;bool forward_uv,shade_alias;std::array<float,3> shade_divisor;};
   std::vector<ExpressionLayerIdentity> expression_layers;
   std::map<int,std::array<float,3>> baked_shade_scales;
+  std::map<uint64_t,EmissionExportImage::Expression> baked_emission_expressions;
+  struct EmissionTargets { std::array<float,3> low, high; };
+  std::map<int,EmissionTargets> emission_targets;
   std::set<int> uv_expression_materials, color_expression_materials;
-  std::set<int> base_expressions,emission_expressions;
+  std::set<int> base_expressions;
   const auto &vrm = original.at("extensions").at("VRMC_vrm");
   if (vrm.contains("expressions"))
     for (const char *table : {"preset", "custom"})
@@ -99,7 +102,16 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
               const auto &type=bind.at("type");
               color_expression_materials.insert(material);
               if(type=="color")base_expressions.insert(material);
-              if(type=="emissionColor")emission_expressions.insert(material);
+              if(type=="emissionColor"){
+                // Match the native VRM expression evaluator's FLOAT targets.
+                std::array<float,3> rgb;
+                for(size_t k=0;k<3;++k)rgb[k]=bind.at("targetValue").at(k).get<float>();
+                auto [entry,inserted]=emission_targets.try_emplace(material,EmissionTargets{rgb,rgb});
+                if(!inserted)for(size_t k=0;k<3;++k){
+                  entry->second.low[k]=std::min(entry->second.low[k],rgb[k]);
+                  entry->second.high[k]=std::max(entry->second.high[k],rgb[k]);
+                }
+              }
             }
         }
   for (const auto &object : objects) {
@@ -120,13 +132,26 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     const auto &appearance = *object.appearance;
     const auto source_material=appearance.source_material;
     const bool hdr_object=bakes&&std::ranges::any_of(bakes->images,[&](const auto &image){return image.object==object.id;});
+    const auto *prepared=prepared_bake(object.id);
     if(hdr_object){
       require(!uv_expression_materials.contains(source_material),
               "HDR emission on a UV-expression material requires an exact animated sampling adapter");
-      require(!emission_expressions.contains(source_material),
-              "HDR emission expressions require an exact material-factor adapter");
+      if(const auto targets=emission_targets.find(source_material);targets!=emission_targets.end()){
+        require(prepared,"HDR emission expressions require a prepared material-factor adapter");
+        const auto &scene=physical?*options.emission->scene:authoring->capture().scene();
+        const auto &owner=scene.object(object.id);
+        const auto &binding=*owner.material_bindings;
+        require(!binding.physical_emission,"HDR emission expressions need a source factor before absolute background replacement");
+        const auto authored=binding.material.parameters.emission;
+        const std::array nominal{authored.x,authored.y,authored.z};
+        auto &expression=baked_emission_expressions[object.id];
+        for(size_t k=0;k<3;++k){
+          const auto initial=mtoon_factor(nominal[k],binding.native_reference.emission[k],owner.material.emissive[k]);
+          expression.initial[k]=initial;
+          expression.animated[k]=targets->second.low[k]!=initial||targets->second.high[k]!=initial;
+        }
+      }
     }
-    const auto *prepared=prepared_bake(object.id);
     if(prepared)
       require(!base_expressions.contains(source_material),
               "compiled Bake base colour expressions require an exact contribution adapter");
@@ -743,15 +768,21 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   report.diagnostics.push_back(
       "Source-version VRM1 metadata/node/material/morph identities preserved; "
       "physics and constraint simulation are not evaluated by this exporter");
-  if(physical){finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);validate_vrm1_metadata(j,options.cancelled,true);for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM1 fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
+  const auto finish_bakes=[&](EmissionExportPrepared &prepared,const NativeEmissionExport &owner,bool attach){
+    for(auto &image:prepared.images)
+      if(const auto expression=baked_emission_expressions.find(image.object);expression!=baked_emission_expressions.end())
+        image.expression=expression->second;
+    finish_emission_export(document,prepared,owner,options.max_output_bytes,options.cancelled,attach);
+    validate_vrm1_metadata(j,options.cancelled,true);
+  };
+  if(physical){finish_bakes(*physical,*options.emission,true);for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM1 fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
   if(authoring) {
     if(authoring->baked_sources()){
       auto prepared=*authoring->baked_sources();
       NativeEmissionExport owner;
       owner.scene=authoring->capture().scene_owner();
       owner.allow_measured_core_fallback=true;
-      finish_emission_export(document,prepared,owner,options.max_output_bytes,options.cancelled,false);
-      validate_vrm1_metadata(j,options.cancelled,true);
+      finish_bakes(prepared,owner,false);
     }
     attach_native_authoring(document,authoring->capture(),options.max_output_bytes,options.cancelled);
     report.diagnostics.insert(report.diagnostics.end(),authoring->diagnostics().begin(),authoring->diagnostics().end());

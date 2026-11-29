@@ -119,9 +119,12 @@ uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
 }
 constexpr std::array shade_happy{.71f,.65f,.29f,1.f};
 constexpr std::array shade_custom{.46f,.33f,.82f,1.f};
+constexpr std::array glow_neutral{.25,0.,.13};
+constexpr std::array glow_happy{.75,.75,.13,1.};
+constexpr std::array glow_custom{.375,.25,.13,1.};
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
                         bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false,
-                        bool avatar_bake=false,bool shade_expression=false) {
+                        bool avatar_bake=false,bool shade_expression=false,bool emission_expression=false) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
   const size_t bin=20+word(bytes,12);
@@ -147,6 +150,23 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
     material["extras"]=Json::array({"authored material data",17});
     material.at("pbrMetallicRoughness")["baseColorTexture"]={{"index",0}};
     material["emissiveTexture"]={{"index",2}};
+    if(emission_expression){
+      const auto png=Image{2,2,{255,88,255,255,255,231,255,255,
+                              255,29,255,255,255,172,255,255}}.png();
+      while(fixture.bin.size()%4)fixture.bin.push_back(0);
+      auto &views=fixture.j.at("bufferViews");
+      auto &images=fixture.j.at("images");
+      auto &textures=fixture.j.at("textures");
+      views.push_back({{"buffer",0},{"byteOffset",fixture.bin.size()},{"byteLength",png.size()}});
+      fixture.bin.insert(fixture.bin.end(),png.begin(),png.end());
+      images.push_back({{"bufferView",views.size()-1},{"mimeType","image/png"}});
+      textures.push_back({{"source",images.size()-1},{"sampler",1}});
+      material["emissiveTexture"]={{"index",textures.size()-1}};
+      material["emissiveFactor"]=glow_neutral;
+      happy["materialColorBinds"].push_back({{"material",0},{"type","emissionColor"},{"targetValue",glow_happy}});
+      fixture.j["extensions"]["VRMC_vrm"]["expressions"]["custom"]["glowControl"]["materialColorBinds"]={
+          {{"material",0},{"type","emissionColor"},{"targetValue",glow_custom}}};
+    }
     if(shade_expression){
       auto &toon=material.at("extensions").at("VRMC_materials_mtoon");
       toon["shadeMultiplyTexture"]=material.at("pbrMetallicRoughness").at("baseColorTexture");
@@ -266,7 +286,55 @@ void verify_prepared_avatar_shade(const Scene &scene,const Json &gltf,std::span<
   check(error<.009&&green>.1&&uncovered>0&&partial>0&&full>0,
         "Independent shade evaluation preserves mixed expression weights and activates the zero channel across Bake coverage");
 }
-void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out){
+void verify_prepared_avatar_glow(const SculptObject &object,const Json &gltf,std::span<const uint8_t> bytes,
+    const Json &front,const Json &back,size_t front_id,size_t back_id){
+  const auto &expressions=gltf.at("extensions").at("VRMC_vrm").at("expressions");
+  const auto targets=[&](const Json &expression,size_t material){
+    const auto &binds=expression.at("materialColorBinds");
+    const auto bind=std::ranges::find_if(binds,[&](const auto &item){
+      return item.at("material")==material&&item.at("type")=="emissionColor";
+    });
+    if(bind==binds.end())throw std::runtime_error("Prepared avatar lost a glow binding");
+    return bind->at("targetValue").get<std::array<double,4>>();
+  };
+  const auto &happy=expressions.at("preset").at("happy"),&custom=expressions.at("custom").at("glowControl");
+  const auto a=targets(happy,front_id),b=targets(custom,front_id);
+  const auto neutral=front.at("emissiveFactor").get<std::array<double,3>>();
+  const auto strength=front.at("extensions").at("KHR_materials_emissive_strength").at("emissiveStrength").get<double>();
+  check(a==targets(happy,back_id)&&b==targets(custom,back_id)&&neutral[1]==0&&a[1]>0&&
+        a[2]==neutral[2]&&b[2]==neutral[2]&&front.at("emissiveFactor")==back.at("emissiveFactor")&&strength>1,
+        "Both MToon sides animate the neutral-zero emission channel and keep their independent static HDR channel");
+  const auto &tex=gltf.at("textures").at(front.at("emissiveTexture").at("index").get<size_t>());
+  const auto &image=gltf.at("images").at(tex.at("source").get<size_t>());
+  const auto &view=gltf.at("bufferViews").at(image.at("bufferView").get<size_t>());
+  const auto atlas=decode_projection_png(bytes.subspan(28+word(bytes,12)+view.value("byteOffset",size_t(0)),
+      view.at("byteLength").get<size_t>()));
+  const auto &paint=*object.painted;
+  const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+  const auto &source=object.material_bindings->roles[size_t(MToonSlot::Emission)];
+  constexpr std::array weights{std::array{0.,0.},std::array{1.,0.},std::array{0.,1.},std::array{.35,.65},std::array{.85,.75}};
+  double error=0;
+  size_t responsive=0,opaque=0;
+  for(size_t i=0;i<padding.size();++i){
+    if(padding[i]!=int32_t(i))continue;
+    const auto native=paint.baked()->emission_field->texel(i);
+    const auto uv=detail::EmissionExportAccess::writable_source_uv(paint,paint.mesh().uv,i);
+    const auto source_color=sample_source_texture(source,uv[0],uv[1],true);
+    responsive+=native.coverage<1;opaque+=native.coverage==1;
+    for(const auto &weight:weights)for(size_t k=0;k<3;++k){
+      const auto mix=[&](double rest,double first,double second){return rest+weight[0]*(first-rest)+weight[1]*(second-rest);};
+      const double code=atlas.rgba.at(4*i+k)/255.;
+      const double texel=code<=.04045?code/12.92:std::pow((code+.055)/1.055,2.4);
+      const double expected=native.absolute[k]+(1-native.coverage)*source_color[k]*mix(glow_neutral[k],glow_happy[k],glow_custom[k]);
+      const double actual=texel*strength*mix(neutral[k],a[k],b[k]);
+      error=std::max(error,std::abs(actual-expected));
+    }
+  }
+  std::cout<<"PREPARED_EMISSION_ERROR "<<error<<" responsive="<<responsive<<" opaque="<<opaque<<std::endl;
+  check(error<.025&&responsive>0&&opaque>0,
+        "The portable expression reproduces proportional fixed glow and both animated channels across Bake coverage");
+}
+void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,bool emission_expression=false){
   auto scene=baked.snapshot();
   const auto source=scene.active().appearance->asset;
   std::vector<uint64_t> emitted;
@@ -308,6 +376,7 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out)
             "The authored rim expression targets each emitted MToon side");
     if(metadata.at("expressions").contains("custom")&&metadata.at("expressions").at("custom").contains("shadowControl"))
       verify_prepared_avatar_shade(scene,gltf,bytes,a,b,front,back);
+    if(emission_expression)verify_prepared_avatar_glow(scene.active(),gltf,bytes,a,b,front,back);
     check(std::ranges::any_of(happy.at("morphTargetBinds"),[&](const auto &bind){return bind.at("node")==node_id&&bind.at("index")==0;})&&
           std::ranges::any_of(metadata.at("firstPerson").at("meshAnnotations"),[&](const auto &entry){return entry.at("node")==node_id;})&&
           metadata.contains("lookAt")&&gltf.at("extensions").contains("VRMC_springBone"),
@@ -320,6 +389,43 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out)
       check(part!=portable.primitives.end(),"An independent GLB reader opens the direct VRM primitive");
       verify_portable_pose(portable,*part,node_id,scene,side==1);
     }
+  }
+}
+void verify_prepared_avatar_emission(Scene scene,const std::filesystem::path &out){
+  const auto native=scene.active().painted->baked();
+  const auto make_bake=[&](bool independent){
+    auto bake=*native;
+    bake.emission_field=BakedEmissionField::generate_compact(scene.active().painted->resolution(),[&](size_t at){
+      const float coverage=std::array{.25f,.5f,1.f}[at%3];
+      const float fixed=independent?coverage:.5f*(1-coverage);
+      return BakedEmissionSample{{},{fixed,0.f,3.f*coverage},coverage};
+    });
+    auto &paint=scene.active().painted;
+    paint->clear_bake();
+    detail::install_native_bake(*paint,std::move(bake),BakedNormalWrite::Replace);
+  };
+  make_bake(false);
+  verify_prepared_avatar(scene,out,true);
+  make_bake(true);
+  const auto origin=scene.active().appearance->asset;
+  for(const auto &part:scene.objects())if(part.appearance&&part.appearance->asset==origin)
+    scene.object(part.id).visible=true;
+  Document document;
+  document.replace(scene);settled(document);
+  const auto read=[](const std::filesystem::path &path){
+    std::ifstream file(path,std::ios::binary);
+    return std::vector<uint8_t>{std::istreambuf_iterator<char>(file),{}};
+  };
+  for(bool editable:{false,true}){
+    const auto path=out/(editable?"prepared-editable.vrm":"prepared-standard.vrm");
+    const auto previous=read(path);
+    bool rejected=false;
+    try{document.export_asset(path,editable?AssetExportFormat::EditableAvatar256:AssetExportFormat::Avatar).get();}
+    catch(const std::exception &error){
+      rejected=std::string_view(error.what()).find("independent fixed and responsive textures")!=std::string_view::npos;
+    }
+    check(rejected&&!previous.empty()&&read(path)==previous&&document.copy_scene().encode()==scene.encode(),
+          "An independent fixed glow field rejects lossy export and preserves the destination and native project");
   }
 }
 void verify_bake_export(Document &document,const Scene &authored,const std::filesystem::path &path,
@@ -671,7 +777,7 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   if(imported)verify_partial_color_rebake(std::move(expected),visible,out);
 }
 void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_shade_ldr=false,
-                      bool has_legacy_bake=false,bool intrinsic_normal=false,bool avatar_bake=false) {
+                      bool has_legacy_bake=false,bool intrinsic_normal=false,bool avatar_bake=false,bool emission_expression=false) {
   const auto target=scene.active().id;
   const auto before_pose=visible_mesh(scene);
   const auto joint=scene.active().deformation->humanoid->joints.at("head");
@@ -856,7 +962,8 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   }
   verify_bake_export(document,expected,out/"linked-rig-colored-editable.glb",true,true,shared_shade_ldr);
   verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
-  if(avatar_bake)verify_prepared_avatar(expected,out);
+  if(emission_expression)verify_prepared_avatar_emission(expected.snapshot(),out);
+  else if(avatar_bake)verify_prepared_avatar(expected,out);
   if(converted_history){
     auto single_sided=expected.snapshot();
     single_sided.active().material.double_sided=false;
@@ -937,6 +1044,9 @@ int main(int argc,char **argv) try {
   const auto shade=out/"prepared-bake-avatar-shade";
   std::filesystem::create_directories(shade);
   verify_color_bake(import_bake_scene(argv[1],shade,true,false,true,true,true),shade,false,true,true,true);
+  const auto glow=out/"prepared-bake-avatar-emission";
+  std::filesystem::create_directories(glow);
+  verify_color_bake(import_bake_scene(argv[1],glow,true,false,true,true,false,true),glow,false,true,true,true,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

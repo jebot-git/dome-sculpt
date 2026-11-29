@@ -9,6 +9,10 @@ constexpr size_t emission_dense_bytes = 128u * 1024 * 1024;
 constexpr size_t emission_stream_pixels = 16u * 1024 * 1024;
 Scene emission_export_subset(const Scene &,std::span<const uint64_t>);
 struct EmissionExportImage {
+ struct Expression {
+  std::array<float,3> initial{};
+  std::array<bool,3> animated{};
+ };
  uint64_t object=0;
  int node=-1,material=-1;
  EmissionInterchangeImage image;
@@ -18,6 +22,7 @@ struct EmissionExportImage {
  // far beyond F32 when the real source is a positive F32 subnormal.
  double maximum_absolute_error=0,maximum_relative_error=0;
  bool authored_mtoon=false; // Resolved fallback2's actual source-view contract.
+ std::optional<Expression> expression;
  std::array<float,3> fallback_factor{1,1,1};
  size_t erased_nonzero_samples=0;
  // Genuine native32 field; legacy images retain their implicit UV0 meaning.

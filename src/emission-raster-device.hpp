@@ -95,7 +95,7 @@ public:
 
 std::unique_ptr<EmissionRasterDevice> create_emission_raster_device(
     const PaintedMesh &,std::span<const int32_t>,const PaintSourceTexture *,const MToonTexture *,
-    std::array<float,3> background,float strength,const std::function<bool()> &);
+    std::array<float,3> background,float strength,const std::function<bool()> &,bool source_coefficient=false);
 std::unique_ptr<EmissionRasterDevice> create_finite_emission_raster_device(
     const PaintedMesh &,const PaintSourceTexture *,std::array<float,3> background,
     uint32_t resolution,float offset,const std::function<bool()> &);
@@ -104,7 +104,7 @@ std::unique_ptr<EmissionRasterDevice> create_mapped_emission_raster_device(
     size_t capacity,const std::function<bool()> &);
 std::unique_ptr<EmissionRasterDevice> create_mapped_emission_field_device(
     const PaintedMesh &,const PaintSourceTexture &,std::array<float,3> background,float legacy_strength,size_t capacity,
-    const std::function<bool()> &);
+    const std::function<bool()> &,bool source_coefficient=false);
 std::unique_ptr<EmissionRasterDevice> create_bake_radiance_device(const PaintOverlayPacket *,const PaintSourceTexture *,
     std::array<float,3> background,float legacy_strength,size_t capacity,const std::function<bool()> &,
     const std::function<void(size_t)> &reserve={},bool summarize=false,bool filter_proof=false);
@@ -224,6 +224,7 @@ struct Input {
   size_t mapped_capacity=0,bake_uv_capacity=0,bake_radiance_capacity=0;
   std::optional<RetopoBakeFormat> retopo_bake;
   bool physical_bake=false,texture_set=false,mapped_field=false,summarize_bake_radiance=false,bake_radiance_proof=false;
+  bool source_coefficient=false;
 };
 Input describe_bake_overlay(const PaintOverlayPacket &,MaterialInput &,bool separate_pbr,bool include_emission,
                             const std::function<bool()> &cancelled);

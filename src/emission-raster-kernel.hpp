@@ -33,6 +33,7 @@ struct DeviceInput {
   Bake bake;
   Source source;
   uint32_t background[3]{},strength=0,resolution=0,layer_count=0,tiles_per_layer=0;
+  bool source_coefficient=false;
 };
 struct FiniteGrid {
   const SourceTextureAxis *axis=nullptr;
@@ -337,8 +338,8 @@ DOME_EMISSION_FN void render(const DeviceInput &input,size_t at,uint32_t *destin
     const auto shade=product64(widen(background[k]),residual);
     const auto legacy=product64(widen(value[k]),widen(input.strength));
     const auto radiance=sum64(sum64(shade,legacy),widen(value[k+3]));
-    if((radiance&~sign64)>widen(max32)&&input.bake.physical){destination[0]=invalid;return;}
-    destination[k]=narrow(radiance);
+    if(!input.source_coefficient&&(radiance&~sign64)>widen(max32)&&input.bake.physical){destination[0]=invalid;return;}
+    destination[k]=narrow(input.source_coefficient?shade:radiance);
   }
   for(unsigned k=0;k<7;++k)destination[3+k]=value[k];
 }

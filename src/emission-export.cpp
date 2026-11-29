@@ -25,6 +25,7 @@
 #include "dome/humanoid-creator.hpp"
 #include <nlohmann/json.hpp>
 #include <bit>
+#include <map>
 #include <mutex>
 #include <set>
 #include <tuple>
@@ -72,7 +73,8 @@ EmissionRgb prepared_background(const SculptObject &object,const PaintSourceText
 // animation/samplers and independent coefficient planes remain native owners;
 // the standard fallback is not claimed to represent their future evaluations.
 EmissionExportRaster raster(const SculptObject &object,const std::function<bool()> &cancelled,
-                            bool authored_mtoon,bool native_domain,bool streaming,bool prepared_source=false){
+                            bool authored_mtoon,bool native_domain,bool streaming,bool prepared_source=false,
+                            bool source_coefficient=false){
  if(!object.mesh_active||!object.painted)
   throw std::invalid_argument("HDR export currently requires an owning editable mesh");
  stop(cancelled);
@@ -161,6 +163,11 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
   }
  }else if(prepared_source)original=prepared_background(object,mapped,cancelled);
  if(physical_background)original=*binding->physical_emission;
+ if(source_coefficient){
+  if(!prepared_color||!toon||physical_background)
+   throw std::invalid_argument("VRM1 emission expressions need a prepared source emission factor");
+  original.fill(legacy_strength);
+ }
  const bool source_overridden=prepared_source||physical_background;
  const bool typed_sampler=toon&&typed_emission.image&&!source_overridden;
  const auto source_uv=typed_uv?std::span(*typed_uv):
@@ -193,7 +200,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
   // Metadata-only qualification does not allocate an upload. Scanline
   // readers retain the same immutable, device-resident grid across passes.
   auto read=[state,owner=paint.snapshot(),padding,source=std::move(source),source_uv,capacity,transform,
-             mapped_toon=typed_uv?std::move(toon):std::nullopt,original,legacy_strength,r,cancelled]
+             mapped_toon=typed_uv?std::move(toon):std::nullopt,original,legacy_strength,r,cancelled,source_coefficient]
             (uint32_t y0,std::span<EmissionExrPixel> rows){
     const size_t first=size_t(y0)*r;
     if(first>padding.size()||rows.size()>padding.size()-first)
@@ -204,7 +211,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
     if(capacity){
       if(!state->device){
         state->samples.resize(capacity);
-        state->device=create_mapped_emission_field_device(*owner,source,original,legacy_strength,capacity,cancelled);
+        state->device=create_mapped_emission_field_device(*owner,source,original,legacy_strength,capacity,cancelled,source_coefficient);
       }
       for(size_t offset=0;offset<rows.size();offset+=capacity){
         stop(cancelled);
@@ -223,7 +230,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
     }
     if(!state->device)
       state->device=create_emission_raster_device(*owner,padding,&source,transform?&*transform:nullptr,
-                                                  original,legacy_strength,cancelled);
+                                                  original,legacy_strength,cancelled,source_coefficient);
     state->device->read(first,rows,cancelled);
   };
   return {r,baked_float?2u:1u,storage+emission_raster_staging_bytes(paint),std::move(read)};
@@ -231,7 +238,7 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
  auto resolved_source=mapped?*mapped:PaintSourceTexture{};
  resolved_source.texcoord=0;
  auto read=[padding,baked,&paint,cancelled,maps,source_overridden,source_uv,resolved_source=std::move(resolved_source),
-            toon=std::move(toon),typed_emission=std::move(typed_emission),legacy_strength,original,baked_float,r,count]
+            toon=std::move(toon),typed_emission=std::move(typed_emission),legacy_strength,original,baked_float,r,count,source_coefficient]
            (uint32_t y0,std::span<EmissionExrPixel> rows){
  const size_t begin=size_t(y0)*r;
  if(begin>count||rows.size()>count-begin)throw std::logic_error("HDR field read exceeds its owning raster");
@@ -249,7 +256,14 @@ EmissionExportRaster raster(const SculptObject &object,const std::function<bool(
       for(size_t k=0;k<3;++k)background[k]*=sample[k];
     }
   }else if(toon&&typed_emission.image&&!source_overridden){auto uv=mtoon_uv(*toon,MToonSlot::Emission,{(float(x)+.5f)/r,(float(y)+.5f)/r},0);auto sample=sample_source_texture(typed_emission,uv[0],uv[1],true);for(size_t k=0;k<3;++k)background[k]*=sample[k];}else if(!toon&&maps&&maps->emission.image&&!source_overridden){auto sample=sample_source_texture(maps->emission,(float(x)+.5f)/r,(float(y)+.5f)/r,true);for(size_t k=0;k<3;++k)background[k]*=sample[k];}
-  const auto resolved=baked_float?resolved_base.resolve(background,legacy_strength):emission_radiance(overlay,background,legacy_strength);auto &destination=rows[i];for(size_t k=0;k<3;++k){destination[k]=resolved[k];destination[3+k]=baked_float?resolved_base.legacy[k]:overlay.legacy[k];destination[6+k]=baked_float?resolved_base.absolute[k]:overlay.physical[k];}destination[9]=baked_float?resolved_base.coverage:overlay.coverage;
+  auto &destination=rows[i];
+  destination[9]=baked_float?resolved_base.coverage:overlay.coverage;
+  EmissionRgb resolved;
+  if(source_coefficient){
+   const double remaining=baked_float?1.-destination[9]:double(1.f-destination[9]);
+   for(size_t k=0;k<3;++k)resolved[k]=float(background[k]*remaining);
+  }else resolved=baked_float?resolved_base.resolve(background,legacy_strength):emission_radiance(overlay,background,legacy_strength);
+  for(size_t k=0;k<3;++k){destination[k]=resolved[k];destination[3+k]=baked_float?resolved_base.legacy[k]:overlay.legacy[k];destination[6+k]=baked_float?resolved_base.absolute[k]:overlay.physical[k];}
  }
  };
  return {r,baked_float?2u:1u,storage,std::move(read)};
@@ -538,6 +552,12 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
 }
 void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepared,const NativeEmissionExport &options,size_t max_bytes,const std::function<bool()> &cancelled,bool attach_native){
  using Json=nlohmann::json;if(prepared.proof&&(prepared.proof->scene!=options.scene||prepared.proof->scene.owner_before(options.scene)||options.scene.owner_before(prepared.proof->scene)))throw std::invalid_argument("Native HDR finisher borrowed another owning Scene");auto &j=document.json;auto &binary=document.binary;
+ struct EmissionResponse {
+  EmissionRgb initial, neutral;
+  std::array<double,3> scale;
+  bool bound=false;
+ };
+ std::map<int,EmissionResponse> responses;
  const bool native_domains=std::any_of(prepared.images.begin(),prepared.images.end(),[](const auto &entry){return entry.native_paint_domain||entry.canonical_paint_domain||entry.prepared_source_mesh;});
  for(auto &entry:prepared.images){stop(cancelled);const auto found=std::find(prepared.ids.begin(),prepared.ids.end(),entry.object);if(found==prepared.ids.end())throw std::logic_error("Missing HDR export object");const auto i=size_t(found-prepared.ids.begin());auto &identity=document.objects.at(i);entry.node=identity.node;
   if(entry.texture_set){
@@ -575,16 +595,25 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
   if(entry.prepared_source_mesh)entry.texcoord=identity.prepared_emission_texcoord.value();
   const auto write_fallback=[&](EmissionExportImage &entry,Json &material,bool native_record){
   const size_t total=size_t(entry.image.width)*entry.image.height;
-  std::optional<EmissionExportRaster> source;
-  std::vector<EmissionExrPixel> rows;
+  std::optional<EmissionExportRaster> source, coefficients;
+  std::vector<EmissionExrPixel> rows, response_rows;
+  float source_strength=1;
   if(prepared.streaming){
-   source=export_emission_raster(options.scene->object(entry.object),cancelled,entry.authored_mtoon,bool(entry.prepared_source_mesh));
+   const auto &owner=options.scene->object(entry.object);
+   source=export_emission_raster(owner,cancelled,entry.authored_mtoon,bool(entry.prepared_source_mesh));
    if(entry.image.width!=source->resolution||entry.image.height!=source->resolution||entry.image.version!=source->version)
     throw std::invalid_argument("HDR raster changed after owning preparation");
    constexpr size_t fallback_bytes=256u*1024*1024;
    const auto scratch=size_t(source->resolution)*16*sizeof(EmissionExrPixel);
    const auto png_forecast=total*4+total/8+1024*1024;
-   if(source->working_bytes>fallback_bytes||scratch+total*4+png_forecast>fallback_bytes-source->working_bytes)
+   size_t working=source->working_bytes+scratch;
+   if(entry.expression&&std::ranges::any_of(entry.expression->animated,std::identity{})){
+    coefficients=raster(owner,cancelled,true,false,true,true,true);
+    source_strength=owner.material_bindings->material.parameters.emission_strength;
+    working+=coefficients->working_bytes+scratch;
+    response_rows.resize(size_t(source->resolution)*16);
+   }
+   if(working>fallback_bytes||total*4+png_forecast>fallback_bytes-working)
     throw std::length_error("HDR portable fallback exceeds working budget");
    rows.resize(size_t(source->resolution)*16);
   }
@@ -602,11 +631,38 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
   visit([&](size_t,std::span<const EmissionExrPixel> pixels){
    for(const auto &pixel:pixels)for(size_t k=0;k<3;++k)peak[k]=std::max(peak[k],pixel[k]);
   });
+  struct EmissionChannel {
+   float slope=0, fixed=0, maximum=0;
+   bool fixed_without_slope=false;
+  };
+  std::array<EmissionChannel,3> channels{};
+  if(coefficients)for(uint32_t y=0;y<entry.image.height;y+=16){
+   const size_t count=size_t(entry.image.width)*std::min(16u,entry.image.height-y);
+   auto field=std::span(response_rows).first(count);
+   coefficients->read(y,field);
+   for(const auto &pixel:field)for(size_t k=0;k<3;++k){
+    if(!entry.expression->animated[k])continue;
+    const auto slope=pixel[k];
+    const auto fixed=float(double(pixel[3+k])*source_strength+pixel[6+k]);
+    auto &basis=channels[k];
+    if(slope==0){basis.fixed_without_slope|=fixed!=0;continue;}
+    if(basis.slope==0){basis.slope=slope;basis.fixed=fixed;}
+    // Binary64 exactly represents the product of two finite binary32 values.
+    if(double(fixed)*basis.slope!=double(basis.fixed)*slope)
+     throw std::invalid_argument("VRM1 Bake emission expression needs independent fixed and responsive textures");
+    basis.maximum=std::max(basis.maximum,slope);
+   }
+  }
+  for(const auto &basis:channels)if(basis.maximum&&basis.fixed_without_slope)
+   throw std::invalid_argument("VRM1 Bake emission expression needs independent fixed and responsive textures");
   const float normalizer=std::max({1.f,peak[0],peak[1],peak[2]});const bool vrm0=prepared.authored_mtoon&&j.contains("extensions")&&j.at("extensions").contains("VRM");const bool unlit=material.contains("extensions")&&material.at("extensions").contains("KHR_materials_unlit");const float strength=unlit?1.f:normalizer;const float typed_strength=vrm0?normalizer:strength;entry.fallback_strength=strength;for(size_t k=0;k<3;++k)entry.fallback_factor[k]=peak[k]/normalizer;Image image;image.width=entry.image.width;image.height=entry.image.height;image.rgba.resize(total*4);
   ResolvedFallbackMetrics measured;
   visit([&](size_t offset,std::span<const EmissionExrPixel> pixels){
+   if(coefficients)coefficients->read(uint32_t(offset/entry.image.width),std::span(response_rows).first(pixels.size()));
    for(size_t i=0;i<pixels.size();++i){const auto p=offset+i;if((p&1023)==0)stop(cancelled);for(size_t k=0;k<3;++k){
-    const float actual=pixels[i][k];const auto q=uint8_t(std::clamp(std::lround(srgb(peak[k]>0?actual/peak[k]:0)*255),0l,255l));image.rgba[p*4+k]=q;
+    const float actual=pixels[i][k];
+    const float normalized=channels[k].maximum?response_rows[i][k]/channels[k].maximum:peak[k]>0?actual/peak[k]:0;
+    const auto q=uint8_t(std::clamp(std::lround(srgb(normalized)*255),0l,255l));image.rgba[p*4+k]=q;
     if(entry.image.version==2){
       measured.sample(actual,resolved_fallback_radiance(q,entry.fallback_factor[k],strength,unlit));
     }else{
@@ -618,6 +674,13 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
     }
   }image.rgba[p*4+3]=255;}
   });
+  if(entry.expression){
+   EmissionResponse response{entry.expression->initial,entry.fallback_factor,{}};
+   for(size_t k=0;k<3;++k)response.scale[k]=double(channels[k].maximum)/strength;
+   responses.emplace(entry.material,response);
+   if(identity.prepared_mtoon_back_material)
+    responses.emplace(int(*identity.prepared_mtoon_back_material),response);
+  }
   if(entry.image.version==2){entry.maximum_absolute_error=measured.maximum_absolute_error;entry.maximum_relative_error=measured.maximum_relative_error;entry.erased_nonzero_samples=measured.erased_nonzero_samples;}
 
   const auto png=image.png();size_t padding=(4-binary.size()%4)%4;if(binary.size()>max_bytes||padding>max_bytes-binary.size()||png.size()>max_bytes-binary.size()-padding)throw std::length_error("HDR fallback exceeds output budget");binary.insert(binary.end(),padding,0);const auto offset=binary.size();binary.insert(binary.end(),png.begin(),png.end());const auto view=j["bufferViews"].size();j["bufferViews"].push_back({{"buffer",0},{"byteOffset",offset},{"byteLength",png.size()}});const auto im=j["images"].size();j["images"].push_back({{"bufferView",view},{"mimeType","image/png"}});const auto sampler=j["samplers"].size();j["samplers"].push_back({{"wrapS",33071},{"wrapT",33071},{"minFilter",9729},{"magFilter",9729}});const auto texture=j["textures"].size();j["textures"].push_back({{"source",im},{"sampler",sampler}});Json info={{"index",texture}};if(entry.texcoord)info["texCoord"]=entry.texcoord;material["emissiveTexture"]=std::move(info);material["emissiveFactor"]=entry.fallback_factor;if(!unlit&&strength>1){material["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};auto &used=j["extensionsUsed"];if(used.is_null())used=Json::array();if(std::find(used.begin(),used.end(),"KHR_materials_emissive_strength")==used.end())used.push_back("KHR_materials_emissive_strength");}else if(material.contains("extensions"))material["extensions"].erase("KHR_materials_emissive_strength");
@@ -665,6 +728,28 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
       variant["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};
     else variant["extensions"].erase("KHR_materials_emissive_strength");
   }
+ }
+ if(!responses.empty()){
+  auto &definitions=j.at("extensions").at("VRMC_vrm").at("expressions");
+  for(const auto *table:{"preset","custom"})if(definitions.contains(table))
+   for(auto &expression:definitions.at(table))if(expression.contains("materialColorBinds"))
+    for(auto &bind:expression.at("materialColorBinds")){
+     stop(cancelled);
+     if(bind.at("type")!="emissionColor")continue;
+     const auto found=responses.find(bind.at("material").get<int>());
+     if(found==responses.end())continue;
+     auto &response=found->second;
+     response.bound=true;
+     auto &target=bind.at("targetValue");
+     for(size_t k=0;k<3;++k){
+      const double value=response.neutral[k]+response.scale[k]*(double(target.at(k).get<float>())-response.initial[k]);
+      if(!std::isfinite(value)||std::abs(value)>1e20)
+       throw std::invalid_argument("VRM1 Bake emission expression exceeds finite representation");
+      target[k]=value;
+     }
+    }
+  for(const auto &[material,response]:responses)
+   if(!response.bound)throw std::invalid_argument("VRM1 Bake emission expression lost its emitted material binding");
  }
  if(attach_native)attach_native_emission(document,options,prepared.ids,prepared.images,max_bytes,cancelled,prepared.streaming);
  const uint64_t complete=28+((uint64_t(document.json.dump().size())+3)&~uint64_t(3))+((uint64_t(document.binary.size())+3)&~uint64_t(3));if(complete>max_bytes)throw std::length_error("Complete HDR GLB/VRM container exceeds output budget");

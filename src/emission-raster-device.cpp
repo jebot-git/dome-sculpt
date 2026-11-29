@@ -297,8 +297,10 @@ std::unique_ptr<SourceMaterialRaster> create_source_material_raster(const Painte
 
 std::unique_ptr<EmissionRasterDevice> create_emission_raster_device(
     const PaintedMesh &paint,std::span<const int32_t> padding,const PaintSourceTexture *source,
-    const MToonTexture *typed,std::array<float,3> background,float strength,const std::function<bool()> &cancelled){
+    const MToonTexture *typed,std::array<float,3> background,float strength,const std::function<bool()> &cancelled,
+    bool source_coefficient){
   auto input=describe_raster(paint,padding,background,strength,false,cancelled);
+  input.source_coefficient=source_coefficient;
   describe_source(input,source,typed,input.resolution);
   return emission_raster::upload(input,cancelled);
 }
@@ -499,13 +501,14 @@ std::unique_ptr<EmissionRasterDevice> create_mapped_emission_raster_device(
 
 std::unique_ptr<EmissionRasterDevice> create_mapped_emission_field_device(
     const PaintedMesh &paint,const PaintSourceTexture &source,std::array<float,3> background,
-    float legacy_strength,size_t capacity,const std::function<bool()> &cancelled){
+    float legacy_strength,size_t capacity,const std::function<bool()> &cancelled,bool source_coefficient){
   if(!paint.source_maps()||!source.image||!capacity||capacity>EmissionRasterDevice::mapped_batch)
     throw std::invalid_argument("Invalid mapped HDR emission field");
   source.validate(paint.source_maps()->coordinate_count());
   auto input=describe_raster(paint,EmissionExportAccess::writable_padding(paint),background,legacy_strength,false,cancelled);
   input.mapped_capacity=capacity;
   input.mapped_field=true;
+  input.source_coefficient=source_coefficient;
   input.source=source.image->rgba;
   input.mapped_source=&source;
   return emission_raster::upload(input,cancelled);

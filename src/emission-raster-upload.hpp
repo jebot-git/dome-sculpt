@@ -81,6 +81,7 @@ private:
     view_.tiles_per_layer=(input.resolution/32)*(input.resolution/32);
     for(unsigned k=0;k<3;++k)view_.background[k]=input.background[k];
     view_.strength=input.strength;
+    view_.source_coefficient=input.source_coefficient;
     view_.padding=upload(std::span(input.padding));
     view_.layers=upload(std::span(input.layers));
     view_.entries=upload(std::span(input.entries));

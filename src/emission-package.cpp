@@ -388,7 +388,10 @@ void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Js
     authored_back.at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0"||
     back_normal.value("texCoord",size_t(0))!=coordinate||back_normal.contains("extensions")||
     back_normal.at("index")==front_normal.at("index")||
-    authored_back.at("emissiveTexture")!=authored_front.at("emissiveTexture"))
+    authored_back.at("emissiveTexture")!=authored_front.at("emissiveTexture")||
+    authored_back.at("emissiveFactor")!=authored_front.at("emissiveFactor")||
+    authored_back.at("extensions").value("KHR_materials_emissive_strength",Json())!=
+        authored_front.at("extensions").value("KHR_materials_emissive_strength",Json()))
   throw std::invalid_argument("Prepared MToon back face lost its material or normal atlas");
  const auto opposite_normals=[&](Json a,Json b){
   const auto first=domain_accessor(j,binary,a.at("NORMAL"),"VEC3",3,2'000'000,5126);
