@@ -29,6 +29,7 @@ struct InitialProof {
   std::weak_ptr<const PaintColorProjection> projection;
   std::weak_ptr<const PolygonColorSurface> polygon_colors;
   std::weak_ptr<const SourceMaterialBindings> material;
+  std::weak_ptr<const DeformationState> deformation;
   nlohmann::json receipt;
 };
 std::mutex proof_mutex;
@@ -206,12 +207,19 @@ void SourceColorPreparation::validate(bool deep) const {
     const auto encoded=receipt.encode();
     {
       std::lock_guard lock(proof_mutex);
-      if(std::any_of(initial_proofs.begin(),initial_proofs.end(),[&](const auto &p){return same_owner(p.paint,original_paint)&&same_owner(p.appearance,original_appearance)&&same_owner(p.projection,initial_projection)&&same_owner(p.polygon_colors,polygon_colors)&&same_owner(p.material,original_material)&&p.receipt==encoded;}))return;
+      if(std::any_of(initial_proofs.begin(),initial_proofs.end(),[&](const auto &p){
+        return same_owner(p.paint,original_paint)&&same_owner(p.appearance,original_appearance)&&
+            same_owner(p.projection,initial_projection)&&same_owner(p.polygon_colors,polygon_colors)&&
+            same_owner(p.material,original_material)&&same_owner(p.deformation,original_deformation)&&
+            p.receipt==encoded;
+      }))return;
     }
     Material material;material.color=receipt.quality_material.color;material.emissive=receipt.quality_material.emission;
     material.alpha=Material::AlphaMode(receipt.quality_material.alpha);material.alpha_cutoff=receipt.quality_material.alpha_cutoff;material.double_sided=receipt.quality_material.double_sided;
     ColorPreparationOptions options;options.max_projection_error=receipt.accepted_projection_error;options.max_working_bytes=512*1024*1024;
-    if(original_appearance&&original_paint->baked()&&original_material&&original_material->normal_frames)
+    if(original_appearance&&original_paint->baked()&&
+       !original_paint->baked()->maps.mtoon_normal.rgba.empty()&&
+       original_material&&original_material->normal_frames)
       detail::normal_frame_current_authority(*original_material,original_paint->mesh(),original_deformation.get());
     auto colors=polygon_colors?detail::polygon_target_colors(original_paint->mesh(),*polygon_colors):vertex_field(original_paint->mesh(),original_appearance.get());
     verify_field(original_paint->mesh(),*this,original_appearance.get(),*initial_projection,{},true);
@@ -221,7 +229,9 @@ void SourceColorPreparation::validate(bool deep) const {
     bool exact=proof==claimed;for(size_t c=0;c<4;++c)exact&=std::abs(recomputed.receipt.observed_base_error[c]-receipt.observed_base_error[c])<=2e-6f;
     if(!exact)
       throw std::invalid_argument("Initial color preparation pixels or quality receipt differ from the retained preconversion source");
-    std::lock_guard lock(proof_mutex);if(initial_proofs.size()==32)initial_proofs.pop_front();initial_proofs.push_back({original_paint,original_appearance,initial_projection,polygon_colors,original_material,encoded});
+    std::lock_guard lock(proof_mutex);if(initial_proofs.size()==32)initial_proofs.pop_front();
+    initial_proofs.push_back({original_paint,original_appearance,initial_projection,polygon_colors,
+        original_material,original_deformation,encoded});
   }
 }
 const std::shared_ptr<const PolygonColorSurface> &SourceColorPreparation::current_descriptor() const noexcept {
