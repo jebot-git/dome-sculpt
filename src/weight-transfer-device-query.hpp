@@ -220,6 +220,54 @@ public:
 };
 
 template<class Api>
+class DeviceChartQuery final:public ChartQuery,private weight_transfer::DeviceSurface<Api> {
+  template<class T> using Buffer=typename weight_transfer::DeviceSurface<Api>::template Buffer<T>;
+  using weight_transfer::DeviceSurface<Api>::api_;
+  Buffer<uint32_t> charts_,status_;
+  Buffer<Vec3> normals_;
+  Buffer<ChartPoint> points_;
+  Buffer<Progress> progress_;
+  Buffer<ChartHit> hits_;
+public:
+  DeviceChartQuery(const weight_transfer::Surface &surface,std::span<const uint32_t> charts,
+                   std::span<const Vec3> normals):
+      weight_transfer::DeviceSurface<Api>(surface),charts_(api_,charts.size()),status_(api_,1),
+      normals_(api_,normals.size()),points_(api_,chart_batch_capacity),
+      progress_(api_,chart_batch_capacity),hits_(api_,chart_batch_capacity){
+    try{
+      api_.upload(charts_.data,charts.data(),charts.size_bytes());
+      api_.upload(normals_.data,normals.data(),normals.size_bytes());
+      api_.wait();
+    }catch(...){api_.drain();throw;}
+  }
+
+  void search(std::span<const ChartPoint> points,std::span<ChartHit> hits,uint32_t budget,
+              const std::function<bool()> &cancelled) override {
+    if(points.empty()||points.size()>chart_batch_capacity||points.size()!=hits.size()||!budget)
+      throw std::logic_error("Invalid remesh projection batch");
+    auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Remeshing cancelled");};
+    stop();
+    try{
+      api_.upload(points_.data,points.data(),points.size_bytes());
+      bool initialize=true;
+      uint32_t status;
+      do{
+        stop();
+        api_.reset(status_.data);
+        api_.project_charts(this->view_,charts_.data,normals_.data,points_.data,hits_.data,
+                            progress_.data,points.size(),budget,status_.data,initialize);
+        api_.read(&status,status_.data,sizeof(status));
+        if(status&invalid_triangle)throw std::runtime_error("Degenerate remesh source triangle");
+        initialize=false;
+      }while(status&pending_nodes);
+      stop();
+      api_.read(hits.data(),hits_.data,hits.size_bytes());
+      stop();
+    }catch(...){api_.drain();throw;}
+  }
+};
+
+template<class Api>
 class DeviceTransferQuery final:public TransferQuery,private weight_transfer::DeviceSurface<Api> {
   template<class T> using Buffer=typename weight_transfer::DeviceSurface<Api>::template Buffer<T>;
   using weight_transfer::DeviceSurface<Api>::api_;

@@ -6,6 +6,7 @@
 #include "affine-query-metric.hpp"
 #include "packed-material-query.hpp"
 #include "retopo-surface.hpp"
+#include "remesh-surface.hpp"
 #include "surface-closest-kernel.hpp"
 #include "voxelize-device.hpp"
 #include <bit>
@@ -495,6 +496,61 @@ std::vector<detail::weight_transfer::Node> retopo_nodes(const Bvh &tree,const st
 }
 }
 #endif
+void detail::RemeshSurface::project(std::span<const retopo_surface::ChartPoint> points,
+    std::span<RemeshProjection> projections,uint32_t triangle_budget,const std::function<bool()> &cancelled){
+  cancel(cancelled);
+  if(points.size()!=projections.size()||charts_.size()!=source_.mesh().indices.size()/3||
+      normals_.size()!=charts_.size()||!triangle_budget)
+    throw std::invalid_argument("Invalid remesh projection domain");
+  if(points.empty())return;
+  for(size_t i=0;i<points.size();++i){
+    if(i%256==0)cancel(cancelled);
+    const auto p=points[i].position;
+    if(!finite(p)||std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})>1000)
+      throw std::invalid_argument("Invalid closest-surface query");
+  }
+#ifdef DOME_BAKE_RAY_REFERENCE
+  SurfaceQueryOptions options;
+  struct Exhausted {};
+  if(cancelled)options.cancelled=std::cref(cancelled);
+  for(size_t i=0;i<points.size();++i){
+    uint32_t visits=0;
+    const auto &p=points[i];
+    options.triangle_filter=[&](uint32_t t){
+      if(++visits>triangle_budget)throw Exhausted{};
+      return charts_[t]==p.chart&&(!p.check_normal||dot(normals_[t],p.normal)>.1f);
+    };
+    try{
+      auto hit=source_.nearest(p.position,options);
+      projections[i]={hit,visits};
+    }catch(const Exhausted &){
+      projections[i]={std::nullopt,triangle_budget+1};
+    }
+  }
+#else
+  if(!device_){
+    const auto &tree=source_.impl_->tree;
+    const auto nodes=retopo_nodes(tree,cancelled);
+    device_=retopo_surface::upload_charts({nodes,tree.order,tree.m.indices,tree.m.positions},charts_,normals_);
+  }
+  std::array<retopo_surface::ChartHit,retopo_surface::chart_batch_capacity> reply;
+  for(size_t first=0;first<points.size();first+=reply.size()){
+    const auto count=std::min(reply.size(),points.size()-first);
+    device_->search(points.subspan(first,count),std::span(reply).first(count),triangle_budget,cancelled);
+    for(size_t i=0;i<count;++i){
+      const auto &[hit,visits]=reply[i];
+      auto &result=projections[first+i];
+      result={std::nullopt,visits};
+      if(hit.triangle==UINT32_MAX)continue;
+      const auto distance=std::sqrt(std::bit_cast<double>(hit.distance_bits));
+      result.hit=source_.impl_->hit(hit.triangle,hit.position,
+          {hit.bary[0],hit.bary[1],hit.bary[2]},float(distance));
+    }
+  }
+#endif
+  cancel(cancelled);
+}
+
 SurfaceHit SurfaceQuery::closest(Vec3 p) const { return closest(p, {}); }
 SurfaceHit SurfaceQuery::closest(Vec3 p,
                                  const SurfaceQueryOptions &options) const {

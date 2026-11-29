@@ -7,6 +7,7 @@
 
 namespace dome::detail::retopo_surface {
 class NearestTriangles;
+class ProjectSourceCharts;
 }
 
 namespace dome::detail::key_mirror { class MirrorVertices; class MirrorTriangles; }
@@ -88,6 +89,17 @@ public:
           sycl::access::address_space::global_space>(*status).fetch_or(flags);
     });
   }
+  void project_charts(SurfaceView view,const uint32_t *charts,const Vec3 *normals,
+      const retopo_surface::ChartPoint *points,retopo_surface::ChartHit *hits,
+      retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
+    queue_.parallel_for<retopo_surface::ProjectSourceCharts>(sycl::range<1>{count},[=](sycl::id<1> index){
+      const size_t i=index[0];
+      const auto flags=retopo_surface::search_chart<surface_ray::SoftPrecision>(
+          view,charts,normals,points[i],budget,hits[i],progress[i],first);
+      if(flags)sycl::atomic_ref<uint32_t,sycl::memory_order::relaxed,sycl::memory_scope::device,
+          sycl::access::address_space::global_space>(*status).fetch_or(flags);
+    });
+  }
   void nearest(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
       retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
     queue_.parallel_for<retopo_surface::NearestTriangles>(sycl::range<1>{count},[=](sycl::id<1> index){
@@ -130,6 +142,10 @@ std::unique_ptr<Query> upload(std::span<const Capsule> direct,std::span<const Ca
 }
 
 namespace dome::detail::retopo_surface {
+std::unique_ptr<ChartQuery> upload_charts(const weight_transfer::Surface &surface,
+     std::span<const uint32_t> charts,std::span<const Vec3> normals){
+  return std::make_unique<DeviceChartQuery<weight_transfer::SyclApi>>(surface,charts,normals);
+}
 std::unique_ptr<Query> upload(const weight_transfer::Surface &surface){
   return std::make_unique<DeviceQuery<weight_transfer::SyclApi>>(surface);
 }

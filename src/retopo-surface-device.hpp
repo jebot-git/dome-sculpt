@@ -21,6 +21,25 @@ public:
 };
 std::unique_ptr<Query> upload(const weight_transfer::Surface &);
 
+inline constexpr size_t chart_batch_capacity=256;
+struct ChartPoint {
+  Vec3 position,normal;
+  uint32_t chart;
+  bool check_normal;
+};
+struct ChartHit {
+  Hit surface;
+  uint32_t visits;
+};
+class ChartQuery {
+public:
+  virtual ~ChartQuery()=default;
+  virtual void search(std::span<const ChartPoint>,std::span<ChartHit>,uint32_t triangle_budget,
+                      const std::function<bool()> &cancelled)=0;
+};
+std::unique_ptr<ChartQuery> upload_charts(const weight_transfer::Surface &,
+    std::span<const uint32_t> charts,std::span<const Vec3> normals);
+
 inline constexpr size_t transfer_capacity=4096;
 struct TransferPoint {
   uint64_t position[3];

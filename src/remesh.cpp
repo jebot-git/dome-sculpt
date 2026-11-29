@@ -4,6 +4,7 @@
 // ISTI-CNR, GPL-2.0-or-later. Native transactional/chart-preserving
 // integration.
 #include "dome/remesh.hpp"
+#include "remesh-surface.hpp"
 #include <bit>
 #include <limits>
 #include <map>
@@ -60,6 +61,10 @@ struct Worker {
   const Mesh &source;
   const RemeshOptions &o;
   SurfaceQuery query;
+  std::optional<detail::RemeshSurface> projection;
+  std::vector<detail::retopo_surface::ChartPoint> requests;
+  std::vector<detail::RemeshProjection> replies;
+  static constexpr size_t batch_capacity=detail::retopo_surface::chart_batch_capacity;
   std::vector<Vertex> vertices;
   std::vector<Face> faces;
   std::set<Edge> protected_edges, seams;
@@ -117,25 +122,31 @@ struct Worker {
       }
     return out;
   }
-  SurfaceHit project(Vec3 p, uint32_t chart, Vec3 expected) {
-    expected = normalized(expected);
-    stop();
-    SurfaceQueryOptions opts;
-    opts.cancelled = o.cancelled;
-    opts.triangle_filter = [&](uint32_t t) {
-      if (++projection_tests > o.max_projection_triangle_tests)
-        throw std::length_error("Remesh projection work budget exceeded");
-      return source_charts[t] == chart &&
-             dot(source_normals[t], expected) > .1f;
-    };
-    auto hit = query.closest(p, opts);
-    if (hit.distance > o.maximum_projection_distance)
-      throw std::runtime_error(
-          "Remesh source projection exceeds distance bound");
-    return hit;
+  void request(Vec3 p,uint32_t chart,Vec3 expected){
+    requests.push_back({p,normalized(expected),chart,true});
   }
-  Vertex projected(Vec3 p, uint32_t chart, float target, Vec3 expected) {
-    auto h = project(p, chart, expected);
+  uint32_t projection_budget()const{
+    const auto remaining=std::max<size_t>(1,o.max_projection_triangle_tests-projection_tests);
+    return uint32_t(std::min(remaining,source_charts.size()));
+  }
+  void dispatch(){
+    stop();
+    replies.resize(requests.size());
+    projection->project(requests,replies,projection_budget(),o.cancelled);
+    requests.clear();
+  }
+  const SurfaceHit &projected_hit(const detail::RemeshProjection &reply){
+    stop();
+    if(reply.visits>o.max_projection_triangle_tests-projection_tests)
+      throw std::length_error("Remesh projection work budget exceeded");
+    projection_tests+=reply.visits;
+    if(!reply.hit)throw std::runtime_error("No eligible source surface triangle");
+    if(reply.hit->distance>o.maximum_projection_distance)
+      throw std::runtime_error("Remesh source projection exceeds distance bound");
+    return *reply.hit;
+  }
+  Vertex projected(const detail::RemeshProjection &reply,float target){
+    const auto &h=projected_hit(reply);
     Vertex v;
     v.p = h.position;
     v.n = h.normal;
@@ -219,94 +230,166 @@ struct Worker {
               "Remesh input/result has disconnected vertex face fans");
       }
   }
-  void split_pass() {
-    auto a = adjacency();
-    std::map<GeometricEdge, std::vector<Edge>> groups;
-    for (auto &[e, use] : a.edges)
-      groups[geometric(vertices[e[0]].p, vertices[e[1]].p)].push_back(e);
+  static Vec3 split_midpoint(const Vertex &a,const Vertex &b){
+    return point(b.p)<point(a.p)?b.p+(a.p-b.p)*.5f:a.p+(b.p-a.p)*.5f;
+  }
+  void split_pass(){
+    auto a=adjacency();
+    std::map<GeometricEdge,std::vector<Edge>> groups;
+    for(const auto &[e,use]:a.edges)
+      groups[geometric(vertices[e[0]].p,vertices[e[1]].p)].push_back(e);
     std::set<uint32_t> busy;
-    for (auto &[key, group] : groups) {
-      visit();
-      float target = INFINITY;
-      bool available = true;
-      for (auto e : group) {
-        target = std::min(
-            target, (vertices[e[0]].target + vertices[e[1]].target) * .5f);
-        for (auto use : a.edges.at(e))
-          if (busy.contains(use.face))
-            available = false;
-      }
-      auto first = group[0];
-      if (!available || length(vertices[first[0]].p - vertices[first[1]].p) <=
-                            target * (4.f / 3))
-        continue;
-      if (vertices.size() + group.size() > o.max_vertices ||
-          faces.size() + group.size() * 2 > o.max_triangles)
-        throw std::length_error("Remesh split resource budget exceeded");
-      // All attribute copies of one geometric boundary edge split together.
-      std::vector<std::pair<Edge, Vertex>> additions;
-      for (auto e : group) {
-        auto x = vertices[e[0]], y = vertices[e[1]];
-        auto p = x.p + (y.p - x.p) * .5f;
-        if (point(y.p) < point(x.p))
-          p = y.p + (x.p - y.p) * .5f;
-        Vertex v;
-        if (protected_edges.contains(e) || a.edges.at(e).size() != 2) {
-          v.p = p;
-          v.n = normalized(x.n + y.n);
-          v.target = (x.target + y.target) * .5f;
-          for (size_t j = 0; j < 2; j++)
-            v.uv[j] = (x.uv[j] + y.uv[j]) * .5f;
-        } else
-          v = projected(p, faces[a.edges.at(e)[0].face].chart,
-                        (x.target + y.target) * .5f,
-                        normal(faces[a.edges.at(e)[0].face]));
-        for (auto use : a.edges.at(e)) {
-          auto old = faces[use.face];
-          auto aa = old.v[use.corner], bb = old.v[(use.corner + 1) % 3],
-               c = old.v[(use.corner + 2) % 3];
-          auto n = normal(old);
-          auto p0 = vertices[aa].p, p1 = vertices[bb].p, pc = vertices[c].p;
-          if (!shape_points({p0, v.p, pc}, n) ||
-              !shape_points({v.p, p1, pc}, n)) {
-            available = false;
-            break;
+    const auto available=[&](const std::vector<Edge> &group){
+      return std::ranges::none_of(group,[&](Edge e){
+        return std::ranges::any_of(a.edges.at(e),[&](Use u){return busy.contains(u.face);});
+      });
+    };
+    const auto projects=[&](Edge e){return !protected_edges.contains(e)&&a.edges.at(e).size()==2;};
+    struct Proposal {
+      const std::vector<Edge> *group;
+      size_t first_projection;
+    };
+    std::vector<Proposal> proposals;
+    auto apply=[&]{
+      dispatch();
+      for(const auto &[group,first_projection]:proposals){
+        if(!available(*group))continue;
+        if(vertices.size()+group->size()>o.max_vertices||faces.size()+group->size()*2>o.max_triangles)
+          throw std::length_error("Remesh split resource budget exceeded");
+        size_t projected_index=first_projection;
+        bool valid=true;
+        // All attribute copies of one geometric boundary edge split together.
+        std::vector<std::pair<Edge,Vertex>> additions;
+        for(auto e:*group){
+          const auto &x=vertices[e[0]],&y=vertices[e[1]];
+          const float target=(x.target+y.target)*.5f;
+          Vertex v;
+          if(projects(e))v=projected(replies.at(projected_index++),target);
+          else {
+            v.p=split_midpoint(x,y);
+            v.n=normalized(x.n+y.n);
+            v.target=target;
+            for(size_t axis=0;axis<2;++axis)v.uv[axis]=(x.uv[axis]+y.uv[axis])*.5f;
           }
+          for(auto use:a.edges.at(e)){
+            const auto &old=faces[use.face];
+            const auto n=normal(old);
+            const auto p0=vertices[old.v[use.corner]].p,p1=vertices[old.v[(use.corner+1)%3]].p,
+                       pc=vertices[old.v[(use.corner+2)%3]].p;
+            if(!shape_points({p0,v.p,pc},n)||!shape_points({v.p,p1,pc},n)){
+              valid=false;
+              break;
+            }
+          }
+          additions.push_back({e,v});
         }
-        additions.push_back({e, v});
+        if(!valid)continue;
+        for(const auto &[e,v]:additions){
+          operation();
+          const auto middle=uint32_t(vertices.size());
+          vertices.push_back(v);
+          if(protected_edges.erase(e)){
+            protected_edges.insert(edge(e[0],middle));
+            protected_edges.insert(edge(middle,e[1]));
+          }
+          if(seams.erase(e)){
+            seams.insert(edge(e[0],middle));
+            seams.insert(edge(middle,e[1]));
+          }
+          for(auto use:a.edges.at(e)){
+            auto old=faces[use.face];
+            busy.insert(use.face);
+            const auto first=old.v[use.corner],second=old.v[(use.corner+1)%3],third=old.v[(use.corner+2)%3];
+            faces[use.face].v={first,middle,third};
+            old.v={middle,second,third};
+            faces.push_back(old);
+          }
+          ++result.splits;
+        }
       }
-      if (!available)
-        continue;
-      for (auto &[e, v] : additions) {
-        operation();
-        auto mid = uint32_t(vertices.size());
-        vertices.push_back(v);
-        bool protect = protected_edges.erase(e), seam = seams.erase(e);
-        if (protect) {
-          protected_edges.insert(edge(e[0], mid));
-          protected_edges.insert(edge(mid, e[1]));
-        }
-        if (seam) {
-          seams.insert(edge(e[0], mid));
-          seams.insert(edge(mid, e[1]));
-        }
-        for (auto use : a.edges.at(e)) {
-          auto old = faces[use.face];
-          busy.insert(use.face);
-          auto aa = old.v[use.corner], bb = old.v[(use.corner + 1) % 3],
-               c = old.v[(use.corner + 2) % 3];
-          faces[use.face].v = {aa, mid, c};
-          old.v = {mid, bb, c};
-          faces.push_back(old);
-        }
-        ++result.splits;
+      proposals.clear();
+    };
+    for(const auto &[key,group]:groups){
+      visit();
+      if(!available(group))continue;
+      float target=INFINITY;
+      for(auto e:group)
+        target=std::min(target,(vertices[e[0]].target+vertices[e[1]].target)*.5f);
+      const auto first=group.front();
+      if(length(vertices[first[0]].p-vertices[first[1]].p)<=target*(4.f/3))continue;
+      proposals.push_back({&group,requests.size()});
+      for(auto e:group)if(projects(e)){
+        const auto &face=faces[a.edges.at(e)[0].face];
+        request(split_midpoint(vertices[e[0]],vertices[e[1]]),face.chart,normal(face));
       }
+      if(proposals.size()==batch_capacity||requests.size()>=batch_capacity)apply();
     }
+    apply();
   }
   void collapse_pass() {
     auto a = adjacency();
     auto locked = fixed(a);
     std::set<uint32_t> busy;
+    const auto conflicts=[&](const std::set<uint32_t> &incident){
+      return std::ranges::any_of(incident,[&](uint32_t face){
+        return std::ranges::any_of(faces[face].v,[&](uint32_t v){return busy.contains(v);});
+      });
+    };
+    struct Proposal {Edge edge;std::set<uint32_t> incident;};
+    std::vector<Proposal> proposals;
+    size_t pending_faces=0;
+    auto apply=[&]{
+      dispatch();
+      for(size_t index=0;index<proposals.size();++index){
+        const auto &[edge,incident]=proposals[index];
+        const auto [aa,bb]=edge;
+        if(busy.contains(aa)||busy.contains(bb)||conflicts(incident))continue;
+        const auto p=projected(replies[index],(vertices[aa].target+vertices[bb].target)*.5f);
+        bool okay=true;
+        std::set<std::array<uint32_t, 3>> candidate;
+        for (auto t : incident) {
+          auto f = faces[t];
+          bool both = std::find(f.v.begin(), f.v.end(), aa) != f.v.end() &&
+                      std::find(f.v.begin(), f.v.end(), bb) != f.v.end();
+          if (both)
+            continue;
+          for (auto &v : f.v)
+            if (v == bb)
+              v = aa;
+          if (!shape(f.v, normal(faces[t]), std::pair{aa, p.p})) {
+            okay = false;
+            break;
+          }
+          auto sorted = f.v;
+          std::sort(sorted.begin(), sorted.end());
+          if (!candidate.insert(sorted).second) {
+            okay = false;
+            break;
+          }
+        }
+        if (!okay)
+          continue;
+        operation();
+        vertices[aa] = p;
+        for (auto t : incident) {
+          auto &f = faces[t];
+          bool both = std::find(f.v.begin(), f.v.end(), aa) != f.v.end() &&
+                      std::find(f.v.begin(), f.v.end(), bb) != f.v.end();
+          if (both)
+            f.live = false;
+          else
+            for (auto &v : f.v)
+              if (v == bb)
+                v = aa;
+          for (auto v : f.v)
+            busy.insert(v);
+        }
+        busy.insert(bb);
+        ++result.collapses;
+      }
+      proposals.clear();
+      pending_faces=0;
+    };
     for (auto &[e, use] : a.edges) {
       visit();
       auto aa = e[0], bb = e[1];
@@ -328,68 +411,39 @@ struct Worker {
       if (shared != opposite || opposite.size() != 2)
         continue; // Manifold link condition.
       uint32_t chart = faces[use[0].face].chart;
-      bool okay = true;
       std::set<uint32_t> incident(a.faces[aa].begin(), a.faces[aa].end());
       incident.insert(a.faces[bb].begin(), a.faces[bb].end());
-      for (auto t : incident) {
-        if (faces[t].chart != chart)
-          okay = false;
-        for (auto v : faces[t].v)
-          if (busy.contains(v))
-            okay = false;
-      }
-      if (!okay)
-        continue;
-      auto p =
-          projected((vertices[aa].p + vertices[bb].p) * .5f, chart,
-                    (vertices[aa].target + vertices[bb].target) * .5f,
-                    normal(faces[use[0].face]) + normal(faces[use[1].face]));
-      std::set<std::array<uint32_t, 3>> candidate;
-      for (auto t : incident) {
-        auto f = faces[t];
-        bool both = std::find(f.v.begin(), f.v.end(), aa) != f.v.end() &&
-                    std::find(f.v.begin(), f.v.end(), bb) != f.v.end();
-        if (both)
-          continue;
-        for (auto &v : f.v)
-          if (v == bb)
-            v = aa;
-        if (!shape(f.v, normal(faces[t]), std::pair{aa, p.p})) {
-          okay = false;
-          break;
-        }
-        auto sorted = f.v;
-        std::sort(sorted.begin(), sorted.end());
-        if (!candidate.insert(sorted).second) {
-          okay = false;
-          break;
-        }
-      }
-      if (!okay)
-        continue;
-      operation();
-      vertices[aa] = p;
-      for (auto t : incident) {
-        auto &f = faces[t];
-        bool both = std::find(f.v.begin(), f.v.end(), aa) != f.v.end() &&
-                    std::find(f.v.begin(), f.v.end(), bb) != f.v.end();
-        if (both)
-          f.live = false;
-        else
-          for (auto &v : f.v)
-            if (v == bb)
-              v = aa;
-        for (auto v : f.v)
-          busy.insert(v);
-      }
-      busy.insert(bb);
-      ++result.collapses;
+      if(std::ranges::any_of(incident,[&](uint32_t face){return faces[face].chart!=chart;})||
+          conflicts(incident))continue;
+      request((vertices[aa].p+vertices[bb].p)*.5f,chart,
+              normal(faces[use[0].face])+normal(faces[use[1].face]));
+      pending_faces+=incident.size();
+      proposals.push_back({e,std::move(incident)});
+      if(proposals.size()==batch_capacity||pending_faces>=batch_capacity*128)apply();
     }
+    apply();
   }
   void flip_pass() {
     auto a = adjacency();
     auto locked = fixed(a);
     std::set<uint32_t> busy;
+    struct Proposal {uint32_t first,second;std::array<uint32_t,3> a,b;};
+    std::vector<Proposal> proposals;
+    auto apply=[&]{
+      dispatch();
+      for(size_t index=0;index<proposals.size();++index){
+        const auto &[first,second,a,b]=proposals[index];
+        if(busy.contains(first)||busy.contains(second))continue;
+        projected_hit(replies[index]);
+        operation();
+        faces[first].v=a;
+        faces[second].v=b;
+        busy.insert(first);
+        busy.insert(second);
+        ++result.flips;
+      }
+      proposals.clear();
+    };
     for (auto &[e, use] : a.edges) {
       visit();
       if (use.size() != 2 || protected_edges.contains(e))
@@ -406,11 +460,11 @@ struct Worker {
         continue;
       auto ideal = [&](uint32_t i) { return locked[i] ? 4 : 6; };
       auto cost = [&](uint32_t i, int delta) {
-        int x = int(a.neighbors[i].size()) + delta - ideal(i);
+        const auto x = int64_t(a.neighbors[i].size()) + delta - ideal(i);
         return x * x;
       };
-      int before = cost(aa, 0) + cost(bb, 0) + cost(c, 0) + cost(d, 0),
-          after = cost(aa, -1) + cost(bb, -1) + cost(c, 1) + cost(d, 1);
+      const auto before = cost(aa, 0) + cost(bb, 0) + cost(c, 0) + cost(d, 0),
+                 after = cost(aa, -1) + cost(bb, -1) + cost(c, 1) + cost(d, 1);
       if (after >= before)
         continue;
       std::array<uint32_t, 3> nf = {c, d, bb}, ng = {d, c, aa};
@@ -418,52 +472,61 @@ struct Worker {
           !shape(ng, normal(f)) || !shape(ng, normal(g)))
         continue;
       auto midpoint = (vertices[c].p + vertices[d].p) * .5f;
-      project(midpoint, f.chart, normal(f) + normal(g));
-      operation();
-      faces[u.face].v = nf;
-      faces[v.face].v = ng;
-      busy.insert(u.face);
-      busy.insert(v.face);
-      ++result.flips;
+      request(midpoint,f.chart,normal(f)+normal(g));
+      proposals.push_back({u.face,v.face,nf,ng});
+      if(proposals.size()==batch_capacity)apply();
     }
+    apply();
   }
-  void relax_pass() {
-    auto a = adjacency();
-    auto locked = fixed(a);
-    auto previous = vertices;
-    for (uint32_t i = 0; i < vertices.size(); i++) {
-      stop();
-      if (locked[i] || a.faces[i].empty() || a.neighbors[i].empty())
-        continue;
-      auto chart = faces[a.faces[i][0]].chart;
-      bool okay = true;
-      for (auto t : a.faces[i])
-        if (faces[t].chart != chart)
-          okay = false;
-      if (!okay)
-        continue;
-      Vec3 average{};
-      for (auto other : a.neighbors[i])
-        average += previous[other].p;
-      Vec3 expected{};
-      for (auto t : a.faces[i])
-        expected += normal(faces[t]);
-      auto v =
-          projected(previous[i].p + (average / float(a.neighbors[i].size()) -
-                                     previous[i].p) *
-                                        o.relax_strength,
-                    chart, previous[i].target, expected);
-      for (auto t : a.faces[i])
-        if (!shape(faces[t].v, normal(faces[t]), std::pair{i, v.p})) {
-          okay = false;
-          break;
+  void relax_pass(){
+    auto a=adjacency();
+    const auto locked=fixed(a);
+    const auto previous=vertices;
+    struct Move {uint32_t vertex;Vec3 position;uint32_t chart;};
+    std::vector<Move> moves;
+    auto apply=[&]{
+      dispatch();
+      for(size_t index=0;index<moves.size();++index){
+        const auto &[i,p,chart]=moves[index];
+        Vec3 expected{};
+        for(auto face:a.faces[i])expected+=normal(faces[face]);
+        expected=normalized(expected);
+        const auto &first=replies[index];
+        // If the closest point in the whole chart passes the current facing
+        // test, the filtered search has the same winner (including ties).
+        // Earlier accepted moves can turn the facing direction on a fold.
+        // Search such exceptions on the same device with the actual direction.
+        const auto *reply=&first;
+        detail::RemeshProjection filtered;
+        if(first.hit&&!(dot(source_normals[first.hit->triangle],expected)>.1f)){
+          const detail::retopo_surface::ChartPoint point{p,expected,chart,true};
+          projection->project(std::span(&point,1),std::span(&filtered,1),projection_budget(),o.cancelled);
+          reply=&filtered;
         }
-      if (okay && length(v.p - vertices[i].p) > 1e-10f) {
-        operation();
-        vertices[i] = v;
-        ++result.relaxed_vertices;
+        const auto v=projected(*reply,previous[i].target);
+        const auto valid=[&](uint32_t f){return shape(faces[f].v,normal(faces[f]),std::pair{i,v.p});};
+        if(std::ranges::all_of(a.faces[i],valid)&&length(v.p-vertices[i].p)>1e-10f){
+          operation();
+          vertices[i]=v;
+          ++result.relaxed_vertices;
+        }
       }
+      moves.clear();
+    };
+    for(uint32_t i=0;i<vertices.size();++i){
+      stop();
+      if(locked[i]||a.faces[i].empty()||a.neighbors[i].empty())continue;
+      const auto chart=faces[a.faces[i][0]].chart;
+      if(std::ranges::any_of(a.faces[i],[&](uint32_t face){return faces[face].chart!=chart;}))continue;
+      Vec3 average{};
+      for(auto other:a.neighbors[i])average+=previous[other].p;
+      const auto p=previous[i].p;
+      const auto moved=p+(average/float(a.neighbors[i].size())-p)*o.relax_strength;
+      moves.push_back({i,moved,chart});
+      requests.push_back({moved,{},chart,false});
+      if(moves.size()==batch_capacity)apply();
     }
+    apply();
   }
 };
 } // namespace
@@ -554,6 +617,7 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
     w.source_charts[t] = w.faces[t].chart;
     w.source_normals[t] = normalized(w.normal(w.faces[t]));
   }
+  w.projection.emplace(w.query,w.source_charts,w.source_normals);
   if (targets.empty())
     for (size_t i = 0; i < w.vertices.size(); i++)
       w.vertices[i].target =
@@ -572,10 +636,18 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
     w.validate(w.adjacency());
   }
   std::map<uint32_t, uint32_t> packed;
+  const auto write_provenance=[&]{
+    w.dispatch();
+    for(size_t index=0;index<w.replies.size();++index){
+      const auto &hit=w.projected_hit(w.replies[index]);
+      w.result.source_corners.push_back({hit.triangle,hit.barycentric});
+    }
+  };
   for (auto &f : w.faces)
     if (f.live) {
       w.stop();
       w.result.materials.push_back(f.material);
+      const auto direction=w.normal(f);
       for (auto old : f.v) {
         auto [it, added] =
             packed.emplace(old, uint32_t(w.result.mesh.positions.size()));
@@ -588,13 +660,14 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
           w.result.mesh.uv_pins.push_back(v.pinned);
         }
         w.result.mesh.indices.push_back(it->second);
-        auto h = w.project(v.p, f.chart, w.normal(f));
-        w.result.source_corners.push_back({h.triangle, h.barycentric});
+        w.request(v.p,f.chart,direction);
+        if(w.requests.size()==Worker::batch_capacity)write_provenance();
       }
       for (size_t k = 0; k < 3; k++)
         w.result.mesh.uv_seams.push_back(
             w.seams.contains(edge(f.v[k], f.v[(k + 1) % 3])));
     }
+  write_provenance();
   w.result.mesh.validate();
   auto final = inspect_mesh(w.result.mesh, o.cancelled);
   if (final.degenerate_triangles || final.duplicate_triangles ||

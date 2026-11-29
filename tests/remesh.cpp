@@ -329,8 +329,15 @@ int main() try {
           "Adjacency and candidate traversal enforce edge work budgets");
   o.max_edge_visits = 20'000'000;
   o.max_projection_triangle_tests = 1;
-  rejects([&] { remesh_triangles(plane, o); },
-          "Source filtering enforces a cumulative projection work budget");
+  bool projection_budget_exceeded = false;
+  try {
+    remesh_triangles(plane, o);
+  } catch (const std::length_error &err) {
+    projection_budget_exceeded = std::string_view(err.what()) ==
+                                 "Remesh projection work budget exceeded";
+  }
+  require(projection_budget_exceeded,
+          "Source filtering reports a projection budget failure for an exhausted candidate");
   o.max_projection_triangle_tests = 20'000'000;
   int calls = 0;
   o.cancelled = [&] { return ++calls > 20; };
@@ -339,6 +346,39 @@ int main() try {
   require(
       fingerprint(plane) == original,
       "Failed or cancelled remeshing leaves every source attribute unchanged");
+  {
+    auto layered=grid(21,.026f);
+    for(auto &p:layered.positions)
+      p.z=.013f*std::sin(15*p.x)*std::cos(11*p.y);
+    auto close_surface=layered;
+    for(auto &p:close_surface.positions)p.z+=.004f;
+    for(auto &n:close_surface.normals)n={0,0,-1};
+    for(size_t face=0;face<close_surface.indices.size();face+=3)
+      std::swap(close_surface.indices[face+1],close_surface.indices[face+2]);
+    const auto first_faces=layered.indices.size()/3;
+    join(layered,close_surface);
+    std::vector<uint32_t> materials(layered.indices.size()/3);
+    for(size_t face=0;face<materials.size();++face){
+      const auto x=layered.positions[layered.indices[face*3]].x;
+      materials[face]=(face>=first_faces?2:0)+(x>=0);
+    }
+    const auto original_layered=fingerprint(layered);
+    RemeshOptions batched;
+    batched.target_length=.033f;
+    batched.maximum_projection_distance=.025f;
+    batched.iterations=2;
+    const auto layers=remesh_triangles(layered,batched,materials);
+    require(layers.relaxed_vertices>256&&layers.source_corners.size()>256&&
+                layers.source_corners.size()==layers.mesh.indices.size(),
+            "Curved sheets exercise multiple remesh projection batches and interacting relaxation rings");
+    bool ownership=true;
+    for(size_t corner=0;corner<layers.source_corners.size();++corner){
+      const auto &provenance=layers.source_corners[corner];
+      ownership&=materials.at(provenance.triangle)==layers.materials.at(corner/3);
+    }
+    require(ownership&&inspect_mesh(layers.mesh).components==2&&fingerprint(layered)==original_layered,
+            "Batched projection keeps every corner on its original facing sheet and material chart");
+  }
   RemeshOptions late;
   late.iterations = 0;
   int total_calls = 0;

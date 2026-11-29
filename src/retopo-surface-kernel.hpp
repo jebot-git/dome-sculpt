@@ -47,9 +47,9 @@ DOME_RETOPO_FN uint32_t walk(weight_transfer::SurfaceView surface,uint32_t budge
   return progress.length?pending_nodes:0;
 }
 
-template<class Precision>
+template<class Precision,class Accept>
 DOME_RETOPO_FN uint32_t search(weight_transfer::SurfaceView surface,Vec3 point,uint32_t budget,
-                              Hit &hit,Progress &progress,bool first){
+                              Hit &hit,Progress &progress,bool first,const Accept &accept){
   using Real=typename Precision::Scalar;
   if(first){
     begin(progress);
@@ -58,6 +58,7 @@ DOME_RETOPO_FN uint32_t search(weight_transfer::SurfaceView surface,Vec3 point,u
   auto best=Precision::from_bits(hit.distance_bits);
   const auto box_distance=[&](const auto &node){return surface_closest::box_distance<Real>(node.lo,node.hi,point);};
   return walk(surface,budget,progress,box_distance,[&]{return best;},[&](uint32_t triangle){
+    if(!accept(triangle))return true;
     const auto *indices=surface.indices+size_t(triangle)*3;
     surface_closest::Hit<Real> closest{};
     if(!surface_closest::triangle<Precision>(point,surface.vertices[indices[0]],
@@ -69,5 +70,33 @@ DOME_RETOPO_FN uint32_t search(weight_transfer::SurfaceView surface,Vec3 point,u
     return true;
   });
 }
+template<class Precision>
+DOME_RETOPO_FN uint32_t search(weight_transfer::SurfaceView surface,Vec3 point,uint32_t budget,
+                              Hit &hit,Progress &progress,bool first){
+  return search<Precision>(surface,point,budget,hit,progress,first,[](uint32_t){return true;});
+}
+
+template<class Precision>
+DOME_RETOPO_FN uint32_t search_chart(weight_transfer::SurfaceView surface,const uint32_t *charts,
+                                    const Vec3 *normals,ChartPoint point,uint32_t budget,ChartHit &hit,
+                                    Progress &progress,bool first){
+  if(!first&&!progress.length)return 0;
+  const auto flags=search<Precision>(surface,point.position,budget,hit.surface,progress,first,
+      [&](uint32_t t){
+        return charts[t]==point.chart&&
+            (!point.check_normal||weight_transfer::product(normals[t],point.normal)>.1f);
+      });
+  if(flags&over_budget){
+    // Exhaustion belongs to this candidate. Drop any partial hit and retire
+    // it before other candidates cause another dispatch of this batch.
+    hit.surface.triangle=UINT32_MAX;
+    hit.visits=budget+1;
+    progress.length=0;
+    return 0;
+  }
+  hit.visits=progress.visited;
+  return flags;
+}
+
 }
 #undef DOME_RETOPO_FN

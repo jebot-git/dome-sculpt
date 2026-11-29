@@ -152,6 +152,16 @@ __global__ void signed_voxels(SurfaceView view,const uint64_t *ray_inverses,voxe
     if(flags)atomicOr(status,flags);
   }
 }
+__global__ void project_source_charts(SurfaceView view,const uint32_t *charts,const Vec3 *normals,
+    const retopo_surface::ChartPoint *points,retopo_surface::ChartHit *hits,
+    retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
+  const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
+  if(i<count){
+    const auto flags=retopo_surface::search_chart<surface_ray::NativePrecision>(
+        view,charts,normals,points[i],budget,hits[i],progress[i],first);
+    if(flags)atomicOr(status,flags);
+  }
+}
 __global__ void nearest_triangles(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
     retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
   const size_t i=size_t(blockIdx.x)*blockDim.x+threadIdx.x;
@@ -293,6 +303,14 @@ public:
         view,ray_inverses,grid,first,count,progress,distances,status,initialize);
     checked(DOME_GPU(GetLastError)());
   }
+  void project_charts(SurfaceView view,const uint32_t *charts,const Vec3 *normals,
+      const retopo_surface::ChartPoint *points,retopo_surface::ChartHit *hits,
+      retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
+    constexpr unsigned lanes=128;
+    project_source_charts<<<(count+lanes-1)/lanes,lanes,0,stream_>>>(
+        view,charts,normals,points,hits,progress,count,budget,status,first);
+    checked(DOME_GPU(GetLastError)());
+  }
   void nearest(SurfaceView view,const Vec3 *points,retopo_surface::Hit *hits,
       retopo_surface::Progress *progress,size_t count,uint32_t budget,uint32_t *status,bool first){
     constexpr unsigned lanes=128;
@@ -377,6 +395,10 @@ std::unique_ptr<Query> upload(std::span<const Capsule> direct,std::span<const Ca
 }
 
 namespace dome::detail::retopo_surface {
+std::unique_ptr<ChartQuery> upload_charts(const weight_transfer::Surface &surface,
+    std::span<const uint32_t> charts,std::span<const Vec3> normals){
+  return std::make_unique<DeviceChartQuery<weight_transfer::GpuApi>>(surface,charts,normals);
+}
 std::unique_ptr<Query> upload(const weight_transfer::Surface &surface){
   return std::make_unique<DeviceQuery<weight_transfer::GpuApi>>(surface);
 }
