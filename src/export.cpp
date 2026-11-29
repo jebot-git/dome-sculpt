@@ -295,11 +295,15 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     GltfObjectIdentity emission;
     if(frame){emission.canonical_normal=frame->canonical_normal;emission.prepared_normal=frame->prepared_normal;}
     const Mesh *hdr_mesh=nullptr;
+    bool mtoon_back=false;
     if(physical){
       const auto field=std::find_if(physical->images.begin(),physical->images.end(),[&](const auto &entry){
         return entry.object==input.id&&entry.prepared_source_mesh;
       });
-      if(field!=physical->images.end())hdr_mesh=field->prepared_source_mesh.get();
+      if(field!=physical->images.end()){
+        hdr_mesh=field->prepared_source_mesh.get();
+        mtoon_back=bool(field->prepared_mtoon_back_normal.image);
+      }
     }
     const bool gather_uvs=hdr_mesh||(frame&&(!frame->normal_coordinates.empty()||!frame->paint_coordinates.empty()));
     auto &mesh = o.mesh;
@@ -747,6 +751,34 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if (d.expressions)
         j["meshes"][mesh_index]["extras"]["domeSculptExpressions"] =
             d.expressions->encode();
+    }
+    if(mtoon_back){
+      if(!frame||tangents.size()!=mesh.positions.size())
+        throw std::invalid_argument("Portable MToon back faces need the emitted tangent frame");
+      auto &primitives=j["meshes"][mesh_index]["primitives"];
+      auto back=primitives.at(0);
+      const auto reverse_normals=[&](const std::vector<Vec3> &values){
+        const size_t offset=data.size();
+        for(const auto p:values)floats(std::array{-p.x,-p.y,-p.z});
+        return add(offset,data.size()-offset,34962,values.size(),5126,"VEC3");
+      };
+      back["attributes"]["NORMAL"]=reverse_normals(mesh.normals);
+      if(auto targets=back.find("targets");targets!=back.end())
+        for(size_t target=0;target<targets->size();++target){
+          auto &channels=targets->at(target);
+          if(channels.contains("NORMAL"))channels["NORMAL"]=reverse_normals(frame->normal_targets.at(target));
+        }
+      begin=data.size();
+      if(mesh.indices.size()>(256*1024*1024-std::min(begin,size_t(256*1024*1024)))/sizeof(uint32_t))
+        throw std::length_error("MToon back-face indices exceed glTF geometry budget");
+      // Reverse winding and N. Shared T and handedness give the reversed B
+      // required by MToon on the original back face, including after morphs.
+      for(size_t at=0;at<mesh.indices.size();at+=3){
+        checkpoint();
+        append(data,mesh.indices[at]);append(data,mesh.indices[at+2]);append(data,mesh.indices[at+1]);
+      }
+      back["indices"]=add(begin,data.size()-begin,34963,mesh.indices.size(),5125,"SCALAR");
+      primitives.push_back(std::move(back));
     }
     if (data.size() > 256 * 1024 * 1024)
       throw std::length_error("glTF geometry resource limit exceeded");
@@ -1305,6 +1337,30 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     else output.erase("alphaCutoff");
     output["extensions"]["VRMC_materials_mtoon"]=std::move(source["extensions"].at("VRMC_materials_mtoon"));
     if(shade.image)output["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"]=source_info(shade);
+    if(field->prepared_mtoon_back_normal.image){
+      auto &primitives=j.at("meshes").at(identity.mesh).at("primitives");
+      auto &materials=j.at("materials");
+      if(!identity.prepared_mtoon_variant||!output.at("doubleSided").get<bool>()||primitives.size()!=2)
+        throw std::logic_error("Portable MToon back face lost its assigned geometry or variant");
+      if(materials.size()>65534)throw std::length_error("MToon back-face materials exceed the glTF table limit");
+      output["doubleSided"]=false;
+      auto back=output;
+      back["name"]=output.at("name").get<std::string>()+" back faces";
+      back["normalTexture"]=source_info(field->prepared_mtoon_back_normal);
+      back["normalTexture"]["scale"]=1;
+      back["extensions"]["VRMC_materials_mtoon"]["outlineWidthMode"]="none";
+      back["extensions"]["VRMC_materials_mtoon"].erase("outlineWidthMultiplyTexture");
+      // In the Core PBR default this additional primitive is entirely clipped.
+      const auto masked=materials.size();
+      materials.push_back({{"name","MToon back faces (variant only)"},
+                           {"pbrMetallicRoughness",{{"baseColorFactor",{1,1,1,0}}}},
+                           {"alphaMode","MASK"},{"alphaCutoff",0.5},{"doubleSided",false}});
+      identity.prepared_mtoon_back_variant=materials.size();
+      materials.push_back(std::move(back));
+      primitives.at(1)["material"]=masked;
+      primitives.at(1)["extensions"]["KHR_materials_variants"]["mappings"]=
+          {{{"material",*identity.prepared_mtoon_back_variant},{"variants",{0}}}};
+    }
     extensions.erase("KHR_materials_emissive_strength"); // Finalized with the compiled emission.
     for(const auto &extension:extensions)use_extension(extension.c_str());
   };

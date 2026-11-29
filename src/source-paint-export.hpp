@@ -5,6 +5,7 @@
 
 namespace dome::detail {
 struct EmissionExportImage;
+bool prepared_mtoon_back_surface(const SculptObject &);
 enum class SourcePaintExport { Factors, Standard, StandardHdr };
 // StandardHdr compiles the non-emission channels. The HDR field supplies its
 // own portable emissive image and binding after core material compilation.

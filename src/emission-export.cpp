@@ -551,7 +551,9 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
    if(identity.mesh<0||identity.node<0||j.at("nodes").at(identity.node).at("mesh")!=identity.mesh)throw std::logic_error("Native HDR lost its actual emitted object mapping");
    size_t users=0;for(const auto &node:j.at("nodes"))if(node.contains("mesh")&&node.at("mesh")==identity.mesh)++users;
    if(users>1){if(j.at("meshes").size()>=65536)throw std::length_error("Native HDR mesh table exceeds policy");auto copy=j.at("meshes").at(identity.mesh);identity.mesh=int(j.at("meshes").size());j["meshes"].push_back(std::move(copy));j["nodes"][identity.node]["mesh"]=identity.mesh;}
-   auto &primitives=j["meshes"][identity.mesh]["primitives"];if(primitives.size()!=1)throw std::invalid_argument("Native HDR requires its unique emitted primitive");
+   auto &primitives=j["meshes"][identity.mesh]["primitives"];
+   if(primitives.size()!=1+size_t(identity.prepared_mtoon_back_variant.has_value()))
+    throw std::invalid_argument("Native HDR lost its emitted surface primitives");
    const auto old=primitives[0].at("material");users=0;for(const auto &mesh:j.at("meshes"))for(const auto &primitive:mesh.at("primitives"))if(primitive.contains("material")&&primitive.at("material")==old)++users;
    if(users>1){if(j.at("materials").size()>=65536)throw std::length_error("Native HDR material table exceeds policy");auto copy=j.at("materials").at(old.get<size_t>());identity.material=int(j.at("materials").size());j["materials"].push_back(std::move(copy));primitives[0]["material"]=identity.material;}
   }
@@ -628,6 +630,14 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
       typed.authored_mtoon=true;
       typed.texcoord=entry.texcoord;
       write_fallback(typed,variant,false);
+      if(identity.prepared_mtoon_back_variant){
+        auto &back=j.at("materials").at(*identity.prepared_mtoon_back_variant);
+        back["emissiveTexture"]=variant.at("emissiveTexture");
+        back["emissiveFactor"]=variant.at("emissiveFactor");
+        back["extras"]["domeSculptPortableEmission"]=variant.at("extras").at("domeSculptPortableEmission");
+        if(const auto ext=variant.at("extensions").find("KHR_materials_emissive_strength");
+           ext!=variant.at("extensions").end())back["extensions"]["KHR_materials_emissive_strength"]=*ext;
+      }
       continue;
     }
     variant["emissiveTexture"]=material.at("emissiveTexture");

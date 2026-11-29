@@ -10,6 +10,7 @@
 #include "canonical-paint-export-policy.hpp"
 #include "normal-frame-export.hpp"
 #include "source-paint-pairing.hpp"
+#include "source-paint-export.hpp"
 #include "mtoon-role-sampling.hpp"
 #include "emission-paint-access.hpp"
 #include <bit>
@@ -189,8 +190,10 @@ void validate_streamed_image(const Json &j,std::span<const uint8_t> binary,const
  const auto description=detail::emission_exr_owned_description(resource,image_limits,{},true);
  if(!entry.contains("textureSet")){
   const auto &node=j.at("nodes").at(entry.at("node").get<size_t>());
-  const auto &mesh=j.at("meshes").at(node.at("mesh").get<size_t>());
-  if(mesh.at("primitives").size()!=1||mesh.at("primitives").at(0).at("material")!=entry.at("material"))
+  const auto &primitives=j.at("meshes").at(node.at("mesh").get<size_t>()).at("primitives");
+  // Prepared-source validation already authenticated the optional second side.
+  const bool prepared=entry.contains("domain")&&entry.at("domain").at("kind")=="prepared-source";
+  if(primitives.empty()||primitives.size()>(prepared?2u:1u)||primitives[0].at("material")!=entry.at("material"))
    throw std::invalid_argument("Streamed HDR lost its emitted material and node");
  }
  if(field.resolution!=description.width||field.resolution!=description.height||field.version!=description.version)
@@ -362,6 +365,60 @@ size_t domain_descriptor(const Json &domain,bool canonical_allowed=false,bool pr
   throw std::invalid_argument("Unknown native HDR coordinate domain");
  return integer(domain.at("texCoord"),7,"Native HDR coordinate index exceeds policy");
 }
+size_t back_mtoon_material(const Json &j,const Json &primitive){
+ const auto &mappings=primitive.at("extensions").at("KHR_materials_variants").at("mappings");
+ if(!mappings.is_array()||mappings.size()!=1||mappings[0].at("variants")!=Json::array({0}))
+  throw std::invalid_argument("Prepared MToon back face lost its variant assignment");
+ return integer(mappings[0].at("material"),j.at("materials").size()-1,"Prepared MToon back material exceeds table");
+}
+void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Json &front,const Json &back,
+    size_t front_material,size_t coordinate,const std::function<bool()> &cancelled){
+ const auto &materials=j.at("materials");
+ const auto &default_material=materials.at(back.at("material").get<size_t>());
+ const auto &authored_front=materials.at(front_material);
+ const auto &authored_back=materials.at(back_mtoon_material(j,back));
+ const auto &back_normal=authored_back.at("normalTexture");
+ const auto &front_normal=authored_front.at("normalTexture");
+ if(back.value("mode",4)!=4||default_material.at("alphaMode")!="MASK"||
+    default_material.at("alphaCutoff").get<double>()<=0||
+    default_material.at("pbrMetallicRoughness").at("baseColorFactor").at(3)!=0||
+    authored_front.value("doubleSided",false)||authored_back.value("doubleSided",false)||
+    authored_back.at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0"||
+    back_normal.value("texCoord",size_t(0))!=coordinate||back_normal.contains("extensions")||
+    back_normal.at("index")==front_normal.at("index")||
+    authored_back.at("emissiveTexture")!=authored_front.at("emissiveTexture"))
+  throw std::invalid_argument("Prepared MToon back face lost its material or normal atlas");
+ const auto opposite_normals=[&](Json a,Json b){
+  const auto first=domain_accessor(j,binary,a.at("NORMAL"),"VEC3",3,2'000'000,5126);
+  const auto second=domain_accessor(j,binary,b.at("NORMAL"),"VEC3",3,2'000'000,5126);
+  a.erase("NORMAL");b.erase("NORMAL");
+  if(a!=b||first.count!=second.count)
+   throw std::invalid_argument("Prepared MToon sides must share the same vertex and tangent domain");
+  for(size_t v=0;v<first.count;++v){
+   if((v&1023)==0)stop(cancelled);
+   for(size_t axis=0;axis<3;++axis)
+    if(second.scalar(v,axis)!=-first.scalar(v,axis))
+     throw std::invalid_argument("Prepared MToon back face lost its opposite normal direction");
+  }
+ };
+ opposite_normals(front.at("attributes"),back.at("attributes"));
+ const auto front_targets=front.value("targets",Json::array()),back_targets=back.value("targets",Json::array());
+ if(front_targets.size()!=back_targets.size())
+  throw std::invalid_argument("Prepared MToon back face lost its morph ordering");
+ for(size_t target=0;target<front_targets.size();++target){
+  const auto &a=front_targets.at(target),&b=back_targets.at(target);
+  if(a.contains("NORMAL"))opposite_normals(a,b);
+  else if(a!=b)throw std::invalid_argument("Prepared MToon back face lost its shared morph attributes");
+ }
+ const auto a=domain_accessor(j,binary,front.at("indices"),"SCALAR",1,6'000'000,5125);
+ const auto b=domain_accessor(j,binary,back.at("indices"),"SCALAR",1,6'000'000,5125);
+ if(a.count!=b.count||a.count%3)throw std::invalid_argument("Prepared MToon back faces differ from their front topology");
+ for(size_t at=0;at<a.count;at+=3){
+  if(at%1023==0)stop(cancelled);
+  if(a.index(at)!=b.index(at)||a.index(at+1)!=b.index(at+2)||a.index(at+2)!=b.index(at+1))
+   throw std::invalid_argument("Prepared MToon back faces lost their opposite winding");
+ }
+}
 size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,const Json &entry,
     const SculptObject &object,const std::function<bool()> &cancelled){
  const auto coordinate=domain_descriptor(entry.at("domain"),false,true);
@@ -373,7 +430,7 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
  const auto &mesh=object.painted->mesh();
  const auto &node=j.at("nodes").at(entry.at("node").get<size_t>());
  const auto &primitives=j.at("meshes").at(node.at("mesh").get<size_t>()).at("primitives");
- if(primitives.size()!=1||primitives[0].at("material")!=entry.at("material")||primitives[0].value("mode",4)!=4)
+ if(primitives.empty()||primitives.size()>2||primitives[0].at("material")!=entry.at("material")||primitives[0].value("mode",4)!=4)
   throw std::invalid_argument("Prepared HDR lost its original emitted primitive");
  const auto &material=j.at("materials").at(entry.at("material").get<size_t>());
  const auto extensions=material.find("extensions");
@@ -392,6 +449,11 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
   if(authored_material==entry.at("material").get<size_t>()||mapping.at("variants")!=Json::array({0})||
      j.at("materials").at(authored_material).at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0")
    throw std::invalid_argument("Prepared color Bake lost its actual emitted MToon variant");
+ }
+ if(primitives.size()==2){
+  if(!paired||!detail::prepared_mtoon_back_surface(object))
+   throw std::invalid_argument("Prepared HDR back face lost its actual native MToon authority");
+  prepared_back_domain(j,binary,primitives.at(0),primitives.at(1),authored_material,coordinate,cancelled);
  }
  if((typed||paired)&&object.painted->baked()){
   const auto &authored=j.at("materials").at(authored_material);
@@ -604,6 +666,12 @@ void detail::attach_native_emission(GltfDocument &document,const NativeEmissionE
    throw std::invalid_argument("Prepared HDR record lost its immutable mesh owner");
   record["domain"]={{"version",1},{"kind","prepared-source"},{"texCoord",entry.texcoord}};
   const auto authored_material=prepared_source_domain(j,document.binary,record,current_object,cancelled);
+  if(entry.prepared_mtoon_back_normal.image){
+   const auto &primitives=j.at("meshes").at(j.at("nodes").at(entry.node).at("mesh").get<size_t>()).at("primitives");
+   const auto material=back_mtoon_material(j,primitives.at(1));
+   validate_canonical_role_png(j,document.binary,j.at("materials").at(material).at("normalTexture"),
+       *entry.prepared_mtoon_back_normal.image,cancelled);
+  }
   if(shared_shade){
    const auto &material=j.at("materials").at(authored_material);
    const auto &shade=material.at("extensions").at("VRMC_materials_mtoon").at("shadeMultiplyTexture");

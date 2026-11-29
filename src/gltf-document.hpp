@@ -13,6 +13,7 @@ struct GltfObjectIdentity {
   PaintSourceTexture canonical_normal,prepared_normal;
   std::optional<unsigned> prepared_emission_texcoord;
   std::optional<size_t> prepared_mtoon_variant;
+  std::optional<size_t> prepared_mtoon_back_variant;
 };
 struct GltfDocument {
   nlohmann::json json;

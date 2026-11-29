@@ -25,7 +25,7 @@ struct EmissionExportImage {
  std::shared_ptr<const Mesh> prepared_source_mesh;
  std::shared_ptr<const BakedTextures> prepared_mtoon_bake;
  PaintSourceTexture prepared_mtoon_shade;
- PaintSourceTexture prepared_mtoon_color,prepared_mtoon_normal;
+ PaintSourceTexture prepared_mtoon_color,prepared_mtoon_normal,prepared_mtoon_back_normal;
  // Editable GLB can carry a genuine second normal role as a material variant.
  PaintSourceTexture prepared_core_normal;
  unsigned texcoord=0;

@@ -67,7 +67,7 @@ void verify_device_normal_sampling(const SculptObject &object) {
 }
 #endif
 void verify_portable_pose(const ImportedAsset &asset,const ImportedPrimitive &primitive,
-                          size_t node_index,const Scene &scene) {
+                          size_t node_index,const Scene &scene,bool reversed=false) {
   const auto &node=asset.nodes.at(node_index);
   const auto &skin=asset.skins.at(size_t(node.skin));
   const auto &weights=node.weights.empty()?asset.meshes.at(size_t(primitive.source_mesh)).weights:node.weights;
@@ -100,7 +100,9 @@ void verify_portable_pose(const ImportedAsset &asset,const ImportedPrimitive &pr
       const auto world=point(asset.nodes.at(skin.joints.at(slot)).world,local);
       for(size_t axis=0;axis<3;++axis)posed_point[axis]+=world[axis]*weight;
     }
-    const auto actual=positions->at(rest.indices[corner]);
+    const auto triangle_corner=corner%3;
+    const auto native=reversed&&triangle_corner?corner-triangle_corner+3-triangle_corner:corner;
+    const auto actual=positions->at(rest.indices[native]);
     error=std::max(error,std::hypot(posed_point[0]-actual.x,posed_point[1]-actual.y,posed_point[2]-actual.z));
   }
   std::cout<<"LINKED_PORTABLE_WORLD_ERROR "<<error<<std::endl;
@@ -191,7 +193,8 @@ void verify_bake_export(Document &document,const Scene &authored,const std::file
     check(reopened&&reopened->encode()==authored.encode(),
           "Standard GLB restores the exact original scene through its emission package");
   }
-  const auto &primitive=gltf.at("meshes").at(mesh).at("primitives").at(0);
+  const auto &primitives=gltf.at("meshes").at(mesh).at("primitives");
+  const auto &primitive=primitives.at(0);
   const auto &core=gltf.at("materials").at(primitive.at("material").get<size_t>());
   const auto variant_id=primitive.at("extensions").at("KHR_materials_variants").at("mappings").at(0).at("material").get<size_t>();
   const auto &toon=gltf.at("materials").at(variant_id);
@@ -229,6 +232,37 @@ void verify_bake_export(Document &document,const Scene &authored,const std::file
           !imported->influences.empty()&&!imported->tangents.empty()&&imported->colors.empty(),
           "The glTF consumer decodes the emitted rig, morphs and tangent stream without native extras");
     verify_portable_pose(portable,*imported,node,authored);
+    const bool two_sided=painted.baked()->maps.mtoon_back_normal&&authored.active().material.double_sided;
+    check(primitives.size()==1+size_t(two_sided),"Only a visible independent MToon back face adds a portable primitive");
+    if(two_sided){
+      const auto &back=primitives.at(1);
+      const auto &default_back=gltf.at("materials").at(back.at("material").get<size_t>());
+      const auto &mapping=back.at("extensions").at("KHR_materials_variants").at("mappings").at(0);
+      const auto &back_material=gltf.at("materials").at(mapping.at("material").get<size_t>());
+      const auto back_image=image(back_material.at("normalTexture"));
+      check(core.at("doubleSided")==true&&default_back.at("alphaMode")=="MASK"&&
+            default_back.at("alphaCutoff").get<float>()>0&&
+            default_back.at("pbrMetallicRoughness").at("baseColorFactor").at(3)==0&&mapping.at("variants")==Json::array({0})&&
+            toon.at("doubleSided")==false&&back_material.at("doubleSided")==false&&
+            back_material.at("emissiveTexture")==toon.at("emissiveTexture")&&back_image.rgba!=mtoon.rgba,
+            "The variant draws separately culled MToon sides with distinct normal atlases and shared radiance");
+      const auto reversed=std::ranges::find_if(portable.primitives,[&](const ImportedPrimitive &part){
+        return part.source_mesh==int(mesh)&&part.source_primitive==1;
+      });
+      check(reversed!=portable.primitives.end()&&reversed->tangents==imported->tangents,
+            "An independent glTF decode shares the exact tangent stream between sides");
+      auto winding=imported->mesh.indices;
+      for(size_t at=0;at<winding.size();at+=3)std::swap(winding[at+1],winding[at+2]);
+      const auto opposite=[](Vec3 a,Vec3 b){return a.x==-b.x&&a.y==-b.y&&a.z==-b.z;};
+      check(reversed->mesh.indices==winding&&std::ranges::equal(reversed->mesh.normals,imported->mesh.normals,opposite)&&
+            reversed->morph_targets.size()==imported->morph_targets.size()&&
+            !imported->morph_targets.front().normals.empty(),
+            "The portable back face reverses winding and geometric normals with actual morph normal deltas");
+      for(size_t target=0;target<reversed->morph_targets.size();++target)
+        check(std::ranges::equal(reversed->morph_targets[target].normals,imported->morph_targets[target].normals,opposite),
+              "Back-face morph normal deltas are the exact opposites of the front-face deltas");
+      verify_portable_pose(portable,*reversed,node,authored,true);
+    }
     check(core.at("emissiveTexture")!=toon.at("emissiveTexture"),
           "Core and MToon each receive their own emission raster");
     if(shared_shade_ldr){
@@ -667,6 +701,14 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   }
   verify_bake_export(document,expected,out/"linked-rig-colored-editable.glb",true,true,shared_shade_ldr);
   verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
+  if(converted_history){
+    auto single_sided=expected.snapshot();
+    single_sided.active().material.double_sided=false;
+    Document culled;
+    culled.replace(single_sided);
+    settled(culled);
+    verify_bake_export(culled,single_sided,out/"linked-rig-culled-standard.glb",false,true);
+  }
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==encoded,
         "Prepared color Bake has one exact Undo and Redo");
