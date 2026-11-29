@@ -274,7 +274,10 @@ if(BUILD_TESTING)
   add_test(NAME source-paired-bake-uv COMMAND dome-sculpt-source-prepared-normal-bake-test
     --paired-bake-uv ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology/retained-patch.dsculpt
     ${CMAKE_CURRENT_BINARY_DIR}/source-paired-bake-uv)
-  set_tests_properties(source-resolved-bake-editing source-paired-bake-uv
+  add_test(NAME deformable-paired-bake-uv COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --deformable-paired-bake-uv ${CMAKE_CURRENT_BINARY_DIR}/source-retained-bake-retopology/retained-patch.dsculpt
+    ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv)
+  set_tests_properties(source-resolved-bake-editing source-paired-bake-uv deformable-paired-bake-uv
     PROPERTIES FIXTURES_REQUIRED retained_bake_retopology TIMEOUT 900)
   set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
     source-prepared-mtoon-retopology source-retained-bake-retopology PROPERTIES TIMEOUT 900)

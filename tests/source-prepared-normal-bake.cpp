@@ -653,12 +653,13 @@ void paired_bake_uv(const std::filesystem::path &input,const std::filesystem::pa
  doc.edit_uv(UvAction::Rotate,.24f);
  check(doc.wait_uv()&&doc.frame().state->uv->valid,"A scaled and rotated chart validates");
  const auto target=*doc.frame().state->uv->mesh;
+ const auto source_vertices=doc.frame().state->uv->source_vertices;
  size_t checkpoints=0;
  const auto world=scene.world_matrix(object.id);
- const auto direct=detail::reparameterize_paired_bake(object,target,world,[&]{++checkpoints;return false;});
+ const auto direct=detail::reparameterize_paired_bake(object,target,*source_vertices,world,[&]{++checkpoints;return false;});
  const auto total=checkpoints;
  size_t poll=0;
- check(total>1&&refuses([&]{detail::reparameterize_paired_bake(object,target,world,[&]{return ++poll>=total/2;});})&&
+ check(total>1&&refuses([&]{detail::reparameterize_paired_bake(object,target,*source_vertices,world,[&]{return ++poll>=total/2;});})&&
        poll>=total/2&&scene.encode()==exact,"Mid-transfer cancellation preserves the source project and both original maps");
  doc.end_uv(true);
  const auto native=folder/"charted.dsculpt";
@@ -727,6 +728,115 @@ void paired_bake_uv(const std::filesystem::path &input,const std::filesystem::pa
        doc.redo()&&doc.copy_scene().encode()==published.encode(),"Editable GLB and Undo/Redo reproduce both exact UV endpoints");
 }
 
+void deformable_paired_bake_uv(const std::filesystem::path &input,const std::filesystem::path &folder){
+ auto scene=Scene::load(input);
+ const auto object=scene.active().id;
+ const auto &paint=*scene.active().painted;
+ const auto &mesh=paint.mesh();
+ DeformationState model(mesh);
+ model.skeleton=Skeleton{{{"Root",-1,{},1,true},{"Joint",0,{{0,.2f,0}},1,true}}};
+ model.skin.emplace();
+ auto shape=mesh.positions;
+ for(size_t v=0;v<shape.size();++v){
+  const float weight=.15f+.13f*float(v);
+  model.skin->vertices.push_back({{0,1-weight},{1,weight}});
+  shape[v].z+=.16f*float(v%3);
+ }
+ model.morphs=MorphSet(mesh);
+ model.morphs->set_target(mesh,"Flex",shape);
+ model.morph_weights={.45f};
+ model.pose={model.skeleton->bones[0].rest,model.skeleton->bones[1].rest};
+ model.pose[1].rotation={std::cos(.18f),0,std::sin(.18f),0};
+ model.pose[1].scale={1.31f,.74f,1.1f};
+ scene.set_deformation(object,model);
+ scene.validate();
+ const auto source_file=folder/"posed-paired-source.dsculpt";
+ scene.save(source_file);
+ const auto original=scene.encode();
+
+ Document doc;
+ doc.replace(scene.snapshot());
+ check(doc.wait_mesh()&&doc.frame().state->error.empty(),"The native viewport accepts the active Bake on a posed and morphed patch");
+ const auto begin=[&]{
+  doc.begin_uv();
+  check(doc.wait_uv()&&doc.frame().state->uv->valid,"The live skinned and morphed UV draft validates");
+ };
+ begin();
+ doc.edit_uv(UvAction::Scale,.64f);
+ doc.edit_uv(UvAction::Rotate,.24f);
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"The chart can be drafted before the tangent transport check");
+ doc.end_uv(true);
+ check(doc.wait_asset()&&doc.frame().state->error.find("changes the paired Bake tangent basis")!=std::string::npos&&
+       doc.copy_scene().encode()==original,"A tangent-changing UV edit refuses atomically with the active pose, keys and Bake intact");
+ doc.end_uv(false);
+ begin();
+ constexpr int offset=2;
+ const auto r=paint.resolution();
+ doc.edit_uv(UvAction::Next);
+ const auto unmoved=doc.frame().state->uv->mesh;
+ check(doc.frame().state->uv->snap_translation&&doc.frame().state->uv->face==1,
+       "The native workspace offers texel-aligned movement on the second posed chart");
+ doc.edit_uv(UvAction::BeginGesture);
+ doc.edit_uv(UvAction::Move,0,.005f);
+ check(doc.frame().state->uv->mesh==unmoved,"Subpixel motion waits for a full snapped step");
+ for(int sample=0;sample<3;++sample)doc.edit_uv(UvAction::Move,0,.01f);
+ doc.edit_uv(UvAction::Move,0,-.035f);
+ check(doc.wait_uv()&&doc.frame().state->uv->mesh->uv==unmoved->uv,"Returning to the start of a gesture restores exact UV values");
+ doc.edit_uv(UvAction::CancelGesture);
+ doc.edit_uv(UvAction::BeginGesture);
+ for(int sample=0;sample<3;++sample)doc.edit_uv(UvAction::Move,0,.01f);
+ doc.edit_uv(UvAction::EndGesture);
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"A chart translation fits the original atlas while the pose is active");
+ doc.end_uv(true);
+ const auto output=folder/"posed-paired-uv.dsculpt";
+ doc.save_async(output).get();
+ check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),"The ordinary UV worker commits and saves the live skinned and morphed atlas");
+ const auto published=doc.copy_scene();
+ const auto &after=*published.active().painted;
+ const auto &edited=after.mesh();
+ check(published.active().deformation==scene.active().deformation&&edited.uv!=mesh.uv&&
+       Scene::load(output).encode()==published.encode(),"Live deformation retains its exact owner through the UV edit and native restart");
+
+ for(const float weight:{.45f,.87f}){
+  auto pose=model;
+  pose.morph_weights[0]=weight;
+  pose.pose[1].rotation={std::cos(weight),std::sin(weight),0,0};
+  if(weight==.45f)pose.pose=model.pose;
+  const auto a=pose.preview(mesh),b=pose.preview(edited);
+  check(a.uv!=b.uv&&tangent_corners(a)==tangent_corners(b),
+        "Dynamic Mikk tangents and their handedness match bit for bit in a nonuniform pose");
+ }
+ const auto &prior=*paint.baked(),&next=*after.baked();
+ check(next.resolved_normal_override,"The native transaction keeps complete normal coverage independent of material");
+ const auto old_padding=detail::EmissionExportAccess::writable_padding(paint);
+ const auto new_padding=detail::EmissionExportAccess::writable_padding(after);
+ const auto layer=paint.layers().back().id;
+ size_t changed=0,absent=0;
+ for(size_t at=0;at<new_padding.size();++at){
+  if(new_padding[at]!=int32_t(at))continue;
+  const auto [face,bary]=detail::EmissionExportAccess::writable_sample(after,at);
+  if(face!=1||std::ranges::min(bary)<.12f)continue;
+  const auto before=at-size_t(offset)*r;
+  if(old_padding[before]!=int32_t(before))throw std::runtime_error("The moved chart lost its source pixel owner");
+  for(auto images:{std::pair{&prior.maps.normal,&next.maps.normal},
+                   std::pair{&prior.maps.mtoon_normal,&next.maps.mtoon_normal}})
+   if(!std::equal(images.first->rgba.begin()+4*before,images.first->rgba.begin()+4*before+4,
+                  images.second->rgba.begin()+4*at))
+    throw std::runtime_error("Changing only coordinates changed encoded normal bytes in a deformable chart");
+  if(prior.coverage[before]!=next.coverage[at]||
+     paint.pixel(layer,before%r,before/r)!=after.pixel(layer,at%r,at/r))
+   throw std::runtime_error("Material coverage or editable paint did not follow the deformable chart exactly");
+  ++changed;
+  absent+=next.coverage[at]==0;
+ }
+ std::cout<<"DEFORMABLE_PAIRED_UV exact_texels="<<changed<<" zero_material="<<absent<<'\n';
+ check(changed>200&&absent>0,"Both normal maps and editable paint follow the moved chart byte for byte, including zero material coverage");
+ const auto glb=folder/"posed-paired-uv-editable.glb";
+ doc.export_asset(glb,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(glb).encode()==published.encode()&&doc.undo()&&doc.copy_scene().encode()==original&&
+       doc.redo()&&doc.copy_scene().encode()==published.encode(),"Editable GLB and Undo/Redo preserve the pose and exact paired Bake atlas");
+}
+
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
  auto f=fixture(legacy,posed);auto mesh=f.scene.object(f.source).deformation->preview(f.scene.object(f.source).painted->mesh());
  const auto first=target(f.scene,mesh,legacy);ObjectBakeSettings options;options.prepare_normals=true;options.normal_error=.03f;options.front_mm=options.back_mm=300;options.ao_samples=0;options.padding=0;
@@ -773,6 +883,12 @@ void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
 }
 #include "source-prepared-normal-public.hpp"
 int main(int argc,char **argv)try{
+ if(argc==4&&std::string_view(argv[1])=="--deformable-paired-bake-uv"){
+  std::filesystem::create_directories(argv[3]);
+  deformable_paired_bake_uv(argv[2],argv[3]);
+  std::cout<<"PASS "<<checks<<" deformable paired Bake UV controls\n";
+  return 0;
+ }
  if(argc==4&&std::string_view(argv[1])=="--paired-bake-uv"){
   std::filesystem::create_directories(argv[3]);
   paired_bake_uv(argv[2],argv[3]);

@@ -134,11 +134,12 @@ std::string validate_uv(const Mesh &m, const std::function<bool()> &cancelled) {
     return "UV triangles overlap; move or repack the islands";
   return {};
 }
-UvWorkspace::UvWorkspace(std::shared_ptr<const Mesh> source, uint32_t resolution)
+UvWorkspace::UvWorkspace(std::shared_ptr<const Mesh> source, uint32_t resolution, bool snap_translation)
     : resolution_(resolution), defer_validation_(true) {
   if (!source || resolution < 64 || resolution > 2048)
     throw std::invalid_argument("Invalid immutable UV source or resolution");
   view_.mesh = std::move(source);
+  view_.snap_translation = snap_translation;
   view_.valid = false;
   view_.validating = view_.solving = true;
   view_.error = "Preparing UV charts...";
@@ -221,6 +222,8 @@ void UvWorkspace::finish_gesture(bool cancel) {
     return;
   auto before = std::move(*gesture_);
   gesture_.reset();
+  translation_basis_.reset();
+  translation_ = {};
   if (cancel)
     view_ = std::move(before);
   else if (uv_changed(*view_.mesh, *before.mesh))
@@ -683,16 +686,38 @@ void UvWorkspace::edit(UvAction action, float x, float y,
     if (lo == 0)
       throw std::runtime_error("UV islands do not fit with four-pixel padding");
     m.uv = std::move(best);
+  } else if (action == UvAction::Move) {
+    P delta{x,y};
+    const Mesh *basis=view_.mesh.get();
+    if(view_.snap_translation){
+      if(gesture_){
+        if(!translation_basis_)translation_basis_=view_.mesh;
+        basis=translation_basis_.get();
+      }
+      for(size_t axis=0;axis<delta.size();++axis){
+        const double input=delta[axis];
+        if(gesture_)translation_[axis]+=input;
+        const double distance=gesture_?translation_[axis]:input;
+        delta[axis]=float(std::round(distance*resolution_)/resolution_);
+      }
+    }
+    bool moved=false;
+    for(auto vertex:chosen)if(!m.uv_pins[vertex]){
+      const auto next=add(basis->uv[vertex],delta);
+      moved|=m.uv[vertex]!=next;
+      m.uv[vertex]=next;
+    }
+    if(!moved)return;
   } else {
+    translation_basis_.reset();
+    translation_={};
     P center{};
     for (auto i : chosen)
       center = add(center, m.uv[i]);
     center = mul(center, 1.f / chosen.size());
     for (auto i : chosen)
       if (!m.uv_pins[i]) {
-        if (action == UvAction::Move)
-          m.uv[i] = add(m.uv[i], P{x, y});
-        else if (action == UvAction::Scale)
+        if (action == UvAction::Scale)
           m.uv[i] = add(center,
                         mul(sub(m.uv[i], center), std::clamp(x, .01f, 100.f)));
         else if (action == UvAction::Rotate) {

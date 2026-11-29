@@ -53,7 +53,8 @@ public:
                  RetopoTransferBudget &, std::span<const RetopoCorrespondence>, bool first_patch,
                  const DeformationState *source_pose = nullptr);
   // UV Apply has already authenticated the ordered source corners.
-  RetopoTransfer(const Mesh &, const AffineTransform &placement, RetopoTransferBudget &);
+  RetopoTransfer(const Mesh &, const AffineTransform &placement, RetopoTransferBudget &,
+                 bool preserve_normal_basis);
   RetopoTransfer(const RetopoTransfer &) = delete;
   RetopoTransfer &operator=(const RetopoTransfer &) = delete;
   void reserve_query_staging(const TextureSetFaceDomain *domain=nullptr);
@@ -67,6 +68,7 @@ public:
   bool posed_source() const noexcept { return posed_source_; }
   const Mesh &source_geometry() const { return ordered_uv_ ? *ordered_uv_ : old_surface_->mesh(); }
   bool ordered_uv() const noexcept { return ordered_uv_ != nullptr; }
+  bool preserves_normal_basis() const noexcept { return preserve_normal_basis_; }
   void work(size_t amount = 1) { budget_.work(amount); }
   void reserve(size_t count, size_t stride) { budget_.reserve(count, stride); }
   RetopoTransferBudget::Scratch scratch() {return RetopoTransferBudget::Scratch(budget_);}
@@ -83,6 +85,7 @@ private:
   bool first_patch_, posed_source_, membership_reserved_=false;
   AffineTransform previous_metric_, replacement_metric_, placement_change_;
   const Mesh *ordered_uv_ = nullptr;
+  bool preserve_normal_basis_ = false;
   std::unique_ptr<SurfaceQuery> old_surface_;
   std::vector<Vec3> world_normals_;
   std::unique_ptr<RetopoSurface> projection_;
@@ -101,8 +104,10 @@ struct RetopoTextureField {
   std::shared_ptr<const SourceMaterialBindings> binding;
   std::optional<std::array<float,3>> emission;
 };
+bool native_paired_bake_uv(const SculptObject &) noexcept;
 RetopoTextureField reparameterize_paired_bake(const SculptObject &,const Mesh &,
-    const AffineTransform &,const std::function<bool()> &cancelled);
+    std::span<const uint32_t> source_vertices,const AffineTransform &,
+    const std::function<bool()> &cancelled);
 using RetopoFieldProjector = std::function<RetopoTextureField(const TextureSetView &,
     const std::shared_ptr<const TextureSetFaceDomain> &)>;
 RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const PaintedMesh> &primary,

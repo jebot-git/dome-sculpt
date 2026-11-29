@@ -205,6 +205,7 @@ void edit_uv(Document &doc) {
               ? (compact_tools?(v->normal_sampling_available?"Paint and normal detail kept. UVs stay editable.":"Paint detail kept. UVs stay editable."):(v->normal_sampling_available?"UV layout changes; paint and normal detail keep their existing coordinates.":"UV layout changes; paint detail keeps its existing coordinates."))
           : v->retain_normal_sampling
               ? (compact_tools?"Normal detail kept; save the native project.":"Original normal detail keeps its coordinates. Save the native project to retain editable sources.")
+          : v->snap_translation && v->valid ? "Drag a chart to move it in paint texel steps."
           : v->valid
               ? (compact_tools?"Drag UVs; wheel scales, Shift+wheel turns.":v->vertices ? "Vertices: drag | Wheel: scale | Shift+wheel: "
                                "turn | Orange: pinned/cut"
@@ -212,7 +213,7 @@ void edit_uv(Document &doc) {
                                "turn | Pick seam edge for Seam/Stitch")
               : v->error.c_str();
       const char *shown=full_status;
-      if(compact&&!v->solving&&state->error.empty()&&v->valid){
+      if(compact&&!v->solving&&state->error.empty()&&v->valid&&!v->snap_translation){
         shown=v->retain_paint_sampling?"Paint and normal detail kept.":v->retain_normal_sampling?"Normal detail kept. Save project.":
           v->vertices?"Vertices: drag; wheel scales":"Islands: drag; wheel scales";
       }

@@ -25,6 +25,7 @@
 #include "text-utf8.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-surface.hpp"
+#include "uv-canonical-transport.hpp"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -139,25 +140,47 @@ detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
 }
 
 detail::RetopoTransfer::RetopoTransfer(const Mesh &mesh,const AffineTransform &placement,
-    RetopoTransferBudget &budget)
-    : budget_(budget),first_patch_(false),posed_source_(false),ordered_uv_(&mesh) {
+    RetopoTransferBudget &budget,bool preserve_normal_basis)
+    : budget_(budget),first_patch_(false),posed_source_(false),ordered_uv_(&mesh),
+      preserve_normal_basis_(preserve_normal_basis) {
   auto metric=placement.matrix();
   std::fill_n(metric.begin()+12,3,0.);
   previous_metric_=replacement_metric_=AffineTransform(metric);
 }
 
+bool detail::native_paired_bake_uv(const SculptObject &source) noexcept {
+  const auto &paint=source.painted;
+  const auto &binding=source.material_bindings;
+  return paint&&binding&&binding->has_mtoon&&!binding->normal_frames&&!binding->normal_preparation&&
+      !binding->color_preparation&&!source.appearance&&!source.texture_sets&&!source.polygon&&
+      !paint->paint_sampling_domain()&&!paint->source_sampling_prepared()&&
+      paint->surface_diagnostics().policy==PaintUvPolicy::Strict&&paint->baked()&&
+      paint->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+      !paint->baked()->maps.mtoon_normal.rgba.empty();
+}
+
 detail::RetopoTextureField detail::reparameterize_paired_bake(const SculptObject &source,
-    const Mesh &target,const AffineTransform &placement,const std::function<bool()> &cancelled) {
+    const Mesh &target,std::span<const uint32_t> source_vertices,const AffineTransform &placement,
+    const std::function<bool()> &cancelled) {
+  if(!native_paired_bake_uv(source))
+    throw std::invalid_argument("Paired Bake UV transfer needs a standalone native atlas");
   const auto &old=*source.painted;
   const auto &binding=source.material_bindings;
-  if(!binding||!binding->has_mtoon||binding->normal_frames||binding->normal_preparation||
-     binding->color_preparation||source.appearance||source.texture_sets||source.polygon||
-     old.paint_sampling_domain()||old.source_sampling_prepared()||
-     (source.deformation&&(source.deformation->skin||source.deformation->morphs))||
-     old.surface_diagnostics().policy!=PaintUvPolicy::Strict)
-    throw std::invalid_argument("Paired Bake UV transfer needs a standalone native atlas with static tangent frames");
-
   RetopoTransferBudget budget(cancelled);
+  const bool deformable=source.deformation&&(source.deformation->skin||source.deformation->morphs);
+  if(deformable){
+    const auto &maps=old.source_maps();
+    const auto &toon=binding->material;
+    constexpr auto normal=size_t(MToonSlot::Normal);
+    const auto &mapping=toon.textures[toon.version()==MToonVersion::V0?size_t(MToonSlot::Base):normal];
+    if((maps&&maps->normal.image&&(maps->normal.texcoord!=0||
+         maps->normal.uv_transform!=std::array<float,6>{1,0,0,1,0,0}))||
+       (binding->roles[normal].image&&((mapping.transform_texcoord>=0?mapping.transform_texcoord:int(mapping.texcoord))!=0||
+         mapping.offset!=std::array<float,2>{}||mapping.scale!=std::array<float,2>{1,1}||mapping.rotation!=0)))
+      throw std::invalid_argument("Deformable paired Bake needs aligned intrinsic normal UV0 before UV transfer");
+    if(!preserves_canonical_uv_derivatives(old.mesh(),target,source_vertices,budget.remaining_bytes(),cancelled))
+      throw std::invalid_argument("This UV edit changes the paired Bake tangent basis during deformation. Translate the chart without rotating or scaling it.");
+  }
   budget.reserve(1,TextureSetPaintAccess::working_bytes(old,old.resolution()));
   PaintSurfaceOptions options;
   options.cancelled=cancelled;
@@ -165,7 +188,7 @@ detail::RetopoTextureField detail::reparameterize_paired_bake(const SculptObject
   auto paint=PaintedMesh::from_mesh(target,old.resolution(),options);
   const auto &stats=paint->surface_diagnostics();
   budget.work(stats.raster_samples+stats.candidate_checks);
-  RetopoTransfer transfer(old.mesh(),placement,budget);
+  RetopoTransfer transfer(old.mesh(),placement,budget,deformable);
   auto material=TextureSetPaintAccess::reproject_retopology_roles(old,*paint,source.material,binding,transfer);
   TextureSetPaintAccess::reproject_retopology(old,*paint,transfer,false,nullptr,nullptr,true,
       mtoon_bake_backfaces(binding.get(),source.material));

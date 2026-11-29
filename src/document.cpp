@@ -1,5 +1,6 @@
 #include "polygon-surface-preview.hpp"
 #include "canonical-paint-native.hpp"
+#include "retopo-transfer.hpp"
 #include "dome/bake-distance.hpp"
 #include "dome/bake-recipe.hpp"
 #include "bake-source-choice.hpp"
@@ -2811,8 +2812,10 @@ void Document::control_event_locked(VrControlEvent event) {
     if (event.parameter == VrParameter::UvEdit) {
       try {
         ++uv_session_;
+        const bool snap_translation=o.deformation&&(o.deformation->skin||o.deformation->morphs)&&
+                                    detail::native_paired_bake_uv(o);
         uv_.emplace(std::shared_ptr<const Mesh>(o.painted, &o.painted->mesh()),
-                    o.painted->resolution());
+                    o.painted->resolution(),snap_translation);
         c.value[3]=(detail::canonical_paint_retention_supported(o)||o.painted->paint_sampling_domain())?2.f:(o.material_bindings&&o.material_bindings->canonical_attributes)||(o.painted->normal_projection()&&o.painted->normal_projection()->version==2)?1.f:0.f;
         c.title = "UV editor";
       } catch (...) {

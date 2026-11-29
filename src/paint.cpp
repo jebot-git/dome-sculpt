@@ -4017,6 +4017,7 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
   const auto baked_basis=prepared_toon?BakedNormalInterpretation::PreparedAttributes:BakedNormalInterpretation::CanonicalMikk;
   const bool paired_bake = bake && bake->normal_interpretation==baked_basis && !bake->maps.mtoon_normal.rgba.empty();
   const bool resolved_bake=bake&&(resolved_toon_frames||bake->resolved_normal_override);
+  const bool preserve_basis=transfer.preserves_normal_basis();
   if(paired_bake && (!mapped_roles || raw || retained_preview || prepared_normals))
     throw std::invalid_argument("Paired Bake retopology requires its typed material and both writable normal planes");
   const bool independent_normals = prepared_normals || (retained_preview &&
@@ -4165,9 +4166,11 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     }
     if (prepared_normals || retained_preview) baked->maps.normal = blank_image(resolution,true);
     if (normals && !retained_preview) {
-      transfer.reserve(from.mesh().indices.size() + replacement.mesh().indices.size(), 4 * sizeof(Tangent));
       baked->maps.normal = blank_image(resolution, true);
       if(paired_bake)baked->maps.mtoon_normal=blank_image(resolution,true);
+    }
+    if (normals && !retained_preview && !preserve_basis) {
+      transfer.reserve(from.mesh().indices.size() + replacement.mesh().indices.size(), 4 * sizeof(Tangent));
       target_tangents = tangent_corners(replacement.mesh(), transfer.cancelled());
       const auto frames=source_object&&source_object->material_bindings?source_object->material_bindings->normal_frames:nullptr;
       if(!prepared_toon){
@@ -4363,31 +4366,39 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
       const auto &hit=sample.hit;
       if(resolved_bake){
         const SourceBakeNormalResolver::FilteredTextures rgb{original_filter->value(0,i),original_filter->value(1,i)};
-        const auto next=basis(target_columns,texel.face,{w[0],w[1],1-w[0]-w[1]});
-        std::array<Vec3,2> front;
-        Vec3 back;
-        if(resolved_toon_frames){
-          front=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb);
-          if(paired_backfaces)back=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb,true)[1];
-        }else{
-          const auto original=basis(source_columns,hit.triangle,hit.barycentric);
-          const TangentFrame frame{original.t,original.b,original.n};
-          for(size_t role=0;role<front.size();++role)
-            front[role]=frame.to_world(mtoon_normal_map({rgb[role][0],rgb[role][1],rgb[role][2]},1));
-          if(paired_backfaces){
-            const auto ts=mtoon_normal_map({rgb[1][0],rgb[1][1],rgb[1][2]},1);
-            back=frame.to_world({ts.x,-ts.y,-ts.z});
-          }
-        }
         const std::array images{&baked->maps.normal,&baked->maps.mtoon_normal};
-        for(size_t role=0;role<images.size();++role){
-          const auto encoded=encode_normal_bake(next,front[role]);
-          if(!encoded||encoded->quantized_angle_radians>.02||
-             (role==1&&paired_backfaces&&dot(back,normal_bake_evaluate({next.t,next.b*-1,next.n*-1},encoded->rgba))<.9998f))
-            throw std::invalid_argument("Retopology cannot preserve the resolved Bake normal within its angular bound");
-          std::ranges::copy(encoded->rgba,images[role]->rgba.begin()+4*at);
+        if(preserve_basis){
+          // The ordered layout preserves the dynamic basis in every pose.
+          // Keep the sampled components and leave their normalization to shading.
+          for(size_t role=0;role<images.size();++role)
+            for(size_t channel=0;channel<4;++channel)
+              images[role]->rgba[4*at+channel]=byte(rgb[role][channel]);
+        }else{
+          const auto next=basis(target_columns,texel.face,{w[0],w[1],1-w[0]-w[1]});
+          std::array<Vec3,2> front;
+          Vec3 back;
+          if(resolved_toon_frames){
+            front=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb);
+            if(paired_backfaces)back=resolved_toon_frames->with_filtered_textures(hit.triangle,hit.barycentric,rgb,true)[1];
+          }else{
+            const auto original=basis(source_columns,hit.triangle,hit.barycentric);
+            const TangentFrame frame{original.t,original.b,original.n};
+            for(size_t role=0;role<front.size();++role)
+              front[role]=frame.to_world(mtoon_normal_map({rgb[role][0],rgb[role][1],rgb[role][2]},1));
+            if(paired_backfaces){
+              const auto ts=mtoon_normal_map({rgb[1][0],rgb[1][1],rgb[1][2]},1);
+              back=frame.to_world({ts.x,-ts.y,-ts.z});
+            }
+          }
+          for(size_t role=0;role<images.size();++role){
+            const auto encoded=encode_normal_bake(next,front[role]);
+            if(!encoded||encoded->quantized_angle_radians>.02||
+               (role==1&&paired_backfaces&&dot(back,normal_bake_evaluate({next.t,next.b*-1,next.n*-1},encoded->rgba))<.9998f))
+              throw std::invalid_argument("Retopology cannot preserve the resolved Bake normal within its angular bound");
+            std::ranges::copy(encoded->rgba,images[role]->rgba.begin()+4*at);
+          }
+          transfer.work(96);
         }
-        transfer.work(96);
       }
       if (raw) {
         transfer.work(bake?256:144);
@@ -4466,7 +4477,13 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
             }
           }
           baked->coverage[at] = byte(coverage);
-          baked_pixel(*baked, at, values,!posed_normal&&!resolved_bake);
+          baked_pixel(*baked, at, values,!posed_normal&&!resolved_bake&&!preserve_basis);
+          if(preserve_basis&&!resolved_bake){
+            for(size_t c=0;c<3;++c){
+              baked->maps.normal.rgba[4*at+c]=byte(values[10+c]*.5f+.5f);
+              baked->maps.mtoon_normal.rgba[4*at+c]=byte(filtered.mtoon_normal[c]/coverage*.5f+.5f);
+            }
+          }
           if (posed_normal)
             std::copy(posed_normal->rgba.begin(),posed_normal->rgba.end(),baked->maps.normal.rgba.begin()+4*at);
           if (resolved_color)
@@ -4888,7 +4905,8 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   if (framed_source && !prepared_toon) transfer.reserve(from.mesh().indices.size(),2*sizeof(NormalBakeVertex));
   const MToonTexture identity;
   const auto normal_slot=legacy?size_t(MToonSlot::Base):normal;
-  const bool reorient=framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled);
+  const bool preserve_basis=transfer.preserves_normal_basis();
+  const bool reorient=!preserve_basis && (framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled));
   const bool core_normal=std::ranges::find(core_fields,3)!=core_fields.end();
   const bool draws_back=typed&&(current.double_sided!=binding->native_reference.double_sided
       ?current.double_sided:parameters.cull!=MToonCull::Back);
@@ -4898,7 +4916,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   std::vector<RetopoToonDerivative> old_derivatives,new_derivatives;
   if (reorient && !framed_source)
     old_derivatives=retopo_toon_derivatives(old_mesh,previous,RetopoToonUv(material.textures[normal_slot]),transfer);
-  if (reorient || core_normal)
+  if (reorient || (core_normal && !preserve_basis))
     new_derivatives=retopo_toon_derivatives(new_mesh,next,RetopoToonUv(identity),transfer);
   auto result=typed?std::make_shared<SourceMaterialBindings>():nullptr;
   if (framed_source) {
@@ -4917,7 +4935,10 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   std::array<std::span<const ToonUv>,size_t(MToonSlot::Count)> coordinates;
   std::array<std::shared_ptr<Image>,5> core_images;
   auto output_core=std::make_shared<PaintSourceMaps>();
-  if (core) output_core->occlusion_strength=core->occlusion_strength;
+  if (core) {
+    output_core->occlusion_strength=core->occlusion_strength;
+    if(preserve_basis)output_core->normal_scale=core->normal_scale;
+  }
   const auto make_image=[&](PaintSourceTexture &view){
     auto image=std::make_shared<Image>(blank_image(resolution));
     view.image=image;
@@ -5008,7 +5029,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
         const auto &texel=surface.texels[index];
         const auto &w=texel.bary;
         RetopoToonFrame target{};
-        if (reorient || core_normal)
+        if (reorient || (core_normal && !preserve_basis))
           target=retopo_toon_frame(new_mesh,next,new_derivatives[texel.face],texel.face,{w[0],w[1],1-w[0]-w[1]});
         std::array<Vec3,2> authored{};
         std::optional<Vec3> authored_back;
@@ -5036,7 +5057,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
         }
         for (const auto channel:core_fields) {
           auto value=filter->value(core_start+channel,i,core_default(channel));
-          if (channel==3) {
+          if (channel==3 && !preserve_basis) {
             auto direction=authored[0];
             if (!framed_source) {
               Vec3 n{};
