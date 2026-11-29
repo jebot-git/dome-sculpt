@@ -383,8 +383,26 @@ Arc fixture checked 2,840 interior texels with zero, partial and full coverage
 and a maximum normal error of 0.00655 radians. It also passed ordered
 multi-donor projection and atomic refusal on a single-role recipient.
 Native DomeD Wayland and synthetic OpenXR saved the same complete project.
-Back-face qualification and paired material-set Bake remain open.
+Back-face qualification remains open.
 [Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
+
+Native material sets can now donate and receive paired Bake normals. The
+projection resolves each hit against the actual donor's material member and
+uses the selected GPU to sample each member's intrinsic normal, Bake planes
+and radiance. The primary and additional recipients publish both normals only
+in their own writable atlas, preserving sibling members and the donor.
+Independent checks cover 16,448 texels with zero, partial and full donor
+coverage, with a maximum error of 0.005546 radians (0.318 degrees). A mixed
+donor with an ordinary PBR member still produces a single normal for that
+member. Matching triangles, ray projection and ordered multiple donors pass.
+The native worker, DomeD Wayland and synthetic OpenXR produce byte-identical
+saved projects. The tests cover exact Undo, Redo, cancellation and atomic
+refusal when divergent roles would reach a single-role recipient. All 20
+selected Arc Release and 17 headless numerical tests pass, along with scoped
+ASan and UBSan on both builds and LeakSanitizer on the headless reference.
+The four changed Bake translation units compile for CUDA and ROCm. Prepared
+source members, back faces and paired material-set Standard GLB remain open.
+[Paired material-set Bake evidence](validation/paired-member-bake-20261129.json)
 
 Standard GLB exports both normal maps from a static standalone native paired
 Bake. The selected GPU combines each intrinsic and baked direction with the

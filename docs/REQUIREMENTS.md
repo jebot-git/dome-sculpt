@@ -170,9 +170,18 @@ encodes the result in the recipient's frame. Ordered multi-donor projection
 keeps each hit bound to its own material. A single-role recipient refuses
 the edit if the normal directions differ. Native Save/Open, Editable GLB,
 Undo, Redo and cancellation preserve the donor and its editable paint.
-Back-face qualification and paired native material-set donors and recipients
-remain open.
+Back-face qualification remains open.
 [Paired Bake donor evidence](validation/native-paired-bake-donor-20261129.json)
+
+Paired native Bake projects both normal roles across material collections.
+The selected GPU filters the owning donor member's Bake and intrinsic maps.
+The primary and additional native MToon recipients retain both planes under
+their own writable paint. Ordinary sibling members preserve their single-role
+path. The full native scene retains face membership and authored layers across
+Save/Open and Undo/Redo. Cancellation and a refused single-role target leave
+the original project intact. Prepared retained-source members and back-face
+qualification remain open.
+[Paired material-set Bake evidence](validation/paired-member-bake-20261129.json)
 
 Standard GLB now preserves both normal roles and separate FLOAT emission from
 a painted standalone native paired Bake. The selected GPU composes the two

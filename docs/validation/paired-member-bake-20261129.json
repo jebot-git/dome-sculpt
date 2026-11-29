@@ -1,0 +1,156 @@
+{
+  "date": "2026-11-29",
+  "product": "d23b3bf9439b699f3165e898a4fc8ae8204032c7",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "fltk_release_sha256": "35aa46ebf11f5f3a9772d926b05a24938572471d9dbcf3e2718e98376fadbdb3",
+  "scope": "Native canonical writable material collections and static MToon 1.0 donor samplers. Two independent paired members and a third ordinary PBR member, projected by rays and matching triangle identities.",
+  "arc_release": {
+    "device": "Intel Arc A770",
+    "backend": "oneAPI Level Zero",
+    "application_sha256": "aae617e767d0904691193b8cdc85cdc712d860d6932f5a124ec77bb9516702ff",
+    "passed": 20,
+    "seconds": 14.97,
+    "tests": [
+      "native-paired-bake-donor",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "texture-set-paired-bake-projection",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "bake-caller-admission",
+      "baked-emission-workflow",
+      "refined-mtoon-paired-glb",
+      "key-mirror-refinement-mtoon",
+      "bake-recipes",
+      "baked-emission-uv1-worker",
+      "bake-projection-policy",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "key-mirror-refinement-mtoon-retopology",
+      "source-artist-normal-bake",
+      "dome-sculpt-texture-set-baked-resolution",
+      "bake-normal-controller",
+      "cpu-production-config-refused",
+      "application-missing-gpu",
+      "baked-emission-source",
+      "bake-recipes-openxr"
+    ],
+    "log_sha256": "e73bec07735d05e278cfc5322574d2b8730343f7b8e108d8b6b110ef18273d84"
+  },
+  "headless_numerical_reference": {
+    "passed": 17,
+    "seconds": 2.03,
+    "tests": [
+      "dome-sculpt-texture-set-baked-resolution",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "baked-emission-uv1-worker",
+      "refined-mtoon-paired-glb",
+      "native-paired-bake-donor",
+      "source-artist-normal-bake",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "texture-set-paired-bake-projection",
+      "baked-emission-workflow",
+      "key-mirror-refinement-mtoon",
+      "bake-recipes",
+      "cpu-production-config-refused",
+      "baked-emission-source",
+      "cpu-reference-install-refused",
+      "bake-projection-policy"
+    ],
+    "log_sha256": "f73a6a09cd78033d71ec9a1a6677899ca6d965b94ecf5828e77e5d2213d7c90d"
+  },
+  "oracle": {
+    "checks": 21,
+    "coverage_by_texture_set": {
+      "1": {
+        "zero_coverage": 3294,
+        "partial_coverage": 3294,
+        "full_coverage": 7076,
+        "maximum_normal_error_radians": 0.00554596
+      },
+      "0": {
+        "zero_coverage": 638,
+        "partial_coverage": 638,
+        "full_coverage": 1508,
+        "maximum_normal_error_radians": 0.00554596
+      }
+    },
+    "total_texels": 16448,
+    "ordered_multi_donor_normals_exact": true,
+    "ordinary_pbr_member_remains_single_role": true,
+    "refusal_and_cancellation_preserve_scene": true
+  },
+  "native_files": {
+    "mixed-member-bake.dsculpt": "884730ef038bf99e6f5b6dd6f25dda3b52a44c95a024fc4c2f9ad05eb9a62648",
+    "paired-member-input.dsculpt": "7a8e21bf390cac04b8785e50f8c1ec35b560f1571a3431e32e2711da3b4b6396",
+    "paired-member-interactive.dsculpt": "02f41beff943ce9bb31b20b44617d4cfc58478bed05f596cf65b11831cbb674b",
+    "paired-member-ray.dsculpt": "4d9c6b50ecc67fe806aa14991d7fb039b9d23fe7f3ea84a5b9fb1d41d35fa0d4"
+  },
+  "arc_headless_projects_byte_identical": true,
+  "wayland": {
+    "checks": 14,
+    "report_sha256": "76d9c1a321fb7ebafb13db55fcb68fa4dad9769a27a39bed99e8d8b52372bd94",
+    "gpu_material_dispatches": 2,
+    "native_bytes_match_worker": true,
+    "ctrl_w_and_undo_redo_exact": true
+  },
+  "openxr": {
+    "checks": 19,
+    "report_sha256": "8db9e8a700c0b99f81c00866d60cf24da0f1a05d8d98954e50c120d010ab2980",
+    "tracking": "synthetic",
+    "physical_headset": false,
+    "cases": {
+      "accept": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "b43e05fdfccf47e6d08d9ccdd50cf1aea6e3cdcc429e7515ee6185a31ce1fde2",
+        "native_sha256": "4d9c6b50ecc67fe806aa14991d7fb039b9d23fe7f3ea84a5b9fb1d41d35fa0d4",
+        "gpu_material_dispatches": 2
+      },
+      "cancel": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "e75822d24d58868080695f3f45ec0dbb9b2f0d4f23090caa293f3f427ee2029f",
+        "native_sha256": "02f41beff943ce9bb31b20b44617d4cfc58478bed05f596cf65b11831cbb674b"
+      },
+      "focus": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames": 100,
+        "balanced_stereo_acquisitions": 172,
+        "runtime_sha256": "961ab855a4127f2ce64b0bd72e03873d9d29f3ca202e8a10d3d0c1c2afca0da6",
+        "native_sha256": "02f41beff943ce9bb31b20b44617d4cfc58478bed05f596cf65b11831cbb674b",
+        "focus_losses": 1,
+        "focus_regains": 1
+      }
+    }
+  },
+  "scoped_sanitizers": {
+    "translation_units": [
+      "src/bake.cpp",
+      "src/bake-authoring.cpp",
+      "src/emission-bake-source.cpp",
+      "src/texture-set-surface.cpp",
+      "tests/texture-set-resolution.cpp"
+    ],
+    "arc_asan_ubsan_sha256": "3e83c53a81021f67c6a5bd9604ea408532fd8423bff7846823dfe98445aac1f8",
+    "headless_asan_ubsan_lsan_sha256": "3e83c53a81021f67c6a5bd9604ea408532fd8423bff7846823dfe98445aac1f8"
+  },
+  "vendors": {
+    "cuda_log_sha256": "7aaeda44bc2baef02714aa2fd92b1a69b7f24f1bea09a922e69a15c7b746d759",
+    "rocm_log_sha256": "92e8f35487d1f12b19d0dfa0a3f04c4a79c984d8b8362e1b805a9a038639d8be",
+    "positive_hardware_execution": false,
+    "compiled_bake_units": [
+      "bake.cpp",
+      "bake-authoring.cpp",
+      "emission-bake-source.cpp",
+      "texture-set-surface.cpp"
+    ]
+  },
+  "remaining": [
+    "Back-face paired normal projection qualification",
+    "Prepared and source-retaining paired native material members",
+    "Independent paired material-set Standard GLB export",
+    "Physical headset and positive AMD/NVIDIA device runs"
+  ]
+}
