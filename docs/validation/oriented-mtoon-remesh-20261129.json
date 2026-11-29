@@ -1,0 +1,103 @@
+{
+  "date": "2026-11-29",
+  "product": "9bc9d8d55c0835a071b78d6b655a6b50f0ec8bb5",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "The 50 mm workflow previously refused an intrinsic two-sided normal transfer. The worker can preserve projected source chart axes while retaining requested remesh geometry. The reflected and sheared fixture also has rotated, mirrored normal UVs in one slot.",
+  "regressions": {
+    "Arc A770 oneAPI": 11,
+    "headless reference": 11
+  },
+  "profiles": {
+    "plain": {
+      "edge_mm": 50,
+      "sha256_equal_on_Arc_UHD_reference_and_scoped_sanitizers": {
+        "members-guide.dsculpt": "413292b5d8e2e0848574d8bff4672ffcea06222431a32aa62a27df0d4c254f44",
+        "members-remesh.dsculpt": "35bb0f8bc827d0fcc4f0769071b6698cd772909afead22386147ad75f2048387",
+        "members-standard.glb": "b28a47e9b82c44b557d2f1ddd20b2df1d44ec4ccc5a079c93509f32641004c50",
+        "members-editable.glb": "51a603f402ba69e1ae913183e2d018de3b9e7218098bf592cda96e843d4068f2",
+        "members-one-side-culled.glb": "f40a18c40469a351a273ef9ce92a8487c2db0f781fe8b4aedfde441e6b6ad4fa"
+      },
+      "intrinsic_after_clear_bake": [
+        {
+          "slot": 0,
+          "faces": 58,
+          "front_radians": 0.000928273,
+          "back_radians": 0.000928275
+        },
+        {
+          "slot": 1,
+          "faces": 60,
+          "front_radians": 0.00314738,
+          "back_radians": 0.00314731
+        }
+      ],
+      "previous_160_mm_outputs_byte_identical": true
+    },
+    "affine": {
+      "edge_mm": 50,
+      "sha256_equal_on_Arc_UHD_reference_and_scoped_sanitizers": {
+        "members-guide.dsculpt": "3dfc39abf8fb00b59d127da3dba79a7c006936ea5edfaac88ff8bd9bce9616a4",
+        "members-remesh.dsculpt": "cab391d87af3340500317b407af43f71809b241ef1e5a193a5b40206c1544bc0",
+        "members-standard.glb": "bc03397b67a6fd69eaf37764910dcb8ed70211a90cab55c35876aebed545c8ab",
+        "members-editable.glb": "deae666e94daf3c9f09d01cbaffec28b93ae8f05409ef2b03245d1520bf1531e",
+        "members-one-side-culled.glb": "2fc8ced4744b2bb6cfa9b79d052e13f162712033cbeac7290ce8da0ef2a92bd5"
+      },
+      "intrinsic_after_clear_bake": [
+        {
+          "slot": 0,
+          "faces": 58,
+          "front_radians": 0.000928179,
+          "back_radians": 0.000928186
+        },
+        {
+          "slot": 1,
+          "faces": 58,
+          "front_radians": 0.00314729,
+          "back_radians": 0.00314724
+        }
+      ],
+      "previous_160_mm_outputs_byte_identical": true
+    }
+  },
+  "selected_Arc_Level_Zero_dispatches": {
+    "chart_projection": 27,
+    "bake_filter": 7,
+    "source_role_filter": 22
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "default_edge_mm": 50
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37
+  },
+  "scoped_ASan_UBSan": {
+    "cases": 2,
+    "leak_detection": true,
+    "instrumented_units": [
+      "src/atlas.cpp",
+      "src/mesh-authoring.cpp",
+      "src/polygon-conversion.cpp",
+      "src/paint.cpp",
+      "tests/key-mirror-refinement.cpp"
+    ]
+  },
+  "core_glTF_validation": {
+    "files": 4,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "remaining": [
+    "Historical separately prepared colour/normal layouts and raw multi-slot input",
+    "Genuinely incompatible intrinsic back-face frames and overlapped projected charts",
+    "Physical headset and positive AMD/NVIDIA testing"
+  ]
+}

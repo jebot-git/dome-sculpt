@@ -167,6 +167,7 @@ padding and verifies winding and analytic non-overlap. Both painted and intrinsi
 roles are projected again under the remaining work budget. Geometry and edge
 length stay fixed across the two atlas attempts. Charts that still fail the
 normal or atlas validation leave the original project intact.
+[Default-edge MToon remesh evidence](validation/oriented-mtoon-remesh-20261129.json)
 
 Prepared PBR slots can resolve their retained paint, normal and FLOAT fields
 into writable grids. Editable GLB restores the entire material collection.
