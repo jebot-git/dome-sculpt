@@ -1,0 +1,230 @@
+{
+  "date": "2026-11-29",
+  "product": "e2d202aa80cfa8724837bc434d63be099ab0652a",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Author and sculpt Shape Keys after a UV seam cut on a standalone retained MToon patch with active blended skin and separate retained PBR and MToon Bake fields.",
+  "arc_release": {
+    "backend": "oneAPI Level Zero",
+    "device": "Intel Arc A770",
+    "application_sha256": "a0a18d1a2aaa1105a78bfb25d0a71f2ca0aec99033494ddf1cc61778b001f79d",
+    "tests": [
+      "source-retained-bake-retopology",
+      "deformable-paired-bake-uv",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "texture-set-paired-bake-projection",
+      "key-mirror-refinement-mtoon-bake-resize",
+      "native-paired-bake-donor",
+      "bake-cage-caller-admission",
+      "curved-retained-paint-seam-render",
+      "key-uv-commutation",
+      "shapekey-authoring",
+      "source-resolved-bake-editing",
+      "deformable-paired-bake-uv-render",
+      "retopology-affine",
+      "source-prepared-mtoon-retopology",
+      "key-mirror-vertex",
+      "key-mirror-refinement-mtoon-baked-retopology",
+      "texture-set-retained-bake-source",
+      "key-mirror-refinement-retopology",
+      "uv-authoring",
+      "rig-editing",
+      "bake-recipes",
+      "retopology-save-handoff",
+      "source-prepared-normal-bake",
+      "bake-projection-policy",
+      "native-paint32-export",
+      "native-paint32-render",
+      "retopology-mixed-float-normal-mtoon-native",
+      "weight-authoring",
+      "native-retained-paint-resolution",
+      "vrm1-source-export",
+      "retopology-authoring",
+      "source-uv-bake",
+      "native-typed-shape-sampling",
+      "key-mirror-refinement-mtoon-retopology",
+      "texture-set-retained-retopology-affine",
+      "rig-authoring",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "retopology-imported-mtoon-mixed-ldr",
+      "texture-set-retained-retopology-plain",
+      "retopology-mtoon-bounded",
+      "texture-set-paired-bake-backfaces",
+      "source-prepared-normal-bake-backfaces",
+      "native-paint32-skin-export",
+      "retopology-first-material-posed-affine",
+      "retopology-imported-mtoon-tinted",
+      "key-mirror-correspondence",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-affine",
+      "retopology-first-material-posed-plain",
+      "retopology-mtoon-detached",
+      "retopology-baked-mtoon-native",
+      "retopology-prepared-affine",
+      "retopology-prepared-plain",
+      "source-paired-bake-uv",
+      "bake-custom-cage",
+      "retopology-mtoon-v0",
+      "uv-accepted-save",
+      "retopology-first-prepared-posed-affine",
+      "retopology-imported-prior-bake",
+      "retopology-imported-pbr",
+      "normal-uv-document",
+      "cpu-production-config-refused",
+      "bake-polygon-cage",
+      "native-paint-sampling-transitions",
+      "retopology-first-prepared-posed-plain",
+      "skin-affine-export",
+      "shapekey-document",
+      "application-missing-gpu",
+      "native-paint-sampling",
+      "uv-worker-cancellation",
+      "compute-missing-gpu",
+      "rig-rest-pose",
+      "shapekey-strokes",
+      "normal-frame-export",
+      "uv-workflow",
+      "affine-export",
+      "shapekey-sculpt"
+    ],
+    "passed": 80,
+    "log_sha256": "07bdb43d70742b6ad156fbce7aaaaa079503174079ec1a4a7d16edbada10305a",
+    "focused_tests": [
+      "source-retained-bake-retopology",
+      "deformable-paired-bake-uv",
+      "native-typed-shape-sampling",
+      "shapekey-authoring",
+      "cpu-production-config-refused",
+      "application-missing-gpu",
+      "compute-missing-gpu",
+      "shapekey-strokes",
+      "shapekey-sculpt",
+      "curved-retained-paint-seam-render"
+    ],
+    "normal_prepared_legacy_gesture_log_sha256": "03801a41dff4743bdaafd5ee11e214350012315b4b6e738ec20590e42110c470"
+  },
+  "headless_reference": {
+    "tests": [
+      "source-retained-bake-retopology",
+      "deformable-paired-bake-uv",
+      "cpu-reference-install-refused",
+      "shapekey-sculpt",
+      "shapekey-strokes",
+      "shapekey-authoring"
+    ],
+    "passed": 6,
+    "log_sha256": "d0b0bb32ea55d72d42ad9fcfa6756a8fcf6f2e8b520f33ddcbd85712d5b94de2",
+    "byte_matched_native_artifact_sha256": {
+      "posed-rebake-input.dsculpt": "db32985ac28fd34ff91b64f46e9db2d28904f3a4f21c35213172f371d7621111",
+      "retained-mtoon-authored-keys.dsculpt": "e9b76560db7148ce4264b2dbf92ff20c4d22c8805148be52c6f738523753636c"
+    }
+  },
+  "native_and_controller_gestures": {
+    "checks": 83,
+    "matched_projects_sha256": {
+      "ordinary": "b7627279712fd9dd0045271325a03ff6a19d5bfed4251ae24397a96b2de6bf90",
+      "reflected_affine": "02048813f13c4bb5e3ba02443559aa2fd0f51e1a122b42b339e1645943fe2f77"
+    },
+    "multi_sample_preview": true,
+    "focus_loss_and_cancel": true,
+    "ordered_save_and_one_undo": true,
+    "identical_pbr_mtoon_bake_maps_and_material_owner": true
+  },
+  "nested_wayland_domed": {
+    "passed": 11,
+    "report_sha256": "07ae97ee28599fb96b71c7f41abaab457dc69a8256c4424a2d4969159ae46441",
+    "duplicate_exact_sha256": "9c7f99d02936114785973cb553d84d14f4b0c3887908b04e578d44a7d515cb75"
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 126,
+        "stereo_acquisitions": 216,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "accepted": true,
+        "sha256": "ab295baaab053e282ac40cc21b2e6c39802c82c1410ddd0d5c675ceea8b239ae"
+      },
+      "cancel": {
+        "frames": 126,
+        "stereo_acquisitions": 216,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "accepted": false,
+        "sha256": "db32985ac28fd34ff91b64f46e9db2d28904f3a4f21c35213172f371d7621111"
+      },
+      "focus": {
+        "frames": 126,
+        "stereo_acquisitions": 216,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "accepted": false,
+        "sha256": "db32985ac28fd34ff91b64f46e9db2d28904f3a4f21c35213172f371d7621111"
+      }
+    },
+    "physical_headset": false,
+    "gpu_mirror_trace_sha256": "938973521dfce3925c9a3fdd448bc7c10f92bf372aa1f63ae0d7bef170ae0df4",
+    "report_sha256": "d3f636b7bb18ab8d94051a8988393def828ce7f1f4cd5c33bcc89749c1da68c6"
+  },
+  "scoped_asan_ubsan": {
+    "backends": {
+      "headless": {
+        "passed": 91,
+        "leak_detection": true,
+        "log_sha256": "5858d8f8ce107cef80cb8e9d760fd7da18a94662183b04459d1e23765117a365"
+      },
+      "arc": {
+        "passed": 91,
+        "leak_detection": false,
+        "log_sha256": "5858d8f8ce107cef80cb8e9d760fd7da18a94662183b04459d1e23765117a365"
+      }
+    },
+    "translation_units": [
+      "rig.cpp",
+      "shapekey-authoring.cpp",
+      "shapekey-sculpt.cpp",
+      "native-paint-sampling.cpp",
+      "source-prepared-normal-bake.cpp"
+    ]
+  },
+  "vendor_compile_only": {
+    "cuda": {
+      "host_translation_units": [
+        "rig.cpp",
+        "shapekey-authoring.cpp",
+        "shapekey-sculpt.cpp",
+        "native-paint-sampling.cpp",
+        "document-native.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "35c12e58bc8143b510e968bebec18ec9fa766786d07550909e2bc2fdafc2b005"
+    },
+    "rocm": {
+      "host_translation_units": [
+        "rig.cpp",
+        "shapekey-authoring.cpp",
+        "shapekey-sculpt.cpp",
+        "native-paint-sampling.cpp",
+        "document-native.cpp"
+      ],
+      "hardware_execution": false,
+      "log_sha256": "30a21ccca07cde04d90c10b7e6af0a243a476ccf674c7c9029f777eae36012eb"
+    }
+  },
+  "editable_glb": {
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "exact_native_reopen_and_restore": true,
+    "warnings": [
+      "NODE_SKINNED_MESH_NON_ROOT"
+    ],
+    "glb_sha256": "45550f39b7146e213ff94ed3b135de8c76f29ec360364dca339b01e49816ed18",
+    "validator_sha256": "49660a2d35681e65ab0ff3f815edb25b5910d9af4e93db49fe41a055acf8de5c"
+  },
+  "remaining": [
+    "Refined Surface Mirror on retained typed atlases",
+    "Linked source-rig Bake",
+    "Portable normals for broader blended skin",
+    "Physical headset and AMD and NVIDIA hardware runs"
+  ]
+}

@@ -481,8 +481,17 @@ It also reopens the unsplit paired Bake archive without a retained material
 history. Intel Arc rendered identical MToon and PBR pixels across the UV edit,
 with and without the Bake. The optimized oneAPI build passed all 76 selected
 tests. Nested DomeD and synthetic OpenXR reproduced the same saved result.
-Shape-key authoring after retention still needs integration with this evaluator.
 [Curved retained UV seam evidence](validation/smooth-uv-seam-20261129.json)
+
+Shape-key authoring on a standalone retained MToon patch now supports Create,
+Capture Mix, Duplicate, Rename, Replace, Mirror and Restore. Matching UV
+copies share the original one-ring during Smooth. The live sculpt query and
+the viewport use the same evaluated normals, and each refresh keeps the
+original paint coordinates and both Bake normal fields. Native desktop and
+controller gestures agree on the accepted project under ordinary placement
+and reflected affine placement. Refined Surface Mirror still needs a
+topology-changing adapter for the retained atlas.
+[Retained MToon shape authoring evidence](validation/retained-mtoon-shapes-20261129.json)
 
 Paint resolution now carries the two canonical Bake normals through native
 patch and editable material-set resize. On reduction the selected GPU filters

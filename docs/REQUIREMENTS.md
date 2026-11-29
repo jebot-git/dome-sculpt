@@ -238,6 +238,14 @@ viewport. Standard GLB still requires a frame-preserving deformation for
 these paired materials. Editable GLB retains the complete native project.
 [Curved retained UV seam evidence](validation/smooth-uv-seam-20261129.json)
 
+Standalone retained MToon patches now support shape-key authoring and live
+sculpt preview after cutting UV seams. The retained owner keeps the exact
+paint and Bake roles through edits, ordered Save, Undo, Redo and Restore.
+Smooth shares neighbors across copies that still represent a continuous
+surface. Vertex-position Mirror uses the selected GPU to resolve the reflected
+displacements. Refined Surface Mirror for a retained atlas remains open.
+[Retained MToon shape authoring evidence](validation/retained-mtoon-shapes-20261129.json)
+
 Paint resolution supports both canonical Bake normals on a native patch and
 on editable native material texture sets. Enlarging replicates whole cells
 exactly. Reduction filters both tangent-space fields together on the selected
