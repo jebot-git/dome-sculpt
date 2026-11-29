@@ -261,11 +261,21 @@ Opaque and blended surfaces use the same compiler. For masked surfaces it
 checks that filtering and encoding preserve each triangle's visibility at
 the authored cutoff. An independently blended HDR primitive uses the same
 painted RGB as its lower primitive and retains its separate coverage.
-Editable recovers the original layers exactly. Varying base-colour factor
-expressions alongside fixed colour paint, moving or mipmapped source textures,
-interior mask crossings, paint of other roles, explicit HDR transfer to a
-new atlas, moving cutouts, topology changes, arbitrary affine placements,
-later poses and outline lighting remain open.
+Editable recovers the original layers exactly. The exporter can also retain
+changing base-colour factors, UV movement and mipmapped sampling beneath
+fixed base paint. For opaque, outline-free dielectric and pure-metal
+materials without metallic strokes, the original primitive keeps its image,
+sampler and expression targets. A second primitive uses straight paint RGB
+and coverage resolved from GPU layer coefficients, with a continuous blend
+error bound. The two primitives share geometry, roughness, normal,
+occlusion and compiled HDR emission. The paint primitive handles dependent
+MToon shade and receives the correctly remapped HDR expression targets.
+Independent base paint on intermediate metallic materials, separately
+layered HDR and colour on the same primitive, varying base-factor
+expressions on blended surfaces, moving or mipmapped varying ORM, interior
+mask crossings, paint of other roles, explicit HDR transfer to a new atlas,
+moving cutouts, topology changes, arbitrary affine placements, later poses
+and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -288,6 +298,7 @@ later poses and outline lighting remain open.
 [VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
 [VRM 1.0 HDR, metallic and roughness paint evidence](validation/vrm1-mixed-channel-hdr-paint-20261129.json)
 [VRM 1.0 base colour, shade and HDR paint evidence](validation/vrm1-painted-base-hdr-paint-20261129.json)
+[VRM 1.0 independent base paint and changing source colour evidence](validation/vrm1-independent-base-hdr-paint-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

@@ -1,0 +1,422 @@
+{
+  "date": "2026-11-29",
+  "product": "f955a4ba8e173bdf412b97286eca80a0cbed3074",
+  "scope": "Standard and Editable VRM 1.0 preserve fixed base paint alongside source color and UV expressions, mip sampling, independently painted roughness and compiled HDR emission.",
+  "references": [
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#appendix-b-brdf-implementation"
+  ],
+  "fixtures": {
+    "source_sha256": {
+      "animated-dielectric": "eedb78952625848d61b2acab35062388bd8d3b1c87b00ffbf186a9e2e23b466b",
+      "animated-pure-metal": "a52c3e0a1aa2a07942019bc4ace234cdbfd387d945aa6f050c3902f0242f1972",
+      "mipped-dielectric": "28dcd94c6b23c946f568fd73ea0eae174f2f64b0d959bae7f5faedbb445446b7"
+    },
+    "coverage_size": [
+      64,
+      64
+    ],
+    "qualifications": [
+      "animated dielectric with moving base UVs",
+      "animated pure metal with shared MToon shade",
+      "mipmapped dielectric with neutral base expressions"
+    ],
+    "continuous_certificate": "The selected GPU resolves premultiplied paint RGB and coverage. Bernstein coefficients bound decoded straight RGB times coverage against native premultiplied RGB over all filter cells.",
+    "atomic_refusals": [
+      "intermediate metallicity or metallic strokes with changing base color",
+      "independent base and independently layered HDR on the same primitive"
+    ],
+    "editable_recovers_single_native_surface_and_exact_layers": true
+  },
+  "exports": {
+    "painted-hdr-animated-dielectric-standard.vrm": {
+      "sha256": "3d120e49037ba5271291b6f3145b4d620fb161664c2ef31ee9596ffa49fdc512",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000685394,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.341246,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-animated-dielectric-editable.vrm": {
+      "sha256": "cc277efb8fbd33c44a88c3f490f9bab77f381353b33f1f29c9d77f4a8e610936",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000685394,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.341246,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-animated-pure-metal-standard.vrm": {
+      "sha256": "ff9f7f3b7010bfe98ec44dc973f56573ee5060ad853a6cdd5bc4a8c7c3b39bae",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000581841,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.150333,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-animated-pure-metal-editable.vrm": {
+      "sha256": "610a871b7bdccf7480285a8d07af7a45469ff72a449e1b3bbdd810a179c7d591",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000581841,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.150333,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-mipped-dielectric-standard.vrm": {
+      "sha256": "b6ee469ef910e1633fa408660d2e0c878161cf29e25c6e872c4a4a91ddd745fa",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000415005,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.0,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-mipped-dielectric-editable.vrm": {
+      "sha256": "072a49f446fb84709c3c29effcaec941c88fb887d925b6386c97f6dc1fe004a4",
+      "painted_fractional_samples_across_four_weight_pairs": 384,
+      "maximum_sampled_base_rgb_error": 0.000415005,
+      "premultiplied_rgb_texture_certificate": 0.00121025,
+      "coverage_texture_certificate": 0.00196078,
+      "maximum_sampled_authored_rgb_motion": 0.0,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    }
+  },
+  "arc_a770_and_uhd_770_byte_identical_exports": 6,
+  "byte_identical_with_preceding_milestone": [
+    "painted-hdr-mixed-color-standard.vrm",
+    "painted-hdr-mixed-color-editable.vrm",
+    "painted-hdr-mixed-shade-standard.vrm",
+    "painted-hdr-mixed-shade-editable.vrm",
+    "painted-hdr-mixed-color-separate-standard.vrm",
+    "painted-hdr-mixed-color-separate-editable.vrm",
+    "painted-hdr-mixed-color-mask-standard.vrm",
+    "painted-hdr-mixed-color-mask-editable.vrm",
+    "painted-hdr-mixed-orm-standard.vrm",
+    "painted-hdr-mixed-orm-editable.vrm",
+    "painted-hdr-blank-mixed-standard.vrm",
+    "painted-hdr-blank-mixed-editable.vrm",
+    "painted-hdr-patterned-base-standard.vrm",
+    "painted-hdr-patterned-base-editable.vrm"
+  ],
+  "khronos_warning_codes": [
+    "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+    "NODE_SKINNED_MESH_NON_ROOT"
+  ],
+  "hardware_rendering": {
+    "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)": {
+      "animated-dielectric": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0132608,
+          "maximum_srgb8_delta_without_fixed_paint": 11
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0264316,
+            "mean_linear_rgb_error": 0.000110229,
+            "peak_native_linear_radiance": 8.46392,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0255289,
+            "mean_linear_rgb_error": 0.000108695,
+            "peak_native_linear_radiance": 8.34436,
+            "maximum_portable_expression_response": 7.70912,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0265479,
+            "mean_linear_rgb_error": 0.000104618,
+            "peak_native_linear_radiance": 8.14393,
+            "maximum_portable_expression_response": 8.31145,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      },
+      "animated-pure-metal": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.038719,
+          "maximum_srgb8_delta_without_fixed_paint": 9
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0263319,
+            "mean_linear_rgb_error": 0.000111037,
+            "peak_native_linear_radiance": 8.32051,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254884,
+            "mean_linear_rgb_error": 0.000109878,
+            "peak_native_linear_radiance": 8.28283,
+            "maximum_portable_expression_response": 7.56955,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0266385,
+            "mean_linear_rgb_error": 0.000104871,
+            "peak_native_linear_radiance": 8.21919,
+            "maximum_portable_expression_response": 8.07947,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      },
+      "mipped-dielectric": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0128229,
+          "maximum_srgb8_delta_without_fixed_paint": 12
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0264115,
+            "mean_linear_rgb_error": 0.000110344,
+            "peak_native_linear_radiance": 8.46244,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0255947,
+            "mean_linear_rgb_error": 0.000108896,
+            "peak_native_linear_radiance": 8.46196,
+            "maximum_portable_expression_response": 7.59592,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0268002,
+            "mean_linear_rgb_error": 0.000103385,
+            "peak_native_linear_radiance": 8.4611,
+            "maximum_portable_expression_response": 8.08745,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      }
+    },
+    "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)": {
+      "animated-dielectric": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0132608,
+          "maximum_srgb8_delta_without_fixed_paint": 11
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0264316,
+            "mean_linear_rgb_error": 0.00011023,
+            "peak_native_linear_radiance": 8.46392,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0255294,
+            "mean_linear_rgb_error": 0.000108695,
+            "peak_native_linear_radiance": 8.34436,
+            "maximum_portable_expression_response": 7.70912,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0265484,
+            "mean_linear_rgb_error": 0.000104619,
+            "peak_native_linear_radiance": 8.14393,
+            "maximum_portable_expression_response": 8.31145,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      },
+      "animated-pure-metal": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.038719,
+          "maximum_srgb8_delta_without_fixed_paint": 9
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0263319,
+            "mean_linear_rgb_error": 0.000111038,
+            "peak_native_linear_radiance": 8.32051,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254889,
+            "mean_linear_rgb_error": 0.000109878,
+            "peak_native_linear_radiance": 8.28283,
+            "maximum_portable_expression_response": 7.56955,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.026639,
+            "mean_linear_rgb_error": 0.000104872,
+            "peak_native_linear_radiance": 8.21919,
+            "maximum_portable_expression_response": 8.07947,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      },
+      "mipped-dielectric": {
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0128229,
+          "maximum_srgb8_delta_without_fixed_paint": 12
+        },
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0264115,
+            "mean_linear_rgb_error": 0.000110344,
+            "peak_native_linear_radiance": 8.46244,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0255952,
+            "mean_linear_rgb_error": 0.000108896,
+            "peak_native_linear_radiance": 8.46196,
+            "maximum_portable_expression_response": 7.59592,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0268006,
+            "mean_linear_rgb_error": 0.000103386,
+            "peak_native_linear_radiance": 8.4611,
+            "maximum_portable_expression_response": 8.08745,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      }
+    }
+  },
+  "release_oneapi_arc_ctest": 3,
+  "headless_release_ctest": 7,
+  "oneapi_uhd_focused_checks": 442,
+  "headless_asan_ubsan_focused_checks": 442,
+  "headless_asan_ubsan_translation_units": [
+    "source-rig-bake.cpp",
+    "emission-export.cpp",
+    "vrm1-emission-base.cpp",
+    "vrm1-export.cpp",
+    "source-paint-export.cpp",
+    "vrm1-expression-layer.cpp"
+  ],
+  "vendor_emission_raster_compile_only": {
+    "CUDA_sm86": true,
+    "ROCm_gfx1100": true
+  },
+  "domed_native_wayland_uhd_770_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_arc_a770_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export preserves changing source color, fixed paint and shared HDR across two standard primitives",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}
