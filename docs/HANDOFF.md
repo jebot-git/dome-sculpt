@@ -91,6 +91,7 @@ Standalone double-sided MToon 1.0 now keeps its separate back-face Bake
 through isotropic remesh, preview, subsequent Bake, and both GLB exports.
 Historical guides that also need an independent PBR colour projection remain
 outside this transfer.
+[Two-sided MToon remesh evidence](validation/two-sided-mtoon-remesh-20261129.json)
 
 Isotropic remesh now retains native texture sets and prepared PBR fields.
 Material seams constrain the GPU source charts, the new collection binds

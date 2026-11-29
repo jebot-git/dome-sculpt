@@ -134,6 +134,7 @@ viewport and to later Bake operations. GLB uses a reversed companion
 primitive with the back-face texture in the MToon variant. The default
 Core PBR material clips the companion. Clear Bake removes the projected
 detail on both sides and reveals the retained intrinsic normal maps.
+[Two-sided MToon remesh evidence](validation/two-sided-mtoon-remesh-20261129.json)
 
 Live animated roles and independent vertex tint with authored colour paint
 or Bake remain open for isotropic transfer. This includes historical

@@ -1,0 +1,79 @@
+{
+  "date": "2026-11-29",
+  "product": "21d741909b34def6c30ffc8217d70c0be3b6b0b1",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Standalone prepared double-sided MToon 1.0. An asymmetric test texture is installed as the back plane on a real prepared Bake to distinguish it from the front. The source also contains Core PBR normals, editable paint and FLOAT emission.",
+  "release_ctest": {
+    "Arc A770 oneAPI": 12,
+    "Reference headless": 12
+  },
+  "common_SHA256_Arc_A770_UHD_770_headless_reference_and_scoped_ASan_UBSan": {
+    "guide.dsculpt": "689dbf7de9c9fd56aea0e0d94b42d578746a3e14914a2a05f2d1dc6ac075e03f",
+    "patch.dsculpt": "c7316f323f3e41107d4b35d41febd254ef2aeb73f6e896cb747fdbe59ffd626a",
+    "patch-standard.glb": "ccb76df554eb4d7aed9c3ad24e57f4671d15fe6712a7b6ce6736fcada31e79fd",
+    "patch-editable.glb": "a0f58ed732e97ebee73a6f20dd69041432043895c0eaa9e08dd2dde9fec49d9e"
+  },
+  "selected_Arc_Level_Zero_dispatches": {
+    "source_role_filter": 15,
+    "chart_projection": 53,
+    "resident_layer_filter": 4,
+    "remesh_bake_filter": 2,
+    "bake_material_filter": 1,
+    "bake_overlay_filter": 1
+  },
+  "back_normal_oracle": {
+    "two_sided_remesh": {
+      "texels": 1618,
+      "max_back_error": 0.00317011,
+      "max_front_substitution_error": 1.0881
+    },
+    "two_sided_donor": {
+      "texels": 1618,
+      "max_back_error": 2.4255e-07
+    }
+  },
+  "scoped_ASan_UBSan": {
+    "leak_detection": true,
+    "checks": 35,
+    "instrumented_units": [
+      "src/paint.cpp",
+      "src/bake.cpp",
+      "src/export.cpp",
+      "src/retopo-authoring.cpp",
+      "tests/source-prepared-normal-bake.cpp"
+    ]
+  },
+  "glb_validation": {
+    "files": 2,
+    "core_glTF_validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0,
+    "separate_cgltf_checks": "Separate normal images, Core PBR clip material, both variant mappings, reversed normals and winding, and shared tangents."
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37
+  },
+  "native_renderer_control": {
+    "device": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "front_pixels_changed": 0,
+    "back_pixels_with_difference_at_least_4_codes": 4715,
+    "largest_rgb_code_difference": 29,
+    "fixture_lighting": "Emission disabled and normal-sensitive shade enabled for both controls."
+  },
+  "remaining": [
+    "Historical two-sided MToon with independent PBR colour preparation",
+    "Portable split back-face adapter for multi-slot texture sets",
+    "Physical headset testing",
+    "AMD and NVIDIA qualification"
+  ]
+}
