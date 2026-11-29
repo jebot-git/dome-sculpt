@@ -28,6 +28,7 @@ struct TextureSetExportField {
   bool normal_role=false, tangent_attribute=false;
   bool portable_mtoon_bake_frame=false, portable_mtoon_derivative_frame=false;
   bool portable_mtoon_normal_coordinates=false;
+  bool paired_normal_variant=false;
   bool independent_mtoon_paint=false;
   bool scaled_mtoon_alpha=false;
   std::optional<TextureSetExportEmission> emission;
@@ -48,6 +49,7 @@ struct PortableRetopoNormal {
   double error_radians=0;
   bool uv_domain=false;
 };
+PortableRetopoNormal compile_paired_core_normal(const TextureSetView &,TextureSetLimits &);
 class RetopoMToonExport {
 public:
   const TextureSetView &field() const noexcept { return field_; }
@@ -89,7 +91,8 @@ struct TextureSetExport {
 size_t texture_set_export_working_bound(const ObjectSurface &,
     const TextureSetLimits & = {}, bool measured_physical=false, bool editable_materials=false);
 TextureSetExport compile_texture_set_export(const ObjectSurface &,
-    const TextureSetLimits & = {}, bool measured_physical=false, bool editable_materials=false);
+    const TextureSetLimits & = {}, bool measured_physical=false, bool editable_materials=false,
+    bool paired_materials=false);
 std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface &,
     TextureSetLimits &,bool require_pair);
 } // namespace dome::detail

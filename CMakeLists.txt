@@ -5708,7 +5708,11 @@ if(BUILD_TESTING)
   set_tests_properties(dome-sculpt-texture-set-baked-mtoon-resolution PROPERTIES TIMEOUT 300)
   add_test(NAME texture-set-paired-bake-projection COMMAND dome-sculpt-texture-set-resolution-test
     ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-projection-output paired-projection)
-  set_tests_properties(texture-set-paired-bake-projection PROPERTIES TIMEOUT 180)
+  set_tests_properties(texture-set-paired-bake-projection PROPERTIES TIMEOUT 180 FIXTURES_SETUP paired_bake_collection)
+  add_test(NAME texture-set-paired-bake-standard-glb COMMAND dome-sculpt-key-mirror-refinement-test
+    --paired-member-standard-glb ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-glb-output
+    ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-projection-output/mixed-member-bake.dsculpt)
+  set_tests_properties(texture-set-paired-bake-standard-glb PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED paired_bake_collection)
 
   add_executable(dome-sculpt-native-paint-resolution-test tests/native-paint-resolution.cpp)
   target_include_directories(dome-sculpt-native-paint-resolution-test PRIVATE src third_party)

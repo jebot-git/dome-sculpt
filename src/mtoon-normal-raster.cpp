@@ -27,10 +27,10 @@ void validate(const Input &in,std::span<uint8_t> rgba) {
  const auto &bake=in.detail;
  const auto *original=in.original;
  const bool aligned=!original||(original->width==in.width&&original->height==in.height);
+ const auto original_width=original?original->width:1u,original_height=original?original->height:1u;
  const bool valid_grid=native?bake.width==in.width&&bake.height==in.height&&aligned:
-     original&&in.width==2*std::max(original->width,bake.width)&&
-     in.height==2*std::max(original->height,bake.height)&&
-     std::has_single_bit(original->width)&&std::has_single_bit(original->height)&&
+     in.width==2*std::max(original_width,bake.width)&&in.height==2*std::max(original_height,bake.height)&&
+     std::has_single_bit(original_width)&&std::has_single_bit(original_height)&&
      std::has_single_bit(bake.width)&&std::has_single_bit(bake.height);
  const auto margin=native?2u:1u;
  if(!std::has_single_bit(in.width)||!std::has_single_bit(in.height)||in.width>4096||in.height>4096||

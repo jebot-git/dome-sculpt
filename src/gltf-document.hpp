@@ -19,15 +19,18 @@ struct GltfDocument {
   std::vector<GltfObjectIdentity> objects;
   size_t normal_targets_recomputed = 0;
 };
+enum class GltfMaterialPolicy { Standard, Avatar };
 GltfDocument make_gltf(const std::vector<ObjectSurface> &,
                        SourceMorphSpace = SourceMorphSpace::Native,
                        bool recompute_changed_normals = false,
-                       std::function<bool()> cancelled = {});
+                       std::function<bool()> cancelled = {},
+                       GltfMaterialPolicy = GltfMaterialPolicy::Standard);
 // Private Scene-owner path only; public strict writers retain their guard.
 GltfDocument make_gltf_authoring(const NativeAuthoringCapture &,
     const NativeAuthoringCompilation &, bool recompute_changed_normals,
     std::function<bool()> cancelled,bool *wrote_preview);
-GltfDocument make_gltf_emission(const EmissionExportPrepared &, bool recompute_changed_normals, std::function<bool()> cancelled);
+GltfDocument make_gltf_emission(const EmissionExportPrepared &, bool recompute_changed_normals,
+    std::function<bool()> cancelled,GltfMaterialPolicy = GltfMaterialPolicy::Standard);
 class Vrm1AuthoringCompilation;
 // Authenticated typed Scene compilation only. The ordinary exporter retains
 // all prior transformed-normal guards and never receives this authority.

@@ -94,7 +94,8 @@ static bool collect_mtoon_extensions(const nlohmann::json &value,std::set<std::s
 static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objects,
     SourceMorphSpace source_space,bool recompute_changed_normals,std::function<bool()> cancelled,
     const NativeAuthoringCapture *raw_authority,const EmissionExportPrepared *physical,
-    const Vrm1AuthoringCompilation *normal_owner,EditableMToonExport *editable_preview=nullptr) {
+    const Vrm1AuthoringCompilation *normal_owner,EditableMToonExport *editable_preview=nullptr,
+    GltfMaterialPolicy material_policy=GltfMaterialPolicy::Standard) {
   auto stop=[&]{if(cancelled && cancelled())throw std::runtime_error("glTF export cancelled");};
   size_t work=0;auto checkpoint=[&]{if((++work&1023)==0)stop();};
   stop();
@@ -121,6 +122,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   std::vector<std::optional<TextureSetExport>> bundles(objects.size());
   size_t bundle_working_bytes=0;
   size_t retopo_work_remaining=256'000'000;
+  const bool paired_materials=source_space==SourceMorphSpace::Native&&!texture_set_owner&&
+      material_policy==GltfMaterialPolicy::Standard;
   for(size_t i=0;i<objects.size();++i)if(objects[i].texture_set_surface){
     TextureSetLimits limits;limits.cancelled=cancelled;
     if(bundle_working_bytes>=limits.maximum_bytes)throw std::length_error("Aggregate texture-set export budget exhausted");
@@ -135,7 +138,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         throw std::invalid_argument("Editable texture set borrowed another native surface plan");
       measured=true;
     }
-    bundles[i]=compile_texture_set_export(objects[i],limits,measured,bool(raw_authority));
+    bundles[i]=compile_texture_set_export(objects[i],limits,measured,bool(raw_authority),paired_materials);
     bundle_working_bytes+=bundles[i]->working_bound;
   }else if(source_space==SourceMorphSpace::Native&&!normal_owner&&objects[i].retopo_mtoon_export){
     TextureSetLimits limits;limits.cancelled=cancelled;
@@ -831,11 +834,13 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     };
     const auto *hdr=compiled.emission&&compiled.emission->filter_error?&*compiled.emission:nullptr;
     const bool float_retopo=variant&&retopo_mtoon_uses_float(field);
-    const bool required_pair=variant&&!raw_authority&&objects[object].retopo_mtoon_export->requires_paired_normals();
+    const bool required_pair=variant&&(compiled.paired_normal_variant||
+        (!raw_authority&&objects[object].retopo_mtoon_export&&objects[object].retopo_mtoon_export->requires_paired_normals()));
     const bool try_editable_float=editable_preview&&compiled.emission&&!hdr&&
         compiled.portable_mtoon_bake_frame;
     if(field.source||binding->material.version()!=MToonVersion::V1||
-       (binding->physical_emission&&!float_retopo)||(compiled.emission&&!hdr&&!try_editable_float))
+       (binding->physical_emission&&!float_retopo)||
+       (compiled.emission&&!hdr&&!try_editable_float&&!compiled.paired_normal_variant))
       return retain_native();
 
     const auto &attributes=j["meshes"][result.objects[object].mesh]["primitives"][primitive]["attributes"];
@@ -1012,7 +1017,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     if(hdr){
       output["extras"]["domeSculptPortableEmission"]={{"version",1},
-          {"evaluation",variant?"finite-current-authored-mtoon-retopology":"finite-current-authored-mtoon-texture-set"},
+          {"evaluation",variant&&!field.domain?"finite-current-authored-mtoon-retopology":"finite-current-authored-mtoon-texture-set"},
           {"units","native-linear-radiance"},
           {"lossless",false},{"unlitIgnoresEmission",false},{"errorScope","clamp-linear-level-zero"},
           {"betweenTexelErrorBound",*hdr->filter_error},
@@ -1316,55 +1321,75 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     for(const auto &extension:extensions)use_extension(extension.c_str());
   };
-  for(size_t i=0;i<objects.size();++i){
-    const auto *field=bundles[i]&&objects[i].texture_set_surface?&bundles[i]->fields.front():nullptr;
-    if(field){
-      const auto owners=objects[i].texture_set_surface->fields();
-      const auto original=std::ranges::find(owners,field->set,&TextureSetView::id);
-      if(original==owners.end())throw std::logic_error("Exported material set lost its owning field");
-      if(write_set_mtoon(*original,*field,i,0,result.objects[i].material))continue;
+  const auto write_mtoon_variant=[&](const TextureSetView &original,const TextureSetExportField &field,
+                                     size_t object,size_t primitive,bool required){
+    auto &materials=j["materials"];
+    const int id=int(materials.size());
+    materials.push_back(nlohmann::json::object());
+    if(write_set_mtoon(original,field,object,primitive,id,true)){
+      use_extension("KHR_materials_variants");
+      j["extensions"]["KHR_materials_variants"]["variants"]={{{"name","MToon"}}};
+      const auto &identity=result.objects[object];
+      j["meshes"][identity.mesh]["primitives"][primitive]["extensions"]["KHR_materials_variants"]["mappings"]=
+          {{{"material",id},{"variants",{0}}}};
+    }else{
+      if(required)
+        throw std::invalid_argument("Standard GLB could not preserve the paired MToon material within the portable error bounds. Editable GLB preserves the native Bake.");
+      materials.erase(materials.size()-1);
     }
-    write_textures(object_at(i),i,result.objects[i].material,
-        field&&!bundles[i]->paint_coordinates.empty(),field&&field->normal_role,
-        field&&field->emission?&*field->emission:nullptr,
-        bundles[i]&&bundles[i]->core_normal.image?&bundles[i]->core_normal:nullptr);
-    write_prepared_mtoon(object_at(i),i,result.objects[i].material);
-    write_raw_refined_mtoon(object_at(i),i,result.objects[i].material);
-    if(!field&&bundles[i]&&objects[i].retopo_mtoon_export){
-      auto &materials=j["materials"];
-      const int id=int(materials.size());
-      materials.push_back(nlohmann::json::object());
-      if(write_set_mtoon(objects[i].retopo_mtoon_export->field(),bundles[i]->fields.front(),i,0,id,true)){
-        use_extension("KHR_materials_variants");
-        j["extensions"]["KHR_materials_variants"]["variants"]={{{"name","MToon"}}};
-        const auto &identity=result.objects[i];
-        auto &primitive=j["meshes"][identity.mesh]["primitives"][0];
-        primitive["extensions"]["KHR_materials_variants"]["mappings"]={{{"material",id},{"variants",{0}}}};
-      }else{
-        if(!raw_authority&&objects[i].retopo_mtoon_export->requires_paired_normals())
-          throw std::invalid_argument("Standard GLB could not preserve the paired MToon material within the portable error bounds. Editable GLB preserves the native Bake.");
-        materials.erase(materials.size()-1);
-      }
-    }
-  }
-  for(const auto&extra:extra_materials){
-    stop();const auto&field=bundles[extra.object]->fields[extra.field];ObjectSurface material_view;
-    const auto owners=objects[extra.object].texture_set_surface->fields();
+  };
+  const auto write_material_set=[&](size_t object,size_t primitive,int material){
+    stop();
+    const auto &field=bundles[object]->fields[primitive];
+    const auto owners=objects[object].texture_set_surface->fields();
     const auto original=std::ranges::find(owners,field.set,&TextureSetView::id);
     if(original==owners.end())throw std::logic_error("Exported material set lost its owning field");
-    if(write_set_mtoon(*original,field,extra.object,extra.field,extra.material))continue;
-    material_view.material=field.material;material_view.textures=field.textures;
-    write_textures(material_view,extra.object,extra.material,!bundles[extra.object]->paint_coordinates.empty(),field.normal_role,field.emission?&*field.emission:nullptr);
+    if(!field.paired_normal_variant&&write_set_mtoon(*original,field,object,primitive,material))return;
+    PortableRetopoNormal core;
+    if(field.paired_normal_variant){
+      core=compile_paired_core_normal(*original,retopo_paint_limits);
+      if(!core.image)
+        throw std::invalid_argument("Standard GLB could not preserve the paired material set's Core normal within the portable error bound. Editable GLB preserves the native Bake.");
+      mtoon_paint_images.push_back(core.image);
+    }
+    ObjectSurface extra;
+    extra.material=field.material;
+    extra.textures=field.textures;
+    const auto &view=primitive==0?object_at(object):extra;
+    write_textures(view,object,material,!bundles[object]->paint_coordinates.empty(),field.normal_role,
+                   field.emission?&*field.emission:nullptr,core.image?&core:nullptr);
+    if(field.paired_normal_variant)write_mtoon_variant(*original,field,object,primitive,true);
+    if(primitive==0){
+      write_prepared_mtoon(view,object,material);
+      write_raw_refined_mtoon(view,object,material);
+    }
+  };
+  for(size_t i=0;i<objects.size();++i){
+    const auto &identity=result.objects[i];
+    if(bundles[i]&&objects[i].texture_set_surface){
+      write_material_set(i,0,identity.material);
+      continue;
+    }
+    write_textures(object_at(i),i,identity.material,false,false,nullptr,
+                   bundles[i]&&bundles[i]->core_normal.image?&bundles[i]->core_normal:nullptr);
+    write_prepared_mtoon(object_at(i),i,identity.material);
+    write_raw_refined_mtoon(object_at(i),i,identity.material);
+    if(bundles[i]&&objects[i].retopo_mtoon_export){
+      const auto &owner=*objects[i].retopo_mtoon_export;
+      write_mtoon_variant(owner.field(),bundles[i]->fields.front(),i,0,!raw_authority&&owner.requires_paired_normals());
+    }
   }
+  for(const auto &extra:extra_materials)write_material_set(extra.object,extra.field,extra.material);
   return result;
 }
 GltfDocument make_gltf(const std::vector<ObjectSurface> &objects,SourceMorphSpace space,
-    bool recompute_changed_normals,std::function<bool()> cancelled) {
-  return make_gltf_impl(objects,space,recompute_changed_normals,std::move(cancelled),nullptr,nullptr,nullptr);
+    bool recompute_changed_normals,std::function<bool()> cancelled,GltfMaterialPolicy policy) {
+  return make_gltf_impl(objects,space,recompute_changed_normals,std::move(cancelled),nullptr,nullptr,nullptr,nullptr,policy);
 }
-GltfDocument make_gltf_emission(const EmissionExportPrepared &prepared,bool recompute_changed_normals,std::function<bool()> cancelled){
+GltfDocument make_gltf_emission(const EmissionExportPrepared &prepared,bool recompute_changed_normals,
+    std::function<bool()> cancelled,GltfMaterialPolicy policy){
  validate_native_emission_surfaces(prepared,cancelled);
- return make_gltf_impl(prepared.surfaces,SourceMorphSpace::Native,recompute_changed_normals,std::move(cancelled),nullptr,&prepared,nullptr);
+ return make_gltf_impl(prepared.surfaces,SourceMorphSpace::Native,recompute_changed_normals,std::move(cancelled),nullptr,&prepared,nullptr,nullptr,policy);
 }
 GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
     const NativeAuthoringCompilation &compiled,bool recompute_changed_normals,

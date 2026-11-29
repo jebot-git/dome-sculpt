@@ -111,11 +111,15 @@ DOME_MTOON_NORMAL_FN Tap encode(View in,Stripe stripe,const paint_compute::Quant
  if(in.grid==Grid::Native)return encode_native(in,q,size_t(stripe.y-stripe.halo)*in.width+i,pixel);
  const float u=float(i%stripe.width)/in.width;
  const float v=float(stripe.y-stripe.halo+i/stripe.width)/in.height;
- float a[4],b[4];
- sample(in.original,u,v,q,a);
+ float b[4];
+ auto raw_source=in.constant;
+ if(in.original.rgba){
+  float a[4];
+  sample(in.original,u,v,q,a);
+  raw_source={mul(sub(mul(2,a[0]),1),in.scale),mul(sub(mul(2,a[1]),1),in.scale),sub(mul(2,a[2]),1)};
+ }
  sample(in.detail,u,v,q,b,in.coverage);
  const float coverage=b[3]<0?0:b[3]>1?1:b[3];
- const Vec3 raw_source{mul(sub(mul(2,a[0]),1),in.scale),mul(sub(mul(2,a[1]),1),in.scale),sub(mul(2,a[2]),1)};
  const Vec3 raw_detail=coverage>1e-8f?
      Vec3{sub(mul(2,b[0]),coverage)/coverage,sub(mul(2,b[1]),coverage)/coverage,
           sub(mul(2,b[2]),coverage)/coverage}:Vec3{0,0,1};

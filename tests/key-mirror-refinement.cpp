@@ -2468,17 +2468,9 @@ PaintSourceTexture embedded_texture(const cgltf_texture_view &source){
   return result;
 }
 
-void check_portable_normal_pair(const std::filesystem::path &path,const SculptObject &object){
-  cgltf_options options{};
-  cgltf_data *data=nullptr;
-  const auto parsed=cgltf_parse_file(&options,path.c_str(),&data);
-  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> model(data,&cgltf_free);
-  check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,path.c_str())==cgltf_result_success&&
-        cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
-        "Independent glTF reader validates a single visible shared primitive");
-  const auto &primitive=data->meshes[0].primitives[0];
+void compare_portable_normal_pair(const cgltf_primitive &primitive,const TextureSetView &field){
   const auto *tangents=cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0);
-  check(data->variants_count==1&&std::string_view(data->variants[0].name)=="MToon"&&primitive.mappings_count==1&&
+  check(primitive.mappings_count==1&&primitive.mappings[0].variant==0&&
         primitive.material&&primitive.mappings[0].material&&primitive.material!=primitive.mappings[0].material&&
         tangents,"One tangent stream serves independent Core PBR and MToon materials");
   const std::array materials{primitive.material,primitive.mappings[0].material};
@@ -2489,21 +2481,24 @@ void check_portable_normal_pair(const std::filesystem::path &path,const SculptOb
      "Both materials carry independent unit-scale normal maps and the typed extension survives");
   const std::array normals{embedded_texture(materials[0]->normal_texture),embedded_texture(materials[1]->normal_texture)};
   const std::array emission{embedded_texture(materials[0]->emissive_texture),embedded_texture(materials[1]->emissive_texture)};
-  const auto &paint=*object.painted;
+  const auto &paint=*field.painted;
   const auto &mesh=paint.mesh();
   const auto corners=tangent_corners(mesh);
   const auto &bake=*paint.baked();
-  const auto &binding=*object.material_bindings;
-  const auto &sources=*paint.source_maps();
+  const auto &binding=*field.material_bindings;
+  const auto &sources=paint.source_maps();
   const auto &typed=binding.material.parameters;
   const auto owners=EmissionExportAccess::writable_padding(paint);
   PaintEmissionSampler coefficients(paint);
   constexpr unsigned grid=40;
   size_t samples=0,distinct=0;
   std::array<double,2> angular{},radiance_error{},peak{};
-  for(size_t f=0;f<mesh.indices.size()/3;++f){
+  const auto count=field.domain?field.domain->triangles().size():mesh.indices.size()/3;
+  check(primitive.indices->count==count*3,"Primitive indices cover exactly the owning material's triangles");
+  for(size_t i=0;i<count;++i){
+    const auto f=field.domain?field.domain->triangles()[i]:i;
     for(size_t k=0;k<3;++k){
-      const auto corner=f*3+k,vertex=cgltf_accessor_read_index(primitive.indices,corner);
+      const auto corner=f*3+k,vertex=cgltf_accessor_read_index(primitive.indices,i*3+k);
       std::array<float,4> t;
       check(cgltf_accessor_read_float(tangents,vertex,t.data(),4)&&t==corners[corner],
             "The primitive retains the qualified corner tangent and handedness");
@@ -2515,10 +2510,12 @@ void check_portable_normal_pair(const std::filesystem::path &path,const SculptOb
       const auto taps=paint_bilinear_taps(paint.resolution(),uv,owners,true);
       std::array<Vec3,2> actual;
       for(size_t role=0;role<2;++role){
-        const auto &source=role?binding.roles[size_t(MToonSlot::Normal)]:sources.normal;
-        const auto old=sample_source_texture(source,uv[0],uv[1],false);
-        const auto scale=role?typed.normal_scale:sources.normal_scale;
-        auto expected=mtoon_normal_map({old[0],old[1],old[2]},scale);
+        const auto *source=role?&binding.roles[size_t(MToonSlot::Normal)]:sources?&sources->normal:nullptr;
+        Vec3 expected{0,0,1};
+        if(source&&source->image){
+          const auto old=sample_source_texture(*source,uv[0],uv[1],false);
+          expected=mtoon_normal_map({old[0],old[1],old[2]},role?typed.normal_scale:sources->normal_scale);
+        }
         Vec3 direction{};
         float covered=0;
         for(const auto &tap:taps){
@@ -2536,7 +2533,7 @@ void check_portable_normal_pair(const std::filesystem::path &path,const SculptOb
         const auto strength=materials[role]->has_emissive_strength?
             materials[role]->emissive_strength.emissive_strength:1.f;
         const std::array background=role?std::array{typed.emission.x*typed.emission_strength,
-            typed.emission.y*typed.emission_strength,typed.emission.z*typed.emission_strength}:object.material.emissive;
+            typed.emission.y*typed.emission_strength,typed.emission.z*typed.emission_strength}:field.material.emissive;
         const auto wanted=coefficients.sample(uv[0],uv[1]).resolve(background,role?typed.emission_strength:1);
         for(size_t c=0;c<3;++c){
           const auto value=light[c]*materials[role]->emissive_factor[c]*strength;
@@ -2558,6 +2555,115 @@ void check_portable_normal_pair(const std::filesystem::path &path,const SculptOb
         angular[0]<=core_bound+.0001&&angular[1]<=typed_bound+.0001&&
         peak[0]>1&&peak[1]>1&&radiance_error[0]<.015*peak[0]&&radiance_error[1]<.015*peak[1],
         "Independent normal and radiance probing agrees with both native materials across the visible UVs");
+}
+
+std::unique_ptr<cgltf_data,decltype(&cgltf_free)> load_paired_glb(const std::filesystem::path &path){
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  const auto parsed=cgltf_parse_file(&options,path.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> model(data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&options,data,path.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->variants_count==1&&
+        std::string_view(data->variants[0].name)=="MToon","Independent reader validates the GLB and its MToon variant");
+  return model;
+}
+
+void check_portable_normal_pair(const std::filesystem::path &path,const SculptObject &object){
+  const auto model=load_paired_glb(path);
+  check(model->meshes[0].primitives_count==1,"Standalone paired Bake emits one shared primitive");
+  compare_portable_normal_pair(model->meshes[0].primitives[0],texture_set_view(object,0));
+}
+
+void paired_member_standard_glb(const std::filesystem::path &out,const std::filesystem::path &fixture){
+  std::filesystem::create_directories(out);
+  const auto file_bytes=[](const std::filesystem::path &path){
+    std::ifstream file(path,std::ios::binary);
+    if(!file)throw std::runtime_error("Missing paired material export file");
+    return std::vector<uint8_t>{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
+  };
+  auto scene=Scene::load(fixture);
+  const auto id=scene.active().id;
+  for(TextureSetId member:{0u,1u}){
+    const auto field=texture_set_view(scene.active(),member);
+    const std::array<float,3> core_light{.24f,.07f,.41f};
+    check(edit_texture_set(scene,id,member,[&](PaintedMesh &paint,Material &material){
+      material.emissive=core_light;
+      auto event=*paint.baked();
+      event.emission_field=BakedEmissionField::generate_compact(paint.resolution(),[&](size_t at){
+        return event.coverage[at]?BakedEmissionSample{{.02f,.13f,.04f},{member?4.f:2.f,.3f,.6f},.6f}:
+                                  BakedEmissionSample{};
+      });
+      for(size_t at=0;at<event.coverage.size();++at)if(event.coverage[at])
+        event.coverage[at]=uint8_t(155+60*(at%paint.resolution())/paint.resolution());
+      paint.clear_bake();
+      paint.install_bake(std::move(event));
+      PaintSettings ink;
+      ink.color={.67f,.53f,.22f,1};
+      Brush brush;
+      brush.from=brush.to={member?0.f:-.7f,0,0};
+      brush.normal={0,0,1};
+      brush.radius=.14f;
+      brush.strength=.6f;
+      paint.begin_stroke();
+      paint.stamp(brush,ink);
+      if(!paint.end_stroke())throw std::runtime_error("Paired fixture paint did not touch the owning member");
+      return true;
+    }),"Each projected member keeps fractional FLOAT Bake and an independent Core background");
+    auto binding=*field.material_bindings;
+    binding.native_reference.emission=core_light;
+    binding.material.parameters.emission={.61f,.48f,.3f};
+    binding.material.parameters.emission_strength=2;
+    if(member){
+      auto image=std::make_shared<Image>(Image{32,16,std::vector<uint8_t>(32*16*4,255)});
+      for(size_t i=0;i<32*16;++i){
+        image->rgba[4*i]=uint8_t(92+i%32);
+        image->rgba[4*i+1]=uint8_t(119+2*(i/32));
+        image->rgba[4*i+2]=249;
+      }
+      binding.roles[size_t(MToonSlot::Normal)].image=std::move(image);
+    }
+    check(bind_texture_set_mtoon(scene,id,member,binding),"The paired material has independently authored HDR output");
+  }
+  const auto before=scene.encode();
+  scene.save(out/"members.dsculpt");
+  Document doc;
+  doc.replace(scene);
+  check(doc.wait_mesh(),"The real multi-member Bake publishes an exportable viewport");
+  const auto standard=out/"members-standard.glb",editable=out/"members-editable.glb";
+  doc.export_asset(standard,AssetExportFormat::Glb).get();
+  doc.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  const auto model=load_paired_glb(standard);
+  const auto &mesh=model->meshes[0];
+  check(mesh.primitives_count==3&&model->materials_count==5,"Two paired members share one mesh alongside an ordinary PBR member");
+  for(size_t member:{0u,1u}){
+    const auto &primitive=mesh.primitives[member];
+    compare_portable_normal_pair(primitive,texture_set_view(scene.active(),member));
+    check(primitive.material->emissive_texture.texture!=primitive.mappings[0].material->emissive_texture.texture,
+          "Core and MToon preserve their independent physical radiance textures");
+  }
+  check(mesh.primitives[2].mappings_count==0&&mesh.primitives[2].material!=mesh.primitives[1].material,
+        "An ordinary PBR sibling preserves its own material and has no MToon mapping");
+  const auto &mixed=mesh.primitives[1].mappings[0].material->normal_texture;
+  check(mixed.has_transform&&mixed.transform.offset[0]==.5f/256&&mixed.transform.offset[1]==.5f/256,
+        "The independently sized intrinsic and Bake grids use the certified shared filter phase");
+  auto restored=extract_native_emission(file_bytes(standard));
+  check(restored&&restored->encode()==before&&Scene::load(editable).encode()==before&&doc.copy_scene().encode()==before,
+        "Native FLOAT and Editable reopen retain the exact owners, paired normals and untouched layers");
+
+  check(edit_texture_set(scene,id,1,[](PaintedMesh &paint,Material &){
+    auto event=*paint.baked();
+    for(size_t at=0;at<event.coverage.size();++at)if(event.coverage[at])event.maps.normal.rgba[4*at+2]=2;
+    paint.clear_bake();
+    paint.install_bake(std::move(event));
+    return true;
+  }),"An additional material carries a direction outside the portable normal envelope");
+  const auto previous=file_bytes(standard);
+  doc.replace(scene);
+  check(doc.wait_mesh()&&refuses([&]{doc.export_asset(standard,AssetExportFormat::Glb).get();},"Core normal within the portable error bound")&&
+        file_bytes(standard)==previous,"An unrepresentable additional member refuses the complete Standard transaction");
+  const auto fallback=out/"members-nonportable-editable.glb";
+  doc.export_asset(fallback,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(fallback).encode()==scene.encode(),"Editable export retains the authored nonportable member exactly");
 }
 
 void refined_mtoon_paired_glb(const std::filesystem::path &out){
@@ -3324,6 +3430,10 @@ int main(int argc,char **argv) try {
   }
   if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-paired-glb"){
     refined_mtoon_paired_glb(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--paired-member-standard-glb"){
+    paired_member_standard_glb(argv[2],argv[3]);
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||
