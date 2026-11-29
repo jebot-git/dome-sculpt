@@ -1,0 +1,81 @@
+{
+  "date": "2026-11-29",
+  "product": "1fedce5ec31c56f09eddfc2e71f1f5c60387bc88",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Two native MToon 1.0 slots with asymmetric back-face Bake images and a third PBR-only slot. The fixture uses FLOAT emission in one MToon slot and RGB8 in the other. Both use GPU isotropic remesh and resolution reduction. Core PBR clips their reversed companions and MToon activates the separate maps.",
+  "release_ctest": {
+    "Arc A770 oneAPI": 9,
+    "headless reference": 9
+  },
+  "profiles": {
+    "plain": {
+      "back_face_probes_per_full_export": 75,
+      "maximum_angle_radians": 0,
+      "sha256_equal_on_Arc_UHD_reference_and_scoped_sanitizers": {
+        "members-guide.dsculpt": "413292b5d8e2e0848574d8bff4672ffcea06222431a32aa62a27df0d4c254f44",
+        "members-remesh.dsculpt": "a5b95b770b34485207f5e8b7961974f2246e2d515fb47ca9584d2f3b30ab0bb9",
+        "members-standard.glb": "9c503a9f8d86b17a9428a0f713d20574e7e3a1dae438e9eeae2175de14b646fd",
+        "members-editable.glb": "30ec757acb0ede16736e313e00221668ede67636fdf550c685d27fbfb29a3ade",
+        "members-one-side-culled.glb": "9a975a8592a72f4d2cbe945a68ad7ad0cce8f51c4739c83a378ee1d88bea8d2b",
+        "members-unrepresentable-editable.glb": "236645e3417754eaa089037b5876f9d47fc3cf36da4ccf787c12cecc37da1db4"
+      }
+    },
+    "affine": {
+      "back_face_probes_per_full_export": 86,
+      "maximum_angle_radians": 0,
+      "sha256_equal_on_Arc_UHD_reference_and_scoped_sanitizers": {
+        "members-guide.dsculpt": "98a764678daf066281523b01cf2a9cdaa37ff697a00e30f44fb68bcd1c6e6f46",
+        "members-remesh.dsculpt": "3ee7d0ee07e8ec02a6bf47ea9482956b73a1e4262149fec5d2299e5da5269502",
+        "members-standard.glb": "632c56e7d4e8a81cb4aec4dbdc9addfdba6ca28b73f01a125fabbeb06b3cc466",
+        "members-editable.glb": "d08aad3de5fef89955ef0d4fd56bb753cf5847ff2615b0d4dcef4df03bbb77ea",
+        "members-one-side-culled.glb": "dafc324c23e5201270b24a85f3a91e66e699d1ef05174e086c355641327e504b"
+      }
+    }
+  },
+  "selected_Arc_Level_Zero_dispatches": {
+    "chart_projection": 21,
+    "remesh_bake_filter": 4,
+    "source_role_filter": 11,
+    "texture_grid_reduction": 4
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "compositor_renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "fixture": "plain, with the edge slider adjusted"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "fixture": "reflected and sheared",
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37
+  },
+  "core_glTF_validation": {
+    "files": 6,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0,
+    "cgltf_checks": "Independent UV probes, exact per-slot winding reversal, shared tangents, opposite normals, isolated culling and native reopen of the affine FLOAT package."
+  },
+  "scoped_ASan_UBSan": {
+    "cases": 2,
+    "leak_detection": true,
+    "instrumented_units": [
+      "tests/key-mirror-refinement.cpp",
+      "src/export.cpp",
+      "src/emission-package.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-set-resample.cpp"
+    ]
+  },
+  "transaction_refusal": "A back-face image outside the portable normal envelope preserves the prior Standard GLB bytes. Editable GLB restores the complete unsupported field.",
+  "remaining": [
+    "The plain fixture at a 50 mm edge length exceeds the existing intrinsic two-sided normal-frame bound. The desktop qualification uses a longer edge length.",
+    "Historical guides with independent PBR colour",
+    "Raw multi-slot import",
+    "Physical headset testing and native AMD/NVIDIA qualification"
+  ]
+}

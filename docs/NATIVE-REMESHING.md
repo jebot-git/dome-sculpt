@@ -158,6 +158,7 @@ reversed companion to each visible two-sided slot in the MToon variant.
 The Core PBR view clips those companions, and the original material slots
 keep their identities. The FLOAT package validates emitted corners and UVs
 in the actual affine geometry convention.
+[Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 
 Prepared PBR slots can resolve their retained paint, normal and FLOAT fields
 into writable grids. Editable GLB restores the entire material collection.

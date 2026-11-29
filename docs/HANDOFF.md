@@ -106,6 +106,7 @@ FLOAT package validates the material corners in the affine export frame.
 Raw multi-slot imports and fields with separate polygon corner colours need
 their own source adapters.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)
+[Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
