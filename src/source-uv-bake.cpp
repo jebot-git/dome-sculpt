@@ -246,6 +246,8 @@ void validate(const SourceUvBakeInput&i,const SourceUvBakeOptions&o,bool allow_e
               bool preserve_bake=false){
  if(o.cancelled&&o.cancelled())throw std::runtime_error("Source UV bake cancelled");
  if(!i.paint)throw std::invalid_argument("Source UV input requires its actual original paint");
+ if(i.paint->baked()&&i.paint->baked()->maps.mtoon_back_normal)
+   throw std::invalid_argument("UV reprojection requires a transfer for both MToon Bake sides");
  if(i.paint->baked()&&i.paint->baked()->resolved_normal_override)
    throw std::invalid_argument("UV changes need an independent resolved Bake normal transfer");
  if(preserve_bake&&!same_independent_grid(i,o,true))

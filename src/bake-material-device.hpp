@@ -12,7 +12,7 @@ struct PaintSourceTexture;
 namespace paint_compute {class MaterialAtlas;}
 namespace detail {class PaintOverlayPacket;}
 namespace detail::bake_material {
-enum Role { Color, Orm, Emission, Occlusion, PbrColor, TangentNormal, MToonNormal, RoleCount };
+enum Role { Color, Orm, Emission, Occlusion, PbrColor, TangentNormal, MToonNormal, MToonBackNormal, RoleCount };
 inline constexpr size_t batch_capacity=8192;
 
 struct ImageInput {
@@ -28,15 +28,15 @@ struct Parameters {
 using Uv=std::array<float,2>;
 inline constexpr uint8_t no_coordinate=UINT8_MAX;
 struct CoordinateLayout {
-  uint8_t roles[RoleCount]{no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate};
+  uint8_t roles[RoleCount]{no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate,no_coordinate};
   uint8_t paint=no_coordinate,high=no_coordinate,count=0;
 };
 struct ResultLayout {
   unsigned stride;
-  bool emission,pbr,normal,baked_normal,mtoon_normal,baked_mtoon_normal;
+  bool emission,pbr,normal,baked_normal,mtoon_normal,baked_mtoon_normal,mtoon_back_normal;
   unsigned channel_count() const noexcept {
     return 8+3*unsigned(emission)+4*(unsigned(pbr)+unsigned(normal)+unsigned(baked_normal)+
-        unsigned(mtoon_normal))+3*unsigned(baked_mtoon_normal);
+        unsigned(mtoon_normal)+unsigned(mtoon_back_normal))+3*unsigned(baked_mtoon_normal);
   }
 };
 struct TransferLayout {
@@ -46,7 +46,7 @@ struct TransferLayout {
 struct Values {
   float color[4],emission[3],roughness,metallic,occlusion;
   float pbr[4],normal[4];
-  float baked_normal[4],mtoon_normal[4],baked_mtoon_normal[3];
+  float baked_normal[4],mtoon_normal[4],baked_mtoon_normal[3],mtoon_back_normal[4];
   uint32_t invalid;
 };
 

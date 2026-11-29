@@ -555,7 +555,8 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   // layout scratch before allocating, including retained morph/frame payload.
   const uint64_t preview_bytes=(native_attributes||prepared||
       (capture_material&&(canonical||domain||framed_bake)&&object.painted->color_projection()))?
-      uint64_t(object.painted->resolution())*object.painted->resolution()*4*12:0;
+      uint64_t(object.painted->resolution())*object.painted->resolution()*4*
+          (event&&event->maps.mtoon_back_normal?13:12):0;
   const uint64_t capture_bytes=preview_bytes+set.storage_bytes()+
       corners*(3*sizeof(uint32_t)+2*(sizeof(Vec3)+sizeof(std::array<float,4>)+sizeof(NormalBakeVertex)))+
       (retained?retained->storage_bytes():0)+(canonical_uv?canonical_uv->storage_bytes():0)+
@@ -584,6 +585,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     if(field)field->validate();
   }
   std::shared_ptr<const PaintNormalProjection> current_normals;
+  std::shared_ptr<const Image> current_back_normal;
   if(prepared){
     if(preparation->uv_reprojection)preparation->uv_reprojection->validate(true,options.cancelled);
     if(preparation->sampling_domain){
@@ -599,6 +601,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     // without asking unrelated material images to composite through UV0.
     current_normals=SourceNormalPreparationAccess::resolved(*object.painted,options.cancelled);
     current_normals->validate(object.painted->resolution());
+    current_back_normal=SourceNormalPreparationAccess::resolved_mtoon_back(*object.painted,options.cancelled);
   }
   auto paired_maps=capture_material&&(canonical||domain||framed_bake||original_prepared)?
       paired_bake_maps(object,options.cancelled):nullptr;
@@ -696,6 +699,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
       }
       if(has_tangent[0])images[0].image=current_normals->pbr;
       if(has_tangent[1]&&typed->parameters.normal_enabled)images[1].image=current_normals->mtoon;
+      if(images[1].image)images[2].image=current_back_normal;
       if(images[0].image||images[1].image)
         bake_images=std::make_shared<const SourceBakeNormalResolver::NormalImages>(std::move(images));
     }
@@ -710,7 +714,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     };
   }
   auto sample=[immutable,coordinates=std::move(coordinates),typed,typed_role,has_tangent,prepared,
-      current_normals,prepared_coordinates,field,canonical_uv,native_normal=std::move(native_normal),domain,
+      current_normals,current_back_normal,prepared_coordinates,field,canonical_uv,native_normal=std::move(native_normal),domain,
       source8=std::move(source8)](uint32_t triangle,std::array<float,3> bary,bool mtoon_back,
           const SourceBakeNormalResolver::FilteredTextures *filtered,bool intrinsic_only){
     coordinates.stop();const std::array<double,3> weights{bary[0],bary[1],bary[2]};std::array<Vec3,2> result;
@@ -759,11 +763,11 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
       auto view=role==0?coordinates.maps->normal:typed_role;const bool enabled=role==0||typed->parameters.normal_enabled;
       if(prepared){
         view={};view.wrap_s=view.wrap_t=33071;view.min_filter=view.mag_filter=9729;
-        view.image=role==0?current_normals->pbr:current_normals->mtoon;
+        view.image=role==0?current_normals->pbr:back&&current_back_normal?current_back_normal:current_normals->mtoon;
       }
       if(enabled&&view.image){
         const auto value=[&] {
-          if(filtered)return (*filtered)[role];
+          if(filtered)return (*filtered)[back&&current_back_normal?2:role];
           auto uv=prepared?prepared_coordinates(unsigned(role),triangle,bary):coordinates.coordinates(triangle,bary,
               role==0?view.texcoord:mtoon_coordinate(typed->textures[size_t(MToonSlot::Normal)]),role!=0);
           if(role&&!prepared)uv=mtoon_uv(*typed,MToonSlot::Normal,uv,0);

@@ -264,6 +264,7 @@ struct CompositeRetention {
     auto found=std::find_if(entries.begin(),entries.end(),[&](auto &e){return e.maps.get()==maps.get();});
     if(found!=entries.end()){found->deferred_standard=false;entries.splice(entries.begin(),entries,found);return;}
     Entry entry;entry.maps=maps;entry.token=token;entry.factors=factors;entry.use=use;entry.derived=(maps->overlay?maps->overlay->storage_bytes():0)+maps->color.rgba.size()+maps->metal_rough.rgba.size()+maps->emission.rgba.size()+maps->normal.rgba.size()+maps->mtoon_normal.rgba.size()+maps->color_coverage.rgba.size()+maps->baked_normal.rgba.size()+maps->baked_coverage.rgba.size()+maps->emission_coverage.rgba.size()+maps->pbr_color.rgba.size();
+    if(maps->mtoon_back_normal)entry.derived+=maps->mtoon_back_normal->rgba.size();
     entry.base=maps->baked_base.get();
     // The native packet's storage already accounts for its exact baked base.
     if (use == CompositeUse::NativeEmission && maps->overlay &&
@@ -1945,7 +1946,7 @@ std::shared_ptr<const TextureMaps> detail::PolygonSurfacePaintCodec::preview(con
   const bool physical=overlay_uses_float_emission(*packet)||hdr(material.emissive)||binding->physical_emission||hdr(binding->native_reference.emission);
   auto detached=physical?EmissionExportAccess::without_emission(paint):paint.snapshot();
   for(auto&layer:detached->layers_)layer.emission_tiles.clear();
-  if(detached->baked_){auto material_bake=std::make_shared<BakedTextures>(*detached->baked_);material_bake->normal_field.reset();material_bake->maps.normal={};material_bake->maps.mtoon_normal={};material_bake->normal_interpretation=BakedNormalInterpretation::CanonicalMikk;detached->baked_=std::move(material_bake);}
+  if(detached->baked_){auto material_bake=std::make_shared<BakedTextures>(*detached->baked_);material_bake->normal_field.reset();material_bake->maps.normal={};material_bake->maps.mtoon_normal={};material_bake->maps.mtoon_back_normal.reset();material_bake->normal_interpretation=BakedNormalInterpretation::CanonicalMikk;detached->baked_=std::move(material_bake);}
   auto safe=material;if(physical)safe.emissive={};
   // Only colour/ORM/emission use this original-grid composite. The full genuine
   // normal field remains separately owned and is evaluated by the typed range.
@@ -3170,7 +3171,7 @@ struct PolygonPaintAccess {
                                                         BakedNormalInterpretation::CanonicalMikk;
     if(prior.color_interpretation!=BakedColorInterpretation::ResolvedPbr||
        prior.normal_interpretation!=interpretation||
-       prior.normal_authority||prior.normal_field||
+       prior.normal_authority||prior.normal_field||prior.maps.mtoon_back_normal||
        !source.color_projection_||
        (source.normal_projection_?source.normal_projection_->version!=1:!prior.maps.mtoon_normal.rgba.empty()))
       throw std::invalid_argument("Polygon Bake transfer needs the prepared PBR channels on the original writable grid");
@@ -3365,6 +3366,27 @@ std::shared_ptr<const PaintNormalProjection> SourceNormalPreparationAccess::reso
   }
   auto result=std::make_shared<PaintNormalProjection>();result->pbr=std::move(pbr);result->mtoon=std::move(toon);
   result->validate(r);stop();return result;
+}
+std::shared_ptr<const Image> SourceNormalPreparationAccess::resolved_mtoon_back(
+    const PaintedMesh &paint,const std::function<bool()> &cancelled) {
+  const auto &bake=paint.baked_;
+  if(!bake||!bake->maps.mtoon_back_normal)return {};
+  if(!paint.normal_projection_||paint.normal_projection_->version!=1)
+    throw std::invalid_argument("MToon back-face normals require their prepared writable atlas");
+  auto image=std::make_shared<Image>(*paint.normal_projection_->mtoon);
+  const auto &detail=*bake->maps.mtoon_back_normal;
+  const auto decode=[](const uint8_t *p){return Vec3{unit(p[0])*2-1,unit(p[1])*2-1,unit(p[2])*2-1};};
+  for(size_t at=0;at<paint.surface_->padding.size();++at){
+    if((at&1023)==0)paint_compute::checkpoint(cancelled);
+    const auto owner=paint.surface_->padding[at];
+    if(owner<0)continue;
+    const auto amount=unit(bake->coverage[size_t(owner)]);
+    auto *pixel=image->rgba.data()+at*4;
+    const auto mixed=decode(pixel)*(1-amount)+decode(detail.rgba.data()+size_t(owner)*4)*amount;
+    const auto n=length(mixed)>1e-8f?normalized(mixed):Vec3{0,0,1};
+    pixel[0]=byte(n.x*.5f+.5f);pixel[1]=byte(n.y*.5f+.5f);pixel[2]=byte(n.z*.5f+.5f);pixel[3]=255;
+  }
+  return image;
 }
 void SourceNormalPreparationAccess::replace_initial_pbr(PaintedMesh &paint,std::shared_ptr<const Image> pbr) {
   if(paint.editing_||!paint.normal_projection_||paint.normal_projection_->version!=1||paint.baked_)
@@ -3626,6 +3648,13 @@ void BakedTextures::validate(uint32_t resolution,bool independent_normal_grid) c
       (maps.normal.rgba.empty()||color_interpretation!=BakedColorInterpretation::VertexComponent))||
      (normal_interpretation==BakedNormalInterpretation::PreparedAttributes&&maps.normal.rgba.empty()!=maps.mtoon_normal.rgba.empty()))
     throw std::invalid_argument("Baked normal interpretation is incomplete");
+  if(maps.mtoon_back_normal){
+    const auto &image=*maps.mtoon_back_normal;
+    if(normal_interpretation!=BakedNormalInterpretation::PreparedAttributes||maps.mtoon_normal.rgba.empty()||
+       normal_authority||normal_field||image.width!=resolution||image.height!=resolution)
+      throw std::invalid_argument("MToon back-face normals need their prepared Bake and writable grid");
+    image.validate();
+  }
   if(normal_authority){
     if(normal_interpretation!=BakedNormalInterpretation::PreparedAttributes||
        maps.normal.rgba.empty()||maps.mtoon_normal.rgba.empty())
@@ -3657,7 +3686,8 @@ void BakedTextures::validate(uint32_t resolution,bool independent_normal_grid) c
   }
 }
 size_t BakedTextures::storage_bytes() const {
-  return maps.color.rgba.size() + maps.metal_rough.rgba.size() +
+  return (maps.mtoon_back_normal?maps.mtoon_back_normal->rgba.size():0)+
+         maps.color.rgba.size() + maps.metal_rough.rgba.size() +
          maps.emission.rgba.size() + maps.normal.rgba.size() + maps.mtoon_normal.rgba.size()+maps.pbr_color.rgba.size() + coverage.size()+(normal_field?normal_field->retained_bytes():0)+(emission_field?emission_field->storage_bytes():0);
 }
 size_t PaintedMesh::storage_bytes() const {
@@ -3999,6 +4029,8 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
     }
   }
   const auto &from = read ? *read : source;
+  if(from.baked_&&from.baked_->maps.mtoon_back_normal)
+    throw std::invalid_argument("Retopology requires a transfer for both MToon Bake sides");
   const bool prepared_toon=prepared_toon_frames && source_object && mapped_roles && from.normal_projection_ &&
       source_object->material_bindings && source_object->material_bindings->has_mtoon;
   const bool wrap_imported_paint=source_object && source_object->appearance;
@@ -4326,7 +4358,8 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
         original_filter.emplace(original_roles,capacity,0,transfer);
         capacity=original_filter->capacity();
       } else if(resolved_bake){
-        if(resolved_toon_frames)resolved_images=*resolved_toon_frames->bake_normal_images();
+        if(resolved_toon_frames)
+          std::copy_n(resolved_toon_frames->bake_normal_images()->begin(),resolved_images.size(),resolved_images.begin());
         else for(size_t role=0;role<resolved_images.size();++role){
           auto &view=resolved_images[role];
           view.image=std::shared_ptr<const Image>(bake,role?&bake->maps.mtoon_normal:&bake->maps.normal);
@@ -5373,6 +5406,12 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
     if(paint.baked_->normal_interpretation!=incoming.normal_interpretation)
       throw std::invalid_argument("Different normal interpretations require explicit source-retaining conversion");
     auto merged = *paint.baked_;
+    std::shared_ptr<Image> back;
+    if(merged.maps.mtoon_back_normal||incoming.maps.mtoon_back_normal){
+      back=std::make_shared<Image>(merged.maps.mtoon_back_normal?*merged.maps.mtoon_back_normal:
+          merged.maps.mtoon_normal.rgba.empty()?blank_image(paint.resolution(),true):merged.maps.mtoon_normal);
+      merged.maps.mtoon_back_normal=back;
+    }
     const bool resolved=merged.resolved_normal_override;
     merged.normal_field=incoming.normal_field;
     if(canonical_pair&&merged.maps.mtoon_normal.rgba.empty())
@@ -5437,6 +5476,13 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
           merged.maps.mtoon_normal.rgba[at]=byte(((x*a+y*b*(1-a))/coverage)*.5f+.5f);
         }
         if(canonical_pair)merged.maps.mtoon_normal.rgba[i*4+3]=255;
+      }
+      if(back&&!incoming.maps.mtoon_normal.rgba.empty()){
+        const auto &next=incoming.maps.mtoon_back_normal?*incoming.maps.mtoon_back_normal:incoming.maps.mtoon_normal;
+        for(size_t c=0;c<4;++c){
+          const auto at=i*4+c;
+          back->rgba[at]=byte((unit(next.rgba[at])*a+unit(back->rgba[at])*b*(1-a))/coverage);
+        }
       }
       merged.coverage[i] = byte(coverage);
     }
@@ -6554,6 +6600,7 @@ PaintedMesh::build_composite(const Material &material,const std::function<bool()
     }
   }
   if(normal_projection_ && normal_projection_->version==1 && baked_ && !baked_->maps.normal.rgba.empty()) {
+    maps->mtoon_back_normal=SourceNormalPreparationAccess::resolved_mtoon_back(*this,cancelled);
     if(baked_->normal_interpretation!=BakedNormalInterpretation::PreparedAttributes)
       throw std::logic_error("Prepared normal model cannot reinterpret historical canonical pixels");
     for(size_t at=0;at<size_t(r)*r;++at){
@@ -6981,6 +7028,10 @@ nlohmann::json PaintedMesh::encode_impl(PaintImageArchive *archive,NormalSamplin
       }else if(baked_->normal_interpretation==BakedNormalInterpretation::PreparedAttributes){
         field["version"]=3;field["normal_interpretation"]="prepared-attributes-v1";
         field["mtoon_normal"]=nlohmann::json::binary(baked_->maps.mtoon_normal.rgba);
+        if(baked_->maps.mtoon_back_normal){
+          field["normal_interpretation"]="prepared-attributes-two-sided-v1";
+          field["mtoon_back_normal"]=nlohmann::json::binary(baked_->maps.mtoon_back_normal->rgba);
+        }
       }else if(!baked_->maps.mtoon_normal.rgba.empty()){
         if(surface_diagnostics().policy!=PaintUvPolicy::Strict||
            (sampling&&(sampling->version()!=1||!valid_paint_sampling_attachment())))
@@ -7388,6 +7439,7 @@ std::shared_ptr<PaintedMesh> PaintedMesh::decode_impl(const nlohmann::json &inpu
       const bool floating=v.at("version")==6;
       const bool retained=baked_version==4;
       const bool layered=baked_version==5;
+      const auto back_normals=detail::baked_mtoon_back_preflight(v,result->resolution(),baked_version);
       if(layered){
         (void)detail::BakedNormalArchive::reader();
         if(!v.contains("normal_field")||v.at("normal_interpretation")!="independent-baked-field-v1"||result->normal_projection_)
@@ -7440,11 +7492,13 @@ std::shared_ptr<PaintedMesh> PaintedMesh::decode_impl(const nlohmann::json &inpu
           baked.resolved_normal_override=kind=="native-resolved-paired-mikk-v1";
         }
         else {
-          if(!kind.is_string()||kind.get_ref<const std::string&>()!=(retained?"retained-field-metadata-v1":"prepared-attributes-v1"))
+          if(!kind.is_string()||kind.get_ref<const std::string&>()!=(retained?"retained-field-metadata-v1":
+              back_normals?"prepared-attributes-two-sided-v1":"prepared-attributes-v1"))
             throw std::runtime_error("Unknown baked normal interpretation");
           baked.normal_interpretation=BakedNormalInterpretation::PreparedAttributes;
         }
         auto normal=bytes("mtoon_normal",size_t(r)*r*4,true);if(!normal.empty())baked.maps.mtoon_normal={r,r,std::move(normal)};
+        if(back_normals)baked.maps.mtoon_back_normal=std::make_shared<const Image>(Image{r,r,bytes("mtoon_back_normal",back_normals)});
       }
       if(layered){
         const auto &reference=v.at("normal_field");

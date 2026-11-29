@@ -12,7 +12,11 @@
 #include "dome/texture-sets.hpp"
 #include "import-authoring-fixtures.hpp"
 #include "source4-baked.hpp"
+#include "source-bake-normal.hpp"
 #include "source-skin-world.hpp"
+#ifdef DOME_TEST_DEVICE_BAKE
+#include "bake-material-input.hpp"
+#endif
 #include <iostream>
 
 namespace {
@@ -28,6 +32,40 @@ void settled(Document &document) {
   if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
     throw std::runtime_error("Source rig Bake worker: "+document.frame().state->error);
 }
+#ifdef DOME_TEST_DEVICE_BAKE
+void verify_device_normal_sampling(const SculptObject &object) {
+  using namespace detail::bake_material;
+  const auto normals=detail::source_bake_normals(object,{});
+  check(normals.bake_normal_images()&&normals.bake_normal_images()->at(2).image,
+        "The Bake donor owns a distinct MToon back-face image");
+  const BakeMaterial material;
+  const MaterialInput input(material,false,nullptr,false,nullptr,nullptr,false,nullptr,&normals);
+  auto device=upload(input.images,input.parameters,input.transfer);
+  const auto count=uint32_t(object.painted->mesh().indices.size()/3);
+  constexpr std::array<float,3> weights{.19f,.37f,.44f};
+  std::vector<Uv> coordinates(size_t(count)*input.transfer.coordinates.count);
+  std::vector<Values> values(count);
+  for(uint32_t face=0;face<count;++face){
+    const size_t columns=input.transfer.coordinates.count;
+    input.coordinates(object.painted->mesh(),face,weights,{},{},{},
+                      std::span(coordinates).subspan(size_t(face)*columns,columns));
+  }
+  device->read(coordinates,values,{});
+  bool separate=false;
+  for(uint32_t face=0;face<count;++face){
+    const auto &value=values[face];
+    detail::SourceBakeNormalResolver::FilteredTextures filtered;
+    std::ranges::copy(value.normal,filtered[0].begin());
+    std::ranges::copy(value.mtoon_normal,filtered[1].begin());
+    std::ranges::copy(value.mtoon_back_normal,filtered[2].begin());
+    if(value.invalid||length(normals.with_filtered_textures(face,weights,filtered,true)[1]-
+                             normals(face,weights,true)[1])>1e-5f)
+      throw std::runtime_error("GPU Bake back-face sampling differs from the direct filtered normal");
+    separate|=filtered[1]!=filtered[2];
+  }
+  check(separate,"GPU Bake reads the distinct back-face image and reproduces its filtered direction");
+}
+#endif
 void verify_portable_pose(const ImportedAsset &asset,const ImportedPrimitive &primitive,
                           size_t node_index,const Scene &scene) {
   const auto &node=asset.nodes.at(node_index);
@@ -491,14 +529,21 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
       const auto normal=prepare_source_normals(normal_input);
       converted_history=normal.paint;
       const auto &converted=*converted_history->baked();
+#ifdef DOME_TEST_DEVICE_BAKE
+      auto prepared_object=object;
+      prepared_object.material_bindings=normal.material_bindings;
+      prepared_object.painted=normal.paint;
+      verify_device_normal_sampling(prepared_object);
+#endif
       check(normal.converted&&normal.material_bindings->normal_preparation->original_paint->baked()==result&&
-            normal.material_bindings->normal_preparation->receipt.version==2&&
+            normal.material_bindings->normal_preparation->receipt.version==3&&
             converted.normal_interpretation==BakedNormalInterpretation::PreparedAttributes&&
             converted.maps.color.rgba==result->maps.color.rgba&&
             converted.maps.pbr_color.rgba==result->maps.pbr_color.rgba&&
             converted.maps.metal_rough.rgba==result->maps.metal_rough.rgba&&
             converted.maps.normal.rgba!=result->maps.normal.rgba&&
             converted.maps.mtoon_normal.rgba!=result->maps.mtoon_normal.rgba&&
+            converted.maps.mtoon_back_normal&&converted.maps.mtoon_back_normal->rgba!=converted.maps.mtoon_normal.rgba&&
             converted.coverage==result->coverage&&converted.emission_field==result->emission_field&&
             converted_history->layers().front().tiles==object.painted->layers().front().tiles,
             "Converting historical normals leaves coverage, both color planes, ORM, FLOAT emission and editable tiles exact");
@@ -516,7 +561,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
       bool filtered_error=false;
       try{(void)prepare_source_normals(normal_input,tight);}
       catch(const std::invalid_argument &error){
-        filtered_error=std::string_view(error.what()).find("front-face filtered normal")!=std::string_view::npos;
+        filtered_error=std::string_view(error.what()).find("filtered normal exceeds tolerance")!=std::string_view::npos;
       }
       check(filtered_error&&normal_input.paint->baked()==result,
             "A tolerance that admits the texel-center conversion rejects an excessive filtered error without mutating paint");
@@ -560,12 +605,16 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
     const auto same_pixel=[](const Image &a,const Image &b,size_t i){
       return std::equal(a.rgba.data()+4*i,a.rgba.data()+4*i+4,b.rgba.data()+4*i);
     };
-    size_t preserved=0;
+    size_t preserved=0,updated=0;
+    check(bool(baked->maps.mtoon_back_normal),"Partial Bake retains the separately resolved MToon back-face plane");
     for(size_t i=0;i<prior.coverage.size();++i){
+      if(baked->coverage[i]==255&&!same_pixel(baked->maps.color,prior.maps.color,i)&&
+         same_pixel(baked->maps.mtoon_normal,*baked->maps.mtoon_back_normal,i))++updated;
       if(!prior.coverage[i]||!same_pixel(baked->maps.color,prior.maps.color,i))continue;
       const auto a=baked->emission_field->texel(i),b=prior.emission_field->texel(i);
       if(baked->coverage[i]==prior.coverage[i]&&same_pixel(baked->maps.normal,prior.maps.normal,i)&&
          same_pixel(baked->maps.mtoon_normal,prior.maps.mtoon_normal,i)&&
+         same_pixel(*baked->maps.mtoon_back_normal,*prior.maps.mtoon_back_normal,i)&&
          same_pixel(baked->maps.metal_rough,prior.maps.metal_rough,i)&&
          a.absolute==b.absolute&&a.legacy==b.legacy&&a.coverage==b.coverage)
         ++preserved;
@@ -573,6 +622,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
     std::cout<<"HISTORICAL_NORMAL_REBAKE projected="<<report.projected<<" inherited="<<report.preserved_misses<<std::endl;
     check(report.preserved_misses>500&&preserved>=report.preserved_misses,
           "Partial rebake preserves both converted historical normal roles and all other channels where projection misses");
+    check(updated>=report.projected,"New Bake coverage writes the normal into both faces of all reached texels");
   }
   if(intrinsic_normal){
     const auto normal=after.painted->normal_projection();

@@ -72,6 +72,13 @@ inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBi
   const auto normal=paint?paint->normal_projection():nullptr;
   const auto color_recipe=binding?binding->color_preparation:nullptr;
   const auto normal_recipe=binding?binding->normal_preparation:nullptr;
+  if(paint&&paint->baked()){
+    const bool back=bool(paint->baked()->maps.mtoon_back_normal);
+    const bool two_sided=normal_recipe&&normal_recipe->receipt.version==3&&!paint->baked()->maps.normal.rgba.empty();
+    if(back!=two_sided||(back&&(!binding->has_mtoon||binding->material.version()!=MToonVersion::V1||
+        !prepared_original_normals(paint,binding,appearance))))
+      throw std::invalid_argument("MToon back-face normals lost their original two-sided Bake authority");
+  }
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
      !paint->baked()->maps.mtoon_normal.rgba.empty()){
     const bool original=paint->source_sampling_prepared()&&paint->valid_source_sampling_attachment()&&

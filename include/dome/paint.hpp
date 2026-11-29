@@ -79,6 +79,8 @@ struct TextureMaps {
   // Scene39 current surface field. Independent from colour/F32 grid sampling;
   // a generic baked-normal/source-frame interpretation cannot replace it.
   std::shared_ptr<const detail::PolygonSurfacePreview> polygon_surface;
+  // Prepared MToon1 back-face directions on the same writable atlas.
+  std::shared_ptr<const Image> mtoon_back_normal;
 };
 enum class BakedColorInterpretation { VertexComponent, ResolvedPbr };
 enum class BakedNormalInterpretation { CanonicalMikk, PreparedAttributes, NativeAttributes };

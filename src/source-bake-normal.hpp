@@ -20,8 +20,8 @@ struct SourceBakeNormalOptions {
 // Only the capture function can pair a resolver with prepared material data.
 class SourceBakeNormalResolver {
 public:
- using FilteredTextures=std::array<std::array<float,4>,2>;
- using NormalImages=std::array<PaintSourceTexture,2>;
+ using FilteredTextures=std::array<std::array<float,4>,3>;
+ using NormalImages=std::array<PaintSourceTexture,3>;
  SourceBakeNormalResolver()=default;
  explicit operator bool() const noexcept { return bool(sample_)||bool(native_mtoon_); }
  std::array<Vec3,2> operator()(uint32_t triangle,std::array<float,3> bary,bool mtoon_back=false) const {

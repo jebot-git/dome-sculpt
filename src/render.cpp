@@ -162,7 +162,7 @@ struct SurfaceRenderer::TextureState {
     std::array<bool,4> packed_srgb{true,true,true,false};
     MToonSourcePacks::Inputs packed_inputs;
     std::shared_ptr<const detail::PaintOverlayPacket> overlay;
-    bool derived=false,shade_alias=false,baked_normal=false,native_emission=false;
+    bool derived=false,shade_alias=false,baked_normal=false,native_emission=false,back_normal=false;
   };
   static bool native_float(const Material &material,const TextureMaps *maps,
       const SourceMaterialBindings *binding) noexcept {
@@ -556,6 +556,10 @@ struct SurfaceRenderer::TextureState {
           if(maps->normal_projection&&maps->normal_projection->version==2){const auto &p=*maps->normal_projection;
             image=maps->baked_base&&!maps->baked_base->maps.normal.rgba.empty()?p.sampling_domain->resolved_mtoon:p.mtoon;}
           slot(2,std::move(image),view,false);
+          if(maps->mtoon_back_normal){
+            slot(15,maps->mtoon_back_normal,view,false);
+            toon.back_normal=true;
+          }
         }
         if(toon.derived){
           maps->color_coverage.validate();maps->emission_coverage.validate();
@@ -1120,7 +1124,7 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     glUniform1i(glGetUniformLocation(program_,"prepared_pbr_frame"),0);
     glUniform1i(glGetUniformLocation(program_,"paint_domain"),bool(r.paint_sampling_attachment)||(r.textures&&r.textures->overlay&&r.textures->overlay->original_uv0()));
     glUniform1i(glGetUniformLocation(program_,"retained_normal_domain"),r.textures&&r.textures->normal_projection&&r.textures->normal_projection->version==2);
-    glUniform1i(glGetUniformLocation(program_,"mt_mode"),1);glUniform1i(glGetUniformLocation(program_,"mt_outline"),outline);glUniform1i(glGetUniformLocation(program_,"mt_baked_normal"),t.baked_normal);glUniform4fv(glGetUniformLocation(program_,"mt[0]"),12,u[0].data());
+    glUniform1i(glGetUniformLocation(program_,"mt_mode"),1);glUniform1i(glGetUniformLocation(program_,"mt_outline"),outline);glUniform1i(glGetUniformLocation(program_,"mt_baked_normal"),t.back_normal?2:int(t.baked_normal));glUniform4fv(glGetUniformLocation(program_,"mt[0]"),12,u[0].data());
     glUniform1iv(glGetUniformLocation(program_,"mt_present[0]"),16,present.data());glUniform1iv(glGetUniformLocation(program_,"mt_coord[0]"),16,coordinates.data());glUniform1iv(glGetUniformLocation(program_,"mt_derived[0]"),16,derived.data());glUniform1iv(glGetUniformLocation(program_,"mt_channel[0]"),16,channels.data());
     glUniform2fv(glGetUniformLocation(program_,"mt_offset[0]"),16,offsets.data());glUniform2fv(glGetUniformLocation(program_,"mt_scale[0]"),16,scales.data());glUniform1fv(glGetUniformLocation(program_,"mt_rotation[0]"),16,rotations.data());glUniform3fv(glGetUniformLocation(program_,"mt_pbr_x[0]"),2,pbrx.data());glUniform3fv(glGetUniformLocation(program_,"mt_pbr_y[0]"),2,pbry.data());
     glUniform3fv(glGetUniformLocation(program_,"mt_effective_emission"),1,effective_emission.data());

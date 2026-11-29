@@ -1156,6 +1156,7 @@ Scene Scene::decode_owning(const nlohmann::json &j,
       if(paint.contains("normal_projection")&&version<15)throw std::invalid_argument("Prepared normal projection requires Scene15");
       if(paint.contains("baked")&&!shared&&paint.at("baked").at("version")!=1){
         const auto &baked=paint.at("baked");const auto bv=detail::baked_legacy_version(baked,baked_emission);
+        storage+=detail::baked_mtoon_back_preflight(baked,uint32_t(r),bv);
         if(bv==2||((bv==3||bv==5)&&(baked.contains("pbr_color")||baked.contains("color_interpretation")))){
           if(version<10||!baked.at("pbr_color").is_binary())throw std::runtime_error("Resolved baked PBR requires scene10");
           storage+=baked.at("pbr_color").get_binary().size();

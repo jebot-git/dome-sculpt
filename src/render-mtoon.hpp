@@ -135,8 +135,8 @@ vec3 N=dome_mtoon_unit(source_frame==1?source_n:geometric);float mask=mt_scalar(
 vec2 normalUV=retained_normal_domain==1?normal_coordinates.zw:mt_fragment_uv(2,texcoord,texcoord1,N,V,mask),a=dFdx(normalUV),b=dFdy(normalUV);vec3 dx=dFdx(world),dy=dFdy(world);
 float determinant=a.x*b.y-a.y*b.x;vec4 tangent=vec4(1,0,0,1);bool valid=abs(determinant)>1e-8*max(length(a)*length(b),1e-20);
 if(valid){vec3 T=(dx*b.y-dy*a.y)/determinant,B=(dy*a.x-dx*b.x)/determinant;T=dome_mtoon_unit(T-N*dot(N,T));tangent=vec4(T,dot(cross(N,T),B)<0?-1:1);}
-if(mt_baked_normal==0){
-if(source_frame==1){N=mt_source_normal(mt_read(2,normalUV).rgb);if(mt[8].x<.5)N=dome_mtoon_facing_normal(0,N,V,gl_FrontFacing,mt_outline==1);}
+if(mt_baked_normal!=1){
+if(source_frame==1){vec3 normalSample=mt_baked_normal==2&&!gl_FrontFacing?texture(tex15,normalUV).rgb:mt_read(2,normalUV).rgb;N=mt_source_normal(normalSample);if(mt[8].x<.5)N=dome_mtoon_facing_normal(0,N,V,gl_FrontFacing,mt_outline==1);}
 else if(valid)N=dome_mtoon_material_normal(mt,N,tangent,mt_read(2,normalUV).rgb,V,gl_FrontFacing,mt_outline==1);
 else N=dome_mtoon_facing_normal(int(mt[8].x),N,V,gl_FrontFacing,mt_outline==1);
 }else{

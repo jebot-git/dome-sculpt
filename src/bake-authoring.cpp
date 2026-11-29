@@ -953,6 +953,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   textures.maps = std::move(result.maps);
   textures.emission_field=std::move(result.emission_field);
   textures.maps.normal = std::move(result.normal);
+  if(prepared_normals&&!canonical_attributes&&target.material_bindings->normal_preparation->receipt.version==3&&
+     !textures.maps.mtoon_normal.rgba.empty())
+    textures.maps.mtoon_back_normal=std::make_shared<const Image>(textures.maps.mtoon_normal);
   textures.coverage.reserve(result.coverage.size());
   for (auto c : result.coverage) textures.coverage.push_back(c==1 || c==2 ? 255 : 0);
   auto painting = target.painted->snapshot();

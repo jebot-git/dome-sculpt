@@ -45,10 +45,22 @@ inline unsigned baked_legacy_version(const nlohmann::json &b,
     if(key!="version"&&key!="base_version"&&key!="float_emission"&&
        key!="color"&&key!="orm"&&key!="emission"&&key!="normal"&&key!="coverage"&&
        key!="color_interpretation"&&key!="pbr_color"&&key!="normal_interpretation"&&
-       key!="mtoon_normal"&&key!="normal_authority"&&key!="normal_field")
+       key!="mtoon_normal"&&key!="mtoon_back_normal"&&key!="normal_authority"&&key!="normal_field")
       throw std::invalid_argument("Unknown FLOAT baked emission metadata");
   }
   return b.at("base_version").get<unsigned>();
+}
+inline size_t baked_mtoon_back_preflight(const nlohmann::json &b,uint32_t resolution,unsigned version) {
+  const bool two_sided=b.contains("normal_interpretation")&&
+      b.at("normal_interpretation")=="prepared-attributes-two-sided-v1";
+  if(two_sided!=b.contains("mtoon_back_normal"))
+    throw std::invalid_argument("Incomplete two-sided baked normal archive");
+  if(!two_sided)return 0;
+  const size_t bytes=size_t(resolution)*resolution*4;
+  const auto &image=b.at("mtoon_back_normal");
+  if(version!=3||!image.is_binary()||image.get_binary().size()!=bytes)
+    throw std::invalid_argument("Invalid baked MToon back-face normal image");
+  return bytes;
 }
 inline size_t baked_float_preflight(const nlohmann::json &b, uint32_t r,
                                      const BakedEmissionReadCapability *capability,

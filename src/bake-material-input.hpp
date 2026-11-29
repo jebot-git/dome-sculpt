@@ -69,6 +69,7 @@ struct MaterialInput {
       const auto &normals=*resolved_normals->bake_normal_images();
       images[TangentNormal]={normals[0].image.get(),&normals[0]};
       images[MToonNormal]={normals[1].image.get(),&normals[1]};
+      images[MToonBackNormal]={normals[2].image.get(),&normals[2]};
     }
     parameters.include_baked_normal=(sample_normals||native_mtoon)&&covered_normal_image(material);
     parameters.include_baked_mtoon_normal=bool(native_mtoon);
@@ -85,7 +86,7 @@ struct MaterialInput {
       if(!images[i].image&&(!atlas||i>Emission||!atlas->plane(i)))continue;
       auto domain=uint8_t(i==TangentNormal?High:Paint);
       if(resolved_normals&&i==TangentNormal)domain=ResolvedPbrNormal;
-      else if(resolved_normals&&i==MToonNormal)domain=ResolvedMToonNormal;
+      else if(resolved_normals&&(i==MToonNormal||i==MToonBackNormal))domain=ResolvedMToonNormal;
       else if(i==TangentNormal&&retained_normal)domain=RetainedNormal;
       else if(const auto *original=images[i].original){
         if(unsigned(original->texcoord)>=Paint)throw std::invalid_argument("Bake texture coordinate set exceeds bounds");
@@ -102,6 +103,7 @@ struct MaterialInput {
     output.normal=bool(images[TangentNormal].image);
     output.baked_normal=parameters.include_baked_normal;
     output.mtoon_normal=bool(images[MToonNormal].image);
+    output.mtoon_back_normal=bool(images[MToonBackNormal].image);
     output.baked_mtoon_normal=parameters.include_baked_mtoon_normal;
     output.stride=output.channel_count();
   }

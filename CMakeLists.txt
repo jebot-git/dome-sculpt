@@ -3885,6 +3885,9 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-source-rig-bake-test tests/source-rig-bake.cpp)
   target_include_directories(dome-sculpt-source-rig-bake-test PRIVATE src)
   target_link_libraries(dome-sculpt-source-rig-bake-test PRIVATE dome-sculpt-core)
+  if(NOT DOME_COMPUTE_BACKEND STREQUAL "CPU")
+    target_compile_definitions(dome-sculpt-source-rig-bake-test PRIVATE DOME_TEST_DEVICE_BAKE=1)
+  endif()
   add_test(NAME source-rig-bake COMMAND dome-sculpt-source-rig-bake-test
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-background-fixture/source.vrm
     ${CMAKE_CURRENT_BINARY_DIR}/source-rig-bake)

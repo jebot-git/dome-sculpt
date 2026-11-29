@@ -853,6 +853,10 @@ SourceMaterialArchive SourceMaterialArchive::decode(const nlohmann::json &input,
       if(paint.contains("baked")&&paint.at("baked").contains("mtoon_normal")){
         const auto &bytes=paint.at("baked").at("mtoon_normal");if(!bytes.is_binary())throw std::invalid_argument("Invalid original baked MToon normal buffer");tile_bytes+=bytes.get_binary().size();
       }
+      if(paint.contains("baked")){
+        const auto &bake=paint.at("baked");
+        tile_bytes+=detail::baked_mtoon_back_preflight(bake,uint32_t(r),detail::baked_legacy_version(bake,context.baked_emission));
+      }
     }
     if(texels>16*1024*1024 || vertices>8'000'000 || tile_bytes>256*1024*1024)
       throw std::length_error("Original UV source archive exceeds scene budgets");

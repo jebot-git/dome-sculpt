@@ -76,9 +76,10 @@ void certify_filtered_bake_normals(const ColorPreparationInput &input,
     PaintNormalPreparationResult &prepared,uint64_t work,const NormalPreparationOptions &options) {
   using namespace detail;
   const auto resolved=SourceNormalPreparationAccess::resolved(*prepared.paint,options.cancelled);
-  std::array<PaintSourceTexture,2> views;
+  std::array<PaintSourceTexture,3> views;
   views[0].image=resolved->pbr;
   views[1].image=resolved->mtoon;
+  views[2].image=SourceNormalPreparationAccess::resolved_mtoon_back(*prepared.paint,options.cancelled);
   for(auto &view:views){
     view.wrap_s=view.wrap_t=33071;
     view.min_filter=view.mag_filter=9729;
@@ -113,16 +114,22 @@ void certify_filtered_bake_normals(const ColorPreparationInput &input,
       const auto error=std::atan2(double(length(cross(actual,desired))),double(dot(actual,desired)));
       if(!std::isfinite(error)||error>options.max_angular_error)
         throw std::invalid_argument(std::string("Historical Bake ")+(role?"MToon":"PBR")+
-            " front-face filtered normal exceeds tolerance at triangle "+
+            (role==2?" back-face":" front-face")+" filtered normal exceeds tolerance at triangle "+
             std::to_string(face)+" and UV ("+std::to_string(uv[0])+", "+std::to_string(uv[1])+
             ") with angular error "+std::to_string(error)+" radians");
       prepared.receipt.observed_initial_error=std::max(prepared.receipt.observed_initial_error,error);
     };
     check(0,normal_bake_basis(pbr_columns,bary,NormalFragmentBasis::UnitColumns),previous[0]);
-    if(binding.has_mtoon)
-      check(1,normal_bake_basis(toon_columns,bary,NormalFragmentBasis::UnitCross),previous[1]);
+    if(binding.has_mtoon){
+      auto toon=normal_bake_basis(toon_columns,bary,NormalFragmentBasis::UnitCross);
+      check(1,toon,previous[1]);
+      if(views[2].image){
+        toon.b=toon.b*-1;toon.n=toon.n*-1;
+        check(2,toon,legacy(face,weights,true)[1]);
+      }
+    }
   });
-  prepared.receipt.version=2;
+  prepared.receipt.version=views[2].image?3:2;
 }
 
 // Prepared normals blend in tangent space before filtering. For partial
@@ -147,11 +154,13 @@ std::optional<std::array<uint8_t,4>> compensate_normal_detail(
 }
 
 PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &input,
-    const NormalFrameSet &target,const NormalPreparationOptions &options,bool certify_filter) {
+    const NormalFrameSet &target,const NormalPreparationOptions &options,unsigned version) {
   using namespace detail;
   const auto &paint=*input.paint;
   const auto *binding=input.material_bindings.get();
   if(!converts_imported_bake(input))return SourceNormalPreparationAccess::prepare(paint,binding,options);
+  const bool certify_filter=version>=2;
+  const bool two_sided=version>=3&&binding->has_mtoon;
 
   const auto stop=[&]{if(options.cancelled&&options.cancelled())
     throw std::runtime_error("Historical normal conversion cancelled");};
@@ -161,7 +170,7 @@ PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &
   const size_t pixels=padding.size(),corners=rest.indices.size();
   const bool convert_intrinsic=certify_filter&&paint.source_maps()&&paint.source_maps()->normal.image;
   const size_t scratch=event.storage_bytes()+pixels*(certify_filter?12:4)+
-      (convert_intrinsic?pixels*4:0)+corners*192+rest.positions.size()*96;
+      (convert_intrinsic?pixels*4:0)+(two_sided?pixels*8:0)+corners*192+rest.positions.size()*96;
   if(scratch>=options.max_working_bytes||pixels>=options.max_samples)
     throw std::length_error("Historical normal conversion exceeds its working budget");
   auto reduced=options;
@@ -195,6 +204,8 @@ PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &
   if(converted.maps.mtoon_normal.rgba.empty())converted.maps.mtoon_normal=event.maps.normal;
   converted.normal_interpretation=BakedNormalInterpretation::PreparedAttributes;
   const auto &legacy_toon=event.maps.mtoon_normal.rgba.empty()?event.maps.normal:event.maps.mtoon_normal;
+  auto back_normals=two_sided?std::make_shared<Image>(legacy_toon):nullptr;
+  converted.maps.mtoon_back_normal=back_normals;
   const std::array source{&event.maps.normal,&legacy_toon};
   const std::array destination{&converted.maps.normal,&converted.maps.mtoon_normal};
   const auto history=certify_filter?capture_historical_normal_filter(input,reduced.max_working_bytes,options)
@@ -246,6 +257,22 @@ PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &
       const auto &pixel=adjusted?*adjusted:encoded->rgba;
       std::copy_n(pixel.begin(),3,destination[role]->rgba.begin()+at*4);
     }
+    if(back_normals){
+      auto output=toon;
+      output.b=output.b*-1;output.n=output.n*-1;
+      auto historical=old;
+      historical.b=historical.b*-1;historical.n=historical.n*-1;
+      const auto *from=legacy_toon.rgba.data()+at*4;
+      const auto direction=normal_bake_evaluate(historical,{from[0],from[1],from[2],from[3]});
+      const auto encoded=encode_normal_bake(output,direction);
+      if(!encoded||encoded->quantized_angle_radians>options.max_angular_error)
+        throw std::invalid_argument("Historical MToon back-face normal exceeds the posed texel tolerance");
+      prepared.receipt.observed_initial_error=std::max(prepared.receipt.observed_initial_error,encoded->quantized_angle_radians);
+      const auto adjusted=partial?compensate_normal_detail(output,history(face,weights,true)[1],
+          intrinsic[1]->rgba.data()+at*4,event.coverage[at]/255.f):std::nullopt;
+      const auto &pixel=adjusted?*adjusted:encoded->rgba;
+      std::copy_n(pixel.begin(),3,back_normals->rgba.begin()+at*4);
+    }
     ++samples;
   }
   if(!samples)throw std::invalid_argument("Historical Bake has no covered normals on its writable atlas");
@@ -258,6 +285,8 @@ PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &
     if(event.coverage[size_t(owner)])
       for(auto *image:destination)
         std::copy_n(image->rgba.data()+size_t(owner)*4,3,image->rgba.data()+at*4);
+    if(back_normals&&event.coverage[size_t(owner)])
+      std::copy_n(back_normals->rgba.data()+size_t(owner)*4,3,back_normals->rgba.data()+at*4);
   }
   if(convert_intrinsic)SourceNormalPreparationAccess::replace_initial_pbr(*prepared.paint,std::move(pbr_intrinsic));
   // The strict writable grid associates padded cells with their surface
@@ -270,7 +299,8 @@ PaintNormalPreparationResult prepare_normal_planes(const ColorPreparationInput &
 }
 detail::NormalPreparationCacheStats detail::normal_preparation_cache_stats(){std::lock_guard lock(proof_mutex);return proof_stats;}
 void NormalPreparationReceipt::validate() const {
-  if((version!=1&&version!=2)||resolution<64||resolution>2048||(resolution&(resolution-1))||
+  if(version<1||version>3||(version==3&&mtoon!=PreparedMToonNormalEvaluation::MToon1)||
+     resolution<64||resolution>2048||(resolution&(resolution-1))||
      pbr!=PreparedPbrNormalEvaluation::SampleRenderer2026||size_t(mtoon)>2||
      !std::isfinite(accepted_angular_error)||accepted_angular_error<0||accepted_angular_error>.25||
      !std::isfinite(observed_initial_error)||observed_initial_error<0||observed_initial_error>accepted_angular_error||
@@ -284,7 +314,7 @@ nlohmann::json NormalPreparationReceipt::encode() const {
 }
 NormalPreparationReceipt NormalPreparationReceipt::decode(const nlohmann::json &j){
   if(!j.is_object()||j.size()!=9)throw std::invalid_argument("Unsupported normal preparation receipt");
-  NormalPreparationReceipt out;out.version=uint32_t(integer(j.at("version"),2));out.resolution=uint32_t(integer(j.at("resolution"),2048));out.pbr=PreparedPbrNormalEvaluation(integer(j.at("pbr"),1));out.mtoon=PreparedMToonNormalEvaluation(integer(j.at("mtoon"),2));
+  NormalPreparationReceipt out;out.version=uint32_t(integer(j.at("version"),3));out.resolution=uint32_t(integer(j.at("resolution"),2048));out.pbr=PreparedPbrNormalEvaluation(integer(j.at("pbr"),1));out.mtoon=PreparedMToonNormalEvaluation(integer(j.at("mtoon"),2));
   out.authored_native_normals=j.at("authored_native_normals").get<bool>();out.authored_native_tangents=j.at("authored_native_tangents").get<bool>();
   out.accepted_angular_error=j.at("accepted_angular_error").get<double>();out.observed_initial_error=j.at("observed_initial_error").get<double>();out.sampled_texels=integer(j.at("sampled_texels"),4'194'304);out.validate();return out;
 }
@@ -330,7 +360,7 @@ void SourceNormalPreparation::validate(bool deep) const {
   detail::source_paint_pairing(original_paint.get(),original_material.get(),original_appearance.get(),deep);
   if(original_paint->resolution()!=receipt.resolution)throw std::invalid_argument("Normal preparation original resolution differs");
   const ColorPreparationInput source{original_paint,original_appearance,original_material,original_deformation,{},{}};
-  if(receipt.version==2&&!converts_imported_bake(source))
+  if(receipt.version>=2&&!converts_imported_bake(source))
     throw std::invalid_argument("Filtered normal preparation requires a supported historical Bake");
   if(original_paint->baked()&&!original_paint->baked()->maps.normal.rgba.empty()&&!canonical_conversion&&
      !converts_imported_bake(source))
@@ -393,9 +423,9 @@ void SourceNormalPreparation::validate(bool deep) const {
   if(a.encode()!=b.encode()||expected.authored_native_normals!=receipt.authored_native_normals||expected.authored_native_tangents!=receipt.authored_native_tangents)
     throw std::invalid_argument("Prepared normal target attributes differ from their retained native key authority");
   NormalPreparationOptions options;options.max_angular_error=receipt.accepted_angular_error;
-  auto initial=prepare_normal_planes(source,*expected.frames,options,receipt.version==2);
+  auto initial=prepare_normal_planes(source,*expected.frames,options,receipt.version);
   const auto &actual=*initial.paint->normal_projection();
-  if(actual.pbr->rgba!=initial_projection->pbr->rgba||actual.mtoon->rgba!=initial_projection->mtoon->rgba||
+  if(initial.receipt.version!=receipt.version||actual.pbr->rgba!=initial_projection->pbr->rgba||actual.mtoon->rgba!=initial_projection->mtoon->rgba||
      initial.receipt.observed_initial_error!=receipt.observed_initial_error||initial.receipt.sampled_texels!=receipt.sampled_texels||initial.receipt.mtoon!=receipt.mtoon)
     throw std::invalid_argument("Initial normal planes/receipt differ from retained original samples");
   // This is a weak immutable-owner cache, not a mesh/pixel hash. Pose/stereo
@@ -445,7 +475,7 @@ NormalPreparationResult prepare_source_normals(const ColorPreparationInput &inpu
   }
   detail::NormalBakeFrameOptions frame_options;frame_options.cancelled=options.cancelled;
   auto candidate=detail::normal_bake_frame_candidate(input.paint->mesh(),input.deformation.get(),input.material_bindings.get(),frame_options);
-  auto prepared=prepare_normal_planes(input,*candidate.frames,options,true);
+  auto prepared=prepare_normal_planes(input,*candidate.frames,options,3);
   prepared.receipt.authored_native_normals=candidate.authored_native_normals;prepared.receipt.authored_native_tangents=candidate.authored_native_tangents;
   auto recipe=std::make_shared<SourceNormalPreparation>();recipe->receipt=prepared.receipt;recipe->projection=recipe->initial_projection=prepared.paint->normal_projection();recipe->target_frames=candidate.frames;
   recipe->original_paint=input.paint->snapshot();recipe->original_appearance=input.appearance;recipe->original_deformation=input.deformation;recipe->original_material=input.material_bindings;

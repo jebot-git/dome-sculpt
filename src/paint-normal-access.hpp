@@ -16,6 +16,8 @@ struct SourceNormalPreparationAccess {
   // This does not change any source image or grant a new sampling domain.
   static std::shared_ptr<const PaintNormalProjection> resolved(
       const PaintedMesh &,const std::function<bool()> &cancelled = {});
+  static std::shared_ptr<const Image> resolved_mtoon_back(
+      const PaintedMesh &,const std::function<bool()> &cancelled = {});
   static PaintNormalUvProjectionResult reproject(const PaintedMesh &,const Mesh &,
       std::span<const uint32_t>,const NormalPreparationOptions &);
   static PaintNormalPreparationResult prepare(const PaintedMesh &,

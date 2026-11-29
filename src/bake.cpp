@@ -1040,6 +1040,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         detail::SourceBakeNormalResolver::FilteredTextures filtered;
         std::ranges::copy(sampled->normal,filtered[0].begin());
         std::ranges::copy(sampled->mtoon_normal,filtered[1].begin());
+        std::ranges::copy(sampled->mtoon_back_normal,filtered[2].begin());
         desired=normals.with_filtered_textures(hit->triangle,hit->barycentric,filtered,backface);
       }else
 #endif
