@@ -162,8 +162,18 @@ Bake field on the same writable UV0 grid. The resulting polygons remain
 editable. Clear Bake removes the Bake contribution, and Restore recovers
 the original source. Standard and Editable GLB preserve native FLOAT
 records on reopen. UV layout changes that need FLOAT resampling, independent
-normal domains, refined MToon and refined retopology remain open.
+normal domains and refined MToon remain open.
 [FLOAT polygon evidence](validation/hdr-refined-polygon-20261128.json)
+
+Retopology creates a separate editable patch from unbaked or prepared
+refined core PBR guides. Projection uses the visible guide pose and
+samples the genuine base texture and vertex color field directly.
+The patch retains its mapped intrinsic material, editable paint and
+independent FLOAT Bake. The hidden guide retains the original rig, morphs
+and material. Native history and Standard and Editable GLB preserve the
+tested endpoints. Refined MToon, independent normal domains and a general
+source-seam quality proof on arbitrary patches remain open.
+[Refined retopology evidence](validation/refined-retopology-20261129.json)
 
 Bake traces ambient occlusion on the selected GPU through the native
 source BVH. It preserves the original biased cosine hemisphere, inclusive

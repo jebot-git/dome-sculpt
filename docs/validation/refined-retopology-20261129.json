@@ -1,0 +1,124 @@
+{
+  "date": "2026-11-29",
+  "product": "4a10a5d57e23bd76510393bf1991966ee5a415be",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "First retopology from a visible refined core PBR guide and repeat topology editing of the native mapped patch after cold Open.",
+  "quality": {
+    "atlas_resolution": 64,
+    "sample_domain": "Interior texel centers on two separated chart samples, compared against the actual guide geometry, color inputs and original intrinsic artist normals in its placed frame.",
+    "unbaked_posed_raw_color": {
+      "interior_texel_centers": 708,
+      "max_alpha_error": 0.00196034,
+      "mask_disagreements": 0,
+      "max_intrinsic_normal_error_radians": 0.00705598,
+      "max_intrinsic_normal_error_degrees": 0.4042778743287186
+    },
+    "prepared_active_float_bake": {
+      "interior_texel_centers": 716,
+      "max_alpha_error": 0.00196046,
+      "mask_disagreements": 0,
+      "max_intrinsic_normal_error_radians": 0.00142845,
+      "max_intrinsic_normal_error_degrees": 0.08184415624546244
+    },
+    "projected_float_bake_peak_cd_m2": 14.0,
+    "projected_float_bake_minimum_positive_coverage": 0.0205061,
+    "transport": "GPU correspondence and image sampling resample the material onto the new writable atlas. The guide archive stays exact apart from visibility. The patch retains UV0 source maps, layer metadata and both FLOAT layer grids, absolute material emission and a separate active Bake."
+  },
+  "history_and_interoperability": {
+    "native": "Cancellation preserves the source and worker-owned Apply retains the guide. Ordered Save, Undo and Redo reproduce exact endpoints.",
+    "standard_glb": "Independent cgltf validates only the visible primitive in the standard representation. Dome Sculpt opens the complete HDR authoring scene through its FLOAT package.",
+    "editable_glb": "Cold Open recovers both the original guide and the native HDR retopology patch."
+  },
+  "arc_a770": {
+    "compute": "oneAPI Level Zero",
+    "render_node": "/dev/dri/renderD129",
+    "application_sha256": "d6c0f2c4d4544296b018acdb797fa6e247721d52f7b5c35896b90593a14a2b46",
+    "release_regressions": {
+      "tests": [
+        "application-missing-gpu",
+        "cpu-production-config-refused",
+        "hdr-polygon-openxr",
+        "key-mirror-refinement-baked-polygon",
+        "key-mirror-refinement-hdr-polygon",
+        "key-mirror-refinement-prepared-polygon",
+        "key-mirror-refinement-retopology",
+        "retopo-cancellation-boundaries",
+        "retopology-affine",
+        "retopology-authoring",
+        "retopology-baked-mtoon-affine-ui-fixture",
+        "retopology-baked-mtoon-native",
+        "retopology-float-mtoon-affine-ui-fixture",
+        "retopology-float-mtoon-native",
+        "retopology-imported-pbr",
+        "retopology-imported-prior-bake",
+        "retopology-mixed-float-mtoon-affine-ui-fixture",
+        "retopology-mixed-float-mtoon-native",
+        "retopology-mixed-float-normal-mtoon-affine-openxr",
+        "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+        "retopology-mixed-float-normal-mtoon-native",
+        "retopology-painted-mtoon-affine-ui-fixture",
+        "retopology-painted-mtoon-native",
+        "retopology-prepared-affine",
+        "retopology-prepared-plain",
+        "retopology-reapply-affine",
+        "retopology-reapply-plain",
+        "retopology-save-handoff",
+        "retopology-worker-faults"
+      ],
+      "sha256": "20af85724557acf87490f357722b641c8d49bd01716c975c741cbcd3149720fd"
+    },
+    "focused_test": {
+      "tests": [
+        "key-mirror-refinement-retopology"
+      ],
+      "sha256": "4551c1f24ccdd5b85080a44fa32c630563ae34617c9a0f4839e546c24f319691"
+    },
+    "native_wayland": {
+      "report": {
+        "checks": 10,
+        "sha256": "46e76a78514f97f314b8cf1e0e88b8bc10e365895d0db7896cdc1c9863267d38"
+      },
+      "workflow": "DomeD universal menu, tracked pointer Shift placement, Make face, Apply patch, ordered Save, Undo, Redo and Clear Bake",
+      "renderer": "DomeD Vulkan through Zink on Intel Arc A770, nested on Xvfb",
+      "fltk": "/opt/fltk-vr/toolkit/lib/libfltk.so.1.4.5",
+      "endpoint_sha256": "dc2edcc07cba947b1cf0185d46d0011f8c35b2e859a8e04fa06fa599173cdfe5"
+    },
+    "synthetic_openxr": {
+      "report": {
+        "checks": 11,
+        "sha256": "a99f5c0403590ed3502226a0d1f45cd7f9407ce43436fe2fb81b4bf8727388e2"
+      },
+      "workflow": "OpenXR loader, tracked pressure and joystick Make face and Apply patch, ordered Save and unconfirmed cancellation",
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames_ended": 83,
+      "acquires": 144,
+      "pressure_samples": 3,
+      "physical_headset": false
+    }
+  },
+  "headless_tests_only": {
+    "tests": [
+      "cpu-production-config-refused",
+      "cpu-reference-install-refused",
+      "key-mirror-refinement-hdr-polygon",
+      "key-mirror-refinement-retopology"
+    ],
+    "sha256": "bebe9ac3430dc794b0c85d4ffb68d313799c5976e5f9ebc782a0a31a76f6afb3"
+  },
+  "scoped_sanitizers": {
+    "headless_asan_ubsan_lsan_includes_paint_sha256": "89a28a45d8b9858ca8eb673a303a209dfa12454bd5baedc43079b06846eb3af0",
+    "arc_asan_ubsan_leak_detection_disabled_sha256": "89a28a45d8b9858ca8eb673a303a209dfa12454bd5baedc43079b06846eb3af0",
+    "arc_lsan": {
+      "bytes": 4992,
+      "allocations": 36,
+      "allocation_module": "libur_adapter_level_zero.so.0",
+      "sha256": "b899acc95f970db6c1147ef16f4de8fb6b3d10c9b2f6b71fa00de906132b7cf9"
+    }
+  },
+  "remaining": [
+    "A general error proof across arbitrary source seams",
+    "Refined MToon",
+    "Independent normal domains",
+    "Physical headset and positive CUDA and ROCm runs"
+  ]
+}

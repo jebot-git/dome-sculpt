@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-11-28
+# Dome Sculpt current handoff — 2026-11-29
 
 The full production goal is ACTIVE after the user's Nov26 resume and remains
 incomplete. The Nov18 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -10,7 +10,7 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Current stage — November 27–28
+## Current stage — November 27–29
 
 Dome Sculpt now requires hardware OpenGL and an available GPU for the
 selected compute backend. ONEAPI is the default. CUDA and ROCm remain
@@ -395,9 +395,28 @@ All 48 selected Arc Release tests and 13 headless reference tests pass.
 Both CPU production gates pass. Scoped ASan and UBSan pass on Arc, whose
 Level Zero adapter reports 3,744 bytes under LeakSanitizer. The instrumented
 headless paint path passes ASan, UBSan and LeakSanitizer.
-True HDR UV layout changes, independent normal domains, refined MToon and
-refined retopology remain open.
+True HDR UV layout changes, independent normal domains and refined MToon
+polygon conversion remain open.
 [FLOAT polygon evidence](validation/hdr-refined-polygon-20261128.json)
+
+Retopology can now use an unbaked or prepared refined core PBR guide. The
+worker reuses the source frame conversion and projects against the visible
+guide pose. The selected GPU samples the original base sampler and either
+the raw RGBA or the existing prepared color plane. The patch owns its UV0
+source maps and editable layers. FLOAT material emission, hidden FLOAT
+paint and the active Bake have separate owners. A second topology edit
+keeps them editable after cold Open. The original rig, morphs and material
+remain on the hidden guide. Standard and Editable GLB recover the tested
+HDR scene exactly. The two tested chart interiors preserve the alpha mask
+at all 1,424 sample points, with maximum intrinsic normal error of 0.405°.
+All 29 selected Arc Release tests pass. Native Wayland confirms Apply,
+Clear Bake and exact Undo/Redo. Synthetic OpenXR confirms tracked pressure,
+joystick commands, Apply and exact cancellation. Scoped sanitizer checks
+pass with leak detection disabled on Arc and enabled in the headless paint
+test. LeakSanitizer reports 4,992 bytes from the Arc Level Zero adapter.
+Refined MToon, independent normal domains and a quality proof across arbitrary
+source seams remain open.
+[Refined retopology evidence](validation/refined-retopology-20261129.json)
 
 Ambient occlusion in Bake now traces the biased hemisphere on the selected
 GPU against the existing immutable source BVH. The device returns one
