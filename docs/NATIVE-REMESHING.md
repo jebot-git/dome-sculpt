@@ -160,6 +160,14 @@ keep their identities. The FLOAT package validates emitted corners and UVs
 in the actual affine geometry convention.
 [Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 
+When the new chart orientation puts the intrinsic MToon back-face normal
+outside the angular tolerance, native slots can use the projected source
+UVs for a second atlas attempt. The packer preserves their axes, adds chart
+padding and verifies winding and analytic non-overlap. Both painted and intrinsic
+roles are projected again under the remaining work budget. Geometry and edge
+length stay fixed across the two atlas attempts. Charts that still fail the
+normal or atlas validation leave the original project intact.
+
 Prepared PBR slots can resolve their retained paint, normal and FLOAT fields
 into writable grids. Editable GLB restores the entire material collection.
 Standard GLB exports separate primitives for supported materials. Its affine

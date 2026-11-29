@@ -13,6 +13,8 @@ std::shared_ptr<const PolygonOrigin> capture_polygon_origin(const SculptObject &
 // and corner identities survive UV seam splits in its packed derivative.
 PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &,uint32_t,
     const std::function<bool()> & = {});
+PolygonMesh pack_projected_polygon_atlas(const PolygonMesh &,std::span<const std::array<float,2>>,
+    std::span<const uint32_t> face_charts,uint32_t resolution,const std::function<bool()> &cancelled);
 bool polygon_conversion_required(const SculptObject &);
 // Refined sources and their accepted polygon derivatives share a writable
 // paint grid. The detached conversion authenticates the actual source roles.

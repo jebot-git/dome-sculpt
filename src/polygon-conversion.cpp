@@ -1,6 +1,7 @@
 #include "dome/texture-sets.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "polygon-conversion.hpp"
+#include "atlas-detail.hpp"
 #include "document-authority.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "dome/color-preparation.hpp"
@@ -320,6 +321,25 @@ PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &source,
     uint32_t resolution,const std::function<bool()> &cancelled) {
   PolygonLimits limits;limits.cancelled=cancelled;
   return PolygonConversionAccess::atlas(source,resolution,limits);
+}
+PolygonMesh pack_projected_polygon_atlas(const PolygonMesh &source,
+    std::span<const std::array<float,2>> coordinates,std::span<const uint32_t> face_charts,
+    uint32_t resolution,const std::function<bool()> &cancelled) {
+  PolygonLimits limits;
+  limits.cancelled=cancelled;
+  const auto derivative=source.triangulate(limits);
+  const auto packed=detail::pack_oriented_chart_uvs(coordinates,face_charts,resolution,4,cancelled);
+  if(packed.size()!=derivative.mesh.indices.size())
+    throw std::logic_error("Projected polygon atlas needs the same ordered corners");
+  std::map<PolygonId,std::array<float,2>> values;
+  for(size_t c=0;c<packed.size();++c){
+    check(cancelled);
+    const auto id=derivative.corners.at(derivative.mesh.indices[c]);
+    const auto [entry,added]=values.emplace(id,packed[c]);
+    if(!added&&entry->second!=packed[c])
+      throw std::invalid_argument("Projected polygon atlas splits an internal corner");
+  }
+  return PolygonConversionAccess::uv(source,values,limits);
 }
 PolygonMesh evaluate_polygon_source_topology(const PolygonAuthority&authority,const Mesh&rest,const Mesh&posed,const PolygonLimits&limits){
  return PolygonConversionAccess::evaluated(authority.topology,rest,posed,limits);

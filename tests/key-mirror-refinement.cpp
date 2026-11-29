@@ -2666,7 +2666,69 @@ void paired_member_standard_glb(const std::filesystem::path &out,const std::file
   check(Scene::load(fallback).encode()==scene.encode(),"Editable export retains the authored nonportable member exactly");
 }
 
-void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem::path &fixture,bool affine){
+void compare_cleared_mtoon_sides(const Scene &guide,const Scene &remeshed,TextureSetId slot){
+  const auto original=texture_set_view(guide.active(),slot);
+  const auto frame=[](const TextureSetView &field,const AffineTransform &world,uint32_t face,
+                      const std::array<float,3> &weights){
+    const auto &mesh=field.painted->mesh();
+    const auto &binding=*field.material_bindings;
+    const auto &role=binding.roles[size_t(MToonSlot::Normal)];
+    std::array<Vec3,3> positions;
+    std::array<std::array<float,2>,3> coordinates;
+    std::array<float,2> sample_uv{};
+    Vec3 normal{};
+    for(size_t c=0;c<3;++c){
+      const auto v=mesh.indices[3*face+c];
+      positions[c]=affine_position(world.point(affine_vector(mesh.positions[v])));
+      normal+=affine_unit(world.normal(affine_vector(mesh.normals[v])))*weights[c];
+      coordinates[c]=mtoon_uv(binding.material,MToonSlot::Normal,mesh.uv[v],0,1);
+      for(size_t axis=0;axis<2;++axis)sample_uv[axis]+=coordinates[c][axis]*weights[c];
+    }
+    normal=normalized(normal);
+    const auto e=positions[1]-positions[0],f=positions[2]-positions[0];
+    const auto du=coordinates[1][0]-coordinates[0][0],dv=coordinates[1][1]-coordinates[0][1];
+    const auto su=coordinates[2][0]-coordinates[0][0],sv=coordinates[2][1]-coordinates[0][1];
+    const auto sign=std::copysign(1.f,du*sv-dv*su);
+    const auto derivative=(e*sv-f*dv)*sign;
+    const auto tangent=normalized(derivative-normal*dot(normal,derivative));
+    auto bitangent=normalized(cross(normal,tangent));
+    bitangent=bitangent*std::copysign(1.f,dot(bitangent,(f*du-e*su)*sign));
+    const auto rgba=sample_source_texture(role,sample_uv[0],sample_uv[1],false);
+    const auto detail=mtoon_normal_map({rgba[0],rgba[1],rgba[2]},binding.material.parameters.normal_scale);
+    const auto t=tangent*detail.x,b=bitangent*detail.y,n=normal*detail.z;
+    return std::array{normalized(t+b+n),normalized(t-b-n)};
+  };
+  auto cleared=remeshed.snapshot();
+  const auto target=cleared.active().id;
+  check(edit_texture_set(cleared,target,slot,[](PaintedMesh &paint,Material &){paint.clear_bake();return true;}),
+        "Clear only this slot's resolved Bake to reveal the intrinsic normal map");
+  const auto transferred=texture_set_view(cleared.active(),slot);
+  const auto &mesh=transferred.painted->mesh();
+  const auto &original_mesh=original.painted->mesh();
+  const SurfaceQuery source(original_mesh);
+  SurfaceQueryOptions query;
+  query.triangle_filter=[&](uint32_t face){return std::ranges::binary_search(original.domain->triangles(),face);};
+  std::array<double,2> maximum{};
+  const auto original_world=guide.world_matrix(guide.active().id),target_world=cleared.world_matrix(target);
+  constexpr std::array weights{1.f/3,1.f/3,1.f/3};
+  for(const auto face:transferred.domain->triangles()){
+    Vec3 point{};
+    for(size_t c=0;c<3;++c)point+=mesh.positions[mesh.indices[3*face+c]]*weights[c];
+    const auto hit=source.closest(point,query);
+    const auto before=frame(original,original_world,hit.triangle,hit.barycentric);
+    const auto after=frame(transferred,target_world,face,weights);
+    for(size_t side=0;side<2;++side)
+      maximum[side]=std::max(maximum[side],std::atan2(double(length(cross(before[side],after[side]))),
+                                                      double(dot(before[side],after[side]))));
+  }
+  std::cout<<"ORIENTED_INTRINSIC slot="<<slot<<" faces="<<transferred.domain->triangles().size()
+           <<" front="<<maximum[0]<<" back="<<maximum[1]<<'\n';
+  check(!transferred.painted->baked()&&std::ranges::max(maximum)<.02,
+        "Both world-space intrinsic normal directions survive remesh and Clear Bake");
+}
+
+void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem::path &fixture,
+                          bool affine,bool default_edge){
   std::filesystem::create_directories(out);
   auto scene=Scene::load(fixture);
   const auto guide=scene.active().id;
@@ -2674,6 +2736,11 @@ void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem
     auto binding=*texture_set_view(scene.active(),member).material_bindings;
     binding.material.parameters.cull=MToonCull::Off;
     binding.native_reference.double_sided=true;
+    if(affine&&default_edge&&member){
+      auto &normal=binding.material.textures[size_t(MToonSlot::Normal)];
+      normal.rotation=.29f;
+      normal.scale={-.77f,1.15f};
+    }
     check(bind_texture_set_mtoon(scene,guide,member,binding),"Bind double-sided MToon in its own material slot");
     check(edit_texture_set(scene,guide,member,[&](PaintedMesh &paint,Material &material){
       material.double_sided=true;
@@ -2706,7 +2773,7 @@ void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem
   document.replace(scene);
   check(document.wait_mesh(),"Publish the multi-material guide");
   document.begin_triangle_remesh();
-  document.edit_triangle_edge(160);
+  if(!default_edge)document.edit_triangle_edge(160);
   document.end_triangle_remesh(true);
   const auto native=out/"members-remesh.dsculpt";
   document.save_async(native).get();
@@ -2720,6 +2787,7 @@ void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem
         "Fenced remesh and ordered Save publish all material slots with exact Undo and Redo");
   check(!texture_set_view(result.active(),2).painted->baked()->maps.mtoon_back_normal,
         "The ordinary PBR sibling keeps its own Bake");
+  if(default_edge)for(TextureSetId slot:{0u,1u})compare_cleared_mtoon_sides(scene,result,slot);
   const auto compare=[&](const std::filesystem::path &path,size_t sides=2){
     const auto model=load_paired_glb(path);
     const auto &mesh=model->meshes[0];
@@ -3606,7 +3674,8 @@ int main(int argc,char **argv) try {
     return 0;
   }
   if(argc==5&&std::string_view(argv[1])=="--two-sided-member-glb"){
-    two_sided_member_glb(argv[2],argv[3],std::string_view(argv[4])=="affine");
+    const std::string_view mode=argv[4];
+    two_sided_member_glb(argv[2],argv[3],mode.starts_with("affine"),mode.ends_with("default"));
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||

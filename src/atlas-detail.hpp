@@ -17,4 +17,7 @@ AtlasInfo unwrap_atlas(Mesh &,uint32_t resolution,uint32_t padding,AtlasDiagnost
 AtlasInfo unwrap_source_color_atlas(Mesh &,std::span<const std::array<float,4>>,
                        uint32_t resolution,uint32_t padding,size_t max_bytes,
                        const std::function<bool()> &cancelled);
+std::vector<std::array<float,2>> pack_oriented_chart_uvs(std::span<const std::array<float,2>>,
+    std::span<const uint32_t> face_charts,uint32_t resolution,uint32_t padding,
+    const std::function<bool()> &cancelled);
 }

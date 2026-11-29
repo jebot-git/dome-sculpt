@@ -4815,9 +4815,10 @@ std::array<float,4> retopo_toon_normal(std::array<float,4> encoded,Vec3 world,
   // V1 reverses B and N on back faces. One atlas image can carry both
   // orientations only when the two angle checks pass after quantization.
   constexpr float accepted_cosine=.9998f;
-  if (dot(world,target.mapped(result))<accepted_cosine ||
-      (back && dot(*back,target.mapped(result,-1))<accepted_cosine))
+  if(dot(world,target.mapped(result))<accepted_cosine)
     throw std::invalid_argument("MToon retopology cannot preserve the typed normal frame within its angular bound");
+  if(back&&dot(*back,target.mapped(result,-1))<accepted_cosine)
+    throw detail::RetopoToonBackFrameError("MToon retopology cannot preserve the typed normal frame within its angular bound");
   return encoded;
 }
 }

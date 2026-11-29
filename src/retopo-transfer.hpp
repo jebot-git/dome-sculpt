@@ -11,7 +11,8 @@ namespace dome::detail {
 
 class RetopoTransferBudget {
 public:
-  explicit RetopoTransferBudget(const std::function<bool()> &cancelled) : cancelled_(cancelled) {}
+  explicit RetopoTransferBudget(const std::function<bool()> &cancelled,size_t work=500'000'000)
+      : cancelled_(cancelled),work_left_(work) {}
   void work(size_t amount = 1);
   void reserve(size_t count, size_t stride);
   class Scratch {
@@ -34,7 +35,7 @@ public:
 
 private:
   const std::function<bool()> &cancelled_;
-  size_t work_left_ = 500'000'000, bytes_left_ = 256 * 1024 * 1024;
+  size_t work_left_, bytes_left_ = 256 * 1024 * 1024;
 };
 
 struct RetopoCorrespondence {
@@ -115,6 +116,10 @@ struct RetopoTextureField {
   std::shared_ptr<PaintedMesh> paint;
   std::shared_ptr<const SourceMaterialBindings> binding;
   std::optional<std::array<float,3>> emission;
+};
+class RetopoToonBackFrameError : public std::invalid_argument {
+public:
+  using std::invalid_argument::invalid_argument;
 };
 bool mtoon_bake_backfaces(const SourceMaterialBindings *, const Material &);
 bool native_paired_bake_uv(const SculptObject &) noexcept;

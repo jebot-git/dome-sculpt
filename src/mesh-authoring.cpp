@@ -5,6 +5,7 @@
 #include "dome/remesh.hpp"
 #include "dome/polygon-scene.hpp"
 #include "deformation-active.hpp"
+#include "mtoon-uv.hpp"
 #include "polygon-conversion.hpp"
 #include "retopo-framed-paint.hpp"
 #include "text-utf8.hpp"
@@ -12,6 +13,8 @@
 #include "texture-set-surface.hpp"
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <tuple>
 namespace dome {
 size_t condition_sculpt_normals(Mesh &mesh,const std::function<bool()> &cancelled) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Sculpt normal preparation cancelled");};
@@ -187,24 +190,15 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       if(!result.mesh.uv_seams.empty())std::swap(result.mesh.uv_seams[i],result.mesh.uv_seams[i+2]);}
   PolygonLimits limits;limits.cancelled=cancelled;
   const auto target_slots=sets?std::span<const TextureSetId>(result.materials):std::span<const TextureSetId>{};
-  auto topology=prepare_unpainted_polygon_atlas(PolygonMesh::from_triangles(result.mesh,limits),atlas_resolution,cancelled);
-  auto authority=std::make_shared<PolygonAuthority>();authority->topology=std::move(topology);
-  authority->origin=capture_polygon_origin(scene,source.id);
-  auto derivative = authority->topology.triangulate(limits);
-  PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
-  auto paint = sets?nullptr:PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
-  std::shared_ptr<const SourceMaterialBindings> material_binding;
-  detail::RetopoTextureSets projected_sets;
-  if (posed_paint) {
-    const auto &faces = authority->topology.faces();
-    if (derivative.triangle_faces.size() != faces.size() || 3 * faces.size() != result.source_corners.size())
+  const auto polygon=PolygonMesh::from_triangles(result.mesh,limits);
+  std::vector<uint32_t> target_charts;
+  if(posed_paint){
+    const auto &faces = polygon.faces();
+    if (3 * faces.size() != result.source_corners.size())
       throw std::logic_error("Remesh atlas lost its source chart correspondence");
-    std::vector<uint32_t> target_charts;
     target_charts.reserve(faces.size());
     for (size_t face = 0; face < faces.size(); ++face) {
       stop();
-      if (derivative.triangle_faces[face] != faces[face].id)
-        throw std::logic_error("Remesh atlas reordered source charts");
       const auto chart = result.source_charts.at(result.source_corners[3 * face].triangle);
       for (size_t corner = 0; corner < 3; ++corner) {
         const auto original = result.source_corners[3 * face + corner].triangle;
@@ -215,32 +209,84 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       }
       target_charts.push_back(chart);
     }
-    detail::RetopoTransferBudget budget(cancelled);
-    if (paint) budget.reserve(1, detail::TextureSetPaintAccess::working_bytes(*paint, resolution));
-    detail::RetopoTransfer transfer(*posed_paint, mesh, world, budget,
-        {result.source_charts, target_charts, options.maximum_projection_distance},
-        detail::evaluates_geometry(source.deformation.get()));
-    if (sets) {
-      auto geometry=std::make_shared<const Mesh>(std::move(derivative.mesh));
-      projected_sets=detail::project_retopology_texture_sets(original_paint,source.material,source.bake_recipe,
-          binding,*sets,std::move(geometry),target_slots,budget,
-          [&](const TextureSetView &field,const std::shared_ptr<const TextureSetFaceDomain> &domain) {
-            return detail::reproject_retopology_field(field,domain,transfer);
-          },&derivative);
-      paint=std::move(projected_sets.primary);
-      material_binding=std::move(projected_sets.primary_binding);
-    } else if (framed) {
-      material_binding=detail::reproject_framed_retopology_paint(source,*paint,transfer,normals);
-    } else {
-      if (native_toon) {
-        material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
-            *original_paint, *paint, source.material, binding, transfer);
-      }
-      detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
-          nullptr, native_toon,
-          detail::mtoon_bake_backfaces(binding.get(), source.material));
-    }
   }
+  const auto project=[&](PolygonMesh topology,detail::RetopoTransferBudget &budget){
+    auto authority=std::make_shared<PolygonAuthority>();
+    authority->topology=std::move(topology);
+    auto derivative = authority->topology.triangulate(limits);
+    PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
+    auto paint = sets?nullptr:PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
+    std::shared_ptr<const SourceMaterialBindings> material_binding;
+    detail::RetopoTextureSets projected_sets;
+    if(posed_paint){
+      const auto &faces=authority->topology.faces();
+      if(derivative.triangle_faces.size()!=faces.size())
+        throw std::logic_error("Remesh atlas lost its source chart correspondence");
+      for(size_t face=0;face<faces.size();++face){
+        stop();
+        if(derivative.triangle_faces[face]!=faces[face].id)
+          throw std::logic_error("Remesh atlas reordered source charts");
+      }
+      if (paint) budget.reserve(1, detail::TextureSetPaintAccess::working_bytes(*paint, resolution));
+      detail::RetopoTransfer transfer(*posed_paint, mesh, world, budget,
+          {result.source_charts, target_charts, options.maximum_projection_distance},
+          detail::evaluates_geometry(source.deformation.get()));
+      if (sets) {
+        auto geometry=std::make_shared<const Mesh>(std::move(derivative.mesh));
+        projected_sets=detail::project_retopology_texture_sets(original_paint,source.material,source.bake_recipe,
+            binding,*sets,std::move(geometry),target_slots,budget,
+            [&](const TextureSetView &field,const std::shared_ptr<const TextureSetFaceDomain> &domain) {
+              return detail::reproject_retopology_field(field,domain,transfer);
+            },&derivative);
+        paint=std::move(projected_sets.primary);
+        material_binding=std::move(projected_sets.primary_binding);
+      } else if (framed) {
+        material_binding=detail::reproject_framed_retopology_paint(source,*paint,transfer,normals);
+      } else {
+        if (native_toon) {
+          material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
+              *original_paint, *paint, source.material, binding, transfer);
+        }
+        detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
+            nullptr, native_toon,
+            detail::mtoon_bake_backfaces(binding.get(), source.material));
+      }
+    }
+    return std::tuple{std::move(authority),std::move(paint),std::move(material_binding),std::move(projected_sets)};
+  };
+  detail::RetopoTransferBudget budget(cancelled);
+  auto [authority,paint,material_binding,projected_sets]=[&]{
+    try{
+      return project(prepare_unpainted_polygon_atlas(polygon,atlas_resolution,cancelled),budget);
+    }catch(const detail::RetopoToonBackFrameError &){
+      if((!native_toon&&!sets)||result.mesh.uv.empty())throw;
+      // Retain the projected source axes when a relaxed chart cannot represent
+      // both MToon sides with one intrinsic normal map.
+      std::map<TextureSetId,const MToonMaterial *> toon_coordinates;
+      const auto collect=[&](TextureSetId slot,const Material &current,const SourceMaterialBindings *material){
+        if(detail::mtoon_bake_backfaces(material,current)&&material->material.parameters.normal_enabled&&
+            material->roles[size_t(MToonSlot::Normal)].image)
+          toon_coordinates.emplace(slot,&material->material);
+      };
+      collect(0,source.material,binding.get());
+      if(sets)for(const auto &slot:sets->additional())collect(slot.id,slot.material,slot.material_bindings.get());
+      if(toon_coordinates.empty())throw;
+      std::vector<std::array<float,2>> coordinates;
+      coordinates.reserve(result.mesh.indices.size());
+      for(size_t face=0;face<result.materials.size();++face){
+        if((face&1023)==0)stop();
+        const auto found=toon_coordinates.find(result.materials[face]);
+        for(size_t k=0;k<3;++k){
+          auto uv=result.mesh.uv.at(result.mesh.indices[face*3+k]);
+          if(found!=toon_coordinates.end())uv=detail::mtoon_uv_validated(*found->second,MToonSlot::Normal,uv,0,1);
+          coordinates.push_back(uv);
+        }
+      }
+      detail::RetopoTransferBudget retry(cancelled,budget.remaining_work());
+      return project(pack_projected_polygon_atlas(polygon,coordinates,target_charts,atlas_resolution,cancelled),retry);
+    }
+  }();
+  authority->origin=capture_polygon_origin(scene,source.id);
   // Construct every heavy value before mutating even a detached caller. Keep
   // the original source and its complete pose/paint/material/placement intact.
   auto prepared=scene.snapshot();

@@ -103,6 +103,11 @@ Two-sided native MToon 1.0 slots retain independent back-face normals through
 remesh and texture resolution changes. Standard and Editable GLB can emit a
 separate back-face primitive for each visible two-sided slot. The Standard
 FLOAT package validates the material corners in the affine export frame.
+The 50 mm default now works for the previously rejected two-sided fixture.
+If normal validation detects an incompatible back-face direction, the
+worker can pack the projected source UVs without rotation and validate both
+sides again. It keeps the requested edge length and the original geometry
+transfer work budget.
 Raw multi-slot imports and fields with separate polygon corner colours need
 their own source adapters.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)

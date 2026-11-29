@@ -423,6 +423,89 @@ AtlasInfo detail::unwrap_source_color_atlas(Mesh &mesh,std::span<const std::arra
 AtlasInfo detail::unwrap_atlas(Mesh &mesh,uint32_t resolution,uint32_t padding,AtlasDiagnostics *diagnostics) {
   return detail::unwrap_atlas(mesh,resolution,padding,diagnostics,{});
 }
+std::vector<std::array<float,2>> detail::pack_oriented_chart_uvs(
+    std::span<const std::array<float,2>> corners,std::span<const uint32_t> face_charts,
+    uint32_t resolution,uint32_t padding,const std::function<bool()> &cancelled) {
+  AtlasCancellation cancellation(cancelled);
+  cancellation.checkpoint();
+  if(corners.empty()||corners.size()>1'200'000||corners.size()!=face_charts.size()*3||
+      resolution<64||resolution>2048||padding>resolution/8)
+    throw std::invalid_argument("Invalid oriented remesh atlas input");
+  for(size_t i=0;i<corners.size();++i){
+    if((i&1023)==0)cancellation.checkpoint();
+    for(float coordinate:corners[i])if(!std::isfinite(coordinate)||std::abs(coordinate)>1e5f)
+      throw std::invalid_argument("Remesh chart coordinates exceed the finite packing range");
+  }
+  // UV-only charts join equal projected corners within each protected chart.
+  // Independent corner indices keep coincident UVs in different slots apart.
+  Mesh ordered;
+  ordered.indices.resize(corners.size());
+  std::iota(ordered.indices.begin(),ordered.indices.end(),0u);
+  std::unique_ptr<xatlas::Atlas,decltype(&xatlas::Destroy)> atlas(xatlas::Create(),xatlas::Destroy);
+  if(!atlas)throw std::bad_alloc();
+  if(cancelled)xatlas::SetProgressCallback(atlas.get(),AtlasCancellation::callback,&cancellation);
+  xatlas::UvMeshDecl input{};
+  input.vertexUvData=corners.data();
+  input.vertexCount=uint32_t(corners.size());
+  input.vertexStride=sizeof(corners.front());
+  input.indexData=ordered.indices.data();
+  input.indexCount=uint32_t(ordered.indices.size());
+  input.indexFormat=xatlas::IndexFormat::UInt32;
+  input.faceMaterialData=face_charts.data();
+  const auto error=xatlas::AddUvMesh(atlas.get(),input);
+  cancellation.checkpoint();
+  if(error!=xatlas::AddMeshError::Success)
+    throw std::invalid_argument(std::string("Oriented remesh atlas input: ")+xatlas::StringForEnum(error));
+  xatlas::ComputeCharts(atlas.get());
+  cancellation.checkpoint();
+  xatlas::PackOptions pack{};
+  pack.resolution=resolution;
+  pack.padding=padding;
+  pack.rotateChartsToAxis=false;
+  pack.rotateCharts=false;
+  pack.bilinear=true;
+  bool fitted=false;
+  for(unsigned attempt=0;attempt<4;++attempt){
+    xatlas::PackCharts(atlas.get(),pack);
+    cancellation.checkpoint();
+    fitted=atlas->meshCount==1&&atlas->atlasCount==1&&atlas->width&&atlas->height&&
+        atlas->width<=resolution&&atlas->height<=resolution;
+    if(fitted)break;
+    pack.texelsPerUnit=atlas->texelsPerUnit*.72f;
+  }
+  if(!fitted)throw std::length_error("Projected remesh UV charts need more writable atlas space");
+  const auto &mesh=atlas->meshes[0];
+  if(mesh.indexCount!=corners.size())
+    throw std::logic_error("Oriented remesh atlas lost its ordered corners");
+  std::vector<std::array<float,2>> output(corners.size());
+  for(size_t i=0;i<corners.size();++i){
+    if((i&1023)==0)cancellation.checkpoint();
+    const auto index=mesh.indexArray[i];
+    if(index>=mesh.vertexCount)
+      throw std::logic_error("Oriented remesh atlas emitted an invalid vertex index");
+    const auto &vertex=mesh.vertexArray[index];
+    if(vertex.xref!=i||vertex.atlasIndex!=0||vertex.chartIndex<0)
+      throw std::invalid_argument("Projected remesh UVs lost a paintable corner");
+    output[i]={vertex.uv[0]/atlas->width,vertex.uv[1]/atlas->height};
+    for(float coordinate:output[i])if(!std::isfinite(coordinate)||coordinate<0||coordinate>1)
+      throw std::invalid_argument("Oriented remesh atlas left the writable tile");
+  }
+  // Match the strict paint area test and reject analytic overlaps even when a
+  // crossing happens to fall between raster texels.
+  for(size_t i=0;i<output.size();i+=3){
+    if((i&1023)==0)cancellation.checkpoint();
+    const auto before=paint_uv_area(corners[i],corners[i+1],corners[i+2]);
+    const auto after=paint_uv_area(output[i],output[i+1],output[i+2]);
+    if(std::abs(after)<1e-12||std::signbit(before)!=std::signbit(after))
+      throw std::invalid_argument("Oriented remesh atlas collapsed or reversed a projected UV face");
+  }
+  ordered.positions.resize(output.size());
+  if(!visit_uv_overlaps(ordered,output,[](uint32_t){return false;},
+                      [](uint32_t,uint32_t){return false;},cancelled))
+    throw std::invalid_argument("Projected remesh UV charts overlap in their writable atlas");
+  cancellation.checkpoint();
+  return output;
+}
 AtlasInfo unwrap(Mesh &mesh,uint32_t resolution,uint32_t padding,const std::function<bool()> &cancelled) {
   return detail::unwrap_atlas(mesh,resolution,padding,nullptr,cancelled);
 }
