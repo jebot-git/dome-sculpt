@@ -33,6 +33,6 @@ std::shared_ptr<PaintedMesh> refined_source_paint_geometry(const PaintedMesh &,
     std::span<const uint32_t> parent_faces);
 namespace detail {
 PolygonPaintConversion resolve_polygon_source_maps(const SculptObject &,
-    const AffineTransform &,const std::function<bool()> &);
+    const AffineTransform &,const std::function<bool()> &,bool project_base_color=true);
 }
 } // namespace dome

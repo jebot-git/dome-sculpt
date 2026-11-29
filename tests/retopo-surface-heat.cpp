@@ -1445,7 +1445,7 @@ void bounded_mtoon_sampling() {
     auto result=scene.snapshot();
     auto &patch=result.active();
     patch.painted=std::make_shared<PaintedMesh>(mesh,resolution);
-    patch.material_bindings=detail::TextureSetPaintAccess::reproject_retopology_mtoon(
+    patch.material_bindings=detail::TextureSetPaintAccess::reproject_retopology_roles(
         *guide.painted,*patch.painted,guide.material,binding,projection);
     const auto &mapped=patch.material_bindings->roles[0].image;
     check(mapped->width==resolution && mapped->rgba!=base_image->rgba &&

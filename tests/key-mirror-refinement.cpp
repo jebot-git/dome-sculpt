@@ -11,6 +11,7 @@ namespace allocation=mirror_failure;
 #include "dome/material-bindings.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/native-scene-append.hpp"
+#include "dome/retopo-authoring.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/rig-rest.hpp"
 #include "dome/skin-authoring.hpp"
@@ -1791,6 +1792,164 @@ void prepared_polygon_workflow(const std::filesystem::path &out,bool normal,bool
   }
 }
 
+void refined_retopology_workflow(const std::filesystem::path &out,bool baked){
+  std::filesystem::create_directories(out);
+  auto source=baked?baked_polygon_fixture(out/"original.glb",false,true,true,true):
+                    refined_polygon_fixture(out/"original.glb");
+  const auto id=source.active().id;
+  const auto original=source.encode();
+  const auto &rest=source.active().painted->mesh();
+  const auto pose=source.active().deformation->preview(rest);
+  const auto world=source.world_matrix(id);
+  RetopoMesh patch;
+  // Span both sides of the discontinuous source RGBA along separate charts.
+  std::array<uint32_t,2> faces{};
+  std::array<float,2> area{};
+  for(size_t c=0;c<rest.indices.size();c+=3){
+    const auto a=rest.positions[rest.indices[c]],b=rest.positions[rest.indices[c+1]],d=rest.positions[rest.indices[c+2]];
+    const auto center=(a+b+d)/3;
+    const auto side=size_t(center.y>center.x);
+    const auto weight=length(cross(b-a,d-a));
+    if(weight>area[side]){faces[side]=uint32_t(c/3);area[side]=weight;}
+  }
+  for(auto face:faces){
+    std::array<Vec3,3> positions;
+    for(size_t k=0;k<3;++k)positions[k]=pose.positions[pose.indices[face*3+k]];
+    const auto center=(positions[0]+positions[1]+positions[2])/3;
+    std::array<TopologyID,3> vertices;
+    for(size_t k=0;k<3;++k){
+      const auto p=positions[k]*.84f+center*.16f;
+      const auto q=world.point({p.x,p.y,p.z});
+      vertices[k]=patch.add_vertex({{float(q[0]),float(q[1]),float(q[2])}});
+    }
+    patch.add_face(vertices);
+  }
+  auto cancelled=source.snapshot();
+  size_t polls=0;
+  check(refuses([&]{publish_retopology(cancelled,patch,id,{},[&]{return ++polls>30;});},"cancelled")&&
+        cancelled.encode()==original,"Cancelled refined retopology leaves every guide owner and edit exact");
+  auto scene=source.snapshot();
+  const auto target=publish_retopology(scene,patch,id,{});
+  check(scene.active().retopology->source==id&&!scene.object(id).visible&&
+        scene.object(id).painted->mesh_owner()==source.active().painted->mesh_owner()&&
+        scene.object(id).material_bindings==source.active().material_bindings&&
+        scene.object(id).deformation==source.active().deformation,
+        "Retopology retains the exact guide pose, layers and refined material beneath a separate editable patch");
+  const auto &object=scene.active();
+  const auto &paint=*object.painted;
+  check(paint.source_maps()&&paint.source_maps()->color.image&&paint.source_maps()->normal.image&&
+        paint.source_maps()->metal_rough.image&&paint.source_maps()->occlusion.image&&
+        !paint.color_projection()&&!paint.normal_projection()&&!paint.source_maps()->uses_alternate_uv()&&
+        object.material.alpha==source.active().material.alpha&&object.material.alpha_cutoff==source.active().material.alpha_cutoff,
+        "The patch owns intrinsic UV0 maps, its original mask policy and no duplicate vertex tint");
+  check(paint.layers().size()==source.active().painted->layers().size()&&
+        std::ranges::equal(paint.layers(),source.active().painted->layers(),[](const auto &a,const auto &b){
+          return a.id==b.id&&a.name==b.name&&a.visible==b.visible&&a.opacity==b.opacity;
+        }),"Retopology preserves layer order, names, opacity and visibility");
+  const auto &grid=paint.mesh();
+  const auto &image=*paint.source_maps()->color.image;
+  SurfaceQuery query(pose);
+  const auto colors=refined_vertex_colors(rest,*source.active().material_bindings);
+  PaintSourceTexture prepared_color;
+  if(const auto projection=source.active().painted->color_projection()){
+    prepared_color.image=projection->vertex_rgba;
+    prepared_color.wrap_s=prepared_color.wrap_t=33071;
+    prepared_color.min_filter=prepared_color.mag_filter=9729;
+  }
+  const auto inverse=world.inverse();
+  const auto frame=AffineInteractionFrame(world);
+  auto intrinsic=source.active();intrinsic.painted=intrinsic.painted->snapshot();intrinsic.painted->clear_bake();
+  SourceBakeNormalOptions options;options.placement=&frame;options.purpose=SourceBakeNormalPurpose::PolygonConversion;
+  const auto normals=source_bake_normals(intrinsic,{},options);
+  size_t compared=0,mask_disagreements=0;
+  double max_alpha=0,max_angle=0;
+  for(size_t face=0;face<grid.indices.size()/3;++face){
+    std::array<Vec3,3> positions;
+    std::array<std::array<float,2>,3> uv;
+    for(size_t k=0;k<3;++k){const auto v=grid.indices[3*face+k];positions[k]=grid.positions[v];uv[k]=grid.uv[v];}
+    const auto basis=polygon_geometry_frame(positions,uv,AffineTransform{}).basis;
+    const float ux=uv[1][0]-uv[0][0],uy=uv[1][1]-uv[0][1],vx=uv[2][0]-uv[0][0],vy=uv[2][1]-uv[0][1];
+    const float det=ux*vy-uy*vx;
+    for(uint32_t y=0;y<image.height;++y)for(uint32_t x=0;x<image.width;++x){
+      const float s=(x+.5f)/image.width-uv[0][0],t=(y+.5f)/image.height-uv[0][1];
+      const float b=(s*vy-t*vx)/det,d=(t*ux-s*uy)/det,a=1-b-d;
+      if(std::min({a,b,d})<.12f)continue;
+      const auto p=positions[0]*a+positions[1]*b+positions[2]*d;
+      const auto local=inverse.point({p.x,p.y,p.z});
+      const auto hit=query.closest({float(local[0]),float(local[1]),float(local[2])});
+      const auto weights=hit.barycentric;
+      float alpha=0;
+      const auto &maps=*source.active().painted->source_maps();
+      if(prepared_color.image)alpha=sample_surface_texture(rest,maps,prepared_color,hit.triangle,weights,false)[3];
+      else for(size_t k=0;k<3;++k)alpha+=colors[rest.indices[3*hit.triangle+k]][3]*weights[k];
+      alpha*=sample_surface_texture(rest,maps,maps.color,hit.triangle,weights,true)[3];
+      const auto at=(size_t(y)*image.width+x)*4;
+      const float actual_alpha=image.rgba[at+3]/255.f;
+      max_alpha=std::max(max_alpha,std::abs(double(actual_alpha)-alpha));
+      const auto material_alpha=object.material.color[3];
+      const auto cutoff=object.material.alpha_cutoff;
+      mask_disagreements+=(alpha*material_alpha>=cutoff)!=(actual_alpha*material_alpha>=cutoff);
+      const auto &normal=*paint.source_maps()->normal.image;
+      const auto actual=normal_bake_evaluate(basis,{normal.rgba[at],normal.rgba[at+1],normal.rgba[at+2],normal.rgba[at+3]});
+      const auto expected=normals(hit.triangle,weights)[0];
+      max_angle=std::max(max_angle,std::atan2(double(length(cross(actual,expected))),double(dot(actual,expected))));
+      ++compared;
+    }
+  }
+  std::cout<<"REFINED_RETOPO samples="<<compared<<" alpha_error="<<max_alpha<<" normal_error_radians="<<max_angle
+           <<" mask_disagreements="<<mask_disagreements<<std::endl;
+  check(compared>100&&max_alpha<.04&&max_angle<.035&&!mask_disagreements,
+        "Both chart interiors preserve source alpha and the posed artist normals within the sampled bounds");
+  if(baked){
+    check(object.material_bindings&&object.material_bindings->physical_emission==source.active().material_bindings->physical_emission&&
+          paint.baked()&&paint.baked()->emission_field&&paint.baked()->maps.emission.rgba.empty(),
+          "The new patch keeps absolute material emission and independent FLOAT Bake");
+    check(std::ranges::count_if(paint.layers(),[](const auto &layer){return !layer.emission_tiles.empty();})==2,
+          "Visible and hidden FLOAT paint remain editable after UV projection");
+    const auto field=paint.baked()->emission_field;
+    float peak=0,lowest_positive_coverage=1;
+    for(size_t at=0;at<size_t(paint.resolution())*paint.resolution();++at){
+      const auto sample=field->texel(at);
+      if(sample.coverage>0){
+        peak=std::max(peak,sample.absolute[0]/sample.coverage);
+        lowest_positive_coverage=std::min(lowest_positive_coverage,sample.coverage);
+      }
+    }
+    std::cout<<"RETOPO_FLOAT peak="<<peak<<" minimum_positive_coverage="<<lowest_positive_coverage<<std::endl;
+    check(peak>1&&lowest_positive_coverage<.1f,"Projected Bake keeps unclipped radiance and sub-byte coverage");
+    auto cleared=scene.snapshot();auto &p=*cleared.active().painted;
+    const auto tiles=p.layers();const auto maps=p.source_maps();
+    p.clear_bake();
+    check(!p.baked()&&p.source_maps()==maps&&std::ranges::equal(p.layers(),tiles,[](const auto &a,const auto &b){
+          return a.emission_tiles==b.emission_tiles&&a.tiles==b.tiles;
+        }),"Clear Bake removes its separate contribution and leaves FLOAT layers and intrinsic maps exact");
+  }else check(!paint.baked(),"Unbaked refined source does not invent a clearable Bake");
+  const auto file=out/"first.dsculpt";scene.save(file);
+  auto reopened=Scene::load(file);
+  check(reopened.encode()==scene.encode(),"Native cold Open recovers both the refined guide and editable retopology");
+  auto next=patch;next.subdivide_edge(next.edges().begin()->first);
+  const auto second=publish_retopology(reopened,next,id,{});
+  check(reopened.active().id==second&&reopened.active().retopology->topology.vertices().size()>patch.vertices().size()&&
+        reopened.active().painted->source_maps()&&bool(reopened.active().painted->baked())==baked,
+        "A second edit transports the native mapped patch and independently retains Bake ownership");
+  Document document;document.replace(scene.snapshot());
+  const auto glb=out/"patch.glb";document.export_asset(glb).get();
+  cgltf_options gltf_options{};
+  cgltf_data *data=nullptr;
+  const auto parsed=cgltf_parse_file(&gltf_options,glb.c_str(),&data);
+  std::unique_ptr<cgltf_data,decltype(&cgltf_free)> exported(data,&cgltf_free);
+  check(parsed==cgltf_result_success&&cgltf_load_buffers(&gltf_options,data,glb.c_str())==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1&&
+        data->meshes[0].primitives[0].indices->count==6,
+        "Independent glTF validates the visible Standard patch");
+  if(baked){
+    check(Scene::load(glb).encode()==scene.encode(),"The Standard GLB FLOAT package recovers the patch and guide exactly");
+    const auto editable=out/"patch-editable.glb";
+    document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+    check(Scene::load(editable).encode()==scene.encode(),"Editable GLB retains both authoring endpoints on cold Open");
+  }
+}
+
 void imported_workflow(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto source=imported_fixture(out/"original.glb",true,true);
@@ -2165,6 +2324,44 @@ int main(int argc,char **argv) try {
     refined_polygon_workflow(out/"unbaked",true);
     prepared_polygon_workflow(out/"canonical",false,true,false,true);
     prepared_polygon_workflow(out/"portable",true,true,false,true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-retopology"){
+    const auto out=std::filesystem::path(argv[2]);
+    refined_retopology_workflow(out/"unbaked",false);
+    refined_retopology_workflow(out/"hdr-bake",true);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-retopology-xr-fixture"){
+    auto file=std::filesystem::path(argv[2]);file.replace_extension(".glb");
+    auto fixture=baked_polygon_fixture(file,false,false,true,true);
+    auto &guide=fixture.active();
+    guide.group=0;
+    guide.affine_edit.reset();
+    guide.transform.position={0,0,0};
+    guide.transform.scale=4;
+    fixture.save(argv[2]);
+    return 0;
+  }
+  if(argc==4&&std::string_view(argv[1])=="--verify-refined-retopology-ui"){
+    const auto before=Scene::load(argv[2]),after=Scene::load(argv[3]);
+    const auto &guide=before.active(),&patch=after.active();
+    check(patch.retopology&&patch.retopology->source==guide.id&&patch.retopology->topology.faces().size()==1&&
+          after.objects().size()==before.objects().size()+1&&!after.object(guide.id).visible,
+          "Native Apply saves and activates one separate editable patch above the retained guide");
+    auto retained=after;
+    retained.erase(patch.id);retained.select(guide.id);retained.object(guide.id).visible=true;
+    const auto &kept=retained.active();
+    check(kept.painted&&kept.painted->baked()&&kept.painted->baked()->emission_field&&kept.deformation&&
+          kept.painted->layers().size()==guide.painted->layers().size()&&kept.painted->baked()->emission_field->encode()==
+          guide.painted->baked()->emission_field->encode()&&kept.deformation->morph_weights==guide.deformation->morph_weights,
+          "The accepted patch retains the guide's baked radiance, layers and morphs");
+    const auto &paint=*patch.painted;
+    check(paint.source_maps()&&paint.source_maps()->color.image&&paint.source_maps()->normal.image&&
+          paint.baked()&&paint.baked()->emission_field&&patch.material_bindings&&
+          patch.material_bindings->physical_emission==guide.material_bindings->physical_emission&&
+          std::ranges::count_if(paint.layers(),[](const auto &layer){return !layer.emission_tiles.empty();})==2,
+          "Native Apply keeps authored normal and color, FLOAT layers and a separate baked radiance field");
     return 0;
   }
   if(argc==3&&std::string_view(argv[1])=="--hdr-polygon-xr-fixture"){

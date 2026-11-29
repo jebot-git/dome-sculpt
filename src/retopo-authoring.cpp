@@ -2,6 +2,7 @@
 #include "dome/retopo-authoring.hpp"
 #include "dome/affine.hpp"
 #include "dome/bake-recipe.hpp"
+#include "dome/color-preparation.hpp"
 #include "dome/normal-preparation.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
@@ -12,6 +13,7 @@
 #include "canonical-normal-uv.hpp"
 #include "deformation-active.hpp"
 #include "paint-normal-access.hpp"
+#include "polygon-paint.hpp"
 #include "retopo-transfer.hpp"
 #include "retopo-surface.hpp"
 #include "skin-affine.hpp"
@@ -758,6 +760,72 @@ std::shared_ptr<const SourceMaterialBindings> transfer_patch_material(const Pain
   return result;
 }
 
+bool retopology_mapped_pbr(const PaintedMesh &paint,const std::shared_ptr<const SourceMaterialBindings> &material) {
+  if (!paint.source_maps() || paint.source_sampling_prepared() || paint.paint_sampling_domain() ||
+      paint.color_projection() || paint.normal_projection()) return false;
+  return !material || (!material->has_mtoon && !material->normal_frames && !material->normal_preparation &&
+      !material->color_preparation && !material->uv_origin && !material->canonical_attributes &&
+      !material->canonical_uv && !material->native_paint_sampling && !material->native_paint_frames &&
+      !material->canonical_paint_sampling && !material->polygon_surface_transfer &&
+      !material->sampling_reparameterized && !material->key_derivation);
+}
+
+SculptObject prepare_refined_retopology_source(SculptObject source,const AffineTransform &world,
+                                               const std::function<bool()> &cancelled) {
+  const auto &binding=source.material_bindings;
+  const auto &paint=source.painted;
+  if (source.material.toon || source.appearance || source.polygon || source.texture_sets || binding->has_mtoon ||
+      !paint->source_maps() || paint->paint_sampling_domain() ||
+      (paint->normal_projection() && paint->normal_projection()->version!=1) ||
+      (binding->color_preparation && binding->color_preparation->receipt.source_field!=SourceColorField::RefinedRest))
+    throw std::invalid_argument("Retopology requires the refined core PBR material on its writable UV0 grid");
+  ColorPreparationOptions colors;
+  colors.resolve_identity=true;
+  colors.cancelled=cancelled;
+  auto prepared=prepare_source_colors({paint,{},binding,source.deformation,source.material,{}},colors);
+  source.painted=std::move(prepared.paint);
+  source.material_bindings=std::move(prepared.material_bindings);
+  // The projection to a different atlas samples the genuine base roles
+  // directly. Only the source frames and paint need this intermediate grid.
+  auto atlas=detail::resolve_polygon_source_maps(source,world,cancelled,false);
+  const auto &rest=source.painted->mesh();
+  const auto evaluated=source.deformation?std::optional{source.deformation->preview(rest)}:std::nullopt;
+  const auto &pose=evaluated?*evaluated:rest;
+  // The detached normal map is encoded in each visible face's geometric
+  // frame. Recreate that frame on the sampling mesh without changing order
+  // or the writable chart coordinates.
+  Mesh posed;
+  posed.positions.reserve(pose.indices.size());
+  posed.normals.reserve(pose.indices.size());
+  posed.uv.reserve(pose.indices.size());
+  posed.indices.reserve(pose.indices.size());
+  for (size_t c=0;c<pose.indices.size();c+=3) {
+    if ((c&1023)==0) stop(cancelled);
+    const auto a=pose.positions[pose.indices[c]],b=pose.positions[pose.indices[c+1]],d=pose.positions[pose.indices[c+2]];
+    const auto normal=normalized(cross(b-a,d-a));
+    for (size_t k=0;k<3;++k) {
+      const auto v=pose.indices[c+k];
+      posed.indices.push_back(uint32_t(posed.positions.size()));
+      posed.positions.push_back(pose.positions[v]);
+      posed.normals.push_back(normal);
+      posed.uv.push_back(rest.uv[v]);
+    }
+  }
+  PaintSurfaceOptions options;
+  options.cancelled=cancelled;
+  options.policy=PaintUvPolicy::PolygonAuthored;
+  source.painted=polygon_paint_geometry(*source.painted,std::move(posed),std::move(atlas),options);
+  source.deformation.reset();
+  if (source.material_bindings->physical_emission) {
+    auto current=std::make_shared<SourceMaterialBindings>();
+    current->has_mtoon=false;
+    current->native_reference=source.material_bindings->native_reference;
+    current->physical_emission=source.material_bindings->physical_emission;
+    source.material_bindings=std::move(current);
+  } else source.material_bindings.reset();
+  return source;
+}
+
 class RetopoReplacement {
 public:
   struct State {
@@ -786,7 +854,7 @@ public:
                 const std::shared_ptr<const DeformationState> &old_deformation,
                 const std::shared_ptr<const SourceMaterialBindings> &old_material,
                 const std::shared_ptr<const TextureSetCollection> &old_sets,
-                const std::shared_ptr<const ObjectBakeRecipe> &recipe) {
+                const std::shared_ptr<const ObjectBakeRecipe> &recipe,const SculptObject *refined_base=nullptr) {
     stop(budget_.cancelled());
     if(old_material&&old_material->normal_frames&&old_material->normal_frames->vertex_colors)
       throw std::invalid_argument("Retopology needs a transfer for the refined vertex color seams");
@@ -804,6 +872,12 @@ public:
         deformations_.push_back({old_paint.mesh_owner().get(), old_deformation.get(), deformation});
       }
     }
+    if (!old_sets && !material.toon && retopology_mapped_pbr(old_paint,old_material)) {
+      auto paint=grid_for(old_paint.resolution())->snapshot();
+      auto binding=detail::TextureSetPaintAccess::reproject_retopology_roles(old_paint,*paint,material,old_material,projection,nullptr,refined_base);
+      detail::TextureSetPaintAccess::reproject_retopology(old_paint,*paint,projection,false,nullptr,nullptr,true);
+      return {std::move(paint),std::move(deformation),std::move(binding),{}};
+    }
     if (old_material && old_material->canonical_attributes && !old_sets)
       return reproject_canonical(old_paint,material,old_deformation,*old_material,deformation,projection);
     if (old_material && old_material->color_preparation && !old_sets)
@@ -811,7 +885,7 @@ public:
     if (!old_sets && old_material && detail::native_texture_set_mtoon(&old_paint,nullptr,old_material.get())) {
       auto paint = grid_for(old_paint.resolution())->snapshot();
       detail::TextureSetPaintAccess::reproject_retopology(old_paint,*paint,projection,false,nullptr,nullptr,true);
-      auto binding = detail::TextureSetPaintAccess::reproject_retopology_mtoon(old_paint,*paint,material,old_material,projection);
+      auto binding = detail::TextureSetPaintAccess::reproject_retopology_roles(old_paint,*paint,material,old_material,projection);
       return {std::move(paint),std::move(deformation),std::move(binding),{}};
     }
     // Every field of a texture set shares the replacement REST geometry. Its
@@ -1058,7 +1132,7 @@ private:
           }
           detail::TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding));
           if (!binding) return detail::RetopoTextureField{std::move(output),{}, {}};
-          return detail::RetopoTextureField{output,detail::TextureSetPaintAccess::reproject_retopology_mtoon(
+          return detail::RetopoTextureField{output,detail::TextureSetPaintAccess::reproject_retopology_roles(
               source,*output,field.material,binding,projection), {}};
         });
     projected_sets_.push_back({primary.get(), &sets, primary_binding.get(), result});
@@ -1256,7 +1330,7 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
         (!previous.material.toon || previous.material_bindings->has_mtoon);
     const bool native = previous.id == source && !sets && previous.mesh_active && previous.painted &&
         !previous.appearance && (detail::TextureSetPaintAccess::has_authored_layers(*previous.painted) ||
-                                  previous.material_bindings || previous.bake_recipe);
+                                  previous.material_bindings || previous.bake_recipe || previous.painted->source_maps());
     if (native && previous.polygon && previous.polygon->colors)
       throw std::invalid_argument("Retopology needs a source adapter for the guide's authored corner colors");
     const auto resolution = project_materials || imported || native ? previous.painted->resolution() : 512;
@@ -1271,14 +1345,22 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
           budget,{},true,previous.deformation.get());
       const auto &binding=previous.material_bindings;
       if (binding->has_mtoon)
-        material=detail::TextureSetPaintAccess::reproject_retopology_mtoon(*previous.painted,*painted,previous.material,binding,projection,&previous);
+        material=detail::TextureSetPaintAccess::reproject_retopology_roles(*previous.painted,*painted,previous.material,binding,projection,&previous);
       detail::TextureSetPaintAccess::reproject_retopology(*previous.painted,*painted,projection,false,nullptr,&previous,binding->has_mtoon);
       recipe = previous.bake_recipe;
     } else if (project_materials || native) {
-      RetopoReplacement replacement(painted, previous.painted->mesh(), scene.world_matrix(source), staged.world_matrix(id),
-          {}, triangles.source_faces, {}, cancelled,previous.deformation);
-      auto current = replacement.project(previous.painted, previous.material, {}, previous.material_bindings,
-                                          sets,previous.bake_recipe);
+      const auto world=scene.world_matrix(source);
+      auto guide_material=previous;
+      const SculptObject *refined_base=nullptr;
+      if (native && previous.material_bindings && previous.material_bindings->normal_frames &&
+          previous.material_bindings->normal_frames->vertex_colors) {
+        refined_base=&previous;
+        guide_material=prepare_refined_retopology_source(previous,world,cancelled);
+      }
+      RetopoReplacement replacement(painted, guide_material.painted->mesh(), world, staged.world_matrix(id),
+          {}, triangles.source_faces, {}, cancelled,guide_material.deformation);
+      auto current = replacement.project(guide_material.painted, previous.material, {}, guide_material.material_bindings,
+                                          sets,previous.bake_recipe,refined_base);
       painted = current.paint->snapshot();
       material = std::move(current.material);
       texture_sets = std::move(current.texture_sets);

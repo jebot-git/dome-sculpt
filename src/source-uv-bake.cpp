@@ -850,7 +850,8 @@ static std::vector<detail::NormalBakeVertex> polygon_bake_corners(const SculptOb
   return corners;
 }
 detail::PolygonPaintConversion detail::resolve_polygon_source_maps(
-    const SculptObject &source,const AffineTransform &world,const std::function<bool()> &cancelled) {
+    const SculptObject &source,const AffineTransform &world,const std::function<bool()> &cancelled,
+    bool project_base_color) {
   const auto &rest=source.painted->mesh();
   const auto &raw=*source.painted->source_maps();
   SourceUvBakeOptions options;
@@ -862,7 +863,7 @@ detail::PolygonPaintConversion detail::resolve_polygon_source_maps(
       // vertex factor into just the intrinsic PBR color, below all paint.
       auto result=std::make_shared<PaintSourceMaps>(raw);
       Budget budget{options,samples};
-      result->color=resolve_polygon_base_color(source,*projection,budget);
+      if(project_base_color)result->color=resolve_polygon_base_color(source,*projection,budget);
       result->normal={};
       return result;
     }

@@ -4065,6 +4065,9 @@ if(BUILD_TESTING)
   add_test(NAME key-mirror-refinement-hdr-polygon COMMAND dome-sculpt-key-mirror-refinement-test
     --hdr-polygon-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-hdr-polygon")
   set_tests_properties(key-mirror-refinement-hdr-polygon PROPERTIES TIMEOUT 180)
+  add_test(NAME key-mirror-refinement-retopology COMMAND dome-sculpt-key-mirror-refinement-test
+    --refined-retopology "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-retopology")
+  set_tests_properties(key-mirror-refinement-retopology PROPERTIES TIMEOUT 180)
   add_test(NAME key-mirror-refinement-imported-skin COMMAND dome-sculpt-key-mirror-refinement-test
     --imported-skin-authoring "${CMAKE_CURRENT_BINARY_DIR}/key-mirror-refinement-imported-skin")
   set_tests_properties(key-mirror-refinement-imported-skin PROPERTIES TIMEOUT 120)
