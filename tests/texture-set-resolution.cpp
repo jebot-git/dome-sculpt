@@ -4,6 +4,7 @@
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
 #include "paint-color-access.hpp"
+#include "texture-set-bake.hpp"
 #include "texture-set-controls.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-resample.hpp"
@@ -893,6 +894,185 @@ void typed_source_grid() {
   check(Scene::load("mtoon-core-images.dsculpt").encode()==scene.encode(),
         "Native reopen preserves independent core images and the resized writable grid");
 }
+
+void paired_member_projection() {
+  Mesh mesh;
+  for (uint32_t member = 0; member < 3; ++member) {
+    const float x = float(member) * .7f - 1.f;
+    mesh.positions.insert(mesh.positions.end(),{{x,-.3f,0},{x+.6f,-.3f,0},
+        {x+.6f,.3f,0},{x,.3f,0}});
+    mesh.normals.insert(mesh.normals.end(),4,{0,0,1});
+    mesh.uv.insert(mesh.uv.end(),{{0,0},{1,0},{1,1},{0,1}});
+    const uint32_t v = member * 4;
+    mesh.indices.insert(mesh.indices.end(),{v,v+1,v+2,v,v+2,v+3});
+  }
+  Scene scene;
+  const auto target = scene.active().id;
+  const auto donor = scene.add("Paired material collection",Volume{});
+  std::array<TextureSetInitialField,3> slots;
+  for (size_t member = 0; member < slots.size(); ++member) {
+    slots[member].resolution = member == 1 ? 128 : 64;
+    slots[member].material.name = "Surface " + std::to_string(member);
+  }
+  const std::array<TextureSetId,6> membership{0,0,1,1,2,2};
+  initialize_texture_sets(scene,target,mesh,slots,membership);
+  initialize_texture_sets(scene,donor,mesh,slots,membership);
+  scene.object(donor).transform.position.z = .018f;
+  const auto single_role = scene.snapshot();
+  const std::array<std::array<uint8_t,4>,2> intrinsic{{{142,132,254,255},{121,153,252,255}}};
+  const std::array<std::array<uint8_t,4>,2> pbr{{{170,104,245,255},{88,156,245,255}}};
+  const std::array<std::array<uint8_t,4>,2> toon{{{76,146,242,255},{167,163,242,255}}};
+  const auto solid = [](uint32_t resolution,std::array<uint8_t,4> color) {
+    Image image{resolution,resolution,std::vector<uint8_t>(size_t(resolution)*resolution*4)};
+    for(size_t at=0;at<image.rgba.size();at+=4)
+      std::ranges::copy(color,image.rgba.begin()+at);
+    return image;
+  };
+  for (TextureSetId member : {0u,1u}) {
+    SourceMaterialBindings binding;
+    binding.material = MToonMaterial::from_vrm1({
+        {"normalTexture",{{"index",0}}},
+        {"extensions",{{"VRMC_materials_mtoon",{{"specVersion","1.0"}}}}}
+    },1);
+    auto &normal = binding.roles[size_t(MToonSlot::Normal)];
+    normal.image = std::make_shared<const Image>(solid(1,intrinsic[member]));
+    normal.wrap_s = normal.wrap_t = 33071;
+    normal.min_filter = normal.mag_filter = 9729;
+    check(bind_texture_set_mtoon(scene,target,member,binding)&&
+          bind_texture_set_mtoon(scene,donor,member,binding),"Bind independently authored MToon roles to both collections");
+    check(edit_texture_set(scene,donor,member,[&](PaintedMesh &paint,Material &) {
+      const auto r = paint.resolution();
+      BakedTextures baked;
+      baked.maps.normal = solid(r,pbr[member]);
+      baked.maps.mtoon_normal = solid(r,toon[member]);
+      baked.maps.color = solid(r,{148,182,132,255});
+      baked.maps.metal_rough = solid(r,{220,142,73,255});
+      baked.coverage.resize(size_t(r)*r);
+      for(size_t at=0;at<baked.coverage.size();++at) {
+        const auto x=at%r;
+        baked.coverage[at]=x<r/4?0:x<r/2?128:255;
+      }
+      const float glow=member?8.f:3.f;
+      baked.emission_field = BakedEmissionField::generate_compact(r,[glow](size_t){
+        return BakedEmissionSample{{},{glow,.7f,.15f},1};
+      });
+      paint.install_bake(std::move(baked));
+      return true;
+    }),"Install distinct paired Bake and FLOAT material samples on each donor member");
+  }
+  scene.object(donor).visible = false;
+  scene.select(target);
+  select_texture_set(scene,target,1);
+  ObjectBakeSettings settings;
+  settings.ao_samples = 0;
+  settings.padding = 2;
+  const auto input = scene.encode();
+  scene.save("paired-member-input.dsculpt");
+  auto interactive=scene.snapshot();
+  auto &interactive_target=interactive.active();
+  const auto selected=active_texture_set(interactive_target);
+  const auto membership_owner=interactive_target.texture_sets;
+  detail::stage_texture_set_bake(interactive_target,membership_owner,selected,selected.painted->snapshot(),
+      capture_bake_recipe(interactive,donor,settings),{});
+  interactive.save("paired-member-interactive.dsculpt");
+  Document doc;
+  doc.replace(scene);
+  settle(doc);
+  const auto before=doc.copy_scene();
+  const auto frame=doc.frame();
+  check(std::ranges::find(frame.state->bake_sources,donor)!=frame.state->bake_sources.end(),
+        "The ordinary Bake menu lists a hidden donor with paired and plain members");
+  doc.bake_from_object(donor,settings);
+  doc.save_async("paired-member-ray.dsculpt").get();
+  settle(doc);
+  auto baked = doc.copy_scene();
+  const auto exact = baked.encode();
+  check(Scene::load("paired-member-ray.dsculpt").encode()==exact&&doc.undo()&&doc.copy_scene().encode()==input&&
+        doc.redo()&&doc.copy_scene().encode()==exact,"Ordered Save, cold Open and one Undo/Redo preserve the exact paired result");
+  for(TextureSetId member:{0u,2u}){
+    const auto a=texture_set_view(before.active(),member), b=texture_set_view(baked.active(),member);
+    check(a.domain==b.domain&&detail::TextureSetPaintAccess::same_current(*a.painted,*b.painted),
+          "Bake replaces only the active recipient member");
+  }
+  const auto decode=[](std::span<const uint8_t,4> pixel){
+    return Vec3{pixel[0]/127.5f-1,pixel[1]/127.5f-1,pixel[2]/127.5f-1};
+  };
+  const auto compare=[&](TextureSetId member,const Scene &result){
+    const auto field=texture_set_view(result.object(target),member);
+    const auto &paint=*field.painted;
+    const auto &event=*paint.baked();
+    check(field.bake_recipe&&event.emission_field&&!event.maps.mtoon_normal.rgba.empty(),
+          "The selected member owns its paired Bake, radiance and recipe");
+    const auto r=paint.resolution();
+    std::array<size_t,3> samples{};
+    double maximum_error=0;
+    for(size_t at=0;at<event.coverage.size();++at){
+      const auto x=at%r,y=at/r;
+      if(x<3||y<3||x+3>=r||y+3>=r||std::abs(int(x)-int(r/4))<3||std::abs(int(x)-int(r/2))<3)
+        continue;
+      if(!event.coverage[at])continue;
+      const size_t zone=x<r/4?0:x<r/2?1:2;
+      const float a=zone==0?0:zone==1?128/255.f:1;
+      const auto intrinsic_toon=normalized(decode(intrinsic[member]));
+      const std::array expected{
+          normalized(Vec3{0,0,1}*(1-a)+decode(pbr[member])*a),
+          normalized(intrinsic_toon*(1-a)+decode(toon[member])*a)};
+      const std::array images{&event.maps.normal,&event.maps.mtoon_normal};
+      for(size_t role=0;role<images.size();++role){
+        const auto actual=normalized(decode(std::span<const uint8_t,4>(images[role]->rgba.data()+at*4,4)));
+        const auto angle=std::atan2(length(cross(actual,expected[role])),dot(actual,expected[role]));
+        maximum_error=std::max(maximum_error,double(angle));
+      }
+      const auto rgb=event.emission_field->texel(at).resolve({},1);
+      if(std::abs(rgb[0]-(member?8.f:3.f))>.0001f)
+        throw std::runtime_error("The selected member sampled a different donor's radiance");
+      ++samples[zone];
+    }
+    std::cout<<"PAIRED_MEMBER "<<member<<" samples="<<samples[0]<<','<<samples[1]<<','<<samples[2]
+             <<" maximum_normal_radians="<<maximum_error<<'\n';
+    check(std::ranges::min(samples)>100&&maximum_error<.012,
+          "Independent directions and radiance agree in unbaked, partial and fully covered donor cells");
+  };
+  compare(1,baked);
+  select_texture_set(baked,target,0);
+  settings.corresponding_topology = true;
+  bake_object(baked,donor,settings);
+  compare(0,baked);
+  select_texture_set(baked,target,2);
+  bake_object(baked,donor,settings);
+  check(texture_set_view(baked.active(),2).painted->baked()->maps.mtoon_normal.rgba.empty(),
+        "An ordinary donor member keeps its single normal when another member owns a pair");
+  const auto mixed = baked.encode();
+  baked.save("mixed-member-bake.dsculpt");
+  check(Scene::load("mixed-member-bake.dsculpt").encode()==mixed,
+        "Native reopen restores all three Bake field owners");
+  auto untyped = single_role.snapshot();
+  untyped.object(donor)=scene.object(donor);
+  untyped.select(target);
+  select_texture_set(untyped,target,1);
+  const auto rejected=untyped.encode();
+  refuses([&]{bake_object(untyped,donor,settings);},"A single-role recipient refuses a donor's divergent normals");
+  check(untyped.encode()==rejected,"Refused Bake preserves source, membership and target exactly");
+  auto ordered=scene.snapshot();
+  const auto distant=ordered.duplicate(donor);
+  ordered.object(distant).transform.position.x+=4;
+  ordered.select(target);
+  settings.corresponding_topology=false;
+  bake_objects(ordered,std::array{distant,donor},settings);
+  const auto &ordered_bake=*active_texture_set(ordered.active()).painted->baked();
+  const auto output=doc.copy_scene();
+  const auto &expected=*texture_set_view(output.active(),1).painted->baked();
+  check(ordered_bake.maps.normal.rgba==expected.maps.normal.rgba&&
+        ordered_bake.maps.mtoon_normal.rgba==expected.maps.mtoon_normal.rgba,
+        "Combined donors keep paired material identity and the original local triangle IDs");
+
+  auto cancelled=scene.snapshot();
+  bool stop=false;
+  refuses([&]{bake_object(cancelled,donor,settings,[&]{return stop;},
+                          [&](float progress){stop=progress>.3f;});},
+          "Cancellation reaches the running paired projection");
+  check(cancelled.encode()==input,"Cancellation preserves every source and recipient member");
+}
 } // namespace
 int main(int argc, char **argv) try {
   if (argc > 1) {
@@ -901,6 +1081,7 @@ int main(int argc, char **argv) try {
   }
   if(argc==3&&std::string_view(argv[2])=="baked-mtoon"){baked_member(true);typed_source_grid();}
   else if(argc==3&&std::string_view(argv[2])=="baked")baked_member(false);
+  else if(argc==3&&std::string_view(argv[2])=="paired-projection")paired_member_projection();
   else {numeric();native();}
   std::cout << "PASS " << checks << " measured texture resolution checks\n";
   return 0;

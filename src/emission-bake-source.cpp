@@ -378,13 +378,22 @@ bool affine_source_normal_supported(const SculptObject &object) noexcept {
   if(!binding||!binding->normal_frames||!object.painted)return false;
   return !source_normal_domain_error(object,object.painted->normal_projection()&&binding->normal_preparation,false);
 }
-bool native_paired_bake_source_supported(const SculptObject &object) noexcept {
-  if(!object.mesh_active||object.texture_sets||!has_native_paired_bake(object)||
-     !native_texture_set_mtoon(object.painted.get(),object.appearance.get(),object.material_bindings.get())||
-     (object.polygon&&object.polygon->active&&object.polygon->colors))return false;
-  const auto &typed=object.material_bindings->material;
+bool native_paired_bake_material_supported(const PaintedMesh *paint,const CreatorAppearance *appearance,
+                                           const SourceMaterialBindings *binding) noexcept {
+  if(!has_native_paired_bake(paint)||!native_texture_set_mtoon(paint,appearance,binding))return false;
+  const auto &typed=binding->material;
   return typed.version()==MToonVersion::V1&&typed.parameters.scroll==std::array<float,2>{}&&
       typed.parameters.rotation_speed==0;
+}
+bool native_paired_bake_source_supported(const SculptObject &object) noexcept {
+  return object.mesh_active&&!object.texture_sets&&
+      !(object.polygon&&object.polygon->active&&object.polygon->colors)&&
+      native_paired_bake_material_supported(object.painted.get(),object.appearance.get(),object.material_bindings.get());
+}
+uint64_t native_paired_bake_capture_bytes(const PaintedMesh &paint) {
+  const auto &mesh=paint.mesh();
+  return paint.storage_bytes()+mesh.indices.size()*(sizeof(Tangent)+sizeof(uint32_t))+
+      mesh.positions.size()*(2*sizeof(Vec3)+sizeof(std::array<float,2>));
 }
 SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTransform relative,
     const SourceBakeNormalOptions &options){
@@ -400,8 +409,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
        !diagnostics.unpaintable_uv_faces.empty())
       throw std::invalid_argument("Paired native Bake donor requires a strict writable atlas");
     const auto &mesh=paint.mesh();
-    const uint64_t capture=paint.storage_bytes()+mesh.indices.size()*(sizeof(Tangent)+sizeof(uint32_t))+
-        mesh.positions.size()*(2*sizeof(Vec3)+sizeof(std::array<float,2>));
+    const uint64_t capture=native_paired_bake_capture_bytes(paint);
     if(!options.max_working_bytes||options.max_working_bytes>512*1024*1024||capture>options.max_working_bytes)
       throw std::length_error("Paired native Bake donor exceeds prospective working budget");
     binding->validate();

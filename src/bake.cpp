@@ -263,6 +263,12 @@ void validate_target(const Mesh &low,const BakeOptions &o){
     }
   }
 }
+const detail::SourceBakeNormalResolver &material_normal_resolver(
+    std::span<const detail::RetainedSourceBakeField> fields,size_t material,
+    const detail::SourceBakeNormalResolver &donor) {
+  if(!fields.empty()&&fields[material].normals)return fields[material].normals;
+  return donor;
+}
 void validate_source(const BakeSource &source,std::span<const detail::RetainedSourceBakeField> retained,
     const detail::SourceBakeNormalResolver &source_normals){
   source.mesh.validate();
@@ -302,8 +308,9 @@ void validate_source(const BakeSource &source,std::span<const detail::RetainedSo
     }
     if (!std::isfinite(m.normal_strength)||m.normal_strength<0||m.normal_strength>4) throw std::invalid_argument("Invalid normal-map strength");
     const bool paired=m.maps&&m.maps->overlay&&m.maps->overlay->requires_bake_source_frames();
-    if((source_normals.requires_source_pairing()||paired)&&
-        (!m.maps||!source_normals.matches_prepared_source(*m.maps)))
+    const auto &normals=material_normal_resolver(retained,field,source_normals);
+    if((normals.requires_source_pairing()||paired)&&
+        (!m.maps||!normals.matches_prepared_source(*m.maps)))
       throw std::invalid_argument("Prepared Bake requires its actual paired normal and material source");
     if (m.maps) {
       if(m.maps->baked_base&&m.maps->baked_base->normal_field&&!paired&&!owns_field)
@@ -614,9 +621,13 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       throw std::invalid_argument("Bake donor domains differ from the combined source");
     auto portion=source_fields.empty()?source_fields:source_fields.subspan(first_material,count);
     validate_source(donor,portion,normals);
-    for(const auto &material:donor.materials)if(material.maps&&material.maps->normal_projection){
+    for(size_t i=0;i<count;++i){
+      const auto &material=donor.materials[i];
+      const auto &resolver=material_normal_resolver(portion,i,normals);
+      have_source_normals|=bool(resolver);
+      if(!material.maps||!material.maps->normal_projection)continue;
       const auto &maps=*material.maps;
-      if(!normals.matches_prepared_source(maps))
+      if(!resolver.matches_prepared_source(maps))
         throw std::invalid_argument("Prepared material source requires its actual paired normal-frame resolver");
       const auto &projection=*maps.normal_projection;
       projection.validate(projection.pbr?projection.pbr->width:0);
@@ -631,7 +642,6 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
           throw std::invalid_argument("Prepared raw material source has a conflicting retained normal event");
       }
     }
-    have_source_normals|=bool(normals);
     auto &entry=donors.emplace_back(Donor{domain,uint32_t(first_triangle),{}});
     const bool raw_baked=!normals&&std::ranges::any_of(donor.materials,detail::bake_material::covered_normal_image);
     bool build_frames=raw_baked;
@@ -653,6 +663,9 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     throw std::invalid_argument("Bake donor domains do not cover the combined surface");
   validate_provenance(low,source.mesh,o,corresponding_topology);
   const auto donor_at=[&](size_t material)->const Donor &{return donors[donor_for_material.at(material)];};
+  const auto normals_at=[&](size_t material)->const detail::SourceBakeNormalResolver &{
+    return material_normal_resolver(source_fields,material,*donor_at(material).domain.normals);
+  };
   const bool float_emission=absolute_emission||std::any_of(source.materials.begin(),source.materials.end(),[](const auto &m){return bool(m.resolved_emission);})||
       std::ranges::any_of(source_fields,[](const auto &field){return field.emission_background.has_value();});
   constexpr size_t retained_limit=128*1024*1024;
@@ -878,7 +891,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     const auto &m=source.materials[material_id];
     const auto &donor=donor_at(material_id);
     const auto &local=*donor.domain.source;
-    const auto &normals=*donor.domain.normals;
+    const auto &normals=normals_at(material_id);
     const auto high_frames=donor.frames();
     const auto base=sampled?Channels{{sampled->color[0],sampled->color[1],sampled->color[2],sampled->color[3]},
         {sampled->emission[0],sampled->emission[1],sampled->emission[2]},sampled->roughness,sampled->metallic,sampled->occlusion}:
@@ -1055,7 +1068,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
   std::vector<uint8_t> device_material(source.materials.size());
   size_t maximum_coordinate_columns=0;
   for(size_t i=0;i<source.materials.size();++i){
-    const auto &normals=*donor_at(i).domain.normals;
+    const auto &normals=normals_at(i);
     const bool sample_normals=!normals&&!retained_field(i);
     const auto &material=source.materials[i];
     const PaintSourceTexture *retained_image=retained_field(i)?&source_fields[i].normal_image:nullptr;
@@ -1141,7 +1154,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       retained=source_fields[material_id].sample(local_hit.triangle,local_hit.barycentric);
     auto high_uv=local.uv.empty()?std::array<float,2>{}:texcoord(local,local_hit.triangle,local_hit.barycentric);
     if(retained)high_uv=retained->paint_uv;
-    const auto paint_uv=detail::bake_paint_coordinates(donor.domain.normals->paint_domain().get(),
+    const auto paint_uv=detail::bake_paint_coordinates(normals_at(material_id).paint_domain().get(),
         local_hit.triangle,local_hit.barycentric,high_uv);
     ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv};
 #ifndef DOME_BAKE_RAY_REFERENCE

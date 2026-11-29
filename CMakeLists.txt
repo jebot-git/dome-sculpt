@@ -5706,6 +5706,9 @@ if(BUILD_TESTING)
   add_test(NAME dome-sculpt-texture-set-baked-mtoon-resolution COMMAND dome-sculpt-texture-set-resolution-test
     ${CMAKE_CURRENT_BINARY_DIR}/texture-set-baked-mtoon-resolution-output baked-mtoon)
   set_tests_properties(dome-sculpt-texture-set-baked-mtoon-resolution PROPERTIES TIMEOUT 300)
+  add_test(NAME texture-set-paired-bake-projection COMMAND dome-sculpt-texture-set-resolution-test
+    ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-projection-output paired-projection)
+  set_tests_properties(texture-set-paired-bake-projection PROPERTIES TIMEOUT 180)
 
   add_executable(dome-sculpt-native-paint-resolution-test tests/native-paint-resolution.cpp)
   target_include_directories(dome-sculpt-native-paint-resolution-test PRIVATE src third_party)

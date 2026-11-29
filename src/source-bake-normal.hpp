@@ -60,11 +60,17 @@ private:
  friend SourceBakeNormalResolver source_bake_normals(
      const SculptObject &,CanvasTransform,const SourceBakeNormalOptions &);
 };
-inline bool has_native_paired_bake(const SculptObject &object) noexcept {
- const auto bake=object.painted?object.painted->baked():nullptr;
+inline bool has_native_paired_bake(const PaintedMesh *paint) noexcept {
+ const auto bake=paint?paint->baked():nullptr;
  return bake&&bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
-     !bake->maps.mtoon_normal.rgba.empty()&&!object.painted->source_sampling_prepared();
+     !bake->maps.mtoon_normal.rgba.empty()&&!paint->source_sampling_prepared();
 }
+inline bool has_native_paired_bake(const SculptObject &object) noexcept {
+ return has_native_paired_bake(object.painted.get());
+}
+bool native_paired_bake_material_supported(const PaintedMesh *,const CreatorAppearance *,
+                                           const SourceMaterialBindings *) noexcept;
+uint64_t native_paired_bake_capture_bytes(const PaintedMesh &);
 bool native_paired_bake_source_supported(const SculptObject &) noexcept;
 bool affine_source_normal_supported(const SculptObject &) noexcept;
 bool writable_bake_source_supported(const SculptObject &) noexcept;
@@ -80,6 +86,7 @@ struct RetainedSourceBakeField {
  PaintSourceTexture normal_image;
  std::optional<std::array<float,3>> emission_background;
  std::shared_ptr<const paint_compute::MaterialAtlas> atlas;
+ SourceBakeNormalResolver normals;
 };
 // Individual material lookups use donor-local triangle and vertex IDs even
 // when projection and AO run over a single combined surface.

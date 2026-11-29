@@ -114,8 +114,11 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
  }
  if(!object.mesh_active||!object.painted||(object.polygon&&object.polygon->colors))return false;
  const auto eligible=[](const auto &field){
+  if(field.domain->triangles().empty())return true;
   if(field.source)return field.source->source_preview()&&
       field.material_bindings&&!field.material_bindings->has_mtoon;
+  if(has_native_paired_bake(field.painted.get()))
+   return native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get());
   return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get());
  };
  return eligible(texture_set_view(object,0))&&

@@ -116,7 +116,7 @@ Vec3 retained_source_normal(const detail::PolygonSurfacePreview &preview, size_t
 std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
     BakeSource &high, SculptObject source, CanvasTransform normal_to_target,
     const std::optional<detail::AffineInteractionFrame> &placement,
-    RetainedBakePose &pose) {
+    RetainedBakePose &pose,bool force_absolute_emission) {
   const auto &cancelled=pose.cancelled;
   const auto *deformed=detail::evaluates_geometry(source.deformation.get())?&high.mesh:nullptr;
   const auto primary=texture_set_view(source,0);
@@ -127,8 +127,8 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
   std::vector<detail::RetainedSourceBakeField> fields;
   fields.reserve(collection->additional().size()+1);
   TextureSetLimits limits;limits.cancelled=cancelled;
-  // The Bake may revisit donors across raster batches. Keep their atlases
-  // ready within one texture-set workspace allowance for the whole donor.
+  // Bake may revisit donors across raster batches. All retained atlases and
+  // paired material captures share the same workspace allowance.
   auto &atlas_budget=pose.atlas_budget;
   const auto capture=[&](const TextureSetView &field) {
     if (cancelled && cancelled())
@@ -145,6 +145,22 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
       source.material=field.material;
       source.material_bindings=field.material_bindings;
       source.appearance=field.appearance;
+      if(detail::has_native_paired_bake(source)){
+        const auto bytes=detail::native_paired_bake_capture_bytes(*field.painted);
+        if(bytes>atlas_budget)
+          throw std::length_error("Paired native Bake members exceed the donor workspace");
+        detail::SourceBakeNormalOptions options;
+        options.max_working_bytes=atlas_budget;
+        options.cancelled=cancelled;
+        options.placement=placement?&*placement:nullptr;
+        resolved.normals=detail::source_bake_normals(source,normal_to_target,options);
+        atlas_budget-=bytes;
+        material.maps=resolved.normals.paired_maps();
+        material.maps_are_composited=!material.maps->source_only;
+        material.resolved_emission=detail::emission_bake_source(source,cancelled,&resolved.normals,
+            &material.emission_batch,force_absolute_emission);
+        return;
+      }
       material.resolved_emission=detail::emission_bake_source(source,cancelled,nullptr,&material.emission_batch);
       material.maps=material.resolved_emission
         ? detail::EmissionExportAccess::preview(*field.painted,field.material,cancelled)
@@ -286,15 +302,19 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   } else
     high.mesh = surface_mesh(*source.volume, cancelled);
   std::vector<detail::RetainedSourceBakeField> source_fields;
-  if(source.texture_sets)source_fields=capture_texture_set_bake_source(high,source,relative,placement,pose);
+  if(source.texture_sets)
+    source_fields=capture_texture_set_bake_source(high,source,relative,placement,pose,force_absolute_emission);
   else{
     high.materials[0].material=source.material;
     auto &material=high.materials[0];
     material.resolved_emission=detail::emission_bake_source(source,cancelled,&source_normals,
         &material.emission_batch,force_absolute_emission);
   }
+  const bool paired_members=std::ranges::any_of(source_fields,[](const auto &field){
+    return bool(field.normals.native_mtoon());
+  });
   std::vector<Tangent> placed_corners;
-  if(source_normals.native_mtoon()||(placement&&!source_normals&&
+  if(source_normals.native_mtoon()||paired_members||(placement&&!source_normals&&
       std::any_of(high.materials.begin(),high.materials.end(),[](const auto &field){
         return field.maps&&!field.maps->polygon_surface&&!field.maps->normal.rgba.empty();
       }))){
@@ -356,7 +376,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
     }
   }
   const bool reverse=placement&&placement->orientation()==AffineOrientation::Reversing;
-  const bool mtoon=source_normals&&source.material_bindings&&source.material_bindings->has_mtoon;
+  const bool mtoon=paired_members||(source_normals&&source.material_bindings&&source.material_bindings->has_mtoon);
   return {std::move(high),std::move(source_normals),std::move(source_fields),std::move(placed_corners),
           reverse,requires_colors,mtoon};
 }
@@ -795,7 +815,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
       target.material_bindings->normal_frames&&target.painted->source_sampling_prepared();
   const bool native_mtoon=detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
       target.material_bindings.get())&&target.material_bindings->material.version()==MToonVersion::V1;
-  const bool paired_canonical=!recipient&&!prepared_normals&&!separate&&
+  const bool paired_canonical=!(recipient&&recipient->source)&&!prepared_normals&&!separate&&
       (framed_mtoon||native_mtoon)&&
       (have_mtoon_source||
        (old_bake&&!old_bake->maps.mtoon_normal.rgba.empty()));
