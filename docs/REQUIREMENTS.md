@@ -226,8 +226,19 @@ original ordered topology even after an authored UV seam duplicates vertices.
 Projection evaluates the visible target geometry and writes PBR and MToon
 normals on the retained atlas. Four-sample Bake, protection masks, resolution
 changes, native Save/Open and Editable GLB retain the project and Bake recipe.
-Posed targets tied to original source rig graphs remain open.
 [Posed retained Bake evidence](validation/posed-retained-rebake-20261129.json)
+
+Posed Bake supports an original imported skin with a writable source atlas
+and native texture sets linked to an imported rig. Ray and cage projection
+use the evaluated pose. Original graph positions enter the centered Bake
+space before float rounding, while tangent and normal frames follow the
+viewport. Independent paint layers, skin, morphs, source images, sibling
+material sets and the saved recipe persist. Posed projection with concurrent
+vertex-color or frame preparation on a source-owned atlas remains open.
+The linked native texture-set result round-trips through Editable GLB. The
+imported HDR Bake retains its full native project and needs an owning
+portable material compilation path for Editable GLB.
+[Linked source-rig Bake evidence](validation/linked-rig-bake-20261129.json)
 
 The native shape preview preserves continuous normals and tangents across
 retained MToon UV seams, including with curved shape keys and blended skin.

@@ -466,8 +466,21 @@ uses that same grid's chart borders. Protection masks keep both prior normal
 maps and material coverage on the original cells. The saved recipe works
 after resizing and reopening. The native material archive also reopens these
 paired Bake histories when the project contains no prepared-normal records.
-Linked source rig poses need their own verified Bake target evaluation.
 [Posed retained Bake evidence](validation/posed-retained-rebake-20261129.json)
+
+Bake now accepts a posed original imported skin on its writable atlas and
+native texture sets linked to an imported avatar rig. It evaluates original
+joint and inverse-bind products in the centered Bake space before converting
+positions to float. A custom cage on the original rig follows the same
+evaluation. The worker preserves the original atlas, editable layers,
+deformation and source identities. Baking an active native texture set keeps
+its sibling field intact. The imported fixture keeps separate PBR and MToon
+maps through Save/Open and reproduces the same result through the DomeD
+desktop and synthetic OpenXR. Posed Bake with vertex-color preparation on a
+source-owned atlas remains open. Editable GLB reopens the linked accessory
+exactly. The imported HDR Bake still needs its portable material adapter.
+Detaching baked emission for export invalidates the writable atlas attachment.
+[Linked source-rig Bake evidence](validation/linked-rig-bake-20261129.json)
 
 Curved shape keys now preserve the smooth frame across authored UV seams on
 retained native MToon patches. Area-weighted face normals accumulate in
