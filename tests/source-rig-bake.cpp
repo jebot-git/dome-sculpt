@@ -678,7 +678,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     Mixed, MovingOrm, BlankMixed, PaintedColor, SharedPaintedShade, SeparatePaintedColor,
     MaskPaintedColor, MovingPaintedColor, AnimatedPaintedColor, CrossingPaintedMask,
     FittedColor, FittedRed, FittedBlend, FittedMask, FittedSeparateHdr, FittedMaskCrossing,
-    AnimatedDielectric, AnimatedPureMetal, MippedDielectric, IndependentColorAndHdr
+    AnimatedDielectric, AnimatedPureMetal, MippedDielectric, JointDielectric, JointPureMetal, JointMovingBase, JointDepthWriting
   };
   const std::pair<PaintCase,const char *> cases[]{
     {PaintCase::Static,"static"},{PaintCase::Color,"expression"},
@@ -696,7 +696,8 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     {PaintCase::FittedMaskCrossing,"fitted-mask-crossing"},
     {PaintCase::AnimatedDielectric,"animated-dielectric"},{PaintCase::AnimatedPureMetal,"animated-pure-metal"},
     {PaintCase::MippedDielectric,"mipped-dielectric"},
-    {PaintCase::IndependentColorAndHdr,"independent-color-and-hdr"}
+    {PaintCase::JointDielectric,"joint-dielectric"},{PaintCase::JointPureMetal,"joint-pure-metal"},
+    {PaintCase::JointMovingBase,"joint-moving-base"},{PaintCase::JointDepthWriting,"joint-depth-writing"}
   };
   for(const auto &[test,label]:cases){
     const bool blank=test==PaintCase::BlankMixed;
@@ -707,7 +708,9 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     const bool fitted_alpha=test==PaintCase::FittedBlend||test==PaintCase::FittedMask||test==PaintCase::FittedMaskCrossing;
     const bool independent_color=test>=PaintCase::AnimatedDielectric;
     const bool mipped=test==PaintCase::MippedDielectric;
-    const bool shared_shade=test==PaintCase::SharedPaintedShade||test==PaintCase::AnimatedPureMetal||test==PaintCase::FittedBlend;
+    const bool joint=test>=PaintCase::JointDielectric;
+    const bool pure_metal=test==PaintCase::AnimatedPureMetal||test==PaintCase::JointPureMetal;
+    const bool shared_shade=test==PaintCase::SharedPaintedShade||pure_metal||test==PaintCase::FittedBlend;
     const bool masked_base=test==PaintCase::MaskPaintedColor||test==PaintCase::CrossingPaintedMask||
         test==PaintCase::FittedMask||test==PaintCase::FittedMaskCrossing;
     const bool animated=test!=PaintCase::Static&&!blank;
@@ -717,13 +720,18 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     const bool rejected_motion=test==PaintCase::MovingSource||test==PaintCase::ConflictingUv||
         test==PaintCase::UndersampledBase||test==PaintCase::MovingOrm||
         test==PaintCase::MovingPaintedColor||test==PaintCase::AnimatedPaintedColor||test==PaintCase::CrossingPaintedMask||
-        test==PaintCase::IndependentColorAndHdr||test==PaintCase::FittedMaskCrossing;
+        test==PaintCase::JointMovingBase||test==PaintCase::JointDepthWriting||test==PaintCase::FittedMaskCrossing;
     const bool expression_uv=test>=PaintCase::SharedUv&&test!=PaintCase::SeparateColor&&!blank;
     const std::string file_prefix="painted-hdr-"+std::string(label);
     fixture.j=gltf;
     fixture.j.erase("extras");
     auto &material_source=fixture.j.at("materials").at(front);
     material_source["extras"]={{"authored",material_source.at("extras")}};
+    if(test==PaintCase::JointDepthWriting){
+      auto &foreground=fixture.j.at("materials").at(back);
+      foreground["alphaMode"]="BLEND";
+      foreground["extensions"]["VRMC_materials_mtoon"]["transparentWithZWrite"]=true;
+    }
     fixture.bin.assign(bytes.begin()+28+word(bytes,12),bytes.end());
     for(auto &asset_mesh:fixture.j.at("meshes"))for(auto &primitive:asset_mesh.at("primitives")){
       if(primitive.at("material")!=front)continue;
@@ -787,6 +795,14 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     };
     if(test==PaintCase::Color)
       set_sampler(material_source.at("pbrMetallicRoughness").at("baseColorTexture"),9987,33071,33071);
+    if(joint){
+      auto &light=material_source.at("emissiveTexture");
+      replace_image(light,Image{2,2,{162,102,159,255,198,127,189,255,
+                                    177,119,175,255,211,139,204,255}});
+      set_sampler(light,9729,33071,33071);
+      if(test==PaintCase::JointDielectric)
+        light["extensions"]["KHR_texture_transform"]["offset"]={.375f,source_offset[1]};
+    }
     if(moving_texture||test==PaintCase::StripedUv||test==PaintCase::ConflictingUv){
       // Make motion on X harmless for the striped source, but not for the
       // genuinely two-dimensional image. Conflicting targets use a uniform
@@ -826,7 +842,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     if(mixed){
       auto &orm=material_source.at("pbrMetallicRoughness").at("metallicRoughnessTexture");
       Image orm_pixels{2,2,{61,152,119,255,117,182,145,255,153,161,128,255,203,190,154,255}};
-      if(test==PaintCase::AnimatedPureMetal)for(size_t at=2;at<orm_pixels.rgba.size();at+=4)orm_pixels.rgba[at]=255;
+      if(pure_metal)for(size_t at=2;at<orm_pixels.rgba.size();at+=4)orm_pixels.rgba[at]=255;
       replace_image(orm,orm_pixels);
       set_sampler(orm,9729,33071,33071);
       if(test==PaintCase::MovingOrm)
@@ -838,7 +854,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       replace_image(base,Image{2,2,{141,181,172,161,160,190,164,189,
                                    153,187,185,173,171,198,179,198}});
       set_sampler(base,mipped?9987:9729,33071,33071);
-      if(test==PaintCase::MovingPaintedColor||test==PaintCase::AnimatedDielectric)
+      if(test==PaintCase::MovingPaintedColor||test==PaintCase::AnimatedDielectric||test==PaintCase::JointMovingBase)
         base["extensions"]["KHR_texture_transform"]["offset"]={.4375f,source_offset[1]};
       if(masked_base){
         material_source["alphaMode"]="MASK";
@@ -864,7 +880,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
                 Json({.56f,.87f,test==PaintCase::FittedBlend?.08f:.69f,fitted_alpha?.89f:.95f})}});
       }
       if(independent_color){
-        if(test!=PaintCase::AnimatedPureMetal)pbr["metallicFactor"]=0.f;
+        if(!pure_metal)pbr["metallicFactor"]=0.f;
         if(!mipped)initial={.49f,.57f,.54f,.33f};
         expressions["custom"]["uvAgain"]["materialColorBinds"].push_back({{"material",front},
             {"type","color"},{"targetValue",mipped?Json(initial):Json({.65f,.92f,.60f,1})}});
@@ -904,7 +920,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
     const auto a=mesh.positions[mesh.indices[0]],b=mesh.positions[mesh.indices[1]],c=mesh.positions[mesh.indices[2]];
     Brush spot;spot.from=spot.to=(a+b+c)/3;spot.normal=normalized(cross(b-a,c-a));spot.radius=.025f;
     PaintSettings ink;ink.channel=PaintChannel::Emission;ink.emission_units=PaintEmissionUnits::Physical;
-    ink.emission={11,.007f,animated&&!separate&&test!=PaintCase::IndependentColorAndHdr?0.f:4.f};ink.front_only=false;
+    ink.emission={11,.007f,animated&&!separate&&!joint?0.f:4.f};ink.front_only=false;
     paint.add_layer("Painted HDR");paint.begin_stroke();paint.stamp(spot,ink);
     check(paint.end_stroke(),"The original HDR surface retains a visible nonuniform FLOAT layer");
     if(mixed){
@@ -952,7 +968,8 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
               test==PaintCase::MovingPaintedColor?"painted base color needs stationary linear":
               test==PaintCase::AnimatedPaintedColor?"varying color expressions":
               test==PaintCase::CrossingPaintedMask||test==PaintCase::FittedMaskCrossing?"cannot certify its original mask threshold":
-              test==PaintCase::IndependentColorAndHdr?"independent color and independent HDR emission layers":
+              test==PaintCase::JointMovingBase?"constant or stationary linear base RGB":
+              test==PaintCase::JointDepthWriting?"joint paint would interleave with an authored transparent":
               "continuous base RGB error budget";
           rejected=std::string_view(error.what()).find(problem)!=std::string_view::npos;
         }
@@ -971,7 +988,7 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
         const auto extras=entry.find("extras");
         return extras!=entry.end()&&extras->is_object()&&
             extras->value("domeSculptPortableEmission",Json::object()).value("evaluation",std::string{})==
-                (separate?"independent-hdr-paint":"current-painted-source");
+                ((separate||joint)?"independent-hdr-paint":"current-painted-source");
       });
       if(found==materials.end())throw std::runtime_error("HDR atlas is missing from the exported material");
       const auto material=int(found-materials.begin());
@@ -988,6 +1005,175 @@ void verify_archive_free_uv(const Json &gltf,const std::vector<uint8_t> &bytes,
       const auto &normal=found->at("normalTexture");
       check(normal.at("extensions").at("KHR_texture_transform")==gltf.at("materials").at(front).at("normalTexture").at("extensions").at("KHR_texture_transform"),
             "Painted HDR preserves the independent authored normal transform");
+      if(joint){
+        const auto &group=json.at("meshes").at(prim->source_mesh).at("primitives");
+        if(group.size()!=4)throw std::runtime_error("Joint paint needs four ordered primitives");
+        std::array<int,4> ids;
+        for(size_t pass=0;pass<ids.size();++pass)ids[pass]=group.at(pass).at("material").get<int>();
+        const auto &lower=materials.at(ids[0]),&hdr=materials.at(ids[1]);
+        const auto &color=materials.at(ids[2]),&overlap=materials.at(ids[3]);
+        const auto &certificate=overlap.at("extras").at("domeSculptJointPaint");
+        constexpr auto toon_name="VRMC_materials_mtoon";
+        constexpr auto core_name="pbrMetallicRoughness";
+        constexpr auto base_name="baseColorTexture";
+        check(ids[1]==material&&lower.value("alphaMode",std::string("OPAQUE"))=="OPAQUE"&&
+              color.at("extras")==Json({{"domeSculptJointPaintRole","base-color"}})&&
+              lower.at("emissiveTexture")==color.at("emissiveTexture")&&
+              hdr.at("emissiveTexture")==overlap.at("emissiveTexture")&&hdr.at("emissiveFactor")==overlap.at("emissiveFactor"),
+              "HDR independently replaces original emission in its own pass and the overlap");
+        for(size_t pass=1;pass<ids.size();++pass){
+          const auto &part=group.at(pass),&role=materials.at(ids[pass]);
+          const auto &toon=role.at("extensions").at(toon_name);
+          check(part.at("attributes")==group.at(0).at("attributes")&&part.at("indices")==group.at(0).at("indices")&&
+                part.value("targets",Json::array())==group.at(0).value("targets",Json::array())&&
+                role.at("normalTexture")==lower.at("normalTexture")&&role.at("occlusionTexture")==lower.at("occlusionTexture")&&
+                role.at(core_name).at("metallicRoughnessTexture")==lower.at(core_name).at("metallicRoughnessTexture")&&
+                role.at("alphaMode")=="BLEND"&&toon.at("renderQueueOffsetNumber")==int(pass)-10&&
+                toon.at("transparentWithZWrite")==false&&
+                role.at(core_name).at(base_name).at("extensions")==info.at("extensions"),
+                "Joint paint shares the original skin, morphs, lighting roles and fixed atlas across ordered blend passes");
+        }
+        const auto &bindings=json.at("extensions").at("VRMC_vrm").at("expressions");
+        const auto selected_binds=[&](const Json &expression,const char *type){
+          std::set<int> matches;
+          for(const auto &b:expression.at("materialColorBinds")){
+            const auto id=b.at("material").get<int>();
+            if(b.at("type")==type&&std::ranges::find(ids,id)!=ids.end())matches.insert(id);
+          }
+          return matches;
+        };
+        check(selected_binds(bindings.at("preset").at("happy"),"color")==std::set{ids[0],ids[1]}&&
+              selected_binds(bindings.at("custom").at("uvAgain"),"color")==std::set{ids[0],ids[1]}&&
+              selected_binds(bindings.at("custom").at("paintedHDR"),"emissionColor")==std::set{ids[0],ids[2]},
+              "Expressions address exactly the passes where their source role remains visible");
+        if(shared_shade)for(const auto *role:{&color,&overlap}){
+          const auto &toon=role->at("extensions").at(toon_name);
+          check(toon.at("shadeMultiplyTexture")==role->at(core_name).at(base_name)&&
+                selected_binds(bindings.at("preset").at("happy"),"shadeColor")==std::set(ids.begin(),ids.end()),
+                "Shared MToon shade remains paint-dependent and expression-bound for both fixed color passes");
+        }
+        for(const auto *expression:{&bindings.at("preset").at("happy"),&bindings.at("custom").at("uvAgain")}){
+          for(int id:ids)check(std::ranges::any_of(expression->at("textureTransformBinds"),[&](const auto &bind){
+            return bind.at("material")==id&&bind.at("offset")==requested_offset&&bind.at("scale")==source_scale;
+          }),"Joint paint synchronizes the UV expression while retaining fixed paint coordinates");
+        }
+        const auto decoded=[&](int texture){
+          PaintSourceTexture view;
+          view.wrap_s=view.wrap_t=33071;
+          view.min_filter=view.mag_filter=9729;
+          view.image=std::make_shared<Image>(decode_import_image(loaded.images.at(loaded.textures.at(texture).image)));
+          return view;
+        };
+        const auto &hdr_paint=loaded.materials.at(size_t(ids[1]+1));
+        const auto layer_coverage=decoded(hdr_paint.color_texture);
+        const auto layer_emission=decoded(hdr_paint.emissive_texture);
+        const auto layer_color=decoded(loaded.materials.at(size_t(ids[2]+1)).color_texture);
+        const auto layer_overlap=decoded(loaded.materials.at(size_t(ids[3]+1)).color_texture);
+        const auto paint_factor=color.at(core_name).at("baseColorFactor").get<std::array<double,4>>();
+        bool matching_rgb=layer_color.image->rgba.size()==layer_overlap.image->rgba.size();
+        for(size_t at=0;matching_rgb&&at<layer_color.image->rgba.size();at+=4){
+          matching_rgb=std::equal(layer_color.image->rgba.data()+at,layer_color.image->rgba.data()+at+3,
+                                  layer_overlap.image->rgba.data()+at);
+        }
+        check(matching_rgb,"The base and overlap passes encode the exact same straight paint RGB");
+        const auto &maps=*paint.source_sampling_original()->source_maps();
+        auto original_color=maps.color,original_emission=maps.emission;
+        const auto base_uv=detail::EmissionExportAccess::prepared_role_uv(paint,original_color.texcoord,{});
+        const auto light_uv=detail::EmissionExportAccess::prepared_role_uv(paint,original_emission.texcoord,{});
+        original_color.texcoord=original_emission.texcoord=0;
+        const auto &set=paint.layers().back();
+        const auto n=paint.resolution();
+        const auto padding=detail::EmissionExportAccess::writable_padding(paint);
+        const auto linear=[](uint8_t byte){const double s=byte/255.;return s<=.04045?s/12.92:std::pow((s+.055)/1.055,2.4);};
+        const auto original_factor=lower.at("emissiveFactor").get<std::array<double,3>>();
+        const auto original_strength=lower.at("extensions").at(strength).at("emissiveStrength").get<double>();
+        const auto initial=object.material.color;
+        constexpr std::array target_a{.49f,.57f,.54f},target_b{.65f,.92f,.60f};
+        size_t overlap_count=0,base_alone=0,hdr_alone=0;
+        double maximum_color=0,maximum_hdr=0,base_response=0,hdr_response=0,hdr_uv_response=0;
+        for(size_t face=0;face<mesh.indices.size();face+=3){
+          constexpr int subdivisions=72;
+          for(int cy=0;cy<subdivisions;++cy)for(int cx=0;cx+cy<subdivisions;++cx){
+            const double u=(cx+.31)/subdivisions,v=(cy+.37)/subdivisions;
+            const std::array bary{1-u-v,u,v};
+            const auto interpolate=[&](const auto &coordinates){
+              std::array<double,2> position{};
+              for(size_t k=0;k<3;++k)for(size_t axis=0;axis<2;++axis)
+                position[axis]+=bary[k]*coordinates.at(mesh.indices[face+k])[axis];
+              return position;
+            };
+            const auto pu=interpolate(mesh.uv),bu=interpolate(*base_uv),eu=interpolate(*light_uv);
+            const auto background=sample_source_texture(original_color,float(bu[0]),float(bu[1]),true);
+            const auto neutral_light=sample_source_texture(original_emission,float(eu[0]),float(eu[1]),true);
+            const auto e=sample_source_texture(layer_coverage,float(pu[0]),float(pu[1]),true);
+            const auto c=sample_source_texture(layer_color,float(pu[0]),float(pu[1]),true);
+            const auto j=sample_source_texture(layer_overlap,float(pu[0]),float(pu[1]),true);
+            const auto radiance=sample_source_texture(layer_emission,float(pu[0]),float(pu[1]),true);
+            const double px=std::clamp(pu[0]*n-.5,0.,double(n-1)),py=std::clamp(pu[1]*n-.5,0.,double(n-1));
+            double color_coverage=0,emission_coverage=0;
+            std::array<double,3> native_color{},native_emission{};
+            for(unsigned y=0;y<2;++y)for(unsigned x=0;x<2;++x){
+              const auto at=padding[size_t(std::min(unsigned(py)+y,n-1))*n+std::min(unsigned(px)+x,n-1)];
+              if(at<0)continue;
+              const auto tx=unsigned(at)%n,ty=unsigned(at)/n;
+              const auto &common=paint.pixel(set.id,tx,ty).data;
+              const auto &physical=paint.emission_pixel(set.id,tx,ty);
+              const auto dx=px-unsigned(px),dy=py-unsigned(py);
+              const double w=(x?dx:1-dx)*(y?dy:1-dy)*set.opacity*common[13]/255.;
+              const double color_weight=w*common[9]/255.,emission_weight=w*physical.coverage;
+              color_coverage+=color_weight;
+              emission_coverage+=emission_weight;
+              for(size_t k=0;k<3;++k){
+                native_color[k]+=color_weight*linear(common[k]);
+                native_emission[k]+=emission_weight*physical.physical[k];
+              }
+            }
+            overlap_count+=color_coverage>.02&&emission_coverage>.02;
+            base_alone+=color_coverage>.02&&emission_coverage==0;
+            hdr_alone+=emission_coverage>.02&&color_coverage==0;
+            for(const auto &weights:{std::array{0.,0.,0.},std::array{.37,.23,.625},std::array{1.,1.,1.}}){
+              auto moving_light=original_emission;
+              moving_light.uv_transform[4]+=float(weights[0]+weights[1])*(requested_offset[0]-original_emission.uv_transform[4]);
+              const auto light=sample_source_texture(moving_light,float(eu[0]),float(eu[1]),true);
+              for(size_t k=0;k<3;++k){
+                const auto factor=initial[k]+weights[0]*(target_a[k]-initial[k])+weights[1]*(target_b[k]-initial[k]);
+                const auto light_factor=std::lerp(original_factor[k],double(target[k]),weights[2]);
+                const double original=original_strength*light[k]*light_factor;
+                const double painted=double(radiance[k])*hdr_paint.emissive[k]*hdr_paint.emissive_strength;
+                const auto output_color=std::lerp(std::lerp(std::lerp(background[k]*factor,e[k]*factor,double(e[3])),
+                    paint_factor[k]*c[k],double(c[3])),paint_factor[k]*j[k],double(j[3]));
+                const auto output_hdr=std::lerp(std::lerp(std::lerp(original,painted,double(e[3])),
+                    original,double(c[3])),painted,double(j[3]));
+                const auto expected_color=background[k]*factor*(1-color_coverage)+native_color[k];
+                const auto expected_hdr=original*(1-emission_coverage)+native_emission[k];
+                maximum_color=std::max(maximum_color,std::abs(output_color-expected_color));
+                maximum_hdr=std::max(maximum_hdr,std::abs(output_hdr-expected_hdr));
+                if(color_coverage>.02&&emission_coverage>.02){
+                  base_response=std::max(base_response,std::abs(factor-initial[k])*background[k]*(1-color_coverage));
+                  hdr_response=std::max(hdr_response,original_strength*light[k]*
+                                        std::abs(light_factor-original_factor[k])*(1-emission_coverage));
+                  hdr_uv_response=std::max(hdr_uv_response,original_strength*original_factor[k]*
+                                           std::abs(double(neutral_light[k])-light[k])*(1-emission_coverage));
+                }
+              }
+            }
+          }
+        }
+        std::cout<<"JOINT_PAINT_VRM case="<<label<<" editable="<<editable<<" overlap="<<overlap_count
+                 <<" base_alone="<<base_alone<<" hdr_alone="<<hdr_alone
+                 <<" color_error="<<maximum_color<<" hdr_error="<<maximum_hdr<<" base_response="<<base_response
+                 <<" hdr_response="<<hdr_response<<" hdr_uv_response="<<hdr_uv_response<<" certificate="<<certificate.dump()<<std::endl;
+        check(overlap_count>100&&base_alone>10&&hdr_alone>10&&base_response>.035&&hdr_response>.2&&
+              (pure_metal?hdr_uv_response==0:hdr_uv_response>.1)&&
+              maximum_color<=certificate.at("maximumLinearBaseError").get<double>()+1e-5&&
+              maximum_hdr<=certificate.at("maximumLinearRadianceError").get<double>()+1e-5,
+              "Fractional samples preserve both overlapping native paint contributions and their separate original expressions");
+        const auto recovered=extract_native_authoring(data);
+        check((editable?recovered&&recovered->encode()==subset.encode():!recovered)&&
+              document.copy_scene().encode()==imported.scene.encode(),
+              "Joint paint exports both paths with an exact original editable surface");
+        continue;
+      }
       if(independent_color){
         const auto &group=json.at("meshes").at(prim->source_mesh).at("primitives");
         check(group.size()==2,"Independent base paint uses two standard primitives");

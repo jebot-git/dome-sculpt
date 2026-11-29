@@ -31,7 +31,15 @@ struct Vrm1EmissionLayer {
  float strength=1;
  double maximum_linear_error=0,maximum_coverage_error=0;
  std::optional<double> maximum_base_error;
+ std::array<double,3> source_peak{},paint_peak{},reference_peak{},linear_error{};
 };
+struct Vrm1ExpressionLayer;
+struct Vrm1JointPaint {
+ PaintSourceTexture color,overlap;
+ double color_weight_error=0,emission_weight_error=0,base_error=0,hdr_error=0;
+};
+Vrm1JointPaint compile_vrm1_joint_paint(const Vrm1ExpressionLayer &,const Vrm1EmissionLayer &,
+    size_t max_working_bytes,const std::function<bool()> &);
 Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &,const Vrm1EmissionBase &,
     std::span<const std::array<float,3>> expression_targets,size_t max_working_bytes,
     const std::function<bool()> &);

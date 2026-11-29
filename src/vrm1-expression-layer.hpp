@@ -13,6 +13,7 @@ struct Vrm1ExpressionLayer {
  // Exact native shared-role rule: zero native factors use the native fallback.
  bool forward_uv=true,shade_alias=false;std::array<float,3> shade_divisor{1,1,1};
  double maximum_color_error=0,maximum_coverage_error=0,maximum_shade_coefficient=1;
+ double maximum_background_coefficient=1,lighting_bound=1,blend_error=0;
  size_t working_bytes=0,sample_operations=0;
  // Actual paint image channels are scaled by these exact powers of two.
  // The upper base factor is reciprocal; shared shade divides by them too.

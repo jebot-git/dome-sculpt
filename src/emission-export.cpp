@@ -20,6 +20,7 @@
 #include "native-paint-export-policy.hpp"
 #include "native-paint-frame-export-policy.hpp"
 #include "vrm1-export.hpp"
+#include "vrm1-expression-layer.hpp"
 #include "canonical-paint-export-policy.hpp"
 #include "dome/paint-sampling.hpp"
 #include "dome/material-bindings.hpp"
@@ -539,6 +540,9 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const V
  if(peak>std::numeric_limits<float>::max())
   throw std::invalid_argument("VRM1 straight paint radiance exceeds finite representation");
  Vrm1EmissionLayer result;
+ result.source_peak=upper;
+ result.paint_peak=straight_peak;
+ result.reference_peak=reference_peak;
  result.strength=float(peak);
  if(result.strength<peak)result.strength=std::nextafter(result.strength,std::numeric_limits<float>::infinity());
  for(size_t k=0;k<3;++k)result.factor[k]=float(straight_peak[k]/result.strength);
@@ -604,6 +608,7 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const V
   if(bound>std::max(1.,reference_peak[k])*(3./255.))
    throw std::invalid_argument("VRM1 separate HDR paint exceeds its continuous radiance error budget");
   result.maximum_linear_error=std::max(result.maximum_linear_error,bound);
+  result.linear_error[k]=bound;
  }
  if(base.project)result.maximum_base_error=project_vrm1_emission_base(object,*color,reserve,cancelled);
  if(base.painted)result.maximum_base_error=base.painted_error;
@@ -613,6 +618,102 @@ Vrm1EmissionLayer compile_vrm1_emission_layer(const SculptObject &object,const V
   view->wrap_s=view->wrap_t=33071;
   view->min_filter=view->mag_filter=9729;
  }
+ return result;
+}
+Vrm1JointPaint compile_vrm1_joint_paint(const Vrm1ExpressionLayer &base,const Vrm1EmissionLayer &hdr,
+    size_t max_working_bytes,const std::function<bool()> &cancelled){
+ const auto &color=*base.image;
+ const auto &emission=*hdr.coverage.image;
+ if(color.width!=emission.width||color.height!=emission.height||color.width<2||color.height<2||
+    color.rgba.size()!=emission.rgba.size())
+  throw std::logic_error("VRM1 independent paint layers lost their shared atlas");
+ const size_t cells=size_t(color.width-1)*(color.height-1);
+ const size_t work_limit=SourceUvBakeOptions{}.max_sample_operations;
+ if(color.rgba.size()>max_working_bytes/2||cells>work_limit/8)
+  throw std::length_error("VRM1 joint paint exceeds its working or sampling budget");
+ auto color_only=std::make_shared<Image>(color),overlap=std::make_shared<Image>(color);
+ for(size_t i=3;i<color.rgba.size();i+=4){
+  if((i&16383)==3)stop(cancelled);
+  const double c=color.rgba[i]/255.,e=emission.rgba[i]/255.;
+  const double joint=c*e;
+  const double color_alpha=joint<1?c*(1-e)/(1-joint):0;
+  color_only->rgba[i]=uint8_t(std::lround(color_alpha*255));
+  overlap->rgba[i]=uint8_t(std::lround(joint*255));
+ }
+ using Corners=std::array<double,4>;
+ const auto elevate=[](const Corners &p,int x,int y){
+  return std::lerp(std::lerp(p[0],p[1],x*.5),std::lerp(p[2],p[3],x*.5),y*.5);
+ };
+ const auto product=[](const Corners &a,const Corners &b,int x,int y){
+  double sum=0;
+  for(int j=std::max(0,y-1);j<=std::min(1,y);++j)
+   for(int i=std::max(0,x-1);i<=std::min(1,x);++i)
+    sum+=a[2*j+i]*b[2*(y-j)+x-i];
+  return sum*(x==1?.5:1.)*(y==1?.5:1.);
+ };
+ constexpr std::array choose2{1.,2.,1.};
+ constexpr std::array choose3{1.,3.,3.,1.};
+ size_t work=cells*8;
+ Vrm1JointPaint result;
+ for(size_t y=0;y+1<color.height;++y){
+  stop(cancelled);
+  for(size_t x=0;x+1<color.width;++x){
+   const auto at=y*color.width+x;
+   const std::array corners{at,at+1,at+color.width,at+color.width+1};
+   const auto alpha=[&](const Image &image){
+    Corners values;
+    for(unsigned k=0;k<4;++k)values[k]=image.rgba[4*corners[k]+3]/255.;
+    return values;
+   };
+   const auto c=alpha(color),e=alpha(emission);
+   if(c==Corners{}||e==Corners{})continue;
+   if(work_limit-work<144)
+    throw std::length_error("VRM1 joint paint exceeds its continuous proof work budget");
+   work+=144;
+   const auto b=alpha(*color_only),j=alpha(*overlap);
+   // Base receives A = j + (1-j)b. Its error against the independently
+   // encoded alpha c is degree two on each filter cell. HDR receives
+   // e(1-A)+j, so its error is (j-ce) - e(A-c), which is degree three.
+   std::array<double,9> color_error,overlap_error;
+   for(int v=0;v<3;++v)for(int u=0;u<3;++u){
+    const auto combined=elevate(j,u,v);
+    const auto index=3*v+u;
+    color_error[index]=combined+elevate(b,u,v)-product(b,j,u,v)-elevate(c,u,v);
+    overlap_error[index]=combined-product(c,e,u,v);
+    result.color_weight_error=std::max(result.color_weight_error,std::abs(color_error[index]));
+   }
+   // Bernstein controls bound the entire cell. Elevate j-ce and multiply
+   // the color residual by e using the same degree-two × degree-one weights.
+   for(int v=0;v<4;++v)for(int u=0;u<4;++u){
+    double residual=0;
+    for(int row=std::max(0,v-2);row<=std::min(1,v);++row)
+     for(int col=std::max(0,u-2);col<=std::min(1,u);++col){
+      const auto index=3*(v-row)+u-col;
+      residual+=choose2[v-row]*choose2[u-col]*
+          (overlap_error[index]-e[2*row+col]*color_error[index]);
+     }
+    result.emission_weight_error=std::max(result.emission_weight_error,
+        std::abs(residual)/(choose3[v]*choose3[u]));
+   }
+  }
+ }
+ constexpr double round=64*std::numeric_limits<float>::epsilon();
+ const auto gain=std::max(base.maximum_background_coefficient,base.maximum_shade_coefficient);
+ result.base_error=base.blend_error+base.lighting_bound*gain*(result.color_weight_error+round)+
+     (base.maximum_background_coefficient+.25)*hdr.maximum_base_error.value_or(0);
+ if(result.base_error>3./255.)
+  throw std::invalid_argument("VRM1 joint paint exceeds the continuous base-color error budget");
+ for(size_t k=0;k<3;++k){
+  const double error=hdr.linear_error[k]+(result.emission_weight_error+round)*
+      std::max(hdr.source_peak[k],hdr.paint_peak[k]);
+  if(error>std::max(1.,hdr.reference_peak[k])*(3./255.))
+   throw std::invalid_argument("VRM1 joint paint exceeds the continuous HDR radiance error budget in channel "+
+       std::to_string(k)+": error="+std::to_string(error)+", weight error="+std::to_string(result.emission_weight_error)+
+       ", separate-pass error="+std::to_string(hdr.linear_error[k]));
+  result.hdr_error=std::max(result.hdr_error,error);
+ }
+ result.color=hdr.coverage;result.color.image=std::move(color_only);
+ result.overlap=hdr.coverage;result.overlap.image=std::move(overlap);
  return result;
 }
 EmissionInterchangeImage canonical_paint_emission_field(const SculptObject &object,
