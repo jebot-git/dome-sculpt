@@ -46,8 +46,8 @@ with tempfile.TemporaryDirectory(prefix='dome-native-font-') as home:
    rejected_image = out / 'software-desktop.ppm'
    check_software_refusal('software-desktop', ['--smoke-test', str(rejected_image)], [rejected_image], desktop)
    if lifecycle:
-    with (out/'context-lifetime.log').open('w') as log:result=subprocess.run([str(lifecycle)],env={**env,**desktop,'LIBGL_ALWAYS_SOFTWARE':'1'},stdout=log,stderr=subprocess.STDOUT,timeout=90)
-    check(result.returncode==0,'Actual native Canvas safely repeats hide/show, redraw, partial initialization and worker teardown')
+    with (out/'context-lifetime.log').open('w') as log:result=subprocess.run([str(lifecycle)],env={**env,**desktop},stdout=log,stderr=subprocess.STDOUT,timeout=90)
+    check(result.returncode==0,'Hardware native Canvas safely repeats hide/show, redraw, partial initialization and worker teardown')
   finally:
    if server.poll() is None:server.terminate()
    try:server.wait(timeout=5)

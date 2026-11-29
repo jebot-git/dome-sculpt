@@ -22,10 +22,12 @@ OpenXR and both export entry points when the selected GPU is unavailable.
 CTest now checks five refused CPU configurations in both the oneAPI Release
 and headless reference build trees. The current Release binary on Arc A770
 passes demo GLB export and three synthetic OpenXR frames, and refuses forced
-llvmpipe for both FLTK and OpenXR. The hardware OpenGL check is now the default
-for every desktop viewport. Automated desktop and synthetic OpenXR process
-tests cover successful hardware rendering and software refusal without output.
-The same Release also passed both cases on the nested DomeD Wayland compositor.
+llvmpipe for both FLTK and OpenXR. Every desktop viewport enforces hardware
+OpenGL, including the native context-lifetime fixture. The Arc A770 Release
+passed 18 lifecycle checks across three hide/show cycles, six selected CTest
+checks for hardware rendering, software refusal and compute availability, and
+both hardware and software-refusal cases under nested DomeD Wayland. The headless
+reference passed both CPU configuration and installation refusal tests.
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
 reference by at most `5.96e-8` in the two tested resolutions. Native FLTK and

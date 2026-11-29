@@ -20,7 +20,6 @@ int main() try {
   }
   {
     App app;
-    app.canvas.require_accelerated_viewport=false;
     const auto original=app.canvas.document.copy_scene().encode();
     const auto path=std::filesystem::temp_directory_path()/("dome-context-projection-"+std::to_string(getpid())+".png");
     struct Remove {std::filesystem::path p;~Remove(){std::error_code ec;std::filesystem::remove(p,ec);}} remove{path};
@@ -37,7 +36,7 @@ int main() try {
       check(bool(app.canvas.cursors),"Actual native draw created the GPU image projector before hide/show teardown");
       app.canvas.make_current();
       const auto renderer_name=glGetString(GL_RENDERER);
-      check(renderer_name&&glGetError()==GL_NO_ERROR,"The actual native context is current and has a live OpenGL renderer");
+      check(renderer_name&&glGetError()==GL_NO_ERROR,"The actual native context is current and has a live hardware OpenGL renderer");
       if(cycle==0)std::cout<<"GL renderer: "<<renderer_name<<'\n';
       app.window.hide();
       check(!app.canvas.shown()&&!app.canvas.context()&&!app.canvas.renderer&&!app.canvas.polygons&&!app.canvas.cursors,

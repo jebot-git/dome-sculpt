@@ -13,6 +13,8 @@ qualification.
 GPU and headless test builds. It independently rejects CPU configuration
 without the reference opt-in or CTest, and with either desktop or XR enabled.
 The reference build also tests rejection before staging any installation files.
+Every desktop viewport requires hardware OpenGL. The native context-lifetime
+fixture uses the same check for the first draw and after each hide/show cycle.
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

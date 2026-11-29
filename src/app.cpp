@@ -115,7 +115,6 @@ struct Canvas : Fl_Gl_Window {
   std::string capture;
   std::function<void()> changed,view_boundary;
   bool view_focused=false,mouse_navigation=false;
-  bool require_accelerated_viewport=true;
   Canvas(int x, int y, int w, int h) : Fl_Gl_Window(x, y, w, h) {
     mode(FL_RGB | FL_DOUBLE | FL_DEPTH | FL_OPENGL3);
     end();
@@ -396,7 +395,7 @@ struct Canvas : Fl_Gl_Window {
     return Fl_Gl_Window::handle(event);
   }
   void draw() override {
-    if(require_accelerated_viewport&&(!renderer||!context_valid()))
+    if (!renderer || !context_valid())
       detail::require_hardware_opengl();
     update_mesh();
     if (!context_valid() && renderer) {
