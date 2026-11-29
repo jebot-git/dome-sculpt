@@ -75,9 +75,18 @@ Core PBR roles. The output retains shared Base/Shade images, view-space MatCap,
 hidden layers and supported paired Bake. The portable compiler carries shear
 and reflection into mesh geometry and retains the parent hierarchy so both
 GLB materials share an explicit tangent frame. Editable GLB preserves the
-exact native project. Texture-set remesh, independently prepared source-normal
+exact native project. Independently prepared standalone MToon source-normal
 domains and combined vertex tint with colour paint or Bake remain open.
 [Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
+
+Isotropic remesh now retains native texture sets and prepared PBR fields.
+Material seams constrain the GPU source charts, the new collection binds
+to real polygon IDs, and each slot keeps its raster resolution, layers and
+supported material/Bake data. Standard GLB emits supported PBR and MToon
+sets as separate primitives, including reflected and sheared static MToon
+meshes. Editable GLB also restores the source fields and original binding.
+Raw multi-slot imports and fields with separate polygon corner colours need
+their own source adapters.
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless

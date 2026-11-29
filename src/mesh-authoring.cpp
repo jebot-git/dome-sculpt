@@ -10,6 +10,7 @@
 #include "text-utf8.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-surface.hpp"
+#include <algorithm>
 #include <cmath>
 namespace dome {
 size_t condition_sculpt_normals(Mesh &mesh,const std::function<bool()> &cancelled) {
@@ -102,6 +103,9 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   const auto source=scene.active();
   if(!source.visible||source.locked)
     throw std::logic_error("Show and unlock the source before remeshing");
+  const auto &sets = source.texture_sets;
+  if (sets && (source.appearance || (source.polygon && source.polygon->colors)))
+    throw std::invalid_argument("Isotropic remesh needs prepared texture sets without separate corner colours");
   if(scene.objects().size()>=256)throw std::length_error("The scene object limit is reached");
   Mesh mesh;
   if(source.mesh_active){
@@ -111,7 +115,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   const auto &original_paint = source.painted;
   const auto &binding = source.material_bindings;
-  const bool standalone = source.mesh_active && original_paint && !source.texture_sets &&
+  const bool standalone = source.mesh_active && original_paint && !sets &&
       (!source.polygon || !source.polygon->colors) && !original_paint->paint_sampling_domain() &&
       !original_paint->color_projection() && !original_paint->normal_projection();
   const bool native_paint = standalone && !source.appearance && !source.material_bindings &&
@@ -123,8 +127,11 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   const bool native_toon = standalone && detail::native_texture_set_mtoon(
       original_paint.get(), source.appearance.get(), binding.get());
   const bool transfer_toon = imported_toon || native_toon;
-  const bool transfer_paint = native_paint || imported_pbr || transfer_toon;
+  const bool transfer_paint = native_paint || imported_pbr || transfer_toon || bool(sets);
   const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
+  auto atlas_resolution=resolution;
+  if (sets) for (const auto &field : sets->additional())
+    if (!field.domain->triangles().empty()) atlas_resolution=std::min(atlas_resolution,field.painted->resolution());
   RemeshOptions options;options.target_length=world_edge_mm*.001f;
   options.maximum_projection_distance=options.target_length*.6f;options.cancelled=cancelled;
   if(mesh.positions.size()>options.max_vertices||mesh.indices.size()/3>options.max_triangles)
@@ -155,7 +162,8 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(world.orientation()==AffineOrientation::Reversing)
     for(size_t i=0;i<mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(mesh.indices[i+1],mesh.indices[i+2]);
       if(!mesh.uv_seams.empty())std::swap(mesh.uv_seams[i],mesh.uv_seams[i+2]);}
-  auto result=remesh_triangles(mesh,options);stop();
+  const auto source_slots=sets?sets->triangle_sets():std::span<const TextureSetId>{};
+  auto result=remesh_triangles(mesh,options,source_slots);stop();
   // Keep the source's real placement on the new object. Restore intentionally
   // preserves current placement; a world-baked identity object would restore
   // the original local REST at the wrong location. Geometry is solved in world
@@ -173,13 +181,15 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     for(size_t i=0;i<result.mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(result.mesh.indices[i+1],result.mesh.indices[i+2]);
       if(!result.mesh.uv_seams.empty())std::swap(result.mesh.uv_seams[i],result.mesh.uv_seams[i+2]);}
   PolygonLimits limits;limits.cancelled=cancelled;
-  auto topology=prepare_unpainted_polygon_atlas(PolygonMesh::from_triangles(result.mesh,limits),resolution,cancelled);
+  const auto target_slots=sets?std::span<const TextureSetId>(result.materials):std::span<const TextureSetId>{};
+  auto topology=prepare_unpainted_polygon_atlas(PolygonMesh::from_triangles(result.mesh,limits),atlas_resolution,cancelled);
   auto authority=std::make_shared<PolygonAuthority>();authority->topology=std::move(topology);
   authority->origin=capture_polygon_origin(scene,source.id);
   auto derivative = authority->topology.triangulate(limits);
   PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
-  auto paint = PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
+  auto paint = sets?nullptr:PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
   std::shared_ptr<const SourceMaterialBindings> material_binding;
+  detail::RetopoTextureSets projected_sets;
   if (posed_paint) {
     const auto &faces = authority->topology.faces();
     if (derivative.triangle_faces.size() != faces.size() || 3 * faces.size() != result.source_corners.size())
@@ -191,23 +201,38 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       if (derivative.triangle_faces[face] != faces[face].id)
         throw std::logic_error("Remesh atlas reordered source charts");
       const auto chart = result.source_charts.at(result.source_corners[3 * face].triangle);
-      for (size_t corner = 1; corner < 3; ++corner)
-        if (result.source_charts.at(result.source_corners[3 * face + corner].triangle) != chart)
+      for (size_t corner = 0; corner < 3; ++corner) {
+        const auto original = result.source_corners[3 * face + corner].triangle;
+        if (result.source_charts.at(original) != chart)
           throw std::logic_error("A remesh face crosses its source chart");
+        if (sets && source_slots[original] != target_slots[face])
+          throw std::logic_error("A remesh face crosses its source material boundary");
+      }
       target_charts.push_back(chart);
     }
     detail::RetopoTransferBudget budget(cancelled);
-    budget.reserve(1, detail::TextureSetPaintAccess::working_bytes(*paint, resolution));
+    if (paint) budget.reserve(1, detail::TextureSetPaintAccess::working_bytes(*paint, resolution));
     detail::RetopoTransfer transfer(*posed_paint, mesh, world, budget,
         {result.source_charts, target_charts, options.maximum_projection_distance},
         detail::evaluates_geometry(source.deformation.get()));
-    if (transfer_toon) {
-      material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
-          *original_paint, *paint, source.material, binding, transfer, imported_toon ? &source : nullptr);
+    if (sets) {
+      auto geometry=std::make_shared<const Mesh>(std::move(derivative.mesh));
+      projected_sets=detail::project_retopology_texture_sets(original_paint,source.material,source.bake_recipe,
+          binding,*sets,std::move(geometry),target_slots,budget,
+          [&](const TextureSetView &field,const std::shared_ptr<const TextureSetFaceDomain> &domain) {
+            return detail::reproject_retopology_field(field,domain,transfer);
+          },&derivative);
+      paint=std::move(projected_sets.primary);
+      material_binding=std::move(projected_sets.primary_binding);
+    } else {
+      if (transfer_toon) {
+        material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
+            *original_paint, *paint, source.material, binding, transfer, imported_toon ? &source : nullptr);
+      }
+      detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
+          imported_pbr || imported_toon ? &source : nullptr, transfer_toon,
+          detail::mtoon_bake_backfaces(binding.get(), source.material));
     }
-    detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
-        imported_pbr || imported_toon ? &source : nullptr, transfer_toon,
-        detail::mtoon_bake_backfaces(binding.get(), source.material));
   }
   // Construct every heavy value before mutating even a detached caller. Keep
   // the original source and its complete pose/paint/material/placement intact.
@@ -217,7 +242,9 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   target.group=source.group;target.affine_edit=source.affine_edit;
   target.painted=std::move(paint);target.mesh_active=true;target.polygon=std::move(authority);
   target.material_bindings=std::move(material_binding);
-  if (transfer_toon) target.bake_recipe=source.bake_recipe;
+  if (transfer_toon || sets) target.bake_recipe=source.bake_recipe;
+  target.texture_sets=std::move(projected_sets.membership);
+  if (projected_sets.primary_emission) target.material.emissive=*projected_sets.primary_emission;
   prepared.object(source.id).visible=false;prepared.validate();stop();scene=std::move(prepared);
   return id;
 }

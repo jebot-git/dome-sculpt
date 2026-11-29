@@ -853,7 +853,8 @@ if(BUILD_TESTING)
                            prepared-color-plain prepared-color-affine
                            prepared-color-normal-plain prepared-color-normal-affine prepared-color-normal-first
                            prepared-color-normal-uv-plain prepared-color-normal-uv-affine
-                           mtoon-plain mtoon-affine mtoon-v0 mtoon-detached mtoon-bounded)
+                           mtoon-plain mtoon-affine mtoon-v0 mtoon-detached mtoon-bounded
+                           remesh-mtoon-plain remesh-mtoon-affine remesh-mtoon-v0)
     add_test(NAME retopology-${workflow} COMMAND dome-sculpt-retopo-surface-heat-test
       ${CMAKE_CURRENT_BINARY_DIR}/retopology-${workflow} ${workflow})
     set_tests_properties(retopology-${workflow} PROPERTIES TIMEOUT 480)
@@ -5718,6 +5719,9 @@ if(BUILD_TESTING)
     add_test(NAME texture-set-retained-retopology-${placement} COMMAND dome-sculpt-texture-set-source-export-test
       --retained-retopology ${CMAKE_CURRENT_BINARY_DIR}/texture-set-retained-retopology-${placement} ${placement})
     set_tests_properties(texture-set-retained-retopology-${placement} PROPERTIES TIMEOUT 400)
+    add_test(NAME texture-set-retained-remesh-${placement} COMMAND dome-sculpt-texture-set-source-export-test
+      --retained-remesh ${CMAKE_CURRENT_BINARY_DIR}/texture-set-retained-remesh-${placement} ${placement})
+    set_tests_properties(texture-set-retained-remesh-${placement} PROPERTIES TIMEOUT 400)
   endforeach()
   add_test(NAME texture-set-retained-shapekeys COMMAND dome-sculpt-texture-set-source-export-test
     --retained-shapes ${CMAKE_CURRENT_BINARY_DIR}/texture-set-retained-shapekeys)

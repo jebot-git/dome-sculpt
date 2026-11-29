@@ -2,6 +2,7 @@
 #include "dome/bake-authoring.hpp"
 #include "dome/document.hpp"
 #include "dome/import.hpp"
+#include "dome/mesh-authoring.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/normal-preparation.hpp"
 #include "dome/paint-sampling.hpp"
@@ -1965,7 +1966,7 @@ Vec3 retopo_toon_test_normal(const TextureSetView &field,const AffineTransform &
   return mtoon_material_normal(binding.material,n,{t.x,t.y,t.z,sign},{sample[0],sample[1],sample[2]},n,true);
 }
 
-void retopo_toon_materials(bool affine,bool legacy,const std::filesystem::path &out,bool detached=false) {
+void retopo_toon_materials(bool affine,bool legacy,const std::filesystem::path &out,bool detached=false,bool remesh=false) {
   auto scene=reference(false);
   const auto guide=scene.active().id;
   RetopoMesh patch;
@@ -2011,17 +2012,28 @@ void retopo_toon_materials(bool affine,bool legacy,const std::filesystem::path &
   const auto before=document.copy_scene();
   document.save_async(out/"mtoon-before.dsculpt").get();
   const Vec3 displacement{0,0,-.72f};
-  const auto draft=detached?relocate_patch(document,before,displacement,false):move_patch(document,affine);
-  if(!detached)document.end_retopology(true);
+  const auto draft=[&]{
+    if(remesh){
+      document.begin_triangle_remesh();
+      document.edit_triangle_edge(155);
+      document.end_triangle_remesh(true);
+      return decltype(move_patch(document,affine)){};
+    }
+    const auto view=detached?relocate_patch(document,before,displacement,false):move_patch(document,affine);
+    if(!detached)document.end_retopology(true);
+    return view;
+  }();
   const auto path=out/"mtoon-retopo.dsculpt";
   document.save_async(path).get();
   settled(document);
   const auto after=document.copy_scene();
   const auto &active=after.active();
   const auto loaded=Scene::load(path);
-  check(active.id!=previous && active.texture_sets->triangle_sets()[1]==trim &&
-        active.retopology->topology.encode()!=before.active().retopology->topology.encode() &&
-        !after.object(previous).visible && loaded.encode()==after.encode(),
+  const bool new_shape=remesh?active.polygon&&active.polygon->origin&&active.polygon->origin->source_object==previous:
+      active.retopology&&active.retopology->topology.encode()!=before.active().retopology->topology.encode();
+  check(active.id!=previous && new_shape && active.texture_sets &&
+        (remesh?active.texture_sets->at(trim).domain->triangles().size()>1:active.texture_sets->triangle_sets()[1]==trim) &&
+        active.texture_sets->topology()->polygon_ids()==remesh && !after.object(previous).visible && loaded.encode()==after.encode(),
         "Geometry Apply and ordered Save keep two texture sets and the hidden original project");
   size_t checks_at_texel=0;
   float role_error=0, normal_error=0;
@@ -2127,6 +2139,37 @@ void retopo_toon_materials(bool affine,bool legacy,const std::filesystem::path &
     const auto standard=out/"mtoon-portable.glb";
     portable_document.export_asset(standard,AssetExportFormat::Glb).get();
     const auto existing=read(standard);
+    if(remesh){
+      ImportLimits limits;
+      limits.mode=ImportMode::PreserveGltf;
+      const auto decoded=import_mesh(standard,limits);
+      check(decoded.primitives.size()==2&&decoded.primitives[0].material!=decoded.primitives[1].material&&
+            std::ranges::find(decoded.extensions_used,"VRMC_materials_mtoon")!=decoded.extensions_used.end(),
+            "Portable GLB exposes two independent materials with typed MToon");
+      const auto &mesh=active.painted->mesh();
+      const bool reverse=new_world.orientation()==AffineOrientation::Reversing;
+      for(size_t i=0;i<decoded.primitives.size();++i){
+        const auto &part=decoded.primitives[i];
+        const auto field=texture_set_view(active,i?trim:0);
+        const auto faces=field.domain->triangles();
+        const bool normal=bool(field.material_bindings->roles[size_t(MToonSlot::Normal)].image);
+        const auto node=std::ranges::find(decoded.nodes,part.source_mesh,&ImportedNode::mesh);
+        check(node!=decoded.nodes.end(),"Each exported primitive belongs to an actual mesh node");
+        const AffineTransform placement(node->world);
+        check(part.mesh.indices.size()==faces.size()*3&&part.tangents.size()==(normal?part.mesh.positions.size():0)&&
+              (decoded.materials.at(part.material).normal_texture>=0)==normal&&placement.orientation()==AffineOrientation::Preserving,
+              "Each exported material range retains its authored normal and tangent requirements");
+        bool matches=true;
+        for(size_t c=0;c<part.mesh.indices.size();++c){
+          const auto corner=reverse&&c%3?3-c%3:c%3;
+          const auto source=mesh.indices[faces[c/3]*3+corner];
+          const auto target=part.mesh.indices[c];
+          matches&=mesh.uv[source]==part.mesh.uv[target]&&
+              length(point(new_world,mesh.positions[source])-point(placement,part.mesh.positions[target]))<2e-6f;
+        }
+        check(matches,"Independent GLB import confirms material membership, winding and world placement");
+      }
+    }
     bool refused=false;
     try {document.export_asset(standard,AssetExportFormat::Glb).get();}
     catch(const std::invalid_argument &error) {
@@ -2142,10 +2185,13 @@ void retopo_toon_materials(bool affine,bool legacy,const std::filesystem::path &
   bind_texture_set_mtoon(live,previous,trim,animated);
   const auto exact=live.encode();
   bool refused=false;
-  try {publish_retopology(live,*draft->topology,guide,draft->transform);}
+  try {
+    if(remesh)create_triangle_remesh(live,155);
+    else publish_retopology(live,*draft->topology,guide,draft->transform);
+  }
   catch(const std::invalid_argument &error) {refused=std::string_view(error.what()).find("animated")!=std::string_view::npos;}
   check(refused && live.encode()==exact,"Live animated roles refuse geometry Apply without changing the source project");
-  if (!legacy && !detached) {
+  if (!legacy && !detached && !remesh) {
     auto two_sided=before.snapshot();
     auto editable=*two_sided.active().material_bindings;
     editable.material.parameters.cull=MToonCull::Off;
@@ -2327,7 +2373,7 @@ int main(int argc,char **argv) try {
       mode!="first-material-posed-plain" && mode!="first-material-posed-affine" &&
       mode!="first-prepared-posed-plain" && mode!="first-prepared-posed-affine" &&
       mode!="mtoon-plain" && mode!="mtoon-affine" && mode!="mtoon-v0" && mode!="mtoon-detached" &&
-      mode!="mtoon-bounded" &&
+      mode!="mtoon-bounded" && mode!="remesh-mtoon-plain" && mode!="remesh-mtoon-affine" && mode!="remesh-mtoon-v0" &&
       mode!="reapply-plain" && mode!="reapply-affine" && mode!="prepared-plain" && mode!="prepared-affine" &&
       mode!="prepared-detached" && mode!="prepared-detached-affine" &&
       mode!="prepared-color-plain" && mode!="prepared-color-affine" &&
@@ -2349,6 +2395,7 @@ int main(int argc,char **argv) try {
   else if (mode.starts_with("subdivide-seam-")) split_material_seam(mode.ends_with("affine"),out,true);
   else if (mode=="mtoon-bounded") bounded_mtoon_sampling();
   else if (mode.starts_with("mtoon-")) retopo_toon_materials(mode.ends_with("affine"),mode.ends_with("v0"),out,mode=="mtoon-detached");
+  else if (mode.starts_with("remesh-mtoon-")) retopo_toon_materials(mode.ends_with("affine"),mode.ends_with("v0"),out,false,true);
   else if (mode=="prepared-color-normal-first") prepared_color_edit(false,out,PreparedColorOrder::NormalFirst);
   else if (mode.starts_with("prepared-color-normal-uv-"))
     prepared_color_edit(mode.ends_with("affine"),out,PreparedColorOrder::ColorFirst,true);

@@ -5,6 +5,8 @@
 #include "dome/texture-sets.hpp"
 #include "retopo-surface.hpp"
 
+namespace dome { struct PolygonRender; }
+
 namespace dome::detail {
 
 class RetopoTransferBudget {
@@ -121,10 +123,13 @@ RetopoTextureField reparameterize_paired_bake(const SculptObject &,const Mesh &,
     const std::function<bool()> &cancelled);
 using RetopoFieldProjector = std::function<RetopoTextureField(const TextureSetView &,
     const std::shared_ptr<const TextureSetFaceDomain> &)>;
+RetopoTextureField reproject_retopology_field(const TextureSetView &,
+    const std::shared_ptr<const TextureSetFaceDomain> &, RetopoTransfer &);
 RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const PaintedMesh> &primary,
     const Material &primary_material, const std::shared_ptr<const ObjectBakeRecipe> &primary_recipe,
     const std::shared_ptr<const SourceMaterialBindings> &primary_binding,
     const TextureSetCollection &, std::shared_ptr<const Mesh> replacement,
-    std::span<const TextureSetId> assignments, RetopoTransferBudget &, const RetopoFieldProjector &);
+    std::span<const TextureSetId> assignments, RetopoTransferBudget &, const RetopoFieldProjector &,
+    const PolygonRender *polygon = nullptr);
 
 } // namespace dome::detail

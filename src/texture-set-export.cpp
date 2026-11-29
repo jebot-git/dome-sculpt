@@ -154,6 +154,34 @@ bool positive_similarity(const AffineTransform &transform){
     std::abs(product(0,1))<=tolerance&&std::abs(product(0,2))<=tolerance&&std::abs(product(1,2))<=tolerance;
 }
 
+AffineInteractionFrame portable_linear_frame(const AffineTransform &world){
+ auto linear=world.matrix();
+ linear[12]=linear[13]=linear[14]=0;
+ return AffineInteractionFrame(AffineTransform(linear));
+}
+
+Mesh portable_linear_mesh(const Mesh &source,const AffineInteractionFrame &frame,
+                          const std::function<bool()> &cancelled){
+ Mesh mesh;
+ mesh.positions=source.positions;
+ mesh.normals=source.normals;
+ mesh.uv=source.uv;
+ mesh.indices=source.indices;
+ place_mesh(mesh,frame,cancelled);
+ return mesh;
+}
+
+void place_portable_mesh_node(ObjectSurface &surface,const AffineTransform &original_world){
+ AffineTransform parent;
+ for(const auto &group:surface.groups)parent=parent*group_local_matrix(group);
+ auto translated=AffineTransform{}.matrix();
+ std::copy_n(original_world.matrix().begin()+12,3,translated.begin()+12);
+ const auto local=parent.inverse()*AffineTransform(translated);
+ surface.transform={};
+ surface.affine_edit=local.matrix()==AffineTransform{}.matrix()?nullptr:
+     std::make_shared<const NativeAffineEdit>(local);
+}
+
 bool portable_mtoon_bake_frame(const Mesh &mesh,const TextureSetView &field,
     std::span<const Tangent> tangents,const AffineTransform &world,const TextureSetLimits &limits){
  if(!positive_similarity(world))return false;
@@ -1552,7 +1580,7 @@ size_t mtoon_normal_workspace(const TextureSetView &field){
  return mtoon_normal_raster::native_device_bytes(resolution,aligned);
 }
 
-struct ExportBound { size_t bytes, work; bool independent_mtoon, scaled_mtoon_alpha; };
+struct ExportBound { size_t bytes, work; bool independent_mtoon, scaled_mtoon_alpha, place_geometry; };
 ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits,bool measured_physical,
                          bool editable_materials,bool paired_materials=false){
  limits.validate();stop(limits);const auto&plan=input.texture_set_surface;
@@ -1562,6 +1590,16 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
   throw std::invalid_argument("Texture-set export bundle differs from its genuine geometry/material/pose owner");
  const auto&rest=*plan->geometry();plan->authenticate_rest(rest,input.deformation,limits);rest.validate();
  size_t bytes=sizeof(TextureSetExport)+plan->preparation_bytes(),work=plan->preparation_work();const auto count=plan->indices().size();
+ const bool place_geometry=!input.deformation&&!positive_similarity(input.world_matrix())&&
+     std::ranges::none_of(plan->fields(),[](const auto &field){return field.source||field.appearance;})&&
+     std::ranges::any_of(plan->fields(),[](const auto &field){return field.material_bindings&&
+         field.material_bindings->has_mtoon&&field.material_bindings->material.version()==MToonVersion::V1&&
+         !field.domain->triangles().empty();});
+ if(place_geometry){
+  charge(bytes,rest.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
+  charge(bytes,rest.indices.size(),sizeof(uint32_t),limits.maximum_bytes);
+  charge(work,rest.positions.size()+rest.indices.size(),48,limits.maximum_work);
+ }
  charge(bytes,count,2*sizeof(Vec3)+sizeof(std::array<float,2>)+sizeof(Tangent)+3*sizeof(uint32_t)+1,limits.maximum_bytes);
  charge(bytes,count,10*sizeof(void*)+12*sizeof(uint32_t),limits.maximum_bytes);
  if(std::ranges::any_of(plan->fields(),[](const auto &field){
@@ -1710,7 +1748,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
  if(allow_independent){bytes+=independent_bytes;work+=independent_work;}
  const bool allow_scaled=allow_independent&&scaled_alpha_work&&scaled_alpha_work<=limits.maximum_work-work;
  if(allow_scaled)work+=scaled_alpha_work;
- stop(limits);return {bytes,work,allow_independent,allow_scaled};
+ stop(limits);return {bytes,work,allow_independent,allow_scaled,place_geometry};
 }
 } // namespace
 
@@ -2683,15 +2721,8 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
  if(place_geometry){
   // Store affine shear and reflection in the portable geometry. A positive
   // mesh-node frame gives both materials the same explicit tangent convention.
-  auto linear=world.matrix();
-  linear[12]=linear[13]=linear[14]=0;
-  placement.emplace(AffineTransform(linear));
-  placed.emplace();
-  placed->positions=sampling.positions;
-  placed->normals=sampling.normals;
-  placed->uv=sampling.uv;
-  placed->indices=sampling.indices;
-  place_mesh(*placed,*placement,limits.cancelled);
+  placement=portable_linear_frame(world);
+  placed=portable_linear_mesh(sampling,*placement,limits.cancelled);
  }
  const auto &render_mesh=placed?*placed:sampling;
  const auto render_world=placed?AffineTransform{}:world;
@@ -2726,16 +2757,7 @@ std::optional<TextureSetExport> compile_retopo_mtoon_export(const ObjectSurface 
   else if(require_pair)return unavailable("a Core normal grid within the portable error bound");
  }
  out.surface=object;
- if(placed){
-  AffineTransform parent;
-  for(const auto &group:object.groups)parent=parent*group_local_matrix(group);
-  auto translated=AffineTransform{}.matrix();
-  std::copy_n(world.matrix().begin()+12,3,translated.begin()+12);
-  const auto local=parent.inverse()*AffineTransform(translated);
-  out.surface.transform={};
-  out.surface.affine_edit=local.matrix()==AffineTransform{}.matrix()?nullptr:
-      std::make_shared<const NativeAffineEdit>(local);
- }
+ if(placed)place_portable_mesh_node(out.surface,world);
  auto &emitted=out.surface.mesh;
  emitted=Mesh{};
  emitted.indices.reserve(count);
@@ -2797,7 +2819,7 @@ size_t texture_set_export_working_bound(const ObjectSurface&input,const TextureS
 }
 TextureSetExport compile_texture_set_export(const ObjectSurface&input,const TextureSetLimits&limits,bool measured_physical,
                                             bool editable_materials,bool paired_materials){
- auto [bytes,work,independent_mtoon,scaled_mtoon_alpha]=export_bound(input,limits,measured_physical,editable_materials,paired_materials);
+ auto [bytes,work,independent_mtoon,scaled_mtoon_alpha,place_geometry]=export_bound(input,limits,measured_physical,editable_materials,paired_materials);
  TextureSetExport out;out.working_bound=bytes;
  const auto&plan=input.texture_set_surface;const auto&rest=*plan->geometry();const auto count=plan->indices().size();
  const bool source=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&f){return bool(f.source);});
@@ -2806,12 +2828,21 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  const bool skin_check=source&&input.deformation&&evaluates_skin(*input.deformation);
  const bool static_geometry=!has_morphs&&(!input.deformation||!evaluates_skin(*input.deformation));
  const auto world=input.world_matrix();
+ const auto placement=place_geometry?std::optional<AffineInteractionFrame>(portable_linear_frame(world)):std::nullopt;
+ const auto placed=placement?std::optional<Mesh>(portable_linear_mesh(rest,*placement,limits.cancelled)):std::nullopt;
+ const auto &render_mesh=placed?*placed:rest;
+ const auto render_world=placed?AffineTransform{}:world;
+ const bool reverse=placement&&placement->orientation()==AffineOrientation::Reversing;
  bool normal=false;
  bool normal_coordinates=source;
  // Tangent basis is evaluated in REST, never the current pose. Include the
  // actual vertex and role-specific frame bits in every necessary split.
  const bool canonical_frames=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&field){return !field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();});
- const auto frames=canonical_frames?tangent_corners(rest,limits.cancelled):std::vector<Tangent>{};
+ auto frames=canonical_frames?tangent_corners(rest,limits.cancelled):std::vector<Tangent>{};
+ if(placement)for(size_t c=0;c<frames.size();++c){
+  if((c&1023)==0)stop(limits);
+  frames[c]=placed_tangent(*placement,frames[c]);
+ }
  using Signature=std::array<uint32_t,12>;std::map<Signature,uint32_t>vertices;std::vector<uint32_t>rest_vertices;
  std::vector<uint32_t>tangent_corners_by_vertex;
  struct RetainedShapeRange {size_t field,first_vertex,output;bool reprojected;};
@@ -2823,7 +2854,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   const bool canonical=!field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();
   const auto portable=field.source?std::optional<PortableTextureSetField>(portable_texture_set_field(field,world,work,limits)):std::nullopt;
   const auto typed_frames=static_geometry&&!canonical&&!field.source?
-      portable_mtoon_derivative_frames(rest,field,world,limits):std::nullopt;
+      portable_mtoon_derivative_frames(render_mesh,field,render_world,limits):std::nullopt;
   if(portable&&(has_morphs||skin_check))
    retained_shapes.push_back({f,mesh.positions.size(),out.fields.size(),portable->reprojected});
   const bool retained_normal=portable&&portable->normal_role;
@@ -2852,7 +2883,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   const bool typed_hdr=physical&&!editable_materials&&!paired&&native_mtoon_float_bake(field);
   if(canonical&&(paired?static_geometry:!input.deformation)&&field.material_bindings&&field.material_bindings->has_mtoon&&
      (!physical||paired||typed_hdr||(editable_materials&&native_mtoon_float_bake(field))))
-   output.portable_mtoon_bake_frame=portable_mtoon_bake_frame(rest,field,frames,world,limits);
+   output.portable_mtoon_bake_frame=portable_mtoon_bake_frame(render_mesh,field,frames,render_world,limits);
   if(paired&&(!output.portable_mtoon_bake_frame||!retopo_mtoon_shared_uv(field)||
              !native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get())))
    throw std::invalid_argument("Standard GLB paired material-set Bake requires static aligned normal textures and a common portable tangent frame. Editable GLB preserves the native Bake.");
@@ -2870,9 +2901,11 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
    else output.textures=EmissionExportAccess::other_channels(
        *texture_set_source_read_view(field,limits),output.material,limits.cancelled);
   }else output.textures=portable?portable->maps:field.painted->composite(field.material,limits.cancelled);
-  for(size_t c=0;c<draw.count;++c){
-   if((c&1023)==0)stop(limits);const auto logical=plan->logical_corners()[draw.first+c];const auto vertex=rest.indices.at(logical);
-   const auto n=portable?portable->corners[c].normal:rest.normals.at(vertex);
+  for(size_t i=0;i<draw.count;++i){
+   if((i&1023)==0)stop(limits);
+   const auto c=reverse&&i%3?i/3*3+(3-i%3):i;
+   const auto logical=plan->logical_corners()[draw.first+c];const auto vertex=rest.indices.at(logical);
+   const auto n=portable?portable->corners[c].normal:render_mesh.normals.at(vertex);
    const auto paint=portable?portable->corners[c].paint:rest.uv.at(vertex);
    if(typed_frames&&field.domain->triangles()[c/3]!=logical/3)
     throw std::logic_error("Typed tangent correspondence differs from the emitted material range");
@@ -2888,12 +2921,16 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
    if(found!=vertices.end())id=found->second;
    else{
     if(mesh.positions.size()>=2'000'000)throw std::length_error("Texture-set exported vertex splits exceed the native geometry limit");
-    id=uint32_t(mesh.positions.size());if(!distinct)vertices.emplace(key,id);rest_vertices.push_back(vertex);mesh.positions.push_back(rest.positions.at(vertex));mesh.normals.push_back(n);if(!rest.uv.empty())mesh.uv.push_back(rest.uv.at(vertex));if(!rest.uv_pins.empty())mesh.uv_pins.push_back(rest.uv_pins.at(vertex));out.tangents.push_back(tangent);
+    id=uint32_t(mesh.positions.size());if(!distinct)vertices.emplace(key,id);rest_vertices.push_back(vertex);mesh.positions.push_back(render_mesh.positions.at(vertex));mesh.normals.push_back(n);if(!rest.uv.empty())mesh.uv.push_back(rest.uv.at(vertex));if(!rest.uv_pins.empty())mesh.uv_pins.push_back(rest.uv_pins.at(vertex));out.tangents.push_back(tangent);
     if(source)out.paint_coordinates.push_back(paint);
     if(normal_coordinates)out.normal_coordinates.push_back(role);
     if(has_morphs&&canonical_frames)tangent_corners_by_vertex.push_back(canonical?logical:UINT32_MAX);
    }
-   mesh.indices.push_back(id);if(!rest.uv_seams.empty())mesh.uv_seams.push_back(rest.uv_seams.at(logical));
+   mesh.indices.push_back(id);
+   if(!rest.uv_seams.empty()){
+    const auto edge=reverse?logical/3*3+(logical+2)%3:logical;
+    mesh.uv_seams.push_back(rest.uv_seams.at(edge));
+   }
   }
   out.fields.push_back(std::move(output));
  }
@@ -2982,6 +3019,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   }
  }
  mesh.validate();out.surface.id=input.id;out.surface.name=input.name;out.surface.transform=input.transform;out.surface.groups=input.groups;out.surface.affine_edit=input.affine_edit;out.surface.rig_source=input.rig_source;
+ if(placed)place_portable_mesh_node(out.surface,world);
  out.surface.material=out.fields[0].material;out.surface.textures=out.fields[0].textures;
  out.surface.deformation=normal_frame_remap_deformation(input.deformation,rest,mesh,rest_vertices,limits.cancelled);
  if(!normal){out.tangents.clear();out.normal_coordinates.clear();}stop(limits);return out;

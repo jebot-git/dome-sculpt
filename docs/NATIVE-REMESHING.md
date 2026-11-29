@@ -95,8 +95,7 @@ The new editable layers remain independent of the resolved material atlas.
 The working paint resolution determines the new atlas size. Standard GLB
 exports its PBR images, alpha mode, cutoff, sidedness and HDR emissive strength.
 Editable GLB saves the full scene, including the hidden original GLB and its
-source frames. Multi-slot texture sets and rebinding existing Bake recipes
-remain open.
+source frames. Rebinding existing Bake recipes remains open.
 
 [Imported PBR remesh evidence](validation/triangle-remesh-imported-pbr-20261129.json)
 
@@ -119,11 +118,28 @@ stores the complete native scene, including the exact object placement and the
 original source. Native paint resolution can change independently of the
 projected role images and polygon topology.
 
-Live animated roles, per-material texture sets, independent vertex tint with
-authored colour paint or Bake, and independently prepared source-normal domains
-remain open for isotropic transfer.
+Live animated roles, independent vertex tint with authored colour paint or
+Bake, and independently prepared standalone MToon source-normal domains remain
+open for isotropic transfer.
 
 [Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
+
+## Texture sets
+
+Isotropic remesh protects material boundaries before changing geometry. Each
+output face keeps the slot reported by its source chart, and every paint
+sample checks that it reached the same slot. The new collection uses the
+polygon mesh's actual face and corner IDs. It keeps the active slot, slot names,
+each slot's writable resolution, and independent paint layers and Bake maps.
+The original object retains the source fields and their Bake provenance.
+
+Native static MToon slots retain their own projected role images and MatCap.
+Prepared PBR slots can resolve their retained paint, normal and FLOAT fields
+into writable grids. Editable GLB restores the entire material collection.
+Standard GLB exports separate primitives for supported materials. Its affine
+MToon path carries shear and reflection in the emitted geometry and retains
+the scene hierarchy. Painted MToon fields whose alpha or normal behaviour
+cannot meet the portable error bounds still require Editable GLB.
 
 ## Implemented operations
 

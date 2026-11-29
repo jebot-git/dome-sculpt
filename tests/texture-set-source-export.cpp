@@ -3514,7 +3514,7 @@ void retopology_imported_mtoon(bool tinted,bool unprepared,bool mixed,bool resiz
  }
 }
 
-void retopology_retained_materials(bool reflected) {
+void retopology_retained_materials(bool reflected,bool remesh=false) {
  auto scene=source(true,reflected,false,false,true,true,64,reflected?200:255);
  const auto guide=scene.active().id;
  if(!reflected)scene.active().affine_edit.reset();
@@ -3580,34 +3580,46 @@ void retopology_retained_materials(bool reflected) {
 
  Document document;
  document.replace(scene);ready(document);
- document.begin_retopology();
- check(document.wait_retopology() && document.frame().state->retopology->source,"Native retopology opens the actual prepared guide");
- const auto wait_draft=[&] {
-  check(document.wait_retopology() && document.frame().state->retopology->error.empty(),"Retopology edit completed");
- };
  for(TextureSetId slot : {0u,1u}) {
   const auto owner=texture_set_view(scene.active(),slot);
   check(owner.source && owner.source->source_preview()->normal_coordinates()!=owner.source->source_preview()->paint_coordinates(),
         "Prepared slot has genuinely separate normal and paint coordinates");
-  for(const auto face:owner.domain->triangles()) {
-   std::array<Vec3,3> points;
-   for(size_t k=0;k<3;++k)points[k]=source_mesh.positions[source_mesh.indices[face*3+k]];
-   const auto centre=(points[0]+points[1]+points[2])/3.f;
-   for(auto corner:points) {
-    check(document.begin_desktop(),"Desktop admits a real retopology point gesture");
-    Brush brush;brush.from=brush.to=to_world(centre+(corner-centre)*.84f);brush.radius=.01f;
-    document.stamp_desktop(brush);document.end_desktop();wait_draft();
-   }
-   document.edit_retopology(RetopoAction::Face);wait_draft();
-  }
  }
- check(document.frame().state->retopology->topology->faces().size()==2,"Native worker constructs one new triangle on each material region");
- document.end_retopology(true);
+ if(remesh){
+  document.begin_triangle_remesh();
+  document.edit_triangle_edge(280);
+  document.end_triangle_remesh(true);
+ }else{
+  document.begin_retopology();
+  check(document.wait_retopology() && document.frame().state->retopology->source,"Native retopology opens the actual prepared guide");
+  const auto wait_draft=[&] {
+   check(document.wait_retopology() && document.frame().state->retopology->error.empty(),"Retopology edit completed");
+  };
+  for(TextureSetId slot : {0u,1u}) {
+   const auto owner=texture_set_view(scene.active(),slot);
+   for(const auto face:owner.domain->triangles()) {
+    std::array<Vec3,3> points;
+    for(size_t k=0;k<3;++k)points[k]=source_mesh.positions[source_mesh.indices[face*3+k]];
+    const auto centre=(points[0]+points[1]+points[2])/3.f;
+    for(auto corner:points) {
+     check(document.begin_desktop(),"Desktop admits a real retopology point gesture");
+     Brush brush;brush.from=brush.to=to_world(centre+(corner-centre)*.84f);brush.radius=.01f;
+     document.stamp_desktop(brush);document.end_desktop();wait_draft();
+    }
+    document.edit_retopology(RetopoAction::Face);wait_draft();
+   }
+  }
+  check(document.frame().state->retopology->topology->faces().size()==2,"Native worker constructs one new triangle on each material region");
+  document.end_retopology(true);
+ }
  document.save_async("prepared-retopo.dsculpt").get();ready(document);
  const auto after=document.copy_scene();
  const auto &patch=after.active();
- check(patch.retopology && patch.retopology->source==guide && !patch.polygon && patch.texture_sets &&
-       !patch.texture_sets->topology()->polygon_ids() && !after.object(guide).visible &&
+ const bool new_shape=remesh?patch.polygon&&patch.polygon->origin&&patch.polygon->origin->source_object==guide:
+     patch.retopology&&patch.retopology->source==guide&&!patch.polygon;
+ check(new_shape && patch.texture_sets && patch.texture_sets->topology()->polygon_ids()==remesh &&
+       patch.texture_sets->active()==scene.active().texture_sets->active() &&
+       patch.texture_sets->next_id()==scene.active().texture_sets->next_id() && !after.object(guide).visible &&
        after.object(guide).texture_sets==scene.active().texture_sets,
        "Transferred patch owns a new triangle atlas and retains the exact hidden source collection");
  SurfaceQuery query(source_mesh);
@@ -3620,7 +3632,7 @@ void retopology_retained_materials(bool reflected) {
  for(TextureSetId id : {0u,1u}) {
   const auto old=texture_set_view(scene.active(),id), field=texture_set_view(patch,id);
   const auto &old_layer=old.painted->layers().back(), &new_layer=field.painted->layers().back();
-  check(!field.source && !field.material_bindings && field.domain->triangles().size()==1 &&
+  check(!field.source && !field.material_bindings && (remesh?field.domain->triangles().size()>1:field.domain->triangles().size()==1) &&
         field.painted->baked() && !field.painted->baked()->normal_field &&
         field.bake_recipe==old.bake_recipe && old_layer.id==new_layer.id && old_layer.name==new_layer.name &&
         old_layer.opacity==new_layer.opacity && old_layer.visible==new_layer.visible,
@@ -3638,13 +3650,13 @@ void retopology_retained_materials(bool reflected) {
          "Reorientation of the prepared normals preserves fractional material Bake coverage");
   }
   const auto composite=detail::EmissionExportAccess::other_channels(*field.painted,field.material,{});
-  const auto triangle=field.domain->triangles().front();
-  const auto a=target.uv[target.indices[3*triangle]],b=target.uv[target.indices[3*triangle+1]],c=target.uv[target.indices[3*triangle+2]];
-  const std::array u{b[0]-a[0],b[1]-a[1]},v{c[0]-a[0],c[1]-a[1]};
-  const float area=u[0]*v[1]-u[1]*v[0];
   const auto size=composite->normal.width;
   check(size==field.painted->resolution() && field.painted->baked()->coverage.size()==size_t(size)*size,
         "The new patch has an actual native normal map and corresponding material coverage");
+  for(const auto triangle:field.domain->triangles()){
+  const auto a=target.uv[target.indices[3*triangle]],b=target.uv[target.indices[3*triangle+1]],c=target.uv[target.indices[3*triangle+2]];
+  const std::array u{b[0]-a[0],b[1]-a[1]},v{c[0]-a[0],c[1]-a[1]};
+  const float area=u[0]*v[1]-u[1]*v[0];
   for(size_t y=0;y<size;y+=3)for(size_t x=0;x<size;x+=3) {
    const float dx=(float(x)+.5f)/size-a[0],dy=(float(y)+.5f)/size-a[1];
    const float w1=(dx*v[1]-dy*v[0])/area,w2=(u[0]*dy-u[1]*dx)/area;
@@ -3658,9 +3670,22 @@ void retopology_retained_materials(bool reflected) {
    const auto expected=old.source->normal(hit.triangle,{s[0],s[1],s[2]},placement,true);
    const auto *rgb=composite->normal.rgba.data()+4*(y*size+x);
    const auto local=tangent_frame(target,target_tangents,triangle,weights).to_world({rgb[0]/127.5f-1,rgb[1]/127.5f-1,rgb[2]/127.5f-1});
-   const auto actual=unit(target_world.normal({local.x,local.y,local.z}));
+   auto actual=unit(target_world.normal({local.x,local.y,local.z}));
+   if(remesh&&reflected){
+    Vec3 n{},t{},b{};
+    for(size_t i=0;i<3;++i){
+     const auto corner=3*triangle+i;
+     const auto normal=target.normals[target.indices[corner]];
+     const auto tangent=target_tangents[corner];
+     const auto column_n=unit(target_world.normal({normal.x,normal.y,normal.z}));
+     const auto column_t=unit(target_world.direction({tangent[0],tangent[1],tangent[2]}));
+     n+=column_n*weights[i];t+=column_t*weights[i];b+=cross(column_n,column_t)*(-tangent[3]*weights[i]);
+    }
+    actual=normalized(t*(rgb[0]/127.5f-1)+b*(rgb[1]/127.5f-1)+n*(rgb[2]/127.5f-1));
+   }
    min_dot=std::min(min_dot,dot(expected,actual));
    ++checked_normals;
+  }
   }
  }
  if(imported_donor)
@@ -3741,10 +3766,10 @@ int main(int argc,char **argv)try {
   std::cout<<"PASS "<<checks<<" standalone MToon retopology and export checks\n";
   return 0;
  }
- if(argc==4&&mode=="--retained-retopology"){
+ if(argc==4&&(mode=="--retained-retopology"||mode=="--retained-remesh")){
   std::filesystem::create_directories(argv[2]);
   std::filesystem::current_path(argv[2]);
-  retopology_retained_materials(std::string_view(argv[3])=="affine");
+  retopology_retained_materials(std::string_view(argv[3])=="affine",mode=="--retained-remesh");
   std::cout<<"PASS "<<checks<<" retained material retopology checks\n";
   return 0;
  }

@@ -172,10 +172,19 @@ struct TextureSetAccess {
    return changed;
   return original;
  }
- static std::shared_ptr<TextureSetCollection>initial(std::shared_ptr<const Mesh> mesh,std::span<const TextureSetId>assignments){
+ static std::shared_ptr<TextureSetCollection>initial(std::shared_ptr<const Mesh> mesh,std::span<const TextureSetId>assignments,
+      const PolygonRender *polygon=nullptr){
   auto t=std::shared_ptr<TextureSetTopology>(new TextureSetTopology);t->geometry_=std::move(mesh);
   t->faces_.reserve(assignments.size());t->corners_.reserve(t->geometry_->indices.size());
-  for(size_t f=0;f<assignments.size();++f){t->faces_.push_back(f+1);for(size_t k=0;k<3;++k)t->corners_.push_back(f*3+k+1);}
+  if(polygon){
+   if(polygon->triangle_faces.size()!=assignments.size()||polygon->corners.size()!=t->geometry_->positions.size())
+    throw std::invalid_argument("Texture-set polygon identities differ from the destination mesh");
+   t->polygon_ids_=true;
+   t->faces_=polygon->triangle_faces;
+   for(auto vertex:t->geometry_->indices)t->corners_.push_back(polygon->corners.at(vertex));
+  }else{
+   for(size_t f=0;f<assignments.size();++f){t->faces_.push_back(f+1);for(size_t k=0;k<3;++k)t->corners_.push_back(f*3+k+1);}
+  }
   auto c=std::shared_ptr<TextureSetCollection>(new TextureSetCollection);c->topology_=std::move(t);c->slots_=std::make_shared<const std::vector<TextureSetId>>(assignments.begin(),assignments.end());return c;
  }
  static std::shared_ptr<TextureSetCollection>begin(const SculptObject&o,const TextureSetLimits&l){
@@ -199,13 +208,13 @@ struct TextureSetAccess {
      const Material &primary_material,const std::shared_ptr<const ObjectBakeRecipe> &primary_recipe,
      const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
      std::shared_ptr<const Mesh> mesh, std::span<const TextureSetId> assignments,
-     RetopoTransferBudget &budget, const RetopoFieldProjector &project) {
+     RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon) {
    if (!old.primary_->matches(primary->mesh_owner()) ||
        assignments.size() != mesh->indices.size() / 3)
      throw std::invalid_argument("Retopology material assignments lost their genuine triangle domain");
    budget.reserve(assignments.size(), 4 * sizeof(uint64_t) + 2 * sizeof(uint32_t));
    budget.work(assignments.size() * (old.additional_.size() + 2));
-   auto next = initial(std::move(mesh), assignments);
+   auto next = initial(std::move(mesh), assignments,polygon);
    next->active_ = old.active_;
    next->next_ = old.next_;
    next->primary_ = domain(next->topology_, 0, next->slots_);
@@ -270,9 +279,9 @@ RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const Pa
     const Material &primary_material,const std::shared_ptr<const ObjectBakeRecipe> &primary_recipe,
     const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
     std::shared_ptr<const Mesh> replacement, std::span<const TextureSetId> assignments,
-    RetopoTransferBudget &budget, const RetopoFieldProjector &project) {
+    RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon) {
   return TextureSetAccess::project_retopology(primary, primary_material,primary_recipe,primary_binding,old,std::move(replacement),
-                                              assignments, budget, project);
+                                              assignments, budget, project,polygon);
 }
 void stage_texture_set_bake(SculptObject &target,
     const std::shared_ptr<const TextureSetCollection> &membership,

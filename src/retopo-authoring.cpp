@@ -239,6 +239,32 @@ detail::RetopoTextureField detail::reparameterize_paired_bake(const SculptObject
   return {std::move(paint),std::move(material),{}};
 }
 
+detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetView &field,
+    const std::shared_ptr<const TextureSetFaceDomain> &domain,RetopoTransfer &projection) {
+  const auto &source = *field.painted;
+  const auto &binding = field.material_bindings;
+  if (field.appearance || (field.source && !projection.first_patch()) ||
+      (!field.source && binding && !native_texture_set_mtoon(&source,nullptr,binding.get())))
+    throw std::invalid_argument("Retopology needs the original texture set's retained material adapter");
+  TextureSetLimits limits;
+  limits.cancelled = projection.cancelled();
+  limits.maximum_work = projection.remaining_work();
+  const auto size = source.resolution();
+  projection.reserve(1, TextureSetPaintAccess::initial_raster_bytes(size));
+  auto output = TextureSetPaintAccess::empty(domain, size, limits);
+  const auto &raster = output->surface_diagnostics();
+  projection.work(20 * size_t(size) * size + raster.raster_samples + raster.candidate_checks);
+  if (field.source) {
+    TextureSetPaintAccess::reproject_retopology(source, *output, projection, false, &field);
+    return {std::move(output),{},binding->physical_emission};
+  }
+  TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding),
+      mtoon_bake_backfaces(binding.get(),field.material));
+  auto material = binding ? TextureSetPaintAccess::reproject_retopology_roles(
+      source,*output,field.material,binding,projection) : nullptr;
+  return {std::move(output),std::move(material),{}};
+}
+
 void detail::RetopoTransferBudget::work(size_t amount) {
   if (amount > work_left_) throw std::length_error("Retopology transfer exceeds the surface work budget");
   work_left_ -= amount;
@@ -251,7 +277,6 @@ void detail::RetopoTransferBudget::reserve(size_t count, size_t stride) {
 
 void detail::RetopoTransfer::reserve_query_staging(const TextureSetFaceDomain *domain) {
   if (remesh_) {
-    if (domain) throw std::logic_error("Remesh paint projection has its own chart membership");
     if (remesh_->points.capacity()) return;
     constexpr auto capacity = retopo_surface::transfer_capacity;
     reserve(capacity, sizeof(retopo_surface::ChartPoint) + sizeof(detail::RemeshProjection));
@@ -336,6 +361,8 @@ void detail::RetopoTransfer::match_patch(std::span<const RetopoPatchPoint> point
       work(hit.visits);
       if (!hit.hit || hit.hit->distance > state.charts.maximum_distance)
         throw std::invalid_argument("A remesh paint texel has no matching source in its chart");
+      if (domain && !domain->contains(hit.hit->triangle))
+        throw std::invalid_argument("A remesh paint texel crossed its source material boundary");
       auto bary = hit.hit->barycentric;
       if (reverse) std::swap(bary[1], bary[2]);
       hits[i] = {hit.hit->triangle, bary};
@@ -1262,27 +1289,7 @@ private:
     auto result = detail::project_retopology_texture_sets(primary, primary_material, recipe, primary_binding, sets,
         first_grid_->mesh_owner(), slots, budget_, [&](const TextureSetView &field,
             const std::shared_ptr<const TextureSetFaceDomain> &domain) {
-          const auto &source = *field.painted;
-          const auto &binding = field.material_bindings;
-          if (field.appearance || (field.source && !first_patch) ||
-              (!field.source && binding && !detail::native_texture_set_mtoon(&source,nullptr,binding.get())))
-            throw std::invalid_argument("Retopology needs the original texture set's retained material adapter");
-          TextureSetLimits limits;
-          limits.cancelled = budget_.cancelled();
-          limits.maximum_work = budget_.remaining_work();
-          const auto size = source.resolution();
-          budget_.reserve(1, detail::TextureSetPaintAccess::initial_raster_bytes(size));
-          auto output = detail::TextureSetPaintAccess::empty(domain, size, limits);
-          charge_raster(*output);
-          if (field.source) {
-            detail::TextureSetPaintAccess::reproject_retopology(source, *output, projection, false, &field);
-            return detail::RetopoTextureField{std::move(output),{},binding->physical_emission};
-          }
-          detail::TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding),
-              mtoon_bake_backfaces(binding.get(),field.material));
-          if (!binding) return detail::RetopoTextureField{std::move(output),{}, {}};
-          return detail::RetopoTextureField{output,detail::TextureSetPaintAccess::reproject_retopology_roles(
-              source,*output,field.material,binding,projection), {}};
+          return detail::reproject_retopology_field(field,domain,projection);
         });
     projected_sets_.push_back({primary.get(), &sets, primary_binding.get(), result});
     return result;
