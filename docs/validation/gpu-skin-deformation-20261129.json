@@ -1,0 +1,140 @@
+{
+  "product_commit": "8db50f6ab15a565c8be42870dd1709eb2448b76b",
+  "dome_d_fltk_commit": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "GPU ordered vertex skinning of positions and inverse-transpose normals. The authored joint graph, higher-precision original-source world placement, morph preparation and corner frames retain their host processing.",
+  "device_batch": {
+    "vertices": 16384,
+    "maximum_influences_per_vertex": 32,
+    "joint_palette_uploads_per_pose": 1,
+    "output_downloads_per_batch": 1
+  },
+  "fixture": {
+    "vertices": 32781,
+    "maximum_position_component_error": 1.52644e-06,
+    "maximum_sampled_normal_vector_error": 1.33488e-07,
+    "assertions": 79
+  },
+  "intel_arc_a770_oneapi": {
+    "release_regression_tests_passed": 102,
+    "focused_tests_passed": 4,
+    "missing_gpu_rejected": true,
+    "openxr_level_zero_skin_launches": 4
+  },
+  "headless_reference": {
+    "focused_tests_passed": 4,
+    "skin_normal_project_sha256": "a7967f857bdea9b97a620a8454deb9d44b84488350deea576d5591c20ffa74d7",
+    "linked_hdr_project_sha256": "78a0765d07421db89784341f7e09cb0f5f57b248ed393fcf356f434d4306f718",
+    "linked_hdr_editable_glb_sha256": "8cf22890db79b8bb891e2faf6b6978f4ce0a67dfd5944afd967929aac32e18fc",
+    "linked_hdr_bytes_match_preceding_checkpoint": true
+  },
+  "nested_domed_wayland": {
+    "checks": [
+      {
+        "passed": true,
+        "check": "Native Wayland Bake client publishes the Dome Sculpt identity"
+      },
+      {
+        "passed": true,
+        "check": "Actual native Wayland client exports the universal Bake command"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "The FLTK chooser lists and recalls the paired native donor"
+      },
+      {
+        "passed": true,
+        "check": "The dialog recalls the stored Bake settings"
+      },
+      {
+        "passed": true,
+        "check": "Keyboard navigation reaches the Bake sample count"
+      },
+      {
+        "passed": true,
+        "check": "Ctrl+W discards the draft sample-count change exactly"
+      },
+      {
+        "passed": true,
+        "check": "Native Bake dialog publishes the same Wayland app identity"
+      },
+      {
+        "passed": true,
+        "check": "Reopening Bake retains the saved paired donor"
+      },
+      {
+        "passed": true,
+        "check": "DomeD keyboard navigation reaches the native Bake button"
+      },
+      {
+        "passed": true,
+        "check": "Wayland Bake and ordered Save reproduce the complete paired native result"
+      },
+      {
+        "passed": true,
+        "check": "Universal Undo restores the complete recipient and donor Scene"
+      },
+      {
+        "passed": true,
+        "check": "Universal Redo restores the exact paired Bake"
+      },
+      {
+        "passed": true,
+        "check": "Native Wayland client closes through normal worker and graphics/font release"
+      }
+    ],
+    "complete": true
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    }
+  },
+  "scoped_host_asan_ubsan": {
+    "shared_units": [
+      "rig.cpp",
+      "deformation.cpp",
+      "tests/skin-normal-transport.cpp"
+    ],
+    "arc_additional_unit": "skin-deformation-sycl.cpp",
+    "arc_assertions_passed": 79,
+    "reference_assertions_passed": 79,
+    "leak_detection": "Enabled in the headless reference. Disabled for the Arc vendor runtime."
+  },
+  "cuda_and_rocm": {
+    "cuda": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable skin GPU: CUDA driver version is insufficient for CUDA runtime version",
+      "positive_device_execution": "Pending"
+    },
+    "rocm": {
+      "device_translation_unit_compiled": "weight-transfer-gpu.cu",
+      "missing_device_probe": "PASS unavailable skin GPU: no ROCm-capable device is detected",
+      "positive_device_execution": "Pending"
+    }
+  },
+  "remaining": [
+    "Physical headset and controller testing",
+    "Resident handoff to GPU consumers",
+    "Concurrent color or normal preparation on imported writable Bake targets",
+    "Production-size pose latency on all three GPU backends"
+  ]
+}

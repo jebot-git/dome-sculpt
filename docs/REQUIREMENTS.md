@@ -16,6 +16,15 @@ The reference build also tests rejection before staging any installation files.
 Every desktop viewport requires hardware OpenGL. The native context-lifetime
 fixture uses the same check for the first draw and after each hide/show cycle.
 
+Native skin deformation evaluates ordered weighted positions and authored
+inverse-transpose normals on the selected GPU. The worker uploads joint
+palettes once per detached pose and checks cancellation between bounded
+batches. The 32-influence limit, split UV topology and singular-normal
+rejection still apply. Original graph placement and retained artist
+corner-frame evaluation remain independent host work. Concurrent color or
+normal preparation on an imported writable Bake target remains open.
+[GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
+
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
 the donor index resident and returns ordered donor IDs. The worker preserves

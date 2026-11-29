@@ -76,6 +76,18 @@ native projects and exports match byte for byte. CUDA and ROCm compile the
 new query and refuse unavailable devices.
 [GPU weight transfer evidence](validation/gpu-weight-transfer-20261128.json)
 
+Native skin pose evaluation now runs on the selected GPU. The worker
+validates skin rows and computes the joint and inverse-transpose palettes.
+The GPU reuses both palettes across bounded vertex batches and returns
+weighted positions and normalized authored normals. Rig preview, posed
+Bake and skinned shapekey sculpting share this path. Cancellation still
+discards the detached pose. Native project and linked HDR Editable GLB
+fixtures match the headless reference and the previous HDR checkpoint.
+The original imported graph's higher-precision placement and artist
+corner-frame evaluation remain separate host stages. Positive ROCm and CUDA
+device runs and physical headset checks are pending.
+[GPU skin pose evidence](validation/gpu-skin-deformation-20261129.json)
+
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
 shared source node IDs, declared humanoid roles or exact names. The matching
