@@ -197,6 +197,31 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
                               {"type", type}});
     return int(j["accessors"].size()) - 1;
   };
+  const auto reversed_normals=[&](std::span<const Vec3> values){
+    const size_t offset=data.size();
+    for(const auto p:values)floats(std::array{-p.x,-p.y,-p.z});
+    return add(offset,data.size()-offset,34962,values.size(),5126,"VEC3");
+  };
+  const auto reversed_indices=[&](std::span<const uint32_t> indices){
+    const size_t offset=data.size();
+    if(indices.size()>(256*1024*1024-std::min(offset,size_t(256*1024*1024)))/sizeof(uint32_t))
+      throw std::length_error("MToon back-face indices exceed glTF geometry budget");
+    // Reversing winding and N preserves T and its handedness, and reverses B.
+    for(size_t at=0;at<indices.size();at+=3){
+      checkpoint();
+      append(data,indices[at]);append(data,indices[at+2]);append(data,indices[at+1]);
+    }
+    return add(offset,data.size()-offset,34963,indices.size(),5125,"SCALAR");
+  };
+  const auto clipped_back_material=[&]{
+    auto &materials=j["materials"];
+    const auto index=materials.size();
+    if(index>=65536)throw std::length_error("MToon back-face materials exceed the glTF table limit");
+    materials.push_back({{"name","MToon back faces (variant only)"},
+                         {"pbrMetallicRoughness",{{"baseColorFactor",{1,1,1,0}}}},
+                         {"alphaMode","MASK"},{"alphaCutoff",0.5},{"doubleSided",false}});
+    return index;
+  };
   // A native affine edit is represented by two individually valid TRS nodes;
   // original source locals remain separate exact matrices. Never serialize a
   // sheared world/inverse transform as a single glTF node.matrix.
@@ -310,15 +335,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     const Mesh *hdr_mesh=nullptr;
     const EmissionExportImage *hdr_field=nullptr;
     const auto *authored_emission=source_emission_view(input);
-    bool native_mtoon_back=false;
-    if(bundles[object_index]&&input.retopo_mtoon_export){
-      const auto &field=input.retopo_mtoon_export->field();
-      const auto &binding=*field.material_bindings;
-      const auto &bake=field.painted->baked();
-      const bool double_sided=field.material.double_sided!=binding.native_reference.double_sided?
-          field.material.double_sided:binding.material.parameters.cull==MToonCull::Off;
-      native_mtoon_back=bake&&bake->maps.mtoon_back_normal&&double_sided;
-    }
+    const bool native_mtoon_back=bundles[object_index]&&input.retopo_mtoon_export&&
+        native_mtoon_back_surface(input.retopo_mtoon_export->field());
     bool mtoon_back=native_mtoon_back;
     if(physical){
       const auto field=std::find_if(physical->images.begin(),physical->images.end(),[&](const auto &entry){
@@ -827,43 +845,25 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         throw std::invalid_argument("Portable MToon back faces need the emitted tangent frame");
       auto &primitives=j["meshes"][mesh_index]["primitives"];
       auto back=primitives.at(0);
-      const auto reverse_normals=[&](const std::vector<Vec3> &values){
-        const size_t offset=data.size();
-        for(const auto p:values)floats(std::array{-p.x,-p.y,-p.z});
-        return add(offset,data.size()-offset,34962,values.size(),5126,"VEC3");
-      };
-      back["attributes"]["NORMAL"]=reverse_normals(mesh.normals);
+      back["attributes"]["NORMAL"]=reversed_normals(mesh.normals);
       if(auto targets=back.find("targets");targets!=back.end())
         for(size_t target=0;target<targets->size();++target){
           auto &channels=targets->at(target);
           if(channels.contains("NORMAL")){
             const auto &deltas=frame?frame->normal_targets.at(target):
                 bundles[object_index]->morph_channels.at(target).normals;
-            channels["NORMAL"]=reverse_normals(deltas);
+            channels["NORMAL"]=reversed_normals(deltas);
           }
         }
-      begin=data.size();
-      if(mesh.indices.size()>(256*1024*1024-std::min(begin,size_t(256*1024*1024)))/sizeof(uint32_t))
-        throw std::length_error("MToon back-face indices exceed glTF geometry budget");
-      // Reverse winding and N. Shared T and handedness give the reversed B
-      // required by MToon on the original back face, including after morphs.
-      for(size_t at=0;at<mesh.indices.size();at+=3){
-        checkpoint();
-        append(data,mesh.indices[at]);append(data,mesh.indices[at+2]);append(data,mesh.indices[at+1]);
-      }
-      back["indices"]=add(begin,data.size()-begin,34963,mesh.indices.size(),5125,"SCALAR");
+      back["indices"]=reversed_indices(mesh.indices);
       primitives.push_back(std::move(back));
     }
     if (data.size() > 256 * 1024 * 1024)
       throw std::length_error("glTF geometry resource limit exceeded");
     append_material(m,vertex_alpha);
     if(native_mtoon_back){
-      auto &materials=j["materials"];
-      emission.clipped_mtoon_back_material=materials.size();
-      j["meshes"][mesh_index]["primitives"][1]["material"]=materials.size();
-      materials.push_back({{"name","MToon back faces (variant only)"},
-                           {"pbrMetallicRoughness",{{"baseColorFactor",{1,1,1,0}}}},
-                           {"alphaMode","MASK"},{"alphaCutoff",0.5},{"doubleSided",false}});
+      emission.clipped_mtoon_back_material=clipped_back_material();
+      j["meshes"][mesh_index]["primitives"][1]["material"]=*emission.clipped_mtoon_back_material;
     }
     // A native paint coordinate expansion has no artist normal-frame owner.
     // Only the real frame-backed route carries this deformation policy receipt.
@@ -943,6 +943,26 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   retopo_paint_limits.maximum_bytes-=bundle_working_bytes;
   retopo_paint_limits.maximum_work=retopo_work_remaining;
   retopo_paint_limits.cancelled=cancelled;
+  std::vector<std::optional<int>> reversed_set_normals(objects.size());
+  std::optional<size_t> clipped_set_material;
+  const auto append_set_back=[&](size_t object,size_t primitive,const TextureSetExportField &field){
+    const auto &bundle=*bundles[object];
+    auto &primitives=j["meshes"][result.objects[object].mesh]["primitives"];
+    auto back=primitives.at(primitive);
+    if(!back.at("attributes").contains("TANGENT")||back.contains("targets"))
+      throw std::logic_error("MToon back-face material lost its static tangent frame");
+    if(!reversed_set_normals[object])
+      reversed_set_normals[object]=reversed_normals(bundle.surface.mesh.normals);
+    if(!clipped_set_material)clipped_set_material=clipped_back_material();
+    back["attributes"]["NORMAL"]=*reversed_set_normals[object];
+    back["indices"]=reversed_indices(std::span(bundle.surface.mesh.indices).subspan(field.first,field.count));
+    back["material"]=*clipped_set_material;
+    // Only the primary primitive carries the material-slot identity.
+    back.erase("extras");
+    const auto index=primitives.size();
+    primitives.push_back(std::move(back));
+    return index;
+  };
   const auto write_set_mtoon=[&](const TextureSetView &field,const TextureSetExportField &compiled,
                                  size_t object,size_t primitive,int material_id,bool variant=false){
     const auto &binding=field.material_bindings;
@@ -956,11 +976,12 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     };
     const auto *hdr=compiled.emission&&compiled.emission->filter_error?&*compiled.emission:nullptr;
     const bool float_retopo=variant&&retopo_mtoon_uses_float(field);
-    const bool required_pair=variant&&(compiled.paired_normal_variant||
-        (!raw_authority&&objects[object].retopo_mtoon_export&&objects[object].retopo_mtoon_export->requires_paired_normals()));
-    const bool try_editable_float=editable_preview&&compiled.emission&&!hdr&&
+    const bool required_pair=variant&&!raw_authority&&(compiled.paired_normal_variant||
+        (objects[object].retopo_mtoon_export&&objects[object].retopo_mtoon_export->requires_paired_normals()));
+    const bool try_editable_float=!variant&&editable_preview&&compiled.emission&&!hdr&&
         compiled.portable_mtoon_bake_frame;
     if(field.source||binding->material.version()!=MToonVersion::V1||
+       (!variant&&native_mtoon_back_surface(field))||
        (binding->physical_emission&&!float_retopo)||
        (compiled.emission&&!hdr&&!try_editable_float&&!compiled.paired_normal_variant))
       return retain_native();
@@ -1165,7 +1186,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(variant&&paint&&paint->back_normal){
       const auto &identity=result.objects[object];
       auto &primitives=j["meshes"][identity.mesh]["primitives"];
-      if(field.domain||primitive!=0||primitives.size()!=2||!output.value("doubleSided",false))
+      if((!field.domain&&(primitive!=0||primitives.size()!=2))||!output.value("doubleSided",false))
         throw std::logic_error("Portable resolved MToon back face lost its companion geometry");
       output["doubleSided"]=false;
       auto back=output;
@@ -1181,8 +1202,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       auto &toon=back["extensions"]["VRMC_materials_mtoon"];
       toon["outlineWidthMode"]="none";
       toon.erase("outlineWidthMultiplyTexture");
+      const auto back_index=field.domain?append_set_back(object,primitive,compiled):1;
       auto &materials=j["materials"];
-      primitives[1]["extensions"]["KHR_materials_variants"]["mappings"]=
+      if(materials.size()>=65536)throw std::length_error("MToon back-face materials exceed the glTF table limit");
+      primitives[back_index]["extensions"]["KHR_materials_variants"]["mappings"]=
           {{{"material",materials.size()},{"variants",{0}}}};
       materials.push_back(std::move(back));
     }
@@ -1223,13 +1246,14 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   };
   auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool compiled_paint=false,
       bool compiled_role=false,const TextureSetExportEmission *field_emission=nullptr,
-      const PortableRetopoNormal *core_normal=nullptr){
+      const PortableRetopoNormal *core_normal=nullptr,
+      const SourceMaterialBindings *field_binding=nullptr){
     if(!object.textures)return;
     if(!j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_0")) throw std::invalid_argument("Textured meshes require UV coordinates");
     for(size_t coordinate=0;coordinate<8;++coordinate)uv_available[coordinate]=j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_"+std::to_string(coordinate));
     const auto &maps=*object.textures;
     const bool prepared_color=detail::prepared_color_state(object.material_bindings.get(),&maps);
-    detail::prepared_normal_state(object.material_bindings.get(),&maps);
+    detail::prepared_normal_state(field_binding?field_binding:object.material_bindings.get(),&maps);
     auto &material=j["materials"][material_id]; auto &pbr=material["pbrMetallicRoughness"];
     if(maps.source_only) {
       auto present=[](const Image &image){return image.width || image.height || !image.rgba.empty();};
@@ -1613,18 +1637,19 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(!field.paired_normal_variant&&write_set_mtoon(*original,field,object,primitive,material))return;
     PortableRetopoNormal core;
     if(field.paired_normal_variant){
-      core=compile_paired_core_normal(*original,retopo_paint_limits);
-      if(!core.image)
+      core=compile_paired_core_normal(*original,retopo_paint_limits,!raw_authority);
+      if(!core.image&&!raw_authority)
         throw std::invalid_argument("Standard GLB could not preserve the paired material set's Core normal within the portable error bound. Editable GLB preserves the native Bake.");
-      mtoon_paint_images.push_back(core.image);
+      if(core.image)mtoon_paint_images.push_back(core.image);
     }
     ObjectSurface extra;
     extra.material=field.material;
     extra.textures=field.textures;
     const auto &view=primitive==0?object_at(object):extra;
     write_textures(view,object,material,!bundles[object]->paint_coordinates.empty(),field.normal_role,
-                   field.emission?&*field.emission:nullptr,core.image?&core:nullptr);
-    if(field.paired_normal_variant)write_mtoon_variant(*original,field,object,primitive,true);
+                   field.emission?&*field.emission:nullptr,core.image?&core:nullptr,
+                   field.textures&&field.textures->mtoon_back_normal?original->material_bindings.get():nullptr);
+    if(field.paired_normal_variant&&core.image)write_mtoon_variant(*original,field,object,primitive,!raw_authority);
     if(primitive==0){
       write_prepared_mtoon(view,object,material);
       write_raw_refined_mtoon(view,object,material);

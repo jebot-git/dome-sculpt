@@ -13,6 +13,7 @@
 #include "source-paint-export.hpp"
 #include "mtoon-role-sampling.hpp"
 #include "emission-paint-access.hpp"
+#include "affine-surface.hpp"
 #include <bit>
 #include "emission-exr-access.hpp"
 #include "emission-fallback-metrics.hpp"
@@ -277,7 +278,7 @@ std::optional<uint32_t> texture_set_descriptor(const Json &entry,bool allowed){
  return uint32_t(integer(member.at("id"),UINT32_MAX,"Invalid native HDR texture-set identity"));
 }
 void check_texture_set_domain(const Json &j,std::span<const uint8_t> binary,const Json &entry,
-    const SculptObject &object,const TextureSetView &field,const std::function<bool()> &cancelled){
+    const Scene &scene,const SculptObject &object,const TextureSetView &field,const std::function<bool()> &cancelled){
  if(!object.texture_sets||!field.domain||field.domain->triangles().empty()||
     !detail::texture_set_physical_emission(field))
   throw std::invalid_argument("HDR texture-set record lost its actual material member");
@@ -317,14 +318,21 @@ void check_texture_set_domain(const Json &j,std::span<const uint8_t> binary,cons
   throw std::invalid_argument("HDR texture-set emitted corner count differs from its native membership");
  const auto &rest=*field.domain->topology()->geometry();
  const auto preview=field.source?field.source->source_preview():nullptr;
+ std::vector<TextureSetView> fields;
+ fields.reserve(1+object.texture_sets->additional().size());
+ fields.push_back(texture_set_view(object,0));
+ for(const auto &member:object.texture_sets->additional())fields.push_back(texture_set_view(object,member.id));
+ const auto linear=detail::texture_set_export_linear(scene.world_matrix(object.id),bool(object.deformation),fields);
+ const bool reverse=linear&&linear->orientation()==AffineOrientation::Reversing;
  size_t at=0;
  for(const auto triangle:field.domain->triangles())for(size_t corner=0;corner<3;++corner){
   if((at&1023)==0)stop(cancelled);
-  const auto logical=size_t(triangle)*3+corner;
+  const auto logical=size_t(triangle)*3+(reverse&&corner?3-corner:corner);
   const auto vertex=indices.index(at++);
   if(vertex>=positions.count)throw std::invalid_argument("HDR texture-set emitted vertex exceeds its accessor");
   const auto native=rest.indices.at(logical);
-  const auto p=rest.positions.at(native);
+  const auto point=rest.positions.at(native);
+  const auto p=linear?detail::affine_position(linear->point(detail::affine_vector(point))):point;
   const auto sample=preview?preview->paint_coordinates().at(logical):rest.uv.at(native);
   if(positions.scalar(vertex,0)!=p.x||positions.scalar(vertex,1)!=p.y||positions.scalar(vertex,2)!=p.z||
      uv.scalar(vertex,0)!=sample[0]||uv.scalar(vertex,1)!=sample[1])
@@ -724,7 +732,7 @@ void detail::attach_native_emission(GltfDocument &document,const NativeEmissionE
  }
  if(entry.texture_set){
   record["textureSet"]={{"id",*entry.texture_set},{"texCoord",entry.texcoord}};
-  check_texture_set_domain(j,document.binary,record,current_object,texture_set_view(current_object,*entry.texture_set),cancelled);
+  check_texture_set_domain(j,document.binary,record,owner,current_object,texture_set_view(current_object,*entry.texture_set),cancelled);
  }
  package["images"].push_back(std::move(record));}
  while(document.binary.size()%4){if(document.binary.size()==max_bytes)throw std::length_error("Native HDR padding exceeds output limit");document.binary.push_back(0);}j["buffers"]={{{"byteLength",document.binary.size()}}};package["binarySha256"]=hash(document.binary);package["documentSha256"]="";j["extras"][marker]=std::move(package);j["extras"][marker]["documentSha256"]=document_hash(j);if(j.dump().size()>16*1024*1024)throw std::length_error("Native HDR document JSON exceeds16MiB read/write limit");stop(cancelled);
@@ -811,7 +819,7 @@ std::optional<Scene> extract_native_emission(std::span<const uint8_t> bytes,cons
   if(const auto set=texture_set_descriptor(entry,allow_sets)){
    if(!object.visible||!object.texture_sets)throw std::invalid_argument("HDR texture-set record needs its visible native collection");
    const auto field=texture_set_view(object,*set);
-   check_texture_set_domain(j,binary,entry,object,field,limits.cancelled);
+   check_texture_set_domain(j,binary,entry,result,object,field,limits.cancelled);
    TextureSetLimits set_limits;
    set_limits.cancelled=limits.cancelled;
    validate_streamed_image(j,binary,entry,detail::texture_set_emission_raster(field,set_limits,entry.at("view")=="authored-mtoon"),limits);

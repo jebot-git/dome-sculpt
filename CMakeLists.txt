@@ -5830,6 +5830,12 @@ if(BUILD_TESTING)
     --paired-member-standard-glb ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-glb-output
     ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-projection-output/mixed-member-bake.dsculpt)
   set_tests_properties(texture-set-paired-bake-standard-glb PROPERTIES TIMEOUT 180 FIXTURES_REQUIRED paired_bake_collection)
+  foreach(placement plain affine)
+    add_test(NAME texture-set-two-sided-remesh-${placement} COMMAND dome-sculpt-key-mirror-refinement-test
+      --two-sided-member-glb ${CMAKE_CURRENT_BINARY_DIR}/texture-set-two-sided-remesh-${placement}
+      ${CMAKE_CURRENT_BINARY_DIR}/texture-set-paired-bake-projection-output/mixed-member-bake.dsculpt ${placement})
+    set_tests_properties(texture-set-two-sided-remesh-${placement} PROPERTIES TIMEOUT 240 FIXTURES_REQUIRED paired_bake_collection)
+  endforeach()
 
   add_executable(dome-sculpt-native-paint-resolution-test tests/native-paint-resolution.cpp)
   target_include_directories(dome-sculpt-native-paint-resolution-test PRIVATE src third_party)

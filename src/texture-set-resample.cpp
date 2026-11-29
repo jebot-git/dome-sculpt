@@ -1284,6 +1284,10 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
   after->normal_field=before.normal_field;
   after->maps.transparent=before.maps.transparent;
   const bool paired=!before.maps.mtoon_normal.rgba.empty();
+  const auto &back=before.maps.mtoon_back_normal;
+  auto back_output=back?std::make_shared<Image>():nullptr;
+  after->maps.mtoon_back_normal=back_output;
+  Image empty_back;
   struct Plane {
     const Image &source;
     Image &target;
@@ -1298,8 +1302,10 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
           paired?after->maps.mtoon_normal:after->maps.pbr_color,!paired,paired},
     Plane{before.maps.metal_rough,after->maps.metal_rough,false,false},
     Plane{before.maps.normal,after->maps.normal,false,true},
-    Plane{before.maps.emission,after->maps.emission,true,false}};
-  static_assert(std::tuple_size_v<decltype(roles)>*4==paint_grid::channels);
+    Plane{before.maps.emission,after->maps.emission,true,false},
+    Plane{back?*back:empty_back,back_output?*back_output:empty_back,false,true}};
+  constexpr size_t batch_planes=paint_grid::channels/4;
+  static_assert(batch_planes==5);
   const auto planes=std::ranges::count_if(roles,[](const auto &plane){return !plane.source.rgba.empty();});
   charge(report.peak_bytes,1,sizeof(BakedTextures),limits);
   charge(report.peak_bytes,target_pixels,1+4*size_t(planes),limits);
@@ -1318,30 +1324,31 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
   std::vector<BakedEmissionSample> device_emission;
   if(accelerated) {
     charge(report.peak_bytes,1,GridFilter::peak_bytes,limits);
-    paint_grid::Layout layout;
-    if(before.resolved_normal_override)layout.groups=2;
-    for(size_t role=0;role<roles.size();++role)if(!roles[role].source.rgba.empty()) {
-      layout.active|=15u<<(4*role);
-      if(srgb(role,0))layout.srgb|=7u<<(4*role);
-      if(resolved_normal(role))std::fill_n(layout.group+4*role,4,uint8_t(1));
-    }
     const auto &emission=before.emission_field;
     if(emission) {
-      layout.floats=paint_grid::FloatPlane::BakedCoefficients;
       charge(report.peak_bytes,target_pixels,sizeof(BakedEmissionSample),limits);
       work(report,8*source_pixels,limits);
       device_emission.resize(target_pixels);
     }
     GridFilter filter;
-    filter.apply(from,to,{0,0,to,to},layout,limits.cancelled,
+    const auto apply=[&](size_t first,size_t count,bool main){
+      paint_grid::Layout layout;
+      if(before.resolved_normal_override)layout.groups=2;
+      if(main&&emission)layout.floats=paint_grid::FloatPlane::BakedCoefficients;
+      for(size_t i=0;i<count;++i)if(!roles[first+i].source.rgba.empty()){
+        layout.active|=15u<<(4*i);
+        if(srgb(first+i,0))layout.srgb|=7u<<(4*i);
+        if(resolved_normal(first+i))std::fill_n(layout.group+4*i,4,uint8_t(1));
+      }
+      filter.apply(from,to,{0,0,to,to},layout,limits.cancelled,
       [&](uint32_t x,uint32_t y){
         const size_t src=size_t(y)*from+x;
         paint_grid::Pixel p;
         p.coverage[0]=before.coverage[src];
         if(before.resolved_normal_override)p.coverage[1]=255;
-        for(size_t role=0;role<roles.size();++role)if(!roles[role].source.rgba.empty())
-          std::copy_n(roles[role].source.rgba.data()+4*src,4,p.values+4*role);
-        if(emission) {
+        for(size_t i=0;i<count;++i)if(!roles[first+i].source.rgba.empty())
+          std::copy_n(roles[first+i].source.rgba.data()+4*src,4,p.values+4*i);
+        if(main&&emission) {
           const auto sample=emission->texel(src);
           for(unsigned c=0;c<3;++c) {
             p.emission[c]=std::bit_cast<uint32_t>(sample.legacy[c]);
@@ -1352,10 +1359,10 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
         return p;
       },[&](uint32_t x,uint32_t y,const paint_grid::Pixel &p){
         const size_t dst=size_t(y)*to+x;
-        after->coverage[dst]=p.coverage[0];
-        for(size_t role=0;role<roles.size();++role)if(!roles[role].target.rgba.empty())
-          std::copy_n(p.values+4*role,4,roles[role].target.rgba.data()+4*dst);
-        if(emission) {
+        if(main)after->coverage[dst]=p.coverage[0];
+        for(size_t i=0;i<count;++i)if(!roles[first+i].target.rgba.empty())
+          std::copy_n(p.values+4*i,4,roles[first+i].target.rgba.data()+4*dst);
+        if(main&&emission) {
           auto &sample=device_emission[dst];
           for(unsigned c=0;c<3;++c) {
             sample.legacy[c]=std::bit_cast<float>(p.emission[c]);
@@ -1364,6 +1371,9 @@ std::shared_ptr<const BakedTextures> resample_native_bake_grid(
           sample.coverage=std::bit_cast<float>(p.emission[6]);
         }
       });
+    };
+    apply(0,batch_planes,true);
+    if(back)apply(batch_planes,1,false);
   }else for(uint32_t y=0;y<to;++y){
     stop(limits);
     for(uint32_t x=0;x<to;++x){

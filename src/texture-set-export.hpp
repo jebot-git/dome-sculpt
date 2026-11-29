@@ -51,7 +51,10 @@ struct PortableRetopoNormal {
   double error_radians=0;
   bool uv_domain=false;
 };
-PortableRetopoNormal compile_paired_core_normal(const TextureSetView &,TextureSetLimits &);
+bool native_mtoon_back_surface(const TextureSetView &) noexcept;
+std::optional<AffineTransform> texture_set_export_linear(const AffineTransform &,bool deformable,
+                                                        std::span<const TextureSetView>);
+PortableRetopoNormal compile_paired_core_normal(const TextureSetView &,TextureSetLimits &,bool required=true);
 class RetopoMToonExport {
 public:
   const TextureSetView &field() const noexcept { return field_; }

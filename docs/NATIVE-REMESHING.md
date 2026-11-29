@@ -152,6 +152,13 @@ each slot's writable resolution, and independent paint layers and Bake maps.
 The original object retains the source fields and their Bake provenance.
 
 Native static MToon slots retain their own projected role images and MatCap.
+Two-sided MToon 1.0 slots keep independent back-face normals through both
+remesh and texture resolution changes. Standard and Editable GLB attach a
+reversed companion to each visible two-sided slot in the MToon variant.
+The Core PBR view clips those companions, and the original material slots
+keep their identities. The FLOAT package validates emitted corners and UVs
+in the actual affine geometry convention.
+
 Prepared PBR slots can resolve their retained paint, normal and FLOAT fields
 into writable grids. Editable GLB restores the entire material collection.
 Standard GLB exports separate primitives for supported materials. Its affine

@@ -816,6 +816,10 @@ bool paired_native_set(const TextureSetView &field) {
      has_native_paired_bake(field.painted.get());
 }
 
+bool use_paired_set_variant(const TextureSetView &field,bool standard,bool editable) {
+ return paired_native_set(field)&&(standard||(editable&&native_mtoon_back_surface(field)));
+}
+
 bool native_mtoon_hdr_grid(const TextureSetView &field) {
  return !field.source&&!field.material.unlit&&
      native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get())&&
@@ -1590,11 +1594,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
   throw std::invalid_argument("Texture-set export bundle differs from its genuine geometry/material/pose owner");
  const auto&rest=*plan->geometry();plan->authenticate_rest(rest,input.deformation,limits);rest.validate();
  size_t bytes=sizeof(TextureSetExport)+plan->preparation_bytes(),work=plan->preparation_work();const auto count=plan->indices().size();
- const bool place_geometry=!input.deformation&&!positive_similarity(input.world_matrix())&&
-     std::ranges::none_of(plan->fields(),[](const auto &field){return field.source||field.appearance;})&&
-     std::ranges::any_of(plan->fields(),[](const auto &field){return field.material_bindings&&
-         field.material_bindings->has_mtoon&&field.material_bindings->material.version()==MToonVersion::V1&&
-         !field.domain->triangles().empty();});
+ const bool place_geometry=bool(texture_set_export_linear(input.world_matrix(),bool(input.deformation),plan->fields()));
  if(place_geometry){
   charge(bytes,rest.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
   charge(bytes,rest.indices.size(),sizeof(uint32_t),limits.maximum_bytes);
@@ -1621,7 +1621,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
    charge(bytes,draw.count,sizeof(MToonNormalCorner),limits.maximum_bytes);
    charge(work,draw.count,64,limits.maximum_work);
   }
-  const bool paired=paired_materials&&paired_native_set(field);
+  const bool paired=use_paired_set_variant(field,paired_materials,editable_materials);
   const bool paired_hdr=paired&&native_mtoon_hdr_grid(field);
   const bool editable_pbr=editable_materials&&baked_mtoon_pbr_fallback(field);
   const bool typed_hdr=hdr&&!editable_materials&&!paired&&native_mtoon_float_bake(field);
@@ -2583,6 +2583,26 @@ bool texture_set_physical_emission(const TextureSetView &field) {
      (field.material_bindings&&physical_emission(*field.material_bindings));
 }
 
+bool native_mtoon_back_surface(const TextureSetView &field) noexcept {
+ const auto &binding=field.material_bindings;
+ const auto bake=field.painted?field.painted->baked():nullptr;
+ if(!binding||!binding->has_mtoon||binding->material.version()!=MToonVersion::V1||
+    !bake||!bake->resolved_normal_override||!bake->maps.mtoon_back_normal)return false;
+ return field.material.double_sided!=binding->native_reference.double_sided?field.material.double_sided:
+     binding->material.parameters.cull==MToonCull::Off;
+}
+
+std::optional<AffineTransform> texture_set_export_linear(const AffineTransform &world,bool deformable,
+                                                        std::span<const TextureSetView> fields){
+ if(deformable||positive_similarity(world)||
+    std::ranges::any_of(fields,[](const auto &field){return field.source||field.appearance;})||
+    std::ranges::none_of(fields,[](const auto &field){
+      return field.material_bindings&&field.material_bindings->has_mtoon&&
+          field.material_bindings->material.version()==MToonVersion::V1&&!field.domain->triangles().empty();
+    }))return {};
+ return portable_linear_frame(world).world();
+}
+
 bool RetopoMToonExport::requires_paired_normals() const {
  return paired_standalone_bake(field_);
 }
@@ -2597,7 +2617,7 @@ bool retopo_mtoon_shared_uv(const TextureSetView &field){
 }
 } // namespace
 
-PortableRetopoNormal compile_paired_core_normal(const TextureSetView &field,TextureSetLimits &limits){
+PortableRetopoNormal compile_paired_core_normal(const TextureSetView &field,TextureSetLimits &limits,bool required)try{
  const auto &paint=*field.painted;
  const auto &bake=*paint.baked();
  const auto &source=paint.source_maps();
@@ -2624,6 +2644,9 @@ PortableRetopoNormal compile_paired_core_normal(const TextureSetView &field,Text
  limits.maximum_work=budget.maximum_work;
  if(normal.image)limits.maximum_bytes-=normal.image->rgba.size();
  return normal;
+}catch(const ExportBudgetExceeded &){
+ if(required)throw;
+ return {};
 }
 
 std::shared_ptr<const RetopoMToonExport> RetopoMToonExport::capture(const SculptObject &object,
@@ -2888,14 +2911,14 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   const bool physical=texture_set_physical_emission(field);
   output.independent_mtoon_paint=independent_mtoon&&!physical;
   output.scaled_mtoon_alpha=scaled_mtoon_alpha&&!physical;
-  output.paired_normal_variant=paired_materials&&paired_native_set(field);
-  const bool paired=output.paired_normal_variant;
+  const bool paired=use_paired_set_variant(field,paired_materials,editable_materials);
   const bool typed_hdr=physical&&!editable_materials&&!paired&&native_mtoon_float_bake(field);
   if(canonical&&(paired?static_geometry:!input.deformation)&&field.material_bindings&&field.material_bindings->has_mtoon&&
      (!physical||paired||typed_hdr||(editable_materials&&native_mtoon_float_bake(field))))
    output.portable_mtoon_bake_frame=portable_mtoon_bake_frame(render_mesh,field,frames,render_world,limits);
-  if(paired&&(!output.portable_mtoon_bake_frame||!retopo_mtoon_shared_uv(field)||
-             !native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get())))
+  output.paired_normal_variant=paired&&output.portable_mtoon_bake_frame&&retopo_mtoon_shared_uv(field)&&
+      native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+  if(paired&&!output.paired_normal_variant&&!editable_materials)
    throw std::invalid_argument("Standard GLB paired material-set Bake requires static aligned normal textures and a common portable tangent frame. Editable GLB preserves the native Bake.");
   if(physical){
    if(typed_hdr&&!output.portable_mtoon_bake_frame)

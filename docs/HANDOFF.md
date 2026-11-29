@@ -99,6 +99,10 @@ to real polygon IDs, and each slot keeps its raster resolution, layers and
 supported material/Bake data. Standard GLB emits supported PBR and MToon
 sets as separate primitives, including reflected and sheared static MToon
 meshes. Editable GLB also restores the source fields and original binding.
+Two-sided native MToon 1.0 slots retain independent back-face normals through
+remesh and texture resolution changes. Standard and Editable GLB can emit a
+separate back-face primitive for each visible two-sided slot. The Standard
+FLOAT package validates the material corners in the affine export frame.
 Raw multi-slot imports and fields with separate polygon corner colours need
 their own source adapters.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)

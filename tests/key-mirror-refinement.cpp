@@ -2666,6 +2666,175 @@ void paired_member_standard_glb(const std::filesystem::path &out,const std::file
   check(Scene::load(fallback).encode()==scene.encode(),"Editable export retains the authored nonportable member exactly");
 }
 
+void two_sided_member_glb(const std::filesystem::path &out,const std::filesystem::path &fixture,bool affine){
+  std::filesystem::create_directories(out);
+  auto scene=Scene::load(fixture);
+  const auto guide=scene.active().id;
+  for(TextureSetId member:{0u,1u}){
+    auto binding=*texture_set_view(scene.active(),member).material_bindings;
+    binding.material.parameters.cull=MToonCull::Off;
+    binding.native_reference.double_sided=true;
+    check(bind_texture_set_mtoon(scene,guide,member,binding),"Bind double-sided MToon in its own material slot");
+    check(edit_texture_set(scene,guide,member,[&](PaintedMesh &paint,Material &material){
+      material.double_sided=true;
+      auto bake=*paint.baked();
+      bake.resolved_normal_override=true;
+      auto back=std::make_shared<Image>(bake.maps.mtoon_normal);
+      const std::array<uint8_t,4> pbr{133,111,253,255},toon{104,149,251,255};
+      for(size_t at=0;at<bake.coverage.size();++at){
+        std::ranges::copy(pbr,bake.maps.normal.rgba.begin()+4*at);
+        std::ranges::copy(toon,bake.maps.mtoon_normal.rgba.begin()+4*at);
+        const std::array<uint8_t,4> normal{uint8_t((member?82:161)+at%paint.resolution()/16),
+                                         uint8_t(member?94:151),240,255};
+        std::ranges::copy(normal,back->rgba.begin()+4*at);
+      }
+      bake.maps.mtoon_back_normal=std::move(back);
+      if(member){
+        bake.emission_field.reset();
+        bake.maps.emission=bake.maps.color;
+      }
+      paint.clear_bake();
+      paint.install_bake(std::move(bake));
+      return true;
+    }),"Install independently authored back directions on the FLOAT and RGB8 Bake grids");
+  }
+  if(affine)scene.active().affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(
+      std::array<double,16>{-1.12,.18,0,0,.24,.87,0,0,.05,0,1.17,0,.16,-.2,0,1}));
+  const auto before=scene.encode();
+  scene.save(out/"members-guide.dsculpt");
+  Document document;
+  document.replace(scene);
+  check(document.wait_mesh(),"Publish the multi-material guide");
+  document.begin_triangle_remesh();
+  document.edit_triangle_edge(160);
+  document.end_triangle_remesh(true);
+  const auto native=out/"members-remesh.dsculpt";
+  document.save_async(native).get();
+  if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Multi-material remesh failed: "+document.frame().state->error);
+  auto result=document.copy_scene();
+  const auto id=result.active().id;
+  const auto exact=result.encode();
+  check(id!=guide&&result.active().polygon&&!result.object(guide).visible&&Scene::load(native).encode()==exact&&
+        document.undo()&&document.copy_scene().encode()==before&&document.redo()&&document.copy_scene().encode()==exact,
+        "Fenced remesh and ordered Save publish all material slots with exact Undo and Redo");
+  check(!texture_set_view(result.active(),2).painted->baked()->maps.mtoon_back_normal,
+        "The ordinary PBR sibling keeps its own Bake");
+  const auto compare=[&](const std::filesystem::path &path,size_t sides=2){
+    const auto model=load_paired_glb(path);
+    const auto &mesh=model->meshes[0];
+    check(mesh.primitives_count==3+sides&&mesh.primitives[2].mappings_count==0,
+          "Each visible back Bake adds one companion and leaves the PBR slot alone");
+    const cgltf_accessor *shared_reverse=nullptr;
+    double max_error=0;
+    size_t probes=0;
+    for(TextureSetId member=0;member<sides;++member){
+      const auto &front=mesh.primitives[member],&back=mesh.primitives[3+member];
+      const auto *tangents=cgltf_find_accessor(&front,cgltf_attribute_type_tangent,0);
+      const auto *front_normal=cgltf_find_accessor(&front,cgltf_attribute_type_normal,0);
+      const auto *back_normal=cgltf_find_accessor(&back,cgltf_attribute_type_normal,0);
+      if(!shared_reverse)shared_reverse=back_normal;
+      check(tangents&&front_normal&&back_normal==shared_reverse&&
+          tangents==cgltf_find_accessor(&back,cgltf_attribute_type_tangent,0)&&
+          front.mappings_count==1&&back.mappings_count==1&&back.mappings[0].variant==0&&
+          back.material->alpha_mode==cgltf_alpha_mode_mask&&back.material->pbr_metallic_roughness.base_color_factor[3]==0&&
+          !front.mappings[0].material->double_sided&&!back.mappings[0].material->double_sided,
+          "Both MToon sides share tangents and the default Core view clips only the companion");
+      const auto &front_image=front.mappings[0].material->normal_texture;
+      const auto &back_image=back.mappings[0].material->normal_texture;
+      check(back_image.texture&&back_image.texture!=front_image.texture&&
+            back_image.texture!=front.material->normal_texture.texture&&
+            front.indices->count==back.indices->count,
+            "The opposite-winding primitive uses its own normal image and exact material range");
+      const auto member_field=texture_set_view(result.active(),member);
+      const auto event=member_field.painted->baked();
+      PaintSourceTexture native_back;
+      native_back.image=event->maps.mtoon_back_normal;
+      native_back.wrap_s=native_back.wrap_t=33071;
+      native_back.min_filter=native_back.mag_filter=9729;
+      const auto portable_back=embedded_texture(back_image);
+      const auto *coordinates=cgltf_find_accessor(&front,cgltf_attribute_type_texcoord,0);
+      bool exact_geometry=true;
+      for(size_t at=0;at<front.indices->count;at+=3){
+        std::array<float,2> uv{};
+        for(size_t k=0;k<3;++k){
+          const auto vertex=cgltf_accessor_read_index(front.indices,at+k);
+          exact_geometry&=vertex==cgltf_accessor_read_index(back.indices,at+(k?3-k:0));
+          std::array<float,3> a{},b{};
+          exact_geometry&=cgltf_accessor_read_float(front_normal,vertex,a.data(),3)&&
+              cgltf_accessor_read_float(back_normal,vertex,b.data(),3);
+          for(size_t c=0;c<3;++c)exact_geometry&=a[c]==-b[c];
+          std::array<float,2> point{};
+          if(!cgltf_accessor_read_float(coordinates,vertex,point.data(),2))
+            throw std::runtime_error("Back-face test lost its exported UV0");
+          for(size_t axis=0;axis<2;++axis)uv[axis]+=point[axis]/3;
+        }
+        const auto decode=[&](const PaintSourceTexture &image){
+          const auto v=sample_source_texture(image,uv[0],uv[1],false);
+          return normalized(Vec3{v[0]*2-1,v[1]*2-1,v[2]*2-1});
+        };
+        const auto want=decode(native_back),got=decode(portable_back);
+        max_error=std::max(max_error,std::atan2(double(length(cross(want,got))),double(dot(want,got))));
+        ++probes;
+      }
+      check(exact_geometry,"Every companion triangle reverses its own indices and normals");
+    }
+    std::cout<<"TWO_SIDED_SLOTS probes="<<probes<<" maximum_radians="<<max_error<<'\n';
+    check(probes>10&&max_error<.02,"The exported back-face images agree with the native directions");
+  };
+  const auto standard=out/"members-standard.glb",editable=out/"members-editable.glb";
+  document.export_asset(standard,AssetExportFormat::Glb).get();
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  compare(standard);
+  compare(editable);
+  check(Scene::load(editable).encode()==exact,"Editable GLB restores the complete two-sided remesh");
+  const auto bytes=[](const std::filesystem::path &path){
+    std::ifstream stream(path,std::ios::binary);
+    return std::vector<uint8_t>{std::istreambuf_iterator<char>(stream),std::istreambuf_iterator<char>()};
+  };
+  const auto portable=extract_native_emission(bytes(standard));
+  check(portable&&portable->encode()==exact,"The Standard FLOAT package also restores native member identities and back planes");
+
+  for(TextureSetId member:{0u,1u}){
+    auto resized=result.snapshot();
+    const auto source=texture_set_view(resized.active(),member).painted;
+    const auto r=source->resolution();
+    check(resample_texture_set(resized,id,member,{r*2}).changed&&resample_texture_set(resized,id,member,{r}).changed,
+          "Increase and reduce the writable size for a two-sided slot");
+    const auto filtered=texture_set_view(resized.active(),member).painted->baked();
+    check(filtered->maps.mtoon_back_normal&&filtered->maps.mtoon_back_normal->rgba==source->baked()->maps.mtoon_back_normal->rgba&&
+          filtered->maps.mtoon_normal.rgba==source->baked()->maps.mtoon_normal.rgba,
+          "Resolution changes preserve both MToon sides on FLOAT and RGB8 Bake grids");
+  }
+  check(edit_texture_set(result,id,1,[](PaintedMesh &,Material &material){material.double_sided=false;return true;}),
+        "Cull the back of just one material slot");
+  document.replace(result);
+  const auto culled=out/"members-one-side-culled.glb";
+  document.export_asset(culled,AssetExportFormat::Glb).get();
+  compare(culled,1);
+  check(texture_set_view(document.copy_scene().active(),1).painted->baked()->maps.mtoon_back_normal!=nullptr,
+        "Back-face culling hides the companion and preserves the authored Bake");
+  if(!affine){
+    check(edit_texture_set(result,id,0,[](PaintedMesh &paint,Material &){
+      auto event=*paint.baked();
+      auto back=std::make_shared<Image>(*event.maps.mtoon_back_normal);
+      for(size_t at=0;at<back->rgba.size();at+=4)back->rgba[at+2]=2;
+      event.maps.mtoon_back_normal=std::move(back);
+      paint.clear_bake();
+      paint.install_bake(std::move(event));
+      return true;
+    }),"Install a back-face direction outside the portable normal envelope");
+    const auto original_bytes=bytes(standard);
+    document.replace(result);
+    check(refuses([&]{document.export_asset(standard,AssetExportFormat::Glb).get();},"back-face normal")&&
+          bytes(standard)==original_bytes&&document.copy_scene().encode()==result.encode(),
+          "Refused back-face export leaves the prior Standard file and project exact");
+    const auto fallback=out/"members-unrepresentable-editable.glb";
+    document.export_asset(fallback,AssetExportFormat::EditableGlb256).get();
+    check(Scene::load(fallback).encode()==result.encode(),"Editable fallback retains the entire unrepresentable Bake");
+  }
+}
+
 void refined_mtoon_paired_glb(const std::filesystem::path &out){
   std::filesystem::create_directories(out);
   auto scene=refined_mtoon_baked_guide(out/"portable-guide.glb",true);
@@ -3434,6 +3603,10 @@ int main(int argc,char **argv) try {
   }
   if(argc==4&&std::string_view(argv[1])=="--paired-member-standard-glb"){
     paired_member_standard_glb(argv[2],argv[3]);
+    return 0;
+  }
+  if(argc==5&&std::string_view(argv[1])=="--two-sided-member-glb"){
+    two_sided_member_glb(argv[2],argv[3],std::string_view(argv[4])=="affine");
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||
