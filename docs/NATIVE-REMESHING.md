@@ -125,6 +125,7 @@ encodes the result in the new mesh's tangent frame. Fractional material
 coverage and FLOAT emission remain separate from a retained normal override.
 Clear Bake reveals the transferred intrinsic normals. The hidden source keeps
 its original preparation and remains available for exact restoration.
+[Prepared MToon remesh evidence](validation/prepared-mtoon-remesh-20261129.json)
 
 Live animated roles, separate MToon back-face Bake images, and independent
 vertex tint with authored colour paint or Bake remain open for isotropic

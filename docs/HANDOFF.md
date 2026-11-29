@@ -86,6 +86,7 @@ FLOAT emission. Clear Bake reveals the intrinsic detail on the new atlas.
 Standard and Editable GLB expose the supported paired normals, and the native
 project preserves the original preparation. Separate back-face Bake images
 still need a transfer path.
+[Prepared MToon remesh evidence](validation/prepared-mtoon-remesh-20261129.json)
 
 Isotropic remesh now retains native texture sets and prepared PBR fields.
 Material seams constrain the GPU source charts, the new collection binds

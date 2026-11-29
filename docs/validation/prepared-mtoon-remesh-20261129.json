@@ -1,0 +1,103 @@
+{
+  "date": "2026-11-29",
+  "product": "adf9eddcb8d92b6204c591ee3b5f521190b25af6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "GPU isotropic remesh with independently mapped intrinsic Core PBR and MToon normals, retained Bake, separately mapped writable layers and masks, and FLOAT emission.",
+  "release_regressions": {
+    "headless_reference": 38,
+    "Arc A770 oneAPI": 38
+  },
+  "additional_direct_UHD_770_oneAPI_cases": 3,
+  "scoped_ASan_UBSan_reference_cases_with_leak_detection": 3,
+  "instrumented_units": [
+    "src/mesh-authoring.cpp",
+    "src/retopo-authoring.cpp",
+    "tests/source-prepared-normal-bake.cpp"
+  ],
+  "selected_Arc_level_zero_dispatches_reflected_and_sheared": {
+    "source_role_filter": 11,
+    "chart_projection": 45,
+    "resident_paint_filter": 3,
+    "bake_filter": 2,
+    "mtoon_normal_raster": 8
+  },
+  "fixtures": {
+    "prepared_mtoon": {
+      "direct_checks": 23,
+      "sha256_common_to_all_four_builds": {
+        "guide.dsculpt": "3a93b196436c672b3c043b0294a76d32c64aa6e881683fcab2b1f060a88251e8",
+        "patch.dsculpt": "72d9d2998719c1f2d33e83eaf180293bbecb15840764cd6b84c6e9bd09e64c4c",
+        "patch-standard.glb": "2f0f774e5a5b177239a579b9e908a47e149f45e2b9276778459e5c642cd7b868",
+        "patch-editable.glb": "d774c0272ce1dd49ffb7e40cb3a6355964966a2c7f79d6de1fc378b676b94830"
+      },
+      "remesh_measurement": {
+        "texels": 1618,
+        "max_component_error": 0.00613627,
+        "max_emission_error": 2.38419e-07
+      }
+    },
+    "retained_bake": {
+      "direct_checks": 21,
+      "sha256_common_to_all_four_builds": {
+        "retained-guide.dsculpt": "c3ac9dffdfd5d60c55b6c5a4017ed8ab5544fcd97b7e96f15df94815b1596029",
+        "retained-patch.dsculpt": "69fdb763838d6947b4fd2f638d77b6f0302a22ad4b1d48d1a610968f9d41cd12",
+        "retained-standard.glb": "dde4ea731d01233930b1f0e03b9aa37f3da4fbe05a859d4a1440a5e2dae94e52",
+        "retained-editable.glb": "1a7534d82188cb7f8a214c933fb01b8e95bf296079e498f07769172dde7c471a"
+      },
+      "remesh_measurement": {
+        "texels": 1618,
+        "partial": 58,
+        "empty": 43,
+        "max_component_error": 0.00475774
+      },
+      "subsequent_bake_measurement": {
+        "texels": 101,
+        "max_component_error": 0.00148017
+      }
+    },
+    "retained_bake_reflected_and_sheared": {
+      "direct_checks": 21,
+      "sha256_common_to_all_four_builds": {
+        "retained-guide.dsculpt": "e7c44b3833e1a36e188d972ea2dcba855077a48f72dab578f33437ff99095067",
+        "retained-patch.dsculpt": "abbe779866245ffbb39ef97d51af151cd33889fad17c4ac7a58b98ca45ce07a6",
+        "retained-standard.glb": "ec6d0d4721ff96066b6c07b11289fc0d5016a62e4b90863d61880ba1f907b8c2",
+        "retained-editable.glb": "65c135212f9e573dbe70445926dc71c33984a7749890c48ed85ecc1b233b5142"
+      },
+      "remesh_measurement": {
+        "texels": 1638,
+        "partial": 61,
+        "empty": 76,
+        "max_component_error": 0.00496476
+      },
+      "subsequent_bake_measurement": {
+        "texels": 137,
+        "max_component_error": 0.00250577
+      }
+    }
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "files": 6,
+    "errors": 0,
+    "warnings": 0,
+    "scope": "Core glTF. Separate cgltf assertions inspect the MToon variant, separate normal textures and explicit tangents."
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37
+  },
+  "remaining": [
+    "Separate MToon back-face Bake images",
+    "Physical headset qualification",
+    "AMD and NVIDIA qualification"
+  ]
+}
