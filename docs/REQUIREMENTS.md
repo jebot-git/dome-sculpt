@@ -129,6 +129,19 @@ Editable GLB preserves the exact painted native project. Refined VRM source
 graphs and painted Standard MToon material baking remain open.
 [Refined MToon evidence](validation/refined-mtoon-mirror-20261129.json)
 
+Retopology Apply now projects a static, unbaked Refined Surface Mirror MToon
+guide onto a separate editable patch. The selected GPU finds posed surface
+correspondence and filters original Core PBR and MToon textures and paint.
+The guide retains its original role transforms and typed-only UV1. The patch
+owns separate UV0 role textures and editable visible and hidden paint layers.
+Core vertex tint remains independent of MToon, and the guide keeps its
+original materials, pose, and Shape Restore. Native Open and Editable GLB
+restore both authoring endpoints. Standard GLB carries the tested unpainted
+tinted patch as independent Core PBR and MToon materials. Live UV animation,
+simultaneous vertex tint and color paint, prior Bake, and incompatible
+front/back normal frames still need sampling adapters.
+[Refined MToon retopology evidence](validation/refined-mtoon-retopology-20261129.json)
+
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
 colors action now resolves the original texture roles on the selected GPU

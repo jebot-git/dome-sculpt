@@ -324,6 +324,23 @@ instrumentation passes all three checks. VRM source graph refinement and
 broadly portable painted MToon remain open.
 [Refined MToon evidence](validation/refined-mtoon-mirror-20261129.json)
 
+Retopology can use a static, unbaked refined MToon 1.0 glTF guide. The selected
+GPU projects both material views and sparse paint through the guide's evaluated
+pose. The replacement atlas carries the transformed typed-only UV1 shade and
+separate normal roles. Core vertex tint projects separately from MToon and
+can coexist with visible and hidden FLOAT emission paint. The original
+refined guide, pose and Shape Restore remain in the project. Re-editing the
+patch, native Save/Open and Editable GLB retain the typed roles. Standard GLB
+exports the tested unpainted tinted patch with a MToon variant beside Core PBR.
+Nested DomeD Wayland passed Apply and byte-identical Undo/Redo. Synthetic OpenXR
+passed controller Apply and byte-identical save of the committed prefix
+when closing an unconfirmed draft. All 24 selected Arc Release tests and four
+headless reference tests passed. Scoped ASan and UBSan passed on Arc; the
+instrumented headless reference also passed LeakSanitizer. Live UV animation,
+simultaneous vertex tint and color paint, prior Bake, incompatible front/back
+normals and broader portable painted MToon exports remain open.
+[Refined MToon retopology evidence](validation/refined-mtoon-retopology-20261129.json)
+
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
 colors action now resolves the original texture roles on the selected GPU

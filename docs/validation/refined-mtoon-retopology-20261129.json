@@ -1,0 +1,129 @@
+{
+  "date": "2026-11-29",
+  "product": "5c8090ef4dc3cc31355515289e1c1e9644003763",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "First Apply and subsequent editing of static unbaked refined MToon 1.0 glTF retopology guides with representable sampled normals.",
+  "release_arc": {
+    "tests": [
+      "retopology-imported-mtoon-painted",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-painted-mtoon-affine-ui-fixture",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "retopology-imported-mtoon-resize",
+      "key-mirror-refinement-hdr-polygon",
+      "retopology-affine",
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-mtoon",
+      "key-mirror-refinement-retopology",
+      "retopology-authoring",
+      "retopology-imported-bake-resize",
+      "retopology-mixed-float-normal-mtoon-native",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-tinted",
+      "retopology-baked-mtoon-native",
+      "retopology-mixed-float-normal-mtoon-affine-openxr",
+      "key-mirror-refinement-imported-skin",
+      "retopology-painted-mtoon-native",
+      "retopology-imported-mtoon-unprepared",
+      "retopology-imported-pbr",
+      "retopology-imported-prior-bake",
+      "application-missing-gpu"
+    ],
+    "log_sha256": "cd1e3effecb1f141509c0214ca5b72f81ccc7a6725d7797c803f63fc462aaed0",
+    "gpu": "Intel Arc A770 with oneAPI Level Zero and hardware OpenGL",
+    "binary_sha256": "bdade6192aa0c4e76232358948d66a5acd06fe9985510c2c9691ee6534d23efb"
+  },
+  "headless_reference": {
+    "tests": [
+      "key-mirror-refinement-mtoon-retopology",
+      "key-mirror-refinement-retopology",
+      "key-mirror-refinement-mtoon",
+      "cpu-reference-install-refused"
+    ],
+    "log_sha256": "777d57327a4302b361f8bfcbc429c40a6e291e69c392a60be29236f59fe5eb92"
+  },
+  "texture_samples": [
+    {
+      "fixture": "Color Paint",
+      "samples": 708,
+      "max_shade_error": 0.0,
+      "max_core_alpha_error": 0.0,
+      "core_typed_alpha_differences_over_point_one": 0,
+      "min_typed_normal_dot": 0.999992
+    },
+    {
+      "fixture": "Unpainted Core Tint",
+      "samples": 708,
+      "max_shade_error": 0.0,
+      "max_core_alpha_error": 0.00196028,
+      "core_typed_alpha_differences_over_point_one": 409,
+      "min_typed_normal_dot": 0.999992
+    },
+    {
+      "fixture": "Core Tint and FLOAT Emission",
+      "samples": 708,
+      "max_shade_error": 0.0,
+      "max_core_alpha_error": 0.00196028,
+      "core_typed_alpha_differences_over_point_one": 409,
+      "min_typed_normal_dot": 0.999992
+    }
+  ],
+  "portable": {
+    "painted/patch-editable.glb": "5832406168c2a72c42e6a867a9e909d33d8a66f8cdbc18437b658e4b4da2d056",
+    "tinted/patch-standard.glb": "1613e75e15efe0a9c8d0efe4b63fb19f396b3e80c9cc68e9f318aa941d8db2e7",
+    "tinted-hdr/patch-editable.glb": "dfd26c8f0282654ec3f9cf0fbb9ebaa5cdb7539631d6c650ab2d821c52b361ce"
+  },
+  "openxr": {
+    "checks": 11,
+    "report_sha256": "e1eb660dc348b5fd79bc9ab20099337b91f3f0ede4c347714fd59643554551e9",
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "synthetic_tracking": true,
+    "physical_headset": false,
+    "accepted_frames": 83,
+    "balanced_swapchain_images": 144,
+    "pressure_samples": 3,
+    "committed_prefix_sha256": "22d83108cf8249a91da630313ebe8b741e313925d5f07b1e858ed882a2657f0e",
+    "accepted_project_sha256": "22835215f998022afa3a526a9117192250c230e1cd9787a684e84d0deaa96df5"
+  },
+  "wayland": {
+    "checks": 8,
+    "report_sha256": "37c69138c0041e6cdc5f3d25fa1e0bb292e9847fb07b4506d19b262858973743",
+    "quad_faces": 1,
+    "exact_undo_and_redo": true,
+    "project_sha256": "0b2e620ee727771f6af5f766b26cfd083e6ba9673eb5c11317e5ffd1870dd4f0"
+  },
+  "sanitizers": {
+    "reference": {
+      "instrumented": [
+        "test",
+        "retopo-authoring",
+        "paint",
+        "emission-bake-source",
+        "source-uv-bake"
+      ],
+      "ASan": true,
+      "UBSan": true,
+      "detect_leaks": true,
+      "log_sha256": "dbc800eb0a7528d2b66b7ab9a3015f181c0b1a84786666442c54d8224691d8e8"
+    },
+    "arc": {
+      "instrumented": [
+        "test",
+        "retopo-authoring",
+        "emission-bake-source",
+        "source-uv-bake"
+      ],
+      "ASan": true,
+      "UBSan": true,
+      "detect_leaks": false,
+      "log_sha256": "dbc800eb0a7528d2b66b7ab9a3015f181c0b1a84786666442c54d8224691d8e8"
+    }
+  },
+  "remaining": [
+    "Live UV animation, combined vertex tint and color paint, and prior Bake on the refined typed guide",
+    "A portable encoding for arbitrary front and back normal fields",
+    "Portable painted MToon material proofs where the independent Core and paint fields fail current bounds",
+    "Production-size fixtures, physical OpenXR and positive CUDA and ROCm hardware"
+  ]
+}
