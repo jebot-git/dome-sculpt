@@ -296,12 +296,14 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     GltfObjectIdentity emission;
     if(frame){emission.canonical_normal=frame->canonical_normal;emission.prepared_normal=frame->prepared_normal;}
     const Mesh *hdr_mesh=nullptr;
+    const EmissionExportImage *hdr_field=nullptr;
     bool mtoon_back=false;
     if(physical){
       const auto field=std::find_if(physical->images.begin(),physical->images.end(),[&](const auto &entry){
         return entry.object==input.id&&entry.prepared_source_mesh;
       });
       if(field!=physical->images.end()){
+        hdr_field=&*field;
         hdr_mesh=field->prepared_source_mesh.get();
         mtoon_back=bool(field->prepared_mtoon_back_normal.image);
       }
@@ -464,6 +466,47 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           for(auto vertex:frame->rest_vertices){checkpoint();writable.push_back(hdr_mesh->uv.at(vertex));}
           emission.prepared_emission_texcoord=coordinate(writable);
         }else emission.prepared_emission_texcoord=coordinate(hdr_mesh->uv);
+        if(hdr_field->prepared_uv){
+          const auto &uv=*hdr_field->prepared_uv;
+          const auto &binding=*input.material_bindings;
+          const auto &authored=*binding.uv_origin->material;
+          bool source_uv0=false;
+          for(size_t role=0;role<binding.roles.size();++role){
+            const auto slot=MToonSlot(role);
+            if(slot==MToonSlot::Base||slot==MToonSlot::Emission||slot==MToonSlot::Matcap||
+               (slot==MToonSlot::Shade&&hdr_field->prepared_mtoon_shade.image)||
+               (slot==MToonSlot::Normal&&!hdr_field->prepared_mtoon_bake->maps.normal.rgba.empty()))continue;
+            const auto &texture=authored.textures[role];
+            source_uv0|=binding.roles[role].image&&(texture.texcoord==0||texture.transform_texcoord==0);
+          }
+          if(source_uv0){
+            const auto *source=frame?frame->source:source_attributes->source();
+            if(!source||!o.appearance||o.appearance->source_vertices.size()!=mesh.positions.size())
+              throw std::invalid_argument("Prepared UV export lost its original source vertex correspondence");
+            std::vector<std::array<float,2>> original;
+            original.reserve(mesh.positions.size());
+            for(auto vertex:o.appearance->source_vertices){checkpoint();original.push_back(source->mesh.uv.at(vertex));}
+            emission.prepared_authored_uv0=coordinate(original);
+          }
+          if(!uv.identity()){
+            std::vector<std::array<float,2>> carrier;
+            carrier.reserve(mesh.positions.size());
+            for(size_t v=0;v<mesh.positions.size();++v){
+              checkpoint();
+              const auto original=hdr_mesh->uv.at(frame?frame->rest_vertices.at(v):v);
+              std::array<float,2> transported;
+              for(size_t k=0;k<2;++k){
+                transported[k]=float((double(original[k])-uv.offset[k])/uv.scale[k]);
+                const double extent=std::abs(double(transported[k])*uv.scale[k])+std::abs(uv.offset[k])+1.;
+                if(!std::isfinite(transported[k])||16*std::numeric_limits<float>::epsilon()*extent>
+                    1./(hdr_field->prepared_mtoon_color.image->width*64.))
+                  throw std::invalid_argument("VRM1 fixed Bake carrier exceeds its texel precision bound");
+              }
+              carrier.push_back(transported);
+            }
+            emission.prepared_uv_carrier=coordinate(carrier);
+          }
+        }
       }else{
         const auto &bundle=*bundles[object_index];
         if(!bundle.paint_coordinates.empty())retained_paint_sets.back()=coordinate(bundle.paint_coordinates);
@@ -1303,14 +1346,25 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       typed.textures[size_t(MToonSlot::Normal)].index=-1;
       effective.normal_enabled=false;
     }
+    const auto *authored=field->prepared_uv?binding.uv_origin.get():nullptr;
     for(size_t role=0;role<binding.roles.size();++role){
       stop();
       auto &slot=typed.textures[role];
       if(slot.index<0)continue;
-      const auto &view=binding.roles[role];
+      const bool use_authored=authored&&role!=size_t(MToonSlot::Matcap);
+      const auto &view=use_authored?authored->roles[role]:binding.roles[role];
+      if(use_authored){
+        const float strength=slot.strength;
+        slot=authored->material->textures[role];
+        slot.strength=strength;
+      }
+      if(use_authored&&identity.prepared_authored_uv0){
+        if(slot.texcoord==0)slot.texcoord=*identity.prepared_authored_uv0;
+        if(slot.transform_texcoord==0)slot.transform_texcoord=int(*identity.prepared_authored_uv0);
+      }
       if(!view.image||view.uv_transform!=std::array<float,6>{1,0,0,1,0,0}||
          (role!=size_t(MToonSlot::Matcap)&&
-          !attributes.contains("TEXCOORD_"+std::to_string(mtoon_coordinate(slot)))))
+          !attributes.contains("TEXCOORD_"+std::to_string(mtoon_coordinate(slot,7)))))
         throw std::invalid_argument("Prepared MToon1 HDR lost an original texture role or coordinate");
       slot.index=texture(*view.image,view);
     }
@@ -1320,12 +1374,26 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(!collect_mtoon_extensions(source,extensions))
       throw std::invalid_argument("Prepared MToon1 HDR requires known material and texture extensions");
     auto &output=j["materials"][material_id];
+    const auto lock_atlas=[&](nlohmann::json &info,const Image &image){
+      if(!field->prepared_uv)return;
+      const auto &uv=*field->prepared_uv;
+      require_prepared_vrm1_uv_image(image,uv,cancelled);
+      const auto atlas=*identity.prepared_emission_texcoord;
+      bind_prepared_vrm1_uv(info,uv,atlas,identity.prepared_uv_carrier.value_or(atlas));
+      if(!uv.identity())use_extension("KHR_texture_transform");
+    };
     if(resolved_color){
       output["pbrMetallicRoughness"]["baseColorTexture"]=source_info(field->prepared_mtoon_color);
+      lock_atlas(output["pbrMetallicRoughness"]["baseColorTexture"],*field->prepared_mtoon_color.image);
+      if(field->prepared_uv){
+        lock_atlas(output["pbrMetallicRoughness"].at("metallicRoughnessTexture"),object.textures->metal_rough);
+        lock_atlas(output.at("occlusionTexture"),object.textures->metal_rough);
+      }
       if(field->base_expression)output["pbrMetallicRoughness"]["baseColorFactor"]=field->base_expression->neutral;
       if(field->prepared_mtoon_normal.image){
         output["normalTexture"]=source_info(field->prepared_mtoon_normal);
         output["normalTexture"]["scale"]=1;
+        lock_atlas(output["normalTexture"],*field->prepared_mtoon_normal.image);
       }
       if(output.contains("extensions"))output["extensions"].erase("KHR_materials_unlit");
     }else if(!baked){
@@ -1344,6 +1412,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     else output.erase("alphaCutoff");
     output["extensions"]["VRMC_materials_mtoon"]=std::move(source["extensions"].at("VRMC_materials_mtoon"));
     if(shade.image)output["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"]=source_info(shade);
+    if(shade.image)lock_atlas(output["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"],*shade.image);
     if(field->prepared_mtoon_back_normal.image){
       auto &primitives=j.at("meshes").at(identity.mesh).at("primitives");
       auto &materials=j.at("materials");
@@ -1355,6 +1424,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       back["name"]=output.at("name").get<std::string>()+" back faces";
       back["normalTexture"]=source_info(field->prepared_mtoon_back_normal);
       back["normalTexture"]["scale"]=1;
+      lock_atlas(back["normalTexture"],*field->prepared_mtoon_back_normal.image);
       back["extensions"]["VRMC_materials_mtoon"]["outlineWidthMode"]="none";
       back["extensions"]["VRMC_materials_mtoon"].erase("outlineWidthMultiplyTexture");
       auto &back_primitive=primitives.at(1);

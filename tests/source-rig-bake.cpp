@@ -125,7 +125,10 @@ constexpr std::array glow_custom{.375,.25,.13,1.};
 constexpr std::array base_neutral{.25,0.,.13,.3};
 constexpr std::array base_happy{.6,.5,.13,.72};
 constexpr std::array base_custom{.5,.25,.13,.48};
-enum class AvatarExpression {None,Shade,Emission,Base};
+enum class AvatarExpression {None,Shade,Emission,Base,Uv,UvIdentity,UvDifferent,UvFolded};
+bool uv_expression(AvatarExpression expression){return expression>=AvatarExpression::Uv;}
+constexpr std::array uv_scale{.75f,1.125f},uv_offset{.125f,-.25f};
+constexpr std::array rim_scale{.625f,.875f},rim_offset{.1875f,-.0625f};
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out,
                         bool keep_colors=false,bool shared_shade_ldr=false,bool intrinsic_normal=false,
                         bool avatar_bake=false,AvatarExpression expression=AvatarExpression::None) {
@@ -154,6 +157,30 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
     material["extras"]=Json::array({"authored material data",17});
     material.at("pbrMetallicRoughness")["baseColorTexture"]={{"index",0}};
     material["emissiveTexture"]={{"index",2}};
+    if(uv_expression(expression)){
+      if(expression==AvatarExpression::UvIdentity){
+        // This avatar's authored UV0 is already aligned to its 64-pixel
+        // writable atlas. Its moving and fixed roles use the same accessor.
+        constexpr float lo=.5f/64,hi=1-lo;
+        const auto aligned=fixture.values({hi,hi,hi,lo,lo,lo,lo,hi},2,"VEC2");
+        fixture.j["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"]=aligned;
+      }
+      auto &pbr=material.at("pbrMetallicRoughness");
+      if(expression!=AvatarExpression::UvFolded)pbr.erase("baseColorTexture");
+      pbr.erase("metallicRoughnessTexture");
+      material.erase("occlusionTexture");
+      material.erase("emissiveTexture");
+      auto &toon=material.at("extensions").at("VRMC_materials_mtoon");
+      toon["rimMultiplyTexture"]={{"index",0},{"extensions",{{"KHR_texture_transform",{{"scale",rim_scale},{"offset",rim_offset}}}}}};
+      toon["parametricRimColorFactor"]={.4f,.6f,.75f};
+      if(std::find(extensions.begin(),extensions.end(),Json("KHR_texture_transform"))==extensions.end())
+        extensions.push_back("KHR_texture_transform");
+      Json target={{"material",0}};
+      if(expression!=AvatarExpression::UvIdentity){target["scale"]=uv_scale;target["offset"]=uv_offset;}
+      happy["textureTransformBinds"]=Json::array({target});
+      if(expression==AvatarExpression::UvDifferent)target["offset"][0]=.375f;
+      fixture.j["extensions"]["VRMC_vrm"]["expressions"]["custom"]["uvAgain"]["textureTransformBinds"]=Json::array({target});
+    }
     if(expression==AvatarExpression::Emission||expression==AvatarExpression::Base){
       const auto png=Image{2,2,{255,88,255,255,255,231,255,255,
                               255,29,255,255,255,172,255,255}}.png();
@@ -201,8 +228,8 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   if(intrinsic_normal){
     Image image{4,4,std::vector<uint8_t>(64)};
     for(size_t at=0;at<16;++at){
-      image.rgba[at*4]=uint8_t(142+at*3);
-      image.rgba[at*4+1]=uint8_t(103+at*2);
+      image.rgba[at*4]=uint8_t(142+(uv_expression(expression)?0:at*3));
+      image.rgba[at*4+1]=uint8_t(103+(uv_expression(expression)?0:at*2));
       image.rgba[at*4+2]=image.rgba[at*4+3]=255;
     }
     const auto png=image.png();
@@ -403,6 +430,84 @@ void verify_prepared_avatar_base(const SculptObject &object,const Json &gltf,std
   check(rgb_error<.008&&alpha_error<.004&&responsive>0&&(masked||fully_covered>0),
         "The portable base expression reproduces mixed RGB and alpha weights across the existing Bake atlas");
 }
+void verify_prepared_avatar_uv(const Scene &scene,const ImportedPrimitive &part,const Json &material,
+    const Json &metadata,size_t material_id,bool reversed){
+  const auto &object=scene.active();
+  const auto &appearance=*object.appearance;
+  const auto &original=appearance.asset->primitives;
+  const auto before=std::ranges::find_if(original,[&](const auto &part){
+    return part.source_mesh==appearance.source_mesh&&part.source_primitive==appearance.source_primitive;
+  });
+  if(before==original.end())throw std::runtime_error("Prepared avatar lost the original primitive in its test fixture");
+  const auto &native=object.painted->mesh();
+  const auto &expressions=metadata.at("expressions");
+  const auto &happy=expressions.at("preset").at("happy"),&custom=expressions.at("custom").at("uvAgain");
+  const auto target=[&](const Json &expression){
+    const auto &binds=expression.at("textureTransformBinds");
+    const auto match=std::ranges::find_if(binds,[&](const auto &bind){return bind.at("material")==material_id;});
+    if(match==binds.end())throw std::runtime_error("Prepared avatar lost a genuine UV expression target");
+    return *match;
+  };
+  const auto a=target(happy),b=target(custom);
+  const auto a_scale=a.value("scale",std::array{1.f,1.f}),b_scale=b.value("scale",std::array{1.f,1.f});
+  const auto a_offset=a.value("offset",std::array{0.f,0.f}),b_offset=b.value("offset",std::array{0.f,0.f});
+  using Uv=std::array<float,2>;
+  struct View {unsigned coordinate;Uv scale,offset;};
+  const auto view=[](const Json &info){
+    const auto transform=info.value("extensions",Json::object()).value("KHR_texture_transform",Json::object());
+    return View{transform.value("texCoord",info.value("texCoord",0u)),transform.value("scale",Uv{1,1}),transform.value("offset",Uv{})};
+  };
+  const auto &pbr=material.at("pbrMetallicRoughness");
+  const auto atlas=view(pbr.at("baseColorTexture"));
+  const auto fallback=pbr.at("baseColorTexture").value("texCoord",0u);
+  const auto rim=view(material.at("extensions").at("VRMC_materials_mtoon").at("rimMultiplyTexture"));
+  const bool stock=atlas.coordinate==0&&rim.coordinate==0;
+  check(atlas.scale==a_scale&&atlas.scale==b_scale&&atlas.offset==a_offset&&atlas.offset==b_offset&&
+        rim.scale==rim_scale&&rim.offset==rim_offset,
+        "The compiled atlas has zero UV expression delta while the rim retains its authored source transform");
+  for(const auto *info:{&pbr.at("metallicRoughnessTexture"),&material.at("normalTexture"),
+                        &material.at("emissiveTexture"),&material.at("occlusionTexture")}){
+    const auto role=view(*info);
+    if(info->value("texCoord",0u)!=fallback||role.coordinate!=atlas.coordinate||
+       role.scale!=atlas.scale||role.offset!=atlas.offset)
+      throw std::runtime_error("Prepared avatar atlas roles disagree on their fixed coordinate carrier");
+  }
+  const auto coordinates=[&](unsigned channel)->const std::vector<Uv>&{
+    if(channel==0)return part.mesh.uv;
+    if(channel==1)return part.uv1;
+    return part.extra_uv_sets.at(channel);
+  };
+  constexpr std::array weights{std::array{0.,0.},std::array{.25,.35},std::array{.8,.6},std::array{1.,1.}};
+  constexpr std::array bary{.25,.3125,.4375};
+  double atlas_error=0,rim_error=0,motion=0;
+  for(size_t face=0;face<native.indices.size()/3;++face)for(size_t k=0;k<2;++k){
+    double authored=0,writable=0,encoded=0,rim_coordinate=0;
+    for(size_t c=0;c<3;++c){
+      const auto vertex=native.indices.at(3*face+(reversed&&c?3-c:c));
+      const auto emitted=part.mesh.indices.at(3*face+c);
+      if(coordinates(fallback).at(emitted)!=native.uv.at(vertex))
+        throw std::runtime_error("The glTF fallback lost the original Bake coordinates");
+      authored+=before->mesh.uv.at(appearance.source_vertices.at(vertex))[k]*bary[c];
+      writable+=native.uv.at(vertex)[k]*bary[c];
+      encoded+=coordinates(atlas.coordinate).at(emitted)[k]*bary[c];
+      rim_coordinate+=coordinates(rim.coordinate).at(emitted)[k]*bary[c];
+    }
+    for(const auto &weight:weights){
+      const auto transform=[&](const View &role,double uv){
+        const double scale=role.scale[k]+(a_scale[k]-role.scale[k])*weight[0]+(b_scale[k]-role.scale[k])*weight[1];
+        const double shift=role.offset[k]+(a_offset[k]-role.offset[k])*weight[0]+(b_offset[k]-role.offset[k])*weight[1];
+        return uv*scale+shift;
+      };
+      const auto actual=transform(rim,rim_coordinate),expected=transform(View{0,rim_scale,rim_offset},authored);
+      atlas_error=std::max(atlas_error,std::abs(transform(atlas,encoded)-writable));
+      rim_error=std::max(rim_error,std::abs(actual-expected));
+      motion=std::max(motion,std::abs(actual-(rim_coordinate*rim_scale[k]+rim_offset[k])));
+    }
+  }
+  std::cout<<"PREPARED_UV_ERROR atlas="<<atlas_error<<" authored="<<rim_error<<" moving="<<motion<<" uv0="<<stock<<std::endl;
+  check(atlas_error<1e-6&&rim_error<1e-6&&motion>.03&&stock==(a_scale==Uv{1,1}&&a_offset==Uv{}),
+        "An independent glTF decode preserves fixed and moving UV samples over weighted expressions on each face");
+}
 void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,bool emission_expression=false){
   auto scene=baked.snapshot();
   const auto source=scene.active().appearance->asset;
@@ -459,6 +564,8 @@ void verify_prepared_avatar(const Scene &baked,const std::filesystem::path &out,
       const auto part=std::ranges::find_if(portable.primitives,[&](const auto &p){return p.source_mesh==int(mesh_id)&&p.source_primitive==side;});
       check(part!=portable.primitives.end(),"An independent GLB reader opens the direct VRM primitive");
       verify_portable_pose(portable,*part,node_id,scene,side==1);
+      if(metadata.at("expressions").contains("custom")&&metadata.at("expressions").at("custom").contains("uvAgain"))
+        verify_prepared_avatar_uv(scene,*part,side==0?a:b,metadata,side==0?front:back,side==1);
     }
   }
 }
@@ -960,15 +1067,17 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
       }
       check(refused&&normal_input.paint->baked()==result,
             "Filter sampling respects the declared work allowance and leaves the historical Bake intact on refusal");
-      NormalPreparationOptions tight;
-      tight.max_angular_error=.01;
-      bool filtered_error=false;
-      try{(void)prepare_source_normals(normal_input,tight);}
-      catch(const std::invalid_argument &error){
-        filtered_error=std::string_view(error.what()).find("filtered normal exceeds tolerance")!=std::string_view::npos;
+      if(!uv_expression(expression)){
+        NormalPreparationOptions tight;
+        tight.max_angular_error=.01;
+        bool filtered_error=false;
+        try{(void)prepare_source_normals(normal_input,tight);}
+        catch(const std::invalid_argument &error){
+          filtered_error=std::string_view(error.what()).find("filtered normal exceeds tolerance")!=std::string_view::npos;
+        }
+        check(filtered_error&&normal_input.paint->baked()==result,
+              "A tolerance that admits the texel-center conversion rejects an excessive filtered error without mutating paint");
       }
-      check(filtered_error&&normal_input.paint->baked()==result,
-            "A tolerance that admits the texel-center conversion rejects an excessive filtered error without mutating paint");
       auto partial=visible;
       Vec3 center{};
       for(const auto p:partial.positions)center+=p;
@@ -1073,6 +1182,10 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
   if(expression==AvatarExpression::Emission)verify_prepared_avatar_emission(expected.snapshot(),out);
   else if(expression==AvatarExpression::Base)verify_prepared_avatar_base(expected.snapshot(),out);
+  else if(expression==AvatarExpression::UvDifferent||expression==AvatarExpression::UvFolded)
+    verify_prepared_avatar_refusal(expected.snapshot(),out.parent_path()/"prepared-bake-avatar-uv",
+        expression==AvatarExpression::UvDifferent?"move a varying axis of the fixed Bake atlas":"moves a source texture folded",
+        "Unrepresentable UV motion preserves both the existing export and original project");
   else if(avatar_bake)verify_prepared_avatar(expected,out);
   if(converted_history){
     auto single_sided=expected.snapshot();
@@ -1160,6 +1273,15 @@ int main(int argc,char **argv) try {
   const auto color=out/"prepared-bake-avatar-base";
   std::filesystem::create_directories(color);
   verify_color_bake(import_bake_scene(argv[1],color,true,false,true,true,AvatarExpression::Base),color,false,true,true,true,AvatarExpression::Base);
+  const std::array uv_cases{std::pair{"prepared-bake-avatar-uv",AvatarExpression::Uv},
+      std::pair{"prepared-bake-avatar-uv0",AvatarExpression::UvIdentity},
+      std::pair{"prepared-bake-avatar-uv-varied-targets",AvatarExpression::UvDifferent},
+      std::pair{"prepared-bake-avatar-uv-folded-source",AvatarExpression::UvFolded}};
+  for(const auto &[name,expression]:uv_cases){
+    const auto uv=out/name;
+    std::filesystem::create_directories(uv);
+    verify_color_bake(import_bake_scene(argv[1],uv,true,false,true,true,expression),uv,false,true,true,true,expression);
+  }
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});

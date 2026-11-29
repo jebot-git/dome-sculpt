@@ -126,7 +126,9 @@ std::span<const uint8_t> fallback2_png(const Json &j,std::span<const uint8_t> bi
  if(material.contains("extensions")&&material.at("extensions").contains("KHR_materials_emissive_strength"))strength=material.at("extensions").at("KHR_materials_emissive_strength").at("emissiveStrength").get<double>();
  if(strength!=f.at("strength").get<double>())throw std::invalid_argument("Resolved fallback strength differs from actual glTF material");
  const auto &info=material.at("emissiveTexture");
- if(info.contains("extensions"))throw std::invalid_argument("Resolved fallback2 requires its actual untransformed image view");
+ if(info.contains("extensions")&&(!entry.contains("domain")||entry.at("domain").at("kind")!="prepared-source"||
+     entry.value("view",std::string{})!="authored-mtoon"||!info.at("extensions").contains("KHR_texture_transform")))
+  throw std::invalid_argument("Resolved fallback2 requires its actual authenticated image view");
  const auto &textures=j.at("textures"),&images=j.at("images"),&views=j.at("bufferViews");
  const auto &texture=textures.at(integer(info.at("index"),textures.size(),"Invalid resolved fallback texture"));
  const auto &image=images.at(integer(texture.at("source"),images.size(),"Invalid resolved fallback image"));
@@ -373,7 +375,7 @@ size_t back_mtoon_material(const Json &j,const Json &primitive,bool direct){
  return integer(mappings[0].at("material"),j.at("materials").size()-1,"Prepared MToon back material exceeds table");
 }
 void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Json &front,const Json &back,
-    size_t front_material,size_t coordinate,bool direct,const std::function<bool()> &cancelled){
+    size_t front_material,bool direct,const std::function<bool()> &cancelled){
  const auto &materials=j.at("materials");
  const auto &default_material=materials.at(back.at("material").get<size_t>());
  const auto &authored_front=materials.at(front_material);
@@ -388,7 +390,8 @@ void prepared_back_domain(const Json &j,std::span<const uint8_t> binary,const Js
  if(back.value("mode",4)!=4||!correct_default||
     authored_front.value("doubleSided",false)||authored_back.value("doubleSided",false)||
     authored_back.at("extensions").at("VRMC_materials_mtoon").at("specVersion")!="1.0"||
-    back_normal.value("texCoord",size_t(0))!=coordinate||back_normal.contains("extensions")||
+    back_normal.value("texCoord",size_t(0))!=front_normal.value("texCoord",size_t(0))||
+    back_normal.value("extensions",Json())!=front_normal.value("extensions",Json())||
     back_normal.at("index")==front_normal.at("index")||
     back_base.at("baseColorTexture")!=front_base.at("baseColorTexture")||
     back_base.at("baseColorFactor")!=front_base.at("baseColorFactor")||
@@ -462,15 +465,29 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
  if(primitives.size()==2){
   if((!paired&&(!typed||!detail::prepared_vrm1_bake_material(object)))||!detail::prepared_mtoon_back_surface(object))
    throw std::invalid_argument("Prepared HDR back face lost its actual native MToon authority");
-  prepared_back_domain(j,binary,primitives.at(0),primitives.at(1),authored_material,coordinate,typed,cancelled);
+  prepared_back_domain(j,binary,primitives.at(0),primitives.at(1),authored_material,typed,cancelled);
  }
+ const auto uv_plan=typed&&detail::prepared_vrm1_bake_material(object)?
+     detail::prepared_vrm1_uv(j,int(authored_material),cancelled):std::nullopt;
+ const auto &info=material.at("emissiveTexture");
+ const auto carrier=uv_plan&&!uv_plan->identity()?integer(
+     info.at("extensions").at("KHR_texture_transform").value("texCoord",Json(coordinate)),
+     7,"Invalid prepared UV carrier"):coordinate;
+ Json transported=Json::object();
+ if(uv_plan)detail::bind_prepared_vrm1_uv(transported,*uv_plan,unsigned(coordinate),unsigned(carrier));
+ const auto same_atlas=[&](const Json &slot){
+  return slot.value("texCoord",size_t(0))==coordinate&&
+         slot.value("extensions",Json())==transported.value("extensions",Json());
+ };
  if((typed||paired)&&object.painted->baked()){
   const auto &authored=j.at("materials").at(authored_material);
-  const auto same_atlas=[&](const Json &info){return info.value("texCoord",size_t(0))==coordinate&&!info.contains("extensions");};
   if(!same_atlas(authored.at("pbrMetallicRoughness").at("baseColorTexture"))||
      (!object.painted->baked()->maps.normal.rgba.empty()&&
        (!same_atlas(authored.at("normalTexture"))||!primitives[0].at("attributes").contains("TANGENT"))))
    throw std::invalid_argument("Prepared MToon1 Bake lost its compiled color or normal atlas");
+  if(uv_plan&&(!same_atlas(authored.at("pbrMetallicRoughness").at("metallicRoughnessTexture"))||
+               !same_atlas(authored.at("occlusionTexture"))))
+   throw std::invalid_argument("Prepared UV expression lost its compiled ORM atlas");
   if(detail::mtoon_shared_shade(*object.material_bindings)){
    const auto &toon=authored.at("extensions").at("VRMC_materials_mtoon");
    const auto &shade=toon.at("shadeMultiplyTexture");
@@ -489,8 +506,7 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
    }
   }
  }
- const auto &info=material.at("emissiveTexture");
- if(info.value("texCoord",size_t(0))!=coordinate||info.contains("extensions"))
+ if(!same_atlas(info))
   throw std::invalid_argument("Prepared HDR emissive texture uses different coordinates");
  const auto &texture=j.at("textures").at(info.at("index").get<size_t>());
  const auto &sampler=j.at("samplers").at(texture.at("sampler").get<size_t>());
@@ -500,8 +516,11 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
  const auto indices=domain_accessor(j,binary,primitives[0].at("indices"),"SCALAR",1,6'000'000,5125);
  const auto positions=domain_accessor(j,binary,attrs.at("POSITION"),"VEC3",3,2'000'000,5126);
  const auto uv=domain_accessor(j,binary,attrs.at("TEXCOORD_"+std::to_string(coordinate)),"VEC2",2,2'000'000,5126);
+ const auto encoded=carrier==coordinate?uv:domain_accessor(j,binary,
+     attrs.at("TEXCOORD_"+std::to_string(carrier)),"VEC2",2,2'000'000,5126);
  if(indices.count!=mesh.indices.size()||positions.count!=uv.count)
   throw std::invalid_argument("Prepared HDR emitted domain dimensions differ from native paint");
+ if(encoded.count!=uv.count)throw std::invalid_argument("Prepared UV carrier has a different vertex domain");
  for(size_t i=0;i<indices.count;++i){
   if((i&1023)==0)stop(cancelled);
   const auto v=indices.index(i);
@@ -512,6 +531,11 @@ size_t prepared_source_domain(const Json &j,std::span<const uint8_t> binary,cons
   if(positions.scalar(v,0)!=p.x||positions.scalar(v,1)!=p.y||positions.scalar(v,2)!=p.z||
      uv.scalar(v,0)!=q[0]||uv.scalar(v,1)!=q[1])
    throw std::invalid_argument("Prepared HDR emitted positions or UVs differ from native paint");
+  if(uv_plan&&!uv_plan->identity())for(size_t k=0;k<2;++k){
+   const float expected=float((double(q[k])-uv_plan->offset[k])/uv_plan->scale[k]);
+   if(!std::isfinite(expected)||encoded.scalar(v,k)!=expected)
+    throw std::invalid_argument("Prepared UV carrier does not restore the baked coordinates");
+  }
  }
  return authored_material;
 }

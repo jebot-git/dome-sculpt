@@ -16,6 +16,7 @@
 #include "source-extra-uv-authority.hpp"
 #include "source-paint-pairing.hpp"
 #include "source-bake-normal.hpp"
+#include "vrm1-prepared-uv.hpp"
 #include <limits>
 #include <numeric>
 
@@ -1209,5 +1210,102 @@ PreparedBaseColor prepare_baked_base_color_expression(const SculptObject &owner,
   }
   result.atlas=std::move(atlas);
   return result;
+}
+void require_prepared_vrm1_uv_sources(const SculptObject &owner,const nlohmann::json &original,
+    const PreparedVrm1Uv &uv,const std::function<bool()> &cancelled){
+  if(!prepared_original_bake(owner.painted.get(),owner.material_bindings.get(),owner.appearance.get())||
+     !owner.material_bindings->uv_origin->material)
+    throw std::invalid_argument("VRM1 UV expressions need their exact prepared Bake and original MToon owners");
+  ProofWork work{cancelled};
+  const auto &paint=*owner.painted;
+  const auto &binding=*owner.material_bindings;
+  const auto &original_binding=*binding.uv_origin;
+  const auto &material=binding.material.parameters;
+  const PaintSourceMaps empty_maps;
+  const auto &source_maps=original_binding.paint->source_maps();
+  const auto &maps=source_maps?*source_maps:empty_maps;
+  const auto &bake=*paint.baked();
+  const auto padding=EmissionExportAccess::writable_padding(paint);
+  work.charge(padding.size());
+  bool covered=true,emission_covered=true;
+  for(size_t at=0;at<padding.size();++at){
+    if((at&1023)==0)work.stop();
+    const auto texel=padding[at];
+    if(texel<0){covered=emission_covered=false;break;}
+    covered&=bake.coverage.at(texel)==255;
+    emission_covered&=bake.emission_field?bake.emission_field->texel(texel).coverage==1:bake.coverage.at(texel)==255;
+    if(!covered&&!emission_covered)break;
+  }
+  using Active=std::array<bool,4>;
+  Active base{},shade{},emission{};
+  const std::array nominal_shade{material.shade_color.x,material.shade_color.y,material.shade_color.z};
+  const std::array nominal_emission{material.emission.x,material.emission.y,material.emission.z};
+  for(size_t k=0;k<4;++k)base[k]=mtoon_factor(material.base_color[k],binding.native_reference.color[k],owner.material.color[k])!=0;
+  for(size_t k=0;k<3;++k){
+    shade[k]=nominal_shade[k]!=0;
+    emission[k]=mtoon_factor(nominal_emission[k],binding.native_reference.emission[k],owner.material.emissive[k])!=0;
+  }
+  const int source_material=owner.appearance->source_material;
+  const auto &definitions=original.at("extensions").at("VRMC_vrm").at("expressions");
+  for(const auto *table:{"preset","custom"})if(definitions.contains(table))
+    for(const auto &expression:definitions.at(table))if(expression.contains("materialColorBinds"))
+      for(const auto &bind:expression.at("materialColorBinds")){
+        work.stop();
+        if(bind.at("material")!=source_material)continue;
+        const auto &type=bind.at("type");
+        Active *active=type=="color"?&base:type=="shadeColor"?&shade:type=="emissionColor"?&emission:nullptr;
+        if(active)for(size_t k=0;k<(active==&base?4u:3u);++k)(*active)[k]|=bind.at("targetValue").at(k).get<float>()!=0;
+      }
+  const auto require_image=[&](const PaintSourceTexture &view,std::array<float,2> scale,std::array<float,2> offset,
+      float rotation,const Active &active,const char *role){
+    if(!view.image||std::ranges::none_of(active,std::identity{}))return;
+    const bool changing_x=uv.invariant[0]||uv.scale[0]!=scale[0]||uv.offset[0]!=offset[0];
+    const bool changing_y=uv.invariant[1]||uv.scale[1]!=scale[1]||uv.offset[1]!=offset[1];
+    if(!changing_x&&!changing_y)return;
+    // A retained rotation can couple horizontal scale changes to vertical
+    // image sampling, and vice versa.
+    const bool horizontal=changing_x||rotation!=0,vertical=changing_y||rotation!=0;
+    const auto &image=*view.image;
+    work.charge(size_t(image.width)*image.height*4);
+    for(size_t y=0;y<image.height;++y){
+      work.stop();
+      for(size_t x=0;x<image.width;++x){
+        const size_t pixel=(y*image.width+x)*4;
+        const size_t first=((vertical?0:y)*image.width+(horizontal?0:x))*4;
+        for(size_t k=0;k<4;++k)if(active[k]&&image.rgba[pixel+k]!=image.rgba[first+k])
+          throw std::invalid_argument(std::string("VRM1 UV expression moves a source texture folded into the prepared ")+role+" atlas");
+      }
+    }
+  };
+  const auto typed=[&](MToonSlot role,const Active &active,const char *label){
+    const auto index=size_t(role);
+    const auto &slot=original_binding.material->textures[index];
+    require_image(original_binding.roles[index],slot.scale,slot.offset,slot.rotation,active,label);
+  };
+  const auto core=[&](const PaintSourceTexture &view,const ImportedTextureTransform &transport,
+      const Active &active,const char *label){require_image(view,transport.scale,transport.offset,transport.rotation,active,label);};
+  if(!covered){
+    if(mtoon_shared_shade(binding))for(size_t k=0;k<3;++k)base[k]|=shade[k];
+    typed(MToonSlot::Base,base,"base or shared shade");
+    typed(MToonSlot::Normal,{true,true,true,false},"normal");
+    const auto &source=owner.appearance->asset->materials.at(size_t(source_material)+1);
+    core(maps.metal_rough,source.metal_rough_transform,{false,owner.material.roughness!=0,owner.material.metallic!=0,false},"ORM");
+    core(maps.occlusion,source.occlusion_transform,{maps.occlusion_strength!=0,false,false,false},"occlusion");
+  }
+  if(!emission_covered&&!binding.physical_emission)typed(MToonSlot::Emission,emission,"emission");
+}
+
+void require_prepared_vrm1_uv_image(const Image &image,const PreparedVrm1Uv &uv,
+    const std::function<bool()> &cancelled){
+  if(!uv.invariant[0]&&!uv.invariant[1])return;
+  for(size_t y=0;y<image.height;++y){
+    if(cancelled&&cancelled())throw std::runtime_error("VRM1 prepared UV atlas qualification cancelled");
+    for(size_t x=0;x<image.width;++x){
+      const auto pixel=(y*image.width+x)*4;
+      const auto first=(uv.invariant[1]?0:y)*image.width*4+(uv.invariant[0]?0:x)*4;
+      if(!std::equal(image.rgba.data()+pixel,image.rgba.data()+pixel+4,image.rgba.data()+first))
+        throw std::invalid_argument("VRM1 UV targets move a varying axis of the fixed Bake atlas");
+    }
+  }
 }
 } // namespace dome::detail

@@ -85,6 +85,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   std::vector<ExpressionLayerIdentity> expression_layers;
   std::map<int,std::array<float,3>> baked_shade_scales;
   std::map<int,const PreparedBaseColor *> baked_base_responses;
+  std::set<int> prepared_uv_materials;
   std::map<uint64_t,EmissionExportImage::Expression> baked_emission_expressions;
   struct EmissionTargets { std::array<float,3> low, high; };
   std::map<int,EmissionTargets> emission_targets;
@@ -136,8 +137,14 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     const auto source_material=appearance.source_material;
     const bool hdr_object=bakes&&std::ranges::any_of(bakes->images,[&](const auto &image){return image.object==object.id;});
     auto *prepared=prepared_bake(object.id);
+    if(prepared&&uv_expression_materials.contains(source_material)){
+      const auto &scene=physical?*options.emission->scene:authoring->capture().scene();
+      prepared->prepared_uv=prepared_vrm1_uv(original,source_material,options.cancelled);
+      require(bool(prepared->prepared_uv),"prepared UV expression lost its original target");
+      require_prepared_vrm1_uv_sources(scene.object(object.id),original,*prepared->prepared_uv,options.cancelled);
+    }
     if(hdr_object){
-      require(!uv_expression_materials.contains(source_material),
+      require(prepared||!uv_expression_materials.contains(source_material),
               "HDR emission on a UV-expression material requires an exact animated sampling adapter");
       if(const auto targets=emission_targets.find(source_material);targets!=emission_targets.end()){
         require(prepared,"HDR emission expressions require a prepared material-factor adapter");
@@ -190,7 +197,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       }
       prepared->base_expression=std::move(response);
     }
-    if (uv_expression_materials.contains(appearance.source_material)) {
+    if (!prepared&&uv_expression_materials.contains(appearance.source_material)) {
       require(
           !object.paint_sampling_attachment &&
               (!object.textures || object.textures->source_only),
@@ -549,6 +556,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
         if(prepared->prepared_mtoon_shade.image)
           baked_shade_scales.emplace(id,mtoon_bake_shade_factors(*object.material_bindings,object.material.color).atlas);
         if(prepared->base_expression)baked_base_responses.emplace(id,&*prepared->base_expression);
+        if(prepared->prepared_uv)prepared_uv_materials.insert(id);
       };
       require(!emitted.prepared_mtoon_variant&&
               bool(emitted.prepared_mtoon_back_material)==bool(prepared->prepared_mtoon_back_normal.image),
@@ -749,12 +757,21 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (auto &extension : extensions.items())
     j["extensions"][extension.key()] = std::move(extension.value());
   remap_vrm1_constraints(j, source, identities, options.cancelled);
-  if(!baked_shade_scales.empty()||!baked_base_responses.empty()){
+  if(!baked_shade_scales.empty()||!baked_base_responses.empty()||!prepared_uv_materials.empty()){
     auto &metadata=j["extensions"]["VRMC_vrm"];
     if(auto definitions=metadata.find("expressions");definitions!=metadata.end())
       for(const auto *table:{"preset","custom"})if(definitions->contains(table))
-        for(auto &expression:definitions->at(table))if(expression.contains("materialColorBinds"))
-          for(auto &bind:expression.at("materialColorBinds")){
+        for(auto &expression:definitions->at(table)){
+          if(!prepared_uv_materials.empty()&&expression.contains("textureTransformBinds"))
+            for(auto &bind:expression.at("textureTransformBinds")){
+              stop(options);
+              if(!prepared_uv_materials.contains(bind.at("material").get<int>()))continue;
+              // Use the same FLOAT values in the carrier and every target.
+              // Equal terms give an exact zero delta in a binary64 consumer too.
+              if(bind.contains("scale"))bind["scale"]=bind.at("scale").get<std::array<float,2>>();
+              if(bind.contains("offset"))bind["offset"]=bind.at("offset").get<std::array<float,2>>();
+            }
+          if(expression.contains("materialColorBinds"))for(auto &bind:expression.at("materialColorBinds")){
             stop(options);
             const auto material=bind.at("material").get<int>();
             if(bind.at("type")=="color"){
@@ -779,6 +796,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
               target[k]=value;
             }
           }
+        }
   }
   if(!expression_layers.empty()){
     auto &definitions=j["extensions"]["VRMC_vrm"]["expressions"];

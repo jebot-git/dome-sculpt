@@ -12,6 +12,7 @@ struct GltfObjectIdentity {
   std::vector<uint32_t> joints;
   PaintSourceTexture canonical_normal,prepared_normal;
   std::optional<unsigned> prepared_emission_texcoord;
+  std::optional<unsigned> prepared_uv_carrier,prepared_authored_uv0;
   std::optional<size_t> prepared_mtoon_variant;
   std::optional<size_t> prepared_mtoon_back_material;
 };

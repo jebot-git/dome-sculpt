@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-metadata.hpp"
+#include "vrm1-prepared-uv.hpp"
 #include "dome/avatar.hpp"
 #include <algorithm>
 #include <cmath>
@@ -528,6 +529,43 @@ void remap_vrm1_constraints(J &output, const J &source,
             "constraint destination has no emitted identity");
     output["nodes"][map.nodes[n]]["extensions"]["VRMC_node_constraint"] =
         std::move(current);
+  }
+}
+std::optional<PreparedVrm1Uv> prepared_vrm1_uv(const nlohmann::json &document,int material,
+    const std::function<bool()> &cancelled){
+  const auto root=document.find("extensions");
+  if(root==document.end()||!root->contains("VRMC_vrm"))return std::nullopt;
+  const auto &vrm=root->at("VRMC_vrm");
+  if(!vrm.contains("expressions"))return std::nullopt;
+  const auto &definitions=vrm.at("expressions");
+  std::optional<PreparedVrm1Uv> result;
+  for(const auto *table:{"preset","custom"})if(definitions.contains(table))
+    for(const auto &expression:definitions.at(table))if(expression.contains("textureTransformBinds"))
+      for(const auto &bind:expression.at("textureTransformBinds")){
+        stop(cancelled);
+        if(bind.at("material")!=material)continue;
+        PreparedVrm1Uv target;
+        target.scale=bind.value("scale",target.scale);
+        target.offset=bind.value("offset",target.offset);
+        if(!result)result=target;
+        for(size_t k=0;k<2;++k){
+          result->invariant[k]|=target.scale[k]==0||target.scale[k]!=result->scale[k]||target.offset[k]!=result->offset[k];
+        }
+      }
+  if(result)for(size_t k=0;k<2;++k)if(result->invariant[k]){
+    result->scale[k]=1;
+    result->offset[k]=0;
+  }
+  return result;
+}
+void bind_prepared_vrm1_uv(nlohmann::json &texture,const PreparedVrm1Uv &uv,
+    unsigned atlas_coordinate,unsigned carrier_coordinate){
+  if(atlas_coordinate)texture["texCoord"]=atlas_coordinate;
+  else texture.erase("texCoord");
+  if(!uv.identity()){
+    auto &transform=texture["extensions"]["KHR_texture_transform"];
+    transform={{"scale",uv.scale},{"offset",uv.offset}};
+    if(carrier_coordinate!=atlas_coordinate)transform["texCoord"]=carrier_coordinate;
   }
 }
 } // namespace dome::detail
