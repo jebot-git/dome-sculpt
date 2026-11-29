@@ -1228,7 +1228,22 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       effective.render_queue=blend?3000:effective.alpha==MToonAlpha::Mask?2450:2000;
     }
     if(current.alpha_cutoff!=native.alpha_cutoff)effective.alpha_cutoff=current.alpha_cutoff;
-    const auto &identity=result.objects[i];
+    auto &identity=result.objects[i];
+    if(field->prepared_core_normal.image){
+      const auto core_material=material_id;
+      auto &materials=j.at("materials");
+      if(materials.size()>=65536)
+        throw std::length_error("Baked normal material variants exceed the material table limit");
+      auto variant=materials.at(core_material);
+      material_id=int(materials.size());
+      materials.push_back(std::move(variant));
+      materials.at(core_material)["normalTexture"]=source_info(field->prepared_core_normal);
+      identity.prepared_mtoon_variant=size_t(material_id);
+      use_extension("KHR_materials_variants");
+      j["extensions"]["KHR_materials_variants"]["variants"]={{{"name","MToon"}}};
+      j["meshes"][identity.mesh]["primitives"][0]["extensions"]["KHR_materials_variants"]["mappings"]=
+          {{{"material",material_id},{"variants",{0}}}};
+    }
     const auto &attributes=j["meshes"][identity.mesh]["primitives"][0]["attributes"];
     constexpr auto emission_slot=size_t(MToonSlot::Emission);
     typed.textures[emission_slot].index=-1;
@@ -1418,8 +1433,9 @@ GltfDocument make_gltf_authoring(const NativeAuthoringCapture &capture,
     preview.emplace(EditableMToonExport{compiled.texture_set_preview,*wrote_preview});
     preview->budget.cancelled=cancelled;
   }
+  const auto *baked=compiled.baked_source_emission.images.empty()?nullptr:&compiled.baked_source_emission;
   auto document=make_gltf_impl(objects,SourceMorphSpace::Native,recompute_changed_normals,cancelled,
-      &capture,nullptr,nullptr,preview?&*preview:nullptr);
+      &capture,baked,nullptr,preview?&*preview:nullptr);
   auto &j=document.json;
   for(size_t i=0;i<objects.size();++i) {
     if(cancelled&&cancelled())throw std::runtime_error("Raw source emission finish cancelled");

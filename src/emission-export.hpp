@@ -28,7 +28,8 @@ void validate_native_emission_surfaces(const EmissionExportPrepared &,const std:
 bool matches_texture_set_emission_surface(const EmissionExportPrepared &,const ObjectSurface &);
 bool matches_native_emission_surface(const EmissionExportPrepared &,const ObjectSurface &,const std::function<bool()> &);
 EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface>,
- const NativeEmissionExport &,const std::function<bool()> &,bool authored_mtoon=false);
+ const NativeEmissionExport &,const std::function<bool()> &,bool authored_mtoon=false,
+ bool independent_normal_roles=false);
 void finish_emission_export(GltfDocument &,EmissionExportPrepared &,
- const NativeEmissionExport &,size_t,const std::function<bool()> &);
+ const NativeEmissionExport &,size_t,const std::function<bool()> &,bool attach_native=true);
 }

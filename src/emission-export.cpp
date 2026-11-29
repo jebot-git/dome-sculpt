@@ -261,11 +261,11 @@ class EmissionExportProof final {
  std::shared_ptr<const Scene> scene;std::vector<Entry> entries;
  std::vector<std::pair<uint64_t,std::shared_ptr<const TextureSetSurfacePlan>>> texture_sets;
  EmissionExportProof()=default;
- friend EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface>,const NativeEmissionExport &,const std::function<bool()> &,bool);
+ friend EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface>,const NativeEmissionExport &,const std::function<bool()> &,bool,bool);
  friend void validate_native_emission_surfaces(const EmissionExportPrepared &,const std::function<bool()> &);
  friend bool matches_texture_set_emission_surface(const EmissionExportPrepared &,const ObjectSurface &);
  friend bool matches_native_emission_surface(const EmissionExportPrepared &,const ObjectSurface &,const std::function<bool()> &);
- friend void finish_emission_export(GltfDocument &,EmissionExportPrepared &,const NativeEmissionExport &,size_t,const std::function<bool()> &);
+ friend void finish_emission_export(GltfDocument &,EmissionExportPrepared &,const NativeEmissionExport &,size_t,const std::function<bool()> &,bool);
 };
 bool matches_native_emission_surface(const EmissionExportPrepared &prepared,const ObjectSurface &surface,const std::function<bool()> &cancelled){
  stop(cancelled);const auto proof=prepared.proof;if(!proof||!proof->scene)return false;
@@ -396,7 +396,7 @@ static void validate_texture_set_surface(const ObjectSurface &surface,const Scul
    throw std::invalid_argument("Texture-set HDR member differs from the current native scene");
  }
 }
-EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> objects,const NativeEmissionExport &options,const std::function<bool()> &cancelled,bool authored_mtoon){
+EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> objects,const NativeEmissionExport &options,const std::function<bool()> &cancelled,bool authored_mtoon,bool independent_normal_roles){
  stop(cancelled);if(!options.scene||!options.allow_measured_core_fallback)throw std::invalid_argument("HDR export needs its immutable Scene and explicit measured fallback permission");options.scene->validate();
  size_t field_pixels=0;
  bool texture_set_hdr=false;
@@ -491,7 +491,8 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
  safe.material.emissive={};
  if(prepared_mtoon)safe.material.unlit=false;
  if(entry.prepared_source_mesh){
-  if(owner.painted->baked())entry.prepared_mtoon_shade=source_baked_hdr_export(owner,safe,cancelled);
+  if(owner.painted->baked())entry.prepared_mtoon_shade=source_baked_hdr_export(owner,safe,cancelled,
+      independent_normal_roles?&entry.prepared_core_normal:nullptr);
   else{
    auto paint=EmissionExportAccess::without_emission(*owner.painted);
    safe.textures=paint->preview(safe.material,cancelled);
@@ -503,7 +504,7 @@ EmissionExportPrepared prepare_emission_export(std::span<const ObjectSurface> ob
  result.images.push_back(std::move(entry));}
  if(proof)result.proof=std::move(proof);return result;
 }
-void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepared,const NativeEmissionExport &options,size_t max_bytes,const std::function<bool()> &cancelled){
+void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepared,const NativeEmissionExport &options,size_t max_bytes,const std::function<bool()> &cancelled,bool attach_native){
  using Json=nlohmann::json;if(prepared.proof&&(prepared.proof->scene!=options.scene||prepared.proof->scene.owner_before(options.scene)||options.scene.owner_before(prepared.proof->scene)))throw std::invalid_argument("Native HDR finisher borrowed another owning Scene");auto &j=document.json;auto &binary=document.binary;
  const bool native_domains=std::any_of(prepared.images.begin(),prepared.images.end(),[](const auto &entry){return entry.native_paint_domain||entry.canonical_paint_domain||entry.prepared_source_mesh;});
  for(auto &entry:prepared.images){stop(cancelled);const auto found=std::find(prepared.ids.begin(),prepared.ids.end(),entry.object);if(found==prepared.ids.end())throw std::logic_error("Missing HDR export object");const auto i=size_t(found-prepared.ids.begin());auto &identity=document.objects.at(i);entry.node=identity.node;
@@ -586,8 +587,22 @@ void finish_emission_export(GltfDocument &document,EmissionExportPrepared &prepa
 
   const auto png=image.png();size_t padding=(4-binary.size()%4)%4;if(binary.size()>max_bytes||padding>max_bytes-binary.size()||png.size()>max_bytes-binary.size()-padding)throw std::length_error("HDR fallback exceeds output budget");binary.insert(binary.end(),padding,0);const auto offset=binary.size();binary.insert(binary.end(),png.begin(),png.end());const auto view=j["bufferViews"].size();j["bufferViews"].push_back({{"buffer",0},{"byteOffset",offset},{"byteLength",png.size()}});const auto im=j["images"].size();j["images"].push_back({{"bufferView",view},{"mimeType","image/png"}});const auto sampler=j["samplers"].size();j["samplers"].push_back({{"wrapS",33071},{"wrapT",33071},{"minFilter",9729},{"magFilter",9729}});const auto texture=j["textures"].size();j["textures"].push_back({{"source",im},{"sampler",sampler}});Json info={{"index",texture}};if(entry.texcoord)info["texCoord"]=entry.texcoord;material["emissiveTexture"]=std::move(info);material["emissiveFactor"]=entry.fallback_factor;if(!unlit&&strength>1){material["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};auto &used=j["extensionsUsed"];if(used.is_null())used=Json::array();if(std::find(used.begin(),used.end(),"KHR_materials_emissive_strength")==used.end())used.push_back("KHR_materials_emissive_strength");}else if(material.contains("extensions"))material["extensions"].erase("KHR_materials_emissive_strength");
   if(vrm0){auto &properties=j.at("extensions").at("VRM").at("materialProperties").at(size_t(entry.material));auto previous=properties["vectorProperties"].value("_EmissionColor",Json::array({0,0,0,1}));const auto alpha=previous.is_array()&&previous.size()==4?previous[3]:Json(1);properties["vectorProperties"]["_EmissionColor"]={entry.fallback_factor[0]*typed_strength,entry.fallback_factor[1]*typed_strength,entry.fallback_factor[2]*typed_strength,alpha};properties["textureProperties"]["_EmissionMap"]=texture;}
+  if(!attach_native)material["extras"]["domeSculptPortableEmission"]={{"version",1},
+      {"evaluation","finite-source-bake"},{"errorScope","encoded-texel-quantization"},
+      {"maximumAbsoluteTexelQuantizationError",entry.maximum_absolute_error},
+      {"maximumRelativeTexelQuantizationError",entry.maximum_relative_error},
+      {"erasedNonzeroTexelSamples",entry.erased_nonzero_samples},{"lossless",false}};
+  if(identity.prepared_mtoon_variant){
+    auto &variant=j.at("materials").at(*identity.prepared_mtoon_variant);
+    variant["emissiveTexture"]=material.at("emissiveTexture");
+    variant["emissiveFactor"]=material.at("emissiveFactor");
+    if(!attach_native)variant["extras"]["domeSculptPortableEmission"]=material.at("extras").at("domeSculptPortableEmission");
+    if(!unlit&&strength>1)
+      variant["extensions"]["KHR_materials_emissive_strength"]={{"emissiveStrength",strength}};
+    else variant["extensions"].erase("KHR_materials_emissive_strength");
+  }
  }
- attach_native_emission(document,options,prepared.ids,prepared.images,max_bytes,cancelled,prepared.streaming);
+ if(attach_native)attach_native_emission(document,options,prepared.ids,prepared.images,max_bytes,cancelled,prepared.streaming);
  const uint64_t complete=28+((uint64_t(document.json.dump().size())+3)&~uint64_t(3))+((uint64_t(document.binary.size())+3)&~uint64_t(3));if(complete>max_bytes)throw std::length_error("Complete HDR GLB/VRM container exceeds output budget");
 }
 }

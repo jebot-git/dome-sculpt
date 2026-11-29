@@ -1317,7 +1317,12 @@ FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
     out->currentState={0,0};if(!right(p->subactionPath)||a->name!="right_stick")return XR_SUCCESS;
     if(mode=="recover"){if(frame==9||frame==10)out->currentState={-1,0};return XR_SUCCESS;}
     if(frame==9||frame==10||frame==23||frame==24)out->currentState={-.8660254f,-.5f};
-    if(frame==13||frame==14)out->currentState=mode=="512"?XrVector2f{.5f,-.8660254f}:mode=="1024"?XrVector2f{.8660254f,-.5f}:XrVector2f{-1,0};
+    if(frame==13||frame==14){
+      if(mode=="project")out->currentState={.8660254f,.5f};
+      else if(mode=="512")out->currentState={.5f,-.8660254f};
+      else if(mode=="1024")out->currentState={.8660254f,-.5f};
+      else out->currentState={-1,0};
+    }
     if(frame==19||frame==20)out->currentState={-1,0};
     if(frame==27||frame==28)out->currentState={-.8660254f,-.5f};
     return XR_SUCCESS;

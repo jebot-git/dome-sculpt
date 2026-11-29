@@ -2,6 +2,7 @@
 #include "dome/document.hpp"
 #include "dome/bake-recipe.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/projection.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/skin-authoring.hpp"
 #include "dome/texture-sets.hpp"
@@ -11,6 +12,7 @@
 
 namespace {
 using namespace dome;
+using Json=nlohmann::json;
 size_t checks=0;
 void check(bool good,const char *message) {
   if(!good)throw std::runtime_error(message);
@@ -21,15 +23,17 @@ void settled(Document &document) {
   if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
     throw std::runtime_error("Source rig Bake worker: "+document.frame().state->error);
 }
+uint32_t word(std::span<const uint8_t> bytes,size_t offset) {
+  if(offset>bytes.size()||bytes.size()-offset<4)throw std::runtime_error("Invalid fixture GLB header");
+  return uint32_t(bytes[offset])|(uint32_t(bytes[offset+1])<<8)|
+      (uint32_t(bytes[offset+2])<<16)|(uint32_t(bytes[offset+3])<<24);
+}
 Scene import_bake_scene(const std::filesystem::path &source,const std::filesystem::path &out) {
   std::ifstream file(source,std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
-  const auto word=[&](size_t p){
-    return uint32_t(bytes.at(p))|(uint32_t(bytes.at(p+1))<<8)|
-        (uint32_t(bytes.at(p+2))<<16)|(uint32_t(bytes.at(p+3))<<24);
-  };
-  const size_t bin=20+word(12);
-  if(word(0)!=0x46546c67||word(16)!=0x4e4f534a||word(bin+4)!=0x004e4942||bin+8+word(bin)!=bytes.size())
+  const size_t bin=20+word(bytes,12);
+  if(word(bytes,0)!=0x46546c67||word(bytes,16)!=0x4e4f534a||
+      word(bytes,bin+4)!=0x004e4942||bin+8+word(bytes,bin)!=bytes.size())
     throw std::runtime_error("Invalid original VRM fixture");
   import_fixture::Fixture fixture;
   fixture.j=nlohmann::json::parse(bytes.begin()+20,bytes.begin()+bin);
@@ -52,6 +56,63 @@ Scene import_bake_scene(const std::filesystem::path &source,const std::filesyste
   paint.begin_stroke();paint.stamp(brush,ink);
   check(paint.end_stroke(),"Paint on the original writable atlas gives the posed Bake an independent editable layer to keep");
   return std::move(imported.scene);
+}
+void verify_editable_hdr(Document &document,const Scene &authored,const std::filesystem::path &out) {
+  const auto path=out/"linked-rig-imported-editable.glb";
+  document.export_asset(path,AssetExportFormat::EditableGlb256).get();
+  const auto reopened=Scene::load(path);
+  check(reopened.encode()==authored.encode()&&document.copy_scene().encode()==authored.encode(),
+        "Editable GLB reopens the exact original HDR Bake, pose, source atlas and recipe");
+  std::ifstream file(path,std::ios::binary);
+  const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file),{}};
+  const size_t bin=20+word(bytes,12);
+  if(word(bytes,bin+4)!=0x004e4942)throw std::runtime_error("Editable GLB has no binary image chunk");
+  const auto gltf=Json::parse(bytes.begin()+20,bytes.begin()+bin);
+  const auto &extras=gltf.at("extras");
+  const auto &map=extras.at("domeSculptAuthoring").at("objects").at(0);
+  check(!extras.contains("domeSculptEmission")&&map.at("object")==std::to_string(authored.active().id),
+        "Editable GLB owns one native project with an authenticated portable mesh");
+  const auto &primitive=gltf.at("meshes").at(map.at("mesh").get<size_t>()).at("primitives").at(0);
+  const auto &core=gltf.at("materials").at(primitive.at("material").get<size_t>());
+  const auto variant_id=primitive.at("extensions").at("KHR_materials_variants").at("mappings").at(0).at("material").get<size_t>();
+  const auto &toon=gltf.at("materials").at(variant_id);
+  check(!core.value("extensions",Json::object()).contains("VRMC_materials_mtoon")&&
+        toon.at("extensions").contains("VRMC_materials_mtoon")&&
+        core.at("normalTexture").at("index")!=toon.at("normalTexture").at("index")&&
+        core.at("pbrMetallicRoughness").contains("baseColorTexture")&&
+        core.at("pbrMetallicRoughness").contains("metallicRoughnessTexture")&&core.contains("occlusionTexture"),
+        "Portable glTF retains the baked color, ORM and independent Core and MToon normal images");
+  const auto image=[&](const Json &slot) {
+    const auto coordinate=slot.value("texCoord",0u);
+    if(!primitive.at("attributes").contains("TEXCOORD_"+std::to_string(coordinate)))
+      throw std::runtime_error("Portable baked material has no emitted coordinate accessor");
+    const auto &texture=gltf.at("textures").at(slot.at("index").get<size_t>());
+    const auto &view=gltf.at("bufferViews").at(gltf.at("images").at(texture.at("source").get<size_t>()).at("bufferView").get<size_t>());
+    return decode_projection_png(std::span<const uint8_t>(bytes).subspan(bin+8+view.value("byteOffset",size_t{}),
+        view.at("byteLength").get<size_t>()));
+  };
+  const auto normals=image(core.at("normalTexture")),mtoon=image(toon.at("normalTexture"));
+  check(normals.width==64&&mtoon.width==64&&normals.rgba!=mtoon.rgba,
+        "The portable normal textures contain visibly distinct baked directions on the authored grid");
+  const auto emission=image(core.at("emissiveTexture"));
+  const auto strength=core.at("extensions").at("KHR_materials_emissive_strength").at("emissiveStrength").get<double>();
+  const auto factor=core.at("emissiveFactor").get<std::array<double,3>>();
+  double error=0;
+  const auto &painted=*authored.active().painted;
+  for(size_t i=0;i<painted.baked()->coverage.size();++i)if(painted.baked()->coverage[i]){
+    const auto source=painted.baked()->emission_field->texel(i).absolute;
+    for(size_t k=0;k<3;++k){
+      const double x=emission.rgba.at(4*i+k)/255.;
+      const double value=(x<=.04045?x/12.92:std::pow((x+.055)/1.055,2.4))*factor[k]*strength;
+      error=std::max(error,std::abs(value-source[k]));
+    }
+  }
+  std::cout<<"LINKED_HDR_EXPORT strength="<<strength<<" maximum_emission_error="<<error<<std::endl;
+  check(strength>7&&error<.04&&core.at("emissiveTexture")==toon.at("emissiveTexture")&&
+        core.at("emissiveFactor")==toon.at("emissiveFactor")&&
+        core.at("extensions").at("KHR_materials_emissive_strength")==
+        toon.at("extensions").at("KHR_materials_emissive_strength"),
+        "Independent sRGB decoding verifies unclipped radiance in both portable materials");
 }
 Mesh visible_mesh(const Scene &scene) {
   Document document;
@@ -96,11 +157,13 @@ uint64_t donor(Scene &scene,Mesh visible,bool paired) {
     };
     BakedTextures bake;
     bake.maps.color=image({96,182,130,255});
-    bake.maps.emission=image({0,0,0,255});
     bake.maps.metal_rough=image({255,147,30,255});
     bake.maps.normal=image({168,113,247,255});
     bake.maps.mtoon_normal=image({83,163,241,255});
     bake.coverage.assign(64*64,255);
+    bake.emission_field=BakedEmissionField::generate_compact(64,[](size_t) {
+      return BakedEmissionSample{{},{8.f,2.5f,.375f},1};
+    });
     bake.resolved_normal_override=true;
     object.painted->install_bake(std::move(bake));
   }
@@ -181,6 +244,7 @@ void verify_bake(Scene scene,const std::filesystem::path &out,bool imported) {
   document.save_async(path).get();settled(document);
   check(document.copy_scene().encode()==expected.encode()&&Scene::load(path).encode()==expected.encode(),
         "The ordinary Bake command and ordered Save reopen the exact posed result");
+  if(imported)verify_editable_hdr(document,expected,out);
   check(document.undo()&&document.copy_scene().encode()==base&&
         document.redo()&&document.copy_scene().encode()==expected.encode(),
         "One Undo and Redo restores the complete Bake and rig endpoints");

@@ -421,6 +421,7 @@ struct PaintAtlas {
   std::shared_ptr<Image> normal{};
   bool includes_occlusion=false;
   std::shared_ptr<Image> shade{};
+  std::shared_ptr<Image> core_normal{};
 };
 
 void prepare_baked_export_frame(const SculptObject &owner,ObjectSurface &out,
@@ -451,7 +452,7 @@ void prepare_baked_export_frame(const SculptObject &owner,ObjectSurface &out,
 }
 
 std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const ObjectSurface &out,
-    std::span<const int32_t> padding,ProofWork &work) {
+    std::span<const int32_t> padding,ProofWork &work,bool toon) {
   const auto &paint=*owner.painted;
   if(paint.baked()->maps.normal.rgba.empty())return {};
   const auto frames=out.material_bindings?out.material_bindings->normal_frames:nullptr;
@@ -471,8 +472,7 @@ std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const Object
   const auto sample=source_bake_normals(rest,{},SourceBakeNormalOptions{128u*1024u*1024u,work.cancelled});
   if(!sample)throw std::invalid_argument("Prepared HDR Bake lost its actual native normal resolver");
   const auto &frame=*frames->pbr;
-  const bool typed=out.material_bindings->has_mtoon;
-  const auto basis_mode=typed?NormalFragmentBasis::UnitCross:NormalFragmentBasis::UnitColumns;
+  const auto basis_mode=toon?NormalFragmentBasis::UnitCross:NormalFragmentBasis::UnitColumns;
   const auto r=paint.resolution();
   auto normal=std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(padding.size()*4)});
   uint32_t prior=UINT32_MAX;
@@ -491,7 +491,7 @@ std::shared_ptr<Image> baked_normal_atlas(const SculptObject &owner,const Object
       prior=face;
     }
     const auto basis=normal_bake_basis(columns,{bary[0],bary[1],bary[2]},basis_mode);
-    const auto encoded=encode_normal_bake(basis,sample(face,bary)[typed?1:0]);
+    const auto encoded=encode_normal_bake(basis,sample(face,bary)[toon?1:0]);
     if(!encoded||encoded->quantized_angle_radians>.02)
       throw std::invalid_argument("Prepared HDR Bake cannot encode its normal in the emitted tangent frame");
     std::copy(encoded->rgba.begin(),encoded->rgba.end(),normal->rgba.begin()+at*4);
@@ -523,7 +523,8 @@ void validate_baked_mtoon_color(const SculptObject &owner) {
 }
 
 PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface &out,
-    const PaintOverlayPacket &packet,Material &material,const std::function<bool()> &cancelled) {
+    const PaintOverlayPacket &packet,Material &material,const std::function<bool()> &cancelled,
+    bool paired) {
   const auto &paint=*owner.painted;
   const auto &maps=*paint.source_maps();
   const auto padding=EmissionExportAccess::writable_padding(paint);
@@ -547,7 +548,9 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
     else prove_mask=true;
   }
   const auto image=[&]{return std::make_shared<Image>(Image{r,r,std::vector<uint8_t>(padding.size()*4)});};
-  PaintAtlas atlas{image(),image(),{},alpha.transparent,baked_normal_atlas(owner,out,padding,work),true};
+  const bool toon=out.material_bindings&&out.material_bindings->has_mtoon;
+  PaintAtlas atlas{image(),image(),{},alpha.transparent,baked_normal_atlas(owner,out,padding,work,toon),true};
+  if(paired)atlas.core_normal=baked_normal_atlas(owner,out,padding,work,false);
   if(shade_factor)atlas.shade=image();
   const auto store=[&](size_t at,const paint_compute::Output &pixel){
     auto *rgba=atlas.color->rgba.data()+at*4;
@@ -563,7 +566,7 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
   for(size_t i=0;i<roles.size();++i)if(roles[i])uv[i]=source_texture_coordinates(paint.mesh(),maps,roles[i]->texcoord);
   if(compute_backend()!="CPU"){
     constexpr size_t working_bytes=256u*1024u*1024u;
-    const size_t atlas_bytes=padding.size()*(8+(atlas.normal?4:0)+(atlas.shade?4:0));
+    const size_t atlas_bytes=padding.size()*(8+(atlas.normal?4:0)+(atlas.shade?4:0)+(atlas.core_normal?4:0));
     auto device=create_source_material_raster(paint,material,roles,maps.occlusion_strength,r,
         working_bytes-atlas_bytes,cancelled,false,shade_factor);
     std::vector<uint32_t> texels;
@@ -630,7 +633,7 @@ PaintAtlas compile_baked_hdr_atlas(const SculptObject &owner,const ObjectSurface
     if((at&1023)==0)work.stop();
     const auto from=padding[at];
     if(from<0||size_t(from)==at)continue;
-    for(auto *image:{atlas.color.get(),atlas.orm.get(),atlas.normal.get(),atlas.shade.get()})if(image)
+    for(auto *image:{atlas.color.get(),atlas.orm.get(),atlas.normal.get(),atlas.shade.get(),atlas.core_normal.get()})if(image)
       std::copy_n(image->rgba.data()+size_t(from)*4,4,image->rgba.data()+at*4);
   }
   if(prove_mask&&!certify_baked_mask(out,packet,maps,*atlas.color,material,work))
@@ -887,7 +890,8 @@ void install_atlas(PaintSourceMaps &source,PaintAtlas atlas,const ObjectSurface 
 }
 
 PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface &out,
-    const std::function<bool()> &cancelled,SourcePaintExport mode,const SculptObject *baked_owner) {
+    const std::function<bool()> &cancelled,SourcePaintExport mode,const SculptObject *baked_owner,
+    PaintSourceTexture *core_normal=nullptr) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Source paint export cancelled");};
   stop();
   if(!paint.source_sampling_prepared()||!paint.valid_source_sampling_attachment())
@@ -918,7 +922,9 @@ PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface
   auto source=std::make_shared<PaintSourceMaps>(original);
   auto material=out.material;
   PaintAtlas atlas;
-  if(baked_owner)atlas=compile_baked_hdr_atlas(*baked_owner,out,*marker->overlay,material,cancelled);
+  if(baked_owner)atlas=compile_baked_hdr_atlas(*baked_owner,out,*marker->overlay,material,cancelled,
+      core_normal&&out.material_bindings&&out.material_bindings->has_mtoon&&
+      !paint.baked()->maps.mtoon_normal.rgba.empty());
   else if(!marker->overlay->empty())
     atlas=compile_source_paint(paint,out,*marker->overlay,*source,material,cancelled,
                                mode!=SourcePaintExport::Factors);
@@ -928,11 +934,16 @@ PaintSourceTexture compile_source_surface(const PaintedMesh &paint,ObjectSurface
   auto uv0=remap(before->mesh().uv);
   const bool transparent=atlas.transparent;
   auto shade_image=std::move(atlas.shade);
+  auto core_image=std::move(atlas.core_normal);
   install_atlas(*source,std::move(atlas),out,uv0,bytes_limit,mode==SourcePaintExport::StandardHdr);
   PaintSourceTexture shade;
   if(shade_image){
     shade=source->color;
     shade.image=std::move(shade_image);
+  }
+  if(core_image){
+    *core_normal=source->normal;
+    core_normal->image=std::move(core_image);
   }
   out.mesh.uv=std::move(uv0);
   // The pins and seams describe the native atlas editor.
@@ -958,7 +969,7 @@ void source_paint_export(const PaintedMesh &paint,ObjectSurface &out,
 }
 
 PaintSourceTexture source_baked_hdr_export(const SculptObject &owner,ObjectSurface &out,
-    const std::function<bool()> &cancelled) {
+    const std::function<bool()> &cancelled,PaintSourceTexture *core_normal) {
   const auto &paint=owner.painted;
   auto marker=source_baked_preview(owner,cancelled);
   if(!paint||!marker||!source_baked_preview_metadata(*marker)||
@@ -968,6 +979,6 @@ PaintSourceTexture source_baked_hdr_export(const SculptObject &owner,ObjectSurfa
   out.textures=std::move(marker);
   if(owner.material_bindings&&owner.material_bindings->has_mtoon)validate_baked_mtoon_color(owner);
   prepare_baked_export_frame(owner,out,cancelled);
-  return compile_source_surface(*paint,out,cancelled,SourcePaintExport::StandardHdr,&owner);
+  return compile_source_surface(*paint,out,cancelled,SourcePaintExport::StandardHdr,&owner,core_normal);
 }
 } // namespace dome::detail

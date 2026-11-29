@@ -151,6 +151,13 @@ GltfExportReport export_glb_authoring(const NativeAuthoringExport &owner,const s
   auto document=detail::make_gltf_authoring(*capture,compiled,options.recompute_changed_normals,
       options.cancelled,wrote_preview);
   detail::finish_native_authoring_emission(document,compiled,options.max_output_bytes,options.cancelled);
+  if(!compiled.baked_source_emission.images.empty()){
+    NativeEmissionExport emission;
+    emission.scene=capture->scene_owner();
+    emission.allow_measured_core_fallback=true;
+    detail::finish_emission_export(document,compiled.baked_source_emission,emission,
+        options.max_output_bytes,options.cancelled,false);
+  }
   detail::attach_native_authoring(document,*capture,options.max_output_bytes,options.cancelled);
   const uint64_t size=28+((uint64_t(document.json.dump().size())+3)&~uint64_t(3))+
       ((uint64_t(document.binary.size())+3)&~uint64_t(3));
