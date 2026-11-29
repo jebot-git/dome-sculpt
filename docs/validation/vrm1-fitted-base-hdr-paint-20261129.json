@@ -1,0 +1,616 @@
+{
+  "date": "2026-11-29",
+  "product": "6bafb050120eabc366cf4e5a6316cdc76613a010",
+  "scope": "Standard and Editable VRM 1.0 with a stationary, expression-driven base texture, native fixed base paint, metallic and roughness strokes, and compact or separately blended HDR emission.",
+  "references": [
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#material-pbrmetallicroughness-basecolorfactor"
+  ],
+  "fixtures": {
+    "source_sha256": {
+      "color": "da56edc7653018576d40e0ca7aa0996c8ef283147c464d4af0e3fbec5ee490d6",
+      "red": "0af57c31c48185d4b5ce03bf845b7be5309ef4630667ea89dd879f2bb38a7621",
+      "blend": "c06004a92cc01da4f048dd1ec2344babc7b303fab6359f0274838796efb28bbe",
+      "mask": "3641093c9bb9b9cf45191919151dc8c0619f1f4eb98a1604f48f13ac14543ffb",
+      "separate-hdr": "037109a67acc17efea8ba352e5bc1e165adbed7f5b456fa0aca4f1c58b32cc9d"
+    },
+    "base_atlas_size": [
+      64,
+      64
+    ],
+    "continuous_certificate": "The selected GPU resolves projected source and paint coefficients. The compiler fits a scalar factor in each animated channel over the conservative total expression range. The quantized knot residual, source projection error, filtered background/coverage covariance and float margin bound continuous texture error.",
+    "fixed_budget_linear_rgba": 0.011764705882352941,
+    "factor_range": [
+      0,
+      1
+    ],
+    "qualified": [
+      "opaque painted intermediate metallicity",
+      "stronger red-only response with full-flow contrasting paint",
+      "blended opacity and a zero-neutral blue channel",
+      "stable animated mask membership",
+      "shared fitted base color on a separately blended HDR primitive"
+    ],
+    "atomic_refusals": [
+      "independent color response outside the fit budget",
+      "animated alpha crossing the authored mask threshold"
+    ],
+    "editable_recovers_exact_native_layers": true
+  },
+  "exports": {
+    "painted-hdr-fitted-color-standard.vrm": {
+      "sha256": "903aedf951b6b1230d0c1fe0919c02f000bd8fea343242936d831f834602dc12",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00687751,
+      "continuous_base_texture_error_bound": 0.00893853,
+      "maximum_sampled_portable_response": 0.0427034,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-color-editable.vrm": {
+      "sha256": "0868b64c4ea127fc9bcc41d5c582bb6c800a9b0fdad8cb79e614e600e5d39d58",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00687751,
+      "continuous_base_texture_error_bound": 0.00893853,
+      "maximum_sampled_portable_response": 0.0427034,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-red-standard.vrm": {
+      "sha256": "b92a94cdeacc8231f4762500938f00ef721dbb8dfdfbe5dbaaef5ccf4fa14186",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00893636,
+      "continuous_base_texture_error_bound": 0.0117647,
+      "maximum_sampled_portable_response": 0.0797747,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-red-editable.vrm": {
+      "sha256": "6ae69c7c4c695a27283d1e84b657ef21abdf0291f9fc9bcdb67b3a66f1127bee",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00893636,
+      "continuous_base_texture_error_bound": 0.0117647,
+      "maximum_sampled_portable_response": 0.0797747,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-blend-standard.vrm": {
+      "sha256": "77a1d2f65dea0638f6420b1789b3c7d3f8eb7fe9508a1c1ddbb6daf69125c6d7",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00833094,
+      "continuous_base_texture_error_bound": 0.0114675,
+      "maximum_sampled_portable_response": 0.164608,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-blend-editable.vrm": {
+      "sha256": "30b2e93a5018e50828fe008f4721829a25608e028dab120c5c46681e2f431232",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00833094,
+      "continuous_base_texture_error_bound": 0.0114675,
+      "maximum_sampled_portable_response": 0.164608,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-mask-standard.vrm": {
+      "sha256": "dadff0ab65e231ce3e4130305600ec35a7631ac5e0f515a828ba6d8fcecb2114",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00833094,
+      "continuous_base_texture_error_bound": 0.0114675,
+      "maximum_sampled_portable_response": 0.134742,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-mask-editable.vrm": {
+      "sha256": "fe8c6fc149581ef65f096bfb719efe01a4711e691adfc5b1e9d2b188a73a23c4",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00833094,
+      "continuous_base_texture_error_bound": 0.0114675,
+      "maximum_sampled_portable_response": 0.134742,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 6,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-separate-hdr-standard.vrm": {
+      "sha256": "a80b1cdfc261010d4524e5c5a43cd423e55e6a48b67e3e041a392ee122b5598f",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00687751,
+      "continuous_base_texture_error_bound": 0.00893853,
+      "maximum_sampled_portable_response": 0.0427034,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    },
+    "painted-hdr-fitted-separate-hdr-editable.vrm": {
+      "sha256": "1f91c5f7b7cdef0bda9e1b422f5f5a13aaa3dd7ec1e5d18d956ee29d19618446",
+      "fractional_points_per_weight_pair": 2352,
+      "expression_weight_pairs": 5,
+      "maximum_sampled_base_rgba_error": 0.00687751,
+      "continuous_base_texture_error_bound": 0.00893853,
+      "maximum_sampled_portable_response": 0.0427034,
+      "khronos_warnings": 4,
+      "khronos_errors": 0,
+      "official_vrm_schema_checks": 7,
+      "official_vrm_schema_errors": 0
+    }
+  },
+  "arc_a770_and_uhd_770_byte_identical_exports": 10,
+  "byte_identical_with_preceding_milestone": [
+    "painted-hdr-animated-dielectric-standard.vrm",
+    "painted-hdr-animated-dielectric-editable.vrm",
+    "painted-hdr-animated-pure-metal-standard.vrm",
+    "painted-hdr-animated-pure-metal-editable.vrm",
+    "painted-hdr-mipped-dielectric-standard.vrm",
+    "painted-hdr-mipped-dielectric-editable.vrm",
+    "painted-hdr-mixed-color-standard.vrm",
+    "painted-hdr-mixed-color-editable.vrm",
+    "painted-hdr-mixed-shade-standard.vrm",
+    "painted-hdr-mixed-shade-editable.vrm",
+    "painted-hdr-mixed-color-separate-standard.vrm",
+    "painted-hdr-mixed-color-separate-editable.vrm",
+    "painted-hdr-mixed-color-mask-standard.vrm",
+    "painted-hdr-mixed-color-mask-editable.vrm",
+    "painted-hdr-mixed-orm-standard.vrm",
+    "painted-hdr-mixed-orm-editable.vrm",
+    "painted-hdr-blank-mixed-standard.vrm",
+    "painted-hdr-blank-mixed-editable.vrm",
+    "painted-hdr-patterned-base-standard.vrm",
+    "painted-hdr-patterned-base-editable.vrm"
+  ],
+  "khronos_warning_codes": [
+    "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+    "NODE_SKINNED_MESH_NON_ROOT"
+  ],
+  "hardware_rendering": {
+    "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)": {
+      "fitted-color": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0251994,
+            "mean_linear_rgb_error": 0.000900642,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0259347,
+            "mean_linear_rgb_error": 0.000896973,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254812,
+            "mean_linear_rgb_error": 0.000884476,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0578595,
+          "maximum_srgb8_delta_without_orm": 18
+        }
+      },
+      "fitted-red": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.031673,
+            "mean_linear_rgb_error": 0.00225956,
+            "peak_native_linear_radiance": 8.46244,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0272827,
+            "mean_linear_rgb_error": 0.00105866,
+            "peak_native_linear_radiance": 8.42152,
+            "maximum_portable_expression_response": 7.61948,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0282683,
+            "mean_linear_rgb_error": 0.00220994,
+            "peak_native_linear_radiance": 8.35223,
+            "maximum_portable_expression_response": 8.13225,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.166823,
+          "maximum_srgb8_delta_without_orm": 21
+        }
+      },
+      "fitted-blend": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.063952,
+            "mean_linear_rgb_error": 0.00220489,
+            "peak_native_linear_radiance": 6.11498,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.00800568
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.038157,
+            "mean_linear_rgb_error": 0.00206866,
+            "peak_native_linear_radiance": 5.74603,
+            "maximum_portable_expression_response": 4.86889,
+            "maximum_alpha_error": 0.00409627
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0568652,
+            "mean_linear_rgb_error": 0.00199544,
+            "peak_native_linear_radiance": 5.11599,
+            "maximum_portable_expression_response": 5.17997,
+            "maximum_alpha_error": 0.00764871
+          }
+        ]
+      },
+      "fitted-mask": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0251994,
+            "mean_linear_rgb_error": 0.000900642,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0259347,
+            "mean_linear_rgb_error": 0.000896973,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254812,
+            "mean_linear_rgb_error": 0.000884476,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0578595,
+          "maximum_srgb8_delta_without_orm": 18
+        }
+      },
+      "fitted-separate-hdr": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0201225,
+            "mean_linear_rgb_error": 0.000914428,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.01998,
+            "mean_linear_rgb_error": 0.000911843,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0173874,
+            "mean_linear_rgb_error": 0.000907811,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      }
+    },
+    "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)": {
+      "fitted-color": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0251994,
+            "mean_linear_rgb_error": 0.000900642,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0259352,
+            "mean_linear_rgb_error": 0.000896973,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254817,
+            "mean_linear_rgb_error": 0.000884477,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0578595,
+          "maximum_srgb8_delta_without_orm": 18
+        }
+      },
+      "fitted-red": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.031673,
+            "mean_linear_rgb_error": 0.00225956,
+            "peak_native_linear_radiance": 8.46244,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0272832,
+            "mean_linear_rgb_error": 0.00105866,
+            "peak_native_linear_radiance": 8.42152,
+            "maximum_portable_expression_response": 7.61948,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0282688,
+            "mean_linear_rgb_error": 0.00220994,
+            "peak_native_linear_radiance": 8.35223,
+            "maximum_portable_expression_response": 8.13225,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.166823,
+          "maximum_srgb8_delta_without_orm": 21
+        }
+      },
+      "fitted-blend": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.063952,
+            "mean_linear_rgb_error": 0.00220489,
+            "peak_native_linear_radiance": 6.11498,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.00800568
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.038157,
+            "mean_linear_rgb_error": 0.00206866,
+            "peak_native_linear_radiance": 5.74603,
+            "maximum_portable_expression_response": 4.86889,
+            "maximum_alpha_error": 0.00409627
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0568655,
+            "mean_linear_rgb_error": 0.00199544,
+            "peak_native_linear_radiance": 5.11599,
+            "maximum_portable_expression_response": 5.17997,
+            "maximum_alpha_error": 0.00764877
+          }
+        ]
+      },
+      "fitted-mask": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0251994,
+            "mean_linear_rgb_error": 0.000900642,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0259352,
+            "mean_linear_rgb_error": 0.000896973,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 0.0
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0254817,
+            "mean_linear_rgb_error": 0.000884477,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 0.0
+          }
+        ],
+        "parsed_core_pbr_vs_native_neutral": {
+          "pixels": 5329,
+          "coverage_mismatches": 0,
+          "maximum_srgb8_step_difference": 1,
+          "mean_srgb8_step_difference": 0.0578595,
+          "maximum_srgb8_delta_without_orm": 18
+        }
+      },
+      "fitted-separate-hdr": {
+        "parsed_mtoon_vs_native_rgba32f": [
+          {
+            "preset_weight": 0.0,
+            "compared_pixels": 5032,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0201225,
+            "mean_linear_rgb_error": 0.000914428,
+            "peak_native_linear_radiance": 8.30033,
+            "maximum_portable_expression_response": 0.0,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 0.37,
+            "compared_pixels": 5128,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.01998,
+            "mean_linear_rgb_error": 0.000911843,
+            "peak_native_linear_radiance": 8.30768,
+            "maximum_portable_expression_response": 7.57855,
+            "maximum_alpha_error": 5.96046e-08
+          },
+          {
+            "preset_weight": 1.0,
+            "compared_pixels": 5231,
+            "coverage_mismatches": 0,
+            "maximum_linear_rgb_error": 0.0173876,
+            "mean_linear_rgb_error": 0.000907812,
+            "peak_native_linear_radiance": 8.32011,
+            "maximum_portable_expression_response": 8.08371,
+            "maximum_alpha_error": 5.96046e-08
+          }
+        ]
+      }
+    }
+  },
+  "release_oneapi_arc_ctest": 3,
+  "headless_release_ctest": 7,
+  "oneapi_uhd_focused_checks": 628,
+  "headless_asan_ubsan_focused_checks": 628,
+  "headless_asan_ubsan_translation_units": [
+    "source-rig-bake.cpp",
+    "emission-export.cpp",
+    "vrm1-emission-base.cpp",
+    "vrm1-export.cpp",
+    "source-paint-export.cpp"
+  ],
+  "domed_native_wayland_uhd_770_standard_export": [
+    "Native FLTK Wayland window uses Dome Sculpt application identity",
+    "DomeD opens the native Standard VRM chooser under the application identity",
+    "Universal menu export writes the same portable VRM bytes as the validated native worker",
+    "Native Standard export leaves the input project unchanged",
+    "DomeD closes the export window through the universal menu"
+  ],
+  "openxr_arc_a770_synthetic_tracking_editable_export": [
+    "accept256: actual loader client exits cleanly and accepted worker/Save drains",
+    "accept256: hardware stereo GL ownership balances with both nonblank eyes",
+    "accept256: final native Save preserves all source/paint/material/rig/morph authorities",
+    "accept256: immutable original input project remains unchanged",
+    "accept256: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "accept256: actual Files page with editable avatar choices is rendered in both eyes",
+    "accept256: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "accept256: actual selected-avatar package restores exact native owners",
+    "accept256: actual output declares V1 selected subset and approximate portable view",
+    "accept256: portable joystick export preserves fitted color expressions with metallic, roughness and HDR paint on one surface",
+    "cancel: actual loader client exits cleanly and accepted worker/Save drains",
+    "cancel: hardware stereo GL ownership balances with both nonblank eyes",
+    "cancel: final native Save preserves all source/paint/material/rig/morph authorities",
+    "cancel: immutable original input project remains unchanged",
+    "cancel: actual editable V1 worker reaches durable temporary output before controller continuation",
+    "cancel: actual Files page with editable avatar choices is rendered in both eyes",
+    "cancel: real joystick Native Save queues behind accepted export with exact complete Scene",
+    "cancel: actual joystick Cancel work prevents replacement and cleans temporary output"
+  ],
+  "physical_headset": false
+}
