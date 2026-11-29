@@ -142,8 +142,14 @@ attributes. The worker evaluates the active corner directions on the
 selected GPU and encodes projected normals against that posed frame.
 The two intrinsic normal planes remain available after Clear Bake, and
 the projected material serves as a donor and exports through both GLB
-modes. Converting a prior canonical-normal Bake to this explicit target
-basis remains open.
+modes. After color preparation, a supported prior canonical Bake on the
+same atlas now converts its PBR and MToon normal texels into the explicit
+basis of the current object-local pose. The initial conversion preserves
+coverage and all other channels. A partial rebake inherits converted
+texels at projection misses. The original canonical Bake remains in the
+normal receipt, and Save and Editable GLB reopen with its replayable
+sampled error. Continuous filtering and larger affine and pose changes
+remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

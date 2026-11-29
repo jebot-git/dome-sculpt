@@ -68,10 +68,15 @@ one posed Bake can now prepare both colors and intrinsic normals. The
 target evaluates actual skinned and morph-weighted corner directions on
 the selected GPU. Clear Bake reveals the intrinsic planes and retains both
 preparation receipts. The result can donate its two normal roles and export
-through both GLB modes. Converting already-baked canonical normal pixels
-to this explicit attribute basis remains open. The portable normal texture
-uses a finite rest-frame conversion. Normal equivalence across arbitrary
-future poses remains unverified.
+through both GLB modes. On the same writable atlas, supported imported
+canonical Bakes now convert both stored normal roles to the explicit basis
+of the current object-local pose before a rebake. Coverage, sparse paint,
+resolved color, ORM and emission are preserved during conversion. When a
+new projection misses, the converted texels carry forward. The native
+receipt retains the original canonical Bake and replays its sampled
+conversion error on reopen. The quality check covers authored texel
+centers. Continuous filtering, arbitrary affine placements and future
+poses still need qualification. Portable GLB uses the emitted rest frame.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)

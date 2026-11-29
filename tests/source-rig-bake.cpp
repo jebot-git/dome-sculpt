@@ -5,6 +5,7 @@
 #include "dome/emission-native.hpp"
 #include "dome/import.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/normal-preparation.hpp"
 #include "dome/projection.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/skin-authoring.hpp"
@@ -454,8 +455,9 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   const auto visible=visible_mesh(scene);
   check(length(visible.positions[0]-before_pose.positions[0])>.035f,
         "The colored source has an actual pose and morph outside the projection distance");
-  const auto source=donor(scene,visible,true,shared_shade_ldr);
+  auto source=donor(scene,visible,true,shared_shade_ldr);
   scene.select(target);
+  std::shared_ptr<const PaintedMesh> converted_history;
   if(has_legacy_bake){
     // Load the native event shape that predates explicit PBR color baking.
     auto event=*scene.object(source).painted->baked();
@@ -473,6 +475,29 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
           result->maps.mtoon_normal.rgba==prior->maps.mtoon_normal.rgba&&
           result->emission_field==prior->emission_field,
           "A reopened legacy colored Bake gains PBR tint while its common color and other channels stay exact");
+    if(intrinsic_normal){
+      const auto normal=prepare_source_normals({prepared.paint,object.appearance,
+          prepared.material_bindings,object.deformation,object.material,{}});
+      converted_history=normal.paint;
+      const auto &converted=*converted_history->baked();
+      check(normal.converted&&normal.material_bindings->normal_preparation->original_paint->baked()==result&&
+            converted.normal_interpretation==BakedNormalInterpretation::PreparedAttributes&&
+            converted.maps.color.rgba==result->maps.color.rgba&&
+            converted.maps.pbr_color.rgba==result->maps.pbr_color.rgba&&
+            converted.maps.metal_rough.rgba==result->maps.metal_rough.rgba&&
+            converted.maps.normal.rgba!=result->maps.normal.rgba&&
+            converted.maps.mtoon_normal.rgba!=result->maps.mtoon_normal.rgba&&
+            converted.coverage==result->coverage&&converted.emission_field==result->emission_field&&
+            converted_history->layers().front().tiles==object.painted->layers().front().tiles,
+            "Converting historical normals leaves coverage, both color planes, ORM, FLOAT emission and editable tiles exact");
+      auto partial=visible;
+      Vec3 center{};
+      for(const auto p:partial.positions)center+=p;
+      center=center/float(partial.positions.size());
+      for(auto &p:partial.positions)p=center+(p-center)*.68f;
+      source=donor(scene,std::move(partial),false);
+      scene.select(target);
+    }
   }
   ObjectBakeSettings settings;
   settings.front_mm=settings.back_mm=4;
@@ -481,7 +506,7 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   settings.allow_partial=true;
   settings.prepare_colors=true;
   settings.prepare_normals=intrinsic_normal;
-  settings.cage_object=linked_cage(scene,target);
+  if(!converted_history)settings.cage_object=linked_cage(scene,target);
   scene.active().bake_recipe=capture_bake_recipe(scene,source,settings);
   const auto &before=scene.active();
   const auto previous=before.painted->layers().front().tiles;
@@ -500,6 +525,25 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   const auto &after=expected.active();
   const auto baked=after.painted->baked();
   const auto projection=after.painted->color_projection();
+  if(converted_history){
+    const auto &prior=*converted_history->baked();
+    const auto same_pixel=[](const Image &a,const Image &b,size_t i){
+      return std::equal(a.rgba.data()+4*i,a.rgba.data()+4*i+4,b.rgba.data()+4*i);
+    };
+    size_t preserved=0;
+    for(size_t i=0;i<prior.coverage.size();++i){
+      if(!prior.coverage[i]||!same_pixel(baked->maps.color,prior.maps.color,i))continue;
+      const auto a=baked->emission_field->texel(i),b=prior.emission_field->texel(i);
+      if(baked->coverage[i]==prior.coverage[i]&&same_pixel(baked->maps.normal,prior.maps.normal,i)&&
+         same_pixel(baked->maps.mtoon_normal,prior.maps.mtoon_normal,i)&&
+         same_pixel(baked->maps.metal_rough,prior.maps.metal_rough,i)&&
+         a.absolute==b.absolute&&a.legacy==b.legacy&&a.coverage==b.coverage)
+        ++preserved;
+    }
+    std::cout<<"HISTORICAL_NORMAL_REBAKE projected="<<report.projected<<" inherited="<<report.preserved_misses<<std::endl;
+    check(report.preserved_misses>500&&preserved>=report.preserved_misses,
+          "Partial rebake preserves both converted historical normal roles and all other channels where projection misses");
+  }
   if(intrinsic_normal){
     const auto normal=after.painted->normal_projection();
     check(report.normal_prepared&&normal&&after.material_bindings->normal_preparation&&
@@ -533,6 +577,14 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   const auto encoded=expected.encode();
   check(document.copy_scene().encode()==encoded&&Scene::load(path).encode()==encoded,
         "Ordered Save reopens the complete original rig and prepared color Bake");
+  if(converted_history){
+    auto forged=encoded;
+    auto &payload=forged.contains("payload")?forged.at("payload"):forged;
+    payload.at("source_materials").at("normal_preparations").at(0).at("receipt").at("observed_initial_error")=0.;
+    bool rejected=false;
+    try{(void)Scene::decode(forged);}catch(const std::invalid_argument &){rejected=true;}
+    check(rejected,"Reopen rejects a historical normal quality receipt that fails to replay");
+  }
   verify_bake_export(document,expected,out/"linked-rig-colored-editable.glb",true,true,shared_shade_ldr);
   verify_bake_export(document,expected,out/"linked-rig-colored-standard.glb",false,true,shared_shade_ldr);
   check(document.undo()&&document.copy_scene().encode()==base&&
@@ -563,6 +615,16 @@ void verify_color_bake(Scene scene,const std::filesystem::path &out,bool shared_
   check(forwarded.projected>600&&copied&&!copied->maps.pbr_color.rgba.empty()&&
         copied->maps.normal.rgba!=copied->maps.mtoon_normal.rgba&&!copied->maps.mtoon_normal.rgba.empty(),
         "The colored, posed Bake can donate its own PBR and MToon roles to another writable mesh");
+  if(!intrinsic_normal&&!has_legacy_bake&&!shared_shade_ldr){
+    auto later=expected.snapshot();
+    settings.prepare_normals=true;
+    settings.corresponding_topology=false;
+    const auto transitioned=bake_object(later,source,settings);
+    check(transitioned.projected>600&&transitioned.normal_prepared&&!transitioned.color_prepared&&
+          later.active().painted->color_projection()==projection&&
+          later.active().material_bindings->normal_preparation->original_paint->baked()==baked,
+          "Normal preparation can follow an ordinary posed color Bake and retain its original canonical event");
+  }
 }
 }
 
@@ -588,6 +650,9 @@ int main(int argc,char **argv) try {
   const auto intrinsic=out/"intrinsic-normal";
   std::filesystem::create_directories(intrinsic);
   verify_color_bake(import_bake_scene(argv[1],intrinsic,true,false,true),intrinsic,false,false,true);
+  const auto historical=out/"historical-intrinsic-normal";
+  std::filesystem::create_directories(historical);
+  verify_color_bake(import_bake_scene(argv[1],historical,true,false,true),historical,false,true,true);
   auto accessory=scene.snapshot();
   const auto rig=accessory.active().id;
   const auto id=accessory.add("Native linked texture set",Volume{});
