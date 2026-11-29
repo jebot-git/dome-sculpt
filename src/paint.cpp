@@ -3812,13 +3812,20 @@ public:
       : surface_(surface), transfer_(transfer), domain_(domain), scratch_(transfer.scratch()) {}
 
   const detail::RetopoMatch *at(size_t index) {
+    if(transfer_.ordered_uv()){
+      transfer_.work();
+      const auto &texel=surface_.texels[index];
+      const auto &w=texel.bary;
+      ordered_={.triangle=texel.face,.barycentric={w[0],w[1],1-w[0]-w[1]}};
+      return &ordered_;
+    }
     if(index>=end_) load(index);
     const auto &hit=hits_[slots_[index-start_]];
     return hit?&hit:nullptr;
   }
 
   void reserve_staging() {
-    if(points_.capacity())return;
+    if(transfer_.ordered_uv()||points_.capacity())return;
     const auto capacity=std::min(detail::retopo_surface::transfer_capacity,surface_.texels.size());
     scratch_.reserve(capacity*(sizeof(detail::RetopoPatchPoint)+sizeof(detail::RetopoMatch)+sizeof(uint32_t)));
     transfer_.reserve_query_staging(domain_);
@@ -3854,6 +3861,7 @@ private:
   std::vector<detail::RetopoPatchPoint> points_;
   std::vector<detail::RetopoMatch> hits_;
   std::vector<uint32_t> slots_;
+  detail::RetopoMatch ordered_;
 };
 
 // Filter original image roles without changing the atlas's sampling domains.
@@ -6623,7 +6631,6 @@ std::shared_ptr<PaintedMesh>
 PaintedMesh::reparameterize(Mesh target,
                             const std::function<bool()> &cancelled) const {
   if(texture_set_domain_)throw std::logic_error("Texture-set UV editing requires the owning face/corner remap worker");
-  if(has_physical_emission())throw std::logic_error("Physical emission requires explicit linear UV transfer");
   if(paint_sampling_domain())throw std::logic_error("Retained writable paint requires explicit source-domain UV transfer");
   if (editing_)
     throw std::logic_error("Finish the paint stroke before editing UVs");
@@ -6651,6 +6658,7 @@ PaintedMesh::reparameterize(Mesh target,
     ++result->revision_;
     return result;
   }
+  if(has_physical_emission())throw std::logic_error("Physical emission requires explicit linear UV transfer");
   if(color_projection_)throw std::invalid_argument("Prepared PBR color planes require explicit source-aware UV transfer; original data was retained");
   if(baked_&&baked_->resolved_normal_override)
     throw std::invalid_argument("UV changes need an independent resolved Bake normal transfer");

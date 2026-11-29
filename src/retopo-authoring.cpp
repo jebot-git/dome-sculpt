@@ -138,6 +138,40 @@ detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
   }
 }
 
+detail::RetopoTransfer::RetopoTransfer(const Mesh &mesh,const AffineTransform &placement,
+    RetopoTransferBudget &budget)
+    : budget_(budget),first_patch_(false),posed_source_(false),ordered_uv_(&mesh) {
+  auto metric=placement.matrix();
+  std::fill_n(metric.begin()+12,3,0.);
+  previous_metric_=replacement_metric_=AffineTransform(metric);
+}
+
+detail::RetopoTextureField detail::reparameterize_paired_bake(const SculptObject &source,
+    const Mesh &target,const AffineTransform &placement,const std::function<bool()> &cancelled) {
+  const auto &old=*source.painted;
+  const auto &binding=source.material_bindings;
+  if(!binding||!binding->has_mtoon||binding->normal_frames||binding->normal_preparation||
+     binding->color_preparation||source.appearance||source.texture_sets||source.polygon||
+     old.paint_sampling_domain()||old.source_sampling_prepared()||
+     (source.deformation&&(source.deformation->skin||source.deformation->morphs))||
+     old.surface_diagnostics().policy!=PaintUvPolicy::Strict)
+    throw std::invalid_argument("Paired Bake UV transfer needs a standalone native atlas with static tangent frames");
+
+  RetopoTransferBudget budget(cancelled);
+  budget.reserve(1,TextureSetPaintAccess::working_bytes(old,old.resolution()));
+  PaintSurfaceOptions options;
+  options.cancelled=cancelled;
+  options.max_raster_samples=options.max_candidate_checks=budget.remaining_work();
+  auto paint=PaintedMesh::from_mesh(target,old.resolution(),options);
+  const auto &stats=paint->surface_diagnostics();
+  budget.work(stats.raster_samples+stats.candidate_checks);
+  RetopoTransfer transfer(old.mesh(),placement,budget);
+  auto material=TextureSetPaintAccess::reproject_retopology_roles(old,*paint,source.material,binding,transfer);
+  TextureSetPaintAccess::reproject_retopology(old,*paint,transfer,false,nullptr,nullptr,true,
+      mtoon_bake_backfaces(binding.get(),source.material));
+  return {std::move(paint),std::move(material),{}};
+}
+
 void detail::RetopoTransferBudget::work(size_t amount) {
   if (amount > work_left_) throw std::length_error("Retopology transfer exceeds the surface work budget");
   work_left_ -= amount;

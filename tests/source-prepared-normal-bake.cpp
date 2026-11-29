@@ -10,6 +10,7 @@
 #include "dome/texture-sets.hpp"
 #include "emission-paint-access.hpp"
 #include "texture-set-resample.hpp"
+#include "retopo-transfer.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
 namespace {
@@ -621,6 +622,111 @@ void resolved_bake_editing(const std::filesystem::path &input,const std::filesys
  check(Scene::load(folder/"rebake-resized.glb").encode()==enlarged.encode(),"Editable GLB restores the enlarged rebaked patch exactly");
 }
 
+void paired_bake_uv(const std::filesystem::path &input,const std::filesystem::path &folder){
+ auto scene=Scene::load(input);
+ const auto &object=scene.active();
+ const auto &paint=*object.painted;
+ const auto &before=*paint.baked();
+ const auto &mesh=paint.mesh();
+ const auto exact=scene.encode();
+ const auto layer=paint.layers().back().id;
+ const auto resolution=paint.resolution();
+ const auto old_padding=detail::EmissionExportAccess::writable_padding(paint);
+ check(before.resolved_normal_override,"The fixture starts with both independent resolved Bake maps");
+ Document doc;
+ doc.replace(scene.snapshot());
+ const auto ready=[&]{check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),
+                           "The UV worker and published mesh finish successfully");};
+ const auto open=[&]{
+  doc.begin_uv();
+  check(doc.wait_uv()&&doc.frame().state->uv->valid,"The native UV workspace opens the actual baked patch");
+ };
+ ready();open();doc.end_uv(true);ready();
+ check(doc.copy_scene().encode()==exact&&!doc.undo(),"Accepting an untouched draft keeps the exact native project and history");
+ open();doc.edit_uv(UvAction::Pin);check(doc.wait_uv(),"A pin-only edit validates");doc.end_uv(true);ready();
+ auto pinned=doc.copy_scene();
+ check(pinned.active().painted->mesh().uv_pins!=mesh.uv_pins&&
+       pinned.active().painted->baked()==object.painted->baked()&&doc.undo(),
+       "Pin edits keep the exact Bake owner and create one Undo step");
+ ready();open();
+ doc.edit_uv(UvAction::Scale,.64f);
+ doc.edit_uv(UvAction::Rotate,.24f);
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"A scaled and rotated chart validates");
+ const auto target=*doc.frame().state->uv->mesh;
+ size_t checkpoints=0;
+ const auto world=scene.world_matrix(object.id);
+ const auto direct=detail::reparameterize_paired_bake(object,target,world,[&]{++checkpoints;return false;});
+ const auto total=checkpoints;
+ size_t poll=0;
+ check(total>1&&refuses([&]{detail::reparameterize_paired_bake(object,target,world,[&]{return ++poll>=total/2;});})&&
+       poll>=total/2&&scene.encode()==exact,"Mid-transfer cancellation preserves the source project and both original maps");
+ doc.end_uv(true);
+ const auto native=folder/"charted.dsculpt";
+ doc.save_async(native).get();ready();
+ const auto published=doc.copy_scene();
+ const auto &next=*published.active().painted;
+ const auto &after=*next.baked();
+ check(next.mesh().uv==target.uv&&next.mesh().uv!=mesh.uv&&after.resolved_normal_override&&
+       next.encode()==direct.paint->encode()&&Scene::load(native).encode()==published.encode(),
+       "Ordered Save publishes the changed chart with both resolved maps and exact native reopen");
+ check(next.layers().back().id==layer&&next.layers().back().name==paint.layers().back().name&&
+       next.active_layer()==paint.active_layer()&&published.active().retopology==object.retopology&&
+       published.active().bake_recipe==object.bake_recipe,
+       "UV Apply keeps the editable layer IDs, active layer, retopology guide and Bake recipe");
+
+ const auto old_tangents=tangent_corners(mesh),new_tangents=tangent_corners(next.mesh());
+ const auto new_padding=detail::EmissionExportAccess::writable_padding(next);
+ const auto weighted_bytes=[&](std::array<double,2> uv,const auto &read){
+  const double x=uv[0]*resolution-.5,y=uv[1]*resolution-.5;
+  const int ix=int(std::floor(x)),iy=int(std::floor(y));
+  double value=0;
+  for(int dy=0;dy<2;++dy)for(int dx=0;dx<2;++dx){
+   const auto at=size_t(std::clamp(iy+dy,0,int(resolution)-1))*resolution+
+                        std::clamp(ix+dx,0,int(resolution)-1);
+   const auto owner=old_padding[at]<0?at:size_t(old_padding[at]);
+   value+=(dx?x-ix:1-(x-ix))*(dy?y-iy:1-(y-iy))*read(owner);
+  }
+  return value;
+ };
+ size_t checked=0,edited=0,missing=0;
+ double maximum=0;
+ for(size_t at=0;at<new_padding.size();++at){
+  if(new_padding[at]!=int32_t(at))continue;
+  const auto [face,bary]=detail::EmissionExportAccess::writable_sample(next,at);
+  if(std::ranges::min(bary)<.12f)continue;
+  std::array<double,2> original_uv{};
+  bool changed=false;
+  for(size_t k=0;k<3;++k){
+   const auto xy=mesh.uv[mesh.indices[3*face+k]];
+   changed|=xy!=next.mesh().uv[next.mesh().indices[3*face+k]];
+   for(size_t axis=0;axis<2;++axis)original_uv[axis]+=double(xy[axis])*bary[k];
+  }
+  const auto expected_coverage=weighted_bytes(original_uv,[&](size_t i){return before.coverage[i];});
+  const auto expected_mask=weighted_bytes(original_uv,[&](size_t i){return paint.pixel(layer,i%resolution,i/resolution).data[13];});
+  if(std::abs(expected_coverage-after.coverage[at])>.51||
+     std::abs(expected_mask-next.pixel(layer,at%resolution,at/resolution).data[13])>.51)
+    throw std::runtime_error("UV coverage and editable protection mask do not match the source footprint");
+  const auto from=tangent_frame(mesh,old_tangents,face,bary),to=tangent_frame(next.mesh(),new_tangents,face,bary);
+  const std::array old_images{&before.maps.normal,&before.maps.mtoon_normal};
+  const std::array new_images{&after.maps.normal,&after.maps.mtoon_normal};
+  for(size_t role=0;role<old_images.size();++role){
+   const auto rgb=sample(*old_images[role],original_uv);
+   const auto expected=from.to_world({float(rgb[0]*2-1),float(rgb[1]*2-1),float(rgb[2]*2-1)});
+   const auto *rgba=new_images[role]->rgba.data()+4*at;
+   const auto actual=to.to_world({rgba[0]/127.5f-1,rgba[1]/127.5f-1,rgba[2]/127.5f-1});
+   maximum=std::max(maximum,error(vc(expected),actual));
+  }
+  ++checked;edited+=changed;missing+=after.coverage[at]==0;
+ }
+ std::cout<<"PAIRED_BAKE_UV samples="<<checked<<" changed_chart="<<edited<<" zero_material="<<missing
+          <<" max_component_error="<<maximum<<'\n';
+ check(checked>200&&edited>40&&missing>0&&maximum<.02,"Both normal directions match their ordered source chart, including zero material coverage");
+ const auto exported=folder/"charted-editable.glb";
+ doc.export_asset(exported,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(exported).encode()==published.encode()&&doc.undo()&&doc.copy_scene().encode()==exact&&
+       doc.redo()&&doc.copy_scene().encode()==published.encode(),"Editable GLB and Undo/Redo reproduce both exact UV endpoints");
+}
+
 void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
  auto f=fixture(legacy,posed);auto mesh=f.scene.object(f.source).deformation->preview(f.scene.object(f.source).painted->mesh());
  const auto first=target(f.scene,mesh,legacy);ObjectBakeSettings options;options.prepare_normals=true;options.normal_error=.03f;options.front_mm=options.back_mm=300;options.ao_samples=0;options.padding=0;
@@ -667,6 +773,12 @@ void run_case(bool legacy,bool posed,const std::filesystem::path &folder){
 }
 #include "source-prepared-normal-public.hpp"
 int main(int argc,char **argv)try{
+ if(argc==4&&std::string_view(argv[1])=="--paired-bake-uv"){
+  std::filesystem::create_directories(argv[3]);
+  paired_bake_uv(argv[2],argv[3]);
+  std::cout<<"PASS "<<checks<<" paired Bake UV controls\n";
+  return 0;
+ }
  if(argc==4&&std::string_view(argv[1])=="--resolved-bake-editing"){
   std::filesystem::create_directories(argv[3]);
   resolved_bake_editing(argv[2],argv[3]);

@@ -12,6 +12,7 @@
 #include "native-paint-model.hpp"
 #include "canonical-paint-native.hpp"
 #include "source4-baked.hpp"
+#include "retopo-transfer.hpp"
 #include <new>
 #include "document-transaction.hpp"
 namespace dome {
@@ -330,10 +331,24 @@ void Document::process_uv_transfer(FileJob &job) {
   auto binding=source.material_bindings;
   const bool source_bake=source.painted->source_sampling_prepared()&&source.painted->baked()&&
       source.appearance&&binding&&binding->normal_frames&&!own_corners&&!source.texture_sets;
-  if(!changed&&((binding&&binding->canonical_attributes)||source_bake)){
+  const auto &baked=source.painted->baked();
+  const bool paired_bake=binding&&binding->has_mtoon&&!binding->normal_frames&&baked&&
+      !source.appearance&&!source.texture_sets&&!source.polygon&&
+      baked->normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
+      !baked->maps.mtoon_normal.rgba.empty();
+  if(!changed&&((binding&&binding->canonical_attributes)||source_bake||paired_bake)){
     // Finishing an untouched workspace is a genuine no-op. It must not enter
     // an atlas transfer that lacks this separate normal-role interpretation.
     painted=source.painted;deformation=source.deformation;appearance=source.appearance;
+  }else if(paired_bake){
+    if(uv_modified){
+      auto transferred=detail::reparameterize_paired_bake(source,target,
+          job.scene.world_matrix(source.id),cancelled);
+      painted=std::move(transferred.paint);
+      binding=std::move(transferred.binding);
+    }else painted=source.painted->reparameterize(target,cancelled);
+    if(source_aware)deformation=detail::normal_frame_remap_deformation(source.deformation,old,target,*map,cancelled);
+    appearance=source.appearance;
   }else if(canonical_paint){
     PaintSamplingLimits limits;limits.cancelled=cancelled;
     auto retained=detail::CanonicalPaintSampling::create(job.scene,job.object,target,*map,limits);
