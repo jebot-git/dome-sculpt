@@ -109,12 +109,15 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   }else mesh=surface_mesh(*source.volume,cancelled);
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   const auto &original_paint = source.painted;
-  const bool transfer_paint = source.mesh_active && original_paint && !source.appearance &&
-      !source.material_bindings && !source.texture_sets && (!source.polygon || !source.polygon->colors) &&
-      original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
-      !original_paint->source_maps() && !original_paint->paint_sampling_domain() &&
-      !original_paint->color_projection() && !original_paint->normal_projection() &&
+  const bool standalone = source.mesh_active && original_paint && !source.texture_sets &&
+      (!source.polygon || !source.polygon->colors) && !original_paint->paint_sampling_domain() &&
+      !original_paint->color_projection() && !original_paint->normal_projection();
+  const bool native_paint = standalone && !source.appearance && !source.material_bindings &&
+      !original_paint->source_maps() && original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
       detail::TextureSetPaintAccess::has_authored_layers(*original_paint);
+  const bool imported_pbr = standalone && source.appearance && source.material_bindings &&
+      !source.material_bindings->has_mtoon && !source.material.toon && original_paint->source_maps();
+  const bool transfer_paint = native_paint || imported_pbr;
   const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
   RemeshOptions options;options.target_length=world_edge_mm*.001f;
   options.maximum_projection_distance=options.target_length*.6f;options.cancelled=cancelled;
@@ -191,7 +194,8 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     detail::RetopoTransfer transfer(*posed_paint, mesh, world, budget,
         {result.source_charts, target_charts, options.maximum_projection_distance},
         detail::evaluates_geometry(source.deformation.get()));
-    detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer);
+    detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer,
+        false, nullptr, imported_pbr ? &source : nullptr);
   }
   // Construct every heavy value before mutating even a detached caller. Keep
   // the original source and its complete pose/paint/material/placement intact.

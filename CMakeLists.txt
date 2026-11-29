@@ -5663,6 +5663,11 @@ if(BUILD_TESTING)
   add_test(NAME retopology-imported-bake-resize COMMAND dome-sculpt-texture-set-source-export-test
     --imported-retopology-resize ${CMAKE_CURRENT_BINARY_DIR}/retopology-imported-bake-resize)
   set_tests_properties(retopology-imported-bake-resize PROPERTIES TIMEOUT 400)
+  foreach(mode imported-remesh imported-remesh-bake)
+    add_test(NAME isotropic-${mode} COMMAND dome-sculpt-texture-set-source-export-test
+      --${mode} ${CMAKE_CURRENT_BINARY_DIR}/isotropic-${mode})
+    set_tests_properties(isotropic-${mode} PROPERTIES TIMEOUT 400)
+  endforeach()
   foreach(case painted tinted unprepared mixed-hdr mixed-ldr resize)
     add_test(NAME retopology-imported-mtoon-${case} COMMAND dome-sculpt-texture-set-source-export-test
       --imported-mtoon ${CMAKE_CURRENT_BINARY_DIR}/retopology-imported-mtoon-${case} ${case})

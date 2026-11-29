@@ -10,6 +10,7 @@
 #include "dome/normal-preparation.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/import-authoring.hpp"
+#include "dome/polygon-scene.hpp"
 #include "dome/projection.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/retopo-authoring.hpp"
@@ -2118,6 +2119,12 @@ void recipe_reference_remap(bool prepared) {
  refuses([&]{Scene::decode(forged);},"Shared polygon sampling rejects a different geometric recipe");
 
 }
+Image read_embedded_gltf_image(const cgltf_texture_view &texture) {
+ const auto *view=texture.texture&&texture.texture->image?texture.texture->image->buffer_view:nullptr;
+ const auto *png=view?cgltf_buffer_view_data(view):nullptr;
+ if(!png)throw std::runtime_error("Portable material image is not embedded");
+ return decode_projection_png({png,view->size});
+}
 size_t check_native_mikk_glb(const char *path, const Mesh &rest, const DeformationState *deformation=nullptr) {
  cgltf_options options{};
  cgltf_data *raw=nullptr;
@@ -2227,7 +2234,7 @@ void export_mirrored_mikk() {
  std::cout<<"MIKK_EXPORT native_vertices=5 portable_vertices=6 endpoints=2\n";
 }
 
-detail::GltfDocument imported_retopo_input(bool transformed_normal) {
+detail::GltfDocument imported_retopo_input(bool transformed_normal, bool remesh = false) {
  const auto bytes=source_color_fixture::bytes();
  const size_t json_size=word(bytes,12);
  detail::GltfDocument input;
@@ -2235,9 +2242,9 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal) {
  input.binary.assign(bytes.begin()+28+json_size,bytes.end());
  auto &attributes=input.json["meshes"][0]["primitives"][0]["attributes"];
  const std::array<float,8> alternate{.83f,.67f,.07f,.8f,.14f,.1f,.94f,.2f};
- const auto append_uv=[&] {
+ const auto append_uv=[&](const std::array<float,8> &coordinates) {
   const auto start=input.binary.size();
-  for(float value:alternate){
+  for(float value:coordinates){
    const auto bits=std::bit_cast<uint32_t>(value);
    for(size_t b=0;b<4;++b)input.binary.push_back(uint8_t(bits>>(8*b)));
   }
@@ -2249,7 +2256,8 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal) {
   accessors.push_back({{"bufferView",id},{"componentType",5126},{"count",4},{"type","VEC2"}});
   return index;
  };
- attributes["TEXCOORD_1"]=append_uv();
+ attributes["TEXCOORD_1"]=append_uv(alternate);
+ if(remesh) attributes["TEXCOORD_2"]=append_uv({.14f,.38f,.69f,.11f,.92f,.63f,.32f,.85f});
  auto &material=input.json["materials"][0];
  auto &pbr=material["pbrMetallicRoughness"];
  pbr["baseColorTexture"]={{"index",0},{"texCoord",1},{"extensions",{{"KHR_texture_transform",{{"offset",{.12f,-.09f}},{"rotation",.23f},{"scale",{.8f,.65f}}}}}}};
@@ -2264,6 +2272,11 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal) {
  material["emissiveFactor"]={.75f,.3f,.1f};
  material["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"]=6;
  material["doubleSided"]=true;
+ if(remesh){
+  pbr["baseColorTexture"]["texCoord"]=2;
+  material["alphaMode"]="MASK";
+  material["alphaCutoff"]=.43f;
+ }
  input.json["extensionsUsed"]={"KHR_texture_transform","KHR_materials_emissive_strength"};
  input.json["meshes"][0]["weights"]={.8f};
  input.json["nodes"][0]["matrix"]={-1.05,0,0,0,0,.86,0,0,0,0,1.07,0,.03,.06,.09,1};
@@ -2271,8 +2284,8 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal) {
  return input;
 }
 
-void retopology_imported_pbr(bool prior_bake=false,bool resize=false) {
- detail::write_glb(imported_retopo_input(prior_bake),"original-import.glb");
+void retopology_imported_pbr(bool prior_bake=false,bool resize=false,bool remesh=false) {
+ detail::write_glb(imported_retopo_input(prior_bake,remesh),"original-import.glb");
  ImportAuthoringOptions options;options.paint_resolution=64;options.prepare_texture_atlas=true;
  auto imported=prepare_authoring_import(Scene{},"original-import.glb",options);
  check(imported.objects.size()==1,"The real GLB authoring entry point imports one posed PBR object");
@@ -2287,7 +2300,7 @@ void retopology_imported_pbr(bool prior_bake=false,bool resize=false) {
  const auto &rest=guide.painted->mesh();
  const auto &maps=*guide.painted->source_maps();
  check(guide.appearance&&guide.material_bindings->normal_frames&&guide.deformation&&
-       guide.deformation->morph_weights[0]>.7f&&maps.color.texcoord!=0&&maps.color.image&&maps.normal.image&&
+       guide.deformation->morph_weights[0]>.7f&&maps.color.texcoord==(remesh?2:1)&&maps.color.image&&maps.normal.image&&
        maps.occlusion.image&&maps.metal_rough.image&&maps.emission.image&&guide.material.emissive[0]>1,
        "Authentic import retains independent sampling roles, authored frames, morph and physical radiance");
  guide.painted->add_layer("Imported editable pigment");
@@ -2325,31 +2338,43 @@ void retopology_imported_pbr(bool prior_bake=false,bool resize=false) {
 
  Document document;
  document.replace(scene);ready(document);
- document.begin_retopology();
- const auto draft=[&] {
-  check(document.wait_retopology(),"Retopology edit settles");
-  const auto view=document.frame().state->retopology;
-  if(view&&!view->error.empty())throw std::runtime_error(view->error);
- };
- draft();
  const auto to_world=[&](Vec3 p){const auto q=source_world.point({p.x,p.y,p.z});return Vec3{float(q[0]),float(q[1]),float(q[2])};};
- // Trace a quad whose interior crosses the imported triangulation diagonal.
- for(auto corner:geometry.positions){
-  check(document.begin_desktop(),"Desktop gesture admits a point on the imported geometry");
-  Brush pick;pick.from=pick.to=to_world(corner*.84f);pick.radius=.01f;
-  document.stamp_desktop(pick);document.end_desktop();draft();
+ if(remesh){
+  document.begin_triangle_remesh();
+  document.edit_triangle_edge(350);
+  document.end_triangle_remesh(true);
+ }else{
+  document.begin_retopology();
+  const auto draft=[&] {
+   check(document.wait_retopology(),"Retopology edit settles");
+   const auto view=document.frame().state->retopology;
+   if(view&&!view->error.empty())throw std::runtime_error(view->error);
+  };
+  draft();
+  // Trace a quad whose interior crosses the imported triangulation diagonal.
+  for(auto corner:geometry.positions){
+   check(document.begin_desktop(),"Desktop gesture admits a point on the imported geometry");
+   Brush pick;pick.from=pick.to=to_world(corner*.84f);pick.radius=.01f;
+   document.stamp_desktop(pick);document.end_desktop();draft();
+  }
+  document.edit_retopology(RetopoAction::Face);draft();
+  document.end_retopology(true);
  }
- document.edit_retopology(RetopoAction::Face);draft();
- document.end_retopology(true);
  document.save_async("raw-patch.dsculpt").get();ready(document);
  const auto result=document.copy_scene();
  const auto accepted=result.encode();
  const auto &patch=result.active();
- check(patch.retopology&&patch.retopology->source==id&&patch.painted->baked()&&
+ const bool authored_shape=remesh?patch.polygon&&patch.polygon->origin&&patch.polygon->origin->source_object==id:
+    patch.retopology&&patch.retopology->source==id;
+ check(authored_shape&&patch.painted->baked()&&
        !patch.appearance&&!patch.material_bindings&&!result.object(id).visible&&
        result.object(id).appearance->original_bytes==guide.appearance->original_bytes&&
        result.object(id).painted->source_maps()==guide.painted->source_maps(),
        "Apply produces a native Bake and the hidden guide retains its authentic images and original GLB");
+ if(remesh)
+  check(!patch.deformation&&patch.painted->mesh().indices.size()>geometry.indices.size()&&
+        patch.material.alpha==Material::AlphaMode::Mask&&patch.material.alpha_cutoff==.43f&&patch.material.double_sided,
+        "Isotropic remesh builds new posed topology with original mask cutoff and sidedness");
  if(prior_bake)
   check(result.object(id).painted->baked()==guide.painted->baked()&&
         result.object(id).painted->source_sampling_original()==guide.painted->source_sampling_original(),
@@ -2475,9 +2500,25 @@ void retopology_imported_pbr(bool prior_bake=false,bool resize=false) {
     }
    }
    const auto *normal_pixel=baked.maps.normal.rgba.data()+at*4;
-   const auto local=tangent_frame(target,target_tangents,c/3,{wa,wb,wc}).to_world(
-       {normal_pixel[0]*2.f/255-1,normal_pixel[1]*2.f/255-1,normal_pixel[2]*2.f/255-1});
-   min_dot=std::min(min_dot,dot(expected,unit(target_world.normal({local.x,local.y,local.z}))));
+   const Vec3 encoded{normal_pixel[0]*2.f/255-1,normal_pixel[1]*2.f/255-1,normal_pixel[2]*2.f/255-1};
+   Vec3 shaded;
+   if(remesh){
+    Vec3 n,t,b;
+    const std::array weights{wa,wb,wc};
+    const float hand=target_world.orientation()==AffineOrientation::Reversing?-1.f:1.f;
+    for(size_t k=0;k<3;++k){
+     const auto normal=target.normals[target.indices[c+k]];
+     const auto tangent=target_tangents[c+k];
+     const auto wn=unit(target_world.normal({normal.x,normal.y,normal.z}));
+     const auto wt=unit(target_world.direction({tangent[0],tangent[1],tangent[2]}));
+     n+=wn*weights[k];t+=wt*weights[k];b+=cross(wn,wt)*(tangent[3]*hand*weights[k]);
+    }
+    shaded=normalized(t*encoded.x+b*encoded.y+n*encoded.z);
+   } else {
+    const auto local=tangent_frame(target,target_tangents,c/3,{wa,wb,wc}).to_world(encoded);
+    shaded=unit(target_world.normal({local.x,local.y,local.z}));
+   }
+   min_dot=std::min(min_dot,dot(expected,shaded));
    peak=std::max(peak,radiance[0]);
    ++samples;
   }
@@ -2493,6 +2534,53 @@ void retopology_imported_pbr(bool prior_bake=false,bool resize=false) {
  check_native_mikk_glb("raw-standard.glb",target);
  check_native_mikk_glb("raw-editable.glb",target);
  check(Scene::load("raw-editable.glb").encode()==accepted,"Editable GLB restores the complete imported-source project");
+ if(remesh){
+  cgltf_options options{};
+  cgltf_data *data=nullptr;
+  check(cgltf_parse_file(&options,"raw-standard.glb",&data)==cgltf_result_success,
+        "An independent GLB reader opens the standard remesh export");
+  const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> owner(data,cgltf_free);
+  check(cgltf_load_buffers(&options,data,"raw-standard.glb")==cgltf_result_success&&
+        cgltf_validate(data)==cgltf_result_success&&data->meshes_count==1&&data->meshes[0].primitives_count==1,
+        "The portable file contains the one visible remeshed primitive");
+  const auto &material=*data->meshes[0].primitives[0].material;
+  check(material.alpha_mode==cgltf_alpha_mode_mask&&material.alpha_cutoff==.43f&&material.double_sided&&
+        material.pbr_metallic_roughness.base_color_texture.texture&&
+        material.pbr_metallic_roughness.metallic_roughness_texture.texture&&material.normal_texture.texture&&
+        material.occlusion_texture.texture&&material.emissive_texture.texture&&
+        material.has_emissive_strength&&material.emissive_strength.emissive_strength>1,
+        "Standard GLB has projected PBR images, HDR strength, mask cutoff and sidedness");
+  const auto base=read_embedded_gltf_image(material.pbr_metallic_roughness.base_color_texture);
+  const auto orm=read_embedded_gltf_image(material.pbr_metallic_roughness.metallic_roughness_texture);
+  const auto normal=read_embedded_gltf_image(material.normal_texture);
+  const auto emission=read_embedded_gltf_image(material.emissive_texture);
+  check(base.rgba.size()==4*baked.coverage.size()&&orm.rgba.size()==base.rgba.size()&&
+        normal.rgba.size()==base.rgba.size()&&emission.rgba.size()==base.rgba.size(),
+        "Embedded portable images use the writable atlas dimensions");
+  int color_error=0,normal_error=0;
+  float emission_error=0;
+  size_t pixels=0;
+  for(size_t i=0;i<baked.coverage.size();++i){
+   if(baked.coverage[i]!=255)continue;
+   ++pixels;
+   const auto absolute=baked.emission_field->texel(i).absolute;
+   for(size_t k=0;k<4;++k){
+    const auto at=4*i+k;
+    color_error=std::max({color_error,std::abs(int(base.rgba[at])-baked.maps.color.rgba[at]),
+                         std::abs(int(orm.rgba[at])-baked.maps.metal_rough.rgba[at])});
+    normal_error=std::max(normal_error,std::abs(int(normal.rgba[at])-baked.maps.normal.rgba[at]));
+    if(k<3){
+     const float physical=srgb_to_linear(emission.rgba[at]/255.f)*material.emissive_factor[k]*
+         material.emissive_strength.emissive_strength;
+     emission_error=std::max(emission_error,std::abs(physical-absolute[k]));
+    }
+   }
+  }
+  check(pixels>100&&color_error<=1&&normal_error<=1&&emission_error<.025f,
+        "Decoded GLB images preserve covered color, ORM and normal bytes and HDR emissive radiance");
+  std::cout<<"IMPORTED_REMESH_EXPORT pixels="<<pixels<<" color_orm_byte_error="<<color_error
+           <<" normal_byte_error="<<normal_error<<" emission_error="<<emission_error<<'\n';
+ }
  if(resize){
   check(document.can_resize_native_paint(),"The genuine native Bake keeps the patch resize control enabled");
   ImportDriver hand(document);
@@ -2624,19 +2712,13 @@ PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &pa
          "Independent accessor tangent and handedness agree with the patch derivatives");
   }
  }
- const auto read_image=[](const cgltf_texture_view &texture){
-  const auto *view=texture.texture&&texture.texture->image?texture.texture->image->buffer_view:nullptr;
-  const auto *png=view?cgltf_buffer_view_data(view):nullptr;
-  if(!png)throw std::runtime_error("Portable material image is not embedded");
-  return decode_projection_png({png,view->size});
- };
  const auto shade_index=extension.at("shadeMultiplyTexture").at("index").get<size_t>();
  if(shade_index>=data->textures_count)throw std::runtime_error("Portable MToon shade texture index is out of range");
  cgltf_texture_view shade{};
  shade.texture=&data->textures[shade_index];
- PortableRetopoImages images{read_image(core.pbr_metallic_roughness.metallic_roughness_texture),
-         read_image(toon.pbr_metallic_roughness.base_color_texture),read_image(toon.normal_texture),
-         read_image(toon.emissive_texture),read_image(shade)};
+ PortableRetopoImages images{read_embedded_gltf_image(core.pbr_metallic_roughness.metallic_roughness_texture),
+         read_embedded_gltf_image(toon.pbr_metallic_roughness.base_color_texture),read_embedded_gltf_image(toon.normal_texture),
+         read_embedded_gltf_image(toon.emissive_texture),read_embedded_gltf_image(shade)};
  if(baked_normal&&ink){
   images.mtoon_normal_error=typed.at("extras").at("domeSculptMToonPaint").at("maximumNormalErrorRadians").get<double>();
   const auto &authored=binding.roles[size_t(MToonSlot::Normal)].image;
@@ -2658,7 +2740,7 @@ PortableRetopoImages check_portable_retopo_mtoon(const std::filesystem::path &pa
         evidence.at("units")=="native-linear-radiance"&&evidence.at("errorDomain")=="mesh-uv-triangles",
         "The variant identifies its own authored radiance proof over the emitted UVs");
   images.mtoon_filter_error=evidence.at("betweenTexelErrorBound").get<double>();
-  images.core_emission=read_image(core.emissive_texture);
+  images.core_emission=read_embedded_gltf_image(core.emissive_texture);
   if(core.emissive_texture.has_transform)
    std::copy_n(core.emissive_texture.transform.offset,2,images.core_emission_offset.begin());
   const auto &authored=binding.roles[size_t(MToonSlot::Emission)].image;
@@ -3573,6 +3655,13 @@ int main(int argc,char **argv)try {
   std::filesystem::current_path(argv[2]);
   retopology_imported_pbr(mode!="--imported-retopology",mode=="--imported-retopology-resize");
   std::cout<<"PASS "<<checks<<" imported material retopology checks\n";
+  return 0;
+ }
+ if(argc==3&&(mode=="--imported-remesh"||mode=="--imported-remesh-bake")) {
+  std::filesystem::create_directories(argv[2]);
+  std::filesystem::current_path(argv[2]);
+  retopology_imported_pbr(mode=="--imported-remesh-bake",false,true);
+  std::cout<<"PASS "<<checks<<" imported PBR remesh checks\n";
   return 0;
  }
  if(argc==4&&mode=="--imported-mtoon") {
