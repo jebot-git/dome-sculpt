@@ -1,0 +1,204 @@
+{
+  "date": "2026-11-29",
+  "product": "cb8cb33352ab0851033ca908f058235a898e5dc0",
+  "canonical_domed": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Native static paired material-set Bake with common tangent axes, independent or constant intrinsic sources, fractional coverage, authored paint and independent physical radiance. Varying intrinsic inputs use static clamp-linear UV0 filtering.",
+  "arc_release": {
+    "device": "Intel Arc A770",
+    "backend": "oneAPI Level Zero",
+    "application_sha256": "d82b7dfa973ab9115b7b48edac5b068cba4c47b88011cfd456708f8159290d15",
+    "passed": 26,
+    "seconds": 13.53,
+    "tests": [
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "retopology-float-mtoon-affine-ui-fixture",
+      "texture-set-paired-bake-projection",
+      "native-paired-bake-donor",
+      "retopology-imported-mtoon-resize",
+      "refined-mtoon-paired-glb",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "dome-sculpt-texture-set-source-export",
+      "retopology-mixed-float-normal-mtoon-native",
+      "texture-set-mtoon-independent-paint",
+      "dome-sculpt-texture-set-baked-resolution",
+      "retopology-imported-mtoon-painted",
+      "retopology-imported-mtoon-mixed-hdr",
+      "texture-set-paired-bake-standard-glb",
+      "retopology-float-mtoon-native",
+      "retopology-imported-mtoon-mixed-ldr",
+      "dome-sculpt-texture-set-export",
+      "texture-set-retained-hdr-editable",
+      "texture-set-mtoon-varying-alpha",
+      "texture-set-retained-hdr-standard",
+      "retopology-baked-mtoon-native",
+      "retopology-imported-mtoon-tinted",
+      "cpu-production-config-refused",
+      "texture-set-mtoon-derivative-tangent",
+      "application-missing-gpu"
+    ],
+    "log_sha256": "1703dfd7f6a77aa573a38ae7b8f32716af56d23ea4af1af61ec6e7fc909bb926"
+  },
+  "headless_numerical_reference": {
+    "passed": 26,
+    "seconds": 10.5,
+    "tests": [
+      "retopology-mixed-float-normal-mtoon-affine-ui-fixture",
+      "retopology-float-mtoon-affine-ui-fixture",
+      "retopology-baked-mtoon-affine-ui-fixture",
+      "texture-set-paired-bake-projection",
+      "retopology-imported-mtoon-resize",
+      "dome-sculpt-texture-set-source-export",
+      "retopology-mixed-float-normal-mtoon-native",
+      "dome-sculpt-texture-set-baked-resolution",
+      "texture-set-mtoon-independent-paint",
+      "retopology-imported-mtoon-mixed-hdr",
+      "refined-mtoon-paired-glb",
+      "dome-sculpt-texture-set-baked-mtoon-resolution",
+      "texture-set-mtoon-varying-alpha",
+      "retopology-float-mtoon-native",
+      "texture-set-retained-hdr-standard",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-painted",
+      "texture-set-paired-bake-standard-glb",
+      "dome-sculpt-texture-set-export",
+      "native-paired-bake-donor",
+      "retopology-imported-mtoon-tinted",
+      "retopology-baked-mtoon-native",
+      "texture-set-retained-hdr-editable",
+      "texture-set-mtoon-derivative-tangent",
+      "cpu-reference-install-refused",
+      "cpu-production-config-refused"
+    ],
+    "log_sha256": "3d34a8eea03e93fff47e2fd7756ee489161e7b6625418e2fe2273b96bdf2ec22"
+  },
+  "outputs": {
+    "members-standard.glb": {
+      "sha256": "96ea33508968b9790754afad7e8737795cd2d35d59e1d3e7103d89434da7ceb8",
+      "errors": 0,
+      "warnings": 0
+    },
+    "members-editable.glb": {
+      "sha256": "36d09c5cc8195137a9192152ac1f43a7a8316d65011f045a221d18fcbd3bd3a7",
+      "errors": 0,
+      "warnings": 0
+    },
+    "members-nonportable-editable.glb": {
+      "sha256": "5a65fd0d233463e03dd71e9bda1b3343a7b6f3e0f50e429ad235ace42ed18aba",
+      "errors": 0,
+      "warnings": 0
+    }
+  },
+  "khronos": {
+    "version": "2.0.0-dev.3.10",
+    "report_sha256": "b3c2c0ed52440a11bd5c7dab53ac1262bbe57406cd459a86411c24bca3216712"
+  },
+  "independent_members": {
+    "0": {
+      "samples": 1482,
+      "distinct_normals": 1482,
+      "normal_error_radians": {
+        "core_pbr": 0.00429914,
+        "mtoon": 0.00621182
+      },
+      "certified_radians": {
+        "core_pbr": 0.008902598423089733,
+        "mtoon": 0.01217645972858791
+      },
+      "absolute_radiance_error": {
+        "core_pbr": 2.38419e-07,
+        "mtoon": 2.38419e-07
+      },
+      "native_radiance_peak": {
+        "core_pbr": 2.116,
+        "mtoon": 2.528
+      }
+    },
+    "1": {
+      "samples": 1482,
+      "distinct_normals": 1482,
+      "normal_error_radians": {
+        "core_pbr": 0.00512181,
+        "mtoon": 0.00573589
+      },
+      "certified_radians": {
+        "core_pbr": 0.01004511806113475,
+        "mtoon": 0.01065485781591384
+      },
+      "absolute_radiance_error": {
+        "core_pbr": 4.76837e-07,
+        "mtoon": 4.76837e-07
+      },
+      "native_radiance_peak": {
+        "core_pbr": 4.116,
+        "mtoon": 4.528
+      }
+    }
+  },
+  "native_project_sha256": "4435976bc08366de5c052561faf95f2bddd30401a717345560a6384ce48275f4",
+  "standard_refusal_keeps_existing_artifact": true,
+  "editable_restores_nonportable_member": true,
+  "headless_cross_comparison": {
+    "standard_sha256": "7a6e39891d2a5a87571792b58b6226def8620297f3dbd64d9b7ed81e59c93e5b",
+    "editable_and_native_files_byte_identical": true,
+    "binary_views_with_changes": 1,
+    "changed_png_components": 10,
+    "maximum_png_component_code_difference": 1,
+    "changed_png_size": [
+      256,
+      256
+    ]
+  },
+  "wayland": {
+    "checks": 8,
+    "report_sha256": "35bea000ff117b2a2d13a928f468c0573f5999be37ba0a59111d88b94167dece",
+    "normal_raster_dispatches": 14,
+    "byte_identical_to_worker": true,
+    "ctrl_w_exact_cancel": true
+  },
+  "openxr": {
+    "checks": 7,
+    "report_sha256": "b6ecc88986917c3e993c6754396423dc1ccf333248e4b7747a454004578aca3d",
+    "tracking": "synthetic stable controller actions",
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames": 160,
+    "balanced_stereo_acquisitions": 276,
+    "byte_identical_to_worker": true,
+    "unchanged_project": true,
+    "normal_raster_dispatches": 14,
+    "runtime_sha256": "f8932a937b1a0d469106e8001001be349ad66ba9ea5523ff1d78dfd5f1a77a1a"
+  },
+  "cli": {
+    "normal_raster_dispatches": 14,
+    "byte_identical_to_worker": true
+  },
+  "scoped_sanitizers": {
+    "host_translation_units": [
+      "src/export.cpp",
+      "src/texture-set-export.cpp",
+      "src/mtoon-normal-raster.cpp",
+      "tests/key-mirror-refinement.cpp"
+    ],
+    "headless_also_instruments": "src/paint-composite-cpu.cpp",
+    "arc_asan_ubsan_sha256": "4c68fbfc449bb2fb6dc601eaa7b689d391aa4891db5662b120db2d17d8b905a4",
+    "headless_asan_ubsan_lsan_sha256": "4c68fbfc449bb2fb6dc601eaa7b689d391aa4891db5662b120db2d17d8b905a4"
+  },
+  "vendors": {
+    "compile_only": [
+      "export.cpp",
+      "texture-set-export.cpp",
+      "vrm1-export.cpp",
+      "mtoon-normal-raster.cpp",
+      "paint-composite-gpu.cu"
+    ],
+    "cuda_raster_log_sha256": "6321f418283a38bb8f735dd2d972d31f06223e13a88650ddbb0403de20701098",
+    "rocm_raster_log_sha256": "7991b1f522855bdc78626a15b149caef90c4fd59a66ed3e5801ce7381e4eaedd",
+    "positive_execution": false
+  },
+  "remaining": [
+    "Prepared imported material-set paired Bake export",
+    "Live texture animation and arbitrary tangent frames",
+    "Physical OpenXR and positive AMD/NVIDIA workloads"
+  ]
+}

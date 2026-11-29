@@ -190,9 +190,19 @@ The exporter assigns the Core PBR and MToon 1.0 maps to separate materials on
 the same tangent frame and certifies the sampled output domain. The fixture
 covers aligned and independently sized clamp-linear grids and exact native
 recovery through Editable GLB. Standard export refuses unrepresentable
-directions atomically. Animated or deformed sources, arbitrary frames and
-paired material-set portability remain open.
+directions atomically. Animated or deformed sources and arbitrary frames
+remain open.
 [Paired Bake Standard GLB evidence](validation/paired-mtoon-standard-glb-20261129.json)
+
+For eligible native material collections, Standard GLB carries each paired
+Bake as a Core PBR default and an independent MToon variant on the same
+primitive. Both materials retain their own normal and FLOAT radiance data.
+GPU composition supports independently sized clamp-linear intrinsic normals
+with a common tangent basis. Error checks follow the member's actual
+triangles. Ordinary siblings, ordered membership, and exact authoring data
+are preserved. Prepared imported material-set exporters, arbitrary tangent
+frames and live UV animation still need adapters.
+[Paired material-set GLB evidence](validation/paired-member-standard-glb-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source

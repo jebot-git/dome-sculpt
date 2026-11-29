@@ -401,7 +401,7 @@ refusal when divergent roles would reach a single-role recipient. All 20
 selected Arc Release and 17 headless numerical tests pass, along with scoped
 ASan and UBSan on both builds and LeakSanitizer on the headless reference.
 The four changed Bake translation units compile for CUDA and ROCm. Prepared
-source members, back faces and paired material-set Standard GLB remain open.
+source members and back faces remain open.
 [Paired material-set Bake evidence](validation/paired-member-bake-20261129.json)
 
 Standard GLB exports both normal maps from a static standalone native paired
@@ -421,10 +421,31 @@ passed. Scoped ASan and UBSan passed on both builds, with LeakSanitizer enabled
 for the headless reference. Both changed exporter units compile for CUDA and
 ROCm. Standard export refuses maps outside its error bound before replacing
 an existing file. Editable GLB retains the original normal data and paint for
-those projects. Animated samplers, arbitrary tangent frames, imported and
-material-set paired variants, physical XR and positive vendor hardware runs
-remain open.
+those projects. Animated samplers, arbitrary tangent frames, imported paired
+variants, physical XR and positive vendor hardware runs remain open.
 [Paired Bake Standard GLB evidence](validation/paired-mtoon-standard-glb-20261129.json)
+
+Standard GLB now exports both material views for eligible native material
+sets with a paired Bake. Each emitted primitive retains its own Core PBR
+material, and each paired member points to a separate MToon material in
+the shared `KHR_materials_variants` entry. Both views keep independent
+normals and FLOAT emission on a shared tangent stream. The selected GPU
+composes the normal fields, including independently sized intrinsic
+images. The proof checks only the triangles belonging to that member.
+Ordinary sibling materials keep their original export path. The embedded
+native package retains the precise paired Bake, face assignments and
+editable layers. A member outside the portable envelope causes atomic
+refusal, and Editable GLB retains the native project. Typed VRM keeps its
+existing authored material policy. Independent probing checked 2,964 UV
+locations and found a maximum angular error of 0.006212 radians (0.356
+degrees). Khronos reported zero errors and warnings on the Standard and
+both Editable packages. Wayland, synthetic OpenXR and CLI each emitted
+the same file as the Arc A770 worker. The two test builds each passed 26
+selected tests and scoped sanitizers. The test-only headless normal raster
+differs from Arc by one byte value in ten PNG components. CUDA and ROCm
+compile the new sampler path. Physical headset and positive AMD and NVIDIA
+hardware runs remain open.
+[Paired material-set GLB evidence](validation/paired-member-standard-glb-20261129.json)
 
 New imported paint atlases separate discontinuous RGBA edges, including
 seams with an endpoint inside a connected region. Bake's Prepare source
