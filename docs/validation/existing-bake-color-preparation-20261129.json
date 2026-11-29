@@ -1,0 +1,99 @@
+{
+  "product_commits": [
+    "6bf435be9291da31dc0c45bc5db12ead68f1247c",
+    "c298489ee668775fc6298f486ab156abe971a3d9"
+  ],
+  "scope": "Prepare PBR colors on an imported rig's existing writable atlas while retaining the previous independent-source Bake and all editable paint. Covers legacy colored Bakes with FLOAT or ordinary emission and projected Bakes with separate PBR and MToon normal maps.",
+  "partial_rebake": {
+    "projected_texels": 1806,
+    "texels_retained_after_projection_miss": 2163,
+    "retained_channels": [
+      "coverage",
+      "PBR and MToon normals",
+      "ORM",
+      "FLOAT emission"
+    ],
+    "retained_history": [
+      "sparse paint owners",
+      "original Bake owner",
+      "source rig and shape keys"
+    ],
+    "checks": [
+      "ordered native Save and reopen",
+      "Editable GLB reopen",
+      "exact Undo and Redo",
+      "late cancellation",
+      "reject missing retained appearance provenance"
+    ]
+  },
+  "release": {
+    "arc_a770_broad_passed": 138,
+    "broad_scope": "Preceding optimized oneAPI build before the retained-pose proof-cache refinement and ordinary-emission fixture expansion.",
+    "arc_a770_final_focused_passed": 5,
+    "linked_rig_assertions_per_run": 144,
+    "additional_final_runs": [
+      "Intel UHD 770 oneAPI",
+      "opt-in headless reference",
+      "scoped ASan/UBSan headless reference"
+    ],
+    "production_cpu_configuration_rejected": true
+  },
+  "sanitizers": {
+    "instrumented": [
+      "linked rig fixture",
+      "source UV preparation",
+      "color preparation",
+      "material-binding archive preflight"
+    ],
+    "address_and_undefined_behavior_sanitizers": true,
+    "leak_detection": true,
+    "exit_status": 0
+  },
+  "interactive": {
+    "scope": "Preceding optimized oneAPI product build using the legacy FLOAT-emission project.",
+    "renderer": "Intel Arc A770",
+    "nested_domed_wayland": {
+      "passed": 14,
+      "level_zero_kernel_launches": 83
+    },
+    "synthetic_openxr": {
+      "accept_cancel_focus": {
+        "frames_each": 100,
+        "stereo_acquisitions_each": 172
+      },
+      "level_zero_kernel_launches": {
+        "accept": 67,
+        "cancel": 10,
+        "focus": 10
+      }
+    }
+  },
+  "standard_glb": {
+    "cli_reexport_byte_identical": true,
+    "command_line_level_zero_kernel_launches": 42,
+    "partial_rebake_sha256": "8ecf8dcfb77bde69fdab87f1f47e9e6cf5e3e5ff0cda93d0574c62c15878a7a5"
+  },
+  "validator": {
+    "version": "2.0.0-dev.3.10",
+    "glb_files": 6,
+    "errors": 0,
+    "warning_per_file": "NODE_SKINNED_MESH_NON_ROOT",
+    "extension_outside_validator_scope": "VRMC_materials_mtoon"
+  },
+  "byte_identical_across_four_runs": {
+    "linked-rig-color-rebake.dsculpt": "6943aa7c156d3882e430b54fdcf7fb2fa760048984b3988770a053ae3e5f201e",
+    "linked-rig-color-rebake-editable.glb": "cba4e176e79916227ef08bf8e493aa3838ea58ae2b85fd92a3ae90aeb602cb05",
+    "legacy-colored-bake/linked-rig-colored-input.dsculpt": "16fac5623917620edd060d6baef1cc1ddc4a2d0c77fbf93ff645a65a6ed49a9b",
+    "legacy-colored-bake/linked-rig-colored.dsculpt": "eae30b061e5e04cfba728a154ee45708f735933813c0f0e32307eb461d17f7e4",
+    "legacy-colored-bake/linked-rig-colored-standard.glb": "cd2c65275f0b9e24f10ee1784f6c5822d779caa10fab77c4de4bf72468f99f43",
+    "legacy-colored-bake/linked-rig-colored-editable.glb": "eabf69cbbb24bf1995cade4ad6fde91138ecafa83c7675639a0ab79a7af61c35",
+    "legacy-shared-shade-ldr/linked-rig-colored-input.dsculpt": "f88dc090ebd987ed5d9c5cae6729b1d5afb779e8a5a343ebe21ad52e933f18e2",
+    "legacy-shared-shade-ldr/linked-rig-colored.dsculpt": "9e6501e349f495d39830e241899cd952d649574ef6c534377d508faa42f44204",
+    "legacy-shared-shade-ldr/linked-rig-colored-standard.glb": "9449550072bdb9b4598abde1793fe1261309c1d21ad83808bb013a8ac18bd4b2",
+    "legacy-shared-shade-ldr/linked-rig-colored-editable.glb": "833950736205d695685100532d2020a6aaa9660518384d2838c9102e227e8366"
+  },
+  "remaining": [
+    "Concurrent intrinsic normal preparation",
+    "Physical OpenXR and positive AMD/NVIDIA execution"
+  ]
+}
