@@ -1,0 +1,48 @@
+{
+  "product_commit": "931ff93cbd37d6f87e25c4d2dcd637f6982fb731",
+  "dome_d_fltk_commit": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Prepare colors and project a Bake on the linked pose of an imported VRM1 with COLOR_0, a morph, an editable layer and a projection cage.",
+  "release_oneapi": {
+    "arc_a770_regression_tests_passed": 136,
+    "arc_a770_focused_tests_passed": 6,
+    "linked_rig_fixture_checks_per_device": 31,
+    "devices": ["Intel Arc A770 (renderD129)", "Intel UHD 770 (renderD128)"],
+    "sampled_roles": "The selected GPU resolves original material images into the current atlas. The native project retains the original material and exact sparse editable layer owners.",
+    "posed_projection": "Substantial projection coverage with independent Core PBR and MToon normal images and FLOAT emission. Late cancellation rolls back the preparation, rebake retains the color field, and ordered Save and Undo/Redo preserve exact endpoints."
+  },
+  "headless_reference": {
+    "focused_tests_passed": 4,
+    "production_cpu_configuration_refused": true,
+    "reference_install_refused": true
+  },
+  "matching_native_project": {
+    "runs": ["Arc A770", "UHD 770", "headless test reference"],
+    "sha256": "688bbc8ce4e582b60d5ea4efea65fdf3ddee2c3b55de296944c15766440678b9"
+  },
+  "gpu_requirement": {
+    "compute_backend": "oneAPI Level Zero",
+    "hidden_gpu_refused_modes": ["desktop", "OpenXR", "demo export", "project export"],
+    "hidden_gpu_produced_output": false,
+    "software_opengl_refused_with_compute_gpu_available": ["desktop", "OpenXR"],
+    "software_opengl_produced_output": false
+  },
+  "nested_domed_wayland": {
+    "checks_passed": 14,
+    "level_zero_kernel_launches": 83,
+    "gpu_stages_seen": ["original rig placement", "weighted skin deformation", "source texture sampling", "Bake raster", "cage rays", "Bake projection"],
+    "coverage": "Canonical universal menu, FLTK settings recall, keyboard access, Ctrl+W, ordered Save, exact Undo/Redo, normal client shutdown."
+  },
+  "openxr": {
+    "tracking": "synthetic",
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_per_case": 100,
+    "stereo_acquisitions_per_case": 172,
+    "level_zero_kernel_launches": {"accept": 67, "cancel": 10, "focus_loss": 10},
+    "coverage": "Controller acceptance reproduces the native project exactly. Cancel and focus loss preserve the input project."
+  },
+  "open": {
+    "standard_glb": "The combined result requires a portable adapter for its paired canonical normals. Export rejects the missing canonical export frame before publishing.",
+    "authoring": ["Color preparation over an existing independent source Bake", "Concurrent intrinsic normal preparation"],
+    "device_qualification": ["Physical OpenXR", "Positive CUDA runtime on NVIDIA", "Positive ROCm runtime on AMD"]
+  }
+}
