@@ -164,11 +164,19 @@ intermediate metallicity. Both extremes across the expression weights and
 the full texture filter footprint must meet the error bound. Masked materials
 also require unchanged cutoff membership across that range. Either the
 compact or separately blended HDR path can share this fitted base colour.
-Unrepresentable independent colour responses on intermediate metallic or
-blended materials, a joint independent HDR and colour blend, moving or
-mipmapped varying ORM, interior mask crossings, other painted roles, explicit
-HDR raster transfer, outline lighting, new topology, arbitrary affine
-placement and later pose changes require further work.
+When both paint channels require independent coverage, eligible opaque,
+outline-free dielectric and pure-metal materials export the original and
+three ordered blend passes. Each source expression targets the passes that
+retain its role. A continuous reconstruction bound covers overlap and filter
+edges, and Editable restores both original native paint channels exactly.
+The representation uses stationary linear base RGB and may retain varying
+source emission UVs. It requires linear blending in the published order.
+Competing earlier MToon transparency fails atomically. Independent colour
+responses beyond the fit budget on intermediate metallic or blended
+materials, moving or mipmapped base RGB under both independent paints,
+moving or mipmapped varying ORM, interior mask crossings, other painted
+roles, explicit HDR raster transfer, outline lighting, new topology,
+arbitrary affine placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -193,6 +201,7 @@ placement and later pose changes require further work.
 [VRM 1.0 base colour, shade and HDR paint evidence](validation/vrm1-painted-base-hdr-paint-20261129.json)
 [VRM 1.0 independent base paint and changing source colour evidence](validation/vrm1-independent-base-hdr-paint-20261129.json)
 [VRM 1.0 fitted base colour and opacity expressions evidence](validation/vrm1-fitted-base-hdr-paint-20261129.json)
+[VRM 1.0 overlapping base colour and HDR paint evidence](validation/vrm1-joint-base-hdr-paint-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
