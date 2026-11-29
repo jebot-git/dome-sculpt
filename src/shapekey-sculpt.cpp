@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/shapekey-sculpt.hpp"
+#include "deformation-active.hpp"
+#include "morph-normal-basis.hpp"
+#include "native-paint-sampling.hpp"
 #include "source-frame-skin.hpp"
 namespace dome {
 namespace {
@@ -17,8 +20,9 @@ void ShapeSculptDraft::consume(size_t count,const std::function<bool()> &cancell
 }
 ShapeSculptDraft::ShapeSculptDraft(std::shared_ptr<const PaintedMesh> paint,
  std::shared_ptr<const DeformationState> deformation,size_t target,const RigMatrix &world,
- ShapeSculptOptions options,const std::function<bool()> &cancelled)
- :paint_(std::move(paint)),deformation_(std::move(deformation)),options_(options){
+ ShapeSculptOptions options,const std::function<bool()> &cancelled,
+ const SourceMaterialBindings *material)
+ :paint_(std::move(paint)),deformation_(std::move(deformation)),options_(options),target_(target){
  stop(cancelled);
  if(!paint_||!deformation_||!options.maximum_vertices||options.maximum_vertices>2'000'000||
     !options.maximum_work||options.maximum_work>100'000'000)
@@ -31,14 +35,20 @@ ShapeSculptDraft::ShapeSculptDraft(std::shared_ptr<const PaintedMesh> paint,
  original_=rest.positions;const auto &delta=deformation_->morphs->targets[target].delta;
  for(size_t v=0;v<original_.size();++v){consume(1,cancelled);original_[v]+=delta[v];}
  positions_=original_;coverage_.assign(original_.size(),0);neighbors_.resize(original_.size());
- if(deformation_->skeleton&&deformation_->skin&&(!deformation_->pose.empty()||deformation_->skeleton->inverse_bind_override))
+ if(detail::evaluates_skin(*deformation_))
   joints_=deformation_->skeleton->skin_matrices(deformation_->pose);
- auto posed=preview();world_positions_.reserve(original_.size());world_normals_.reserve(original_.size());
+ normal_origins_=detail::native_paint_normal_origins(rest,material,paint_->paint_sampling_attachment(),cancelled);
+ seam_groups_=detail::morph_seam_groups(original_,normal_origins_,joints_.empty()?nullptr:&*deformation_->skin,cancelled);
+ auto posed=preview(cancelled);world_positions_.reserve(original_.size());world_normals_.reserve(original_.size());
  for(size_t v=0;v<original_.size();++v){consume(1,cancelled);auto p=point(world,posed.positions[v]);auto n=direction(normal,posed.normals[v]);
   if(!finite(p)||!finite(n)||length(n)<1e-10f)throw std::invalid_argument("Shapekey sculpt surface frame is degenerate");
   world_positions_.push_back(p);world_normals_.push_back(normalized(n));
  }
- for(size_t t=0;t<rest.indices.size();t+=3)for(size_t c=0;c<3;++c){consume(1,cancelled);auto a=rest.indices[t+c],b=rest.indices[t+(c+1)%3];neighbors_[a].push_back(b);neighbors_[b].push_back(a);}
+ for(size_t t=0;t<rest.indices.size();t+=3)for(size_t c=0;c<3;++c){
+  consume(1,cancelled);
+  const auto a=representative(rest.indices[t+c]),b=representative(rest.indices[t+(c+1)%3]);
+  neighbors_[a].push_back(b);neighbors_[b].push_back(a);
+ }
  for(auto &row:neighbors_){consume(1,cancelled);std::sort(row.begin(),row.end());row.erase(std::unique(row.begin(),row.end()),row.end());}
  stop(cancelled);
 }
@@ -73,7 +83,13 @@ bool ShapeSculptDraft::stamp(const Brush &brush,const std::function<bool()> &can
   Vec3 displacement;
   if(brush.tool==Tool::Clay||brush.tool==Tool::Carve)displacement=normal*(brush.radius*.15f*(brush.tool==Tool::Clay?1.f:-1.f));
   else if(brush.tool==Tool::Flatten)displacement=normal*(-dot(p-brush.to,normal));
-  else{if(neighbors_[v].empty())continue;Vec3 average;for(auto other:neighbors_[v]){consume(1,cancelled);average+=world_positions_[other];}displacement=average/float(neighbors_[v].size())-p;}
+  else{
+   const auto &neighbors=neighbors_[representative(uint32_t(v))];
+   if(neighbors.empty())continue;
+   Vec3 average;
+   for(auto other:neighbors){consume(1,cancelled);average+=world_positions_[other];}
+   displacement=average/float(neighbors.size())-p;
+  }
   auto next=original_[v]+unpose_delta(v,displacement*weight);
   if(!finite(next)||std::abs(next.x)>1e6f||std::abs(next.y)>1e6f||std::abs(next.z)>1e6f)throw std::invalid_argument("Shapekey sculpt moved outside the native coordinate bounds");
   changed|=next.x!=candidate[v].x||next.y!=candidate[v].y||next.z!=candidate[v].z;
@@ -81,10 +97,16 @@ bool ShapeSculptDraft::stamp(const Brush &brush,const std::function<bool()> &can
  }
  stop(cancelled);positions_.swap(candidate);coverage_.swap(covered);changed_|=changed;return changed;
 }
-Mesh ShapeSculptDraft::preview()const{
- const auto &rest=paint_->mesh();MorphSet target(rest);target.set_target(rest,"Sculpt draft",positions_);
- auto result=target.evaluate(rest,std::array<float,1>{1});
+Mesh ShapeSculptDraft::preview(const std::function<bool()> &cancelled)const{
+ stop(cancelled);
+ const auto &rest=paint_->mesh();MorphSet target(rest);
+ if(changed_)target.set_target(rest,"Sculpt draft",positions_);
+ else target.targets.push_back(deformation_->morphs->targets[target_]);
+ auto result=detail::evaluate_morph(target,rest,std::array<float,1>{1},normal_origins_,
+    joints_.empty()?nullptr:&*deformation_->skin,cancelled);
+ stop(cancelled);
  if(!joints_.empty())result=deform_mesh(result,*deformation_->skin,*deformation_->skeleton,deformation_->pose);
+ stop(cancelled);
  return result;
 }
 } // namespace dome

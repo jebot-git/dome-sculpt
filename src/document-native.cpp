@@ -212,7 +212,8 @@ void Document::native_loop(){
         for(size_t c=0;c<3;++c)for(size_t r=0;r<3;++r)world[c*4+r]*=t.scale;
         world[12]=t.position.x;world[13]=t.position.y;world[14]=t.position.z;
         if(session->affine_world)world=session->affine_world->float_matrix();
-        shape=std::make_unique<ShapeSculptDraft>(o.painted,o.deformation,*session->shape_target,world,ShapeSculptOptions{},cancelled);
+        shape=std::make_unique<ShapeSculptDraft>(o.painted,o.deformation,*session->shape_target,world,
+            ShapeSculptOptions{},cancelled,o.material_bindings.get());
       }
       if(o.mesh_active){
         std::shared_ptr<const Mesh> geometry;
@@ -222,11 +223,11 @@ void Document::native_loop(){
           detail::shape_sculpt_preview(preview,o.id,*session->shape_target);
           query=texture_set_query(preview,preview.object(o.id),session->pbr_view,cancelled);
         }else if(session->affine_world) {
-          auto placed=std::make_shared<Mesh>(shape?shape->preview():detail::native_paint_pose(o,cancelled));
+          auto placed=std::make_shared<Mesh>(shape?shape->preview(cancelled):detail::native_paint_pose(o,cancelled));
           auto frame=detail::placement_frame(working,o.id);detail::place_mesh(*placed,frame,cancelled);
           if(auto positions=source_world_positions(working,o,shape.get(),cancelled))placed->positions=std::move(*positions);
           reflected=frame.orientation()==AffineOrientation::Reversing;geometry=std::move(placed);
-        } else geometry=shape?std::make_shared<const Mesh>(shape->preview()):o.deformation?
+        } else geometry=shape?std::make_shared<const Mesh>(shape->preview(cancelled)):o.deformation?
             std::make_shared<const Mesh>(detail::native_paint_pose(o,cancelled)):
             std::shared_ptr<const Mesh>(o.painted,&o.painted->mesh());
         if(cancelled())throw std::runtime_error("Desktop stroke cancelled");
@@ -352,7 +353,7 @@ void Document::native_loop(){
             if(o.texture_sets){
               query=texture_set_query(preview,preview.object(o.id),session->pbr_view,cancelled);
             }else{
-              auto geometry=shape->preview();auto frame=detail::placement_frame(working,o.id);if(session->affine_world){detail::place_mesh(geometry,frame,cancelled);if(auto positions=source_world_positions(working,o,shape.get(),cancelled))geometry.positions=std::move(*positions);}
+              auto geometry=shape->preview(cancelled);auto frame=detail::placement_frame(working,o.id);if(session->affine_world){detail::place_mesh(geometry,frame,cancelled);if(auto positions=source_world_positions(working,o,shape.get(),cancelled))geometry.positions=std::move(*positions);}
               // Keep the original material and its logical-corner paint stream.
               if(!query_range||geometry.indices.size()!=query_range->count)throw std::logic_error("Shape preview changed its visibility triangle correspondence");
               query=std::make_unique<MaterialSurfaceQuery>(geometry,std::span<const SurfaceRange>(&*query_range,1),cancelled,query_colors,PaintCornerCoordinates{query_paint});

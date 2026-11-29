@@ -1555,7 +1555,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     if(s->action&&right(s->hand)&&frame>=38){
       const bool refined=mirror_method()==3;
       float x=100+420*(refined?.75f:mirror_method()*.5f),y=240;
-      if(frame>=48){x=100+420*(refined?.5f:float(.5+.5*std::log1p(70.)/std::log1p(1e9)));y=320;}
+      if(frame>=48){
+        const bool centred=refined||getenv("DOME_XR_FIXTURE_MIRROR_CENTERED");
+        x=100+420*(centred?.5f:float(.5+.5*std::log1p(70.)/std::log1p(1e9)));y=320;
+      }
       if(frame>=58){x=240;y=400;}
       if(frame>=76){x=mirror_mode()=="cancel"?170:470;y=609;}
       p->pose.position={(x/640-.5f)*.6f,1.56f+(.5f-y/640)*.6f,-.43f};

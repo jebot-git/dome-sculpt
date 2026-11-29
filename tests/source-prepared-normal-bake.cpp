@@ -7,6 +7,7 @@
 #include "dome/bake-recipe.hpp"
 #include "dome/import-image.hpp"
 #include "dome/retopo-authoring.hpp"
+#include "dome/shapekey-sculpt.hpp"
 #include "dome/source-uv-bake.hpp"
 #include "dome/texture-sets.hpp"
 #include "emission-paint-access.hpp"
@@ -864,6 +865,74 @@ void portable_deformable_paired_bake(Scene scene,const std::filesystem::path &fo
  }
 }
 
+void edit_retained_mtoon_shapes(Scene original,const Scene &unsplit,const std::filesystem::path &folder){
+ const auto id=original.active().id;
+ const auto &source=original.active();
+ const auto &rest=source.painted->mesh();
+ const auto binding=source.material_bindings;
+ const auto &origin=*source.deformation;
+ const RigMatrix world{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+ ShapeSculptDraft cut(source.painted,source.deformation,0,world,{}, {},binding.get());
+ ShapeSculptDraft whole(unsplit.active().painted,unsplit.active().deformation,0,world);
+ const auto origins=detail::native_paint_normal_origins(rest,binding.get(),source.painted->paint_sampling_attachment());
+ auto same=[&](std::span<const Vec3> a,std::span<const Vec3> b,float tolerance=0.f){
+  for(size_t v=0;v<origins.size();++v)if(length(a[v]-b[origins[v]])>tolerance)return false;
+  return true;
+ };
+ const auto cut_pose=cut.preview(),whole_pose=whole.preview();
+ check(same(cut_pose.positions,whole_pose.positions)&&same(cut_pose.normals,whole_pose.normals),
+       "The live shape draft starts with the same smooth local frame as the unsplit sculpt");
+ Brush smooth; smooth.from=smooth.to=whole_pose.positions[0];smooth.normal=whole_pose.normals[0];
+ smooth.tool=Tool::Smooth;smooth.radius=.2f;
+ check(cut.stamp(smooth)&&whole.stamp(smooth)&&same(cut.positions(),whole.positions(),1e-7f),
+       "Smooth uses the full original one-ring across the retained cut");
+
+ Scene scene=original.snapshot();
+ auto edit=[&](ShapeKeyAction action,size_t slot,std::string name={}){
+  ShapeKeyEdit command;command.action=action;command.target=slot;command.name=std::move(name);
+  return author_shapekey(scene,id,command);
+ };
+ auto deltas=[&](size_t slot)->const auto &{return scene.active().deformation->morphs->targets[slot].delta;};
+ const auto exact=[](std::span<const Vec3> a,std::span<const Vec3> b){
+  return std::ranges::equal(a,b,[](Vec3 x,Vec3 y){return length(x-y)==0;});
+ };
+ const auto baseline=original.encode();
+ check(edit(ShapeKeyAction::Create,0,"New shape").target==1&&edit(ShapeKeyAction::Rename,1,"Renamed shape").target==1&&
+       scene.active().deformation->morphs->targets[1].name=="Renamed shape"&&edit(ShapeKeyAction::Duplicate,0,"Duplicate exact").target==2&&
+       exact(deltas(0),deltas(2))&&edit(ShapeKeyAction::CaptureMix,0,"Current mix").target==3&&
+       scene.active().deformation->morph_weights==std::vector<float>{1,0,0,0},
+       "Create, Rename, exact Duplicate and Capture Mix edit the retained derivative shape targets");
+ auto mix=scene.snapshot();
+ auto mix_model=*mix.active().deformation;mix_model.morph_weights={0,0,0,1};
+ mix.set_deformation(id,std::move(mix_model));
+ check(exact(mix.preview_surfaces().front().preview_mesh().positions,cut_pose.positions),
+       "Capture Mix reproduces the original evaluated shape");
+ ShapeKeyEdit mirror;mirror.action=ShapeKeyAction::Mirror;mirror.mirror_frames=ShapeKeyMirrorFrames::VertexPositions;
+ mirror.name="Mirror across retained cut";
+ auto reflected=author_shapekey(scene,id,mirror);
+ const auto &before_cut=unsplit.active().deformation->morphs->targets[0].delta;
+ check(reflected.target==4&&same(deltas(4),std::array{before_cut[1],before_cut[0],before_cut[3],before_cut[2]}),
+       "Vertex-position Mirror reflects the shape through unequal seam-copy counts");
+ ShapeKeyEdit replace;replace.action=ShapeKeyAction::Replace;replace.target=1;
+ replace.positions.assign(cut.positions().begin(),cut.positions().end());
+ const auto duplicate=rest.indices[4],first=rest.indices[2];
+ replace.positions[duplicate].z+=.06f;
+ const auto before_replace=scene.encode();
+ check(refuses([&]{author_shapekey(scene,id,replace,[]{return true;});})&&scene.encode()==before_replace,
+       "Cancelled typed Replace leaves the entire Scene and retained owners exact");
+ check(author_shapekey(scene,id,replace).changed&&length(deltas(1)[first]-deltas(1)[duplicate])>.05f&&
+       scene.active().painted->mesh_owner()==source.painted->mesh_owner()&&
+       scene.active().material_bindings==binding&&scene.active().painted->paint_sampling_attachment()==source.painted->paint_sampling_attachment()&&
+       scene.active().painted->baked()->maps.normal.rgba==source.painted->baked()->maps.normal.rgba&&
+       scene.active().painted->baked()->maps.mtoon_normal.rgba==source.painted->baked()->maps.mtoon_normal.rgba,
+       "Typed Replace can intentionally separate a seam branch while retaining both Bake roles and their exact owner");
+ const auto output=folder/"retained-mtoon-authored-keys.dsculpt";
+ scene.save(output);
+ auto saved=Scene::load(output);
+ check(saved.encode()==scene.encode()&&author_shapekey(saved,id,{ShapeKeyAction::Restore}).changed&&saved.encode()==baseline,
+       "Cold Open keeps the complete typed key edit and Restore capsule");
+}
+
 void posed_retained_rebake(const std::filesystem::path &folder){
  Mesh mesh;
  mesh.positions={{-.5f,-.5f,0},{.5f,-.5f,0},{.5f,.5f,0},{-.5f,.5f,0}};
@@ -980,6 +1049,7 @@ void posed_retained_rebake(const std::filesystem::path &folder){
  std::cout<<"SMOOTH_UV_SEAM previous_component_delta="<<raw_error<<" current_component_delta="<<normal_error<<'\n';
  check(raw_error>.02&&normal_error<1e-6&&matching_frames,
        "Curved shape and blended skin retain the original smooth normal and tangent frame through the real render worker");
+ edit_retained_mtoon_shapes(before.snapshot(),scene,folder);
  const auto duplicate=paint.mesh().indices[4],first_copy=paint.mesh().indices[2];
  check(first_copy!=duplicate,"The diagonal's copies have separate editable current vertices");
  for(bool weights:{false,true}){

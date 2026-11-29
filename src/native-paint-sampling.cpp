@@ -92,13 +92,10 @@ bool retains_mtoon_sampling(const SourceMaterialBindings *binding) noexcept {
   return binding&&binding->has_mtoon&&binding->native_paint_sampling&&
          binding->native_paint_sampling->typed();
 }
-Mesh native_paint_pose(const Mesh &rest,const DeformationState &model,
+std::vector<uint32_t> native_paint_normal_origins(const Mesh &rest,
     const SourceMaterialBindings *binding,const std::shared_ptr<const PaintSamplingAttachment> &attachment,
     const std::function<bool()> &cancelled) {
-  if(!retains_mtoon_sampling(binding)||!model.morphs||
-     std::ranges::none_of(model.morph_weights,[](float value){return value!=0;}))
-    return evaluate_deformation(model,rest,{},cancelled);
-
+  if(!retains_mtoon_sampling(binding))return {};
   PaintSamplingLimits limits;limits.cancelled=cancelled;stop(limits);
   const auto &owner=binding->native_paint_sampling;
   const auto &expected=owner->attachment();
@@ -108,7 +105,7 @@ Mesh native_paint_pose(const Mesh &rest,const DeformationState &model,
   if(&rest!=attachment->authored_geometry().get())owner->validate_mesh(rest,limits);
   const auto &basis=*owner->domain()->basis();
   if(rest.indices==basis.indices&&rest.positions.size()==basis.positions.size())
-    return evaluate_deformation(model,rest,{},cancelled);
+    return {};
 
   // An authored UV seam may duplicate a vertex without changing which
   // original vertices own its smooth normals. Recover IDs from the exact
@@ -125,7 +122,14 @@ Mesh native_paint_pose(const Mesh &rest,const DeformationState &model,
       throw std::invalid_argument("Posed paint vertex has more than one normal origin");
     root=source;
   }
-  return evaluate_deformation(model,rest,origins,cancelled);
+  return origins;
+}
+Mesh native_paint_pose(const Mesh &rest,const DeformationState &model,
+    const SourceMaterialBindings *binding,const std::shared_ptr<const PaintSamplingAttachment> &attachment,
+    const std::function<bool()> &cancelled) {
+  if(!model.morphs||std::ranges::none_of(model.morph_weights,[](float value){return value!=0;}))
+    return evaluate_deformation(model,rest,{},cancelled);
+  return evaluate_deformation(model,rest,native_paint_normal_origins(rest,binding,attachment,cancelled),cancelled);
 }
 Mesh native_paint_pose(const SculptObject &object,const std::function<bool()> &cancelled) {
   const auto &rest=object.painted->mesh();

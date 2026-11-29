@@ -17,6 +17,7 @@
 #include "shapekey-refinement.hpp"
 #include "normal-key-derivation.hpp"
 #include "native-paint-frame-source.hpp"
+#include "native-paint-sampling.hpp"
 #include "key-mirror-correspondence.hpp"
 #include "texture-set-surface.hpp"
 #include <vector>
@@ -141,9 +142,10 @@ ShapeKeyResult author_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &
  std::string name=edit.action==ShapeKeyAction::Replace?keys.targets[slot].name:key_name(keys,edit.name);
  if(edit.action==ShapeKeyAction::Mirror&&edit.mirror_frames==ShapeKeyMirrorFrames::RefinedSurface)
   return detail::author_refined_shapekey(scene,object,edit,std::move(name),cancelled);
+ const bool retained_mtoon=detail::retains_mtoon_sampling(source.material_bindings.get());
  // Capturing a native32 frame is a distinct operation from its historical
  // writable UV basis. Preserve both real owners in a detached paired state.
- if(!source.texture_sets&&source.material_bindings&&source.material_bindings->native_paint_sampling&&!source.material_bindings->native_paint_frames){
+ if(!retained_mtoon&&!source.texture_sets&&source.material_bindings&&source.material_bindings->native_paint_sampling&&!source.material_bindings->native_paint_frames){
   auto captured=detail::capture_native_paint_frames(source,{128*1024*1024,128*1024*1024,cancelled});
   Scene paired=scene;auto &o=paired.object(object);const auto first=source.shape_source?source.shape_source:capture_polygon_origin(scene,object);
   auto b=std::make_shared<SourceMaterialBindings>(*source.material_bindings);b->native_paint_frames=captured;b->uv_origin=captured->origin();b->normal_frames=captured->frames();b->normal_frame=SourceMaterialNormalFrame::OriginalAttributes;b->validate();o.material_bindings=b;o.shape_source=first;
@@ -153,7 +155,7 @@ ShapeKeyResult author_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &
  std::vector<Vec3> vertex_delta;
  if(!source.texture_sets&&detail::needs_independent_key_domain(source,edit,vertex_delta,cancelled))
   return detail::author_derived_normal_shapekey(scene,object,edit,cancelled,std::move(vertex_delta));
- if(edit.action==ShapeKeyAction::Mirror&&edit.mirror_frames!=ShapeKeyMirrorFrames::VertexPositions&&(edit.mirror_plane!=0||edit.mirror_frames!=ShapeKeyMirrorFrames::ExactAuthored))throw std::invalid_argument("Explicit-plane frame conversion requires genuine owning native frame authority");
+ if(!retained_mtoon&&edit.action==ShapeKeyAction::Mirror&&edit.mirror_frames!=ShapeKeyMirrorFrames::VertexPositions&&(edit.mirror_plane!=0||edit.mirror_frames!=ShapeKeyMirrorFrames::ExactAuthored))throw std::invalid_argument("Explicit-plane frame conversion requires genuine owning native frame authority");
  if(!source.texture_sets&&source.material_bindings&&source.material_bindings->normal_preparation){
   // Replay authenticates the earlier domain and cannot borrow the current field.
   std::vector<Vec3>().swap(vertex_delta);
@@ -168,6 +170,26 @@ ShapeKeyResult author_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &
   else deform->morphs->targets[slot].name=name;
   deform->validate(rest);o.deformation=deform;next.validate();stop(cancelled);scene=std::move(next);return {slot,true};
  }
+ if(retained_mtoon&&(edit.action==ShapeKeyAction::Duplicate||edit.action==ShapeKeyAction::Mirror)){
+  auto delta=keys.targets[edit.target].delta;
+  if(edit.action==ShapeKeyAction::Mirror){
+   detail::KeyMirrorLimits limits;limits.cancelled=cancelled;
+   if(edit.mirror_frames==ShapeKeyMirrorFrames::VertexPositions)
+    delta=detail::reflected_key_vertex_deltas(rest,delta,{edit.mirror_plane},edit.mirror_tolerance,limits);
+   else{
+    const auto mapping=detail::reflected_key_correspondence(rest,{edit.mirror_plane},edit.mirror_tolerance,limits);
+    for(size_t v=0;v<delta.size();++v){
+     if((v&1023)==0)stop(cancelled);
+     delta[v]=keys.targets[edit.target].delta[mapping.vertices[v]];
+     delta[v].x=-delta[v].x;
+    }
+   }
+  }
+  deform->morphs->targets.push_back({std::move(name),std::move(delta)});
+  if(!deform->morph_weights.empty())deform->morph_weights.push_back(0);
+  deform->validate(rest);o.deformation=std::move(deform);next.validate();
+  stop(cancelled);scene=std::move(next);return {slot,true};
+ }
  std::vector<Vec3> positions=rest.positions;
  if(edit.action==ShapeKeyAction::Duplicate||edit.action==ShapeKeyAction::Mirror){
   std::vector<uint32_t> mirror;
@@ -180,9 +202,9 @@ ShapeKeyResult author_shapekey(Scene &scene,uint64_t object,const ShapeKeyEdit &
   for(size_t t=0;t<count;++t){float weight=deform->morph_weights.empty()?0:deform->morph_weights[t];for(size_t v=0;v<positions.size();++v){if((v&1023)==0)stop(cancelled);positions[v]+=deform->morphs->targets[t].delta[v]*weight;}}
  }else if(edit.action==ShapeKeyAction::Replace)positions=edit.positions;
  stop(cancelled);
- if(source.texture_sets){
-  // All material fields share one target while preserving their independent
-  // sampling and paint owners on the original rest mesh.
+ if(source.texture_sets||retained_mtoon){
+  // Native derivative shading evaluates the edited key against the same REST
+  // surface and immutable material sampling as the viewport.
   deform->morphs->set_target(rest,name,positions);
   if(!replace&&!deform->morph_weights.empty())deform->morph_weights.push_back(0);
   deform->validate(rest);o.deformation=std::move(deform);next.validate();

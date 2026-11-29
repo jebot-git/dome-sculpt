@@ -3503,6 +3503,13 @@ if(BUILD_TESTING AND TARGET dome-sculpt-render)
     "-Wl,--wrap=_ZN4dome16ShapeSculptDraft5stampERKNS_5BrushERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome20MaterialSurfaceQueryC1ERKNS_4MeshESt4spanIKNS_12SurfaceRangeELm18446744073709551615EERKSt8functionIFbvEES4_IKSt5arrayIfLm4EELm18446744073709551615EENS_22PaintCornerCoordinatesE")
   add_test(NAME native-shape-sampling COMMAND dome-sculpt-native-shape-sampling-test ${CMAKE_CURRENT_BINARY_DIR}/native-shape-sampling)
+  if(NOT DOME_COMPUTE_BACKEND STREQUAL "CPU")
+    add_test(NAME native-typed-shape-sampling COMMAND dome-sculpt-native-shape-sampling-test --typed
+      ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-rebake-input.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/native-typed-shape-sampling)
+    set_tests_properties(native-typed-shape-sampling PROPERTIES
+      FIXTURES_REQUIRED deformable_paired_bake_uv TIMEOUT 600)
+  endif()
   # Full source/quality replay took about 50 minutes with wholly owned O1
   # ASan/UBSan archives; retain the optimized-build budget when uninstrumented.
   set(_native_shape_sampling_timeout 1800)

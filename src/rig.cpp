@@ -145,10 +145,11 @@ void normals(Mesh &m, const std::function<bool()> &cancelled = {},
   }
 }
 
-std::vector<uint32_t> morph_normal_groups(const Mesh &mesh,std::span<const uint32_t> origins,
+} // namespace
+std::vector<uint32_t> detail::morph_seam_groups(std::span<const Vec3> positions,std::span<const uint32_t> origins,
     const SkinWeights *skin,const std::function<bool()> &cancelled){
  if(origins.empty())return {};
- if(origins.size()!=mesh.positions.size()||(skin&&skin->vertices.size()!=origins.size()))
+ if(origins.size()!=positions.size()||(skin&&skin->vertices.size()!=origins.size()))
   throw std::invalid_argument("Morph normal correspondence differs from the evaluated mesh");
  constexpr uint32_t maximum_vertices=2'000'000;
  size_t root_count=0;
@@ -176,7 +177,7 @@ std::vector<uint32_t> morph_normal_groups(const Mesh &mesh,std::span<const uint3
   if(origins[v]!=UINT32_MAX&&copies[origins[v]]>1)order.push_back(uint32_t(v));
  }
  const auto location=[&](uint32_t v){
-  const auto p=mesh.positions[v];
+  const auto p=positions[v];
   return std::tuple{origins[v],p.x,p.y,p.z};
  };
  size_t comparisons=0;
@@ -198,6 +199,7 @@ std::vector<uint32_t> morph_normal_groups(const Mesh &mesh,std::span<const uint3
  }
  return groups;
 }
+namespace {
 struct SurfaceIndex {
   const Mesh &mesh;
   const std::function<bool()> &cancelled;
@@ -1034,7 +1036,7 @@ Mesh detail::evaluate_morph(const MorphSet &morphs,const Mesh &m,std::span<const
   if (active && !std::equal(out.positions.begin(), out.positions.end(), m.positions.begin(),
                            [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; })){
     if(!normal_origins.empty())out.validate();
-    normals(out,cancelled,morph_normal_groups(out,normal_origins,skin,cancelled));
+    normals(out,cancelled,morph_seam_groups(out.positions,normal_origins,skin,cancelled));
   }
   out.validate();
   return out;
