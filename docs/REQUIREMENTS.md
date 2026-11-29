@@ -87,6 +87,7 @@ own adapters or qualification. Portable GLB uses the emitted rest frame.
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
 [Posed intrinsic normal Bake evidence](validation/posed-intrinsic-normal-bake-20261129.json)
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
+[Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

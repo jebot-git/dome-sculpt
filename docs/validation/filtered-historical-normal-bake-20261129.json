@@ -1,0 +1,112 @@
+{
+  "product_commit": "8aa8ecf53e1d89ef4863dab6725ad9a7633ac1ab",
+  "scope": "Reproject the historical derivative PBR background, solve partial-coverage normal detail, and sample the front-face filtered PBR and MToon results in the saved object-local pose. The mixed historical VRM1 Bake includes fully uncovered, fractional and full coverage while retaining FLOAT emission.",
+  "partial_rebake": {
+    "projected_texels": 1892,
+    "retained_after_projection_miss": 1692,
+    "receipt": {
+      "accepted_angular_error": 0.019999999552965164,
+      "authored_native_normals": false,
+      "authored_native_tangents": false,
+      "mtoon": 2,
+      "observed_initial_error": 0.011459187014661778,
+      "pbr": 1,
+      "resolution": 64,
+      "sampled_texels": 4096,
+      "version": 2
+    },
+    "maximum_sampled_error_degrees": 0.6565630525912373,
+    "observations": [
+      "A 0.01-radian tolerance rejects the filtered error without publishing.",
+      "The clipped-cell sample budget rejects without modifying the retained Bake.",
+      "Reopen rejects a falsified lower error and replays the previous normal history.",
+      "The front-face check covers clipped vertices, edge midpoints and clipped polygon centers."
+    ]
+  },
+  "compatibility": {
+    "receipt_v1_reopens_and_exports_byte_identically": true,
+    "receipt_v2_cli_matches_document_worker": true
+  },
+  "release": {
+    "arc_regression_tests_passed": 139,
+    "arc_focused_tests_passed": 5,
+    "linked_rig_checks_per_run": 209,
+    "regression_runs": "The original session ended after 69 passes. A second run qualified the 70 outstanding cases and required setup fixtures on the same build.",
+    "other_runs": [
+      "Intel UHD 770 oneAPI",
+      "headless test reference",
+      "scoped headless ASan/UBSan reference"
+    ]
+  },
+  "scoped_sanitizers": {
+    "instrumented": [
+      "source-rig-bake fixture",
+      "normal-preparation.cpp",
+      "canonical-normal-conversion.cpp",
+      "emission-bake-source.cpp"
+    ],
+    "leak_detection": true,
+    "exit_status": 0
+  },
+  "nested_domed_wayland": {
+    "passed_checks": 15,
+    "level_zero_kernel_launches": 107,
+    "initial_harness_issue": "The first run missed focus before Tab navigation. The passing retry waited for the compositor focus change to settle."
+  },
+  "synthetic_openxr": {
+    "tracking": "synthetic",
+    "cases": {
+      "accept": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "cancel": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      },
+      "focus": {
+        "frames": 100,
+        "stereo_acquisitions": 172,
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)"
+      }
+    },
+    "level_zero_kernel_launches": {
+      "accept": 91,
+      "cancel": 10,
+      "focus": 10
+    },
+    "coverage": "Accept reproduces the exact converted project. Cancel and focus loss preserve the original source."
+  },
+  "validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "linked-rig-colored-standard.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      },
+      {
+        "file": "linked-rig-colored-editable.glb",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT"
+        ]
+      }
+    ]
+  },
+  "byte_identical_across_four_runs": {
+    "linked-rig-colored-input.dsculpt": "1e44caf7cc305b9b0bff88210bfe58bc2aa8d0f5fb41d989ee4672dab2c0c737",
+    "linked-rig-colored.dsculpt": "0432fea91208311b84e6580468829b1f4d2809b774195562f5379c599495e73b",
+    "linked-rig-colored-standard.glb": "d3c0655d6bf4037a2523f69624102b83c6da245aaed20d87715a50ff51ceb6ef",
+    "linked-rig-colored-editable.glb": "aeee6aeaf6ff9e16e6418aaaecc5ba66c66a4311d7a25829e140c4aefeb78a0b"
+  },
+  "remaining": {
+    "mtoon_back_faces": "Distinct tangent orientations can exceed tolerance. A diagnostic on the ordinary posed fixture observed 1.083080 radians.",
+    "geometry_and_filtering": "Unsampled interpolation extrema, arbitrary affine placements and later poses remain outside the recorded result.",
+    "devices": "Physical OpenXR and positive CUDA and ROCm execution."
+  }
+}

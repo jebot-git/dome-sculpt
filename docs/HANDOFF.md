@@ -161,6 +161,7 @@ poses remain open.
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
 [Posed intrinsic normal Bake evidence](validation/posed-intrinsic-normal-bake-20261129.json)
 [Historical normal Bake conversion evidence](validation/historical-intrinsic-normal-bake-20261129.json)
+[Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
