@@ -6,6 +6,7 @@ namespace dome::detail {
 struct PolygonSurfaceStage;
 class RetopoTransfer;
 class NativePaintSampling;
+class SourceBakeNormalResolver;
 struct TextureSetPaintAccess {
   static bool can_resize_raw(const PaintedMesh&) noexcept;
   static bool can_resize_unpainted(const PaintedMesh&) noexcept;
@@ -16,10 +17,12 @@ struct TextureSetPaintAccess {
   static void reproject_retopology(const PaintedMesh &from, PaintedMesh &replacement,
                                   RetopoTransfer &,bool prepared_normals=false,
                                   const TextureSetView *retained=nullptr,
-                                  const SculptObject *source_object=nullptr,bool mapped_roles=false,bool paired_backfaces=false);
+                                  const SculptObject *source_object=nullptr,bool mapped_roles=false,bool paired_backfaces=false,
+                                  const SourceBakeNormalResolver *prepared_toon_frames=nullptr);
   static std::shared_ptr<const SourceMaterialBindings> reproject_retopology_roles(const PaintedMesh &from,
       PaintedMesh &replacement, const Material &, const std::shared_ptr<const SourceMaterialBindings> &, RetopoTransfer &,
-      const SculptObject *framed_source=nullptr,const SculptObject *refined_base=nullptr);
+      const SculptObject *framed_source=nullptr,const SculptObject *refined_base=nullptr,
+      const SourceBakeNormalResolver *prepared_toon_frames=nullptr);
   static std::shared_ptr<const BakedNormalField> reproject_retopology_normals(
       const PaintedMesh &from,const SourceMaterialBindings &before,
       const PaintedMesh &replacement,const SourceMaterialBindings &after,RetopoTransfer &,

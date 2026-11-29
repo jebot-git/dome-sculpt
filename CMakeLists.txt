@@ -263,7 +263,10 @@ if(BUILD_TESTING)
   add_test(NAME source-prepared-normal-bake COMMAND dome-sculpt-source-prepared-normal-bake-test ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-normal-bake)
   add_test(NAME source-prepared-normal-bake-backfaces COMMAND dome-sculpt-source-prepared-normal-bake-test
     --backfaces ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-normal-bake-backfaces)
-  set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces PROPERTIES TIMEOUT 900)
+  add_test(NAME source-prepared-mtoon-retopology COMMAND dome-sculpt-source-prepared-normal-bake-test
+    --retopology ${CMAKE_CURRENT_BINARY_DIR}/source-prepared-mtoon-retopology)
+  set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
+    source-prepared-mtoon-retopology PROPERTIES TIMEOUT 900)
   add_executable(dome-sculpt-source-advanced-normal-bake-test tests/source-advanced-normal-bake.cpp)
   target_include_directories(dome-sculpt-source-advanced-normal-bake-test PRIVATE src)
   target_link_libraries(dome-sculpt-source-advanced-normal-bake-test PRIVATE dome-sculpt-core)
