@@ -235,10 +235,15 @@ space before float rounding, while tangent and normal frames follow the
 viewport. Independent paint layers, skin, morphs, source images, sibling
 material sets and the saved recipe persist. Posed projection with concurrent
 vertex-color or frame preparation on a source-owned atlas remains open.
-The linked native texture-set result round-trips through Editable GLB. The
-imported HDR Bake retains its full native project and needs an owning
-portable material compilation path for Editable GLB.
+The linked native texture-set result round-trips through Editable GLB.
 [Linked source-rig Bake evidence](validation/linked-rig-bake-20261129.json)
+
+Editable GLB now emits a finite portable view of an imported HDR Bake on its
+original writable atlas. Core PBR and the MToon variant own separate normal
+textures. Both point to the same measured finite emissive image and strength.
+The native package reopens the exact source scene, including hidden donors,
+the Bake recipe, skin, shape keys, and FLOAT emission.
+[Imported HDR Editable GLB evidence](validation/linked-hdr-editable-20261129.json)
 
 The native shape preview preserves continuous normals and tangents across
 retained MToon UV seams, including with curved shape keys and blended skin.

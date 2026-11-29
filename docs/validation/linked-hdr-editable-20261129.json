@@ -1,0 +1,125 @@
+{
+  "product_commit": "757360ee5a35874d1d7d8ee8c05c0e74d0878ec7",
+  "dome_d_fltk_commit": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "scope": "Editable GLB export and exact native reopen of an imported VRM source with linked rig, linked native texture set, and physical HDR Bake.",
+  "fixture": {
+    "authored_atlas_dimensions": [
+      64,
+      64
+    ],
+    "physical_emission_rgb": [
+      8,
+      2.5,
+      0.375
+    ],
+    "exported_emissive_strength": 8,
+    "maximum_tested_linear_emission_error": 0,
+    "assertions": 23,
+    "core_and_mtoon": "Separate normal images use the authored atlas and carry independent normal bases. Core PBR and MToon each bind HDR emission. The exact native scene is embedded once.",
+    "editable_glb_sha256": "8cf22890db79b8bb891e2faf6b6978f4ce0a67dfd5944afd967929aac32e18fc",
+    "saved_project_sha256": "78a0765d07421db89784341f7e09cb0f5f57b248ed393fcf356f434d4306f718"
+  },
+  "intel_arc_a770_oneapi": {
+    "release_regression_tests_passed": 92,
+    "focused_tests_passed": 2,
+    "level_zero_kernels_observed": [
+      "launch_material_sources",
+      "launch_material",
+      "launch_mapped_field"
+    ]
+  },
+  "explicit_headless_reference": {
+    "focused_tests_passed": 5,
+    "gpu_and_reference_bytes_match": true
+  },
+  "nested_domed_wayland": {
+    "checks": [
+      {
+        "passed": true,
+        "check": "Native Wayland export client publishes the Dome Sculpt identity"
+      },
+      {
+        "passed": true,
+        "check": "Actual native Wayland client exports the universal Editable GLB command"
+      },
+      {
+        "passed": true,
+        "check": "Export dialog retains the native Wayland application identity"
+      },
+      {
+        "passed": true,
+        "check": "DomeD Ctrl+W cancels the export policy without publishing a file or changing the source"
+      },
+      {
+        "passed": true,
+        "check": "Export dialog retains the native Wayland application identity"
+      },
+      {
+        "passed": true,
+        "check": "DomeD keyboard navigation reaches the actual Export control"
+      },
+      {
+        "passed": true,
+        "check": "Export dialog retains the native Wayland application identity"
+      },
+      {
+        "passed": true,
+        "check": "Nested DomeD export produces the same portable and editable package as the worker regression"
+      },
+      {
+        "passed": true,
+        "check": "Native export preserves the original saved project"
+      },
+      {
+        "passed": true,
+        "check": "Native Wayland client closes through normal worker and graphics/font release"
+      }
+    ],
+    "complete": true
+  },
+  "synthetic_openxr": {
+    "frames_waited": 46,
+    "acquires": 80,
+    "image_waits": 80,
+    "releases": 80,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "editable_avatar_durable_gate_observed": true
+  },
+  "scoped_asan_ubsan": {
+    "translation_units": [
+      "native-authoring-compiler.cpp",
+      "source-paint-export.cpp",
+      "emission-export.cpp",
+      "tests/source-rig-bake.cpp"
+    ],
+    "arc_passed": true,
+    "headless_passed": true,
+    "leak_detection": "Enabled for the headless reference. Disabled for the Arc vendor runtime."
+  },
+  "cuda_and_rocm": {
+    "host_translation_units_compiled": [
+      "native-authoring-compiler.cpp",
+      "source-paint-export.cpp",
+      "emission-export.cpp"
+    ],
+    "device_qualification": "Pending"
+  },
+  "khronos_validator": {
+    "version": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": [
+      {
+        "code": "NODE_SKINNED_MESH_NON_ROOT",
+        "message": "Node with a skinned mesh is not root. Parent transforms will not affect a skinned mesh.",
+        "severity": 1,
+        "pointer": "/nodes/6"
+      }
+    ],
+    "mtoon_extension_validation": "Outside the validator coverage."
+  },
+  "remaining": [
+    "Physical headset and controller qualification",
+    "Broader multi-joint deformation and independent application interoperability",
+    "CUDA and ROCm device execution"
+  ]
+}

@@ -478,9 +478,17 @@ its sibling field intact. The imported fixture keeps separate PBR and MToon
 maps through Save/Open and reproduces the same result through the DomeD
 desktop and synthetic OpenXR. Posed Bake with vertex-color preparation on a
 source-owned atlas remains open. Editable GLB reopens the linked accessory
-exactly. The imported HDR Bake still needs its portable material adapter.
-Detaching baked emission for export invalidates the writable atlas attachment.
+exactly.
 [Linked source-rig Bake evidence](validation/linked-rig-bake-20261129.json)
+
+Editable GLB now compiles an imported HDR Bake from its immutable source
+atlas. The portable view uses the authored Bake resolution and carries a Core
+PBR material and an MToon variant with separate normal images and shared
+measured HDR emission. The complete project, including the original source
+and exact FLOAT Bake, reopens without conversion. Desktop and synthetic
+OpenXR write identical packages. For the fixed-radiance fixture, all tested
+emission texels decode to the source at emissive strength 8.
+[Imported HDR Editable GLB evidence](validation/linked-hdr-editable-20261129.json)
 
 Curved shape keys now preserve the smooth frame across authored UV seams on
 retained native MToon patches. Area-weighted face normals accumulate in
