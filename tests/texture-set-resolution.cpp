@@ -761,6 +761,19 @@ void baked_member(bool typed_mtoon) {
   doc.bake_from_object(source,settings);
   doc.save_async("baked-member-128.dsculpt").get();
   settle(doc);
+  if(typed_mtoon){
+    auto paired=doc.copy_scene();
+    check(edit_texture_set(paired,target,1,[&](PaintedMesh &paint,Material &){
+      auto event=*paint.baked();
+      event.maps.mtoon_normal=solid(paint.resolution(),{103,118,247,255});
+      paint.clear_bake();
+      paint.install_bake(std::move(event));
+      return true;
+    }),"The native MToon member owns a separate baked normal plane");
+    doc.replace(std::move(paired));
+    doc.save_async("baked-member-128.dsculpt").get();
+    settle(doc);
+  }
   const auto baked=doc.copy_scene();
   const auto field=active_texture_set(baked.active());
   const auto sibling=texture_set_view(baked.active(),0);
@@ -804,6 +817,10 @@ void baked_member(bool typed_mtoon) {
     for(auto [a,b]:{std::pair{&old.maps.color,&grown.maps.color},
         {&old.maps.normal,&grown.maps.normal},{&old.maps.metal_rough,&grown.maps.metal_rough}})
       equal&=std::equal(a->rgba.data()+4*src,a->rgba.data()+4*src+4,b->rgba.data()+4*dst);
+    if(typed_mtoon)
+      equal&=grown.maps.mtoon_normal.width==256&&
+          std::equal(old.maps.mtoon_normal.rgba.data()+4*src,old.maps.mtoon_normal.rgba.data()+4*src+4,
+                     grown.maps.mtoon_normal.rgba.data()+4*dst);
     const auto a=old.emission_field->texel(src),b=grown.emission_field->texel(dst);
     equal&=a.coverage==b.coverage&&a.absolute==b.absolute&&a.legacy==b.legacy;
     for(const auto &layer:field.painted->layers())
@@ -825,7 +842,8 @@ void baked_member(bool typed_mtoon) {
   check(bool(reduced_field.painted->baked()),"The reduced native material retains a Bake");
   const auto &restored=*reduced_field.painted->baked();
   equal=report.changed&&restored.coverage==old.coverage&&restored.maps.color.rgba==old.maps.color.rgba&&
-        restored.maps.metal_rough.rgba==old.maps.metal_rough.rgba&&restored.maps.normal.rgba==old.maps.normal.rgba;
+        restored.maps.metal_rough.rgba==old.maps.metal_rough.rgba&&restored.maps.normal.rgba==old.maps.normal.rgba&&
+        restored.maps.mtoon_normal.rgba==old.maps.mtoon_normal.rgba;
   for(size_t i=0;i<old.emission_field->sample_count()&&equal;++i){
     const auto a=old.emission_field->texel(i),b=restored.emission_field->texel(i);
     equal=a.coverage==b.coverage&&a.legacy==b.legacy&&a.absolute==b.absolute;

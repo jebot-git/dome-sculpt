@@ -39,6 +39,7 @@ namespace allocation=mirror_failure;
 #include <cmath>
 #include <iostream>
 #include <numeric>
+#include <ranges>
 #include <set>
 using namespace dome;
 using namespace dome::detail;
@@ -2151,6 +2152,119 @@ void refined_mtoon_baked_retopology(const std::filesystem::path &out){
         "Clear Bake reveals the same intrinsic textures and layer bytes, and Undo restores both planes");
 }
 
+void check_paired_bake_cells(const BakedTextures &original,const BakedTextures &current){
+  const auto from=original.maps.color.width,to=current.maps.color.width;
+  check(to>=from&&to%from==0&&current.maps.mtoon_normal.width==to&&
+        current.maps.normal.width==to&&current.maps.mtoon_normal.rgba!=current.maps.normal.rgba,
+        "Both distinct normal planes own the resized Bake grid");
+  const auto scale=to/from;
+  const std::array planes{std::pair{&original.maps.color,&current.maps.color},
+      std::pair{&original.maps.metal_rough,&current.maps.metal_rough},
+      std::pair{&original.maps.normal,&current.maps.normal},
+      std::pair{&original.maps.mtoon_normal,&current.maps.mtoon_normal},
+      std::pair{&original.maps.emission,&current.maps.emission}};
+  bool equal=bool(original.emission_field)==bool(current.emission_field);
+  for(uint32_t y=0;y<to&&equal;++y)for(uint32_t x=0;x<to&&equal;++x){
+    const size_t src=size_t(y/scale)*from+x/scale,dst=size_t(y)*to+x;
+    equal=current.coverage[dst]==original.coverage[src];
+    for(auto [old,now]:planes)if(!old->rgba.empty())
+      equal&=std::equal(old->rgba.data()+4*src,old->rgba.data()+4*src+4,now->rgba.data()+4*dst);
+    if(original.emission_field){
+      const auto a=original.emission_field->texel(src),b=current.emission_field->texel(dst);
+      equal&=a.coverage==b.coverage&&a.legacy==b.legacy&&a.absolute==b.absolute;
+    }
+  }
+  check(equal,"Independent normal, material, coverage and emission cells match their exact parent footprints");
+}
+
+void refined_mtoon_bake_resize(const std::filesystem::path &out){
+  std::filesystem::create_directories(out);
+  auto source=refined_mtoon_baked_guide(out/"guide.glb");
+  const auto id=source.active().id;
+  const auto patch=refined_guide_patch(source);
+  const auto target=publish_retopology(source,patch,id,{});
+  const auto original=source.encode();
+  const auto &before=source.active();
+  const auto &base_bake=*before.painted->baked();
+  source.save(out/"patch-64.dsculpt");
+  Document doc;
+  doc.replace(source.snapshot());
+  const auto resize=[&](uint32_t resolution,const std::filesystem::path &save){
+    check(doc.wait_mesh()&&doc.can_resize_native_paint(),"The native paint resolution control admits the paired Bake");
+    TextureSetEdit edit;
+    edit.action=TextureSetAction::Resolution;
+    edit.resolution=resolution;
+    doc.edit_texture_set(edit);
+    doc.save_async(save).get();
+    check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),
+          "Resize completes through the normal asset worker with an ordered Save");
+    return doc.copy_scene();
+  };
+  const auto grown=resize(128,out/"patch-128.dsculpt");
+  const auto &after=grown.active();
+  const auto up=grown.encode();
+  check(after.id==target&&after.painted->resolution()==128&&after.retopology==before.retopology&&
+        after.painted->mesh_owner()==before.painted->mesh_owner()&&
+        after.painted->source_maps()==before.painted->source_maps()&&after.material_bindings==before.material_bindings&&
+        after.bake_recipe==before.bake_recipe&&
+        grown.object(id).painted->baked()==source.object(id).painted->baked(),
+        "Resize keeps topology, material, source guide, and Bake recipe owners");
+  const auto &large=*after.painted->baked();
+  check_paired_bake_cells(base_bake,large);
+  check(Scene::load(out/"patch-128.dsculpt").encode()==up&&doc.undo()&&doc.copy_scene().encode()==original&&
+        doc.redo()&&doc.copy_scene().encode()==up,"Native Open and one Undo/Redo restore both resized endpoints exactly");
+  const auto asset=out/"patch-resized-editable.glb";
+  doc.export_asset(asset,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(asset).encode()==up,"Editable GLB restores both resized normals and the independent paint stack");
+  const auto down=resize(64,out/"patch-reduced.dsculpt");
+  check_paired_bake_cells(base_bake,*down.active().painted->baked());
+  check(doc.undo()&&doc.copy_scene().encode()==up,"Undo after GPU reduction restores the full enlarged patch");
+  doc.clear_bake();
+  check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty()&&
+        !doc.copy_scene().active().painted->baked()&&doc.undo()&&doc.copy_scene().encode()==up,
+        "Clear Bake and Undo work on the resized Bake without modifying the guide");
+
+  // Exercise an actual reduction of a varying second normal plane. Its RMS
+  // loss alone exceeds the limit even when all other source planes match.
+  auto contrasted=grown.snapshot();
+  auto paint=contrasted.active().painted->snapshot();
+  auto sharp=*paint->baked();
+  std::ranges::fill(sharp.coverage,uint8_t(255));
+  for(size_t i=0;i<sharp.coverage.size();++i)
+    sharp.maps.mtoon_normal.rgba[4*i]=i%2==0?88:168;
+  paint->clear_bake();
+  paint->install_bake(std::move(sharp));
+  contrasted.active().painted=std::move(paint);
+  const auto sharp_state=contrasted.encode();
+  check(refuses([&]{resample_native_texture_grid(contrasted,target,{64,1,.1});},"baked material, normals and emission")&&
+        contrasted.encode()==sharp_state,"A downsize cannot hide MToon normal loss behind the unaffected planes");
+  check(resample_native_texture_grid(contrasted,target,{64,1,1}).changed&&
+        std::ranges::all_of(std::views::iota(size_t(0),size_t(64*64)),[&](size_t at){
+          return contrasted.active().painted->baked()->maps.mtoon_normal.rgba[4*at]==128;
+        }),"Relaxed quality independently returns the MToon direction's expected linear average");
+  auto legacy=large;
+  legacy.emission_field.reset();
+  legacy.maps.emission={128,128,std::vector<uint8_t>(128*128*4,87)};
+  const std::array<size_t,4> footprint{0,1,128,129};
+  const uint8_t coverage[]{32,96,160,224},core[]{11,43,127,245},toon[]{205,188,84,17};
+  for(size_t i=0;i<footprint.size();++i){
+    const auto at=footprint[i];
+    legacy.coverage[at]=coverage[i];
+    legacy.maps.normal.rgba[4*at]=core[i];
+    legacy.maps.mtoon_normal.rgba[4*at]=toon[i];
+  }
+  TextureSetResolutionReport legacy_report;
+  const auto coarse=resample_native_bake_grid(legacy,128,{64,1,1},{},legacy_report,false,false);
+  check(coarse->coverage[0]==128&&coarse->maps.normal.rgba[0]==156&&coarse->maps.mtoon_normal.rgba[0]==82&&
+        coarse->maps.emission.rgba[0]==87&&!coarse->emission_field,
+        "Unequal coverage weights both normal directions independently alongside legacy RGB8 emission");
+  auto cancelled=grown.snapshot();
+  TextureSetLimits limits;
+  limits.cancelled=[]{return true;};
+  check(refuses([&]{resample_native_texture_grid(cancelled,target,{64},limits);},"cancelled")&&
+        cancelled.encode()==up,"Cancellation preserves both Bake planes and the complete original scene");
+}
+
 void refined_mtoon_retopology_workflow(const std::filesystem::path &out,RetopoToonCase mode){
   std::filesystem::create_directories(out);
   auto source=refined_mtoon_retopology_guide(out/"original.glb",mode);
@@ -2855,6 +2969,10 @@ int main(int argc,char **argv) try {
   }
   if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-baked-retopology"){
     refined_mtoon_baked_retopology(argv[2]);
+    return 0;
+  }
+  if(argc==3&&std::string_view(argv[1])=="--refined-mtoon-bake-resize"){
+    refined_mtoon_bake_resize(argv[2]);
     return 0;
   }
   if(argc==3&&(std::string_view(argv[1])=="--refined-mtoon-retopology-xr-fixture"||
