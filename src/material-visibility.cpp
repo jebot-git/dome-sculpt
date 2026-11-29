@@ -114,7 +114,10 @@ struct Visibility {
     const auto paint_node=detail::material_paint_attachment(r.material_bindings.get());
     if(bool(paint_node)!=bool(r.paint_sampling_attachment))throw std::invalid_argument("Visibility paint range omitted or fabricated its own sampling attachment");
     if(r.paint_sampling_attachment) {
-      if(!maps||maps->source_only||!r.material_bindings||r.material_bindings->has_mtoon)
+      const bool typed=detail::retains_mtoon_sampling(r.material_bindings.get());
+      const bool raw=typed&&maps&&maps->source_only&&!maps->overlay&&maps->source_maps&&
+          !maps->source_maps->uses_alternate_uv();
+      if(!maps||(maps->source_only&&!raw)||!r.material_bindings||(r.material_bindings->has_mtoon&&!typed))
         throw std::invalid_argument("Visibility paint domain requires its paired derived material");
       const auto expected=detail::material_paint_attachment(r.material_bindings.get());
       if(!expected||expected!=r.paint_sampling_attachment||expected.owner_before(r.paint_sampling_attachment)||r.paint_sampling_attachment.owner_before(expected))
@@ -257,6 +260,12 @@ struct Visibility {
   std::array<float,2> uv(const Mesh &m, uint32_t triangle,
                          const std::array<float,3> &bary, int coordinate) const {
     std::array<float,2> result{};
+    if(coordinate==0&&detail::retains_mtoon_sampling(range.material_bindings.get())){
+      const auto local=size_t(triangle)*3-range.first;
+      for(size_t c=0;c<3;++c)for(size_t k=0;k<2;++k)
+        result[k]+=bary[c]*paint_corners.at(local+c)[k];
+      return result;
+    }
     for (size_t c = 0; c < 3; ++c) {
       auto id = m.indices.at(size_t(triangle) * 3 + c);
       std::array<float,2> q{};

@@ -5,9 +5,54 @@
 #include "native-paint-sampling.hpp"
 #include "dome/scene-file.hpp"
 #include "native-paint32-fixture.hpp"
+#include <cstdlib>
 
 #ifndef DOME_NATIVE_PAINT32_RENDER_NO_MAIN
+namespace {
+int retained_paired_render(const std::filesystem::path &original,const std::filesystem::path &edited){
+ NativeGraphics graphics;
+ const std::string device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+ const auto *expected=std::getenv("DOME_TEST_GL_RENDERER");
+ std::cout<<"GPU "<<device<<'\n';
+ check(device.find("llvmpipe")==std::string::npos&&device.find("softpipe")==std::string::npos&&
+       (!expected||device.find(expected)!=std::string::npos),"Paired UV render uses the requested GPU");
+ const auto before=Scene::load(original);
+ const auto after=Scene::load(edited);
+ check(before.active().painted->mesh().uv!=after.active().painted->mesh().uv&&
+       detail::retains_mtoon_sampling(after.active().material_bindings.get()),
+       "The fixture has a genuinely changed authored layout and retained MToon sampling");
+ Fbo fbo;
+ SurfaceRenderer renderer;
+ std::array<std::vector<uint8_t>,2> baked_baselines;
+ for(bool baked:{true,false}){
+  auto a=before.snapshot(),b=after.snapshot();
+  if(!baked){
+   a.active().painted->clear_bake();
+   b.active().painted->clear_bake();
+  }
+  Document source,current;
+  source.replace(std::move(a));current.replace(std::move(b));
+  for(bool pbr:{false,true}){
+   source.shading(pbr);current.shading(pbr);settled(source);settled(current);
+   fbo.bind();const auto baseline=draw(renderer,source.frame().surface);
+   fbo.bind();const auto result=draw(renderer,current.frame().surface);
+   if(baked)baked_baselines[pbr]=baseline;
+   else check(delta(baseline,baked_baselines[pbr])>4,"Clear Bake visibly restores the intrinsic material");
+   size_t covered=0;
+   for(size_t at=3;at<baseline.size();at+=4)covered+=baseline[at]!=0;
+   std::cout<<"PAIRED_UV_PIXELS baked="<<baked<<" pbr="<<pbr
+            <<" covered="<<covered<<" max_delta="<<delta(baseline,result)<<'\n';
+   check(covered>100&&baseline==result,"Changing the authored atlas leaves the actual posed material pixels exact");
+  }
+ }
+ std::cout<<"PASS "<<checks<<" retained paired UV pixel controls\n";
+ return 0;
+}
+}
+
 int main(int argc,char **argv)try{
+ if(argc==4&&std::string_view(argv[1])=="--retained-paired")
+  return retained_paired_render(argv[2],argv[3]);
  if(argc<2)return 2;const std::filesystem::path out=argv[1];std::filesystem::create_directories(out);NativeGraphics graphics;const std::string device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));std::cout<<"GPU "<<device<<std::endl;const bool actual=device.find("Intel")!=std::string::npos&&device.find("Arc")!=std::string::npos&&device.find("A770")!=std::string::npos&&device.find("llvmpipe")==std::string::npos&&device.find("softpipe")==std::string::npos;check(argc<3||std::string_view(argv[2])!="--hardware"||actual,"Native32 strict device identity is actual Intel Arc A770");Fbo fbo;SurfaceRenderer renderer;unsigned number=0;
  for(auto alpha:{Material::AlphaMode::Opaque,Material::AlphaMode::Mask,Material::AlphaMode::Blend}){
   auto source=native_grid(alpha);const auto original=source.encode();auto changed=native_split(source);Document before,after;before.replace(source);after.replace(changed);before.shading(false);after.shading(false);settled(before);settled(after);fbo.bind();auto baseline=draw(renderer,before.frame().surface);fbo.bind();auto current=draw(renderer,after.frame().surface);joint::capture(out/(std::to_string(number)+"-before.png"),baseline);joint::capture(out/(std::to_string(number)+"-current.png"),current);std::cout<<"NATIVE32_PIXELS alpha="<<int(alpha)<<" max="<<delta(baseline,current)<<std::endl;check(current==baseline,"Source4/current6 native RGBA/F32/mask/alpha pixels are exactly unchanged");std::set<std::array<uint8_t,4>> values;size_t covered=0;for(size_t p=0;p<baseline.size();p+=4)if(baseline[p+3]){++covered;values.insert({baseline[p],baseline[p+1],baseline[p+2],baseline[p+3]});}check(covered>1000&&values.size()>8,"Unchanged native pixel oracle has substantial varying visible coverage");

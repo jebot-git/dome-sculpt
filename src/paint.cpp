@@ -2731,8 +2731,8 @@ struct SourcePaintSamplingAccess {
       throw std::invalid_argument("Writable paint-grid attachment requires a finished valid source");
     if(before.source_maps_&&before.source_maps_->uses_uv1())
       throw std::invalid_argument("Retained paint with original UV1 requires its own coordinate-role adapter");
-    if(!before.normal_projection_&&((before.source_maps_&&before.source_maps_->normal.image)||
-       (!native_grid&&before.baked_&&!before.baked_->maps.normal.rgba.empty())))
+    if(!native_grid&&!before.normal_projection_&&((before.source_maps_&&before.source_maps_->normal.image)||
+       (before.baked_&&!before.baked_->maps.normal.rgba.empty())))
       throw std::invalid_argument("Retained paint with raw normal data requires independent prepared-normal authority");
     if(before.revision_==UINT64_MAX)throw std::overflow_error("Paint geometry identity exhausted");
     domain->validate_current(target,limits);
@@ -2855,7 +2855,9 @@ static void check_native_writable_grid(const PaintedMesh &before,
   if(owner){
     if(!owner->valid_owner(owner)||!owner->matches_current(before))
       throw std::invalid_argument("Native UV retention needs its exact previous writable owner");
-  }else if(before.baked()||before.paint_sampling_domain()){
+  }else if(before.paint_sampling_domain()||(before.baked()&&
+      (before.baked()->normal_interpretation!=BakedNormalInterpretation::CanonicalMikk||
+       before.baked()->maps.mtoon_normal.rgba.empty()))){
     throw std::invalid_argument("Native UV retention lost its existing writable owner");
   }
 }
@@ -5332,7 +5334,8 @@ void SourcePaintAccess::merge_bake(PaintedMesh &paint,BakedTextures incoming,Bak
   const bool retained=paint.normal_projection_&&paint.normal_projection_->version==2;
   const bool canonical_pair=incoming.normal_interpretation==BakedNormalInterpretation::CanonicalMikk&&
       !incoming.maps.mtoon_normal.rgba.empty();
-  if(canonical_pair&&(paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||paint.paint_sampling_domain()||
+  if(canonical_pair&&(paint.surface_diagnostics().policy!=PaintUvPolicy::Strict||
+      (sampling&&(sampling->version()!=1||!paint.valid_paint_sampling_attachment()))||
       paint.normal_projection_||paint.color_projection_||
       incoming.color_interpretation!=BakedColorInterpretation::VertexComponent))
     throw std::invalid_argument("Paired Mikk normals require their strict writable atlas");
@@ -6561,11 +6564,12 @@ PaintedMesh::build_composite(const Material &material,const std::function<bool()
     // Protected/fractional coverage keeps original source normal detail. Convert
     // that affine-UV derivative frame into the canonical baked tangent basis.
     std::vector<Tangent> corners;
+    const auto &normal_mesh=surface_->paint_domain?*surface_->raster_data->rest_geometry:mesh();
     if(!device_normal && source.normal.image && source.normal_scale>0){
       bool needs_original=false;
       for(size_t at=0;at<surface_->texels.size();++at)
         if(surface_->texels[at].covered() && baked_->normal_coverage(at)<255){needs_original=true;break;}
-      if(needs_original)corners=tangent_corners(mesh());
+      if(needs_original)corners=tangent_corners(normal_mesh,cancelled);
     }
     for (size_t at=0;at<size_t(r)*r;++at) {
       if((at&4095)==0)paint_compute::checkpoint(cancelled);
@@ -6588,8 +6592,8 @@ PaintedMesh::build_composite(const Material &material,const std::function<bool()
       if(a<1 && !corners.empty()){
         const auto &texel=surface_->texels[size_t(owner)];
         std::array<float,3> bary{texel.bary[0],texel.bary[1],1-texel.bary[0]-texel.bary[1]};
-        original=tangent_frame(mesh(),corners,texel.face,bary).to_tangent(
-          source_texture_normal(mesh(),source,texel.face,bary));
+        original=tangent_frame(normal_mesh,corners,texel.face,bary).to_tangent(
+          source_texture_normal(normal_mesh,source,texel.face,bary));
       }
       Vec3 n=normal_detail*a+original*(1-a);
       if(length(n)<1e-8f)n={0,0,1};else n=normalized(n);
@@ -6970,7 +6974,8 @@ nlohmann::json PaintedMesh::encode_impl(PaintImageArchive *archive,NormalSamplin
         field["version"]=3;field["normal_interpretation"]="prepared-attributes-v1";
         field["mtoon_normal"]=nlohmann::json::binary(baked_->maps.mtoon_normal.rgba);
       }else if(!baked_->maps.mtoon_normal.rgba.empty()){
-        if(surface_diagnostics().policy!=PaintUvPolicy::Strict||paint_sampling_domain())
+        if(surface_diagnostics().policy!=PaintUvPolicy::Strict||
+           (sampling&&(sampling->version()!=1||!valid_paint_sampling_attachment())))
           throw std::invalid_argument("Paired Mikk normals lost their strict writable atlas");
         field["version"]=3;
         field["normal_interpretation"]=source_sampling_prepared()?"paired-mikk-v1":
@@ -7419,7 +7424,8 @@ std::shared_ptr<PaintedMesh> PaintedMesh::decode_impl(const nlohmann::json &inpu
             throw std::invalid_argument("Paired Mikk normals require their actual source Bake envelope and role image");
         }
         else if(!retained&&(kind=="native-paired-mikk-v1"||kind=="native-resolved-paired-mikk-v1")){
-          if(independent||result->paint_sampling_domain()||result->surface_diagnostics().policy!=PaintUvPolicy::Strict||
+          const auto domain=result->paint_sampling_domain();
+          if(independent||(domain&&domain->version()!=1)||result->surface_diagnostics().policy!=PaintUvPolicy::Strict||
              baked.color_interpretation!=BakedColorInterpretation::VertexComponent||
              !v.at("mtoon_normal").is_binary()||v.at("mtoon_normal").get_binary().empty())
             throw std::invalid_argument("Paired native Mikk normals require their strict writable atlas and role image");

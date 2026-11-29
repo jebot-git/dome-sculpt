@@ -295,6 +295,8 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   if (source.mesh_active) {
     high.mesh = source.deformation ? source.deformation->preview(source.painted->mesh())
                                    : source.painted->mesh();
+    if(detail::retains_mtoon_sampling(source.material_bindings.get()))
+      high.mesh=detail::native_paint_bake_mesh(high.mesh,*source.painted->paint_sampling_domain(),cancelled);
     high.materials[0].maps = std::move(source_maps);
     if(source_normals.paired_maps())
       high.materials[0].maps_are_composited=!source_normals.paired_maps()->source_only;
@@ -813,8 +815,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   if(separate_normal_pass&&progress)options.progress=[&](float value){progress(.1f+.4f*value);};
   const bool framed_mtoon=target.material_bindings&&target.material_bindings->has_mtoon&&
       target.material_bindings->normal_frames&&target.painted->source_sampling_prepared();
-  const bool native_mtoon=detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
-      target.material_bindings.get())&&target.material_bindings->material.version()==MToonVersion::V1;
+  const bool native_mtoon=(detail::native_texture_set_mtoon(target.painted.get(),target.appearance.get(),
+      target.material_bindings.get())||detail::retains_mtoon_sampling(target.material_bindings.get()))&&
+      target.material_bindings->material.version()==MToonVersion::V1;
   const bool paired_canonical=!(recipient&&recipient->source)&&!prepared_normals&&!separate&&
       (framed_mtoon||native_mtoon)&&
       (have_mtoon_source||

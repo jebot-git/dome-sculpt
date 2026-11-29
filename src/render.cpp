@@ -430,19 +430,26 @@ struct SurfaceRenderer::TextureState {
       const auto paint_node=detail::material_paint_attachment(range.material_bindings.get());
       if(bool(paint_node)!=bool(range.paint_sampling_attachment))throw std::invalid_argument("Paint GPU range omitted or fabricated its own sampling attachment");
       if(range.paint_sampling_attachment) {
-        if(!maps||maps->source_only||!range.material_bindings||range.material_bindings->has_mtoon)
-          throw std::invalid_argument("Paint sampling requires its own derived untyped material");
+        const bool retained_toon=detail::retains_mtoon_sampling(range.material_bindings.get());
+        const bool raw=retained_toon&&maps&&maps->source_only&&!maps->overlay&&maps->source_maps&&
+            !maps->source_maps->uses_alternate_uv();
+        if(!maps||(maps->source_only&&!raw)||!range.material_bindings||(range.material_bindings->has_mtoon&&!retained_toon))
+          throw std::invalid_argument("Paint sampling requires its own derived material");
         const auto expected=detail::material_paint_attachment(range.material_bindings.get());
         if(!expected||expected!=range.paint_sampling_attachment||expected.owner_before(range.paint_sampling_attachment)||range.paint_sampling_attachment.owner_before(expected))
           throw std::invalid_argument("Paint GPU range differs from its own immutable material attachment");
         const auto &domain=*range.paint_sampling_attachment->domain();
         if(mesh.paint_coordinates.size()!=count||(range.texture_set_proof?range.count!=range.texture_set_proof->draw().count:range.count!=domain.source_corners().size()))
           throw std::invalid_argument("Paint sampling GPU stream/range dimensions differ");
+        if(geometry_changed&&retained_toon&&next_original_uv0.empty())next_original_uv0=mesh.mesh.uv;
         if(geometry_changed)for(size_t c=0;c<range.count;++c) {
           const auto logical=detail::surface_logical_corner(range,c);
           const auto source=domain.source_corners()[logical];
-          if(mesh.paint_coordinates.at(mesh.mesh.indices.at(range.first+c))!=domain.basis()->uv.at(domain.basis()->indices.at(source)))
+          const auto vertex=mesh.mesh.indices.at(range.first+c);
+          const auto coordinate=mesh.paint_coordinates.at(vertex);
+          if(coordinate!=domain.basis()->uv.at(domain.basis()->indices.at(source)))
             throw std::invalid_argument("Paint GPU stream lost exact ordered corner correspondence");
+          if(retained_toon)next_original_uv0.at(vertex)=coordinate;
         }
       }
       if(const auto coordinates=detail::retained_normal_coordinates(range.material_bindings.get(),maps.get())){

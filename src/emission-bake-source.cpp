@@ -380,7 +380,9 @@ bool affine_source_normal_supported(const SculptObject &object) noexcept {
 }
 bool native_paired_bake_material_supported(const PaintedMesh *paint,const CreatorAppearance *appearance,
                                            const SourceMaterialBindings *binding) noexcept {
-  if(!has_native_paired_bake(paint)||!native_texture_set_mtoon(paint,appearance,binding))return false;
+  const bool retained=paint&&!appearance&&retains_mtoon_sampling(binding)&&
+      binding->native_paint_sampling->matches_current(*paint);
+  if(!retained&&(!has_native_paired_bake(paint)||!native_texture_set_mtoon(paint,appearance,binding)))return false;
   const auto &typed=binding->material;
   return typed.version()==MToonVersion::V1&&typed.parameters.scroll==std::array<float,2>{}&&
       typed.parameters.rotation_speed==0;
@@ -400,7 +402,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   const auto &binding=object.material_bindings;
   const auto domain=object.painted?object.painted->paint_sampling_domain():nullptr;
   auto stop=[&]{if(options.cancelled&&options.cancelled())throw std::runtime_error("Source normal capture cancelled");};stop();
-  if(has_native_paired_bake(object)){
+  if(has_native_paired_bake(object)||retains_mtoon_sampling(binding.get())){
     if(!native_paired_bake_source_supported(object))
       throw std::invalid_argument("Paired native Bake donor requires a static MToon 1.0 material on its writable UV0 atlas");
     const auto &paint=*object.painted;

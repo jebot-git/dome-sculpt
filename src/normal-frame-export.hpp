@@ -162,18 +162,22 @@ inline NormalFrameExport native_mikk_export(const ObjectSurface &input,
 inline NormalFrameExport native_paint_export(const ObjectSurface &input,SourceMorphSpace space,
     const std::function<bool()> &cancelled={}) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Native paint coordinate export cancelled");};
-  stop();native_paint_export_working_bytes(input.mesh,input.deformation.get());input.mesh.validate();
+  stop();
   const auto binding=input.material_bindings;const auto owner=binding?binding->native_paint_sampling:nullptr;
   const auto attachment=owner?owner->attachment():nullptr;
+  const bool typed=retains_mtoon_sampling(binding.get());
+  native_paint_export_working_bytes(input.mesh,input.deformation.get(),typed);
+  input.mesh.validate();
   if(space!=SourceMorphSpace::Native||!owner||!owner->valid_owner(owner)||!attachment||
       attachment!=input.paint_sampling_attachment||attachment.owner_before(input.paint_sampling_attachment)||input.paint_sampling_attachment.owner_before(attachment)||
-      binding->has_mtoon||binding->normal_frames||binding->normal_preparation||binding->color_preparation||binding->key_derivation||
+      (binding->has_mtoon&&!typed)||binding->normal_frames||binding->normal_preparation||binding->color_preparation||binding->key_derivation||
       input.appearance||input.polygon_colors)
     throw std::invalid_argument("Native paint export requires its own supported geometry, material and coordinate owners");
   const auto baked=input.textures?input.textures->baked_base:nullptr;
   const bool baked_normal=baked&&!baked->maps.normal.rgba.empty();
-  if(input.textures&&(input.textures->source_maps||input.textures->normal_projection||input.textures->color_projection||
-      (!input.textures->normal.rgba.empty())!=baked_normal||!input.textures->mtoon_normal.rgba.empty()||
+  if(input.textures&&((input.textures->source_maps&&(!typed||input.textures->source_maps->uses_alternate_uv()))||
+      input.textures->normal_projection||input.textures->color_projection||
+      (!input.textures->normal.rgba.empty())!=baked_normal||(!typed&&!input.textures->mtoon_normal.rgba.empty())||
       (!input.textures->baked_normal.rgba.empty())!=baked_normal))
     throw std::invalid_argument("Native paint normal/source export still requires its genuine role-frame adapter");
   if(baked){
@@ -217,6 +221,11 @@ inline NormalFrameExport native_paint_export(const ObjectSurface &input,SourceMo
   // This is only a coordinate split. Carry the actual native skin/pose/IBM
   // through its exact REST vertex map without inventing normal-frame authority.
   out.surface.deformation=normal_frame_remap_deformation(input.deformation,input.mesh,mesh,out.rest_vertices,cancelled);
+  if(out.surface.deformation&&out.surface.deformation->morphs){
+    const auto count=out.surface.deformation->morphs->targets.size();
+    out.normal_targets.resize(count);
+    out.tangent_targets.resize(count);
+  }
   stop();return out;
 }
 inline bool normal_frame_attribute_equal(const NormalFrames &a,const NormalFrames &b,bool compare_tangent,

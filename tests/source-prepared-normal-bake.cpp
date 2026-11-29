@@ -11,6 +11,7 @@
 #include "emission-paint-access.hpp"
 #include "texture-set-resample.hpp"
 #include "retopo-transfer.hpp"
+#include "native-paint-sampling.hpp"
 using namespace source_artist_fixture;
 using namespace source_prepared_oracle;
 namespace {
@@ -764,11 +765,83 @@ void deformable_paired_bake_uv(const std::filesystem::path &input,const std::fil
  begin();
  doc.edit_uv(UvAction::Scale,.64f);
  doc.edit_uv(UvAction::Rotate,.24f);
- check(doc.wait_uv()&&doc.frame().state->uv->valid,"The chart can be drafted before the tangent transport check");
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"A scaled and rotated deformable chart passes layout validation");
  doc.end_uv(true);
- check(doc.wait_asset()&&doc.frame().state->error.find("changes the paired Bake tangent basis")!=std::string::npos&&
-       doc.copy_scene().encode()==original,"A tangent-changing UV edit refuses atomically with the active pose, keys and Bake intact");
- doc.end_uv(false);
+ const auto rotated_file=folder/"posed-paired-rotated.dsculpt";
+ doc.save_async(rotated_file).get();
+ const bool ready=doc.wait_asset()&&doc.wait_mesh();
+ if(!doc.frame().state->error.empty())throw std::runtime_error(doc.frame().state->error);
+ check(ready,"The UV worker publishes the rotated layout and original paired atlas");
+ const auto rotated=doc.copy_scene();
+ const auto &rotated_object=rotated.active();
+ const auto &rotated_paint=*rotated_object.painted;
+ const auto &retained=rotated_paint.paint_sampling_domain();
+ check(retained&&detail::retains_mtoon_sampling(rotated_object.material_bindings.get())&&
+       rotated_paint.mesh().uv!=mesh.uv&&retained->basis()->uv==mesh.uv&&
+       rotated_paint.baked()==paint.baked()&&rotated_paint.source_maps()==paint.source_maps()&&
+       rotated_object.deformation==scene.active().deformation,
+       "A frame-changing UV edit shares the immutable normal maps, material roles, paint grid and pose");
+ check(Scene::load(rotated_file).encode()==rotated.encode(),"Cold Open restores the exact dual layout and MToon ownership");
+ const auto frame=doc.frame().surface;
+ const auto range=std::ranges::find_if(frame->ranges,[&](const auto &r){return r.object==object;});
+ check(range!=frame->ranges.end()&&range->paint_sampling_attachment==rotated_paint.paint_sampling_attachment(),
+       "The render worker publishes the exact retained material attachment");
+ const auto posed=model.preview(mesh);
+ const auto tangents=tangent_corners(posed);
+ bool same=true;
+ for(size_t c=0;c<mesh.indices.size();++c){
+  const auto v=frame->mesh.indices.at(range->first+c);
+  const auto actual=frame->tangents.at(v),wanted=tangents[c];
+  same&=frame->paint_coordinates.at(v)==mesh.uv[mesh.indices[c]]&&actual==wanted;
+ }
+ check(same,"Actual render snapshot retains the original posed Mikk basis and UV coordinates at every corner");
+ const auto bake_from=[&](Scene donor){
+  const auto id=donor.active().id;
+  target(donor,posed,false);
+  ObjectBakeSettings settings;
+  settings.corresponding_topology=true;
+  settings.ao_samples=settings.padding=0;
+  check(bake_object(donor,id,settings).projected>500,"The posed patch supplies both normal roles to the real Bake worker");
+  return donor.active().painted->baked();
+ };
+ const auto before_projection=bake_from(scene.snapshot());
+ const auto after_projection=bake_from(rotated.snapshot());
+ check(before_projection->maps.normal.rgba==after_projection->maps.normal.rgba&&
+       before_projection->maps.mtoon_normal.rgba==after_projection->maps.mtoon_normal.rgba&&
+       before_projection->maps.color.rgba==after_projection->maps.color.rgba&&
+       before_projection->coverage==after_projection->coverage,
+       "A frame-changing UV edit preserves both baked donor roles and material projection exactly");
+ const auto rotated_glb=folder/"posed-paired-rotated-editable.glb";
+ doc.export_asset(rotated_glb,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(rotated_glb).encode()==rotated.encode(),"Editable GLB reopens the rotated paired atlas byte for byte");
+ const auto standard_glb=folder/"posed-paired-rotated-standard.glb";
+ check(refuses([&]{doc.export_asset(standard_glb,AssetExportFormat::Glb).get();})&&
+       !std::filesystem::exists(standard_glb)&&doc.copy_scene().encode()==rotated.encode(),
+       "Standard GLB refuses before writing a portable paired atlas or changing the project");
+ begin();
+ doc.edit_uv(UvAction::Pack);
+ check(doc.wait_uv()&&doc.frame().state->uv->valid,"The same retained patch admits a later atlas repack");
+ doc.end_uv(true);
+ const auto packed_file=folder/"posed-paired-packed.dsculpt";
+ doc.save_async(packed_file).get();
+ check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty(),"The repacked layout publishes through the native worker");
+ const auto packed=doc.copy_scene();
+ check(packed.active().painted->mesh().uv!=rotated_paint.mesh().uv&&
+       packed.active().painted->baked()==paint.baked()&&packed.active().painted->paint_sampling_domain()->basis()==retained->basis()&&
+       Scene::load(packed_file).encode()==packed.encode(),
+       "Repacking keeps the same original sampling domain, atlas bytes and native history");
+ doc.clear_bake();
+ check(doc.wait_asset()&&doc.wait_mesh()&&doc.frame().state->error.empty()&&
+       !doc.copy_scene().active().painted->baked()&&doc.copy_scene().active().painted->source_maps()==paint.source_maps(),
+       "Clearing the active Bake keeps both intrinsic material roles in the original atlas");
+ const auto cleared_glb=folder/"posed-paired-cleared-editable.glb";
+ doc.export_asset(cleared_glb,AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(cleared_glb).encode()==doc.copy_scene().encode(),"Editable GLB reopens the intrinsic material and retained atlas after Clear Bake");
+ check(doc.undo()&&doc.copy_scene().encode()==packed.encode()&&
+       doc.undo()&&doc.copy_scene().encode()==rotated.encode()&&
+       doc.undo()&&doc.copy_scene().encode()==original,
+       "Undo independently restores Clear Bake, repack and the original layout");
+ check(doc.wait_mesh(),"Original preview is ready before testing snapped translation");
  begin();
  constexpr int offset=2;
  const auto r=paint.resolution();

@@ -111,6 +111,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       (source_space!=SourceMorphSpace::Native||!object.material_bindings||(!object.material_bindings->normal_frames&&!object.material_bindings->native_paint_sampling)))
     throw std::invalid_argument("Retained paint export requires its complete native normal/colour coordinate compiler");
   for(const auto &object:input_objects) {
+    if(!raw_authority&&detail::retains_mtoon_sampling(object.material_bindings.get()))
+      throw std::invalid_argument("Standard GLB needs a portable frame for the retained MToon atlas. Editable GLB preserves it.");
     const auto expected=material_paint_attachment(object.material_bindings.get());
     if(expected!=object.paint_sampling_attachment||expected.owner_before(object.paint_sampling_attachment)||object.paint_sampling_attachment.owner_before(expected))throw std::invalid_argument("Current paint export omitted or fabricated its own sampling attachment");
   }
@@ -1144,6 +1146,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if(!core_normal&&source.normal.image && maps.normal.rgba.empty()) {
         material["normalTexture"]=source_info(source.normal);
         material["normalTexture"]["scale"]=source.normal_scale;
+        if(detail::retains_mtoon_sampling(object.material_bindings.get()))
+          material["normalTexture"]["texCoord"]=retained_paint_sets.at(i);
       }
       if(source.occlusion.image && maps.source_only) {
         material["occlusionTexture"]=source_info(source.occlusion);

@@ -30,7 +30,8 @@ inline void source_paint_pairing(const PaintedMesh *paint,const SourceMaterialBi
     const bool original=paint->source_sampling_prepared()&&paint->valid_source_sampling_attachment()&&
         binding&&binding->has_mtoon&&binding->uv_origin&&binding->normal_frames&&
         binding->normal_frames->pbr&&binding->normal_frames->mtoon;
-    if(!original&&!native_texture_set_mtoon(paint,appearance,binding))
+    const bool retained=!appearance&&retains_mtoon_sampling(binding)&&binding->native_paint_sampling->matches_current(*paint);
+    if(!original&&!retained&&!native_texture_set_mtoon(paint,appearance,binding))
       throw std::invalid_argument("Paired Mikk normals lost their actual source and material frames");
   }
   if(paint&&paint->baked()&&paint->baked()->normal_interpretation==BakedNormalInterpretation::NativeAttributes&&

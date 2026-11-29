@@ -279,6 +279,7 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv)
   set_tests_properties(source-resolved-bake-editing source-paired-bake-uv deformable-paired-bake-uv
     PROPERTIES FIXTURES_REQUIRED retained_bake_retopology TIMEOUT 900)
+  set_tests_properties(deformable-paired-bake-uv PROPERTIES FIXTURES_SETUP deformable_paired_bake_uv)
   set_tests_properties(source-prepared-normal-bake source-prepared-normal-bake-backfaces
     source-prepared-mtoon-retopology source-retained-bake-retopology PROPERTIES TIMEOUT 900)
   add_executable(dome-sculpt-source-advanced-normal-bake-test tests/source-advanced-normal-bake.cpp)
@@ -4623,6 +4624,12 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-native-paint32-render-test PRIVATE dome-sculpt-render)
   add_test(NAME native-paint32-render COMMAND dome-sculpt-native-paint32-render-test ${CMAKE_CURRENT_BINARY_DIR}/native-paint32-render)
   set_tests_properties(native-paint32-render PROPERTIES TIMEOUT 180 ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1;LP_NUM_THREADS=2")
+  if(NOT DOME_COMPUTE_BACKEND STREQUAL "CPU")
+    add_test(NAME deformable-paired-bake-uv-render COMMAND dome-sculpt-native-paint32-render-test --retained-paired
+      ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-paired-source.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/deformable-paired-bake-uv/posed-paired-rotated.dsculpt)
+    set_tests_properties(deformable-paired-bake-uv-render PROPERTIES FIXTURES_REQUIRED deformable_paired_bake_uv TIMEOUT 180)
+  endif()
 endif()
 
 if(BUILD_TESTING)

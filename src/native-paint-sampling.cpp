@@ -5,6 +5,7 @@
 #include "native-writable-grid.hpp"
 #include "native-paint-frame-source.hpp"
 #include "canonical-paint-sampling.hpp"
+#include "texture-set-surface.hpp"
 
 #include "paint-sampling-access.hpp"
 #include "normal-frame-runtime.hpp"
@@ -15,12 +16,13 @@
 namespace dome::detail {namespace {
 void stop(const PaintSamplingLimits &limits){if(limits.cancelled&&limits.cancelled())throw std::runtime_error("Native paint retention cancelled");}
 bool equal(Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;}
-bool native_grid_state(const PaintedMesh &p) noexcept {
+bool native_grid_state(const PaintedMesh &p,bool typed=false) noexcept {
   const auto baked=p.baked();
-  return !p.source_maps()&&!p.color_projection()&&!p.normal_projection()&&
+  const auto &maps=p.source_maps();
+  return (!maps||(typed&&!maps->uses_alternate_uv()))&&!p.color_projection()&&!p.normal_projection()&&
       !p.source_sampling_prepared()&&p.surface_diagnostics().policy==PaintUvPolicy::Strict&&
       (!baked||((baked->normal_interpretation==BakedNormalInterpretation::CanonicalMikk||
-                 baked->normal_interpretation==BakedNormalInterpretation::NativeAttributes)&&
+                 (!typed&&baked->normal_interpretation==BakedNormalInterpretation::NativeAttributes))&&
                 baked->color_interpretation==BakedColorInterpretation::VertexComponent&&
                 !baked->normal_authority&&!baked->normal_field));
 }
@@ -82,8 +84,15 @@ const Material &NativePaintSampling::original_native_material() const noexcept {
   const auto *node=this;while(node->before_material_&&node->before_material_->native_paint_sampling)node=node->before_material_->native_paint_sampling.get();return node->native_;
 }
 bool NativePaintSampling::valid_owner(const std::shared_ptr<const NativePaintSampling> &owner) const noexcept {auto actual=self_.lock();return actual&&actual==owner&&!actual.owner_before(owner)&&!owner.owner_before(actual);}
+bool NativePaintSampling::typed() const noexcept {
+  return before_material_&&before_material_->has_mtoon;
+}
+bool retains_mtoon_sampling(const SourceMaterialBindings *binding) noexcept {
+  return binding&&binding->has_mtoon&&binding->native_paint_sampling&&
+         binding->native_paint_sampling->typed();
+}
 bool NativePaintSampling::matches_current(const PaintedMesh &paint) const noexcept {
-  return native_grid_state(paint)&&attachment_&&before_&&paint.valid_paint_sampling_attachment()&&attachment_->matches(paint.mesh_owner(),paint.paint_sampling_domain());
+  return native_grid_state(paint,typed())&&attachment_&&before_&&paint.valid_paint_sampling_attachment()&&attachment_->matches(paint.mesh_owner(),paint.paint_sampling_domain());
 }
 void NativePaintSampling::validate_mesh(const Mesh &mesh,const PaintSamplingLimits &limits) const {
   stop(limits);if(!attachment_)throw std::invalid_argument("Native retained paint has no sealed current geometry");same_mesh(mesh,*attachment_->authored_geometry(),limits);
@@ -92,14 +101,18 @@ void NativePaintSampling::validate(const PaintSamplingLimits &limits) const {
   stop(limits);native_.validate();
   if(!before_||!layout_||!domain_||!attachment_||before_->in_stroke()||attachment_->domain()!=domain_||!depth_||depth_>32)
     throw std::invalid_argument("Native retained paint lacks its independently captured owner");
-  if(!native_grid_state(*before_)||(!before_material_&&before_->baked()))
+  if(!native_grid_state(*before_,typed())||(!before_material_&&before_->baked()))
     throw std::invalid_argument("Native paint history requires its actual writable grid and Bake policy");
   if(before_->baked()&&before_->baked()->normal_interpretation==BakedNormalInterpretation::NativeAttributes&&
       !before_material_->native_paint_frames)
     throw std::invalid_argument("Native paint history lost its authored Bake frame");
   const auto previous=before_material_?before_material_->native_paint_sampling:nullptr;
   if(bool(previous)!=bool(before_->paint_sampling_domain())||depth_!=(previous?previous->history_depth()+1:1))throw std::invalid_argument("Native paint history lost its exact prior owner");
-  if(before_material_){before_material_->validate();if(!previous||!previous->matches_current(*before_))throw std::invalid_argument("Native before-Paint borrowed another material attachment");}
+  if(before_material_){
+    before_material_->validate();
+    if(previous?!previous->matches_current(*before_):!native_texture_set_mtoon(before_.get(),nullptr,before_material_.get()))
+      throw std::invalid_argument("Native before-Paint lost its original material attachment");
+  }
   replay_budget(*before_,*attachment_->authored_geometry(),limits);domain_->storage_bytes(limits);
   if(previous){if(domain_->basis()!=previous->domain()->basis()||domain_->basis().owner_before(previous->domain()->basis())||previous->domain()->basis().owner_before(domain_->basis()))throw std::invalid_argument("Native paint history changed its actual original basis owner");}
   else same_mesh(*domain_->basis(),before_->mesh(),limits);
@@ -109,10 +122,18 @@ void NativePaintSampling::validate(const PaintSamplingLimits &limits) const {
   layout_current(before_->mesh(),*attachment_->authored_geometry(),*layout_,limits);domain_->validate_current(*attachment_->authored_geometry(),limits);
 }
 void NativePaintSampling::validate_current(const PaintedMesh &paint,const PaintSamplingLimits &limits) const {
-  validate(limits);if(!native_grid_state(paint))throw std::invalid_argument("Native retained paint needs an explicit baked/projection/source transition");if(!matches_current(paint))throw std::invalid_argument("Native retained paint borrowed another current attachment or grid");
+  validate(limits);if(!matches_current(paint))throw std::invalid_argument("Native retained paint borrowed another current attachment or grid");
 }
 bool native_paint_retention_supported(const SculptObject &source) noexcept {
   const auto &b=source.material_bindings;const bool paired=b&&b->native_paint_frames;
+  if(b&&b->has_mtoon){
+    if(!source.mesh_active||!source.painted||source.painted->in_stroke()||source.appearance||
+       source.texture_sets||source.polygon||!native_grid_state(*source.painted,true))return false;
+    if(const auto &owner=b->native_paint_sampling)
+      return owner->typed()&&owner->history_depth()<32&&owner->valid_owner(owner)&&owner->matches_current(*source.painted);
+    if(const auto &bake=source.painted->baked();bake&&bake->maps.mtoon_normal.rgba.empty())return false;
+    return native_texture_set_mtoon(source.painted.get(),nullptr,b.get());
+  }
   if(!source.mesh_active||!source.painted||source.painted->in_stroke()||source.appearance||source.polygon||
      (source.shape_source&&!paired)||(source.deformation&&source.deformation->morphs&&!source.deformation->morphs->targets.empty()&&!paired)||
      !native_grid_state(*source.painted))return false;
@@ -134,8 +155,13 @@ void restore_native_paint(Scene &scene,uint64_t object,const std::function<bool(
 }
 std::shared_ptr<const SourceMaterialBindings> bind_native_paint(const std::shared_ptr<const NativePaintSampling> &owner,std::shared_ptr<const SourceMaterialBindings> previous){
   if(!owner)throw std::invalid_argument("Native paint binding needs its real owner");
-  SourceMaterialBindings result=previous?*previous:SourceMaterialBindings{};result.has_mtoon=false;result.native_paint_sampling=owner;
+  SourceMaterialBindings result=previous?*previous:SourceMaterialBindings{};result.has_mtoon=owner->typed();result.native_paint_sampling=owner;
   if(!previous){const auto &m=owner->original_native_material();result.native_reference={m.color,m.emissive,int(m.alpha),m.alpha_cutoff,m.double_sided};SourceUvOrigin origin;origin.paint=owner->original_paint();result.uv_origin=std::make_shared<const SourceUvOrigin>(std::move(origin));}
+  if(owner->typed()&&!result.uv_origin){
+    SourceUvOrigin origin;
+    origin.paint=owner->original_paint();
+    result.uv_origin=std::make_shared<const SourceUvOrigin>(std::move(origin));
+  }
   result.sampling_reparameterized=true;result.validate();return std::make_shared<const SourceMaterialBindings>(std::move(result));
 }
 std::shared_ptr<const PaintSamplingAttachment> material_paint_attachment(const SourceMaterialBindings *b){
@@ -196,7 +222,7 @@ struct NativePaintSamplingAccess {
   }else{
     paint=retain_native_writable_grid(*captured,target,domain,prior_owner,budget);
   }
-  auto owner=std::shared_ptr<NativePaintSampling>(new NativePaintSampling);owner->before_=std::move(captured);owner->native_=source.material;owner->before_material_=capture_binding(source.material_bindings);owner->depth_=source.material_bindings?source.material_bindings->native_paint_sampling->history_depth()+1:1;owner->layout_=std::move(layout);owner->domain_=std::move(domain);owner->attachment_=paint->paint_sampling_attachment();
+  auto owner=std::shared_ptr<NativePaintSampling>(new NativePaintSampling);owner->before_=std::move(captured);owner->native_=source.material;owner->before_material_=capture_binding(source.material_bindings);owner->depth_=prior_owner?prior_owner->history_depth()+1:1;owner->layout_=std::move(layout);owner->domain_=std::move(domain);owner->attachment_=paint->paint_sampling_attachment();
   owner->self_=owner;owner->validate_current(*paint,limits);stop(limits);return {std::move(paint),std::move(owner)};
 }
 };

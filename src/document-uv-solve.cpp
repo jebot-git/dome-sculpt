@@ -13,6 +13,7 @@
 #include "canonical-paint-native.hpp"
 #include "source4-baked.hpp"
 #include "retopo-transfer.hpp"
+#include "uv-canonical-transport.hpp"
 #include <new>
 #include "document-transaction.hpp"
 namespace dome {
@@ -332,10 +333,21 @@ void Document::process_uv_transfer(FileJob &job) {
   const bool source_bake=source.painted->source_sampling_prepared()&&source.painted->baked()&&
       source.appearance&&binding&&binding->normal_frames&&!own_corners&&!source.texture_sets;
   const bool paired_bake=detail::native_paired_bake_uv(source);
-  if(!changed&&((binding&&binding->canonical_attributes)||source_bake||paired_bake)){
+  const bool typed_retained=detail::retains_mtoon_sampling(binding.get());
+  const bool needs_paired_domain=paired_bake&&uv_modified&&
+      source.deformation&&(source.deformation->skin||source.deformation->morphs)&&
+      !detail::preserves_canonical_uv_derivatives(old,target,*map,32*1024*1024,cancelled);
+  if(!changed&&((binding&&binding->canonical_attributes)||source_bake||paired_bake||typed_retained)){
     // Finishing an untouched workspace is a genuine no-op. It must not enter
     // an atlas transfer that lacks this separate normal-role interpretation.
     painted=source.painted;deformation=source.deformation;appearance=source.appearance;
+  }else if((job.uv_keep_paint||needs_paired_domain||typed_retained)&&
+             detail::native_paint_retention_supported(source)){
+    PaintSamplingLimits limits;limits.cancelled=cancelled;
+    auto retained=detail::retain_native_paint_model(source,target,*map,limits);
+    painted=std::move(retained.sampling.paint);
+    binding=detail::bind_native_paint(retained.sampling.owner,source.material_bindings);
+    deformation=std::move(retained.deformation);
   }else if(paired_bake){
     if(uv_modified){
       auto transferred=detail::reparameterize_paired_bake(source,target,*map,
@@ -349,10 +361,6 @@ void Document::process_uv_transfer(FileJob &job) {
     PaintSamplingLimits limits;limits.cancelled=cancelled;
     auto retained=detail::CanonicalPaintSampling::create(job.scene,job.object,target,*map,limits);
     painted=std::move(retained.paint);binding=std::move(retained.binding);deformation=std::move(retained.deformation);appearance=source.appearance;
-  }else if(job.uv_keep_paint&&detail::native_paint_retention_supported(source)){
-    PaintSamplingLimits limits;limits.cancelled=cancelled;auto retained=detail::retain_native_paint_model(source,target,*map,limits);
-    painted=std::move(retained.sampling.paint);binding=detail::bind_native_paint(retained.sampling.owner,source.material_bindings);
-    deformation=std::move(retained.deformation);appearance=source.appearance;
   }else if(job.uv_keep_paint) {
     if(!job.uv_keep_normals)throw std::invalid_argument("Retained paint lost its independent normal sampling choice");
     if(!own_corners||!polygon||!source.material_bindings||!source.material_bindings->normal_preparation||

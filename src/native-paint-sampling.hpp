@@ -33,6 +33,7 @@ public:
   const auto &attachment() const noexcept{return attachment_;}
   const std::shared_ptr<const PaintedMesh> &original_paint() const noexcept;
   const Material &original_native_material() const noexcept;
+  bool typed() const noexcept;
   bool valid_owner(const std::shared_ptr<const NativePaintSampling> &) const noexcept;
   bool matches_current(const PaintedMesh &) const noexcept;
   void validate_mesh(const Mesh &,const PaintSamplingLimits & = {}) const;
@@ -44,6 +45,7 @@ RetainedNativePaint retain_native_paint(const SculptObject &,const Mesh &,
 std::shared_ptr<const SourceMaterialBindings> bind_native_paint(
     const std::shared_ptr<const NativePaintSampling> &,std::shared_ptr<const SourceMaterialBindings>);
 bool native_paint_retention_supported(const SculptObject &) noexcept;
+bool retains_mtoon_sampling(const SourceMaterialBindings *) noexcept;
 bool native_paint_source_restorable(const SculptObject &) noexcept;
 void restore_native_paint(Scene &,uint64_t,const std::function<bool()> & = {});
 std::shared_ptr<const PaintSamplingAttachment> material_paint_attachment(const SourceMaterialBindings *);

@@ -57,7 +57,7 @@ NativeExtractionCost native_extraction_cost(const Scene &scene,const SourceUvBak
     if(o.material_bindings&&o.material_bindings->native_paint_sampling){
       const auto working=o.material_bindings->native_paint_frames
         ?native_paint_frame_export_working_bytes(o,policy.max_working_bytes-cost.bytes,cancelled)
-        :native_paint_export_working_bytes(p.mesh(),o.deformation.get());
+        :native_paint_export_working_bytes(p.mesh(),o.deformation.get(),retains_mtoon_sampling(o.material_bindings.get()));
       bytes(working,1);
     }else if(o.material_bindings&&o.material_bindings->canonical_paint_sampling){
       bytes(canonical_paint_export_working_bytes(o,policy.max_working_bytes-cost.bytes,cancelled),1);
@@ -70,6 +70,7 @@ NativeExtractionCost native_extraction_cost(const Scene &scene,const SourceUvBak
     const size_t color=pixels({&m.color}),orm=pixels({&m.metal_rough,&m.occlusion}),emission=pixels({&m.emission});
     const bool physical=native_physical(o);
     const bool native_grid=o.material_bindings&&o.material_bindings->native_paint_sampling&&
+        !retains_mtoon_sampling(o.material_bindings.get())&&
         (!physical||(!maps&&!p.color_projection()&&!p.normal_projection()&&
                     (!p.baked()||!p.baked()->normal_field)&&
                     p.surface_diagnostics().policy==PaintUvPolicy::Strict));
@@ -79,6 +80,7 @@ NativeExtractionCost native_extraction_cost(const Scene &scene,const SourceUvBak
     if(p.color_projection())bytes(color,4);
     if(p.normal_projection()||(p.baked()&&p.baked()->normal_field))bytes(grid,8);
     else if(p.baked()&&!p.baked()->maps.normal.rgba.empty())bytes(grid,12);
+    if(p.baked()&&!p.baked()->maps.mtoon_normal.rgba.empty())bytes(grid,4);
     for(const auto &layer:p.layers()){
       bytes(layer.tiles.capacity()+layer.pbr_tiles.capacity()+layer.emission_tiles.capacity(),sizeof(void*)*2);
       bytes(layer.name.capacity()+1,1);

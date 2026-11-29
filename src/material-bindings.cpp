@@ -227,6 +227,20 @@ void SourceMaterialBindings::validate(bool deep) const {
   if(native_paint_sampling){
     if(!native_paint_sampling->valid_owner(native_paint_sampling))throw std::invalid_argument("Native paint material has no genuine owning lease");
     if(deep)native_paint_sampling->validate();else detail::native_paint_metadata(native_paint_sampling);
+    if(native_paint_sampling->typed()){
+      if(!has_mtoon||native_paint_frames||canonical_attributes||canonical_uv||color_preparation||
+         normal_preparation||normal_frames||key_derivation||!sampling_reparameterized||
+         normal_frame!=SourceMaterialNormalFrame::UvDerivative||!uv_origin||uv_origin->appearance||
+         uv_origin->deformation||uv_origin->material||
+         !owning_key_ref(uv_origin->paint,native_paint_sampling->original_paint()))
+        throw std::invalid_argument("Retained MToon sampling requires its own original native atlas");
+      for(size_t role=0;role<material.textures.size();++role){
+        const auto &texture=material.textures[role];
+        const auto coordinate=texture.transform_texcoord>=0?texture.transform_texcoord:int(texture.texcoord);
+        if(texture.index>=0&&role!=size_t(MToonSlot::Matcap)&&coordinate!=0)
+          throw std::invalid_argument("Retained MToon texture roles require their original UV0");
+      }
+    }else{
     if(native_paint_frames){
       if(canonical_attributes||canonical_uv||has_mtoon||color_preparation||normal_preparation||!sampling_reparameterized)throw std::invalid_argument("Native frame capture needs its independent supported paint interpretation");
       native_paint_frames->validate_binding(*this,deep);
@@ -235,6 +249,7 @@ void SourceMaterialBindings::validate(bool deep) const {
     for(const auto &role:uv_origin->roles)if(role.image)throw std::invalid_argument("Native paint original role cannot borrow an image");
     const auto &m=native_paint_sampling->original_native_material();
     if(native_reference.color!=m.color||native_reference.emission!=m.emissive||native_reference.alpha!=int(m.alpha)||native_reference.alpha_cutoff!=m.alpha_cutoff||native_reference.double_sided!=m.double_sided)throw std::invalid_argument("Native paint comparison baseline differs from its own source");
+    }
   }
   native_reference.validate();
   if(physical_emission)detail::validate_emission_rgb(*physical_emission,maximum_native_emission);
