@@ -1,0 +1,158 @@
+{
+  "product_commit": "00b94648201c6e01aa909b4b1824738e152ee69f",
+  "scope": "Portable Standard and Editable VRM 1.0 emission expressions on prepared two-sided MToon Bakes with proportional fixed and responsive emission in each animated channel.",
+  "source_specifications": [
+    "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_emissive_strength"
+  ],
+  "fixture": {
+    "weights": [
+      [
+        0,
+        0
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        0.35,
+        0.65
+      ],
+      [
+        0.85,
+        0.75
+      ]
+    ],
+    "coverage": "Every original writable texel center, with two fractional Bake coverages and full coverage.",
+    "red": "Proportional fixed glow plus animated source emission.",
+    "green": "Nonuniform source texture and zero neutral factor, with no fixed glow.",
+    "blue": "Independent static HDR glow with equal nominal and bound FLOAT factors from decimal JSON.",
+    "native_project_exact": true,
+    "atlas_resolution": [
+      64,
+      64
+    ],
+    "unchanged_on_nonproportional_rejection": true
+  },
+  "release_and_oracle_results": {
+    "Intel Arc A770": {
+      "fixture_assertions": 498,
+      "maximum_absolute_linear_radiance_error": 0.00210155,
+      "responsive_texels": 2731,
+      "fully_covered_texels": 1365
+    },
+    "Intel UHD 770": {
+      "fixture_assertions": 498,
+      "maximum_absolute_linear_radiance_error": 0.00210155,
+      "responsive_texels": 2731,
+      "fully_covered_texels": 1365
+    },
+    "Headless CPU oracle": {
+      "fixture_assertions": 490,
+      "maximum_absolute_linear_radiance_error": 0.00210155,
+      "responsive_texels": 2731,
+      "fully_covered_texels": 1365
+    },
+    "Scoped sanitizer oracle": {
+      "fixture_assertions": 490,
+      "maximum_absolute_linear_radiance_error": 0.00210155,
+      "responsive_texels": 2731,
+      "fully_covered_texels": 1365
+    }
+  },
+  "targeted_oneapi_release_regressions_passed_on_arc": 152,
+  "additional_device_raster_tests": [
+    "emission-raster-compute",
+    "emission-raster-finite-compute",
+    "emission-raster-mapped-compute",
+    "source-material-raster-compute"
+  ],
+  "scoped_sanitizers": {
+    "translation_units": [
+      "source-rig-bake test",
+      "emission-export.cpp",
+      "emission-package.cpp",
+      "vrm1-export.cpp"
+    ],
+    "address_undefined_and_leak_detection": true
+  },
+  "device_compilation_only": {
+    "cuda": {
+      "object": "emission-raster-cuda.o",
+      "device_section": ".nv_fatbin",
+      "sha256": "f2603f8c7c6dd91d07b9544aa2ec918056cf335d5d0ed12a032b8cd87b27e490",
+      "compiler": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2026 NVIDIA Corporation\nBuilt on Mon_Aug_03_13:24:11_PDT_2026\nCuda compilation tools, release 13.4, V13.4.59\nBuild cuda_13.4.r13.4/compiler.38657139_0"
+    },
+    "rocm": {
+      "object": "emission-raster-rocm.o",
+      "device_section": ".hip_fatbin",
+      "sha256": "2fc2ff3a9d557c481282a4b4549e04eeb2f64fb89bb7fc1207615f9a487b937c",
+      "compiler": "clang version 20.0.0.rocm\nTarget: x86_64-redhat-linux-gnu\nThread model: posix\nInstalledDir: /home/blux/de-xr/dome-sculpt/artifacts/paint-grid-compute-20261127/rocm-sdk/usr/lib64/rocm/llvm/bin"
+    }
+  },
+  "three_vrm_consumer": {
+    "release": "3.6.0",
+    "three": "0.179.1",
+    "scope": "Actual Node VRM loader and expression manager with embedded sRGB PNG data. Both materials maintain their static HDR emissiveIntensity and channel while weights update and reset the other channels.",
+    "checks_across_both_files": 24,
+    "cc0_source_license_explicitly_allowed": true
+  },
+  "openxr": {
+    "checks": 23,
+    "native_app_hardware_stereo_synthetic_tracking": true,
+    "physical_headset": false,
+    "editable_export_byte_identical": true
+  },
+  "native_wayland": {
+    "checks": 6,
+    "canonical_fltk": "/opt/fltk-vr/toolkit",
+    "compositor_source": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "renderer": "Intel Arc A770 Vulkan in private nested DomeD",
+    "editable_export_byte_identical": true
+  },
+  "official_offline_schemas": {
+    "errors": 0,
+    "checks_per_file": 6,
+    "resolver_controls": 2
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "prepared-standard.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "prepared-editable.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      }
+    ]
+  },
+  "unchanged_previous_common_project_and_interchange_artifacts": 55,
+  "artifact_sha256_across_arc_uhd_reference_and_sanitized_reference": {
+    "prepared-standard.vrm": "dbddcc442c8d28e1f027b2a14ffa84a0bfad6740c9fb8ac82868b8db16413427",
+    "prepared-editable.vrm": "fca9b2cfede2218f9bb94f0083c02e9dea8e08b50ffffe5cd1de245921e62ed3"
+  },
+  "remaining": [
+    "Independent responsive and fixed emission textures within an animated channel.",
+    "Animated UV, baked base color, outline lighting, atlas/topology changes and later poses.",
+    "Physical OpenXR and positive CUDA and ROCm execution."
+  ]
+}

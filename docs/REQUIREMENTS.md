@@ -94,7 +94,11 @@ export modes preserve the resolution of an existing Bake atlas.
 Shared MToon shade expressions on that atlas apply to both sides, including
 mixed preset and custom weights and a neutral zero channel. The portable
 shade coefficient is quantized. The exact original project is embedded.
-Dynamic UV, baked base and baked emission expression adapters, outline
+Emission expressions on the prepared atlas remain live when the fixed and
+animated terms in each animated channel use the same spatial field.
+Independent static HDR channels keep their own samples. A failed
+representability check preserves the project and destination file.
+Dynamic UV, baked base and independent fixed and animated emission, outline
 lighting, transfers to a new atlas or topology, arbitrary affine
 placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
@@ -107,6 +111,7 @@ placement and later pose changes require further work.
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
+[Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps

@@ -174,9 +174,14 @@ share their source base and shade image now keep the compiled shade atlas
 separate from its expression factor. Both sides apply the same preset and
 custom shade targets. Mixed weights match the native reference across
 partial Bake coverage, including a shade channel with a neutral value of
-zero. Earlier Standard and Editable packages still reopen. UV, compiled
-base and emission expressions on the baked part still need sampling or factor
-adapters. Transfers to new UVs or topology, arbitrary affine placements,
+zero. Earlier Standard and Editable packages still reopen. When the fixed
+emission in an animated channel is proportional to the source response,
+both VRM exports now preserve that response in the compiled emission atlas.
+This includes neutral-zero channels, mixed weights, and independent static
+HDR channels. The exact native FLOAT Bake remains embedded. Independent
+fixed and animated emission in the same channel still needs a material
+representation with two independent spatial terms. UV and compiled base
+expressions, transfers to new UVs or topology, arbitrary affine placements,
 later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
@@ -188,6 +193,7 @@ later poses and outline lighting remain open.
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
 [Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 [Prepared VRM 1.0 shade expression evidence](validation/vrm1-prepared-bake-shade-expressions-20261129.json)
+[Prepared VRM 1.0 emission expression evidence](validation/vrm1-prepared-bake-emission-expressions-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
