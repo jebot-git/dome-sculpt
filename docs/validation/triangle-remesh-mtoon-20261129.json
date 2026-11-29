@@ -1,0 +1,178 @@
+{
+  "date": "2026-11-29",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "product": "01e79a4dfb49a742705a9ce64fd3abf7557bb0e6",
+  "scope": "Static single-material MToon 1.0, including imported alternate UVs, native painted and paired canonical Bake, and the original Core PBR material interpretation. Source fixtures include active pose under reflected shear.",
+  "files": "Project and portable GLB checksums across the four profiles. A per-profile dictionary records any byte difference.",
+  "cases": {
+    "imported-painted": {
+      "files_sha256": {
+        "raw-guide.dsculpt": "4d0fdb2761a9c94d9f1763342903ed448b346c7eeefdec87a4b68a6e2ad644be",
+        "raw-patch.dsculpt": "0fa9333faa8136b53d5df2cc244a1722ef527214d8736da4412636fe2922113e",
+        "raw-standard.glb": "b8d03d0b791d8594d50e4db645edb68a959f7267b078ef11815d6e8add0efff6",
+        "raw-editable.glb": "97557e2a81da9506570653e127f0fade754dab55962dc3658bb74e9a310e3566"
+      },
+      "domain_checks": 1028
+    },
+    "imported-tinted": {
+      "files_sha256": {
+        "raw-guide.dsculpt": "db5bc566ccc77cf7734e3c5ce62a850dd5d82081058e44639d174e333388716a",
+        "raw-patch.dsculpt": "687b5490cac78af3db19b22ba68d66adc7b0f391dc9c2b248187caaa01315123",
+        "raw-standard.glb": "690fed94d8f167165823328f81cf566114a1e973b3d6a04e456e7d749ee6ba7b",
+        "raw-editable.glb": "92208c0e7f50c513561e8ed006ac3b7d3e317e5e029958c6a7b5ff72ff45d0e4"
+      },
+      "domain_checks": 886
+    },
+    "imported-unprepared": {
+      "files_sha256": {
+        "raw-guide.dsculpt": "4a807c8d5ae56705be80fd7f8fd4f625fc2e39f3b3e164e8e31cef4a20e3e44c",
+        "raw-patch.dsculpt": "4869b3c9db9f09e0c91a1213f5534328863055ae9fe8555bcd479fd5067cab1e",
+        "raw-standard.glb": "6bd86ad31be43be68ee5215e65e144223ec06907c84467e07b3a8c0488c77250",
+        "raw-editable.glb": "fc69dfb7f0b7ab95f9a0eeda3c4999d60cf19fc739d5fd87183884913bc4da60"
+      },
+      "domain_checks": 889
+    },
+    "imported-mixed-hdr": {
+      "files_sha256": {
+        "raw-guide.dsculpt": "91efa23b3c232906e5e25dccdc6eaab53ba7d110144e2fcef7e69103dbb97674",
+        "raw-patch.dsculpt": "872213fc8db204e30b88314031671f8c39a403b23f7264ee8da19976cbea2677",
+        "raw-standard.glb": "43b4421c9c55ba5b4b6da104d27097daa2044dcf213d10667023753c21e42569",
+        "raw-editable.glb": "012817e5bcbfe8ce8aff205d1130815a198a63c1c1afad5df77e1c08f5bebedd"
+      },
+      "domain_checks": 1332
+    },
+    "imported-mixed-ldr": {
+      "files_sha256": {
+        "raw-guide.dsculpt": "cc53859d7f8a00febd8252c0c42861ba83bb890c634a9e7306614546ac6b76ac",
+        "raw-patch.dsculpt": "40d1d0c5ef8f673c53318247c61b39050c3a2398d25a41f67f171e8d2ae183f0",
+        "raw-standard.glb": "9a12d3a4d3975ecbd284bba2ba84853e61261928df9b450f5cb25e3cc77ddd1b",
+        "raw-editable.glb": "fdb488e214ede181da0cff4767485080b28e8b3a3edd438e9915ee19eac72eb4"
+      },
+      "domain_checks": 1193
+    },
+    "native-painted": {
+      "files_sha256": {
+        "standalone-patch.dsculpt": "47fe8d9c3a737c7c7acb5303a9c5bb5b117f1b617bd36fbb68445925bf37754b",
+        "standalone-standard.glb": "23ddda75e3e5ef148a956887b7348533d7d8a667336ccfaabf84f28f2492ea2a",
+        "standalone-editable.glb": "be8c503d0fd054a926fc353f3d42fd50343c675dc4a32a995ff630194545efa5"
+      },
+      "domain_checks": 656
+    },
+    "native-baked": {
+      "files_sha256": {
+        "standalone-patch.dsculpt": "402531a08a7ead9974b13bc4f1a10bd4879924a243a2da53b8d974849bda57f9",
+        "standalone-standard.glb": {
+          "reference": "fb8764ed873c99c2c3aeb3403b2520e31b6993455964d6865504b1c034f06cb3",
+          "Arc A770": "3adf0c47e5134e1624c8d35e87d959c1388ad73129ea8cada7fdfbff38b8cd12",
+          "UHD 770": "3adf0c47e5134e1624c8d35e87d959c1388ad73129ea8cada7fdfbff38b8cd12",
+          "ASan/UBSan": "fb8764ed873c99c2c3aeb3403b2520e31b6993455964d6865504b1c034f06cb3"
+        },
+        "standalone-editable.glb": {
+          "reference": "883d89ebcbd0993fc39cde69b371952d5bf950593247209317fe630cfa2b26d5",
+          "Arc A770": "6efa73112e2aa89f39cb82a9ff64468266683d4d325c0963411b1896c9d4e0c5",
+          "UHD 770": "6efa73112e2aa89f39cb82a9ff64468266683d4d325c0963411b1896c9d4e0c5",
+          "ASan/UBSan": "883d89ebcbd0993fc39cde69b371952d5bf950593247209317fe630cfa2b26d5"
+        }
+      },
+      "domain_checks": 666
+    },
+    "native-mixed-float-normal": {
+      "files_sha256": {
+        "standalone-patch.dsculpt": "27f62a47a5b78a7adc9e4a7e4ba228e891f8504a780fcd1a22cad5f729c55bf0",
+        "standalone-standard.glb": {
+          "reference": "77651289f55c195e8f135b3161077711f96766e118505ade67c295f7dc69aed3",
+          "Arc A770": "f6ed8b70ef2667e68125c24cb64e7a728c68c7f772c24242c120cbbb0c810da0",
+          "UHD 770": "f6ed8b70ef2667e68125c24cb64e7a728c68c7f772c24242c120cbbb0c810da0",
+          "ASan/UBSan": "77651289f55c195e8f135b3161077711f96766e118505ade67c295f7dc69aed3"
+        },
+        "standalone-editable.glb": {
+          "reference": "0234af1b11b96d67ad2da951e495032c6f233d059c7ff3baec24ebd8919a9873",
+          "Arc A770": "86dfbffc584dd7d7bf74235cd24b3e03264506fc578c36fb2ccfef2d5e0db7a0",
+          "UHD 770": "86dfbffc584dd7d7bf74235cd24b3e03264506fc578c36fb2ccfef2d5e0db7a0",
+          "ASan/UBSan": "0234af1b11b96d67ad2da951e495032c6f233d059c7ff3baec24ebd8919a9873"
+        }
+      },
+      "domain_checks": 857
+    }
+  },
+  "headless_and_arc_release_ctest": {
+    "headless_reference": 34,
+    "Arc A770": 24
+  },
+  "native_portable_agreement": {
+    "shared_input": "The cross-profile comparisons use the same saved reference fixtures. CTest also exercises separately generated native fixtures.",
+    "project_bytes": "All eight remeshed .dsculpt outputs agree across the four profiles for identical input.",
+    "glb_render_payload": "The native variants have identical mesh accessors, nodes and decoded texture pixels. Paired Bake GLBs can differ in numeric normal-error certificates and checksums of their authored packages.",
+    "maximum_normal_certificate_delta_radians_by_file": {
+      "painted/standalone-standard.glb": {
+        "Arc A770": 0.0,
+        "UHD 770": 0.0
+      },
+      "painted/standalone-editable.glb": {
+        "Arc A770": 0.0,
+        "UHD 770": 0.0
+      },
+      "baked/standalone-standard.glb": {
+        "Arc A770": 7.078260508969203e-08,
+        "UHD 770": 7.078260508969203e-08
+      },
+      "baked/standalone-editable.glb": {
+        "Arc A770": 7.078260508969203e-08,
+        "UHD 770": 7.078260508969203e-08
+      },
+      "mixed-float-normal/standalone-standard.glb": {
+        "Arc A770": 8.568374513205634e-08,
+        "UHD 770": 8.568374513205634e-08
+      },
+      "mixed-float-normal/standalone-editable.glb": {
+        "Arc A770": 8.568374513205634e-08,
+        "UHD 770": 8.568374513205634e-08
+      }
+    }
+  },
+  "additional_uhd_release_cases": 8,
+  "scoped_asan_ubsan_cases_with_leak_detection": 8,
+  "instrumented_units": [
+    "tests/texture-set-source-export.cpp",
+    "src/mesh-authoring.cpp",
+    "src/retopo-authoring.cpp",
+    "src/texture-set-export.cpp",
+    "src/texture-set-resample.cpp",
+    "src/texture-set-surface.cpp"
+  ],
+  "selected_intel_arc_kernel_dispatches": {
+    "chart_projection": 20,
+    "role_image_filter": 12,
+    "paired_bake_filter": 1,
+    "editable_layer_filter": 2,
+    "portable_normal_raster": 14
+  },
+  "portable_glb": {
+    "khronos_validator": "2.0.0-dev.3.10",
+    "validated_glb_files": 26,
+    "errors": 0,
+    "warnings": 0,
+    "scope": "Validator checks Core glTF. Independent cgltf fixture also verifies the MToon variant, typed textures, fractional samples, tangent vectors, winding and world placement."
+  },
+  "public_ui": {
+    "nested_DomeD_Wayland_UHD_770": {
+      "checks": 6
+    },
+    "synthetic_OpenXR_Arc_A770": {
+      "checks": 16,
+      "acquires": 76,
+      "image_waits": 76,
+      "releases": 76,
+      "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "left_eye_nonblank": 37,
+      "right_eye_nonblank": 37
+    }
+  },
+  "remaining": [
+    "Multi-slot transfer",
+    "Independently prepared source-normal domains",
+    "Separate vertex tint together with color paint or Bake",
+    "Live animated texture roles",
+    "Physical headset and AMD/NVIDIA runtime acceptance"
+  ]
+}

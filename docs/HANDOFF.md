@@ -77,6 +77,7 @@ and reflection into mesh geometry and retains the parent hierarchy so both
 GLB materials share an explicit tangent frame. Editable GLB preserves the
 exact native project. Texture-set remesh, independently prepared source-normal
 domains and combined vertex tint with colour paint or Bake remain open.
+[Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless

@@ -123,6 +123,8 @@ Live animated roles, per-material texture sets, independent vertex tint with
 authored colour paint or Bake, and independently prepared source-normal domains
 remain open for isotropic transfer.
 
+[Typed MToon remesh evidence](validation/triangle-remesh-mtoon-20261129.json)
+
 ## Implemented operations
 
 Each bounded iteration runs the enabled stages:
