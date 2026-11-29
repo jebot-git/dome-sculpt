@@ -251,12 +251,21 @@ then resolves each channel with its own paint coverage. The published
 linear G/B texture has a continuous interpolation error bound. Authored
 occlusion and normal maps retain their own images and UV transforms. A
 blank source emission role can acquire an HDR texture and the
-`KHR_materials_emissive_strength` declaration from the paint alone. Editable
-recovers the original layers exactly. Moving or mipmapped varying
-metallic/roughness images, simultaneous paint of base colour and other
-unsupported roles, explicit HDR transfer to a new atlas, moving or mipmapped
-patterned base colour, moving cutouts, topology changes, arbitrary affine
-placements, later poses and outline lighting remain open.
+`KHR_materials_emissive_strength` declaration from the paint alone. Both
+export modes also resolve visible base-colour strokes alongside these
+channels. The selected GPU projects the stationary source texture and
+composes the paint. An independent MToon shade map retains its original
+sampling. If shade shares the base texture, export writes its own painted
+shade texture and rescales the shade factor and expression targets together.
+Opaque and blended surfaces use the same compiler. For masked surfaces it
+checks that filtering and encoding preserve each triangle's visibility at
+the authored cutoff. An independently blended HDR primitive uses the same
+painted RGB as its lower primitive and retains its separate coverage.
+Editable recovers the original layers exactly. Varying base-colour factor
+expressions alongside fixed colour paint, moving or mipmapped source textures,
+interior mask crossings, paint of other roles, explicit HDR transfer to a
+new atlas, moving cutouts, topology changes, arbitrary affine placements,
+later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -278,6 +287,7 @@ placements, later poses and outline lighting remain open.
 [VRM 1.0 independent HDR paint evidence](validation/vrm1-independent-hdr-paint-20261129.json)
 [VRM 1.0 patterned base and HDR paint evidence](validation/vrm1-patterned-base-hdr-paint-20261129.json)
 [VRM 1.0 HDR, metallic and roughness paint evidence](validation/vrm1-mixed-channel-hdr-paint-20261129.json)
+[VRM 1.0 base colour, shade and HDR paint evidence](validation/vrm1-painted-base-hdr-paint-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by
