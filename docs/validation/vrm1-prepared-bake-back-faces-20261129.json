@@ -1,0 +1,120 @@
+{
+  "product_commit": "6d229813e5c6d710c5ecf6b44fd475524f0865b9",
+  "scope": "Standard and Editable VRM 1.0 export of a prepared two-sided MToon color Bake on a posed avatar with untouched imported sibling parts.",
+  "portable_layout": {
+    "primitives": "A front and reversed back with direct single-sided MToon materials, independent normal maps and a shared emission texture.",
+    "mesh_ownership": "Both primitives share one original mesh node, skin and morph targets. The fixture independently compares their source-space joint evaluation.",
+    "metadata": "The rim material bind points to both materials. Original morph, first-person, look-at and spring links are verified. Both materials preserve the original opaque extras value.",
+    "exact_package": "Both packages reopen the exact native project with original paint, FLOAT Bake, rig and history.",
+    "atlas": "Existing 64 by 64 Bake resolution is preserved in the fixture, including when selecting Editable VRM 256 through OpenXR."
+  },
+  "source_specifications": [
+    "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_vrm-1.0/expressions.md",
+    "https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_materials_mtoon-1.0"
+  ],
+  "oneapi_release": {
+    "fltk": "/opt/fltk-vr/toolkit",
+    "arc_a770_targeted_regressions_passed": 152,
+    "focused_assertions": {
+      "Intel Arc A770": 324,
+      "Intel UHD 770": 324
+    }
+  },
+  "cpu_headless_reference_assertions": 320,
+  "scoped_asan_ubsan": {
+    "assertions": 320,
+    "translation_units": [
+      "source-rig-bake test",
+      "vrm1-authoring.cpp",
+      "vrm1-export.cpp",
+      "emission-package.cpp",
+      "emission-export.cpp"
+    ],
+    "leak_detection": true
+  },
+  "independent_consumer": {
+    "renderer": "Mesa Intel Arc A770",
+    "probe": "cgltf import and hardware GL normal-map lighting, culling and skin transform; scope is the normal-map response.",
+    "replacing_back_map_with_front": {
+      "standard": {
+        "front_pixel_delta": 0,
+        "back_pixel_delta": 31,
+        "covered_front_pixels": 137,
+        "covered_back_pixels": 137
+      },
+      "editable": {
+        "front_pixel_delta": 0,
+        "back_pixel_delta": 31,
+        "covered_front_pixels": 137,
+        "covered_back_pixels": 137
+      }
+    }
+  },
+  "openxr": {
+    "tracking": "Synthetic OpenXR runtime with the native app and actual hardware stereo rendering on Intel Arc A770.",
+    "checks_passed": 23,
+    "scope": "Controller menu Editable export and native Save ordering, cancellation cleanup, package Open and exact native recovery.",
+    "physical_headset": false
+  },
+  "native_wayland": {
+    "checks_passed": 6,
+    "compositor_source": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "compositor_sha256": "47920142c8c803dcf5adb63ba643d2e347fbdcd1e15ecd8bce7c1a8dd47c0b7e",
+    "renderer": "Intel Arc A770 via Vulkan in a private nested DomeD session",
+    "scope": "DomeD universal menu, native FLTK export policy, cancellation, file chooser and orderly close.",
+    "editable_output_matches_qualified_sha256": true
+  },
+  "official_schema_validation": {
+    "offline_pinned": true,
+    "errors": 0,
+    "checks_per_file": {
+      "prepared-standard.vrm": {
+        "VRMC_vrm-1.0": 1,
+        "VRMC_springBone-1.0": 1,
+        "VRMC_materials_mtoon-1.0": 4
+      },
+      "prepared-editable.vrm": {
+        "VRMC_vrm-1.0": 1,
+        "VRMC_springBone-1.0": 1,
+        "VRMC_materials_mtoon-1.0": 4
+      }
+    },
+    "resolver_controls_passed": 2
+  },
+  "khronos_gltf_validator": {
+    "version": "2.0.0-dev.3.10",
+    "results": [
+      {
+        "file": "prepared-standard.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      },
+      {
+        "file": "prepared-editable.vrm",
+        "errors": 0,
+        "warnings": [
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS",
+          "NODE_SKINNED_MESH_NON_ROOT",
+          "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"
+        ]
+      }
+    ]
+  },
+  "artifact_sha256_across_arc_uhd_reference_and_sanitized_reference": {
+    "prepared-standard.vrm": "f137570864767e41859ef9c65e52c64694cef38a986be7cdf100f38d8ad4d9ea",
+    "prepared-editable.vrm": "5d65043e145e909cd83296eebae8a6ad8d762e878398a473ea25d85ed7aaba20"
+  },
+  "unchanged_previous_project_and_glb_artifacts": 32,
+  "remaining": [
+    "Prepared Bake UV, baked base and baked emission expression adapters.",
+    "Outline lighting in independent MToon consumers.",
+    "Transfers to new UVs or topology, arbitrary affine placements and later poses.",
+    "Physical OpenXR and positive CUDA and ROCm execution."
+  ]
+}

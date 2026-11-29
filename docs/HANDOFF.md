@@ -160,9 +160,19 @@ and Editable GLB now expose both normal maps through the MToon material
 variant. The back primitive reverses winding and the base and morph normal
 directions. It shares positions, tangents, UVs, skin weights and the other
 material textures with the front. An alpha mask hides it in the default
-Core PBR view. Transferring the extra plane to new UVs or topology,
-arbitrary affine placements and later poses remain open. Direct VRM
-export and outline-lighting equivalence still require qualification.
+Core PBR view. Standard and Editable VRM 1.0 export the two MToon materials
+as the direct bindings on one original avatar mesh node. The node carries
+the same skin, morphs and first-person annotation. The material remapper
+forwards supported expression bindings to both sides, and the existing
+graph path retains look-at and spring data. Paint, FLOAT Bake and its
+history can be recovered from either package. Prepared materials retain
+the existing Bake atlas resolution. Editable export resolution applies to
+newly compiled source paint. The release passes 152 targeted regressions
+on Arc A770, six checks under nested DomeD Wayland, and 23 OpenXR checks
+with synthetic tracking and hardware stereo. UV, compiled base and
+emission expressions on the baked part still need sampling or factor
+adapters. Transfers to new UVs or topology, arbitrary affine placements,
+later poses and outline lighting remain open.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -171,6 +181,7 @@ export and outline-lighting equivalence still require qualification.
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
+[Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 
 Weight transfer onto an existing different rig now preserves the recipient's
 bind matrices, pose, joint slots and source attachment. It identifies joints by

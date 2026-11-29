@@ -85,9 +85,15 @@ and front-face receipts still reopen. Standard and Editable GLB now emit
 an independent normal map on a reversed primitive in the MToon variant
 when the material is double-sided. Both primitives use the same joints,
 tangents, UVs and position morphs. The back primitive reverses the base
-normals and morph normal deltas and is alpha-masked in Core PBR. Direct
-VRM export, outline-lighting equivalence, transfers to a new atlas or
-topology, arbitrary affine placement and pose changes require further work.
+normals and morph normal deltas and is alpha-masked in Core PBR. Standard
+and Editable VRM 1.0 bind the two MToon materials directly on the shared
+avatar mesh node and preserve the native project in the package. The
+fixture verifies skin and morph positions, rim expression targets, and
+first-person, look-at and spring metadata on the saved posed avatar. Both
+export modes preserve the resolution of an existing Bake atlas.
+Dynamic UV, baked base and baked emission expression adapters, outline
+lighting, transfers to a new atlas or topology, arbitrary affine
+placement and later pose changes require further work.
 [Posed color Bake evidence](validation/gpu-posed-color-bake-20261129.json)
 [Portable GLB evidence](validation/posed-color-bake-glb-20261129.json)
 [Existing Bake color preparation evidence](validation/existing-bake-color-preparation-20261129.json)
@@ -96,6 +102,7 @@ topology, arbitrary affine placement and pose changes require further work.
 [Filtered historical normal Bake evidence](validation/filtered-historical-normal-bake-20261129.json)
 [Two-sided historical normal Bake evidence](validation/two-sided-historical-normal-bake-20261129.json)
 [Portable MToon back-face evidence](validation/portable-mtoon-back-faces-20261129.json)
+[Direct VRM 1.0 prepared Bake evidence](validation/vrm1-prepared-bake-back-faces-20261129.json)
 
 Vertex-position shapekey Mirror performs neighboring-cell search, exact
 distance testing and seam agreement on the selected GPU. The device keeps
