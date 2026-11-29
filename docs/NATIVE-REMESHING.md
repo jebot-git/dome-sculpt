@@ -81,11 +81,24 @@ filters each source plane independently on the GPU. Reflected placement uses
 world winding for projection and the original local corner order for sampling.
 An unmatched covered texel aborts Apply before any object is published.
 
-Imported material graphs, typed MToon and multi-slot texture sets remain on
-the preserved original. Their reprojection onto the new object is open, as is
-rebinding old Bake recipes to the new topology.
-
 [Native remesh paint evidence](validation/triangle-remesh-native-paint-20261129.json)
+
+## Imported Core PBR
+
+For a standalone imported Core PBR primitive, Isotropic remesh samples the
+original base color, metallic and roughness, occlusion, normal and emission roles
+using each role's own UV set, transform and sampler. It resolves vertex tint,
+alpha and any supported existing Bake at the same source coordinates. Normal
+detail is encoded in the new atlas's tangent basis for the displayed pose.
+The new editable layers remain independent of the resolved material atlas.
+
+The working paint resolution determines the new atlas size. Standard GLB
+exports its PBR images, alpha mode, cutoff, sidedness and HDR emissive strength.
+Editable GLB saves the full scene, including the hidden original GLB and its
+source frames. Typed MToon, multi-slot texture sets and rebinding existing Bake
+recipes remain open.
+
+[Imported PBR remesh evidence](validation/triangle-remesh-imported-pbr-20261129.json)
 
 ## Implemented operations
 

@@ -1,0 +1,131 @@
+{
+  "date": "2026-11-29",
+  "product": "9f8651fe7e573d9618273f46f06f0867618ada6d",
+  "preceding_product": "ccf06ca26bb9bade697159689d446b3726c74352",
+  "scope": "Standalone imported Core PBR with UV0, UV1 and UV2, reflected and sheared placement, and a displayed morph. The new object carries a writable native atlas. The hidden source retains its original model, role images and frame owners.",
+  "material_roles": [
+    "transformed UV2 base color and vertex RGBA",
+    "UV0 metallic and roughness",
+    "UV1 occlusion and emission",
+    "normal with authored tangents or a transformed UV1 derivative",
+    "independent prior material and physical-emission Bake coverage",
+    "hidden editable paint"
+  ],
+  "file_agreement": "The original scene, remeshed scene, Standard GLB and Editable GLB agree byte for byte on Arc A770, UHD 770, headless reference and scoped ASan/UBSan with leaks. Each Standard GLB is independently parsed, structurally validated and sampled at every covered texel.",
+  "fixtures": {
+    "imported-remesh": {
+      "domain_checks_per_profile": 2050,
+      "native_analytic_samples": {
+        "interior": 85,
+        "peak": 3.69565,
+        "min_normal_dot": 0.999989,
+        "partial": 0
+      },
+      "independently_decoded_standard_glb": {
+        "pixels": 4096,
+        "color_orm_byte_error": 0,
+        "normal_byte_error": 0,
+        "emission_error": 0.0168808
+      },
+      "exact_files_across_profiles": {
+        "raw-guide.dsculpt": "e860fc91d1a12c7cf96b65354d0a1e086c099fbb984fa139468d948cd0653b70",
+        "raw-patch.dsculpt": "9058ae6bae779e2ffadb5997c29ebd9acee6939a76706023cd882115118b5a0a",
+        "raw-standard.glb": "1567fb72674dad5c3a83f96854bd5be87acf2640d1480bb58dce62acd54f21c7",
+        "raw-editable.glb": "166415977ecfc70b5bf7198f2f6daa3802041d28db622a1db91f63de397d7856"
+      }
+    },
+    "imported-remesh-bake": {
+      "domain_checks_per_profile": 2052,
+      "native_analytic_samples": {
+        "interior": 85,
+        "peak": 3.20743,
+        "min_normal_dot": 0.999982,
+        "partial": 81
+      },
+      "independently_decoded_standard_glb": {
+        "pixels": 4096,
+        "color_orm_byte_error": 0,
+        "normal_byte_error": 1,
+        "emission_error": 0.0153337
+      },
+      "exact_files_across_profiles": {
+        "raw-guide.dsculpt": "b2f46c1287d054a7b86db83d2f0799a745bde7bd886c4c4863fcb58019ebc43c",
+        "raw-patch.dsculpt": "42248e3abc2f787d637bda608d4bf0677e61e99b9013804d4a5f125ab038e31c",
+        "raw-standard.glb": "7025beabcfcc18d15b3ed0c1219795716b806218484efb580d4f88f24fb47ba5",
+        "raw-editable.glb": "859dee3a769a0fe32b8680d68aeed60d705ce25ef078fa5b654047cc517d7669"
+      }
+    }
+  },
+  "selected_release_ctest": {
+    "headless_reference": 6,
+    "Arc A770": 6
+  },
+  "scoped_sanitizer_units": [
+    "tests/texture-set-source-export.cpp",
+    "src/mesh-authoring.cpp",
+    "src/retopo-authoring.cpp"
+  ],
+  "real_UI_tests": {
+    "nested_DomeD_Wayland_UHD_770": {
+      "passing_checks": 6,
+      "edge_setting_mm": "50 default",
+      "draw_triangles": 61,
+      "coverage_texels": 4096,
+      "project_sha256": "915588d325870ec4bdc796efa27fe22a4371da1cbec8e15851d7df4730f185f3"
+    },
+    "synthetic_OpenXR_Arc_A770": {
+      "passing_checks": 16,
+      "edge_setting_mm": "about 140 via aim slider",
+      "draw_triangles": 58,
+      "coverage_texels": 4093,
+      "project_sha256": "68d6a05b8db893e098d50b20db510135dcc17bde09fc37ddcbaf4de65d096981"
+    },
+    "source_archive_sha256": "b2f46c1287d054a7b86db83d2f0799a745bde7bd886c4c4863fcb58019ebc43c",
+    "description": "The native Apply and ordered Save produce an editable polygon with native HDR and hidden ink. The readback compares actual original wire fields, role tables and exact Undo. Raw archive comparison avoids a pre-existing project-info compositing refusal for extra source UVs."
+  },
+  "Arc A770_successful_traced_kernel_launches_prior_bake_fixture": {
+    "geometry and chart-constrained texels": 15,
+    "previous Bake": 1,
+    "authored image roles": 5,
+    "editable paint": 1
+  },
+  "scaling_probe": {
+    "scope": "Same original GLB with a different working atlas size and a 350 mm edge setting. This probe uses no user paint or prior Bake. Time covers full Apply and excludes file I/O. First and warm timing are separate and the first 512 runs include cold startup.",
+    "profiles": {
+      "512": {
+        "covered_texels": 260100,
+        "faces": 42,
+        "Arc A770_first_seconds": 11.498,
+        "Arc A770_warm_trials_seconds": [
+          0.454522,
+          0.439857,
+          0.450778
+        ],
+        "Arc A770_warm_median_seconds": 0.450778,
+        "UHD 770_single_seconds": 9.6035,
+        "headless_reference_single_seconds": 0.222048,
+        "shared_project_sha256": "524fd51d6d9eedcaabb5da2c9ad974d437557726cfed07d0a0b70b9787db0e16"
+      },
+      "1024": {
+        "covered_texels": 1044484,
+        "faces": 42,
+        "Arc A770_first_seconds": 1.378,
+        "Arc A770_warm_trials_seconds": [
+          1.41102,
+          1.36996,
+          1.36289
+        ],
+        "Arc A770_warm_median_seconds": 1.36996,
+        "UHD 770_single_seconds": 1.96647,
+        "headless_reference_single_seconds": 0.876078,
+        "shared_project_sha256": "64fc998aa14b72a576a322011816ed26d1a9c66f8dd52f7ef0081568b8ee41f3"
+      }
+    }
+  },
+  "remaining": [
+    "Typed MToon and multi-slot texture sets",
+    "Bake recipe rebinding after topology changes",
+    "Physical headset acceptance",
+    "Positive AMD and NVIDIA execution"
+  ]
+}
