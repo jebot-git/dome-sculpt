@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-03",
+  "product": "7dbb80143ad392984f775be517718c05dd862d0b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "release_fltk_runtime_profile_sha256": "d6f7122efbcb994bd99a21eeb2ea5d04ecdd893cdd552d372911a98c8d4c9b48",
+  "edge_mm": 50,
+  "scope": "Isotropic remesh of a native polygon with a single nonoverlapping atlas, independent corner RGBA, editable paint and canonical Bake. The two sides of the shared edge use different tint and alpha. Each side varies two colour channels linearly with position. Plain placement uses a strict grid and reflected, sheared placement uses a polygon-authored grid.",
+  "transfer": "The selected GPU supplies chart-constrained source triangles and barycentric coordinates. The worker composes these through the original colour basis in local corner order and preserves both the editable paint raster and separate Bake. Standard GLB preserves linear COLOR_0 plus a separate base texture.",
+  "native_triangle_remesh_checks": {
+    "Arc A770 oneAPI": 2136,
+    "UHD 770 oneAPI": 2136,
+    "headless CPU reference": 2136,
+    "scoped sanitizer": 2136
+  },
+  "selected_ctest": {
+    "Arc A770 oneAPI": 10,
+    "headless CPU reference": 10
+  },
+  "identical_sha256_on_both_gpus_headless_reference_and_scoped_sanitizers": {
+    "corners-affine-editable.glb": "97d6f319b3416000db61cac77051549441c00896b423bcc5d52d3ebd0655c77d",
+    "corners-affine-source.dsculpt": "dc8f75c5352e0be42b94a4c2a495e518796812d394f31f16d5b0039735f668d8",
+    "corners-affine-standard.glb": "5d5897cf850fd349fe12f951cf4d224c842fc80b2a2c82e571d441ec18d08cfb",
+    "corners-affine.dsculpt": "19f6c22648568f976a097e0d31b7b59908c435113d1123fb2793d9c46117b9f7",
+    "corners-plain-editable.glb": "0ae2c0dc38f7b5f54488fcf47b4aa323915fa732475d4d81e1cfd148700db1fa",
+    "corners-plain-source.dsculpt": "647b336479b0c723dc48db7227605e3f163af0a0f40f93d73c94afcfd7aaf04e",
+    "corners-plain-standard.glb": "4540cd391d9869277d82e833c0b3ee4c062ccc5fff2b95922a75e4c578e6a89a",
+    "corners-plain.dsculpt": "b4d7b828938041b2932674879a1bf7ee6f5bc10e6d6c83f6c4184a883957db94"
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "optimized_compositor_sha256": "35a341aac75db8a2961c4a0196590ff5411d787b7b3163c15a3a98c16b8d2d49",
+    "accepted_sha256": "19f6c22648568f976a097e0d31b7b59908c435113d1123fb2793d9c46117b9f7"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37,
+    "accepted_sha256": "19f6c22648568f976a097e0d31b7b59908c435113d1123fb2793d9c46117b9f7"
+  },
+  "scoped_ASan_UBSan": {
+    "leak_detection": true,
+    "instrumented_units": [
+      "src/mesh-authoring.cpp",
+      "src/paint.cpp",
+      "src/polygon-color.cpp",
+      "tests/triangle-remesh.cpp"
+    ],
+    "linked_remaining_owners": "Release reference core"
+  },
+  "core_glTF_validation": {
+    "files": 4,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "remaining": [
+    "Imported and prepared corner colour adapters",
+    "Corner colour fields with overlapping paint coordinates or texture set partitions",
+    "Physical headset and positive AMD and NVIDIA device validation"
+  ]
+}

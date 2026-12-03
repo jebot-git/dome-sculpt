@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-11-29
+# Dome Sculpt current handoff — 2026-12-03
 
 The full production goal is ACTIVE after the user's Nov26 resume and remains
 incomplete. The Nov18 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -10,7 +10,7 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Current stage — November 27–29
+## Current stage — November 27–December 3
 
 Dome Sculpt now requires hardware OpenGL and an available GPU for the
 selected compute backend. ONEAPI is the default. CUDA and ROCm remain
@@ -108,11 +108,20 @@ If normal validation detects an incompatible back-face direction, the
 worker can pack the projected source UVs without rotation and validate both
 sides again. It keeps the requested edge length and the original geometry
 transfer work budget.
-Raw multi-slot imports and fields with separate polygon corner colours need
-their own source adapters.
+Raw multi-slot imports still need their own source adapter.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)
 [Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 [Default-edge MToon remesh evidence](validation/oriented-mtoon-remesh-20261129.json)
+
+Native polygons with a single nonoverlapping paint atlas retain their
+independent corner RGBA, editable paint and Bake through isotropic remesh.
+The ordered GPU hits compose weights through the original colour basis and
+preserve both sides of a colour seam, including under reflected placement.
+Standard GLB retains linear `COLOR_0` with alpha and a separate base texture.
+Native projects and Editable GLB retain the original and derived colour
+fields. Imported and separately prepared corner fields, overlapping paint
+atlases and texture sets with their own corner colours still need adapters.
+[Native corner colour remesh evidence](validation/triangle-remesh-corner-colours-20261203.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
