@@ -76,6 +76,7 @@ public:
       std::array<float,3> weights, const TextureSetFaceDomain *source_domain = nullptr);
   bool has_retained(uint32_t face) const noexcept;
   bool first_patch() const noexcept { return first_patch_; }
+  bool projects_remesh_charts() const noexcept { return bool(remesh_); }
   bool posed_source() const noexcept { return posed_source_; }
   const Mesh &source_geometry() const;
   bool ordered_uv() const noexcept { return ordered_uv_ != nullptr; }

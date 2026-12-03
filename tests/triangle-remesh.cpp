@@ -4,9 +4,12 @@
 #include "voxel-authoring.cpp"
 #undef main
 #include "dome/baked-emission.hpp"
+#include "dome/polygon-color.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
+#include "cgltf.h"
 #include "polygon-conversion.hpp"
+#include "polygon-paint.hpp"
 #include <condition_variable>
 #include <mutex>
 int legacy_remesh_main();
@@ -158,6 +161,128 @@ void painted_chart_seam(const std::filesystem::path &output){
  detached.save(file);
  expect(Scene::load(file).encode()==detached.encode(),"The projected HDR atlas saves and cold-opens with its native layers and Bake");
 }
+
+void corner_colours(const std::filesystem::path &output, bool reflected) {
+  Mesh rectangle;
+  rectangle.positions={{-.12f,-.08f,0},{.12f,-.08f,0},{.12f,.08f,0},{-.12f,.08f,0}};
+  rectangle.normals.assign(4,{0,0,1});
+  rectangle.uv={{.125f,.125f},{.875f,.125f},{.875f,.875f},{.125f,.875f}};
+  rectangle.indices={0,1,2,0,2,3};
+  auto authority=std::make_shared<PolygonAuthority>();
+  authority->topology=PolygonMesh::from_triangles(rectangle);
+  const auto original_mesh=authority->topology.triangulate();
+  const auto rgba=[](Vec3 p, bool upper){
+    return PolygonRgba{upper?.8f:.2f,.5f+2*p.x,.5f+3*p.y,upper?.9f:.35f};
+  };
+  std::vector<PolygonCornerRgba> samples;
+  for (size_t corner=0; corner<original_mesh.mesh.indices.size(); ++corner) {
+    const auto vertex=original_mesh.mesh.indices[corner];
+    samples.push_back({original_mesh.corners[vertex],rgba(original_mesh.mesh.positions[vertex],corner>=3)});
+  }
+  authority->colors=std::make_shared<const PolygonColorField>(PolygonColorField::from_corners(authority->topology,samples));
+  Scene scene;
+  auto &object=scene.active();
+  const auto source_id=object.id;
+  object.polygon=authority;
+  object.mesh_active=true;
+  object.material.alpha=Material::AlphaMode::Blend;
+  PaintSurfaceOptions options;
+  if (reflected) {
+    options.policy=PaintUvPolicy::PolygonAuthored;
+    object.affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(
+        std::array<double,16>{-1.1,.07,0,0, .13,.9,0,0, 0,0,1,0, .21,0,0,1}));
+  }
+  constexpr uint32_t resolution=128;
+  object.painted=std::make_shared<PaintedMesh>(original_mesh.mesh,resolution);
+  if (reflected)
+    object.painted=polygon_paint_geometry(*object.painted,original_mesh.mesh,options);
+  Brush brush;
+  brush.normal={0,0,1};
+  brush.radius=.22f;
+  PaintSettings ink;
+  ink.channel=PaintChannel::Roughness;
+  ink.roughness=.24f;
+  object.painted->begin_stroke();
+  object.painted->stamp(brush,ink);
+  expect(object.painted->end_stroke(),"Source corner tints coexist with real editable paint");
+  BakedTextures bake;
+  bake.coverage.assign(resolution*resolution,255);
+  bake.maps.color={resolution,resolution,std::vector<uint8_t>(4*resolution*resolution,230)};
+  bake.maps.metal_rough={resolution,resolution,std::vector<uint8_t>(4*resolution*resolution,110)};
+  bake.maps.emission={resolution,resolution,std::vector<uint8_t>(4*resolution*resolution,0)};
+  object.painted->install_bake(std::move(bake));
+  const auto before=scene.encode();
+  const auto stem=output/(reflected?"corners-affine":"corners-plain");
+  scene.save(stem.string()+"-source.dsculpt");
+  Document document;
+  document.replace(scene.snapshot());
+  document.remesh_to_triangles(50);
+  if (!document.wait_asset() || !document.frame().state->error.empty())
+    throw std::runtime_error("Native corner remesh failed: "+document.frame().state->error);
+  const auto remeshed=document.copy_scene();
+  const auto &target=remeshed.active();
+  const auto &mesh=target.painted->mesh();
+  const auto &field=target.polygon->colors;
+  expect(field && field->source_owner()==authority->colors->source_owner(),
+         "Remesh composes the original immutable corner identities");
+  const auto colors=field->packed(target.polygon->topology);
+  size_t triangles[2]{}, seam_corners[2]{};
+  for (size_t i=0; i<mesh.indices.size(); i+=3) {
+    const auto side=[](Vec3 p){return p.y-p.x*(.08f/.12f);};
+    const bool upper=side(mesh.positions[mesh.indices[i]]+mesh.positions[mesh.indices[i+1]]+
+                          mesh.positions[mesh.indices[i+2]])>0;
+    ++triangles[upper];
+    for (size_t k=0; k<3; ++k) {
+      const auto v=mesh.indices[i+k];
+      const auto expected=rgba(mesh.positions[v],upper);
+      for (size_t component=0; component<4; ++component)
+        if (std::abs(colors[v][component]-expected[component])>2e-5f)
+          throw std::runtime_error("Native remesh mixed colour sides or reordered barycentric corners");
+      seam_corners[upper]+=std::abs(side(mesh.positions[v]))<2e-6f;
+    }
+  }
+  expect(triangles[0]>1 && triangles[1]>1 && seam_corners[0]>2 && seam_corners[1]>2,
+         "Both sides of the shared edge retain distinct RGBA gradients at newly split corners");
+  expect(target.painted->has_paint_data() && target.painted->baked() &&
+         target.painted->baked()->color_interpretation==BakedColorInterpretation::VertexComponent &&
+         !remeshed.object(source_id).visible && remeshed.object(source_id).polygon->colors==authority->colors,
+         "Remesh retains independent paint, Bake and the untouched hidden colour source");
+
+  const auto expected=remeshed.encode();
+  const auto native=stem.string()+".dsculpt";
+  const auto editable=stem.string()+"-editable.glb";
+  const auto standard=stem.string()+"-standard.glb";
+  document.save_async(native).get();
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  document.export_asset(standard).get();
+  expect(Scene::load(native).encode()==expected && Scene::load(editable).encode()==expected &&
+         document.undo() && document.copy_scene().encode()==before &&
+         document.redo() && document.copy_scene().encode()==expected,
+         "Native and Editable GLB reopen the remeshed colours with exact Undo and Redo");
+
+  cgltf_options gltf_options{};
+  cgltf_data *raw=nullptr;
+  expect(cgltf_parse_file(&gltf_options,standard.c_str(),&raw)==cgltf_result_success,
+         "Independent cgltf parses the Standard GLB");
+  const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> gltf(raw,&cgltf_free);
+  expect(cgltf_load_buffers(&gltf_options,raw,standard.c_str())==cgltf_result_success &&
+         cgltf_validate(raw)==cgltf_result_success && raw->meshes_count==1 && raw->meshes[0].primitives_count==1,
+         "Standard GLB validates with one visible mesh");
+  const auto &primitive=raw->meshes[0].primitives[0];
+  const auto *color=cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0);
+  expect(color && color->type==cgltf_type_vec4 && color->count==colors.size() &&
+         primitive.material->alpha_mode==cgltf_alpha_mode_blend &&
+         primitive.material->pbr_metallic_roughness.base_color_texture.texture,
+         "Standard GLB keeps linear COLOR_0, alpha mode and a separate painted base texture");
+  std::vector<PolygonRgba> exported(color->count);
+  for (size_t i=0; i<color->count; ++i)
+    if (!cgltf_accessor_read_float(color,i,exported[i].data(),4))
+      throw std::runtime_error("Could not read Standard GLB corner RGBA");
+  auto ordered=colors;
+  std::sort(ordered.begin(),ordered.end());
+  std::sort(exported.begin(),exported.end());
+  expect(exported==ordered,"Standard GLB retains every output corner colour and alpha exactly");
+}
 }
 int main(int argc,char **argv)try{
  const std::filesystem::path out=argc>1?argv[1]:std::filesystem::temp_directory_path()/"dome-triangle-remesh-native";std::filesystem::create_directories(out);
@@ -166,6 +291,8 @@ int main(int argc,char **argv)try{
   auto cancelled=source.snapshot();size_t polls=0;expect(rejected([&]{create_triangle_remesh(cancelled,140,[&]{return ++polls==8;});})&&cancelled.encode()==exact,"Cancellation during actual world extraction preserves the complete caller");
  }
  painted_chart_seam(out);
+ corner_colours(out,false);
+ corner_colours(out,true);
  expect(legacy_remesh_main()==0,"Unchanged complete triangle kernel regression still passes");
  std::cout<<"STAGE shaped"<<std::endl;auto source=shaped(1);auto exact=source.encode();std::cout<<"STAGE Document ctor"<<std::endl;Document doc;std::cout<<"STAGE replace"<<std::endl;doc.replace(source.snapshot());std::cout<<"STAGE controls"<<std::endl;
  doc.begin_triangle_remesh();doc.edit_triangle_edge(140);expect(doc.frame().state->controls.parameter==VrParameter::TriangleEdge&&doc.copy_scene().encode()==exact&&!doc.frame().state->dirty,"Continuous native controls stage physical edge length without editing the scene");doc.end_triangle_remesh(false);expect(doc.copy_scene().encode()==exact,"Native Cancel leaves exact original source/history");

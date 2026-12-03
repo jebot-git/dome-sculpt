@@ -3,6 +3,7 @@
 #include "native-paint-sampling.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/remesh.hpp"
+#include "dome/polygon-color.hpp"
 #include "dome/polygon-scene.hpp"
 #include "deformation-active.hpp"
 #include "mtoon-uv.hpp"
@@ -16,6 +17,39 @@
 #include <map>
 #include <tuple>
 namespace dome {
+namespace {
+std::shared_ptr<const PolygonColorField> remesh_polygon_colors(
+    const PolygonAuthority &source, const PolygonMesh &target,
+    const RemeshResult &remesh, bool reversed, const PolygonLimits &limits) {
+  const auto original = source.topology.triangulate(limits);
+  const auto &faces = target.faces();
+  if (remesh.source_corners.size() != faces.size() * 3)
+    throw std::logic_error("Remesh lost its ordered polygon colour correspondence");
+  std::vector<PolygonCornerSource> transfers;
+  transfers.reserve(remesh.source_corners.size());
+  constexpr std::array<size_t, 3> reversed_corner{0, 2, 1};
+  for (size_t face = 0; face < faces.size(); ++face) {
+    if (limits.cancelled && limits.cancelled())
+      throw std::runtime_error("Remesh colour transfer cancelled");
+    for (size_t k = 0; k < 3; ++k) {
+      const auto &hit = remesh.source_corners[3 * face + (reversed ? reversed_corner[k] : k)];
+      PolygonCornerSource transfer{faces[face].corners[k].id, {}};
+      const double sum = double(hit.barycentric[0]) + hit.barycentric[1] + hit.barycentric[2];
+      if (!std::isfinite(sum) || sum <= 0)
+        throw std::logic_error("Remesh colour transfer lost its barycentric weights");
+      for (size_t corner = 0; corner < 3; ++corner) {
+        const auto local_corner = reversed ? reversed_corner[corner] : corner;
+        const auto vertex = original.mesh.indices.at(3 * size_t(hit.triangle) + local_corner);
+        transfer.weights.emplace_back(original.corners.at(vertex), hit.barycentric[corner] / sum);
+      }
+      transfers.push_back(std::move(transfer));
+    }
+  }
+  return std::make_shared<const PolygonColorField>(transfer_polygon_colors(
+      source.topology, *source.colors, target, transfers, limits));
+}
+} // namespace
+
 size_t condition_sculpt_normals(Mesh &mesh,const std::function<bool()> &cancelled) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Sculpt normal preparation cancelled");};
   stop();mesh.validate();
@@ -118,10 +152,17 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   const auto &original_paint = source.painted;
   const auto &binding = source.material_bindings;
+  const bool corner_colors = source.polygon && source.polygon->active && source.polygon->colors;
   const bool independent_field = source.mesh_active && original_paint && !sets &&
-      (!source.polygon || !source.polygon->colors) && !original_paint->paint_sampling_domain() &&
+      !corner_colors && !original_paint->paint_sampling_domain() &&
       !original_paint->color_projection();
   const bool standalone = independent_field && !original_paint->normal_projection();
+  const bool native_corners = corner_colors && original_paint && !sets && !source.appearance && !binding &&
+      !original_paint->source_maps() && !original_paint->paint_sampling_domain() &&
+      !original_paint->color_projection() && !original_paint->normal_projection() &&
+      detail::TextureSetPaintAccess::remesh_native_grid(*original_paint);
+  if (corner_colors && !native_corners)
+    throw std::invalid_argument("Isotropic remesh needs native corner colours on a single nonoverlapping paint atlas");
   const bool native_paint = standalone && !source.appearance && !source.material_bindings &&
       !original_paint->source_maps() && original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
       detail::TextureSetPaintAccess::has_authored_layers(*original_paint);
@@ -133,7 +174,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   const bool native_toon = standalone && detail::native_texture_set_mtoon(
       original_paint.get(), source.appearance.get(), binding.get());
   const bool transfer_toon = imported_toon || prepared_toon || native_toon;
-  const bool transfer_paint = native_paint || framed || native_toon || bool(sets);
+  const bool transfer_paint = native_corners || native_paint || framed || native_toon || bool(sets);
   const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
   auto atlas_resolution=resolution;
   if (sets) for (const auto &field : sets->additional())
@@ -154,6 +195,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   // Projection and edge lengths use the full affine world frame. No TRS fit or
   // uniform-scale approximation changes a sheared/reflected source shape.
   const auto world=scene.world_matrix(source.id);
+  const bool reversed = world.orientation() == AffineOrientation::Reversing;
   const auto normals=prepared_toon?detail::capture_prepared_retopology_normals(source,world,cancelled):
       detail::RetopoPreparedNormals{};
   auto point=[](AffineVector p){Vec3 out{float(p[0]),float(p[1]),float(p[2])};
@@ -167,7 +209,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     if(!(length>0))throw std::invalid_argument("Remesh source normal is degenerate");
     n={float(v[0]/length),float(v[1]/length),float(v[2]/length)};
   }
-  if(world.orientation()==AffineOrientation::Reversing)
+  if(reversed)
     for(size_t i=0;i<mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(mesh.indices[i+1],mesh.indices[i+2]);
       if(!mesh.uv_seams.empty())std::swap(mesh.uv_seams[i],mesh.uv_seams[i+2]);}
   const auto source_slots=sets?sets->triangle_sets():std::span<const TextureSetId>{};
@@ -185,12 +227,13 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   for(auto &n:result.mesh.normals){stop();const auto v=inverse.normal({n.x,n.y,n.z});const auto length=std::hypot(v[0],v[1],v[2]);
     if(!(length>0))throw std::invalid_argument("Remesh result normal is degenerate");n={float(v[0]/length),float(v[1]/length),float(v[2]/length)};
   }
-  if(world.orientation()==AffineOrientation::Reversing)
+  if(reversed)
     for(size_t i=0;i<result.mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(result.mesh.indices[i+1],result.mesh.indices[i+2]);
       if(!result.mesh.uv_seams.empty())std::swap(result.mesh.uv_seams[i],result.mesh.uv_seams[i+2]);}
   PolygonLimits limits;limits.cancelled=cancelled;
   const auto target_slots=sets?std::span<const TextureSetId>(result.materials):std::span<const TextureSetId>{};
   const auto polygon=PolygonMesh::from_triangles(result.mesh,limits);
+  const auto colors = native_corners ? remesh_polygon_colors(*source.polygon, polygon, result, reversed, limits) : nullptr;
   std::vector<uint32_t> target_charts;
   if(posed_paint){
     const auto &faces = polygon.faces();
@@ -213,6 +256,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   const auto project=[&](PolygonMesh topology,detail::RetopoTransferBudget &budget){
     auto authority=std::make_shared<PolygonAuthority>();
     authority->topology=std::move(topology);
+    authority->colors=colors;
     auto derivative = authority->topology.triangulate(limits);
     PaintSurfaceOptions paint_options;paint_options.cancelled=cancelled;
     auto paint = sets?nullptr:PaintedMesh::from_mesh(std::move(derivative.mesh), resolution, paint_options);
@@ -295,7 +339,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   target.group=source.group;target.affine_edit=source.affine_edit;
   target.painted=std::move(paint);target.mesh_active=true;target.polygon=std::move(authority);
   target.material_bindings=std::move(material_binding);
-  if (transfer_toon || sets) target.bake_recipe=source.bake_recipe;
+  if (transfer_toon || sets || native_corners) target.bake_recipe=source.bake_recipe;
   target.texture_sets=std::move(projected_sets.membership);
   if (projected_sets.primary_emission) target.material.emissive=*projected_sets.primary_emission;
   prepared.object(source.id).visible=false;prepared.validate();stop();scene=std::move(prepared);

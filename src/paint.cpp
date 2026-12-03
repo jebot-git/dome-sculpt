@@ -2389,6 +2389,12 @@ bool detail::TextureSetPaintAccess::has_authored_layers(const PaintedMesh &paint
   const auto &layer=paint.layers_.front();
   return layer.id!=1||layer.name!="Paint"||!layer.visible||layer.opacity!=1;
 }
+bool detail::TextureSetPaintAccess::remesh_native_grid(const PaintedMesh &paint) noexcept {
+  const auto &grid = paint.surface_->diagnostics;
+  return grid.policy == PaintUvPolicy::Strict ||
+      (grid.policy == PaintUvPolicy::PolygonAuthored && !grid.additional_candidates &&
+       grid.unpaintable_uv_faces.empty());
+}
 bool detail::TextureSetPaintAccess::can_resize_unpainted(const PaintedMesh &paint)noexcept{
   return can_resize_raw(paint)&&!paint.allocated_tiles_&&!paint.allocated_color_tiles_&&
     !paint.baked_&&!paint.has_physical_emission();
@@ -4066,7 +4072,8 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
   }
   if (from.in_stroke() || (from.source_maps_ && !raw && !mapped_roles) || (from.sampling_attachment_ && !prepared_normals && !retained_preview) ||
       bool(from.color_projection_) != bool(replacement.color_projection_) || (from.normal_projection_ && !prepared_toon) ||
-      (!retained_preview && !raw && !source_object && !mapped_roles && from.surface_->options.policy != PaintUvPolicy::Strict))
+      (!retained_preview && !raw && !source_object && !mapped_roles && from.surface_->options.policy != PaintUvPolicy::Strict &&
+       !(transfer.projects_remesh_charts() && remesh_native_grid(from))))
     throw std::invalid_argument("Retopology cannot reproject this retained material grid yet");
   const bool resolved_color = bool(replacement.color_projection_);
   const auto bake = from.baked_;
