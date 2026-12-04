@@ -48,7 +48,8 @@ void stamp(PaintedMesh &p, PaintSettings settings, float strength = 1) {
   p.stamp(b, settings);
   check(p.end_stroke(), "Actual native stamp authors the requested plane");
 }
-Scene fixture(bool separate_materials = false) {
+Scene fixture(bool separate_materials = false,
+              std::shared_ptr<const PaintSourceMaps> maps = {}) {
   Mesh m;
   m.positions = {{-1, -1, 0},   {1, -1, 0},   {1, 1, 0},   {-1, 1, 0},
                  {-1, -1, .5f}, {1, -1, .5f}, {1, 1, .5f}, {-1, 1, .5f}};
@@ -68,6 +69,7 @@ Scene fixture(bool separate_materials = false) {
   fields[1].resolution = 128;
   fields[0].material.name = "Sibling";
   fields[1].material.name = "Resize";
+  fields[1].source_maps = std::move(maps);
   initialize_texture_sets(s, s.active().id, m, fields,
                           std::array<TextureSetId, 4>{0, 0, 1, 1});
   select_texture_set(s, s.active().id, 1);
@@ -857,6 +859,77 @@ void baked_member(bool typed_mtoon) {
         "The primary RGB8 Bake resizes without replacing the additional FLOAT member");
 }
 
+void mapped_source_grid() {
+  auto maps=std::make_shared<PaintSourceMaps>();
+  const auto image=[](std::vector<uint8_t> pixels){
+    return std::make_shared<const Image>(Image{2,1,std::move(pixels)});
+  };
+  maps->color.image=image({184,49,11,220,10,89,177,255});
+  maps->color.uv_transform={.6f,0,0,.7f,.17f,.08f};
+  maps->metal_rough.image=image({255,72,177,255,255,169,36,255});
+  maps->occlusion.image=image({55,255,255,255,143,255,255,255});
+  maps->emission.image=image({1,89,155,255,199,83,4,255});
+  auto original=fixture(false,maps);
+  const auto id=original.active().id;
+  const auto before=active_texture_set(original.active());
+  const auto sibling=original.active().painted;
+  auto scene=original.snapshot();
+  const auto report=resample_texture_set(scene,id,1,{64});
+  const auto reduced=active_texture_set(scene.active());
+  check(report.changed&&report.filtered_samples>0&&report.layers.size()==before.painted->layers().size(),
+        "Mapped PBR grid downsampling measures the authored layers");
+  check(detail::TextureSetPaintAccess::same_current(*scene.active().painted,*sibling)&&reduced.domain==before.domain&&
+        reduced.painted->mesh_owner()==before.painted->mesh_owner()&&
+        reduced.painted->source_maps()==before.painted->source_maps(),
+        "Mapping, sampler, image, geometry and other material owners survive downsampling");
+  oracle(*before.painted,*reduced.painted);
+  check(reduced.painted->layers()[1].name=="Hidden masked authoring"&&
+        !reduced.painted->layers()[1].visible&&reduced.painted->layers()[1].opacity==0,
+        "Hidden authored paint stays layered and independent from the imported textures");
+
+  Document doc;
+  doc.replace(original.snapshot());
+  settle(doc);
+  check(!doc.frame().state->can_edit_texture_sets&&doc.can_resize_native_paint(),
+        "Mapped slot advertises resizing independently of material membership changes");
+  doc.paint_command(SpatialCommand::AddLayer);
+  settle(doc);
+  const auto added=doc.copy_scene();
+  const auto &layers=active_texture_set(added.active()).painted->layers();
+  check(layers.size()==before.painted->layers().size()+1&&
+        detail::TextureSetPaintAccess::same_current(*added.active().painted,*sibling),
+        "The public layer command adds a layer on the mapped slot only");
+
+  doc.configure_selection(false);
+  ResizeController hand(doc);
+  hand.open();
+  hand.sector(6);
+  check(doc.frame().state->controls.parameter==VrParameter::TextureResolution,
+        "The OpenXR material menu opens resize on the active mapped slot");
+  hand.ray(0);
+  hand.ray(0,true,false);
+  check(doc.copy_scene().encode()==added.encode(),"Controller Cancel preserves the original mapped grid");
+  hand.sector(6);
+  hand.ray(0);
+  hand.ray(0,true,true);
+  auto saving=doc.save_async("mapped-grid.dsculpt");
+  settle(doc);
+  saving.get();
+  const auto after=doc.copy_scene();
+  const auto resized=active_texture_set(after.active());
+  check(resized.painted->resolution()==64&&resized.painted->source_maps()==before.painted->source_maps()&&
+        resized.painted->layers().size()==layers.size()&&
+        detail::TextureSetPaintAccess::same_current(*after.active().painted,*sibling),
+        "Controller Apply preserves immutable intrinsic images and the complete layer stack");
+  check(Scene::load("mapped-grid.dsculpt").encode()==after.encode()&&
+        doc.undo()&&doc.copy_scene().encode()==added.encode()&&
+        doc.redo()&&doc.copy_scene().encode()==after.encode(),
+        "Ordered Save and one Undo and Redo preserve the full mapped resize endpoint");
+  doc.export_asset("mapped-grid.editable.glb",AssetExportFormat::EditableGlb256).get();
+  check(Scene::load("mapped-grid.editable.glb").encode()==after.encode(),
+        "Editable GLB reopens the mapped resized material and all paint layers exactly");
+}
+
 void typed_source_grid() {
   auto mesh = fixture(true).active().painted->mesh();
   for (size_t i = 0; i < mesh.uv.size(); ++i)
@@ -1268,13 +1341,14 @@ int main(int argc, char **argv) try {
     std::filesystem::current_path(argv[1]);
   }
   if(argc==3&&std::string_view(argv[2])=="baked-mtoon"){baked_member(true);typed_source_grid();}
+  else if(argc==3&&std::string_view(argv[2])=="mapped")mapped_source_grid();
   else if(argc==3&&std::string_view(argv[2])=="baked")baked_member(false);
   else if(argc==3&&std::string_view(argv[2])=="paired-projection")paired_member_projection();
   else if(argc==4&&std::string_view(argv[2])=="paired-backfaces"){
     reflected_paired_members(argument);
     cage_paired_backface();
   }
-  else {numeric();native();}
+  else {numeric();native();mapped_source_grid();}
   std::cout << "PASS " << checks << " measured texture resolution checks\n";
   return 0;
 } catch (const std::exception &e) {

@@ -37,6 +37,14 @@ bool native_texture_set_pbr_maps(const PaintedMesh &paint) noexcept {
  return maps&&!maps->empty()&&!maps->uses_alternate_uv()&&!maps->normal.image&&
      ordinary(&paint,nullptr,nullptr)&&paint.surface_diagnostics().policy==PaintUvPolicy::Strict;
 }
+bool texture_set_layer_editable(const TextureSetView &field) noexcept {
+ const auto *paint=field.painted.get();
+ const auto *appearance=field.appearance.get();
+ const auto *binding=field.material_bindings.get();
+ return paint&&!field.source&&
+     (plain(paint,appearance,binding)||native_texture_set_mtoon(paint,appearance,binding)||
+      (!appearance&&!binding&&!field.material.toon&&native_texture_set_pbr_maps(*paint)));
+}
 size_t texture_set_composite_pixels(const PaintedMesh &paint) noexcept {
  uint32_t width=paint.resolution(),height=width;
  if(native_texture_set_pbr_maps(paint)){
@@ -165,9 +173,7 @@ std::shared_ptr<const TextureSetSurfacePlan> prepare_texture_set_surface(const S
    field.source->validate_field(field,limits);
    if(!field.source->source_preview())throw std::invalid_argument("Retained texture-set field has no genuine before-role packet");
   }
-  else if(!plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())&&
-          !(!field.appearance&&!field.material_bindings&&!field.material.toon&&native_texture_set_pbr_maps(*field.painted))&&
-          !native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get()))
+  else if(!texture_set_layer_editable(field))
     throw std::invalid_argument("Texture-set complex frames need their complete corner-attribute surface adapter");
  };
  validate_field(texture_set_view(o,0));for(const auto&field:o.texture_sets->additional())validate_field(texture_set_view(o,field.id));

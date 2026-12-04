@@ -117,7 +117,7 @@ layers and intrinsic PBR maps through subsequent passes. Standard GLB preserves
 the separate materials. Editable GLB restores the native project. Textured
 slots with normal maps, alternate UVs, or overlapping charts within a slot
 still use the per-primitive import path. Mapped slots still need material
-reassignment, grid resizing and Bake authoring support.
+reassignment and Bake authoring support.
 The oneAPI Release fixtures verify a textured OBJ with two overlapping
 UV0 charts and an FBX with generated UVs. They exercise source capture, native
 painting and viewport publication, two remesh passes, and both GLB exports.
@@ -128,6 +128,14 @@ four exported GLBs.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)
 [Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 [Default-edge MToon remesh evidence](validation/oriented-mtoon-remesh-20261129.json)
+
+Mapped PBR slots expose the existing FLTK and OpenXR layer and paint-resolution
+controls. Coarsening filters authored paint on the selected GPU. Enlarging
+preserves each authored cell exactly. The worker checks the reconstructed
+coverage and keeps the original images, sampler settings, UVs and assignments.
+Arc A770 and UHD 770 saves agree byte for byte. The nested DomeD and synthetic
+OpenXR controls also produce the same resized project after ordered Save.
+[Mapped texture-set resize evidence](validation/mapped-texture-set-resize-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

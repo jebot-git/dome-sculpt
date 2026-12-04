@@ -2509,7 +2509,7 @@ std::shared_ptr<PaintedMesh>detail::TextureSetPaintAccess::bind(const PaintedMes
 }
 std::shared_ptr<PaintedMesh> detail::TextureSetPaintAccess::resample_plain(const PaintedMesh&before,
     const TextureSetResolutionOptions&options,const TextureSetLimits&limits,TextureSetResolutionReport&report,
-    bool native_mtoon,const NativePaintSampling *retained_uv,const TextureSetFieldSource *retained_field){
+    bool independent_images,const NativePaintSampling *retained_uv,const TextureSetFieldSource *retained_field){
  options.validate();limits.validate();const auto domain=before.texture_set_domain_;
  const auto sampling=before.paint_sampling_domain();
  if(domain)domain->authenticate_owner(domain);
@@ -2521,7 +2521,7 @@ std::shared_ptr<PaintedMesh> detail::TextureSetPaintAccess::resample_plain(const
     !retained_field->source_preview()))
    throw std::invalid_argument("Resampling requires the actual retained polygon field");
  if(!retained_field&&((!domain&&!retained_uv&&!can_resize_raw(before))||(domain&&(!valid_raster(before)||before.in_stroke()||!domain->matches(before.mesh_owner())||
-    before.paint_sampling_domain()||(before.source_maps_&&(!native_mtoon||before.source_maps_->uses_alternate_uv()))||before.source_sampling_prepared()||
+    before.paint_sampling_domain()||(before.source_maps_&&(!independent_images||before.source_maps_->uses_alternate_uv()))||before.source_sampling_prepared()||
     before.sampling_attachment_||before.color_projection_||before.normal_projection_||!resizable_canonical_bake(before.baked_.get())||
     before.surface_->original_sampling||before.surface_->source_capture_only))))
   throw std::invalid_argument("Resampling requires actual plain member geometry/grid owners");
@@ -2594,10 +2594,10 @@ std::shared_ptr<PaintedMesh> detail::TextureSetPaintAccess::resample_plain(const
   if(candidate_bytes>limits.maximum_bytes||candidates>(limits.maximum_bytes-candidate_bytes)/stride)throw std::length_error("Texture-set candidate storage exceeds its prospective byte bound");candidate_bytes+=candidates*stride;
  }
  if(candidate_bytes>=filter_limits.maximum_bytes)throw std::length_error("Texture-set candidates exhaust its peak budget");filter_limits.maximum_bytes-=candidate_bytes;
- // Keep Bake layers aligned with the exact replicated footprint. Native
- // MToon also needs whole paint cells, including its alpha and shade coverage.
+ // Keep Bake and independent texture roles aligned with whole paint cells,
+ // including their alpha and coverage.
  auto layers=detail::resample_texture_set_layers(before,options,filter_limits,report,
-     !domain||before.baked_||native_mtoon||retained_field);
+     !domain||before.baked_||independent_images||retained_field);
  report.peak_bytes+=candidate_bytes;
  auto raster_options=before.surface_->options;raster_options.cancelled=limits.cancelled;
  raster_options.max_raster_samples=std::min({raster_options.max_raster_samples,std::max(size_t(1),samples),limits.maximum_work-report.work});

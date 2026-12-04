@@ -43,6 +43,7 @@ private:
 };
 bool texture_set_plain_fields(const SculptObject&)noexcept;
 bool native_texture_set_pbr_maps(const PaintedMesh &) noexcept;
+bool texture_set_layer_editable(const TextureSetView &) noexcept;
 size_t texture_set_composite_pixels(const PaintedMesh &) noexcept;
 bool texture_set_editable_fields(const SculptObject&)noexcept;
 bool texture_set_shape_editable(const SculptObject&)noexcept;

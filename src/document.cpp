@@ -2509,10 +2509,16 @@ bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if (state_.asset_busy || parameter == VrParameter::None)
     return false;
   auto &o = scene_.active();
-  if(parameter==VrParameter::TextureResolution&&
-     (!o.texture_sets||detail::can_resize_retained_texture_grid(active_texture_set(o))))
-    return (o.texture_sets||detail::can_resize_native_texture_grid(o))&&object_editable_locked(o.id)&&
+  if(parameter==VrParameter::TextureResolution)
+    return (o.texture_sets?detail::can_resize_texture_set_grid(active_texture_set(o)):
+                           detail::can_resize_native_texture_grid(o))&&object_editable_locked(o.id)&&
       !action_active_locked()&&!state_.recovery_busy&&!state_.polygon&&!state_.retopology&&!state_.cut&&!uv_;
+  if(o.texture_sets&&detail::texture_set_layer_control(parameter)){
+    const auto field=active_texture_set(o);
+    return object_editable_locked(o.id)&&!action_active_locked()&&!state_.recovery_busy&&
+      (!o.polygon||!o.polygon->colors)&&detail::texture_set_layer_editable(field)&&
+      (parameter!=VrParameter::LayerOrder||field.painted->layers().size()>1);
+  }
   if(o.texture_sets&&detail::texture_set_control(parameter))return object_editable_locked(o.id)&&detail::texture_set_editable_fields(o)&&!action_active_locked()&&!state_.recovery_busy;
   if (parameter == VrParameter::LayerOpacity ||
       parameter == VrParameter::LayerOrder)
@@ -3512,13 +3518,19 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   case SpatialCommand::PaintMask:
     return o.visible && !o.locked;
   case SpatialCommand::AddLayer:
-    return o.mesh_active && o.painted && active_texture_set(o).painted->layers().size() < 16;
   case SpatialCommand::DeleteLayer:
   case SpatialCommand::NextLayer:
-    return o.mesh_active && o.painted && active_texture_set(o).painted->layers().size() > 1;
   case SpatialCommand::LayerVisible:
-  case SpatialCommand::LayerOpacity:
-    return o.mesh_active && bool(o.painted);
+  case SpatialCommand::LayerOpacity: {
+    if(!o.mesh_active||!o.painted) return false;
+    const auto field=active_texture_set(o);
+    if(o.texture_sets&&((o.polygon&&o.polygon->colors)||!detail::texture_set_layer_editable(field)))
+      return false;
+    const auto count=field.painted->layers().size();
+    if(command==SpatialCommand::AddLayer) return count<16;
+    if(command==SpatialCommand::DeleteLayer||command==SpatialCommand::NextLayer) return count>1;
+    return true;
+  }
   case SpatialCommand::Larger:
     return state_.radius < 2;
   case SpatialCommand::Smaller:

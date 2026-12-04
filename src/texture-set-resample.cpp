@@ -26,14 +26,18 @@ void TextureSetResolutionOptions::validate() const {
         "Invalid texture-set resolution or reconstruction quality policy");
 }
 namespace detail {
-bool can_resize_retained_texture_grid(const TextureSetView &field) noexcept {
+bool can_resize_texture_set_grid(const TextureSetView &field) noexcept {
   const auto &paint = field.painted;
-  const auto source = field.source ? field.source->source_preview() : nullptr;
-  if (!paint || paint->in_stroke() || !source) return false;
-  const auto bake = paint->baked();
-  if (source->model() == PolygonSurfaceNormalModel::NativeNOnly)
-    return resizable_canonical_bake(bake.get()) && (!bake || bake->maps.normal.rgba.empty());
-  return bake && bake->normal_field;
+  if (!paint || !field.domain || paint->in_stroke()) return false;
+  const auto &bake = paint->baked();
+  if (field.source) {
+    const auto &source = field.source->source_preview();
+    if (!source) return false;
+    if (source->model() == PolygonSurfaceNormalModel::NativeNOnly)
+      return resizable_canonical_bake(bake.get()) && (!bake || bake->maps.normal.rgba.empty());
+    return bake && bake->normal_field;
+  }
+  return texture_set_layer_editable(field) && resizable_canonical_bake(bake.get());
 }
 
 bool can_resize_native_texture_grid(const SculptObject &object) noexcept {
@@ -1545,15 +1549,7 @@ resample_texture_set(Scene &scene, uint64_t object, TextureSetId set,
         "Resolution editing needs an actual material-set collection");
   object_before.texture_sets->validate(object_before, true, limits);
   const auto field = texture_set_view(object_before, set);
-  const bool retained = detail::can_resize_retained_texture_grid(field);
-  const bool typed = detail::native_texture_set_mtoon(
-      field.painted.get(), field.appearance.get(), field.material_bindings.get());
-  if (!retained && (field.source || (!typed && (field.material_bindings || field.painted->source_maps())) ||
-      field.appearance ||
-      field.painted->paint_sampling_domain() ||
-      field.painted->source_sampling_prepared() ||
-      field.painted->color_projection() || field.painted->normal_projection() ||
-      !detail::resizable_canonical_bake(field.painted->baked().get())))
+  if (!detail::can_resize_texture_set_grid(field))
     throw std::invalid_argument("Source or independently prepared field resolution needs "
                                 "its authenticated writable-grid transition");
   TextureSetResolutionReport report;
@@ -1563,7 +1559,8 @@ resample_texture_set(Scene &scene, uint64_t object, TextureSetId set,
     detail::stop(limits);
     return report;
   }
-  const bool separate_roles = typed || retained;
+  const bool independent_images = field.material_bindings || field.painted->source_maps();
+  const bool separate_roles = independent_images || field.source;
   const size_t before_pixels = size_t(field.painted->resolution()) *
                                field.painted->resolution(),
                after_pixels = size_t(options.resolution) * options.resolution;
@@ -1597,10 +1594,10 @@ resample_texture_set(Scene &scene, uint64_t object, TextureSetId set,
       scene, object, set,
       [&](PaintedMesh &paint, Material &material) {
         const auto resized = detail::TextureSetPaintAccess::resample_plain(
-            paint, options, transfer_limits, report, typed, nullptr,
-            retained ? field.source.get() : nullptr);
+            paint, options, transfer_limits, report, independent_images, nullptr,
+            field.source.get());
         if (separate_roles) {
-          // The original MToon and PBR role images still sample the same UVs.
+          // Intrinsic role images still sample the same UVs.
           // Certify the independently composed paint and coverage fields.
           if (resized->source_maps() != paint.source_maps())
             throw std::invalid_argument("Texture-set resolution changed its original image owner");

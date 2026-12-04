@@ -9,8 +9,11 @@ inline bool same_texture_material(const Material&a,const Material&b)noexcept{
  if(a.name!=b.name||a.toon!=b.toon||a.double_sided!=b.double_sided||a.alpha!=b.alpha||a.unlit!=b.unlit||!bit(a.metallic,b.metallic)||!bit(a.roughness,b.roughness)||!bit(a.alpha_cutoff,b.alpha_cutoff))return false;
  for(size_t k=0;k<4;++k)if(!bit(a.color[k],b.color[k]))return false;for(size_t k=0;k<3;++k)if(!bit(a.emissive[k],b.emissive[k]))return false;return true;
 }
+inline bool texture_set_layer_control(VrParameter p) noexcept {
+ return p==VrParameter::LayerOpacity||p==VrParameter::LayerOrder;
+}
 inline bool texture_set_control(VrParameter p)noexcept{
- return p==VrParameter::TextureResolution||p==VrParameter::Metallic||p==VrParameter::Roughness||p==VrParameter::Opacity||p==VrParameter::BaseColor||p==VrParameter::MaterialEmission||p==VrParameter::LayerOpacity||p==VrParameter::LayerOrder;
+ return p==VrParameter::TextureResolution||p==VrParameter::Metallic||p==VrParameter::Roughness||p==VrParameter::Opacity||p==VrParameter::BaseColor||p==VrParameter::MaterialEmission||texture_set_layer_control(p);
 }
 inline bool uses_texture_set_control(const SculptObject &object,VrParameter parameter) noexcept {
  return parameter==VrParameter::TextureResolution || (object.texture_sets&&texture_set_control(parameter));

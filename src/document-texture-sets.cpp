@@ -8,6 +8,7 @@
 #include "texture-set-range.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/polygon-scene.hpp"
 #include <algorithm>
 #include <cmath>
 #include <nlohmann/json.hpp>
@@ -47,14 +48,18 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
  if((expected.generation&&expected.generation!=state_.generation)||(expected.revision&&expected.revision!=state_.revision)||(expected.object&&expected.object!=scene_.active().id))throw std::logic_error("The texture-set source changed; reopen its controls");
  finish_locked();require_authority_locked(expected);
  if((expected.generation&&expected.generation!=state_.generation)||(expected.revision&&expected.revision!=state_.revision)||(expected.object&&expected.object!=scene_.active().id))throw std::logic_error("The texture-set recipient changed while finishing its earlier gesture");
- const auto object=scene_.active().id;require_object_editable_locked(object);
+ const auto &active=scene_.active();
+ const auto object=active.id;require_object_editable_locked(object);
  const bool native_resize=edit.action==TextureSetAction::Resolution&&edit.set==0&&
-   detail::can_resize_native_texture_grid(scene_.active());
- const bool retained_resize=edit.action==TextureSetAction::Resolution&&scene_.active().texture_sets&&
-   detail::can_resize_retained_texture_grid(texture_set_view(scene_.active(),edit.set));
+   detail::can_resize_native_texture_grid(active);
+ const bool set_resize=edit.action==TextureSetAction::Resolution&&active.texture_sets&&
+   detail::can_resize_texture_set_grid(texture_set_view(active,edit.set));
+ const bool layer_edit=edit.action>=TextureSetAction::LayerOpacity&&edit.action<=TextureSetAction::ToggleLayer&&
+   active.texture_sets&&(!active.polygon||!active.polygon->colors)&&
+   detail::texture_set_layer_editable(texture_set_view(active,edit.set));
  if(edit.action==TextureSetAction::Select){
-  if(!scene_.active().texture_sets)throw std::logic_error("Choose an object with material sets");
- }else if(!native_resize&&!retained_resize&&!detail::texture_set_editable_fields(scene_.active()))
+  if(!active.texture_sets)throw std::logic_error("Choose an object with material sets");
+ }else if(!native_resize&&!set_resize&&!layer_edit&&!detail::texture_set_editable_fields(active))
   throw std::logic_error("This texture-set edit requires an editable native material");
  if(edit.action==TextureSetAction::MToon&&!scene_.active().texture_sets)
   throw std::logic_error("Choose an object with material sets");
@@ -62,13 +67,13 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
  auto changed=std::make_shared<bool>(false);
  const auto source=AssetSource{state_.generation,state_.revision,object,state_.edit_authority};
  const char*label=edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Rename?"Rename texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
- queue_scene_operation_locked(label,[object,edit=std::move(edit),changed,native_resize,retained_resize](Scene&scene,const auto&cancelled){
-  auto limits=native_resize||retained_resize?detail::native_texture_grid_limits():TextureSetLimits{};
+ queue_scene_operation_locked(label,[object,edit=std::move(edit),changed,native_resize](Scene&scene,const auto&cancelled){
+  auto limits=edit.action==TextureSetAction::Resolution?detail::native_texture_grid_limits():TextureSetLimits{};
   limits.cancelled=cancelled;
   switch(edit.action){
   case TextureSetAction::Resolution:{
    TextureSetResolutionOptions options;options.resolution=edit.resolution;
-   if(native_resize&&scene.object(object).painted->resolution()==2048&&options.resolution<2048) {
+   if(texture_set_view(scene.object(object),edit.set).painted->resolution()==2048&&options.resolution<2048) {
     // Full-size coarsening audits every authored source cell and its
     // reconstructed material on this cancellable worker. Keep the existing
     // byte and fidelity limits while allowing both passes for dense fields.
