@@ -303,7 +303,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
      (!source.material_bindings||!source.material_bindings->canonical_attributes))
     throw std::invalid_argument("Independent normal-field source requires its native canonical attributes");
   const bool current_source=source.polygon&&source.polygon->active&&source.polygon->colors;
-  if(current_source&&!detail::cut_color_supported(source)&&!detail::writable_bake_source_supported(source))
+  if(current_source&&!source.texture_sets&&!detail::cut_color_supported(source)&&!detail::writable_bake_source_supported(source))
     throw std::logic_error("This corner-color source needs an eligible shading adapter");
   std::optional<PolygonColorSurface> current;
   if(current_source){
@@ -326,6 +326,12 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   if(!source_maps&&source.mesh_active&&!source.texture_sets)source_maps=source.painted->preview(source.material,cancelled);
   auto source_colors=source.mesh_active&&!source.texture_sets?detail::current_vertex_colors(source.painted->mesh(),current?&*current:nullptr,
       source.appearance.get(),source.material_bindings.get(),source_maps.get(),cancelled):std::vector<PolygonRgba>{};
+  if(current_source&&source.texture_sets){
+    TextureSetLimits limits;limits.cancelled=cancelled;
+    const auto plan=detail::prepare_texture_set_surface(source,limits);
+    const auto colors=plan->colors();
+    source_colors.assign(colors.begin(),colors.end());
+  }
   BakeSource high;
   const bool source_prepared=source.mesh_active&&!source.texture_sets&&source.painted->color_projection();
   const bool requires_colors=source_prepared||has_vertex_colors(source_colors);

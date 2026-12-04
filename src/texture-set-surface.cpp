@@ -59,8 +59,7 @@ size_t texture_set_composite_pixels(const PaintedMesh &paint) noexcept {
  return size_t(width)*height;
 }
 bool texture_set_plain_fields(const SculptObject&o)noexcept{
- if (!o.mesh_active || !plain(o.painted.get(), o.appearance.get(), o.material_bindings.get()) ||
-     (o.polygon && o.polygon->colors))
+ if (!o.mesh_active || !plain(o.painted.get(), o.appearance.get(), o.material_bindings.get()))
    return false;
  if (o.texture_sets)
    for (const auto &field : o.texture_sets->additional())
@@ -100,7 +99,7 @@ bool projected_polygon_mtoon(const SculptObject &object) noexcept {
 }
 namespace {
 bool editable_fields(const SculptObject &object, bool allow_mapped) noexcept {
- if(!object.mesh_active||!object.painted||(object.polygon&&object.polygon->colors))return false;
+ if(!object.mesh_active||!object.painted)return false;
  const auto eligible=[&](const auto &field){
   return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
       native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
@@ -163,7 +162,7 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
     plain(object.painted.get(),object.appearance.get(),object.material_bindings.get());
   return !object.appearance&&!object.material_bindings;
  }
- if(!object.mesh_active||!object.painted||(object.polygon&&object.polygon->colors))return false;
+ if(!object.mesh_active||!object.painted)return false;
  const auto eligible=[](const auto &field){
   if(field.domain->triangles().empty())return true;
   if(field.source)return field.source->source_preview()&&
@@ -178,7 +177,7 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
 std::shared_ptr<const TextureSetSurfacePlan> prepare_texture_set_surface(const SculptObject&o,const TextureSetLimits&limits){
  limits.validate();stop(limits);
  if(!o.id||!o.mesh_active||!o.painted||!o.texture_sets||o.painted->in_stroke())throw std::invalid_argument("Texture-set surface needs its actual finished current collection");
- if(o.polygon&&o.polygon->colors)throw std::invalid_argument("Texture-set corner colours need their complete source/corner surface adapter");
+ const auto colors=o.polygon&&o.polygon->active?o.polygon->colors:nullptr;
  const auto&m=o.painted->mesh();const auto corners=m.indices.size(),faces=corners/3;
  if(corners>limits.maximum_corners||faces>limits.maximum_triangles)throw std::length_error("Texture-set surface geometry exceeds its declared bounds");
  const auto validate_field=[&](const TextureSetView&field){
@@ -206,17 +205,34 @@ std::shared_ptr<const TextureSetSurfacePlan> prepare_texture_set_surface(const S
  charge(bytes,o.texture_sets->additional().size()+1,514,limits); // Two bounded names per captured field.
  // The primary snapshot copies layer directories and shares its immutable raster.
  charge(bytes,1,TextureSetPaintAccess::snapshot_bytes(*o.painted),limits);
+ if(colors){
+  charge(bytes,m.positions.size(),sizeof(PolygonRgba),limits);
+  for(const auto &row:colors->corners()){
+   stop(limits);
+   bounded_product(forecast,row.provenance.size(),3*std::bit_width(colors->sources().size())+6,limits);
+  }
+ }
  size_t validation_scratch=0;
  // Exact raw-ID uniqueness and face-slot replay use bounded tree nodes. This
  // scratch is released before packet arrays are allocated; budget the peak.
  charge(validation_scratch,faces+corners,6*sizeof(void*)+sizeof(uint64_t),limits);
  charge(validation_scratch,faces,1,limits);
+ if(colors){
+  charge(validation_scratch,m.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>)+2*sizeof(uint64_t),limits);
+  charge(validation_scratch,corners,sizeof(uint32_t),limits);
+ }
  (void)bytes;(void)validation_scratch;
  // IDs, domains and source/material fields are authenticated before allocating
  // the packet. The fields below retain COW pixels rather than cloning them.
  o.texture_sets->validate(o,true,limits);
  auto plan=std::shared_ptr<TextureSetSurfacePlan>(new TextureSetSurfacePlan);
  plan->object_=o.id;plan->preparation_work_=forecast;plan->preparation_bytes_=bytes;plan->geometry_=o.painted->mesh_owner();plan->deformation_=o.deformation;plan->collection_=o.texture_sets;
+ if(colors){
+  plan->color_field_=colors;
+  plan->colors_=colors->packed(o.polygon->topology,PolygonLimits{.maximum_work=limits.maximum_work,.cancelled=limits.cancelled});
+  if(plan->colors_.size()!=m.positions.size())
+   throw std::invalid_argument("Texture-set corner colours differ from the actual polygon vertices");
+ }
  plan->fields_.reserve(o.texture_sets->additional().size()+1);plan->draws_.reserve(o.texture_sets->additional().size()+1);
  plan->indices_.reserve(corners);plan->corners_.reserve(corners);
  auto append=[&](TextureSetId id){

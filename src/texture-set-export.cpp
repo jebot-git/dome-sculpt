@@ -1602,6 +1602,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
   charge(work,rest.positions.size()+rest.indices.size(),48,limits.maximum_work);
  }
  charge(bytes,count,2*sizeof(Vec3)+sizeof(std::array<float,2>)+sizeof(Tangent)+3*sizeof(uint32_t)+1,limits.maximum_bytes);
+ if(!plan->colors().empty())charge(bytes,count,sizeof(PolygonRgba),limits.maximum_bytes);
  charge(bytes,count,10*sizeof(void*)+12*sizeof(uint32_t),limits.maximum_bytes);
  if(std::ranges::any_of(plan->fields(),[](const auto &field){
       return field.material_bindings&&field.material_bindings->has_mtoon&&
@@ -2856,6 +2857,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  auto [bytes,work,independent_mtoon,scaled_mtoon_alpha,place_geometry]=export_bound(input,limits,measured_physical,editable_materials,paired_materials);
  TextureSetExport out;out.working_bound=bytes;
  const auto&plan=input.texture_set_surface;const auto&rest=*plan->geometry();const auto count=plan->indices().size();
+ const auto colors=plan->colors();
  const bool source=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&f){return bool(f.source);});
  const auto *morphs=input.deformation&&input.deformation->morphs?&*input.deformation->morphs:nullptr;
  const bool has_morphs=morphs&&!morphs->targets.empty();
@@ -2940,6 +2942,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
    if((i&1023)==0)stop(limits);
    const auto c=reverse&&i%3?i/3*3+(3-i%3):i;
    const auto logical=plan->logical_corners()[draw.first+c];const auto vertex=rest.indices.at(logical);
+   if(!colors.empty())output.vertex_alpha|=colors[vertex][3]<1;
    const auto n=portable?portable->corners[c].normal:render_mesh.normals.at(vertex);
    const auto paint=portable?portable->corners[c].paint:rest.uv.at(vertex);
    if(typed_frames&&field.domain->triangles()[c/3]!=logical/3)
@@ -2957,6 +2960,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
    else{
     if(mesh.positions.size()>=2'000'000)throw std::length_error("Texture-set exported vertex splits exceed the native geometry limit");
     id=uint32_t(mesh.positions.size());if(!distinct)vertices.emplace(key,id);rest_vertices.push_back(vertex);mesh.positions.push_back(render_mesh.positions.at(vertex));mesh.normals.push_back(n);if(!rest.uv.empty())mesh.uv.push_back(rest.uv.at(vertex));if(!rest.uv_pins.empty())mesh.uv_pins.push_back(rest.uv_pins.at(vertex));out.tangents.push_back(tangent);
+    if(!colors.empty())out.colors.push_back(colors[vertex]);
     if(source)out.paint_coordinates.push_back(paint);
     if(normal_coordinates)out.normal_coordinates.push_back(role);
     if(has_morphs&&canonical_frames)tangent_corners_by_vertex.push_back(canonical?logical:UINT32_MAX);

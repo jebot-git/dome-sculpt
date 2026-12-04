@@ -26,6 +26,7 @@ struct TextureSetExportField {
   Material material;
   std::shared_ptr<const TextureMaps> textures;
   bool normal_role=false, tangent_attribute=false;
+  bool vertex_alpha=false;
   bool portable_mtoon_bake_frame=false, portable_mtoon_derivative_frame=false;
   bool portable_mtoon_normal_coordinates=false;
   bool paired_normal_variant=false;
@@ -90,6 +91,7 @@ std::optional<MToonFloatPreview> compile_editable_mtoon_float_preview(
 struct TextureSetExport {
   ObjectSurface surface;
   std::vector<Tangent> tangents;
+  std::vector<PolygonRgba> colors;
  std::vector<SourceMorphChannels> morph_channels;
   std::vector<std::array<float,2>>paint_coordinates,normal_coordinates;
   std::vector<TextureSetExportField> fields;

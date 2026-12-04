@@ -574,7 +574,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const auto native_field=[](const TextureSetView &field) {
   return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
  };
- if((source.polygon&&(!source.polygon->active||source.polygon->colors))||
+ if((source.polygon&&!source.polygon->active)||
     source.retopology||(source.deformation&&source.deformation->refined_skin_source)||
     !native_field(texture_set_view(source,0))||
     std::ranges::any_of(sets.additional(),[&](const auto &field){
@@ -649,6 +649,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   auto updated=std::make_shared<PolygonAuthority>();
   updated->origin=authority->origin;
+  updated->colors=authority->colors;
   updated->topology=replace_polygon_ordered_uvs(topology,packed_uvs,PolygonLimits{.cancelled=limits.cancelled});
   derivative=updated->topology.triangulate(PolygonLimits{.cancelled=limits.cancelled});
   auto &packed=derivative->mesh;

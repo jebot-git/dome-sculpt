@@ -92,9 +92,17 @@ void TextureSetRangeProof::authenticate(const SurfaceRange&r)const{
  }
 }
 void TextureSetRangeProof::authenticate_tint(const Mesh&mesh,const SurfaceRange&r,std::span<const std::array<float,4>>colors)const{
- authenticate(r);if(colors.empty())return;
+ authenticate(r);
+ const auto authored=plan_->colors();
+ if(colors.empty()&&authored.empty())return;
  if(colors.size()!=mesh.positions.size()||r.first>mesh.indices.size()||r.count>mesh.indices.size()-r.first)throw std::invalid_argument("Texture-set tint stream differs from its exact geometry range");
- for(size_t c=0;c<r.count;++c){const auto vertex=mesh.indices.at(r.first+c);if(vertex>=colors.size()||colors[vertex]!=std::array<float,4>{1,1,1,1})throw std::invalid_argument("Plain texture-set field cannot borrow a foreign source/corner tint");}
+ for(size_t c=0;c<r.count;++c){
+  const auto vertex=mesh.indices[r.first+c];
+  const auto expected=authored.empty()?PolygonRgba{1,1,1,1}:
+      authored[plan_->geometry()->indices.at(logical_corner(c,r.paint_winding_reversed))];
+  if(vertex>=colors.size()||colors[vertex]!=expected)
+   throw std::invalid_argument("Texture-set range differs from its authored corner tint");
+ }
 }
 void TextureSetRangeProof::authenticate_stream(const Mesh&mesh,const SurfaceRange&r)const{
  authenticate(r);

@@ -55,7 +55,7 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
  const bool set_resize=edit.action==TextureSetAction::Resolution&&active.texture_sets&&
    detail::can_resize_texture_set_grid(texture_set_view(active,edit.set));
  const bool layer_edit=edit.action>=TextureSetAction::LayerOpacity&&edit.action<=TextureSetAction::ToggleLayer&&
-   active.texture_sets&&(!active.polygon||!active.polygon->colors)&&
+   active.texture_sets&&
    detail::texture_set_layer_editable(texture_set_view(active,edit.set));
  const bool membership_edit=(edit.action==TextureSetAction::Create||edit.action==TextureSetAction::AssignFaces||
    (edit.action==TextureSetAction::Rename&&active.texture_sets))&&detail::texture_set_membership_editable(active);

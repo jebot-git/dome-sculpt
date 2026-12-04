@@ -316,9 +316,12 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     const auto&input=object_at(object_index);
     stop();
     retained_normal_sets.push_back(0);retained_paint_sets.push_back(0);
-    auto validated_colors=detail::current_vertex_colors(input,cancelled);
+    const bool material_sets=bool(objects[object_index].texture_set_surface);
+    auto validated_colors=material_sets?std::move(bundles[object_index]->colors):
+                                         detail::current_vertex_colors(input,cancelled);
     bool vertex_alpha=false;
-    if(!validated_colors.empty())for(auto v:input.mesh.indices) {
+    if(material_sets)vertex_alpha=bundles[object_index]->fields.front().vertex_alpha;
+    else if(!validated_colors.empty())for(auto v:input.mesh.indices) {
       checkpoint();vertex_alpha|=validated_colors.at(v)[3]<1;
     }
     vertex_transparency.push_back(vertex_alpha);
@@ -910,7 +913,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         if(auto targets=primitive.find("targets");targets!=primitive.end())
           for(auto &target:*targets)target.erase("TANGENT");
       }
-      if(f){const int material=append_material(field.material,false);primitive["material"]=material;extra_materials.push_back({i,f,material});}
+      if(f){const int material=append_material(field.material,field.vertex_alpha);primitive["material"]=material;extra_materials.push_back({i,f,material});}
       primitives.push_back(std::move(primitive));
     }
   }
@@ -1265,7 +1268,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     }
     return info;
   };
-  auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool compiled_paint=false,
+  auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool vertex_alpha,bool compiled_paint=false,
       bool compiled_role=false,const TextureSetExportEmission *field_emission=nullptr,
       const PortableRetopoNormal *core_normal=nullptr,
       const SourceMaterialBindings *field_binding=nullptr){
@@ -1356,7 +1359,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       }
     }
     if(object.material.alpha==Material::AlphaMode::Automatic)
-      material["alphaMode"]=(object.material.color[3]<1 || vertex_transparency[i] ||
+      material["alphaMode"]=(object.material.color[3]<1 || vertex_alpha ||
           (prepared_color?maps.pbr_transparent:maps.transparent))?"BLEND":"OPAQUE";
     if(result.objects[i].canonical_normal.image) {
       material["normalTexture"]=source_info(result.objects[i].canonical_normal);
@@ -1667,7 +1670,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     extra.material=field.material;
     extra.textures=field.textures;
     const auto &view=primitive==0?object_at(object):extra;
-    write_textures(view,object,material,!bundles[object]->paint_coordinates.empty(),field.normal_role,
+    write_textures(view,object,material,field.vertex_alpha,!bundles[object]->paint_coordinates.empty(),field.normal_role,
                    field.emission?&*field.emission:nullptr,core.image?&core:nullptr,
                    field.textures&&field.textures->mtoon_back_normal?original->material_bindings.get():nullptr);
     if(field.paired_normal_variant&&core.image)write_mtoon_variant(*original,field,object,primitive,!raw_authority);
@@ -1682,7 +1685,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       write_material_set(i,0,identity.material);
       continue;
     }
-    write_textures(object_at(i),i,identity.material,false,false,nullptr,
+    write_textures(object_at(i),i,identity.material,vertex_transparency[i],false,false,nullptr,
                    bundles[i]&&bundles[i]->core_normal.image?&bundles[i]->core_normal:nullptr);
     write_prepared_mtoon(object_at(i),i,identity.material);
     write_raw_refined_mtoon(object_at(i),i,identity.material);

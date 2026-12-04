@@ -409,7 +409,7 @@ struct PolygonCutAccess {
 namespace detail {
 bool cut_color_supported(const SculptObject &object) noexcept {
   if(object.texture_sets){
-    if(!texture_set_plain_fields(object))return false;
+    if(!texture_set_plain_fields(object)||(object.polygon&&object.polygon->colors))return false;
     const auto filled=[](const auto &domain){return domain&&!domain->triangles().empty();};
     const Material *baseline=filled(object.texture_sets->primary_domain())?&object.material:nullptr;
     for(const auto &field:object.texture_sets->additional()){

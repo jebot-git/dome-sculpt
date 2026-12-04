@@ -180,10 +180,21 @@ explicit UV seams on static triangles and polygon boundaries. It retains
 the recorded seam flags and keeps the two sides separate when their
 original UVs coincide. When a cut has another route around it, the packer
 can introduce another chart boundary while keeping compatible neighbours
-joined. Seams inside a single polygon or at nonmanifold edges, and
-independent corner colour or typed materials still need their own
-repack adapters.
+joined. Seams inside a single polygon or at nonmanifold edges and typed
+materials still need their own repack adapters.
 [Explicit UV seam repack evidence](validation/texture-set-seam-repack-20261204.json)
+
+Native PBR polygons with independent corner RGBA can create texture sets
+and repack overlapping UV charts. The authored colour field stays attached
+to the stable polygon corners. The viewport and alpha-mask picking use
+those same samples, including separate tints on either side of a shared
+edge. Standard and Editable GLB emit linear `COLOR_0` with per-material
+alpha policy. The repacked mesh can donate the authored colours to a Bake
+with colour preparation enabled. Paint stays editable above the retained
+Bake, and the original corner field remains in the hidden source.
+Nested DomeD and synthetic OpenXR saved the same project as the
+native worker.
+[Corner colour texture-set repack evidence](validation/corner-color-texture-set-repack-20261204.json)
 
 When a chart contains an explicit UV pin, material reassignment now keeps
 that chart's UVs fixed and reserves its padded bounds. Movable charts pack

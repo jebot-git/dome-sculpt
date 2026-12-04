@@ -343,6 +343,18 @@ struct Visibility {
       if(overlay){const auto paint=detail::sample_overlay_alpha(*overlay,sampling[0],sampling[1],true);
         opacity=opacity*(1-paint.coverage)+paint.premultiplied;}
       if(!vertex_colors.empty()){float a=0;for(size_t k=0;k<3;++k)a+=bary[k]*vertex_colors.at(m.indices[first+k]-range.first_vertex)[3];opacity*=a;}
+      if(const auto &proof=range.texture_set_proof;proof&&!proof->plan()->colors().empty()){
+        // All ranges borrow their own validated polygon colour stream. A
+        // reflected draw reverses the emitted corners as well as the UVs.
+        const auto colors=proof->plan()->colors();
+        const auto &indices=proof->plan()->geometry()->indices;
+        float authored_alpha=0;
+        for(size_t k=0;k<3;++k){
+          const auto corner=proof->logical_corner(first-range.first+k,range.paint_winding_reversed);
+          authored_alpha+=bary[k]*colors[indices[corner]][3];
+        }
+        opacity*=authored_alpha;
+      }
     }
     opacity = std::clamp(opacity, 0.f, 1.f);
     return alpha == Material::AlphaMode::Mask ? opacity >= cutoff : opacity > 0;

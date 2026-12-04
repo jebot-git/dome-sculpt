@@ -50,6 +50,7 @@ std::shared_ptr<const TextureSetPackedGeometry> prepare_texture_set_packed(
   }
   auto layout=std::shared_ptr<TextureSetPackedGeometry>(new TextureSetPackedGeometry);
   layout->bytes_=bytes;layout->work_=work;layout->object_=plan->object();layout->rest_=plan->geometry();
+  layout->color_field_=plan->color_field();
   layout->deformation_=plan->deformation();layout->membership_=plan->collection()->primary_domain();
   layout->posed_=posed?std::make_shared<const Mesh>(layout->deformation_->preview(rest)):layout->rest_;
   stop(limits);
@@ -96,6 +97,7 @@ std::shared_ptr<const TextureSetPackedGeometry> prepare_texture_set_packed(
  charge_pose(*plan,bytes,work,limits);
  auto layout=std::shared_ptr<TextureSetPackedGeometry>(new TextureSetPackedGeometry);
  layout->bytes_=bytes;layout->work_=work;layout->object_=plan->object();layout->rest_=plan->geometry();layout->deformation_=plan->deformation();layout->membership_=plan->collection()->primary_domain();
+ layout->color_field_=plan->color_field();
  layout->posed_=layout->deformation_?std::make_shared<const Mesh>(layout->deformation_->preview(rest)):layout->rest_;stop(limits);
  const auto frames=normal_corners?tangent_corners(*layout->posed_,plan->collection()->topology()->tangent_uv(),limits.cancelled):std::vector<Tangent>{};
  layout->draws_.assign(plan->draws().begin(),plan->draws().end());layout->corners_.assign(plan->logical_corners().begin(),plan->logical_corners().end());
@@ -125,7 +127,7 @@ bool TextureSetPackedGeometry::matches_plan(const TextureSetSurfacePlan&plan)con
  const bool source=std::any_of(plan.fields().begin(),plan.fields().end(),[](const auto&f){return bool(f.source);});
  if(source!=has_source()||(source&&source_previews_.size()!=plan.fields().size()))return false;
  if(source)for(size_t f=0;f<plan.fields().size();++f)if(!owner(source_previews_[f],plan.fields()[f].source?plan.fields()[f].source->source_preview():std::shared_ptr<const PolygonSurfacePreview>{}))return false;
- if(object_!=plan.object()||!owner(rest_,plan.geometry())||!owner(deformation_,plan.deformation())||!owner(membership_,plan.collection()->primary_domain())||draws_.size()!=plan.draws().size()||canonical_.size()!=plan.fields().size())
+ if(object_!=plan.object()||!owner(rest_,plan.geometry())||!owner(deformation_,plan.deformation())||!owner(color_field_,plan.color_field())||!owner(membership_,plan.collection()->primary_domain())||draws_.size()!=plan.draws().size()||canonical_.size()!=plan.fields().size())
   return false;
  for(size_t f=0;f<draws_.size();++f)if(draws_[f].set!=plan.draws()[f].set||draws_[f].first!=plan.draws()[f].first||draws_[f].count!=plan.draws()[f].count||bool(canonical_[f])!=(!plan.fields()[f].source&&field_canonical(plan.fields()[f])))return false;
  return true;

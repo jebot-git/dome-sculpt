@@ -5,6 +5,7 @@
 #include "dome/material-bindings.hpp"
 #include "dome/import.hpp"
 #include "dome/polygon-scene.hpp"
+#include "dome/polygon-color.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/source-maps.hpp"
 #include "dome/tangents.hpp"
@@ -302,7 +303,8 @@ void mapped_membership(const std::filesystem::path &directory) {
        subtexel.objects().size()==2&&texture_set_view(subtexel.active(),0).domain->triangles().size()==2,
        "A sub-texel overlap is still detected analytically and repacked");
 }
-void polygon_membership(const std::filesystem::path &directory) {
+void polygon_membership(const std::filesystem::path &directory,bool colored=false) {
+ const std::string prefix=colored?"colored-polygon-faces":"polygon-faces";
  std::vector<Vec3> positions;
  std::vector<std::vector<uint32_t>> loops;
  for(size_t face=0;face<3;++face){
@@ -328,8 +330,20 @@ void polygon_membership(const std::filesystem::path &directory) {
  }
  auto authority=std::make_shared<PolygonAuthority>();
  authority->topology=PolygonMesh::decode(encoded);
+ if(colored){
+  const std::array<PolygonRgba,3> tint{{{1,.12f,.18f,1},{.12f,1,.25f,1},{.31f,.18f,.89f,.43f}}};
+  std::vector<PolygonCornerRgba> samples;
+  for(size_t face=0;face<tint.size();++face){
+   const auto &corners=authority->topology.faces()[face].corners;
+   for(size_t corner=0;corner<corners.size();++corner){
+    auto value=tint[face];value[2]*=1-.12f*float(corner);
+    samples.push_back({corners[corner].id,value});
+   }
+  }
+  authority->colors=std::make_shared<const PolygonColorField>(PolygonColorField::from_corners(authority->topology,samples));
+ }
  auto derivative=authority->topology.triangulate();
- derivative.mesh.normals.assign(derivative.mesh.positions.size(),{0,.2f,.9797959f});
+ if(!colored)derivative.mesh.normals.assign(derivative.mesh.positions.size(),{0,.2f,.9797959f});
  const UvTopology uncut(derivative.mesh);
  const auto seam=std::ranges::find_if(uncut.edges,[](const UvEdge &e){
   return e.corners.size()==2&&e.corners[0]/6!=e.corners[1]/6;
@@ -353,7 +367,7 @@ void polygon_membership(const std::filesystem::path &directory) {
  const PaintedMesh source(std::move(strict),64);
  scene.active().painted=polygon_paint_geometry(source,derivative.mesh,authored);
  scene.active().painted->add_layer("Original quad paint");
- check(ink(*scene.active().painted,{.1f,.42f,.72f,.8f}),"The original shared-UV quads have authored paint");
+ check(ink(*scene.active().painted,{.1f,.42f,.72f,colored?1.f:.8f}),"The original shared-UV quads have authored paint");
  BakedTextures baked;
  baked.maps.color=image(116,142,170);
  baked.maps.metal_rough=image(221,103,34);
@@ -361,7 +375,7 @@ void polygon_membership(const std::filesystem::path &directory) {
  baked.maps.normal=image(172,128,247);
  baked.coverage.assign(64*64,255);
  scene.active().painted->install_bake(std::move(baked));
- scene.save(directory/"polygon-faces-original.dsculpt");
+ scene.save(directory/(prefix+"-original.dsculpt"));
 
  Document document;
  const auto settle=[&]{
@@ -388,7 +402,21 @@ void polygon_membership(const std::filesystem::path &directory) {
  document.texture_set_action(SpatialCommand::TexturePrevious);
  settle();
  const auto before=document.copy_scene();
- before.save(directory/"polygon-faces-source.dsculpt");
+ before.save(directory/(prefix+"-source.dsculpt"));
+ if(colored){
+  const auto path=directory/(prefix+"-source.glb");
+  document.export_asset(path).get();
+  ImportLimits preserve;preserve.mode=ImportMode::PreserveGltf;
+  const auto exported=import_mesh(path,preserve);
+  check(exported.meshes.size()==1&&exported.meshes[0].primitives.size()==2,
+        "The portable fork keeps one mesh with two independent material ranges");
+  const auto &opaque=exported.primitives.at(exported.meshes[0].primitives[0]);
+  const auto &blended=exported.primitives.at(exported.meshes[0].primitives[1]);
+  check(exported.materials.at(opaque.material).alpha==ImportedMaterial::AlphaMode::Opaque&&
+        exported.materials.at(blended.material).alpha==ImportedMaterial::AlphaMode::Blend&&
+        !opaque.colors.empty()&&!blended.colors.empty(),
+        "Only the range with fractional authored corner alpha becomes transparent in GLB");
+ }
  auto constrained=before;
  TextureSetLimits limits;
  limits.maximum_work=10000;
@@ -398,7 +426,7 @@ void polygon_membership(const std::filesystem::path &directory) {
  if(!document.frame().state->texture_face_select)document.texture_set_action(SpatialCommand::TexturePickFaces);
  check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the overlapping quad for reassignment");
  document.texture_set_action(SpatialCommand::TextureAssign);
- auto saving=document.save_async(directory/"polygon-faces-repacked.dsculpt");
+ auto saving=document.save_async(directory/(prefix+"-repacked.dsculpt"));
  settle();
  saving.get();
  const auto after=document.copy_scene();
@@ -443,13 +471,65 @@ void polygon_membership(const std::filesystem::path &directory) {
  check(hit&&picking->material_identity(hit->triangle).texture_set==0&&
        topology->triangle_faces()[picking->logical_triangle(hit->triangle)]==face_id,
        "The repacked render and pick ranges keep the assigned quad's stable identity");
- document.export_asset(directory/"polygon-faces-repacked-editable.glb",AssetExportFormat::EditableGlb256).get();
- document.export_asset(directory/"polygon-faces-repacked.glb").get();
- check(Scene::load(directory/"polygon-faces-repacked.dsculpt").encode()==after.encode()&&
-       Scene::load(directory/"polygon-faces-repacked-editable.glb").encode()==after.encode()&&
+ document.export_asset(directory/(prefix+"-repacked-editable.glb"),AssetExportFormat::EditableGlb256).get();
+ document.export_asset(directory/(prefix+"-repacked.glb")).get();
+ check(Scene::load(directory/(prefix+"-repacked.dsculpt")).encode()==after.encode()&&
+       Scene::load(directory/(prefix+"-repacked-editable.glb")).encode()==after.encode()&&
        document.undo()&&document.copy_scene().encode()==before.encode()&&
        document.redo()&&document.copy_scene().encode()==after.encode(),
        "Save, Editable GLB and one Undo/Redo preserve the complete polygon repack transaction");
+ if(colored){
+  const auto corner_colors=authority->colors->packed(authority->topology);
+  const auto [layout,preview]=pack(after);
+  check(target.polygon->colors==authority->colors&&preview.source_colors.size()==layout->vertices().size(),
+        "The repacked surface retains the immutable corner-colour field and a complete render stream");
+  bool exact=true;
+  for(size_t vertex=0;vertex<layout->vertices().size();++vertex)
+   exact&=preview.source_colors[vertex]==corner_colors[layout->vertices()[vertex]];
+  check(exact,"The worker keeps exact corner RGBA, including both sides of the shared edge");
+  auto tampered=preview.source_colors;
+  tampered.at(preview.mesh.indices.front())[0]=0;
+  refuses([&]{MaterialSurfaceQuery foreign(preview.mesh,preview.ranges,{},tampered);},
+          "A numerically forged tint cannot borrow the atlas's sealed range");
+  refuses([&]{MaterialSurfaceQuery missing(preview.mesh,preview.ranges);},
+          "A coloured texture-set range requires its complete corner stream");
+  auto masked=after.snapshot();
+  edit_texture_set(masked,id,0,[](PaintedMesh &,Material &material){
+   material.alpha=Material::AlphaMode::Mask;material.alpha_cutoff=.6f;return true;
+  });
+  const auto mask_preview=pack(masked).second;
+  MaterialSurfaceQuery mask_query(mask_preview.mesh,mask_preview.ranges,{},mask_preview.source_colors);
+  check(mask_query.raycast({-.46f,0,2},{0,0,-1})&&!
+        mask_query.raycast({.78f,.13f,2},{0,0,-1}),
+        "The actual mask pick applies corner alpha independently of the material atlas");
+  ImportLimits preserve;preserve.mode=ImportMode::PreserveGltf;
+  for(const auto *suffix:{"-repacked.glb","-repacked-editable.glb"}){
+   const auto exported=import_mesh(directory/(prefix+suffix),preserve);
+   const auto &primitive=exported.primitives.at(exported.meshes.at(0).primitives.at(0));
+   bool matches=primitive.colors.size()==primitive.mesh.positions.size()&&
+                primitive.mesh.indices.size()==mesh.indices.size();
+   for(size_t corner=0;matches&&corner<mesh.indices.size();++corner)
+    matches=primitive.colors[primitive.mesh.indices[corner]]==corner_colors[mesh.indices[corner]];
+   check(matches,"The independent importer sees exact linear COLOR_0 on every packed corner");
+  }
+  auto donor=after.snapshot();
+  const auto receiver=donor.add("Neutral Bake receiver",Volume{});
+  donor.active().mesh_active=true;
+  donor.active().painted=std::make_shared<PaintedMesh>(mesh,64);
+  ObjectBakeSettings settings;
+  settings.corresponding_topology=true;
+  settings.ao_samples=0;
+  settings.padding=0;
+  const auto untouched=donor.encode();
+  refuses([&]{(void)bake_object(donor,id,settings);},"A coloured Bake donor requires resolved-colour preparation");
+  check(donor.encode()==untouched,"Refusing a Bake without colour preparation preserves the whole project");
+  settings.prepare_colors=true;
+  const auto baked_colors=bake_object(donor,id,settings);
+  const auto &pbr=donor.object(receiver).painted->baked()->maps.pbr_color;
+  const auto red=pixel(0)*4,green=pixel(2)*4;
+  check(baked_colors.projected&&pbr.rgba[red]>pbr.rgba[red+1]&&pbr.rgba[green]<pbr.rgba[green+1],
+        "A real Bake from the repacked mesh retains the distinct corner tints across its shared edge");
+ }
 }
 void seamed_triangle_membership(const std::filesystem::path &directory,bool deformed=false) {
  Mesh mesh;
@@ -837,9 +917,13 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--colored-polygon"){
+  std::filesystem::create_directories(argv[2]);polygon_membership(argv[2],true);
+  std::cout<<"PASS "<<checks<<" coloured polygon texture-set controls\n";return 0;
+ }
  const auto directory=argc>1?std::filesystem::path(argv[1]):std::filesystem::current_path();
  std::filesystem::create_directories(directory);
- if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();}
+ if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();polygon_membership(directory,true);}
  mapped_membership(directory);
  polygon_membership(directory);
  seamed_triangle_membership(directory);

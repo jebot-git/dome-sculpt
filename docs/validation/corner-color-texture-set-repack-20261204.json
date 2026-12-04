@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-04",
+  "scope": "Ordinary native PBR polygons with independent linear corner RGBA. The worker creates a set from the selected quad, assigns it to a material with overlapping UVs, respects the pinned chart and shared-edge seam, reprojects editable paint and Bake, and preserves the exact corner-colour owner. Picking tests authored alpha and rejects missing or forged tint streams. An independent GLB import verifies every corner and per-material alpha. A real Bake into a separate receiver retains distinct tints with colour preparation. Native Save, Undo, Redo and Editable GLB reopen the complete project.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 35,
+    "Intel UHD 770 scoped controls": 35,
+    "Intel Arc A770 full texture-set controls": 369,
+    "Intel Arc A770 multi-primitive export controls": 256,
+    "CTest passes": [
+      "dome-sculpt-texture-set-surfaces",
+      "dome-sculpt-texture-set-export",
+      "texture-set-repack-linked-vrm1",
+      "retopology-linked-vrm1",
+      "vrm1-retained-skinned-accessory"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "colored-polygon-faces-repacked.dsculpt": "ce0fc363fadb3e85501531ed6f09d6a23f021ba60d3e8e4fdae56869b9a5d122",
+    "colored-polygon-faces-repacked.glb": "e179a86a19608f3cbf6b1fa74f2f6a64f25b62fde9926fa9f7189a05cd287bfa",
+    "colored-polygon-faces-repacked-editable.glb": "d2a654ce8aa1a0035ec7bd0052c98ae7ec37c6efc3b40d4b6c6f5c067339dd8f"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["colored-polygon-faces-source.glb", "colored-polygon-faces-repacked.glb", "colored-polygon-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 35,
+    "instrumented_host_units": [
+      "src/bake-authoring.cpp",
+      "src/export.cpp",
+      "src/material-visibility.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-set-packed.cpp",
+      "src/texture-set-range.cpp",
+      "src/texture-set-surface.cpp",
+      "src/texture-set-worker.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 2080 bytes in 15 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host reports unavailable DRI3 for swapchain presentation. The offscreen compositor captures and native Wayland menu workflow completed.",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel Arc A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic joystick and trigger input. Physical headset qualification remains open."
+  }
+}

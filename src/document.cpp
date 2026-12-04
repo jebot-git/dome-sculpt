@@ -2520,7 +2520,7 @@ bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if(o.texture_sets&&detail::texture_set_layer_control(parameter)){
     const auto field=active_texture_set(o);
     return object_editable_locked(o.id)&&!action_active_locked()&&!state_.recovery_busy&&
-      (!o.polygon||!o.polygon->colors)&&detail::texture_set_layer_editable(field)&&
+      detail::texture_set_layer_editable(field)&&
       (parameter!=VrParameter::LayerOrder||field.painted->layers().size()>1);
   }
   if(o.texture_sets&&detail::texture_set_control(parameter))return object_editable_locked(o.id)&&detail::texture_set_editable_fields(o)&&!action_active_locked()&&!state_.recovery_busy;
@@ -3528,7 +3528,7 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   case SpatialCommand::LayerOpacity: {
     if(!o.mesh_active||!o.painted) return false;
     const auto field=active_texture_set(o);
-    if(o.texture_sets&&((o.polygon&&o.polygon->colors)||!detail::texture_set_layer_editable(field)))
+    if(o.texture_sets&&!detail::texture_set_layer_editable(field))
       return false;
     const auto count=field.painted->layers().size();
     if(command==SpatialCommand::AddLayer) return count<16;

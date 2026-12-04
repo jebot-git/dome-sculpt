@@ -38,6 +38,7 @@ private:
   size_t bytes_=0,work_=0;
   std::shared_ptr<const Mesh>rest_,posed_;
   std::shared_ptr<const DeformationState>deformation_;
+  std::shared_ptr<const PolygonColorField>color_field_;
   std::shared_ptr<const TextureSetFaceDomain>membership_;
   std::vector<TextureSetDraw>draws_;
   std::vector<uint8_t>canonical_;

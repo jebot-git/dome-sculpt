@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/texture-sets.hpp"
+#include "dome/polygon-color.hpp"
 namespace dome::detail {
 struct TextureSetDraw {
   TextureSetId set=0;
@@ -23,6 +24,8 @@ public:
   std::span<const TextureSetDraw>draws()const noexcept{return draws_;}
   std::span<const uint32_t>indices()const noexcept{return indices_;}
   std::span<const uint32_t>logical_corners()const noexcept{return corners_;}
+  const std::shared_ptr<const PolygonColorField>& color_field()const noexcept{return color_field_;}
+  std::span<const PolygonRgba> colors()const noexcept{return colors_;}
   // Worker-only exact REST replay before evaluating pose/world transforms.
   void authenticate_rest(const Mesh&,const std::shared_ptr<const DeformationState>&,
                          const TextureSetLimits & = {})const;
@@ -37,6 +40,8 @@ private:
   std::shared_ptr<const Mesh>geometry_;
   std::shared_ptr<const DeformationState>deformation_;
   std::shared_ptr<const TextureSetCollection>collection_;
+  std::shared_ptr<const PolygonColorField>color_field_;
+  std::vector<PolygonRgba>colors_;
   std::vector<TextureSetView>fields_;
   std::vector<TextureSetDraw>draws_;
   std::vector<uint32_t>indices_,corners_;

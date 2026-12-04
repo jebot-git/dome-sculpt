@@ -105,7 +105,8 @@ void append_texture_set_surface(MeshSnapshot&snapshot,const ObjectSurface&o,
  charge(bytes,offset+vertices,2*sizeof(Vec3)+sizeof(std::array<float,2>),limits);
  charge(bytes,first+corners,sizeof(uint32_t),limits);charge(bytes,(first+corners)/3,256,limits);
  if(layout->has_source()||!snapshot.source_normals.empty())charge(bytes,offset+vertices,2*sizeof(Vec3)+sizeof(Tangent),limits);
- if(!snapshot.source_colors.empty())charge(bytes,offset+vertices,sizeof(std::array<float,4>),limits);
+ const auto colors=plan->colors();
+ if(!colors.empty()||!snapshot.source_colors.empty())charge(bytes,offset+vertices,sizeof(PolygonRgba),limits);
  if(layout->has_source()||!snapshot.normal_coordinates.empty())charge(bytes,offset+vertices,sizeof(std::array<float,4>),limits);
  if(layout->has_source()||!snapshot.paint_coordinates.empty())charge(bytes,offset+vertices,sizeof(std::array<float,2>),limits);
  if(view.weights||!snapshot.selected_weights.empty())charge(bytes,offset+vertices,sizeof(float),limits);
@@ -174,6 +175,8 @@ void append_texture_set_surface(MeshSnapshot&snapshot,const ObjectSurface&o,
   if(snapshot.paint_coordinates.empty())snapshot.paint_coordinates=snapshot.mesh.uv;
   if(snapshot.normal_coordinates.empty())for(auto uv:snapshot.mesh.uv)snapshot.normal_coordinates.push_back({uv[0],uv[1],uv[0],uv[1]});
  }
+ const PolygonRgba white{1,1,1,1};
+ if(!colors.empty()&&snapshot.source_colors.empty())snapshot.source_colors.resize(offset,white);
  for(size_t p=0;p<vertices;++p){
   if((p&1023)==0)stop(limits);const auto vertex=layout->vertices()[p];const auto uv=posed.uv.at(vertex);const auto native_normal=posed.normals.at(vertex);
   const auto rotated_normal=ob::rotate(world.orientation,{native_normal.x,native_normal.y,native_normal.z});
@@ -186,7 +189,7 @@ void append_texture_set_surface(MeshSnapshot&snapshot,const ObjectSurface&o,
    const auto n=layout->has_source()?layout->source_normals()[p]:native_normal;const auto rotated=ob::rotate(world.orientation,{n.x,n.y,n.z});snapshot.source_normals.push_back(frame?placed_normal(*frame,n):Vec3{rotated.x,rotated.y,rotated.z});snapshot.canonical_normals.push_back(normal);
    const auto t=layout->has_source()?layout->source_tangents()[p]:Tangent{1,0,0,1};const auto direction=ob::rotate(world.orientation,{t[0],t[1],t[2]});snapshot.source_tangents.push_back(frame?placed_tangent(*frame,t):Tangent{direction.x,direction.y,direction.z,t[3]});
   }
-  if(!snapshot.source_colors.empty())snapshot.source_colors.push_back({1,1,1,1});
+  if(!colors.empty()||!snapshot.source_colors.empty())snapshot.source_colors.push_back(colors.empty()?white:colors[vertex]);
   if(layout->has_source()||!snapshot.normal_coordinates.empty()){const auto role=layout->has_source()?layout->normal_coordinates()[p]:uv;snapshot.normal_coordinates.push_back({role[0],role[1],role[0],role[1]});}
   if(layout->has_source()||!snapshot.paint_coordinates.empty())snapshot.paint_coordinates.push_back(layout->has_source()?layout->paint_coordinates()[p]:uv);
   if(view.weights){float weight=view.selected?0.f:-1.f;if(view.selected)for(const auto&i:view.weight_values->skin->vertices.at(vertex))if(i.joint==view.joint)weight=i.weight;snapshot.selected_weights.push_back(weight);}
