@@ -18,9 +18,16 @@ uses the detached result for GPU skinning, rigid descendants, normals and
 picking. Texture painting and skin weighting use the same evaluated contact
 geometry. Ordered Save and Undo keep the authored transforms, original
 bytes and paint exact. Three-vrm independently matches the driven node
-matrices. Native spring simulation, constraint authoring, and Bake and
-retopology against the evaluated constraints remain open.
+matrices. Native spring simulation and constraint authoring remain open.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
+
+Bake donors, recipients and explicit cages now use the displayed VRM 1.0
+constraint pose, including when a donor or cage is hidden. Freehand
+retopology uses the same pose for placement, first material transfer, and
+reopening a patch over its hidden guide. Save, Cancel and Undo preserve
+the source rig and original graph. The typed MToon normal guard still
+rejects patches whose frame exceeds its angular bound.
+[Constrained Bake and retopology evidence](validation/vrm1-constraint-projection-20261204.json)
 
 Standard and Editable VRM 1.0 now export existing avatars with spring bones
 or node constraints after uniform resizing. Export converts the portable

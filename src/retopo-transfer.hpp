@@ -60,7 +60,8 @@ public:
   RetopoTransfer(const Mesh &, const AffineTransform &previous,
                  const AffineTransform &replacement,
                  RetopoTransferBudget &, std::span<const RetopoCorrespondence>, bool first_patch,
-                 const DeformationState *source_pose = nullptr);
+                 const DeformationState *source_pose = nullptr,
+                 std::span<const Vec3> posed_positions = {});
   // UV Apply has already authenticated the ordered source corners.
   RetopoTransfer(const Mesh &, const AffineTransform &placement, RetopoTransferBudget &,
                  bool preserve_normal_basis, bool uniform_uv_charts = false);

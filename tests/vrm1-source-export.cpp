@@ -2,6 +2,7 @@
 #include "cgltf.h"
 #include "polygon-surface-owner.hpp"
 #include "dome/document.hpp"
+#include "dome/bake-authoring.hpp"
 #include "dome/import-authoring.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/rig-rest.hpp"
@@ -21,6 +22,7 @@
 #include "vrm1-metadata.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "source-skin-world.hpp"
+#include "native-paint-sampling.hpp"
 #include <fstream>
 #include <iostream>
 #include <numbers>
@@ -728,6 +730,213 @@ void constraint_preview(const std::filesystem::path &out) {
   document.replace(std::move(local));
   check(ready() && document.copy_scene().encode() == locally_authored,
         "An existing locally posed project retains a live constraint viewport");
+}
+
+void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto scene = Scene::load(input);
+  const auto skin = std::ranges::find_if(scene.objects(), [](const SculptObject &o) {
+    return o.appearance && o.deformation && o.deformation->skin;
+  });
+  const auto rigid = std::ranges::find_if(scene.objects(), [](const SculptObject &o) {
+    return o.appearance && (!o.deformation || !o.deformation->skin);
+  });
+  check(skin != scene.objects().end() && rigid != scene.objects().end(),
+        "Projection fixture has original skinned and rigid constraint owners");
+  const auto skinned = skin->id, attached = rigid->id;
+  // Keep the projection fixture's authored normals planar so it tests contact
+  // with the driven surface independently of the portable MToon angle bound.
+  const auto driver = std::ranges::find_if(skin->appearance->source_joint_nodes, [&](uint32_t node) {
+    return skin->appearance->asset->nodes.at(node).name == "Actual roll constraint";
+  });
+  check(driver != skin->appearance->source_joint_nodes.end(), "The guide retains its original roll joint identity");
+  auto skin_pose = *skin->deformation;
+  const auto slot = uint32_t(driver - skin->appearance->source_joint_nodes.begin());
+  for (auto &row : skin_pose.skin->vertices) row = {{slot, 1}};
+  std::ranges::fill(skin_pose.morph_weights, 0.f);
+  scene.set_deformation(skinned, std::move(skin_pose));
+  auto rigid_pose = *rigid->deformation;
+  std::ranges::fill(rigid_pose.morph_weights, 0.f);
+  scene.set_deformation(attached, std::move(rigid_pose));
+  scene.save(out / "projection-source.dsculpt");
+  const auto view = detail::vrm1_constraint_preview(scene, {});
+  check(bool(view), "The authored fixture evaluates driven source surfaces");
+
+  const auto world_mesh = [](const Scene &owner, uint64_t id) {
+    const auto &object = owner.object(id);
+    auto mesh = detail::native_paint_pose(object);
+    const auto frame = detail::placement_frame(owner, id);
+    detail::place_mesh(mesh, frame, {});
+    if (auto positions = detail::source_skin_world_positions(owner, object, AffineTransform{}))
+      mesh.positions = std::move(*positions);
+    return mesh;
+  };
+  const auto inset_triangle = [&](uint64_t id) {
+    const auto displayed = world_mesh(*view, id);
+    const SurfaceQuery authored(world_mesh(scene, id));
+    double separation = 0;
+    Mesh patch;
+    for (size_t corner = 0; corner < displayed.indices.size(); corner += 3) {
+      const auto a = displayed.positions.at(displayed.indices[corner]);
+      const auto b = displayed.positions.at(displayed.indices[corner + 1]);
+      const auto c = displayed.positions.at(displayed.indices[corner + 2]);
+      for (const auto focus : {a,b,c}) {
+        const auto centre = (a+b+c)*.18f + focus*.46f;
+        const auto closest = authored.nearest_result(centre, {});
+        if (!closest || closest->squared_distance <= separation) continue;
+        separation = closest->squared_distance;
+        patch.positions = {centre*.82f+a*.18f, centre*.82f+b*.18f, centre*.82f+c*.18f};
+        patch.normals.assign(3, normalized(cross(b-a,c-a)));
+      }
+    }
+    patch.uv = {{.13f,.13f},{.87f,.13f},{.13f,.87f}};
+    patch.indices = {0,1,2};
+    check(separation > .012*.012, "The chosen visible surface is separated from its authored pose");
+    for (auto point : patch.positions) {
+      const auto nearest = authored.nearest_result(point, {});
+      check(nearest && nearest->squared_distance > .005*.005,
+            "Every projected corner lies outside the authored surface search radius");
+    }
+    return patch;
+  };
+
+  const auto skin_patch = inset_triangle(skinned);
+  const auto rigid_patch = inset_triangle(attached);
+  const auto compare_source = [](const Scene &before, const Scene &after, uint64_t id) {
+    const auto &source = before.object(id), &retained = after.object(id);
+    return source.painted->encode() == retained.painted->encode() &&
+        source.deformation == retained.deformation && source.appearance == retained.appearance &&
+        source.material_bindings == retained.material_bindings &&
+        before.world_matrix(id).matrix() == after.world_matrix(id).matrix();
+  };
+
+  for (const auto id : {skinned, attached}) {
+    auto retopo = scene.snapshot();
+    retopo.select(id);
+    const auto &patch = id == skinned ? skin_patch : rigid_patch;
+    Document doc;
+    doc.replace(retopo);
+    const auto before = doc.copy_scene();
+    doc.retopology_distance(3);
+    doc.begin_retopology();
+    check(doc.wait_retopology() && doc.frame().state->retopology->source,
+          "Retopology builds a guide from the evaluated pose");
+    for (const auto point : patch.positions) {
+      check(doc.begin_desktop(), "The native retopology point gesture opens");
+      Brush brush;
+      brush.from = brush.to = point + patch.normals.front()*.001f;
+      brush.radius = .01f;
+      doc.stamp_desktop(brush);
+      doc.end_desktop();
+      check(doc.wait_retopology() && doc.frame().state->retopology->error.empty(),
+            "The GPU projects the point within the 3 mm guide radius");
+    }
+    doc.edit_retopology(RetopoAction::Face);
+    check(doc.wait_retopology() && doc.frame().state->retopology->topology->faces().size() == 1,
+          "The projected points make a native patch face");
+    doc.end_retopology(true);
+    const auto path = out / (id == skinned ? "retopo-skinned.dsculpt" : "retopo-rigid.dsculpt");
+    doc.save_async(path).get();
+    check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+          "Apply and ordered Save finish GPU reprojection from the evaluated guide");
+    const auto applied = doc.copy_scene();
+    check(compare_source(before, applied, id) && !applied.object(id).visible &&
+          applied.active().retopology && applied.active().retopology->source == id &&
+          applied.active().painted && applied.active().material_bindings &&
+          Scene::load(path).encode() == applied.encode(),
+          "The static patch retains its material and original authored guide");
+    const auto guide = SurfaceQuery(world_mesh(*view,id));
+    for (auto p : applied.active().painted->mesh().positions)
+      check(guide.nearest_result(p,{})->squared_distance < 1e-10,
+            "Published corners lie on the evaluated guide surface");
+    doc.begin_retopology();
+    check(doc.wait_retopology() && doc.frame().state->retopology->error.empty(),
+          "Reopening the patch uses the hidden constrained guide");
+    const auto reopened = doc.frame().state->retopology->source;
+    check(reopened && reopened->nearest_result(patch.positions.front(),{})->squared_distance < 1e-10,
+          "The hidden guide keeps its evaluated pose in the second workspace");
+    doc.end_retopology(false);
+    check(doc.undo() && doc.copy_scene().encode() == before.encode(),
+          "One Undo restores the original retopology scene");
+  }
+
+  const auto add_target = [](Scene &owner, const char *name, Mesh mesh, float offset) {
+    for (size_t i = 0; i < mesh.positions.size(); ++i) mesh.positions[i] += mesh.normals[i]*offset;
+    const auto id = owner.add(name, Volume{});
+    auto &object = owner.object(id);
+    object.mesh_active = true;
+    object.painted = std::make_shared<PaintedMesh>(std::move(mesh), 64);
+    return id;
+  };
+  const auto bake_settings = [] {
+    ObjectBakeSettings settings;
+    settings.front_mm = settings.back_mm = 3;
+    settings.ao_samples = 0;
+    settings.padding = 2;
+    return settings;
+  };
+  for (const auto id : {attached, skinned}) {
+    auto baking = scene.snapshot();
+    baking.object(id).visible = false;
+    const auto target = add_target(baking,"Constrained Bake receiver",id == attached ? rigid_patch : skin_patch,.001f);
+    auto settings = bake_settings();
+    settings.prepare_colors = true;
+    const auto before = baking.encode();
+    Document doc;
+    doc.replace(baking);
+    doc.bake_from_object(id,settings);
+    const auto path = out / (id == attached ? "bake-rigid.dsculpt" : "bake-skinned.dsculpt");
+    doc.save_async(path).get();
+    check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+          "GPU Bake projects onto the posed hidden donor inside the narrow ray bounds");
+    const auto baked = doc.copy_scene();
+    const auto &surface = baked.object(target);
+    check(surface.painted->baked() && surface.bake_recipe && surface.bake_recipe->source.object == id &&
+          compare_source(baking,baked,id) && Scene::load(path).encode() == baked.encode(),
+          "Bake keeps the original source and saves a re-usable authored recipe");
+    check(doc.undo() && doc.copy_scene().encode() == before,"Bake is one reversible publication");
+  }
+
+  for (const auto id : {attached, skinned}) {
+    auto recipient = scene.snapshot();
+    const auto donor = add_target(recipient,"Constraint-aligned Bake donor",world_mesh(*view,id),.001f);
+    recipient.select(id);
+    auto settings = bake_settings();
+    settings.prepare_colors = true;
+    settings.corresponding_topology = true;
+    const auto result = bake_object(recipient,donor,settings);
+    const auto &target = recipient.object(id);
+    check(result.projected > 0 && target.painted->baked() && target.bake_recipe &&
+          target.deformation == scene.object(id).deformation &&
+          recipient.world_matrix(id).matrix() == scene.world_matrix(id).matrix(),
+          "Matching-topology Bake resolves the displayed recipient and keeps authored rig and placement");
+    recipient.save(out / (id == attached ? "receiver-rigid.dsculpt" : "receiver-skinned.dsculpt"));
+  }
+
+  // Use the entire rigid mesh as the explicit cage. Ordered original corner
+  // identities are preserved on the parallel test donor and recipient.
+  auto caged = scene.snapshot();
+  caged.object(attached).visible = false;
+  auto projected = world_mesh(*view, attached);
+  projected.normals.assign(projected.positions.size(),rigid_patch.normals.front());
+  const auto donor = add_target(caged,"Between target and constrained cage",projected,-.001f);
+  const auto target = add_target(caged,"Caged constraint receiver",projected,-.002f);
+  auto settings = bake_settings();
+  settings.cage_object = attached;
+  const auto before_cancel = caged.encode();
+  bool cancelled = false, rejected = false;
+  try {
+    bake_object(caged,donor,settings,[&] { return cancelled; },[&](float progress) { cancelled = progress > .5f; });
+  } catch (const std::runtime_error &) {
+    rejected = cancelled;
+  }
+  check(rejected && before_cancel == caged.encode(),
+        "Cancellation during constrained cage Bake keeps all authored objects and fields exact");
+  const auto report = bake_object(caged,donor,settings);
+  check(report.projected > 0 && caged.object(target).bake_recipe->cage->object == attached &&
+        compare_source(scene,caged,attached),
+        "The hidden constrained cage projects its evaluated vertices and retains original identity");
+  caged.save(out / "caged.dsculpt");
 }
 void spatial_bone_accessory(const std::filesystem::path &out, const Scene &original,
                             const std::filesystem::path &source, uint64_t accessory) {
@@ -2241,6 +2450,11 @@ void bone_accessory(const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   if (argc < 3)
     return 2;
+  if (argc == 4 && std::string_view(argv[1]) == "--constraint-projection") {
+    constraint_projection(argv[2], argv[3]);
+    std::cout << "PASS Bake and retopology of native VRM 1.0 constrained geometry\n";
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {
     constraint_preview(argv[2]);
     std::cout << "PASS native VRM 1.0 constraint preview\n";

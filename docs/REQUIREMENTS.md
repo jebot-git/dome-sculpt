@@ -4505,9 +4505,16 @@ The native VRM 1.0 viewport evaluates imported roll, aim and rotation
 constraints from the authenticated source instance. GPU skinning, picking,
 texture paint and weight brushes use the resulting pose. The editable pose
 and immutable original graph keep their authority through Save, Open and
-Undo. Constraint and spring authoring, native spring simulation, and
-projected Bake and retopology against constrained surfaces remain open.
+Undo. Constraint and spring authoring and native spring simulation remain open.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
+
+Projected Bake uses evaluated constraint geometry for eligible donors,
+recipients and explicit cages. Freehand retopology uses the evaluated
+guide for contact, first publication and reopening. The ordered native
+workflow preserves authored transforms and poses and restores the original
+scene exactly on cancellation or Undo. Broader typed normal-frame transfer
+and reapplying a linked patch after changing the guide pose remain open.
+[Constrained Bake and retopology evidence](validation/vrm1-constraint-projection-20261204.json)
 
 Standard and Editable VRM 1.0 now carry spring bones and node constraints
 through positive uniform avatar resizing. The detached exporter changes

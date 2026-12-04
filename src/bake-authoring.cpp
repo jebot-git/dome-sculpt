@@ -8,6 +8,7 @@
 #include "cut-color.hpp"
 #include "bake-canonical-frame.hpp"
 #include "bake-cage.hpp"
+#include "vrm1-constraint-preview.hpp"
 #include "bake-ray-query.hpp"
 #include "polygon-color-preparation.hpp"
 #include "dome/source-placement.hpp"
@@ -299,7 +300,6 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const auto &cancelled=pose.cancelled;
   const auto check=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake source capture cancelled");};
   check();
-  detail::authenticate_native_source_skin(scene,source,cancelled);
   const bool source_affine=scene.has_affine_placement(source.id);
   if((source.texture_sets||source_affine)&&!detail::bake_source_supported(source,source_affine))
     throw std::logic_error("A Bake source needs an eligible material and normal frame adapter");
@@ -502,6 +502,14 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   }
   if(settings.corresponding_topology&&source_ids.size()!=1)
     throw std::invalid_argument("Matching source triangles requires exactly one Bake source");
+  std::vector<uint64_t> participants(source_ids.begin(),source_ids.end());
+  participants.push_back(target.id);
+  if(settings.cage_object) participants.push_back(settings.cage_object);
+  const auto evaluated=detail::vrm1_constraint_preview(scene,cancelled,participants);
+  const auto &geometry=evaluated?*evaluated:scene;
+  // The target working copy can use evaluated joints for sampling. Its Bake
+  // fields are published below into the original authored Scene.
+  target.deformation=geometry.active().deformation;
   const auto source_id=source_ids.front();
   const auto &source=scene.object(source_id);
   if(target.texture_sets && !detail::bake_target_supported(target))
@@ -582,7 +590,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
         !target.painted->normal_projection()&&(settings.prepare_colors||!settings.prepare_normals)))&&
       !(target.material_bindings&&target.material_bindings->canonical_attributes)&&
       bool(detail::source_rest_identity(scene,target));
-  if(native_linked)detail::authenticate_native_source_skin(scene,target,cancelled);
+  if(native_linked)detail::authenticate_native_source_skin(scene,scene.active(),cancelled);
   std::optional<Mesh> posed_target;
   if(retained_target||posed_native||native_linked||original_linked){
     if(detail::evaluates_geometry(target.deformation.get())){
@@ -598,9 +606,9 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
           length(preview.normals[i]-rest.normals[i]) > 1e-5f)
         throw std::logic_error("Return the target to its rest pose and zero morphs before baking");
   }
-  const auto target_placement=scene.has_affine_placement(target.id)
-    ? std::optional(detail::placement_frame(scene,target.id)) : std::nullopt;
-  const auto target_world=target_placement?CanvasTransform{}:scene.world_transform(target.id);
+  const auto target_placement=geometry.has_affine_placement(target.id)
+    ? std::optional(detail::placement_frame(geometry,target.id)) : std::nullopt;
+  const auto target_world=target_placement?CanvasTransform{}:geometry.world_transform(target.id);
   const auto target_inverse=ob::inverse(target_world);
   std::shared_ptr<const PolygonColorSurface> target_current;
   if(current_target){
@@ -648,16 +656,16 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   std::optional<std::vector<Vec3>> linked_positions;
   if(original_linked){
     if(target_placement)
-      linked_positions=detail::source_skin_world_positions(scene,target,metric_from_world,cancelled);
+      linked_positions=detail::source_skin_world_positions(geometry,target,metric_from_world,cancelled);
     if(!linked_positions)
       throw std::invalid_argument("Linked Bake target cannot evaluate its original mesh and joint placement");
   }
   const bool multiple=source_ids.size()>1;
   AffineVector bake_origin{};
-  if(!multiple&&!target_placement&&scene.has_affine_placement(source_id)){
+  if(!multiple&&!target_placement&&geometry.has_affine_placement(source_id)){
     // Retain the single-donor origin convention, including its exact
     // archive output. Combined donors share the target's local origin.
-    const auto placement=detail::placement_frame(scene,source_id);
+    const auto placement=detail::placement_frame(geometry,source_id);
     const auto transform=affine_similarity(target_inverse)*placement.world();
     for(size_t axis=0;axis<3;++axis)bake_origin[axis]=transform.matrix()[12+axis];
   }
@@ -671,7 +679,8 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   captured.reserve(source_ids.size());
   BakeDonorSize donor_size;
   for(const auto object:source_ids){
-    auto donor=capture_bake_donor(scene,scene.object(object),target_inverse,bool(target_placement),
+    detail::authenticate_native_source_skin(scene,scene.object(object),cancelled);
+    auto donor=capture_bake_donor(geometry,geometry.object(object),target_inverse,bool(target_placement),
         metric_from_world,bake_origin,multiple,retained_pose,absolute_emission&&!recipient,settings.mtoon_seconds);
     if(!separate&&donor.requires_colors)
       throw std::logic_error("Enable PBR color preparation to retain the source's vertex colors");
@@ -790,7 +799,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   if(settings.cage_object)
     options.cage_positions=detail::object_bake_cage(scene,target.id,settings.cage_object,
         target.painted->mesh(),low?*low:target.painted->mesh(),cancelled,
-        target_placement?&metric_from_world:nullptr,posed_target?&*posed_target:nullptr,&refined_cage);
+        target_placement?&metric_from_world:nullptr,posed_target?&*posed_target:nullptr,&refined_cage,&geometry);
   std::vector<Tangent> target_metric_corners;
   std::span<const std::array<float,2>> tangent_uv;
   if(native_tangent_atlas&&!prepared_normals)

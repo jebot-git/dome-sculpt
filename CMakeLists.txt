@@ -3585,6 +3585,10 @@ if(BUILD_TESTING)
   add_test(NAME vrm1-source-export COMMAND dome-sculpt-vrm1-source-export-test --selftest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-source-export)
   add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
   add_test(NAME vrm1-constraint-preview COMMAND dome-sculpt-vrm1-source-export-test --constraint-preview ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview)
+  set_tests_properties(vrm1-constraint-preview PROPERTIES FIXTURES_SETUP vrm1-constraint-scene)
+  add_test(NAME vrm1-constraint-projection COMMAND dome-sculpt-vrm1-source-export-test --constraint-projection
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/posed.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-projection)
+  set_tests_properties(vrm1-constraint-projection PROPERTIES FIXTURES_REQUIRED vrm1-constraint-scene TIMEOUT 90)
   add_test(NAME vrm1-retained-skinned-accessory COMMAND dome-sculpt-vrm1-source-export-test
     --retained-skinned-accessory ${CMAKE_CURRENT_BINARY_DIR}/vrm1-retained-skinned-accessory)
   set_tests_properties(vrm1-retained-skinned-accessory PROPERTIES TIMEOUT 300)

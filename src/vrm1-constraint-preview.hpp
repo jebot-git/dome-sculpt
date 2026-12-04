@@ -6,8 +6,8 @@ namespace dome::detail {
 SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &, SourceRestPose,
     const std::function<bool()> &cancelled);
 
-// Detached mesh-worker view. The authored pose, archive and export inputs
-// remain the authority for editing, history and native file I/O.
+// Detached geometry-worker view. An explicit scope can include hidden donors
+// or guides. Otherwise the view evaluates the visible meshes.
 std::optional<Scene> vrm1_constraint_preview(const Scene &,
-    const std::function<bool()> &cancelled);
+    const std::function<bool()> &cancelled, std::span<const uint64_t> objects = {});
 }

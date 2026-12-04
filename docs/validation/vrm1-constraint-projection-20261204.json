@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-04",
+  "baseline": "0a4427ff05db4635365cca7f1f7bac600d9bc1d9",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "fixture": "The original-node constraint fixture supplies the rig, imported material atlas and driven rigid child. The selected skinned surface uses a single roll-joint influence and zero morphs to keep its sampled normal frame planar. Three interior contact probes per guide are outside the 3 mm search radius from the authored surface. Matching-topology donors sit 1 mm off the evaluated recipient.",
+  "implementation": "Bake evaluates the selected participant poses for its ray queries and validates native source identities against the original scene. Retopology uses the evaluated guide for contact and first material transfer, including when reopening over a hidden guide. Bake settings, authored transforms and poses, guide data, and original source ownership persist through ordered saves.",
+  "native": {
+    "test": "vrm1-constraint-projection",
+    "reported_checks": 54,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 17,
+    "regression_scope": "Original VRM export, resized physics, constraint preview and projection, retopology and linked retopology, retained texture sets after retopology and remesh, triangular remesh, Bake controls and recipes, polygon and custom cages, and synthetic OpenXR cage workflows.",
+    "scoped_host_sanitizers": "ASan and UBSan cover the three changed implementation units and the projection fixture on Arc A770. The eight saved files match both Release GPU runs byte for byte. LeakSanitizer suppressed 5408 bytes across 39 Level Zero adapter allocations."
+  },
+  "synthetic_openxr": {
+    "integrated_gpu_cage_regression": "21 actual-loader checks exercise controller acceptance, cancellation and focus loss in the existing generic cage fixture.",
+    "arc_reopen": "Opening the constrained skinned retopology result on Arc A770 begins and ends eight frames. Each eye has six nonblank frames. Fourteen acquires, waits and releases balance. An ordered Save matches the source file byte for byte.",
+    "physical_headset": false
+  },
+  "sha256": {
+    "bake-rigid.dsculpt": "c0fa13726ec1de417e64ca600d4d3c67c1aed827605c50cef666c98085c6fe",
+    "bake-skinned.dsculpt": "3238ef367ef03915e8e378e6467e548a14d3b83b61d2a2b5840347b672376156",
+    "caged.dsculpt": "23999e2f5b200122c7e7b637a543759d0b8f0e38486440d8ba1743ee79d66fde",
+    "projection-source.dsculpt": "58be558a54b243eaa46eb0dc6094588f0095b2190b581e783682a04e5c638a35",
+    "receiver-rigid.dsculpt": "ae47290f2b552361c266fd44fea8e09a9e7fc4ec022ca8192b553606833ae8d0",
+    "receiver-skinned.dsculpt": "e81df63230679f406e0bb9c8cf8f171f931ad13a4cff5854f2ae80da1b596212",
+    "retopo-rigid.dsculpt": "49341f6b09c32155460f85289d652e770e3b09fff64ef66fde4b008a53fef38d",
+    "retopo-skinned.dsculpt": "8e962230016131ed4127695f296fc9ff92baca5809ef1ec42f24f172dc21cff7"
+  },
+  "remaining": "The original heterogeneous weight and morph fixture still triggers the existing typed MToon angular guard during retopology material transfer. Reapplication after guide pose changes, native spring simulation and authoring new constraints also remain open. This round used Intel GPU hardware and synthetic OpenXR."
+}

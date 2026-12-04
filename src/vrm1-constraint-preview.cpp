@@ -155,7 +155,7 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, Sourc
 }
 
 std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
-    const std::function<bool()> &cancelled) {
+    const std::function<bool()> &cancelled, std::span<const uint64_t> objects) {
   struct Member {
     uint64_t object;
     std::shared_ptr<const SourceNodePlacement> source;
@@ -176,8 +176,12 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
   }
 
   std::optional<Scene> preview;
+  const auto requested = [&](const Member &member) {
+    return objects.empty() ? scene.object(member.object).visible :
+        std::ranges::find(objects, member.object) != objects.end();
+  };
   for (const auto &[instance, members] : instances) {
-    if (std::ranges::none_of(members, [&](const Member &m) { return scene.object(m.object).visible; })) continue;
+    if (std::ranges::none_of(members, requested)) continue;
     const auto &model = members.front().source->model;
     const auto skin = std::ranges::find_if(members, [&](const Member &m) {
       const auto &deformation = scene.object(m.object).deformation;
@@ -197,10 +201,12 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
     const auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, cancelled);
-    for (const auto &[object_id, source, linked] : members) {
+    for (const auto &member : members) {
       stop(cancelled);
+      if (!requested(member)) continue;
+      const auto &[object_id, source, linked] = member;
       const auto &object = scene.object(object_id);
-      if (!object.visible || source->model != model) continue;
+      if (source->model != model) continue;
       if (object.deformation && object.deformation->skin) {
         const auto &d = *object.deformation;
         const auto joints = linked ? std::span(d.source_skin_joints) :

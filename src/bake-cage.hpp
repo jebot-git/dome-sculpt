@@ -14,16 +14,18 @@ namespace dome::detail {
 inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
     uint64_t cage_id,const Mesh &target,const Mesh &low,
     const std::function<bool()> &cancelled,const AffineTransform *metric_from_world=nullptr,
-    const Mesh *evaluated_target=nullptr,bool *used_refinement=nullptr) {
+    const Mesh *evaluated_target=nullptr,bool *used_refinement=nullptr,
+    const Scene *evaluated_scene=nullptr) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake cage cancelled");};
   stop();
   if(cage_id==target_id)throw std::invalid_argument("Choose a different editable mesh for the bake cage");
   if(low.positions.size()>2'000'000||low.indices.size()/3>2'000'000)
     throw std::length_error("Low bake mesh exceeds surface limits");
-  const auto &object=scene.object(cage_id);
+  const auto &geometry=evaluated_scene?*evaluated_scene:scene;
+  const auto &object=geometry.object(cage_id);
   if(!object.mesh_active||!object.painted)
     throw std::invalid_argument("The selected bake cage is no longer a prepared mesh; reselect it");
-  authenticate_native_source_skin(scene,object,cancelled);
+  authenticate_native_source_skin(scene,scene.object(cage_id),cancelled);
   const auto &rest=object.painted->mesh();
   if(low.indices.size()!=target.indices.size())
     throw std::invalid_argument("Low bake basis lost the ordered target corners");
@@ -64,9 +66,9 @@ inline std::vector<Vec3> object_bake_cage(const Scene &scene,uint64_t target_id,
   }
   std::vector<uint32_t> refined_corner;
   if(refinement)refined_corner.resize(target.positions.size(),UINT32_MAX);
-  const auto output_from_world=metric_from_world?*metric_from_world:scene.world_matrix(target_id).inverse();
-  const auto relative=output_from_world*scene.world_matrix(cage_id);
-  auto linked=source_skin_world_positions(scene,object,output_from_world,cancelled);
+  const auto output_from_world=metric_from_world?*metric_from_world:geometry.world_matrix(target_id).inverse();
+  const auto relative=output_from_world*geometry.world_matrix(cage_id);
+  auto linked=source_skin_world_positions(geometry,object,output_from_world,cancelled);
   std::vector<uint32_t> identity(low.positions.size(),UINT32_MAX);
   for(size_t c=0;c<target.indices.size();++c){
     if((c&1023)==0)stop();

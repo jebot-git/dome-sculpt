@@ -26,10 +26,12 @@
 #include "source-bake-normal.hpp"
 #include "source-paint-pairing.hpp"
 #include "source-skin-link.hpp"
+#include "source-skin-world.hpp"
 #include "text-utf8.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-surface.hpp"
 #include "uv-canonical-transport.hpp"
+#include "vrm1-constraint-preview.hpp"
 #include <algorithm>
 #include <bit>
 #include <limits>
@@ -114,7 +116,7 @@ const Mesh &detail::RetopoTransfer::source_geometry() const {
 detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
     const AffineTransform &previous, const AffineTransform &replacement,
     RetopoTransferBudget &budget, std::span<const RetopoCorrespondence> retained, bool first_patch,
-    const DeformationState *source_pose)
+    const DeformationState *source_pose, std::span<const Vec3> posed_positions)
     : budget_(budget), retained_(retained), first_patch_(first_patch), posed_source_(evaluates_geometry(source_pose)),
       placement_change_(replacement.inverse() * previous) {
   // Subtract a common translation before narrowing the query point. Meshes
@@ -145,6 +147,11 @@ detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
     stop(cancelled());
     if (posed->indices != previous_mesh.indices || posed->uv != previous_mesh.uv)
       throw std::invalid_argument("The posed retopology source lost its original material corners");
+  }
+  if (!posed_positions.empty()) {
+    if (!posed || posed_positions.size() != previous_mesh.positions.size())
+      throw std::invalid_argument("The evaluated retopology source lost its original vertex correspondence");
+    std::ranges::copy(posed_positions, posed->positions.begin());
   }
   const auto &geometry = posed ? *posed : previous_mesh;
   old_surface_ = std::make_unique<SurfaceQuery>(geometry, cancelled());
@@ -472,9 +479,11 @@ RetopoWorkspace::RetopoWorkspace(const Scene &scene, const std::function<bool()>
                                 [&](const auto &object) { return object.id == source_object_; });
   if (source_it == scene.objects().end())
     throw std::logic_error("Retopology reference deleted or unavailable; restore or choose a source");
-  const auto &source = *source_it;
+  const auto evaluated = detail::vrm1_constraint_preview(scene, cancelled, std::span(&source_object_, 1));
+  const auto &geometry = evaluated ? *evaluated : scene;
+  const auto &source = geometry.object(source_object_);
   const bool affine = scene.has_affine_placement(active.id) ||
-                      scene.has_affine_placement(source.id);
+                      geometry.has_affine_placement(source.id);
   // An affine workspace uses actual world metres, so its existing similarity
   // view can remain identity. No approximate TRS factorization is permitted.
   view_.transform = affine ? CanvasTransform{} : scene.world_transform(active.id);
@@ -484,14 +493,15 @@ RetopoWorkspace::RetopoWorkspace(const Scene &scene, const std::function<bool()>
   // Both projection and editable points use the active object's local space,
   // including differently grouped/transformed or currently posed sources.
   if (affine) {
-    const auto matrix = scene.world_matrix(source.id);
-    for (auto &p : mesh.positions) {
-      stop(cancelled);
-      const auto q = matrix.point({p.x, p.y, p.z});
-      p = {float(q[0]), float(q[1]), float(q[2])};
-      if (!finite(p) || (q[0] != 0 && p.x == 0) ||
-          (q[1] != 0 && p.y == 0) || (q[2] != 0 && p.z == 0))
-        throw std::invalid_argument("Affine retopology source exceeds float geometry");
+    const auto matrix = geometry.world_matrix(source.id);
+    auto positioned = source.deformation != source_it->deformation
+        ? detail::source_skin_world_positions(geometry, source, AffineTransform{}, cancelled) : std::nullopt;
+    if (positioned) mesh.positions = std::move(*positioned);
+    else {
+      for (auto &p : mesh.positions) {
+        stop(cancelled);
+        p = detail::affine_position(matrix.point({p.x, p.y, p.z}));
+      }
     }
     for (auto &n : mesh.normals) {
       stop(cancelled);
@@ -508,7 +518,7 @@ RetopoWorkspace::RetopoWorkspace(const Scene &scene, const std::function<bool()>
         if (!mesh.uv_seams.empty()) std::swap(mesh.uv_seams[i], mesh.uv_seams[i + 2]);
       }
   } else {
-    const auto relative = ob::compose(ob::inverse(view_.transform), scene.world_transform(source.id));
+    const auto relative = ob::compose(ob::inverse(view_.transform), geometry.world_transform(source.id));
     for (auto &p : mesh.positions) p = vec(ob::transform(relative, obv(p)));
     for (auto &n : mesh.normals) n = vec(ob::rotate(relative.orientation, obv(n)));
   }
@@ -2079,6 +2089,10 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     rig_source = history.rebase(previous.rig_source);
     shape_source = history.rebase(previous.shape_source);
   } else {
+    const auto evaluated = detail::vrm1_constraint_preview(scene, cancelled, std::span(&source, 1));
+    const auto &geometry = evaluated ? *evaluated : scene;
+    const auto &displayed_guide = geometry.object(source);
+    const auto world = geometry.world_matrix(source);
     const auto &sets = previous.texture_sets;
     const bool retained = sets && sets->topology()->polygon_ids() &&
         (sets->primary_source() || std::ranges::any_of(sets->additional(),[](const auto &field) { return bool(field.source); }));
@@ -2101,8 +2115,8 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
          binding || previous.bake_recipe || previous.painted->source_maps());
     if (native && previous.polygon && previous.polygon->colors)
       throw std::invalid_argument("Retopology needs a source adapter for the guide's authored corner colors");
-    const auto normals=prepared_toon?detail::capture_prepared_retopology_normals(previous,
-        scene.world_matrix(source),cancelled):detail::RetopoPreparedNormals{};
+    const auto normals=prepared_toon?detail::capture_prepared_retopology_normals(displayed_guide,
+        world,cancelled):detail::RetopoPreparedNormals{};
     const auto resolution = project_materials || imported || native || prepared_toon ? previous.painted->resolution() : 512;
     unwrap(triangles.mesh, resolution, 4, cancelled);
     PaintSurfaceOptions options;
@@ -2111,18 +2125,21 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     if (imported || refined_toon || prepared_toon) {
       detail::RetopoTransferBudget budget(cancelled);
       budget.reserve(1,detail::TextureSetPaintAccess::working_bytes(*painted,resolution));
-      detail::RetopoTransfer projection(previous.painted->mesh(),scene.world_matrix(source),staged.world_matrix(id),
-          budget,{},true,previous.deformation.get());
-      material=detail::reproject_framed_retopology_paint(previous,*painted,projection,normals);
+      auto positions = displayed_guide.deformation != guide.deformation
+          ? detail::source_skin_world_positions(geometry, displayed_guide, world.inverse(), cancelled) : std::nullopt;
+      detail::RetopoTransferBudget::Scratch scratch(budget);
+      if (positions) scratch.reserve(positions->size() * sizeof(Vec3));
+      detail::RetopoTransfer projection(previous.painted->mesh(),world,staged.world_matrix(id),
+          budget,{},true,displayed_guide.deformation.get(),positions ? std::span<const Vec3>(*positions) : std::span<const Vec3>{});
+      material=detail::reproject_framed_retopology_paint(displayed_guide,*painted,projection,normals);
       recipe = previous.bake_recipe;
     } else if (project_materials || native) {
-      const auto world=scene.world_matrix(source);
-      auto guide_material=previous;
+      auto guide_material=displayed_guide;
       const SculptObject *refined_base=nullptr;
       if (native && previous.material_bindings && previous.material_bindings->normal_frames &&
           previous.material_bindings->normal_frames->vertex_colors) {
-        refined_base=&previous;
-        guide_material=prepare_refined_retopology_source(previous,world,cancelled);
+        refined_base=&displayed_guide;
+        guide_material=prepare_refined_retopology_source(displayed_guide,world,cancelled);
       }
       RetopoReplacement replacement(painted, guide_material.painted->mesh(), world, staged.world_matrix(id),
           {}, triangles.source_faces, {}, cancelled,guide_material.deformation);
