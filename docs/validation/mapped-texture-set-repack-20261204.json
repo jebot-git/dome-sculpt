@@ -34,5 +34,29 @@
     "errors_each": 0,
     "warnings_each": 0
   },
-  "coverage": "The Document worker fixture checks viewport picking, ordered Save, preserved vertex positions and normals, tilted Bake coverage, an intrinsic texture gradient in a vacated slot, assigning a face back, native and editable GLB reopening, one Undo/Redo, the work budget, and sub-texel conflicts. The nested compositor and headset were not rerun for this milestone."
+  "coverage": "The Document worker fixture checks viewport picking, ordered Save, preserved vertex positions and normals, tilted Bake coverage, an intrinsic texture gradient in a vacated slot, assigning a face back, native and editable GLB reopening, one Undo/Redo, the work budget, and sub-texel conflicts.",
+  "runtime_recheck": {
+    "product_commit": "b5dddc1afab56a3fe2ad2d989937bc80176ce599",
+    "input_fixture": "mapped-faces-assigned.dsculpt",
+    "input_sha256": "68f5ebcedd09acf0387507a45cd7c39d29712d2be639595f0417f7013a18ffd0",
+    "accepted_sha256_both_frontends": "15ea7cbbd79e01fbe6cd215a207a3ab1bb12575e2b89e18fec464644ba5213a3",
+    "nested_DomeD_Wayland": {
+      "checks_passed": 6,
+      "renderer": "zink Vulkan on Intel UHD 770",
+      "scope": "Native Wayland identity, universal menu, actual viewport pick on the conflicting face, closing the material editor before Apply, assignment and Save, exact project restoration by Undo, normal client close."
+    },
+    "synthetic_OpenXR": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames_waited": 80,
+      "frames_begun": 80,
+      "frames_ended": 80,
+      "acquires": 138,
+      "image_waits": 138,
+      "releases": 138,
+      "left_eye_nonblank": 68,
+      "right_eye_nonblank": 68,
+      "palette_images": 48,
+      "scope": "Real OpenXR loader and hardware-rendered stereo images, with synthetic joystick and trigger events to pick and assign the conflicting face. Physical headset qualification remains open."
+    }
+  }
 }

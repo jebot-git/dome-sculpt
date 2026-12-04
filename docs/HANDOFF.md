@@ -160,9 +160,11 @@ and Bake stay with triangles that already belonged to each slot. Every slot
 keeps intrinsic samples for the whole new atlas, including empty slots, so
 another assignment can use them. The original mesh, images, paint and Bake
 remain in a hidden, locked source object in the same project. Undo restores
-the atlas, membership and source together. Polygon authority, deformation,
-explicit UV pins and seams, and typed materials still need their own adapter
-for repacking.
+the atlas, membership and source together. Native FLTK under nested DomeD
+and synthetic OpenXR saved the same repacked scene byte for byte. The DomeD
+run also checked closing the material editor and exact Undo. Polygon
+authority, deformation, explicit UV pins and seams, and typed materials
+still need their own adapter for repacking.
 [Mapped texture-set face editing evidence](validation/mapped-texture-set-membership-20261204.json)
 [Mapped texture-set repack evidence](validation/mapped-texture-set-repack-20261204.json)
 
