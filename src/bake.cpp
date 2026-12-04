@@ -1037,10 +1037,11 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       const auto coverage=paired?sampled->baked_normal[3]:0.f;
       const auto canonical=paired?tangent_frame(local.mesh,high_frames,hit->triangle,hit->barycentric):
           TangentFrame{{},{},high_normal};
+      const bool legacy=normals.toon_version()==MToonVersion::V0;
       const std::array intrinsic{sampled->normal,sampled->mtoon_normal};
       const std::array baked{sampled->baked_normal,sampled->baked_mtoon_normal};
       for(size_t role=0;role<desired.size();++role){
-        const bool mtoon_back=role==1&&backface;
+        const bool mtoon_back=role==1&&backface&&!legacy;
         const auto original=detail::source_sampled_normal_placed(local.mesh,*maps[role],hit->triangle,
             hit->barycentric,canonical.normal,AffineTransform{},intrinsic[role],1,mtoon_back);
         desired[role]=original;
@@ -1056,6 +1057,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         }
       }
       if(backface)desired[0]=desired[0]*-1.f;
+      if(legacy&&dot(desired[1],toward_projector)<0)desired[1]=desired[1]*-1.f;
     }else if(normals){
 #ifndef DOME_BAKE_RAY_REFERENCE
       if(normals.bake_normal_images()){

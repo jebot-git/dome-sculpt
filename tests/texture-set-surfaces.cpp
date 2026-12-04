@@ -983,7 +983,7 @@ void core_normal_membership(const std::filesystem::path &directory){
 enum class MToonRepackMotion { Static, BlendedSkin, RigidFaces };
 
 void mtoon_membership(const std::filesystem::path &directory,bool two_sided=false,bool bake_donor=false,
-                      MToonRepackMotion motion=MToonRepackMotion::Static){
+                      MToonRepackMotion motion=MToonRepackMotion::Static,bool legacy=false){
  Mesh mesh;
  for(uint32_t face=0;face<3;++face){
   const float x=.66f*(float(face)-1);
@@ -999,13 +999,26 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   fields[slot].resolution=64;
   fields[slot].material.name="Toon "+std::to_string(slot);
  }
+ if(legacy){
+  auto maps=std::make_shared<PaintSourceMaps>();
+  maps->color.image=std::make_shared<const Image>(image(115,170,221));
+  maps->normal.image=std::make_shared<const Image>(image(106,155,242));
+  fields[1].source_maps=std::move(maps);
+ }
  initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,2});
  using Json=nlohmann::json;
  const Json color_role={{"index",0},{"extensions",{{"KHR_texture_transform",{
   {"offset",{.04f,.05f}},{"scale",{.85f,.88f}}}}}}};
  for(TextureSetId slot=0;slot<fields.size();++slot){
   SourceMaterialBindings binding;
-  binding.material=MToonMaterial::from_vrm1({
+  binding.material=legacy?MToonMaterial::from_vrm0({
+    {"shader","VRM/MToon"},{"keywordMap",{{"_NORMALMAP",true}}},
+    {"textureProperties",{{"_MainTex",0},{"_ShadeTexture",0},{"_BumpMap",1},
+      {"_EmissionMap",2},{"_SphereAdd",3},{"_OutlineWidthTexture",4},{"_UvAnimMaskTexture",4}}},
+    {"floatProperties",{{"_CullMode",0},{"_BumpScale",.65f},{"_OutlineWidthMode",1},{"_OutlineWidth",.012f}}},
+    {"vectorProperties",{{"_MainTex",{.83f,.11f,-.79f,.8f-.18f*float(slot)}},
+      {"_EmissionColor",{.25f,.2f,.35f,1.f}}}}
+  },5):MToonMaterial::from_vrm1({
     {"doubleSided",two_sided},
     {"pbrMetallicRoughness",{{"baseColorTexture",color_role}}},
     {"normalTexture",{{"index",1},{"scale",.65f},{"extensions",{{"KHR_texture_transform",{
@@ -1030,6 +1043,14 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   }
   binding.roles[size_t(MToonSlot::Normal)].image=std::make_shared<const Image>(std::move(normal));
   binding.roles[size_t(MToonSlot::Emission)].image=std::make_shared<const Image>(image(86,167,174));
+  if(legacy){
+   auto mask=image(0,0,0);
+   for(size_t pixel=0;pixel<64*64;++pixel)mask.rgba[4*pixel]=uint8_t(36+3*(pixel%64));
+   const auto shared_mask=std::make_shared<const Image>(std::move(mask));
+   binding.roles[size_t(MToonSlot::OutlineWidth)].image=shared_mask;
+   binding.roles[size_t(MToonSlot::UvMask)].image=shared_mask;
+   binding.roles[size_t(MToonSlot::Matcap)].image=std::make_shared<const Image>(image(18,97,145));
+  }
   for(auto &role:binding.roles){
    role.wrap_s=role.wrap_t=33071;
    role.min_filter=role.mag_filter=9729;
@@ -1038,6 +1059,9 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   binding.native_reference={native.color,native.emissive,int(native.alpha),native.alpha_cutoff,native.double_sided};
   check(bind_texture_set_mtoon(scene,object,slot,binding),"Attach an independent native MToon material to each overlapping chart");
  }
+ if(legacy)
+  check(edit_texture_set(scene,object,1,[](PaintedMesh &paint,Material &){return ink(paint,{.23f,.16f,.8f,1});}),
+        "The legacy slot has editable paint above its independent Core maps");
  if(motion!=MToonRepackMotion::Static){
   DeformationState model(mesh);
   Skeleton skeleton;
@@ -1109,7 +1133,7 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   return sample_source_texture(binding.roles[size_t(slot)],sample[0],sample[1],slot!=MToonSlot::Normal);
  };
  const auto normal_sample=[&](const SourceMaterialBindings &binding,const Mesh &geometry,
-                              size_t face,std::array<float,3> coordinates_in_face,bool front){
+                              size_t face,std::array<float,3> coordinates_in_face,bool front,Vec3 view={}){
   auto uv=coordinates(geometry,face);
   for(auto &corner:uv)corner=mtoon_uv(binding.material,MToonSlot::Normal,corner,0);
   const std::array u{uv[1][0]-uv[0][0],uv[1][1]-uv[0][1]};
@@ -1129,13 +1153,17 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   const auto rgba=role_sample(binding,MToonSlot::Normal,geometry,face,coordinates_in_face);
   const auto scale=binding.material.parameters.normal_scale;
   const float side=front?1.f:-1.f;
+  if(legacy)
+   return mtoon_shading_normal(MToonVersion::V0,n,{tangent.x,tangent.y,tangent.z,
+          dot(cross_direction,raw_bitangent)>0?1.f:-1.f},{rgba[0],rgba[1],rgba[2]},scale,
+          length(view)>0?view:Vec3{.25f,.12f,side},front,false);
   return normalized(tangent*((rgba[0]*2-1)*scale)+(bitangent*((rgba[1]*2-1)*scale)+n*(rgba[2]*2-1))*side);
  };
  const std::array<float,3> center{1.f/3,1.f/3,1.f/3};
  for(TextureSetId slot=0;slot<fields.size();++slot){
   const auto source=texture_set_view(scene.active(),slot).material_bindings;
   const auto current=texture_set_view(surface,slot).material_bindings;
-  check(source&&current&&current->material.version()==MToonVersion::V1&&
+  check(source&&current&&current->material.version()==(legacy?MToonVersion::V0:MToonVersion::V1)&&
         current->roles[size_t(MToonSlot::Base)].image==current->roles[size_t(MToonSlot::Shade)].image&&
         current->roles[size_t(MToonSlot::Base)].image!=source->roles[size_t(MToonSlot::Base)].image,
         "Every slot adopts its generated typed atlas and retains the shared Base and Shade image");
@@ -1144,6 +1172,15 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
     const auto old=role_sample(*source,role,mesh,face,center),now=role_sample(*current,role,repacked,face,center);
     check(std::equal(old.begin(),old.end(),now.begin(),[](float a,float b){return std::abs(a-b)<.016f;}),
           "Every chart retains the destination field's intrinsic color, shade and emission sampling");
+   }
+   if(legacy){
+    check(current->roles[size_t(MToonSlot::Matcap)].image==source->roles[size_t(MToonSlot::Matcap)].image,
+          "The view-space MatCap keeps its independent image");
+    for(auto role:{MToonSlot::OutlineWidth,MToonSlot::UvMask}){
+     const auto old=role_sample(*source,role,mesh,face,center),now=role_sample(*current,role,repacked,face,center);
+     check(std::equal(old.begin(),old.end(),now.begin(),[](float a,float b){return std::abs(a-b)<.016f;}),
+           "The legacy width and animation masks follow the shared atlas transform");
+    }
    }
    for(const auto point:{center,std::array{.6f,.2f,.2f},std::array{.2f,.6f,.2f}}){
     check(length(normal_sample(*source,mesh,face,point,true)-normal_sample(*current,repacked,face,point,true))<.025f,
@@ -1187,47 +1224,56 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
  const auto saved=directory/"mtoon-repack.dsculpt";
  const auto standard=directory/"mtoon-repack.glb";
  const auto editable=directory/"mtoon-repack-editable.glb";
- document.save(saved);
- document.export_asset(standard).get();
- document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
  ImportLimits preserve;preserve.mode=ImportMode::PreserveGltf;
- const auto portable=import_mesh(standard,preserve);
- check(portable.meshes.size()==1&&portable.meshes.front().primitives.size()==2,
-       "Standard GLB retains both visible material ranges");
- if(two_sided){
-  for(TextureSetId slot=0;slot<2;++slot){
-   const auto &primitive=portable.primitives.at(portable.meshes.front().primitives[slot]);
-   const auto &material=portable.materials.at(primitive.material);
-   const auto binding=texture_set_view(surface,slot).material_bindings;
-   const auto tangent_count=motion==MToonRepackMotion::BlendedSkin?0:primitive.mesh.uv.size();
-   check(material.normal_texture>=0&&material.normal_texcoord==1&&material.double_sided&&
-         primitive.uv1.size()==primitive.mesh.uv.size()&&primitive.tangents.size()==tangent_count,
-         "The independent GLB importer reads the normal map's own UVs and the expected tangent stream");
-   for(const auto v:primitive.mesh.indices){
-    const auto expected=mtoon_uv(binding->material,MToonSlot::Normal,primitive.mesh.uv[v],0);
-    check(std::hypot(expected[0]-primitive.uv1[v][0],expected[1]-primitive.uv1[v][1])<2e-6f,
-          "Each exported normal UV addresses the same repacked samples as the native material");
+ document.save(saved);
+ if(legacy){
+  refuses([&]{document.export_asset(standard).get();},"Portable GLB must not claim to represent legacy MToon shading");
+  check(!std::filesystem::exists(standard),"Portable refusal leaves no incomplete GLB output");
+  const auto painted=texture_set_view(surface,1).painted;
+  const auto maps=painted->source_maps();
+  check(maps&&maps->color.image&&maps->normal.image&&painted->has_paint_data(),
+        "The independent Core maps and editable paint survive the legacy role repack");
+ }else{
+  document.export_asset(standard).get();
+  const auto portable=import_mesh(standard,preserve);
+  check(portable.meshes.size()==1&&portable.meshes.front().primitives.size()==2,
+        "Standard GLB retains both visible material ranges");
+  if(two_sided){
+   for(TextureSetId slot=0;slot<2;++slot){
+    const auto &primitive=portable.primitives.at(portable.meshes.front().primitives[slot]);
+    const auto &material=portable.materials.at(primitive.material);
+    const auto binding=texture_set_view(surface,slot).material_bindings;
+    const auto tangent_count=motion==MToonRepackMotion::BlendedSkin?0:primitive.mesh.uv.size();
+    check(material.normal_texture>=0&&material.normal_texcoord==1&&material.double_sided&&
+          primitive.uv1.size()==primitive.mesh.uv.size()&&primitive.tangents.size()==tangent_count,
+          "The independent GLB importer reads the normal map's own UVs and the expected tangent stream");
+    for(const auto v:primitive.mesh.indices){
+     const auto expected=mtoon_uv(binding->material,MToonSlot::Normal,primitive.mesh.uv[v],0);
+     check(std::hypot(expected[0]-primitive.uv1[v][0],expected[1]-primitive.uv1[v][1])<2e-6f,
+           "Each exported normal UV addresses the same repacked samples as the native material");
+    }
    }
   }
- }
- if(motion!=MToonRepackMotion::Static){
-  check(portable.skins.size()==1&&portable.skins.front().joints.size()==2,
-        "Standard GLB retains the portable mesh skin and both authored joints");
-  for(const auto index:portable.meshes.front().primitives){
-   const auto &primitive=portable.primitives.at(index);
-   check(primitive.morph_targets.size()==1&&!primitive.morph_targets.front().positions.empty()&&
-         primitive.influences.size()==1&&
-         (motion!=MToonRepackMotion::BlendedSkin||primitive.tangents.empty()),
-         "Standard GLB retains shape and skin attributes, using the material UV when fixed tangents cannot be certified");
+  if(motion!=MToonRepackMotion::Static){
+   check(portable.skins.size()==1&&portable.skins.front().joints.size()==2,
+         "Standard GLB retains the portable mesh skin and both authored joints");
+   for(const auto index:portable.meshes.front().primitives){
+    const auto &primitive=portable.primitives.at(index);
+    check(primitive.morph_targets.size()==1&&!primitive.morph_targets.front().positions.empty()&&
+          primitive.influences.size()==1&&
+          (motion!=MToonRepackMotion::BlendedSkin||primitive.tangents.empty()),
+          "Standard GLB retains shape and skin attributes, using the material UV when fixed tangents cannot be certified");
+   }
+  }
+  const auto gltf=detail::make_gltf(after.export_surfaces()).json;
+  for(const auto &primitive:gltf.at("meshes").front().at("primitives")){
+   const auto &material=gltf.at("materials").at(primitive.at("material").get<size_t>());
+   check(material.at("extensions").contains("VRMC_materials_mtoon")&&material.contains("normalTexture")&&
+         material.value("doubleSided",false)==two_sided,
+         "The portable material has native MToon shading and its intrinsic normal map");
   }
  }
- const auto gltf=detail::make_gltf(after.export_surfaces()).json;
- for(const auto &primitive:gltf.at("meshes").front().at("primitives")){
-  const auto &material=gltf.at("materials").at(primitive.at("material").get<size_t>());
-  check(material.at("extensions").contains("VRMC_materials_mtoon")&&material.contains("normalTexture")&&
-        material.value("doubleSided",false)==two_sided,
-        "The portable material has native MToon shading and its intrinsic normal map");
- }
+ document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
  const auto encoding=after.encode();
  check(Scene::load(saved).encode()==encoding&&Scene::load(editable).encode()==encoding&&
        document.undo()&&document.copy_scene().encode()==original&&
@@ -1247,37 +1293,43 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   return id;
  };
  if(motion==MToonRepackMotion::BlendedSkin){
-  auto projected=after.snapshot();
-  const auto pose=surface.deformation->preview(repacked);
-  add_bake_recipient(projected,pose,"Posed normal receiver");
-  ObjectBakeSettings settings;
-  settings.corresponding_topology=true;
-  settings.ao_samples=0;
-  settings.padding=0;
-  const auto report=bake_object(projected,object,settings);
-  const auto &paint=*projected.active().painted;
-  const auto &bake=paint.baked();
-  check(report.projected&&bake&&!bake->maps.mtoon_normal.rgba.empty()&&
-        projected.object(object).deformation==surface.deformation,
-        "A real Bake uses the repacked donor's current pose and retains its exact rig");
-  const auto frames=tangent_corners(pose);
-  const auto owners=detail::EmissionExportAccess::writable_padding(paint);
-  size_t checked=0;
-  float error=0;
-  for(size_t at=0;at<owners.size();++at){
-   if(owners[at]!=int32_t(at)||!bake->coverage[at])continue;
-   const auto [face,weights]=detail::EmissionExportAccess::writable_sample(paint,at);
-   if(std::ranges::min(weights)<.12f)continue;
-   const auto field=texture_set_view(surface,surface.texture_sets->triangle_sets()[face]);
-   const auto basis=tangent_frame(pose,frames,face,weights);
-   const auto *pixel=bake->maps.mtoon_normal.rgba.data()+at*4;
-   const auto decoded=basis.to_world({pixel[0]/127.5f-1,pixel[1]/127.5f-1,pixel[2]/127.5f-1});
-   error=std::max(error,length(decoded-normal_sample(*field.material_bindings,pose,face,weights,true)));
-   ++checked;
+  const bool sides[]{true,false};
+  for(const bool front:std::span(sides,legacy?2:1)){
+   auto projected=after.snapshot();
+   const auto pose=surface.deformation->preview(repacked);
+   auto target=pose;
+   if(!front)for(auto &normal:target.normals)normal=normal*-1;
+   add_bake_recipient(projected,target,"Posed normal receiver");
+   ObjectBakeSettings settings;
+   settings.corresponding_topology=true;
+   settings.allow_backfaces=!front;
+   settings.ao_samples=0;
+   settings.padding=0;
+   const auto report=bake_object(projected,object,settings);
+   const auto &paint=*projected.active().painted;
+   const auto &bake=paint.baked();
+   check(report.projected&&bake&&!bake->maps.mtoon_normal.rgba.empty()&&
+         projected.object(object).deformation==surface.deformation,
+         "A real Bake uses the repacked donor's current pose and retains its exact rig");
+   const auto frames=tangent_corners(target);
+   const auto owners=detail::EmissionExportAccess::writable_padding(paint);
+   size_t checked=0;
+   float error=0;
+   for(size_t at=0;at<owners.size();++at){
+    if(owners[at]!=int32_t(at)||!bake->coverage[at])continue;
+    const auto [face,weights]=detail::EmissionExportAccess::writable_sample(paint,at);
+    if(std::ranges::min(weights)<.12f)continue;
+    const auto field=texture_set_view(surface,surface.texture_sets->triangle_sets()[face]);
+    const auto basis=tangent_frame(target,frames,face,weights);
+    const auto *pixel=bake->maps.mtoon_normal.rgba.data()+at*4;
+    const auto decoded=basis.to_world({pixel[0]/127.5f-1,pixel[1]/127.5f-1,pixel[2]/127.5f-1});
+    error=std::max(error,length(decoded-normal_sample(*field.material_bindings,pose,face,weights,front,basis.normal)));
+    ++checked;
+   }
+   std::cout<<"posed Bake texels="<<checked<<" max_direction_error="<<error<<'\n';
+   check(checked>200&&error<.025f,"The Bake normal samples match an independent posed derivative-frame oracle");
+   projected.save(directory/(front?"mtoon-repacked-posed-bake.dsculpt":"mtoon-repacked-posed-back-bake.dsculpt"));
   }
-  std::cout<<"posed Bake texels="<<checked<<" max_direction_error="<<error<<'\n';
-  check(checked>200&&error<.025f,"The Bake normal samples match an independent posed derivative-frame oracle");
-  projected.save(directory/"mtoon-repacked-posed-bake.dsculpt");
  }
  if(!bake_donor)return;
  for(const auto &[front,standalone]:std::array{std::pair{true,false},std::pair{false,false},std::pair{true,true}}){
@@ -1514,6 +1566,11 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--mtoon-legacy-repack"){
+  std::filesystem::create_directories(argv[2]);
+  mtoon_membership(argv[2],true,false,MToonRepackMotion::BlendedSkin,true);
+  std::cout<<"PASS "<<checks<<" deformable legacy MToon texture-set repack controls\n";return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--core-normal-repack"){
   std::filesystem::create_directories(argv[2]);core_normal_membership(argv[2]);
   std::cout<<"PASS "<<checks<<" Core and MToon normal repack controls\n";return 0;
@@ -1555,6 +1612,8 @@ int main(int argc,char **argv)try{
   std::filesystem::create_directories(blended);mtoon_membership(blended,true,false,MToonRepackMotion::BlendedSkin);
   const auto rigid=directory/"mtoon-rigid-repack";
   std::filesystem::create_directories(rigid);mtoon_membership(rigid,true,false,MToonRepackMotion::RigidFaces);
+  const auto legacy=directory/"mtoon-legacy-repack";
+  std::filesystem::create_directories(legacy);mtoon_membership(legacy,true,false,MToonRepackMotion::BlendedSkin,true);
   const auto core_normal=directory/"core-normal-repack";
   std::filesystem::create_directories(core_normal);core_normal_membership(core_normal);
  }

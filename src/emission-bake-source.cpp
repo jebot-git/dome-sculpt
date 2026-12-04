@@ -395,7 +395,7 @@ bool native_paired_bake_material_supported(const PaintedMesh *paint,const Creato
 }
 bool native_intrinsic_mtoon_bake_supported(const PaintedMesh *paint,const CreatorAppearance *appearance,
                                           const SourceMaterialBindings *binding) noexcept {
-  if(!native_texture_set_mtoon(paint,appearance,binding)||binding->material.version()!=MToonVersion::V1)
+  if(!native_texture_set_mtoon(paint,appearance,binding))
     return false;
   const auto &parameters=binding->material.parameters;
   const auto &bake=paint->baked();
@@ -436,7 +436,8 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     auto typed=std::make_shared<PaintSourceMaps>();
     const auto &material=binding->material;
     const auto role=[&](MToonSlot slot){
-      const auto &texture=material.textures[size_t(slot)];
+      const auto transform=material.version()==MToonVersion::V0?MToonSlot::Base:slot;
+      const auto &texture=material.textures[size_t(transform)];
       auto view=binding->roles[size_t(slot)];
       const auto c=std::cos(double(texture.rotation)),s=std::sin(double(texture.rotation));
       view.texcoord=0;
@@ -471,6 +472,7 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     resolve.native_mtoon_=std::move(typed);
     resolve.native_mtoon_base_color_=base_color;
     resolve.native_mtoon_opaque_=opaque;
+    resolve.toon_version_=material.version();
     stop();
     return resolve;
   }

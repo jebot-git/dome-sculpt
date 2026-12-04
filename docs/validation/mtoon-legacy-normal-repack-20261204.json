@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native MToon 0 material reassignment on three independent, overlapping UV0 fields. The fixture uses blended skinning, a bending shape key, mirrored nonuniform _MainTex transforms, view-space MatCap, independent Core PBR maps and editable paint. The checks cover geometry and front-facing and back-facing normal directions across three poses, posed Bake on both sides, cold native and editable GLB reload and exact Undo and Redo. Animated roles and Standard GLB export are refused before changing the project or leaving a partial file.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 174,
+    "Intel UHD 770 scoped controls": 174,
+    "posed Bake": {
+      "front": {
+        "interior texels": 333,
+        "maximum unit normal distance": 0.00540008
+      },
+      "back": {
+        "interior texels": 333,
+        "maximum unit normal distance": 0.00540004
+      }
+    },
+    "CTest passes": [
+      "dome-sculpt-texture-set-export",
+      "dome-sculpt-texture-set-surfaces",
+      "mtoon-baked-texture-sets",
+      "mtoon-painted-texture-sets",
+      "mtoon-render",
+      "mtoon-texture-sets",
+      "mtoon-visibility",
+      "native-paired-bake-donor",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-bounded",
+      "retopology-mtoon-detached",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-v0",
+      "retopology-remesh-mtoon-affine",
+      "retopology-remesh-mtoon-plain",
+      "retopology-remesh-mtoon-v0",
+      "texture-set-repack-linked-vrm1"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "mtoon-repack-editable.glb": "bca328942c6e0235861bac9d3bdd2fb97796f8bd7a2f33616154fda364d68922",
+    "mtoon-repack-source.dsculpt": "95979f5b48c089a2d3b0a7bccd17fbdc18a3b8c53adc47714c93225bb6bb21cb",
+    "mtoon-repack.dsculpt": "66da19faa3dec9652114f43a0dcab410f94e9933cfe2d1248bc95a2b16ffdaba",
+    "mtoon-repacked-posed-back-bake.dsculpt": "b4482f34fe73411f078e02adc104ddc4d9f31d2da6d312fb261df0662eac7807",
+    "mtoon-repacked-posed-bake.dsculpt": "76c5ec069b23a3e2db9d947e33677a2a50101fbb2c8b67e30ccb642ca21c5732"
+  },
+  "Khronos_glTF_validator": {
+    "Editable GLB errors": 0,
+    "Editable GLB warnings": 1,
+    "warning": "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE for the portable Core PBR preview. The embedded native project preserves the legacy material exactly."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 174,
+    "instrumented_host_units": [
+      "src/bake.cpp",
+      "src/emission-bake-source.cpp",
+      "src/paint.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 3744 bytes across 27 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. Offscreen compositor captures and the native Wayland workflow completed.",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic controller input. Physical headset qualification remains open."
+  }
+}
