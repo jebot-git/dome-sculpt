@@ -56,6 +56,7 @@ void ObjectBakeRecipe::validate()const{
     if(!std::isfinite(mm)||mm<0||mm>100'000)
       throw std::invalid_argument("Invalid bake recipe distance");
   if(settings.ao_samples>256||settings.padding>64||
+      !std::isfinite(settings.mtoon_seconds)||settings.mtoon_seconds<0||settings.mtoon_seconds>bake_mtoon_max_seconds||
       !std::isfinite(settings.color_error)||settings.color_error<0||settings.color_error>1||
       !std::isfinite(settings.normal_error)||settings.normal_error<0||settings.normal_error>.25f)
     throw std::invalid_argument("Invalid bake recipe quality");
@@ -72,6 +73,7 @@ nlohmann::json ObjectBakeRecipe::encode()const{
   if(s.corresponding_topology)out["settings"]["corresponding_topology"]=true;
   if(s.supersample)out["settings"]["supersample"]=true;
   if(s.mask_layer)out["settings"]["mask_layer"]=s.mask_layer;
+  if(s.mtoon_seconds!=0)out["settings"]["mtoon_seconds"]=s.mtoon_seconds;
   if(!additional_sources.empty()){
     auto &sources=out["additional_sources"]=nlohmann::json::array();
     for(const auto &donor:additional_sources)sources.push_back(encode_reference(donor));
@@ -106,7 +108,8 @@ std::shared_ptr<const ObjectBakeRecipe> ObjectBakeRecipe::decode(const nlohmann:
   const bool corresponding=version==2||(version>=3&&v.contains("corresponding_topology"));
   const bool supersampled=version==3||(version>=4&&v.contains("supersample"));
   const bool masked=version==4||(version>=5&&v.contains("mask_layer"));
-  if(!v.is_object()||v.size()!=11u+unsigned(corresponding)+unsigned(supersampled)+unsigned(masked))
+  const bool timed=v.contains("mtoon_seconds");
+  if(!v.is_object()||v.size()!=11u+unsigned(corresponding)+unsigned(supersampled)+unsigned(masked)+unsigned(timed))
     throw std::invalid_argument("Incomplete bake recipe settings");
   auto real=[&](const char *key){if(!v.at(key).is_number())throw std::invalid_argument("Invalid bake recipe scalar");return v.at(key).get<float>();};
   auto flag=[&](const char *key){if(!v.at(key).is_boolean())throw std::invalid_argument("Invalid bake recipe flag");return v.at(key).get<bool>();};
@@ -117,6 +120,7 @@ std::shared_ptr<const ObjectBakeRecipe> ObjectBakeRecipe::decode(const nlohmann:
   s.allow_partial=flag("allow_partial");s.allow_backfaces=flag("allow_backfaces");
   s.prepare_colors=flag("prepare_colors");s.color_error=real("color_error");
   s.prepare_normals=flag("prepare_normals");s.normal_error=real("normal_error");
+  if(timed)s.mtoon_seconds=real("mtoon_seconds");
   if(corresponding&&!flag("corresponding_topology"))
     throw std::invalid_argument("Invalid matching topology bake recipe");
   if(supersampled&&!flag("supersample"))

@@ -42,11 +42,15 @@ int main(int argc,char**argv)try{
   driver.sector(0);check(doc.frame().state->controls.parameter==VrParameter::BakeSource,"Source selection opens a controller slider");driver.value(1);driver.confirm();
   check(doc.frame().state->bake_source==scene.objects()[2].id && doc.copy_scene().encode()==before && !doc.frame().state->dirty,"Source choice is staged configuration with no scene or history mutation");
   driver.sector(1);auto c=doc.frame().state->controls;
-  check(c.components==3 && c.logarithmic,"Front, back and AO world distances share three logarithmic ray sliders");
-  driver.value(float(bake_distance_to_unit(20)));driver.ray(.25f,.95f);
-  check(doc.frame().state->bake_settings.front_mm==50 && doc.copy_scene().encode()==before,"Ray Cancel discards staged projection bounds exactly");
-  driver.sector(1);c=doc.frame().state->controls;driver.value(float(bake_distance_to_unit(20)));driver.confirm();
-  check(std::abs(doc.frame().state->bake_settings.front_mm-20)<.01f,"Joystick confirmation retains the chosen world-millimetre bounds");
+  check(c.components==4 && c.logarithmic,"Projection bounds and MToon time share four logarithmic ray sliders");
+  const auto time_slider=float(bake_distance_to_unit(2*bake_distance_max_mm/bake_mtoon_max_seconds));
+  driver.value(float(bake_distance_to_unit(20)));driver.value(time_slider,3);driver.ray(.25f,.95f);
+  check(doc.frame().state->bake_settings.front_mm==50&&doc.frame().state->bake_settings.mtoon_seconds==0&&
+        doc.copy_scene().encode()==before,"Ray Cancel discards staged projection bounds and animation time");
+  driver.sector(1);driver.value(float(bake_distance_to_unit(20)));driver.value(time_slider,3);driver.confirm();
+  const auto time=doc.frame().state->bake_settings.mtoon_seconds;
+  check(std::abs(doc.frame().state->bake_settings.front_mm-20)<.01f&&std::abs(time-2)<.01f,
+        "Joystick confirmation retains the chosen bounds and MToon time");
   driver.sector(2);check(doc.frame().state->controls.components==4,"AO, padding, sampling and target mask expose independent controller rows");
   driver.value(1,2);driver.ray(.25f,.95f);
   check(!doc.frame().state->bake_settings.supersample,"Cancel discards a staged sampling change");
@@ -57,8 +61,9 @@ int main(int argc,char**argv)try{
   driver.sector(3);check(doc.wait_asset() && doc.frame().state->error.empty(),"Controller Bake runs the guarded native worker");
   auto baked=doc.copy_scene().encode();check(doc.copy_scene().active().painted->baked() && bake_readonly_sources(doc.copy_scene())==readonly_sources && doc.frame().state->can_clear_bake,"Accepted baking retains both complete hidden sources and enables Clear");
   const auto reopened=Scene::decode(baked);
-  check(reopened.active().bake_recipe&&reopened.active().bake_recipe->settings.supersample,
-        "The successful controller recipe preserves supersampling after decoding");
+  check(reopened.active().bake_recipe&&reopened.active().bake_recipe->settings.supersample&&
+        reopened.active().bake_recipe->settings.mtoon_seconds==time,
+        "The successful controller recipe preserves supersampling and animation time after decoding");
   check(doc.undo() && doc.copy_scene().encode()==before && doc.redo() && doc.copy_scene().encode()==baked,"Baking is one exact global Undo/Redo transaction");
   doc.clear_bake();check(doc.wait_asset() && !doc.copy_scene().active().painted->baked() && doc.undo() && doc.copy_scene().encode()==baked,"Explicit Clear removes only the baked base and is exactly undoable");
   auto confirmed_front=doc.frame().state->bake_settings.front_mm;

@@ -27,6 +27,7 @@
 #include "dome/humanoid-creator.hpp"
 #include "dome/deformation.hpp"
 #include "dome/source-maps.hpp"
+#include "dome/texture-sets.hpp"
 #include <algorithm>
 #include <limits>
 #include <optional>
@@ -397,10 +398,26 @@ bool native_intrinsic_mtoon_bake_supported(const PaintedMesh *paint,const Creato
                                           const SourceMaterialBindings *binding) noexcept {
   if(!native_texture_set_mtoon(paint,appearance,binding))
     return false;
-  const auto &parameters=binding->material.parameters;
   const auto &bake=paint->baked();
-  return parameters.scroll==std::array<float,2>{}&&parameters.rotation_speed==0&&
-      (!bake||bake->maps.normal.rgba.empty());
+  return !bake||bake->maps.normal.rgba.empty();
+}
+std::array<float,2> FrozenMToon::uv(const Mesh &mesh,uint32_t triangle,std::array<float,3> bary)const{
+  auto coords=topology?topology->mtoon_uv():std::span<const std::array<float,2>>{};
+  if(coords.empty())coords=mesh.uv;
+  std::array<double,2> uv{};
+  for(size_t k=0;k<3;++k){
+    const auto q=coords[mesh.indices.at(size_t(triangle)*3+k)];
+    for(size_t axis=0;axis<2;++axis)uv[axis]+=double(q[axis])*bary[k];
+  }
+  return {float(uv[0]),float(uv[1])};
+}
+std::array<float,2> FrozenMToon::sample_uv(MToonSlot slot,std::array<float,2> uv,float mask)const{
+  return mtoon_uv_validated(binding->material,slot,uv,seconds,mask);
+}
+bool FrozenMToon::needs_mask()const noexcept{
+  const auto &p=binding->material.parameters;
+  return seconds!=0&&(p.scroll!=std::array<float,2>{}||p.rotation_speed!=0)&&
+      binding->roles[size_t(MToonSlot::UvMask)].image;
 }
 bool native_paired_bake_source_supported(const SculptObject &object) noexcept {
   return object.mesh_active&&!object.texture_sets&&
@@ -435,10 +452,17 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     source_paint_pairing(&paint,binding.get(),nullptr,true);
     auto typed=std::make_shared<PaintSourceMaps>();
     const auto &material=binding->material;
+    const auto &params=material.parameters;
+    const bool animated=params.scroll!=std::array<float,2>{}||params.rotation_speed!=0;
+    const auto &topology=options.mtoon_topology;
+    if(topology&&topology->geometry()!=paint.mesh_owner())
+      throw std::invalid_argument("Bake material UVs require the donor's actual texture-set topology");
+    const bool frozen=animated||(topology&&!topology->mtoon_uv().empty());
     const auto role=[&](MToonSlot slot){
+      auto view=binding->roles[size_t(slot)];
+      if(frozen)return view;
       const auto transform=material.version()==MToonVersion::V0?MToonSlot::Base:slot;
       const auto &texture=material.textures[size_t(transform)];
-      auto view=binding->roles[size_t(slot)];
       const auto c=std::cos(double(texture.rotation)),s=std::sin(double(texture.rotation));
       view.texcoord=0;
       view.uv_transform={float(c*texture.scale[0]),float(-s*texture.scale[1]),
@@ -473,6 +497,8 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     resolve.native_mtoon_base_color_=base_color;
     resolve.native_mtoon_opaque_=opaque;
     resolve.toon_version_=material.version();
+    if(frozen)resolve.frozen_mtoon_=std::make_shared<const FrozenMToon>(
+        FrozenMToon{binding,topology,options.mtoon_seconds,base_color.has_value()});
     stop();
     return resolve;
   }
@@ -943,9 +969,10 @@ emission_bake_source(const SculptObject &object,const std::function<bool()> &can
     if(source->maps){source->maps->validate_surface(*source->mesh);source->role=source->maps->emission;}
   }
   source->toon=std::move(typed);
+  const bool frozen=captured_normals&&captured_normals->frozen_mtoon();
   if(source->toon){
     const auto &toon=*source->toon;toon.validate();const auto &p=toon.parameters;
-    if(p.scroll!=std::array<float,2>{}||p.rotation_speed!=0)
+    if(!frozen&&(p.scroll!=std::array<float,2>{}||p.rotation_speed!=0))
       throw std::invalid_argument("Emission Bake requires an explicit frozen source UV-animation time");
     source->legacy_strength=p.emission_strength;
     const auto reference=binding?binding->native_reference:native_source(*object.appearance);
@@ -978,10 +1005,10 @@ emission_bake_source(const SculptObject &object,const std::function<bool()> &can
     work->background=immutable->background;
     work->legacy_strength=immutable->legacy_strength;
     if(!immutable->physical_background)work->source=immutable->role;
-    work->sample=[immutable](uint32_t triangle,std::array<float,3> bary){
+    work->sample=[immutable,frozen](uint32_t triangle,std::array<float,3> bary){
       immutable->stop();
       EmissionRasterDevice::BakeRadianceSample sample;
-      if(immutable->role.image&&!immutable->physical_background){
+      if(!frozen&&immutable->role.image&&!immutable->physical_background){
         const auto uv=immutable->image_coordinates(triangle,bary);
         std::copy_n(uv.begin(),2,sample.image_uv);
       }
@@ -993,6 +1020,9 @@ emission_bake_source(const SculptObject &object,const std::function<bool()> &can
     };
     *batch=std::move(work);
   }
-  return [immutable](uint32_t triangle,std::array<float,3> bary){return immutable->sample(triangle,bary);};
+  return [immutable,frozen](uint32_t triangle,std::array<float,3> bary){
+    if(frozen)throw std::logic_error("Frozen MToon emission requires the GPU Bake samples");
+    return immutable->sample(triangle,bary);
+  };
 }
 } // namespace dome::detail

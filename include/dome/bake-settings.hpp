@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 namespace dome {
+inline constexpr float bake_mtoon_max_seconds=1000;
 struct ObjectBakeSettings {
   float front_mm = 50, back_mm = 50, ao_distance_mm = 250;
   uint32_t ao_samples = 16, padding = 8;
@@ -19,5 +20,6 @@ struct ObjectBakeSettings {
   // Layer identity in the target's selected paint field. Zero writes the full
   // atlas. A deleted layer remains unavailable until explicitly reselected.
   uint64_t mask_layer=0;
+  float mtoon_seconds=0;
 };
 } // namespace dome

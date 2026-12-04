@@ -1548,7 +1548,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     p->pose.orientation={0,0,0,1};p->pose.position=s->action?XrVector3f{right(s->hand)?0.f:-.3f,1.48f,-.48f}:XrVector3f{0,1.6f,0};
     if(s->action&&right(s->hand)&&s->action->name=="aim_pose"&&bake_cage_trigger()){
       float x=frame==38?100+420*float(dome::bake_distance_to_unit(bake_recipe_fixture()?40:100)):frame==56?(bake_recipe_fixture()?320:520):170;
-      float y=frame==38?240:frame==56?(bake_recipe_fixture()?432:320):609;
+      float y=frame==38?210:frame==56?(bake_recipe_fixture()?432:320):609;
+      if(frame==38&&getenv("DOME_XR_FIXTURE_MTOON_BAKE")){x=415;y=420;}
       if(frame==53){x=105;y=240;}
       if(frame==74){x=520;y=bake_mask_fixture()?420:350;}
       p->pose.position={(x/640-.5f)*.6f,1.56f+(.5f-y/640)*.6f,-.3f};

@@ -415,7 +415,7 @@ void original_material_device_sampling(){
   auto texture=std::make_shared<TextureMaps>();
   texture->source_only=true;texture->source_maps=maps;
   material.maps=texture;
-  const device::MaterialInput input(material,false,nullptr,true);
+  const device::MaterialInput input(material,false,nullptr,true,nullptr,nullptr,false,{});
   const auto columns=input.transfer.coordinates.count;
   check(columns==2&&input.transfer.results.stride==15,
         "The five original maps share two coordinate columns and return color, ORM, emission and normal");
@@ -552,7 +552,7 @@ void sparse_material_device_sampling(){
     texture->overlay=overlay;
     texture->baked_base=paint->baked();
     material.maps=texture;
-    const device::MaterialInput input(material,true,nullptr,true);
+    const device::MaterialInput input(material,true,nullptr,true,nullptr,nullptr,false,{});
     const auto columns=input.transfer.coordinates.count;
     check(columns==1+bool(variant)&&input.transfer.results.stride==(variant?19u:15u),
           "Sparse paint allocates a distinct normal coordinate and result only for covered baked detail");

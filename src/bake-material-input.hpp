@@ -8,6 +8,10 @@
 #include "source-bake-normal.hpp"
 
 namespace dome::detail::bake_material {
+struct MToonBakeSample {
+  Uv base{},normal{},emission{};
+  std::array<double,4> normal_uv_derivatives{};
+};
 inline const Image *covered_normal_image(const BakeMaterial &material){
   if(material.normal_strength<=0||!material.maps||!material.maps->source_only||
      !material.maps->overlay||!material.maps->baked_base)return nullptr;
@@ -33,6 +37,7 @@ struct MaterialInput {
     const auto color=normals.native_mtoon_base_color().value_or(factor.color);
     std::copy(color.begin(),color.end(),parameters.color);
     const auto &native_mtoon=normals.native_mtoon();
+    const auto &frozen=normals.frozen_mtoon();
     std::copy_n(factor.emissive.begin(),3,parameters.emission);
     parameters.roughness=factor.roughness;
     parameters.metallic=factor.metallic;
@@ -92,6 +97,8 @@ struct MaterialInput {
       if(resolved_normals&&i==TangentNormal)domain=ResolvedPbrNormal;
       else if(resolved_normals&&(i==MToonNormal||i==MToonBackNormal))domain=ResolvedMToonNormal;
       else if(native_mtoon&&i==MToonBackNormal)domain=High;
+      else if(frozen&&i==MToonNormal)domain=FrozenMToonNormal;
+      else if(frozen&&frozen->use_base&&i==Color)domain=FrozenMToonBase;
       else if(i==TangentNormal&&retained_normal)domain=RetainedNormal;
       else if(const auto *original=images[i].original){
         if(unsigned(original->texcoord)>=Paint)throw std::invalid_argument("Bake texture coordinate set exceeds bounds");
@@ -116,7 +123,8 @@ struct MaterialInput {
   bool needs_sampling() const {return transfer.coordinates.count!=0;}
 
   void coordinates(const Mesh &mesh,uint32_t triangle,std::array<float,3> bary,
-                   Uv paint_uv,Uv high_uv,Uv normal_uv,std::span<Uv> row) const {
+                   Uv paint_uv,Uv high_uv,Uv normal_uv,std::span<Uv> row,
+                   const MToonBakeSample *frozen=nullptr) const {
     for(size_t i=0;i<row.size();++i){
       const auto domain=domains[i];
       switch(domain){
@@ -125,13 +133,16 @@ struct MaterialInput {
         case RetainedNormal: row[i]=normal_uv;break;
         case ResolvedPbrNormal: row[i]=resolved_normals->texture_uv(0,triangle,bary);break;
         case ResolvedMToonNormal: row[i]=resolved_normals->texture_uv(1,triangle,bary);break;
+        case FrozenMToonNormal: row[i]=frozen->normal;break;
+        case FrozenMToonBase: row[i]=frozen->base;break;
         default: row[i]=source_texture_uv(mesh,*source,domain,triangle,bary);break;
       }
     }
   }
 private:
   // glTF coordinate sets occupy the eight lower domain IDs.
-  enum : uint8_t { Paint=8,High,RetainedNormal,ResolvedPbrNormal,ResolvedMToonNormal };
+  enum : uint8_t { Paint=8,High,RetainedNormal,ResolvedPbrNormal,ResolvedMToonNormal,
+                   FrozenMToonNormal,FrozenMToonBase };
   std::array<uint8_t,RoleCount+2> domains{};
 };
 } // namespace dome::detail::bake_material

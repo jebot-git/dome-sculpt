@@ -2685,7 +2685,10 @@ void Document::finish_control_locked(bool accept) {
   if(state_.controls.parameter==VrParameter::BakeDistances || state_.controls.parameter==VrParameter::BakeQuality || state_.controls.parameter==VrParameter::BakeProjection || state_.controls.parameter==VrParameter::BakeColors){
     auto c=state_.controls;
     if(accept){
-      if(c.parameter==VrParameter::BakeDistances){state_.bake_settings.front_mm=c.value[0];state_.bake_settings.back_mm=c.value[1];state_.bake_settings.ao_distance_mm=c.value[2];}
+      if(c.parameter==VrParameter::BakeDistances){
+        state_.bake_settings.front_mm=c.value[0];state_.bake_settings.back_mm=c.value[1];state_.bake_settings.ao_distance_mm=c.value[2];
+        state_.bake_settings.mtoon_seconds=float(double(c.value[3])/bake_distance_max_mm*bake_mtoon_max_seconds);
+      }
       else if(c.parameter==VrParameter::BakeColors){state_.bake_settings.prepare_colors=c.value[0]>=.5f;state_.bake_settings.color_error=c.value[1];state_.bake_settings.prepare_normals=c.value[2]>=.5f;state_.bake_settings.normal_error=c.value[3]*.25f;}
       else if(c.parameter==VrParameter::BakeProjection){
         state_.bake_settings.allow_partial=c.value[0]>=.5f;
@@ -2929,9 +2932,10 @@ void Document::control_event_locked(VrControlEvent event) {
       c.value[1]=cages.size()<2||cage==cages.end()?0:float(cage-cages.begin())/float(cages.size()-1);break;
     }
     case VrParameter::BakeDistances:
-      c.title="Projection / AO distance (world mm)";c.components=3;c.minimum=0;c.maximum=float(bake_distance_max_mm);c.logarithmic=true;
-      c.value={state_.bake_settings.front_mm,state_.bake_settings.back_mm,state_.bake_settings.ao_distance_mm,0};
-      for(int k=0;k<3;++k)c.value[k]=std::clamp(c.value[k],c.minimum,c.maximum);
+      c.title="Projection bounds / MToon time";c.components=4;c.minimum=0;c.maximum=float(bake_distance_max_mm);c.logarithmic=true;
+      c.value={state_.bake_settings.front_mm,state_.bake_settings.back_mm,state_.bake_settings.ao_distance_mm,
+               float(double(state_.bake_settings.mtoon_seconds)/bake_mtoon_max_seconds*bake_distance_max_mm)};
+      for(auto &value:c.value)value=std::clamp(value,c.minimum,c.maximum);
       break;
     case VrParameter::TextureResolution:
       c.title="Paint resolution";c.minimum=0;c.maximum=5;

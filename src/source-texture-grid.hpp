@@ -15,7 +15,7 @@ Vec3 source_sampled_normal(const Mesh &,const PaintSourceMaps &,size_t triangle,
                            float strength,const float *encoded);
 Vec3 source_sampled_normal_placed(const Mesh &,const PaintSourceMaps &,size_t triangle,
     std::array<float,3> bary,Vec3 normal,const AffineTransform &,const float *encoded,float strength=1,
-    bool mtoon_back=false);
+    bool mtoon_back=false,const std::array<double,4> *uv_derivatives=nullptr);
 // Validated immutable source sampled at output texel centers. Axis-aligned
 // transforms reuse the same wrapped taps down each column and across each row.
 class SourceTextureGrid {

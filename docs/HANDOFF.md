@@ -238,9 +238,20 @@ that stream. Paint and Core PBR stay on their separate coordinates.
 Standard GLB transfers the original animated UVs and typed roles for the
 unpainted MToon 1.0 fixture. Editable GLB retains the complete project with
 independently painted MToon 0 or 1.0. Portable composition of live source
-animation with static paint, Bake at a chosen animation time, and transfer
-of these UVs to replacement topology remain open.
+animation with static paint and transfer of these UVs to replacement
+topology remain open.
 [Animated MToon repack evidence](validation/mtoon-animated-repack-20261204.json)
+
+Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
+The desktop dialog and XR projection controls set the time in seconds.
+The recipe stores it for recall and rebaking. The selected GPU samples
+the mask and material images at the retained coordinates, including
+nonuniform mask values used to determine the normal-map frame. Bake stores
+base color, alpha, linear emission, and separate Core PBR and MToon normals
+on the posed target. This route covers eligible intrinsic native donors
+with UV0 or the ordered coordinates retained by material repacking.
+Animated prepared-source normal domains still need a separate adapter.
+[Frozen MToon Bake evidence](validation/mtoon-frozen-bake-20261204.json)
 
 Stationary native MToon 1.0 surfaces can now donate their intrinsic normals
 before their first Bake, including the individual fields of a repacked

@@ -1,6 +1,7 @@
 #include "paint-overlay-packet.hpp"
 #include "bake-texture-filter-kernel.hpp"
 #include "source-texture-grid.hpp"
+#include "source-uv-sampler.hpp"
 #include "paint-composite-backend.hpp"
 #include "emission-authority.hpp"
 #include "source-bake-normal.hpp"
@@ -23,6 +24,7 @@
 #include "dome/normal-sampling.hpp"
 #include "dome/tangents.hpp"
 #include "dome/source-maps.hpp"
+#include "dome/material-bindings.hpp"
 #include "paint-overlay-sample.hpp"
 #include <algorithm>
 #include <bit>
@@ -782,6 +784,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     if(pending.size()==emission_capacity)flush_emission();
   };
 #endif
+  namespace shade_device=detail::bake_material;
   if((o.encode_target_normal&&dual_normal)||canonical_pair_error)
     result.maps.mtoon_normal={o.resolution,o.resolution,std::vector<uint8_t>(pixels*4)};
   if (!o.writable.empty()) for (size_t i=0;i<pixels;++i) if (!o.writable[i]) result.coverage[i]=4;
@@ -836,8 +839,8 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     std::array<float,2> high_uv,paint_uv;
     Vec3 toward_projector;
     bool backface;
+    shade_device::MToonBakeSample animated;
   };
-  namespace shade_device=detail::bake_material;
   const auto write_normal=[&](size_t at,size_t triangle,const std::array<float,3> &bary,
                               const TangentFrame &frame,const std::array<Vec3,2> &desired){
     if(canonical_pair_error){
@@ -890,7 +893,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     result.coverage[at]=1; ++result.projected;
   };
   auto shade_resolved=[&](const ShadePoint &point,const shade_device::Values *sampled){
-    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv,toward_projector,backface]=point;
+    const auto &[at,triangle,bary,frame,projection,material_id,retained,high_uv,paint_uv,toward_projector,backface,animated]=point;
     const auto *hit=&projection;
     const auto &m=source.materials[material_id];
     const auto &donor=donor_at(material_id);
@@ -913,7 +916,11 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
 #endif
       }
 #ifndef DOME_BAKE_RAY_REFERENCE
-      else if(m.emission_batch)queue_emission(material_id,at,m.emission_batch->sample(hit->triangle,hit->barycentric));
+      else if(m.emission_batch){
+        auto sample=m.emission_batch->sample(hit->triangle,hit->barycentric);
+        if(normals.frozen_mtoon())std::ranges::copy(animated.emission,sample.image_uv);
+        queue_emission(material_id,at,sample);
+      }
 #endif
       else{
         const auto value=m.resolved_emission?m.resolved_emission(hit->triangle,hit->barycentric):channels.emission;
@@ -1042,8 +1049,9 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       const std::array baked{sampled->baked_normal,sampled->baked_mtoon_normal};
       for(size_t role=0;role<desired.size();++role){
         const bool mtoon_back=role==1&&backface&&!legacy;
+        const auto derivatives=role==1&&normals.frozen_mtoon()?&animated.normal_uv_derivatives:nullptr;
         const auto original=detail::source_sampled_normal_placed(local.mesh,*maps[role],hit->triangle,
-            hit->barycentric,canonical.normal,AffineTransform{},intrinsic[role],1,mtoon_back);
+            hit->barycentric,canonical.normal,AffineTransform{},intrinsic[role],1,mtoon_back,derivatives);
         desired[role]=original;
         if(coverage>1e-8f){
           const auto *rgb=baked[role];
@@ -1116,8 +1124,13 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
   material_inputs.reserve(source.materials.size());
   std::vector<uint8_t> device_material(source.materials.size());
   size_t maximum_coordinate_columns=0;
+  bool animated_material=false,animated_mask=false;
   for(size_t i=0;i<source.materials.size();++i){
     const auto &normals=normals_at(i);
+    if(const auto &frozen=normals.frozen_mtoon()){
+      animated_material=true;
+      animated_mask|=frozen->needs_mask();
+    }
     const bool sample_normals=!normals&&!retained_field(i);
     const auto &material=source.materials[i];
     const PaintSourceTexture *retained_image=retained_field(i)?&source_fields[i].normal_image:nullptr;
@@ -1128,13 +1141,22 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     device_material[i]=input.needs_sampling();
     maximum_coordinate_columns=std::max(maximum_coordinate_columns,size_t(input.transfer.coordinates.count));
   }
-  const auto material_capacity=maximum_coordinate_columns?std::min(sample_sites,shade_device::batch_capacity):0;
+  using MaskSampler=detail::SourceUvSampler;
+  constexpr size_t probes=3;
+  constexpr float derivative_step=.001f;
+  const auto batch_limit=animated_mask?std::min(shade_device::batch_capacity,MaskSampler::max_batch/probes):
+      shade_device::batch_capacity;
+  const auto material_capacity=maximum_coordinate_columns||animated_material?std::min(sample_sites,batch_limit):0;
   std::vector<ShadePoint> material_points;
   material_points.reserve(material_capacity);
   std::vector<size_t> material_order;
   material_order.reserve(material_capacity);
   std::vector<shade_device::Uv> material_coordinates(material_capacity*maximum_coordinate_columns);
   std::vector<shade_device::Values> material_sampled(material_capacity),material_results(material_capacity);
+  std::vector<std::array<float,2>> authored_uv(animated_material?material_capacity*probes:0);
+  std::vector<MaskSampler::Coordinate> mask_coordinates(animated_mask?material_capacity*probes:0);
+  std::vector<uint32_t> mask_samples(mask_coordinates.size());
+  detail::BakeSamplerCache<MaskSampler> mask_cache(sampler_cache_bytes);
   auto flush_materials=[&]{
     if(material_points.empty())return;
     cancel(o);
@@ -1146,20 +1168,70 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       const auto material_id=id(material_order[first]);
       size_t end=first+1;
       while(end<material_order.size()&&id(material_order[end])==material_id)++end;
+      const auto &mesh=donor_at(material_id).domain.source->mesh;
+      const auto count=end-first;
+      if(const auto &frozen=normals_at(material_id).frozen_mtoon()){
+        for(size_t i=first;i<end;++i){
+          if((i&255)==0)cancel(o);
+          const auto &hit=material_points[material_order[i]].hit;
+          auto *uv=authored_uv.data()+(i-first)*probes;
+          uv[0]=frozen->uv(mesh,hit.triangle,hit.barycentric);
+          for(size_t axis=1;axis<probes;++axis){
+            auto bary=hit.barycentric;
+            bary[0]-=derivative_step;bary[axis]+=derivative_step;
+            uv[axis]=frozen->uv(mesh,hit.triangle,bary);
+          }
+        }
+        const bool mask=frozen->needs_mask();
+        if(mask){
+          constexpr auto role=MToonSlot::UvMask;
+          const auto &view=frozen->binding->roles[size_t(role)];
+          const auto &texture=frozen->binding->material.textures[size_t(role)];
+          auto &sampler=mask_cache.get(material_id,[&](const auto &reserve){
+            reserve(view.image->rgba.size()+MaskSampler::table_bytes+
+                    mask_coordinates.size()*(sizeof(MaskSampler::Coordinate)+sizeof(uint32_t)));
+            return detail::upload_source_uv_sampler(view,texture.encoding==MToonEncoding::Srgb,
+                MaskSampler::Output(texture.channel),mask_coordinates.size());
+          },[&]{return material_cache.trim_idle()||radiance_cache.trim_idle();});
+          for(size_t i=0;i<count*probes;++i){
+            const auto uv=frozen->sample_uv(role,authored_uv[i]);
+            mask_coordinates[i]={uv[0],uv[1]};
+          }
+          sampler.read(std::span(mask_coordinates).first(count*probes),std::span(mask_samples).first(count*probes));
+          cancel(o);
+        }
+        for(size_t i=first;i<end;++i){
+          if((i&255)==0)cancel(o);
+          const auto offset=(i-first)*probes;
+          const auto uv=[&](MToonSlot role,size_t probe=0){
+            return frozen->sample_uv(role,authored_uv[offset+probe],mask?std::bit_cast<float>(mask_samples[offset+probe]):1.f);
+          };
+          auto &sample=material_points[material_order[i]].animated;
+          if(frozen->use_base)sample.base=uv(MToonSlot::Base);
+          sample.emission=uv(MToonSlot::Emission);
+          if(normals_at(material_id).native_mtoon()->normal.image){
+            sample.normal=uv(MToonSlot::Normal);
+            for(size_t d=0;d<2;++d){
+              const auto shifted=uv(MToonSlot::Normal,d+1);
+              for(size_t k=0;k<2;++k)
+                sample.normal_uv_derivatives[d*2+k]=(double(shifted[k])-sample.normal[k])/derivative_step;
+            }
+          }
+        }
+      }
       if(device_material[material_id]){
         const auto &input=material_inputs[material_id];
-        const auto count=end-first;
         const auto stride=input.transfer.coordinates.count;
         auto coordinates=std::span(material_coordinates).first(count*stride);
         for(size_t i=first;i<end;++i){
           if((i&255)==0)cancel(o);
           const auto &point=material_points[material_order[i]];
-          input.coordinates(donor_at(material_id).domain.source->mesh,point.hit.triangle,point.hit.barycentric,point.paint_uv,point.high_uv,
-              point.retained?point.retained->normal_uv:shade_device::Uv{},coordinates.subspan((i-first)*stride,stride));
+          input.coordinates(mesh,point.hit.triangle,point.hit.barycentric,point.paint_uv,point.high_uv,
+              point.retained?point.retained->normal_uv:shade_device::Uv{},coordinates.subspan((i-first)*stride,stride),&point.animated);
         }
         auto &sampler=material_cache.get(material_id,[&](const auto &reserve){
           return shade_device::upload(input.images,input.parameters,input.transfer,input.overlay,o.cancelled,input.atlas,reserve);
-        },[&]{return radiance_cache.trim_idle();});
+        },[&]{return radiance_cache.trim_idle()||mask_cache.trim_idle();});
         sampler.read(coordinates,std::span(material_sampled).first(count),o.cancelled);
         for(size_t i=first;i<end;++i)material_results[material_order[i]]=material_sampled[i-first];
       }
@@ -1205,13 +1277,16 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     if(retained)high_uv=retained->paint_uv;
     const auto paint_uv=detail::bake_paint_coordinates(normals_at(material_id).paint_domain().get(),
         local_hit.triangle,local_hit.barycentric,high_uv);
-    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv,toward_projector,backface};
+    ShadePoint point{at,triangle,bary,frame,local_hit,material_id,std::move(retained),high_uv,paint_uv,toward_projector,backface,{}};
 #ifndef DOME_BAKE_RAY_REFERENCE
-    if(device_material[material_id]||!material_points.empty()){
+    if(device_material[material_id]||normals_at(material_id).frozen_mtoon()||!material_points.empty()){
       material_points.push_back(std::move(point));
       if(material_points.size()==material_capacity)flush_materials();
       return;
     }
+#else
+    if(normals_at(material_id).frozen_mtoon())
+      throw std::invalid_argument("Frozen MToon Bake requires GPU material sampling");
 #endif
     shade_resolved(point,nullptr);
   };

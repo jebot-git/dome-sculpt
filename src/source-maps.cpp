@@ -312,20 +312,22 @@ std::array<float,4> sample_surface_texture(const Mesh &mesh,const PaintSourceMap
 namespace {
 Vec3 derivative_texture_normal(const Mesh &mesh,const PaintSourceMaps &maps,size_t triangle,
     std::array<float,3> bary,Vec3 n,const AffineTransform *placement,float strength,const float *encoded,
-    bool mtoon_back=false) {
+    bool mtoon_back=false,const std::array<double,4> *uv_derivatives=nullptr) {
   if(!std::isfinite(strength)||strength<0||strength>4)throw std::invalid_argument("Invalid source normal strength");
   n=normalized(n);
   const auto facing=mtoon_back?n*-1.f:n;
   if(!maps.normal.image||(!placement&&maps.normal_scale==0)||strength==0)return facing;
   std::array<uint32_t,3> ids{};
   for(size_t c=0;c<3;++c)ids[c]=mesh.indices.at(triangle*3+c);
-  const auto coordinates=source_texture_coordinates(mesh,maps,maps.normal.texcoord);
-  auto uv0=coordinates[ids[0]],uv1=coordinates[ids[1]],uv2=coordinates[ids[2]];
-  const auto &a=maps.normal.uv_transform;
-  double u1=double(uv1[0])-uv0[0],v1=double(uv1[1])-uv0[1],
-         u2=double(uv2[0])-uv0[0],v2=double(uv2[1])-uv0[1];
-  double x1=a[0]*u1+a[1]*v1,y1=a[2]*u1+a[3]*v1,
-         x2=a[0]*u2+a[1]*v2,y2=a[2]*u2+a[3]*v2;
+  const auto [x1,y1,x2,y2]=[&]{
+    if(uv_derivatives)return *uv_derivatives;
+    const auto coordinates=source_texture_coordinates(mesh,maps,maps.normal.texcoord);
+    const auto uv0=coordinates[ids[0]],uv1=coordinates[ids[1]],uv2=coordinates[ids[2]];
+    const auto &a=maps.normal.uv_transform;
+    const double u1=double(uv1[0])-uv0[0],v1=double(uv1[1])-uv0[1],
+                 u2=double(uv2[0])-uv0[0],v2=double(uv2[1])-uv0[1];
+    return std::array{a[0]*u1+a[1]*v1,a[2]*u1+a[3]*v1,a[0]*u2+a[1]*v2,a[2]*u2+a[3]*v2};
+  }();
   double determinant=x1*y2-x2*y1,scale=std::hypot(x1,y1)*std::hypot(x2,y2);
   if(!scale||std::abs(determinant)<=scale*1e-8)return facing;
   auto e1=mesh.positions[ids[1]]-mesh.positions[ids[0]],e2=mesh.positions[ids[2]]-mesh.positions[ids[0]];
@@ -373,7 +375,7 @@ Vec3 source_texture_normal_placed(const Mesh &mesh,const PaintSourceMaps &maps,s
 }
 Vec3 detail::source_sampled_normal_placed(const Mesh &mesh,const PaintSourceMaps &maps,size_t triangle,
     std::array<float,3> bary,Vec3 normal,const AffineTransform &placement,const float *encoded,float strength,
-    bool mtoon_back) {
-  return derivative_texture_normal(mesh,maps,triangle,bary,normal,&placement,strength,encoded,mtoon_back);
+    bool mtoon_back,const std::array<double,4> *uv_derivatives) {
+  return derivative_texture_normal(mesh,maps,triangle,bary,normal,&placement,strength,encoded,mtoon_back,uv_derivatives);
 }
 } // namespace dome

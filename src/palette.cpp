@@ -309,7 +309,7 @@ void SpatialPalette::raster(const EditorState &s) {
       std::string label;
       const bool volume_cell=row==2&&s.skin_options.mode==SkinAuthoringMode::VolumeGeodesic;
       if(c.parameter==VrParameter::SkinDistances)label=std::string(row==0?"Seed ":row==1?"Seed margin ":volume_cell?"Cell ":"Transfer ");
-      else if(c.parameter==VrParameter::BakeDistances)label=std::string(row==0?"Front ":row==1?"Back ":"AO radius ");
+      else if(c.parameter==VrParameter::BakeDistances)label=std::string(row==0?"Front ":row==1?"Back ":row==2?"AO radius ":"MToon time ");
       else if(c.parameter==VrParameter::BakeQuality)label=row==0?"AO samples ":"Padding ";
       else if(c.parameter==VrParameter::CutDirection)label=row==0?"Yaw ":"Pitch ";
       else if (c.components > 1)
@@ -376,7 +376,12 @@ void SpatialPalette::raster(const EditorState &s) {
         }
         else label+=std::to_string(int(std::lround(value*(row==0?256:64))))+(row==1?" px":"");
       }
-      else if(c.parameter==VrParameter::BakeDistances){char size[48];snprintf(size,sizeof(size),value>0&&value<.01f?"%.3g mm":"%.2f mm",double(value));label+=size;}
+      else if(c.parameter==VrParameter::BakeDistances){
+        char size[48];
+        if(row==3)snprintf(size,sizeof(size),"%.3f s",double(value)/bake_distance_max_mm*bake_mtoon_max_seconds);
+        else snprintf(size,sizeof(size),value>0&&value<.01f?"%.3g mm":"%.2f mm",double(value));
+        label+=size;
+      }
       else if(c.parameter==VrParameter::CutOffset){char size[48];snprintf(size,sizeof(size),"%.2f mm",double(value));label+=size;}
       else if (c.parameter == VrParameter::RigRotation || c.parameter==VrParameter::CutDirection)
         label += std::to_string(int(std::lround(value))) + " deg";

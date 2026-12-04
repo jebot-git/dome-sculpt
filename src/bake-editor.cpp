@@ -21,8 +21,8 @@ public:
   using Fl_Value_Slider::Fl_Value_Slider;
   bool logarithmic=false,fractional=false;
   double units=1;
-  double physical()const{return logarithmic?bake_distance_from_unit(value()):value()*units;}
-  void physical(double v){value(logarithmic?bake_distance_to_unit(v):v/units);}
+  double physical()const{return (logarithmic?bake_distance_from_unit(value()):value())*units;}
+  void physical(double v){value(logarithmic?bake_distance_to_unit(v/units):v/units);}
   int format(char *buffer)override{return snprintf(buffer,32,fractional?"%.3f":logarithmic?(physical()>0&&physical()<.01?"%.3g":"%.2f"):"%.0f",physical());}
   int handle(int event)override{
     if(event==FL_MOUSEWHEEL){
@@ -33,7 +33,7 @@ public:
         if(dynamic_cast<Fl_Scroll*>(p)&&!Fl::event_inside(p))return 0;
       int d=Fl::event_dy()?Fl::event_dy():Fl::event_dx();
       double old=value();
-      physical(logarithmic?bake_distance_step(physical(),-d*.025):clamp(value()-d*step())*units);
+      physical((logarithmic?bake_distance_step(physical()/units,-d*.025):clamp(value()-d*step()))*units);
       if(value()!=old){set_changed();do_callback();}return 1;
     }
     return Fl_Value_Slider::handle(event);
@@ -100,13 +100,15 @@ void edit_bake_dialog(Document &doc){
   BakeSlider ao(label,y,width-label-40,row-6,"AO radius (mm)");y+=row;
   BakeSlider samples(label,y,width-label-40,row-6,"AO samples");y+=row;
   BakeSlider padding(label,y,width-label-40,row-6,"Padding (pixels)");y+=row;
+  BakeSlider mtoon_time(label,y,width-label-40,row-6,"MToon time (s)");y+=row;
+  mtoon_time.units=bake_mtoon_max_seconds/bake_distance_max_mm;
   auto settings=state->bake_settings;
   BakeSlider color_error(label,0,width-label-40,row-6,"Color error (0..1)");
   constexpr double degrees=57.29577951308232;
   BakeSlider normal_error(label,0,width-label-40,row-6,"Rest error (deg)");normal_error.units=.25*degrees;normal_error.tooltip("Maximum rest-space normal quantization error, in degrees. Pose and morph evaluation use the authored portable targets.");
-  std::array<BakeSlider*,7> sliders{&front,&back,&ao,&samples,&padding,&color_error,&normal_error};
-  std::array<double,7> initial{settings.front_mm,settings.back_mm,settings.ao_distance_mm,double(settings.ao_samples),double(settings.padding),settings.color_error,settings.normal_error*degrees};
-  for(size_t i=0;i<7;++i){auto &v=*sliders[i];v.type(FL_HOR_NICE_SLIDER);v.align(FL_ALIGN_LEFT);v.textfont(dx::font);v.textsize(dx::size);v.value_width(std::max(60,dx::size*6));v.logarithmic=i<3;v.fractional=i>=5;v.bounds(0,i<3||i>=5?1:i==3?256:64);v.step(i<3||i>=5?.001:1);v.physical(initial[i]);}
+  std::array<BakeSlider*,8> sliders{&front,&back,&ao,&samples,&padding,&color_error,&normal_error,&mtoon_time};
+  std::array<double,8> initial{settings.front_mm,settings.back_mm,settings.ao_distance_mm,double(settings.ao_samples),double(settings.padding),settings.color_error,settings.normal_error*degrees,settings.mtoon_seconds};
+  for(size_t i=0;i<sliders.size();++i){auto &v=*sliders[i];v.type(FL_HOR_NICE_SLIDER);v.align(FL_ALIGN_LEFT);v.textfont(dx::font);v.textsize(dx::size);v.value_width(std::max(60,dx::size*6));v.logarithmic=i<3||i==7;v.fractional=i==5||i==6;v.bounds(0,i<3||i>=5?1:i==3?256:64);v.step(i<3||i>=5?.001:1);v.physical(initial[i]);}
   Fl_Check_Button partial(20,y,width-56,row,"Allow partial projection");partial.value(settings.allow_partial);y+=row;
   Fl_Check_Button backfaces(20,y,width-56,row,"Allow backface projection");backfaces.value(settings.allow_backfaces);y+=row;
   Fl_Check_Button corresponding(20,y,width-56,row,"Match source triangles");
@@ -130,7 +132,7 @@ void edit_bake_dialog(Document &doc){
   Fl_Box status(16,y,width-48,row*2);status.align(FL_ALIGN_CENTER|FL_ALIGN_INSIDE|FL_ALIGN_WRAP);y+=row*2;
   content.size(width-24,y);content.end();scroll.end();
   Fl_Button close(24,height-row*2+8,width/2-36,row,"Cancel"),bake(width/2+12,height-row*2+8,width/2-36,row,"Bake");
-  struct Run {Document *doc;Fl_Window *window;Fl_Choice *source,*cage,*mask;std::array<BakeSlider*,7> fields;const EditorState *state;const std::vector<uint64_t>*cage_ids,*mask_ids;AssetSource *expected;Fl_Check_Button *partial,*backfaces,*corresponding,*sampling,*colors,*normals;std::shared_ptr<const ObjectBakeRecipe> recipe;bool running=false,ever_ran=false;} run{&doc,&window,&source,&cage,&mask,sliders,state.get(),&cage_ids,&mask_ids,&expected,&partial,&backfaces,&corresponding,&sampling,&colors,&normals,state->bake_recipe};
+  struct Run {Document *doc;Fl_Window *window;Fl_Choice *source,*cage,*mask;std::array<BakeSlider*,8> fields;const EditorState *state;const std::vector<uint64_t>*cage_ids,*mask_ids;AssetSource *expected;Fl_Check_Button *partial,*backfaces,*corresponding,*sampling,*colors,*normals;std::shared_ptr<const ObjectBakeRecipe> recipe;bool running=false,ever_ran=false;} run{&doc,&window,&source,&cage,&mask,sliders,state.get(),&cage_ids,&mask_ids,&expected,&partial,&backfaces,&corresponding,&sampling,&colors,&normals,state->bake_recipe};
   recall.callback([](Fl_Widget*,void *p){auto &r=*static_cast<Run*>(p);try{
     if(!r.recipe)throw std::logic_error("No successful bake has been saved for this target");
     r.recipe->validate();const auto &v=r.recipe->settings;
@@ -141,7 +143,7 @@ void edit_bake_dialog(Document &doc){
       throw std::logic_error("Saved bake dependencies changed; reopen the options");
     r.source->value(int(source));r.cage->value(int(cage-r.cage_ids->begin()));
     r.mask->value(int(mask-r.mask_ids->begin()));
-    const double values[]{v.front_mm,v.back_mm,v.ao_distance_mm,double(v.ao_samples),double(v.padding),v.color_error,v.normal_error*57.29577951308232};
+    const double values[]{v.front_mm,v.back_mm,v.ao_distance_mm,double(v.ao_samples),double(v.padding),v.color_error,v.normal_error*57.29577951308232,v.mtoon_seconds};
     for(size_t i=0;i<r.fields.size();++i){r.fields[i]->physical(values[i]);r.fields[i]->redraw();}
     r.partial->value(v.allow_partial);r.backfaces->value(v.allow_backfaces);
     r.corresponding->value(v.corresponding_topology);
@@ -153,6 +155,7 @@ void edit_bake_dialog(Document &doc){
     ObjectBakeSettings s;s.front_mm=float(r.fields[0]->physical());s.back_mm=float(r.fields[1]->physical());s.ao_distance_mm=float(r.fields[2]->physical());s.ao_samples=uint32_t(std::lround(r.fields[3]->value()));s.padding=uint32_t(std::lround(r.fields[4]->value()));
     s.prepare_colors=r.colors->value();s.color_error=float(r.fields[5]->value());
     s.prepare_normals=r.normals->value();s.normal_error=float(r.fields[6]->physical()/57.29577951308232);
+    s.mtoon_seconds=float(r.fields[7]->physical());
     s.allow_partial=r.partial->value();s.allow_backfaces=r.backfaces->value();
     s.corresponding_topology=r.corresponding->value();
     s.supersample=r.sampling->value();

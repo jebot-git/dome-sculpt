@@ -120,7 +120,7 @@ Vec3 retained_source_normal(const detail::PolygonSurfacePreview &preview, size_t
 std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
     BakeSource &high, SculptObject source, CanvasTransform normal_to_target,
     const std::optional<detail::AffineInteractionFrame> &placement,
-    RetainedBakePose &pose,bool force_absolute_emission) {
+    RetainedBakePose &pose,bool force_absolute_emission,float mtoon_seconds) {
   const auto &cancelled=pose.cancelled;
   const auto *deformed=detail::evaluates_geometry(source.deformation.get())?&high.mesh:nullptr;
   const auto primary=texture_set_view(source,0);
@@ -160,6 +160,8 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
         options.cancelled=cancelled;
         options.placement=placement?&*placement:nullptr;
         options.capture_intrinsic_mtoon=intrinsic_mtoon;
+        options.mtoon_seconds=mtoon_seconds;
+        options.mtoon_topology=collection->topology();
         resolved.normals=detail::source_bake_normals(source,normal_to_target,options);
         atlas_budget-=bytes;
         material.maps=resolved.normals.paired_maps();
@@ -293,7 +295,7 @@ struct CapturedBakeDonor {
 };
 CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
     CanvasTransform target_inverse,bool target_affine,const AffineTransform &metric_from_world,
-    AffineVector bake_origin,bool precise_frame,RetainedBakePose &pose,bool force_absolute_emission){
+    AffineVector bake_origin,bool precise_frame,RetainedBakePose &pose,bool force_absolute_emission,float mtoon_seconds){
   const auto &cancelled=pose.cancelled;
   const auto check=[&]{if(cancelled&&cancelled())throw std::runtime_error("Bake source capture cancelled");};
   check();
@@ -321,6 +323,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   source_normal_options.cancelled=cancelled;
   source_normal_options.placement=placement?&*placement:nullptr;
   source_normal_options.capture_intrinsic_mtoon=true;
+  source_normal_options.mtoon_seconds=mtoon_seconds;
   auto source_normals=source.texture_sets?detail::SourceBakeNormalResolver{}:
       detail::source_bake_normals(source,relative,source_normal_options);
   // Authenticate ordered REST geometry before evaluation. Skin/morph changes
@@ -351,7 +354,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
     high.mesh = surface_mesh(*source.volume, cancelled);
   std::vector<detail::RetainedSourceBakeField> source_fields;
   if(source.texture_sets)
-    source_fields=capture_texture_set_bake_source(high,source,relative,placement,pose,force_absolute_emission);
+    source_fields=capture_texture_set_bake_source(high,source,relative,placement,pose,force_absolute_emission,mtoon_seconds);
   else{
     high.materials[0].material=source.material;
     auto &material=high.materials[0];
@@ -485,6 +488,8 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     if (cancelled && cancelled()) throw std::runtime_error("Object baking cancelled");
   };
   check();
+  if(!std::isfinite(settings.mtoon_seconds)||settings.mtoon_seconds<0||settings.mtoon_seconds>bake_mtoon_max_seconds)
+    throw std::invalid_argument("Invalid MToon Bake time");
   if(progress)progress(0);
   scene.validate();
   auto target = scene.active();
@@ -667,7 +672,7 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   BakeDonorSize donor_size;
   for(const auto object:source_ids){
     auto donor=capture_bake_donor(scene,scene.object(object),target_inverse,bool(target_placement),
-        metric_from_world,bake_origin,multiple,retained_pose,absolute_emission&&!recipient);
+        metric_from_world,bake_origin,multiple,retained_pose,absolute_emission&&!recipient,settings.mtoon_seconds);
     if(!separate&&donor.requires_colors)
       throw std::logic_error("Enable PBR color preparation to retain the source's vertex colors");
     if(multiple)donor_size.add(donor.source);

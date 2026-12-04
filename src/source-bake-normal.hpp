@@ -5,6 +5,7 @@
 #include "dome/source-maps.hpp"
 #include <span>
 namespace dome::paint_compute {class MaterialAtlas;}
+namespace dome {class TextureSetTopology; struct SourceMaterialBindings;}
 namespace dome::detail {
 class AffineInteractionFrame;
 class PaintOverlayPacket;
@@ -16,6 +17,17 @@ struct SourceBakeNormalOptions {
  std::shared_ptr<const std::vector<std::array<float,2>>> authored_mtoon_uv1{};
  SourceBakeNormalPurpose purpose=SourceBakeNormalPurpose::Bake;
  bool capture_intrinsic_mtoon=false;
+ float mtoon_seconds=0;
+ std::shared_ptr<const TextureSetTopology> mtoon_topology{};
+};
+struct FrozenMToon {
+ std::shared_ptr<const SourceMaterialBindings> binding;
+ std::shared_ptr<const TextureSetTopology> topology;
+ float seconds=0;
+ bool use_base=false;
+ std::array<float,2> uv(const Mesh &,uint32_t,std::array<float,3>) const;
+ std::array<float,2> sample_uv(MToonSlot,std::array<float,2>,float mask=1) const;
+ bool needs_mask()const noexcept;
 };
 // Actual artist-frame roles after morph, skin and placement evaluation.
 // Only the capture function can pair a resolver with prepared material data.
@@ -51,6 +63,7 @@ public:
  const auto &native_mtoon() const noexcept {return native_mtoon_;}
  const auto &native_mtoon_base_color() const noexcept {return native_mtoon_base_color_;}
  bool native_mtoon_opaque() const noexcept {return native_mtoon_opaque_;}
+ const auto &frozen_mtoon() const noexcept {return frozen_mtoon_;}
  const auto &bake_normal_images() const noexcept {return bake_normal_images_;}
  std::optional<MToonVersion> toon_version() const noexcept {return toon_version_;}
 private:
@@ -69,6 +82,7 @@ private:
  std::shared_ptr<const PaintSourceMaps> native_mtoon_;
  std::optional<std::array<float,4>> native_mtoon_base_color_;
  bool native_mtoon_opaque_=false;
+ std::shared_ptr<const FrozenMToon> frozen_mtoon_;
  TextureUv texture_uv_;
  std::shared_ptr<const NormalImages> bake_normal_images_;
  std::optional<MToonVersion> toon_version_;

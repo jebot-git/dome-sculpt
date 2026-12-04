@@ -12,7 +12,10 @@
 #include "dome/texture-sets.hpp"
 #include "dome/import-image.hpp"
 #include "dome/import.hpp"
+#include "dome/bake-authoring.hpp"
+#include "dome/tangents.hpp"
 #include "../src/gltf-document.hpp"
+#include "../src/emission-paint-access.hpp"
 #include "../src/texture-set-paint-access.hpp"
 #include "mtoon-painted-set-fixture.hpp"
 #include "graphics.h"
@@ -277,6 +280,105 @@ void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::file
   const auto result=draw(renderer,cold.frame().surface);
   check(at(result,48,44)[3]==255,"Transferred paint stays opaque on the same posed point");
  }
+ const auto &donor=assigned.object(object);
+ const auto pose=donor.deformation->preview(packed);
+ const auto frozen_bake=[&](float time,bool front){
+  auto project=assigned.snapshot();
+  project.add("Frozen texture receiver",Volume{});
+  auto geometry=pose;
+  if(!front)for(auto &normal:geometry.normals)normal=normal*-1.f;
+  auto &target=project.active();
+  target.mesh_active=true;target.painted=std::make_shared<PaintedMesh>(geometry,64);
+  auto receiver=std::make_shared<SourceMaterialBindings>();
+  receiver->material=typed(false);
+  receiver->native_reference={target.material.color,target.material.emissive,int(target.material.alpha),
+                              target.material.alpha_cutoff,target.material.double_sided};
+  target.material_bindings=std::move(receiver);
+  ObjectBakeSettings settings;
+  settings.corresponding_topology=true;
+  settings.allow_backfaces=!front;
+  settings.ao_samples=settings.padding=0;
+  settings.mtoon_seconds=time;
+  Document baking;
+  baking.replace(project);
+  check(baking.wait_mesh()&&std::ranges::count(baking.frame().state->bake_sources,object)==1,
+        "The posed animated material is admitted through the Document Bake source menu");
+  baking.bake_from_object(object,settings);
+  check(baking.wait_asset()&&baking.wait_mesh(),"The guarded Bake worker processes the chosen time");
+  if(!baking.frame().state->error.empty())throw std::runtime_error(baking.frame().state->error);
+  auto after=baking.copy_scene();
+  const auto &paint=*after.active().painted;
+  const auto baked=paint.baked();
+  check(baked&&baked->emission_field&&!baked->maps.mtoon_normal.rgba.empty()&&
+        after.active().bake_recipe->settings.mtoon_seconds==time&&after.object(object).texture_sets==donor.texture_sets,
+        "Bake publishes independent normal and radiance planes, preserving time and immutable donor fields");
+  check(Scene::decode(after.encode()).encode()==after.encode()&&baking.undo()&&baking.copy_scene().encode()==project.encode()&&
+        baking.redo()&&baking.copy_scene().encode()==after.encode(),"Bake time, outputs and exact history survive cold native reload");
+  const auto owners=detail::EmissionExportAccess::writable_padding(paint);
+  const auto frames=tangent_corners(geometry);
+  std::array<float,4> errors{};
+  size_t checked=0;
+  for(size_t at=0;at<owners.size();++at){
+   if(owners[at]!=int32_t(at)||!baked->coverage[at])continue;
+   const auto [face,weights]=detail::EmissionExportAccess::writable_sample(paint,at);
+   if(std::ranges::min(weights)<.12f)continue;
+   const auto &material=*texture_set_view(donor,sets.triangle_sets()[face]).material_bindings;
+   const auto role_uv=[&](MToonSlot role,std::array<float,3> bary){
+    std::array<float,2> uv{};
+    for(size_t k=0;k<3;++k)for(size_t axis=0;axis<2;++axis)
+     uv[axis]+=retained[packed.indices[face*3+k]][axis]*bary[k];
+    const auto mask_uv=mtoon_uv(material.material,MToonSlot::UvMask,uv,0);
+    const auto mask=sample_source_texture(material.roles[size_t(MToonSlot::UvMask)],mask_uv[0],mask_uv[1],legacy);
+    return mtoon_uv(material.material,role,uv,time,mask[legacy?0:2]);
+   };
+   const auto sample=[&](MToonSlot role,bool srgb){
+    const auto uv=role_uv(role,weights);
+    return sample_source_texture(material.roles[size_t(role)],uv[0],uv[1],srgb);
+   };
+   const auto color=sample(MToonSlot::Base,true),emission=sample(MToonSlot::Emission,true);
+   const auto actual=baked->emission_field->texel(at).resolve({},1);
+   const auto *pixel=baked->maps.color.rgba.data()+at*4;
+   const auto &p=material.material.parameters;
+   const std::array radiance{p.emission.x,p.emission.y,p.emission.z};
+   for(size_t k=0;k<3;++k){
+    errors[0]=std::max(errors[0],std::abs(mtoon_srgb_to_linear(pixel[k]/255.f)-color[k]*p.base_color[k]));
+    errors[1]=std::max(errors[1],std::abs(actual[k]-emission[k]*radiance[k]));
+   }
+   errors[2]=std::max(errors[2],std::abs(pixel[3]/255.f-color[3]*p.base_color[3]));
+   auto wb=weights,wc=weights;
+   wb[0]-=.001f;wb[1]+=.001f;wc[0]-=.001f;wc[2]+=.001f;
+   const auto u=role_uv(MToonSlot::Normal,weights),v=role_uv(MToonSlot::Normal,wb),w=role_uv(MToonSlot::Normal,wc);
+   const auto edge1=pose.positions[packed.indices[3*face+1]]-pose.positions[packed.indices[3*face]];
+   const auto edge2=pose.positions[packed.indices[3*face+2]]-pose.positions[packed.indices[3*face]];
+   const float det=(v[0]-u[0])*(w[1]-u[1])-(v[1]-u[1])*(w[0]-u[0]);
+   if(std::abs(det)<1e-10f)continue;
+   const auto basis=tangent_frame(geometry,frames,face,weights);
+   const auto n=basis.normal*(front?1.f:-1.f);
+   auto t=(edge1*(w[1]-u[1])-edge2*(v[1]-u[1]))/det;
+   const auto b=(edge2*(v[0]-u[0])-edge1*(w[0]-u[0]))/det;
+   t=normalized(t-n*dot(n,t));
+   const auto rgba=sample(MToonSlot::Normal,false);
+   const auto expected=mtoon_shading_normal(material.material.version(),n,
+       {t.x,t.y,t.z,dot(cross(n,t),b)<0?-1.f:1.f},{rgba[0],rgba[1],rgba[2]},
+       p.normal_scale,basis.normal,front,false);
+   const auto *normal=baked->maps.mtoon_normal.rgba.data()+at*4;
+   const auto decoded=basis.to_world({normal[0]/127.5f-1,normal[1]/127.5f-1,normal[2]/127.5f-1});
+   errors[3]=std::max(errors[3],length(expected-decoded));
+   ++checked;
+  }
+  std::cout<<"Frozen Bake "<<(legacy?"MToon0":"MToon1")<<' '<<time<<" front="<<front<<" texels="<<checked
+           <<" errors="<<errors[0]<<','<<errors[1]<<','<<errors[2]<<','<<errors[3]<<'\n';
+  check(checked>200&&errors[0]<.012f&&errors[1]<.001f&&errors[2]<.005f&&errors[3]<.035f,
+        "Independent posed texel checks verify animated base color, alpha, emission and derivative normals");
+  if(!directory.empty()){
+   if(time==0)project.save(directory/"frozen-bake-source.dsculpt");
+   after.save(directory/(time==0?"frozen-bake-zero.dsculpt":front?"frozen-bake-front.dsculpt":"frozen-bake-back.dsculpt"));
+  }
+  return baked->maps.color.rgba;
+ };
+ const auto zero=frozen_bake(0,true);
+ check(frozen_bake(.7f,true)!=zero,"Changing Bake time changes the frozen atlas");
+ frozen_bake(.7f,false);
  renderer.set_frame_time(0);
 }
 

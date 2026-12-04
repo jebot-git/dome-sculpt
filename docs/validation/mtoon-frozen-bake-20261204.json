@@ -1,0 +1,157 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native MToon 0 and 1.0 donors use the UVs retained by material repacking. Blended skinning and a bending shape key are active. A spatially varying mask drives rotation and scroll, and the normal map has varying axes. Independent source-texture and normal-frame checks verify base RGBA, absolute linear emission and type-specific normals on both sides. The settings and baked pixels survive cold native reload and exact Undo and Redo.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 153,
+    "Intel UHD 770 scoped controls": 153,
+    "posed_frozen_bake_cases": [
+      {
+        "material": "MToon1",
+        "seconds": 0.0,
+        "side": "front",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00254536,
+        "max_linear_emission_error": 5.96046e-08,
+        "max_alpha_error": 0.00176018,
+        "max_unit_normal_distance": 0.00556508
+      },
+      {
+        "material": "MToon1",
+        "seconds": 0.7,
+        "side": "front",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00200176,
+        "max_linear_emission_error": 3.72529e-08,
+        "max_alpha_error": 0.00196027,
+        "max_unit_normal_distance": 0.00590551
+      },
+      {
+        "material": "MToon1",
+        "seconds": 0.7,
+        "side": "back",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00200176,
+        "max_linear_emission_error": 3.72529e-08,
+        "max_alpha_error": 0.00196027,
+        "max_unit_normal_distance": 0.00583531
+      },
+      {
+        "material": "MToon0",
+        "seconds": 0.0,
+        "side": "front",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00166063,
+        "max_linear_emission_error": 2.23517e-08,
+        "max_alpha_error": 0.00167239,
+        "max_unit_normal_distance": 0.00556204
+      },
+      {
+        "material": "MToon0",
+        "seconds": 0.7,
+        "side": "front",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00208849,
+        "max_linear_emission_error": 2.23517e-08,
+        "max_alpha_error": 0.00190419,
+        "max_unit_normal_distance": 0.0052428
+      },
+      {
+        "material": "MToon0",
+        "seconds": 0.7,
+        "side": "back",
+        "interior_texels": 459,
+        "max_linear_color_error": 0.00208849,
+        "max_linear_emission_error": 2.23517e-08,
+        "max_alpha_error": 0.00190419,
+        "max_unit_normal_distance": 0.00524276
+      }
+    ],
+    "CTest passes": [
+      "bake",
+      "bake-controls",
+      "bake-recipe-faults",
+      "bake-recipes",
+      "bake-workflow",
+      "dome-sculpt-texture-set-surfaces",
+      "mtoon-texture-sets",
+      "mtoon-visibility",
+      "native-paired-bake-donor",
+      "source-role-domain-emission",
+      "texture-set-active-bake",
+      "texture-set-bake-recipe"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "mtoon0/frozen-bake-back.dsculpt": "3e34026e41b84cc109a8b95f0cf69c80ebedd97a62133dc7a096a007900be3b9",
+    "mtoon0/frozen-bake-front.dsculpt": "fe410a318255af3c4d62c4a7af7e9075c79e207f54388a52b1e6da264f29560d",
+    "mtoon0/frozen-bake-source.dsculpt": "63f465a33c87677e10e8a16075edae1e7b93a1f8dec3376684eb6f6852f4c870",
+    "mtoon0/frozen-bake-zero.dsculpt": "dab480f1149136be460c3b06d6992bf552cd89d361bb102cabff8b32bc0ef413",
+    "mtoon1/frozen-bake-back.dsculpt": "53db68d5daf66c2298e2708cbb1d434968053faa717969b9b53d4de23e18421e",
+    "mtoon1/frozen-bake-front.dsculpt": "a79c5d2cc3e064db60a2737ec0177fdbe71be06da9d799bebdf0e8784317dd12",
+    "mtoon1/frozen-bake-source.dsculpt": "d935cacc38c1b20b6858a7ec580d1540c5b2dd224ecd0133f580a2ce74e865b3",
+    "mtoon1/frozen-bake-zero.dsculpt": "28dfb0e199723176def769413cf7052e290fd472befd0b153a264eb7d26488c0"
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 153,
+    "instrumented_host_units": [
+      "src/bake.cpp",
+      "src/bake-authoring.cpp",
+      "src/bake-recipe.cpp",
+      "src/emission-bake-source.cpp",
+      "src/source-maps.cpp",
+      "tests/mtoon-render.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 3328 bytes across 24 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel Arc A770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. Offscreen compositor captures and the native Wayland workflow completed.",
+    "checks_passed": 10,
+    "scope": "The universal Bake dialog cold-loads a 0.7-second recipe. Compositor-delivered keyboard input changes the time, Recall restores it, Clear preserves it, and real Bake and ordered Save reproduce the expected project bytes."
+  },
+  "XR_controller_input": {
+    "checks_passed": 22,
+    "scope": "Document-level simulated controller rays and joystick confirmation stage and cancel the fourth projection row. The recipe retains the confirmed time after Bake. This check uses the native input pipeline. Physical headset qualification remains open."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "scope": "Real OpenXR loader and hardware stereo with synthetic controller input. The timed row is ray-edited before Recall. Accept rebakes the stored 0.7-second material and matches the expected native bytes. Cancel and focus loss preserve the cleared input exactly. Physical headset qualification remains open.",
+    "runs": {
+      "accept": {
+        "frames_waited": 100,
+        "stereo_submissions": 86,
+        "acquires": 172,
+        "image_waits": 172,
+        "releases": 172,
+        "left_eye_nonblank": 85,
+        "right_eye_nonblank": 85
+      },
+      "cancel": {
+        "frames_waited": 100,
+        "stereo_submissions": 86,
+        "acquires": 172,
+        "image_waits": 172,
+        "releases": 172,
+        "left_eye_nonblank": 85,
+        "right_eye_nonblank": 85
+      },
+      "focus": {
+        "frames_waited": 100,
+        "stereo_submissions": 86,
+        "acquires": 172,
+        "image_waits": 172,
+        "releases": 172,
+        "left_eye_nonblank": 85,
+        "right_eye_nonblank": 85,
+        "focus_losses": 1,
+        "focus_regains": 1
+      }
+    },
+    "existing_custom_cage_recipe_regression_checks": 22
+  }
+}
