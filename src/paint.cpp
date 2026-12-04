@@ -5038,8 +5038,11 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   if (framed_source && !prepared_toon) transfer.reserve(from.mesh().indices.size(),2*sizeof(NormalBakeVertex));
   const MToonTexture identity;
   const auto normal_slot=legacy?size_t(MToonSlot::Base):normal;
-  const bool preserve_basis=transfer.preserves_normal_basis();
-  const bool reorient=!preserve_basis && (framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled));
+  // The retained texture-set UVs define canonical Bake tangents. Intrinsic
+  // derivative roles still use the UVs that address their new textures.
+  const bool retained_bake_basis=typed&&reassigned&&replacement.texture_set_domain_->topology()->has_retained_tangent_uv();
+  const bool preserve_derivatives=transfer.preserves_normal_basis()&&!retained_bake_basis;
+  const bool reorient=!preserve_derivatives && (framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled));
   const bool core_normal=std::ranges::find(core_fields,3)!=core_fields.end();
   const bool draws_back=typed&&(current.double_sided!=binding->native_reference.double_sided
       ?current.double_sided:parameters.cull!=MToonCull::Back);
@@ -5049,7 +5052,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   std::vector<RetopoToonDerivative> old_derivatives,new_derivatives;
   if (reorient && !framed_source)
     old_derivatives=retopo_toon_derivatives(old_mesh,previous,RetopoToonUv(material.textures[normal_slot]),transfer);
-  if (reorient || (core_normal && !preserve_basis))
+  if (reorient || (core_normal && !preserve_derivatives))
     new_derivatives=retopo_toon_derivatives(new_mesh,next,RetopoToonUv(identity),transfer);
   auto result=typed?std::make_shared<SourceMaterialBindings>():nullptr;
   if (framed_source) {
@@ -5070,7 +5073,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   auto output_core=std::make_shared<PaintSourceMaps>();
   if (core) {
     output_core->occlusion_strength=core->occlusion_strength;
-    if(preserve_basis)output_core->normal_scale=core->normal_scale;
+    if(preserve_derivatives)output_core->normal_scale=core->normal_scale;
   }
   const auto make_image=[&](PaintSourceTexture &view){
     auto image=std::make_shared<Image>(blank_image(resolution));
@@ -5164,7 +5167,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
         const auto &texel=surface.texels[index];
         const auto &w=texel.bary;
         RetopoToonFrame target{};
-        if (reorient || (core_normal && !preserve_basis))
+        if (reorient || (core_normal && !preserve_derivatives))
           target=retopo_toon_frame(new_mesh,next,new_derivatives[texel.face],texel.face,{w[0],w[1],1-w[0]-w[1]});
         std::array<Vec3,2> authored{};
         std::optional<Vec3> authored_back;
@@ -5192,7 +5195,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
         }
         for (const auto channel:core_fields) {
           auto value=filter->value(core_start+channel,i,core_default(channel));
-          if (channel==3 && !preserve_basis) {
+          if (channel==3 && !preserve_derivatives) {
             auto direction=authored[0];
             if (!framed_source) {
               Vec3 n{};

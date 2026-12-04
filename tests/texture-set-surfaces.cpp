@@ -10,6 +10,7 @@
 #include "dome/source-maps.hpp"
 #include "dome/tangents.hpp"
 #include "dome/uv.hpp"
+#include "gltf-document.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
 #include "polygon-paint.hpp"
@@ -786,6 +787,155 @@ void native(){
  check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Pinned UV charts overlap")!=std::string::npos,"Overlapping fixed charts leave the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
+void mtoon_membership(const std::filesystem::path &directory){
+ Mesh mesh;
+ for(uint32_t face=0;face<3;++face){
+  const float x=.66f*(float(face)-1);
+  mesh.positions.insert(mesh.positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x,.24f,0}});
+  mesh.normals.insert(mesh.normals.end(),3,{0,0,1});
+  mesh.uv.insert(mesh.uv.end(),{{.12f,.14f},{.88f,.14f},{.52f,.86f}});
+  mesh.indices.insert(mesh.indices.end(),{face*3,face*3+1,face*3+2});
+ }
+ Scene scene;
+ const auto object=scene.active().id;
+ std::array<TextureSetInitialField,3> fields;
+ for(size_t slot=0;slot<fields.size();++slot){
+  fields[slot].resolution=64;
+  fields[slot].material.name="Toon "+std::to_string(slot);
+ }
+ initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,2});
+ using Json=nlohmann::json;
+ const Json color_role={{"index",0},{"extensions",{{"KHR_texture_transform",{
+  {"offset",{.04f,.05f}},{"scale",{.85f,.88f}}}}}}};
+ for(TextureSetId slot=0;slot<fields.size();++slot){
+  SourceMaterialBindings binding;
+  binding.material=MToonMaterial::from_vrm1({
+    {"doubleSided",false},
+    {"pbrMetallicRoughness",{{"baseColorTexture",color_role}}},
+    {"normalTexture",{{"index",1},{"scale",.65f},{"extensions",{{"KHR_texture_transform",{
+      {"rotation",.29f},{"scale",{.91f,1.08f}}}}}}}},
+    {"emissiveFactor",{.25f,.2f,.35f}},{"emissiveTexture",{{"index",2}}},
+    {"extensions",{{"VRMC_materials_mtoon",{{"specVersion","1.0"},
+      {"shadeColorFactor",{.4f,.55f,.65f}},{"shadeMultiplyTexture",color_role}}}}}
+  },3);
+  auto color=image(uint8_t(36+75*slot),216,104);
+  for(size_t pixel=0;pixel<64*64;++pixel)color.rgba[4*pixel+1]=uint8_t(2*(pixel%64)+62);
+  const auto shared=std::make_shared<const Image>(std::move(color));
+  binding.roles[size_t(MToonSlot::Base)].image=shared;
+  binding.roles[size_t(MToonSlot::Shade)].image=shared;
+  binding.roles[size_t(MToonSlot::Normal)].image=std::make_shared<const Image>(image(169,108,243));
+  binding.roles[size_t(MToonSlot::Emission)].image=std::make_shared<const Image>(image(86,167,174));
+  for(auto &role:binding.roles){
+   role.wrap_s=role.wrap_t=33071;
+   role.min_filter=role.mag_filter=9729;
+  }
+  const auto &native=fields[slot].material;
+  binding.native_reference={native.color,native.emissive,int(native.alpha),native.alpha_cutoff,native.double_sided};
+  check(bind_texture_set_mtoon(scene,object,slot,binding),"Attach an independent native MToon material to each overlapping chart");
+ }
+ auto two_sided=scene;
+ auto double_binding=*two_sided.active().material_bindings;
+ double_binding.material.parameters.cull=MToonCull::Off;
+ check(bind_texture_set_mtoon(two_sided,object,0,double_binding),"Enable the independent back-face response");
+ const auto original_two_sided=two_sided.encode();
+ refuses([&]{assign_texture_set_faces(two_sided,object,0,std::array<uint64_t,1>{3});},
+         "A rotated double-sided normal map cannot silently lose its back-face response");
+ check(two_sided.encode()==original_two_sided,"An incompatible back-face response leaves the original atlas exact");
+ auto deformable=scene;
+ DeformationState deformation(mesh);
+ deformation.morphs=MorphSet(mesh);
+ MorphTarget shape;
+ shape.name="Raise";
+ shape.delta.assign(mesh.positions.size(),Vec3{0,.05f,0});
+ deformation.morphs->targets.push_back(std::move(shape));
+ deformation.morph_weights={.5f};
+ deformable.set_deformation(object,std::move(deformation));
+ const auto deformed_original=deformable.encode();
+ refuses([&]{assign_texture_set_faces(deformable,object,0,std::array<uint64_t,1>{3});},
+         "A deformable intrinsic normal map requires a retained derivative frame");
+ check(deformable.encode()==deformed_original,"Refusing a deforming normal map leaves the posed project exact");
+ scene.save(directory/"mtoon-repack-source.dsculpt");
+ const auto original=scene.encode();
+ Document document;
+ document.replace(scene);
+ check(document.wait_mesh(),"The original overlapping typed material charts publish");
+ document.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the overlapping third MToon face");
+ document.texture_set_action(SpatialCommand::TextureAssign);
+ check(document.wait_asset()&&document.wait_mesh(),"Wait for the MToon material repack worker");
+ if(!document.frame().state->error.empty())throw std::runtime_error(document.frame().state->error);
+ const auto after=document.copy_scene();
+ const auto &surface=after.active();
+ const auto &repacked=surface.painted->mesh();
+ check(after.objects().size()==2&&after.objects().back().texture_sets==scene.active().texture_sets&&
+       after.objects().back().material_bindings==scene.active().material_bindings&&repacked.uv!=mesh.uv,
+       "The movable charts use a new atlas and the hidden original retains all typed bindings");
+ check(texture_set_view(surface,0).domain->triangles().size()==2&&
+       texture_set_view(surface,1).domain->triangles().size()==1&&texture_set_view(surface,2).domain->triangles().empty(),
+       "The primary gains the selected face and both secondary slots survive");
+ const auto coordinates=[](const Mesh &geometry,size_t face){
+  return std::array{geometry.uv[geometry.indices[3*face]],geometry.uv[geometry.indices[3*face+1]],
+                    geometry.uv[geometry.indices[3*face+2]]};
+ };
+ const auto role_sample=[&](const SourceMaterialBindings &binding,MToonSlot slot,const Mesh &geometry,size_t face){
+  const auto uv=coordinates(geometry,face);
+  const std::array center{(uv[0][0]+uv[1][0]+uv[2][0])/3.f,(uv[0][1]+uv[1][1]+uv[2][1])/3.f};
+  const auto sample=mtoon_uv(binding.material,slot,center,0);
+  return sample_source_texture(binding.roles[size_t(slot)],sample[0],sample[1],slot!=MToonSlot::Normal);
+ };
+ const auto normal_sample=[&](const SourceMaterialBindings &binding,const Mesh &geometry,size_t face){
+  auto uv=coordinates(geometry,face);
+  for(auto &corner:uv)corner=mtoon_uv(binding.material,MToonSlot::Normal,corner,0);
+  const std::array u{uv[1][0]-uv[0][0],uv[1][1]-uv[0][1]};
+  const std::array v{uv[2][0]-uv[0][0],uv[2][1]-uv[0][1]};
+  const auto first=geometry.positions[geometry.indices[3*face]];
+  const auto x=geometry.positions[geometry.indices[3*face+1]]-first;
+  const auto y=geometry.positions[geometry.indices[3*face+2]]-first;
+  const auto tangent=normalized((x*v[1]-y*u[1])/(u[0]*v[1]-u[1]*v[0]));
+  const auto bitangent=cross(Vec3{0,0,1},tangent)*(u[0]*v[1]-u[1]*v[0]>0?1.f:-1.f);
+  const auto rgba=role_sample(binding,MToonSlot::Normal,geometry,face);
+  const auto scale=binding.material.parameters.normal_scale;
+  return normalized(tangent*((rgba[0]*2-1)*scale)+bitangent*((rgba[1]*2-1)*scale)+Vec3{0,0,rgba[2]*2-1});
+ };
+ for(TextureSetId slot=0;slot<fields.size();++slot){
+  const auto source=texture_set_view(scene.active(),slot).material_bindings;
+  const auto current=texture_set_view(surface,slot).material_bindings;
+  check(source&&current&&current->material.version()==MToonVersion::V1&&
+        current->roles[size_t(MToonSlot::Base)].image==current->roles[size_t(MToonSlot::Shade)].image&&
+        current->roles[size_t(MToonSlot::Base)].image!=source->roles[size_t(MToonSlot::Base)].image,
+        "Every slot adopts its generated typed atlas and retains the shared Base and Shade image");
+  for(size_t face=0;face<3;++face){
+   for(auto role:{MToonSlot::Base,MToonSlot::Shade,MToonSlot::Emission}){
+    const auto old=role_sample(*source,role,mesh,face),now=role_sample(*current,role,repacked,face);
+    check(std::equal(old.begin(),old.end(),now.begin(),[](float a,float b){return std::abs(a-b)<.016f;}),
+          "Every chart retains the destination field's intrinsic color, shade and emission sampling");
+   }
+   check(length(normal_sample(*source,mesh,face)-normal_sample(*current,repacked,face))<.025f,
+         "Each atlas normal texture retains its transformed derivative-frame direction");
+  }
+ }
+ const auto saved=directory/"mtoon-repack.dsculpt";
+ const auto standard=directory/"mtoon-repack.glb";
+ const auto editable=directory/"mtoon-repack-editable.glb";
+ document.save(saved);
+ document.export_asset(standard).get();
+ document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+ ImportLimits preserve;preserve.mode=ImportMode::PreserveGltf;
+ const auto portable=import_mesh(standard,preserve);
+ check(portable.meshes.size()==1&&portable.meshes.front().primitives.size()==2,
+       "Standard GLB retains both visible material ranges");
+ const auto gltf=detail::make_gltf(after.export_surfaces()).json;
+ for(const auto &primitive:gltf.at("meshes").front().at("primitives")){
+  const auto &material=gltf.at("materials").at(primitive.at("material").get<size_t>());
+  check(material.at("extensions").contains("VRMC_materials_mtoon")&&material.contains("normalTexture"),
+        "The portable material has native MToon shading and its intrinsic normal map");
+ }
+ const auto encoding=after.encode();
+ check(Scene::load(saved).encode()==encoding&&Scene::load(editable).encode()==encoding&&
+       document.undo()&&document.copy_scene().encode()==original&&
+       document.redo()&&document.copy_scene().encode()==encoding,
+       "Native Save and Editable GLB retain exact MToon ownership and one-step history");
+}
 void native_mtoon(){
  using Json=nlohmann::json;
  auto scene=overlap(false);
@@ -917,13 +1067,17 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--mtoon-repack"){
+  std::filesystem::create_directories(argv[2]);mtoon_membership(argv[2]);
+  std::cout<<"PASS "<<checks<<" typed texture-set repack controls\n";return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--colored-polygon"){
   std::filesystem::create_directories(argv[2]);polygon_membership(argv[2],true);
   std::cout<<"PASS "<<checks<<" coloured polygon texture-set controls\n";return 0;
  }
  const auto directory=argc>1?std::filesystem::path(argv[1]):std::filesystem::current_path();
  std::filesystem::create_directories(directory);
- if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();polygon_membership(directory,true);}
+ if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();polygon_membership(directory,true);mtoon_membership(directory);}
  mapped_membership(directory);
  polygon_membership(directory);
  seamed_triangle_membership(directory);

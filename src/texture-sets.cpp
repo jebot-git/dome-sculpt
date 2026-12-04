@@ -571,8 +571,17 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const auto selected=scene.active().id;
  const auto &sets=*source.texture_sets;
  const auto &mesh=source.painted->mesh();
- const auto native_field=[](const TextureSetView &field) {
-  return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
+ const bool deformable=source.deformation&&(source.deformation->skin||source.deformation->morphs);
+ const auto native_field=[&](const TextureSetView &field) {
+  if(field.material_bindings){
+   if(!detail::texture_set_layer_editable(field))return false;
+   const auto &binding=*field.material_bindings;
+   const auto &maps=field.painted->source_maps();
+   if(deformable&&(binding.roles[size_t(MToonSlot::Normal)].image||(maps&&maps->normal.image)))
+    throw std::invalid_argument("Deformable intrinsic normal maps need retained derivative frames for material UV repacking");
+   return true;
+  }
+  return !field.material.toon&&detail::texture_set_layer_editable(field);
  };
  if((source.polygon&&!source.polygon->active)||
     source.retopology||(source.deformation&&source.deformation->refined_skin_source)||
@@ -589,7 +598,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
       std::ranges::any_of(field.domain->triangles(),[&](uint32_t face){return assignments[face]==field.id;});
  };
  const bool preserve_normal_basis=sets.topology()->has_retained_tangent_uv()||
-     (source.deformation&&(source.deformation->skin||source.deformation->morphs)&&
+     (deformable&&
       (keeps_normal_bake(texture_set_view(source,0))||std::ranges::any_of(sets.additional(),[&](const auto &field){
        return keeps_normal_bake(texture_set_view(source,field.id));
       })));
@@ -762,6 +771,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  }
  auto &target=scene.object(id);
  target.painted=std::move(projected.primary);
+ target.material_bindings=std::move(projected.primary_binding);
+ if(projected.primary_emission)target.material.emissive=*projected.primary_emission;
  target.texture_sets=std::move(projected.membership);
  target.polygon=std::move(authority);
  target.deformation=std::move(deformation);
@@ -773,10 +784,11 @@ bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::
  l.validate();detail::validate_texture_set_graph(scene,l);stop(l);auto next=scene;auto&o=next.object(object);auto c=detail::TextureSetAccess::begin(o,l);if(set)(void)c->at(set);
  auto chosen=detail::TextureSetAccess::selected(*c,faces,l);bool changed=false;for(auto f:chosen)changed|=(*c->slots_)[f]!=set;if(!changed)return false;
  auto slots=std::make_shared<std::vector<TextureSetId>>(*c->slots_);for(auto f:chosen)(*slots)[f]=set;c->slots_=std::move(slots);
- const auto mapped=[](const auto &field){
-  return detail::native_texture_set_pbr_maps(*field.painted);
+ const auto has_intrinsic_roles=[](const auto &field){
+  return detail::native_texture_set_pbr_maps(*field.painted)||
+      detail::native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get());
  };
- if(o.texture_sets&&(mapped(o)||std::ranges::any_of(o.texture_sets->additional(),mapped)||
+ if(o.texture_sets&&(has_intrinsic_roles(o)||std::ranges::any_of(o.texture_sets->additional(),has_intrinsic_roles)||
      detail::texture_set_plain_fields(o))){
   // Verify destination charts even when the shared area is smaller than a
   // paint texel. The normal bound raster check then verifies that same domain.

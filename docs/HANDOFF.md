@@ -196,6 +196,16 @@ Nested DomeD and synthetic OpenXR saved the same project as the
 native worker.
 [Corner colour texture-set repack evidence](validation/corner-color-texture-set-repack-20261204.json)
 
+Material reassignment also repacks eligible native MToon UV0 texture sets.
+The selected GPU resamples static texture roles into the new atlas. Primary,
+secondary, and empty material slots keep independent bindings, and shared
+Base and Shade maps remain shared. Intrinsic normals retain their directions
+in the new sampling frame on the tested single-sided mesh. An incompatible
+double-sided response or a deforming intrinsic normal map rejects the entire
+edit. Animated roles and prepared source-coordinate domains still need
+separate support.
+[MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
+
 When a chart contains an explicit UV pin, material reassignment now keeps
 that chart's UVs fixed and reserves its padded bounds. Movable charts pack
 around those bounds using the UV editor's rectangle packer. The worker
