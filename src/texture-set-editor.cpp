@@ -71,7 +71,7 @@ void edit_texture_sets(Document&doc){
  DomeDialog window(width,height,"Material texture sets");Fl_Scroll scroll(0,0,width,height-row*2);Fl_Group content(0,0,width-24,row*19);content.resizable(nullptr);int y=row;
  Fl_Choice member(label,y,width-label-40,row-4,"Material set");
  std::vector<std::string>labels;labels.reserve(state->texture_sets.size());std::vector<Fl_Menu_Item>items(state->texture_sets.size()+1);
- int selected=0;for(size_t k=0;k<state->texture_sets.size();++k){const auto&s=state->texture_sets[k];labels.push_back(std::to_string(s.id)+": "+s.name+" / "+std::to_string(s.resolution)+" / "+std::to_string(s.triangles)+" faces");items[k].label(labels.back().c_str());if(s.id==state->active_texture_set)selected=int(k);}
+ int selected=0;for(size_t k=0;k<state->texture_sets.size();++k){const auto&s=state->texture_sets[k];labels.push_back(std::to_string(s.id)+": "+s.name+" / "+std::to_string(s.resolution)+" / "+std::to_string(s.triangles)+" triangles");items[k].label(labels.back().c_str());if(s.id==state->active_texture_set)selected=int(k);}
  member.copy(items.data());member.value(selected);y+=row;
  Fl_Group operations(0,y,width-24,row*17);operations.resizable(nullptr);
  Fl_Choice action(label,y,width-label-40,row-4,"Apply action");action.add("Select set|New set from picked faces|Assign picked faces to set|Rename set|Edit active set material|Resize active set|Use MToon 1.0");action.value(0);y+=row;
@@ -82,6 +82,12 @@ void edit_texture_sets(Document&doc){
   if(state->texture_faces.empty()){
    action.mode(1,FL_MENU_INACTIVE);
    action.mode(2,FL_MENU_INACTIVE);
+  }
+  if(state->texture_sets.size()==1&&state->can_edit_texture_membership){
+   action.mode(0,FL_MENU_INACTIVE);
+   action.mode(2,FL_MENU_INACTIVE);
+   action.mode(3,FL_MENU_INACTIVE);
+   if(!state->texture_faces.empty())action.value(1);
   }
  }
  Fl_Choice resolution(label,y,width-label-40,row-4,"Paint resolution");choose_paint_resolution(resolution,state->texture_sets[size_t(selected)].resolution);y+=row;

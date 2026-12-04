@@ -1162,6 +1162,15 @@ void PolygonMesh::validate(const PolygonLimits &limits) const {
   Budget b{limits};
   PolygonKernel::validate(*this, b);
 }
+PolygonId PolygonMesh::face_at_triangle(size_t triangle) const {
+  for (const auto &face : faces_) {
+    const auto count = face.corners.size() - 2;
+    if (triangle < count)
+      return face.id;
+    triangle -= count;
+  }
+  throw std::out_of_range("Triangle is outside the editable polygon surface");
+}
 PolygonRender PolygonMesh::triangulate(const PolygonLimits &limits) const {
   Budget b{limits};
   PolygonKernel::validate(*this, b);

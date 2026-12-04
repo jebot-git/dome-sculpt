@@ -133,7 +133,7 @@ bool Document::texture_set_command_enabled_locked(SpatialCommand command)const{
  const auto&o=scene_.active();
  if(command==SpatialCommand::TexturePrevious||command==SpatialCommand::TextureNext)
   return o.texture_sets&&!o.texture_sets->additional().empty();
- if((o.polygon&&!o.texture_sets)||!detail::texture_set_membership_editable(o))return false;
+ if(!detail::texture_set_membership_editable(o))return false;
  if(command==SpatialCommand::TextureMToon)
   return o.texture_sets&&detail::texture_set_editable_fields(o)&&!active_texture_set(o).material_bindings;
  if(command==SpatialCommand::TextureCreate)return !state_.texture_faces.empty()&&(!o.texture_sets||o.texture_sets->additional().size()<63);
@@ -175,7 +175,9 @@ bool Document::texture_face_pointer_locked(Vec3 origin,Vec3 direction,bool addit
   const auto&plan=range->texture_set_proof->plan();if(plan->collection()!=o.texture_sets||plan->collection().owner_before(o.texture_sets)||o.texture_sets.owner_before(plan->collection()))throw std::logic_error("Set face ray belongs to an earlier membership");
  }
  const uint32_t triangle=snapshot->picking->logical_triangle(hit->triangle);if(triangle>=o.painted->mesh().indices.size()/3)throw std::logic_error("Face ray invented a logical triangle");
- const uint64_t face=o.texture_sets?o.texture_sets->topology()->triangle_faces()[triangle]:uint64_t(triangle)+1;
+ uint64_t face=uint64_t(triangle)+1;
+ if(o.texture_sets)face=o.texture_sets->topology()->triangle_faces()[triangle];
+ else if(o.polygon&&o.polygon->active)face=o.polygon->topology.face_at_triangle(triangle);
  auto selected=additive&&texture_face_geometry_==o.painted->mesh_owner()?state_.texture_faces:std::vector<uint64_t>{};
  const auto at=std::lower_bound(selected.begin(),selected.end(),face);if(at!=selected.end()&&*at==face){if(additive)selected.erase(at);}else{if(selected.size()>=65536)throw std::length_error("Texture face selection exceeds 65536 faces");selected.insert(at,face);}
  texture_face_geometry_=o.painted->mesh_owner();texture_face_object_=o.id;state_.texture_faces=std::move(selected);return true;

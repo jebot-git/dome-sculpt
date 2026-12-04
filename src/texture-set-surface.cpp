@@ -114,6 +114,9 @@ bool texture_set_editable_fields(const SculptObject &object) noexcept {
  return editable_fields(object,false);
 }
 bool texture_set_membership_editable(const SculptObject &object) noexcept {
+ if(object.polygon&&!object.texture_sets)
+  return object.polygon->active&&texture_set_plain_fields(object)&&!object.material.toon&&
+      TextureSetPaintAccess::remesh_native_grid(*object.painted);
  return editable_fields(object,true);
 }
 bool texture_set_shape_editable(const SculptObject &object) noexcept {

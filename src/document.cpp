@@ -805,10 +805,10 @@ void Document::publish_locked(bool force,bool checkpoint) {
   if(texture_face_object_!=active.id||!active.mesh_active||!active.painted||texture_face_geometry_!=active.painted->mesh_owner()){state_.texture_faces.clear();state_.texture_face_select=false;texture_face_geometry_.reset();texture_face_object_=0;}
   state_.texture_sets.clear();state_.active_texture_set=active.texture_sets?active.texture_sets->active():0;
   state_.texture_material=selected_field?selected_field->material:active.material;
-  const bool texture_tools_ready=selected_field&&(!active.polygon||active.texture_sets)&&
+  const bool texture_tools_ready=selected_field&&
       object_editable_locked(active.id)&&!state_.asset_busy&&!state_.recovery_busy&&
       !native_stroke_&&!control_before_&&!state_.polygon&&!state_.retopology&&!state_.cut&&!uv_;
-  state_.can_edit_texture_sets=texture_tools_ready&&detail::texture_set_editable_fields(active);
+  state_.can_edit_texture_sets=texture_tools_ready&&(!active.polygon||active.texture_sets)&&detail::texture_set_editable_fields(active);
   state_.can_edit_texture_membership=texture_tools_ready&&detail::texture_set_membership_editable(active);
   if(selected_field){
     const auto primary=texture_set_view(active,0);state_.texture_sets.push_back({0,primary.name,primary.painted->resolution(),primary.domain?primary.domain->triangles().size():primary.painted->mesh().indices.size()/3});

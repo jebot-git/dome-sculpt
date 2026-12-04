@@ -9,6 +9,7 @@
 #include "texture-set-graph.hpp"
 #include "texture-set-surface.hpp"
 #include "atlas-detail.hpp"
+#include "polygon-conversion.hpp"
 #include "retopo-transfer.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
@@ -399,6 +400,43 @@ TextureSetId create_texture_set(Scene&scene,uint64_t object,std::span<const uint
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return id;
 }
 namespace {
+std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
+    std::span<const std::array<float,2>> packed,detail::RetopoTransferBudget &budget) {
+ auto replacement=std::make_shared<Mesh>();
+ auto scratch=detail::RetopoTransferBudget::Scratch(budget);
+ scratch.reserve(mesh.indices.size()*80+mesh.positions.size());
+ // Duplicate only vertices whose ordered corners need two UV coordinates.
+ replacement->positions=mesh.positions;
+ replacement->normals=mesh.normals;
+ replacement->uv=mesh.uv;
+ replacement->indices.reserve(packed.size());
+ std::vector<uint8_t> assigned(mesh.positions.size());
+ std::map<std::tuple<uint32_t,float,float>,uint32_t> splits;
+ const auto &cancelled=budget.cancelled();
+ for(size_t corner=0;corner<packed.size();++corner){
+  if((corner&1023)==0&&cancelled&&cancelled())
+   throw std::runtime_error("Texture-set operation cancelled");
+  const auto index=mesh.indices[corner];
+  const auto &uv=packed[corner];
+  uint32_t target=index;
+  if(!assigned[index]){
+   replacement->uv[index]=uv;
+   assigned[index]=1;
+  }else if(replacement->uv[index]!=uv){
+   const auto [it,inserted]=splits.try_emplace({index,uv[0],uv[1]},uint32_t(replacement->positions.size()));
+   target=it->second;
+   if(inserted){
+    budget.reserve(1,2*sizeof(Vec3)+sizeof(uv));
+    replacement->positions.push_back(mesh.positions[index]);
+    replacement->normals.push_back(mesh.normals[index]);
+    replacement->uv.push_back(uv);
+   }
+  }
+  replacement->indices.push_back(target);
+ }
+ return replacement;
+}
+
 void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const TextureSetId> assignments,
                                    const TextureSetLimits &limits) {
  const auto &source=scene.object(id);
@@ -408,7 +446,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const auto native_field=[](const TextureSetView &field) {
   return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
  };
- if(source.polygon||source.deformation||source.retopology||source.shape_source||source.rig_source||
+ if((source.polygon&&(!source.polygon->active||source.polygon->colors))||
+    source.deformation||source.retopology||source.shape_source||source.rig_source||
     std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;})||
     std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;})||
     !native_field(texture_set_view(source,0))||
@@ -418,10 +457,13 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
- budget.reserve(mesh.indices.size(),sizeof(std::array<float,2>));
- const auto packed=[&] {
+ budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
+ budget.reserve(mesh.indices.size(),sizeof(uint32_t));
+ std::shared_ptr<const PolygonAuthority> authority=source.polygon;
+ std::optional<PolygonRender> derivative;
+ const auto replacement=[&]() -> std::shared_ptr<Mesh> {
   auto scratch=detail::RetopoTransferBudget::Scratch(budget);
-  scratch.reserve(mesh.indices.size()*128);
+  scratch.reserve(mesh.indices.size()*(128+sizeof(std::array<float,2>)));
   budget.work(mesh.indices.size()*16);
   const auto old=sets.triangle_sets();
   std::map<std::pair<TextureSetId,TextureSetId>,uint32_t> membership_charts;
@@ -440,51 +482,48 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   uint32_t resolution=source.painted->resolution();
   for(const auto &field:sets.additional())resolution=std::min(resolution,field.painted->resolution());
-  return detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
- }();
-
- auto replacement=std::make_shared<Mesh>();
- budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
- budget.reserve(mesh.indices.size(),sizeof(uint32_t));
- {
-  auto scratch=detail::RetopoTransferBudget::Scratch(budget);
-  scratch.reserve(mesh.indices.size()*80+mesh.positions.size());
-  // Keep the original vertex stream and duplicate only corners that now
-  // need two UV coordinates. The ordered triangle and corner IDs stay valid.
-  replacement->positions=mesh.positions;
-  replacement->normals=mesh.normals;
-  replacement->uv=mesh.uv;
-  replacement->indices.reserve(packed.size());
-  std::vector<uint8_t> assigned(mesh.positions.size());
-  std::map<std::tuple<uint32_t,float,float>,uint32_t> splits;
-  for(size_t corner=0;corner<packed.size();++corner){
-   if((corner&1023)==0)stop(limits);
-   const auto index=mesh.indices[corner];
-   const auto &uv=packed[corner];
-   uint32_t target=index;
-   if(!assigned[index]){
-    replacement->uv[index]=uv;
-    assigned[index]=1;
-   }else if(replacement->uv[index]!=uv){
-    const auto [it,inserted]=splits.try_emplace({index,uv[0],uv[1]},uint32_t(replacement->positions.size()));
-    target=it->second;
-    if(inserted){
-     budget.reserve(1,2*sizeof(Vec3)+sizeof(uv));
-     replacement->positions.push_back(mesh.positions[index]);
-     replacement->normals.push_back(mesh.normals[index]);
-     replacement->uv.push_back(uv);
-    }
-   }
-   replacement->indices.push_back(target);
+  if(!authority){
+   const auto packed=detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
+   return repacked_triangle_mesh(mesh,packed,budget);
   }
- }
+
+  // The atlas must give both triangles of an N-gon the same UV for each
+  // shared logical corner. Keep its actual topology and precise normals.
+  const auto &topology=authority->topology;
+  budget.reserve(mesh.positions.size(),sizeof(PolygonCorner)+2*sizeof(PolygonId));
+  budget.reserve(topology.faces().size(),sizeof(PolygonFace));
+  budget.reserve(topology.edges().size(),sizeof(PolygonEdge));
+  budget.reserve(topology.vertices().size(),sizeof(PolygonVertex));
+  for(const auto &vertex:topology.vertices()){
+   stop(limits);
+   budget.reserve(vertex.provenance.size(),sizeof(vertex.provenance.front()));
+  }
+  auto updated=std::make_shared<PolygonAuthority>();
+  updated->origin=authority->origin;
+  updated->topology=pack_projected_polygon_atlas(topology,corners,charts,resolution,limits.cancelled);
+  derivative=updated->topology.triangulate(PolygonLimits{.cancelled=limits.cancelled});
+  auto &packed=derivative->mesh;
+  if(packed.indices!=mesh.indices||packed.positions.size()!=mesh.positions.size()||
+     !std::ranges::equal(derivative->triangle_faces,sets.topology()->triangle_faces()))
+   throw std::logic_error("Repacked polygon atlas changed the ordered triangle domain");
+  for(size_t corner=0;corner<packed.indices.size();++corner){
+   if((corner&1023)==0)stop(limits);
+   if(derivative->corners.at(packed.indices[corner])!=sets.topology()->triangle_corners()[corner])
+    throw std::logic_error("Repacked polygon atlas changed an ordered corner identity");
+  }
+  packed.normals=mesh.normals;
+  packed.uv_pins=mesh.uv_pins;
+  packed.uv_seams=mesh.uv_seams;
+  authority=std::move(updated);
+  return std::make_shared<Mesh>(std::move(packed));
+ }();
  replacement->validate();
  detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,false);
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,
      [&](const TextureSetView &field,const auto &domain){
       return detail::reproject_retopology_field(field,domain,projection);
-     });
+     },derivative?&*derivative:nullptr);
  stop(limits);
  const auto original_name=text::utf8_prefix(source.name,224)+" (before UV repack)";
  const auto archive=scene.duplicate(id);
@@ -495,6 +534,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  auto &target=scene.object(id);
  target.painted=std::move(projected.primary);
  target.texture_sets=std::move(projected.membership);
+ target.polygon=std::move(authority);
  scene.select(selected);
 }
 }
@@ -506,7 +546,8 @@ bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::
  const auto mapped=[](const auto &field){
   return detail::native_texture_set_pbr_maps(*field.painted);
  };
- if(o.texture_sets&&(mapped(o)||std::ranges::any_of(o.texture_sets->additional(),mapped))){
+ if(o.texture_sets&&(mapped(o)||std::ranges::any_of(o.texture_sets->additional(),mapped)||
+     (o.polygon&&o.polygon->active&&detail::texture_set_plain_fields(o)))){
   // Verify destination charts even when the shared area is smaller than a
   // paint texel. The normal bound raster check then verifies that same domain.
   const auto &mesh=*c->topology_->geometry();

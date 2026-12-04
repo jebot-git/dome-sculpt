@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native static polygons with ordinary PBR paint and no explicit UV pins or seams. Picking uses the logical face ID before the first set and afterward. Assignment separates conflicting charts and transfers editable paint and Bake on the selected GPU. The archived source retains the original editable polygon, texture sets, and fields.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 159,
+    "Arc A770 polygon Document controls": 118,
+    "UHD 770 mapped and polygon controls": 47
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 47,
+    "instrumented_units": [
+      "src/atlas.cpp",
+      "src/document-texture-sets.cpp",
+      "src/paint.cpp",
+      "src/polygon-conversion.cpp",
+      "src/polygon.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 1248 bytes in nine allocations."
+  },
+  "identical_sha256_on_both_gpus": {
+    "polygon-faces-repacked.dsculpt": "1176fbb83121e44cd2bdd5138140efe3d715a9dcfb2f8593e37022c01fb3f921",
+    "polygon-faces-repacked.glb": "ab16f0e455a0bfb7f96335357340ceb622d9139d622fc4739ddeeb9befb6ed30",
+    "polygon-faces-repacked-editable.glb": "585038e49252e1122ce92cd51ba3c9424ec0408d8c9074528977aa07fe4f4b79"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["polygon-faces-repacked.glb", "polygon-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "nested_DomeD_Wayland": {
+    "renderer": "zink Vulkan on Intel UHD 770",
+    "create_first_set_checks": 7,
+    "repack_checks": 6,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Universal menu and native FLTK material editor, whole-quad picking, creation and reassignment with Save, exact project restoration by Undo, normal client close. The first-set endpoint matches the shared Document command after accounting for the selected slot and its user-facing name."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Real OpenXR loader and hardware-rendered stereo, with synthetic joystick and trigger events to pick and reassign a quad. Physical headset qualification remains open."
+  }
+}

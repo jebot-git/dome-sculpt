@@ -2,10 +2,12 @@
 #include "dome/texture-sets.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/source-maps.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
+#include "polygon-paint.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <chrono>
@@ -285,6 +287,134 @@ void mapped_membership(const std::filesystem::path &directory) {
        subtexel.objects().size()==2&&texture_set_view(subtexel.active(),0).domain->triangles().size()==2,
        "A sub-texel overlap is still detected analytically and repacked");
 }
+void polygon_membership(const std::filesystem::path &directory) {
+ std::vector<Vec3> positions;
+ std::vector<std::vector<uint32_t>> loops;
+ for(size_t face=0;face<3;++face){
+  const float x=.66f*(float(face)-1);
+  const auto base=uint32_t(positions.size());
+  positions.insert(positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x+.23f,.2f,0},{x-.23f,.2f,0}});
+  loops.push_back({base,base+1,base+2,base+3});
+ }
+ auto encoded=PolygonMesh::from_faces(positions,loops).encode();
+ for(size_t face=0;face<3;++face){
+  const float u=face==1?.56f:.06f;
+  const std::array<std::array<float,2>,4> uv{{{u,.12f},{u+.37f,.12f},{u+.37f,.88f},{u,.88f}}};
+  for(size_t corner=0;corner<4;++corner){
+   auto &value=encoded["faces"][face]["corners"][corner];
+   value[2]=uv[corner];
+   value[3]=false;
+  }
+ }
+ auto authority=std::make_shared<PolygonAuthority>();
+ authority->topology=PolygonMesh::decode(encoded);
+ auto derivative=authority->topology.triangulate();
+ derivative.mesh.normals.assign(derivative.mesh.positions.size(),{0,.2f,.9797959f});
+ const auto &last_face=authority->topology.faces()[2];
+ const auto face_id=last_face.id;
+ Scene scene;
+ const auto id=scene.active().id;
+ scene.active().polygon=authority;
+ scene.active().mesh_active=true;
+ PaintSurfaceOptions authored;
+ authored.policy=PaintUvPolicy::PolygonAuthored;
+ auto strict=derivative.mesh;
+ for(size_t corner=0;corner<strict.uv.size();++corner)
+  strict.uv[corner][0]=.04f+.32f*float(corner/4)+(corner%4==1||corner%4==2?.24f:0.f);
+ const PaintedMesh source(std::move(strict),64);
+ scene.active().painted=polygon_paint_geometry(source,derivative.mesh,authored);
+ scene.active().painted->add_layer("Original quad paint");
+ check(ink(*scene.active().painted,{.1f,.42f,.72f,.8f}),"The original shared-UV quads have authored paint");
+ BakedTextures baked;
+ baked.maps.color=image(116,142,170);
+ baked.maps.metal_rough=image(221,103,34);
+ baked.maps.emission=image(0,0,0);
+ baked.maps.normal=image(172,128,247);
+ baked.coverage.assign(64*64,255);
+ scene.active().painted->install_bake(std::move(baked));
+ scene.save(directory/"polygon-faces-original.dsculpt");
+
+ Document document;
+ const auto settle=[&]{
+  check(document.wait_asset()&&document.wait_mesh(),"Polygon material edit and immutable surface finish");
+  if(!document.frame().state->error.empty())throw std::runtime_error(document.frame().state->error);
+ };
+ document.replace(scene);
+ settle();
+ check(document.frame().state->can_edit_texture_membership,"A native polygon exposes its first material set in the shared editor");
+ document.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(document.texture_face_pointer({.54f,-.13f,2},{0,0,-1},false)&&
+       document.frame().state->texture_faces==std::vector<uint64_t>{face_id}&&
+       document.texture_face_pointer({.78f,.13f,2},{0,0,-1},true)&&document.frame().state->texture_faces.empty(),
+       "Picking either side of the quad's internal diagonal identifies the same stable face");
+ check(document.texture_face_pointer({.78f,.13f,2},{0,0,-1},false),"Pick the full right quad for its own texture set");
+ document.texture_set_action(SpatialCommand::TextureCreate);
+ settle();
+ const auto fork=document.copy_scene();
+ const auto field=active_texture_set(fork.active());
+ check(field.id==1&&field.domain->triangles().size()==2&&
+       field.domain->topology()->polygon_ids()&&field.domain->topology()->triangle_faces()[4]==face_id&&
+       field.domain->topology()->triangle_faces()[5]==face_id&&field.painted->baked()==scene.active().painted->baked(),
+       "The fork takes both triangles and preserves exact original polygon and Bake ownership");
+ document.texture_set_action(SpatialCommand::TexturePrevious);
+ settle();
+ const auto before=document.copy_scene();
+ before.save(directory/"polygon-faces-source.dsculpt");
+ auto constrained=before;
+ TextureSetLimits limits;
+ limits.maximum_work=10000;
+ refuses([&]{assign_texture_set_faces(constrained,id,0,std::array{face_id},limits);},
+         "A polygon repack that exceeds its work budget is refused");
+ check(constrained.encode()==before.encode(),"Refused polygon packing leaves the whole pre-edit Scene exact");
+ if(!document.frame().state->texture_face_select)document.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the overlapping quad for reassignment");
+ document.texture_set_action(SpatialCommand::TextureAssign);
+ auto saving=document.save_async(directory/"polygon-faces-repacked.dsculpt");
+ settle();
+ saving.get();
+ const auto after=document.copy_scene();
+ const auto &target=after.active();
+ const auto topology=target.texture_sets->topology();
+ const auto old=before.active().texture_sets->topology();
+ const auto &mesh=target.painted->mesh();
+ check(target.id==id&&target.polygon->topology.next_id()==authority->topology.next_id()&&
+       std::ranges::equal(topology->triangle_faces(),old->triangle_faces())&&
+       std::ranges::equal(topology->triangle_corners(),old->triangle_corners())&&
+       target.polygon->topology.encode()["edges"]==encoded["edges"]&&
+       target.polygon->topology.faces()[2].corners.size()==4,
+       "The repack keeps the original editable quads, edges, face IDs and ordered corner IDs");
+ check(vectors(mesh.positions,derivative.mesh.positions)&&vectors(mesh.normals,derivative.mesh.normals)&&
+       mesh.indices==derivative.mesh.indices&&mesh.uv!=derivative.mesh.uv&&
+       target.painted->surface_diagnostics().policy==PaintUvPolicy::Strict,
+       "Only the UV derivative changes and its writable raster is strict");
+ const auto &archive=after.objects().back();
+ check(after.objects().size()==2&&!archive.visible&&archive.locked&&archive.polygon==authority&&
+       archive.texture_sets==before.active().texture_sets&&archive.painted->baked()==before.active().painted->baked()&&
+       archive.painted->layers().back().tiles==before.active().painted->layers().back().tiles,
+       "The hidden source retains the exact former polygon authority, membership and Bake");
+ const auto pixel=[&](size_t face){
+  const auto first=mesh.uv[mesh.indices[face*3]];
+  const auto second=mesh.uv[mesh.indices[face*3+1]];
+  const auto third=mesh.uv[mesh.indices[face*3+2]];
+  return size_t((first[1]+second[1]+third[1])*64/3)*64+size_t((first[0]+second[0]+third[0])*64/3);
+ };
+ const auto bake=target.painted->baked();
+ check(target.painted->has_paint_data()&&bake&&bake->coverage[pixel(0)]>240&&
+       bake->coverage[pixel(4)]==0&&bake->coverage[pixel(5)]==0,
+       "Bake and editable paint stay on the original members while both incoming triangles remain independent");
+ const auto picking=document.frame().surface->picking;
+ const auto hit=picking->raycast({.78f,.13f,2},{0,0,-1});
+ check(hit&&picking->material_identity(hit->triangle).texture_set==0&&
+       topology->triangle_faces()[picking->logical_triangle(hit->triangle)]==face_id,
+       "The repacked render and pick ranges keep the assigned quad's stable identity");
+ document.export_asset(directory/"polygon-faces-repacked-editable.glb",AssetExportFormat::EditableGlb256).get();
+ document.export_asset(directory/"polygon-faces-repacked.glb").get();
+ check(Scene::load(directory/"polygon-faces-repacked.dsculpt").encode()==after.encode()&&
+       Scene::load(directory/"polygon-faces-repacked-editable.glb").encode()==after.encode()&&
+       document.undo()&&document.copy_scene().encode()==before.encode()&&
+       document.redo()&&document.copy_scene().encode()==after.encode(),
+       "Save, Editable GLB and one Undo/Redo preserve the complete polygon repack transaction");
+}
 void boundary(){
  Mesh m;m.positions={{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};m.normals.assign(4,{0,0,1});m.uv={{{.1f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.9f,.9f}}};m.indices={0,1,2,0,2,3};Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(m,64);
  create_texture_set(s,s.active().id,std::array<uint64_t,1>{2},"Normal frame needs a real boundary split");
@@ -444,6 +574,7 @@ int main(int argc,char **argv)try{
  std::filesystem::create_directories(directory);
  if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();}
  mapped_membership(directory);
+ polygon_membership(directory);
  std::cout<<"PASS "<<checks<<" texture-set raster/worker/query controls\n";
  return 0;
 }catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

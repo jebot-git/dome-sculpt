@@ -86,6 +86,7 @@ public:
   const std::vector<PolygonFace> &faces() const { return faces_; }
   const std::vector<PolygonEdge> &edges() const { return edges_; }
   PolygonId next_id() const { return next_; }
+  PolygonId face_at_triangle(size_t triangle) const;
   void validate(const PolygonLimits & = {}) const;
   PolygonRender triangulate(const PolygonLimits & = {}) const;
   nlohmann::json encode() const;

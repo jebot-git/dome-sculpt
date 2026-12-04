@@ -4084,7 +4084,8 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
   if (from.in_stroke() || (from.source_maps_ && !raw && !mapped_roles) || (from.sampling_attachment_ && !prepared_normals && !retained_preview) ||
       bool(from.color_projection_) != bool(replacement.color_projection_) || (from.normal_projection_ && !prepared_toon) ||
       (!retained_preview && !raw && !source_object && !mapped_roles && from.surface_->options.policy != PaintUvPolicy::Strict &&
-       !(transfer.projects_remesh_charts() && remesh_native_grid(from))))
+       !((transfer.projects_remesh_charts() || (transfer.ordered_uv() && old_domain)) &&
+          remesh_native_grid(from))))
     throw std::invalid_argument("Retopology cannot reproject this retained material grid yet");
   const bool resolved_color = bool(replacement.color_projection_);
   const auto bake = from.baked_;
@@ -4124,6 +4125,20 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
   // opacity, visibility and the monotonic allocation cursor stay meaningful.
   const auto &surface = *replacement.surface_;
   const auto texels = surface.texels.size();
+  if(transfer.ordered_uv()&&new_domain&&!new_domain->triangles().empty()){
+    auto scratch=transfer.scratch();
+    const auto faces=replacement.mesh().indices.size()/3;
+    scratch.reserve(faces);
+    transfer.work(texels+new_domain->triangles().size());
+    std::vector<uint8_t> covered(faces);
+    for(size_t at=0;at<texels;++at){
+      if((at&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      const auto &texel=surface.texels[at];
+      if(texel.covered())covered[texel.face]=1;
+    }
+    if(std::ranges::any_of(new_domain->triangles(),[&](uint32_t face){return !covered[face];}))
+      throw std::invalid_argument("A repacked face needs more texels at the current paint resolution");
+  }
   const auto tile_slots = surface.tiles.size();
   const auto resolution = surface.resolution;
   transfer.reserve(from.layers_.size(), sizeof(PaintLayer) +

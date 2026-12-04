@@ -162,11 +162,20 @@ another assignment can use them. The original mesh, images, paint and Bake
 remain in a hidden, locked source object in the same project. Undo restores
 the atlas, membership and source together. Native FLTK under nested DomeD
 and synthetic OpenXR saved the same repacked scene byte for byte. The DomeD
-run also checked closing the material editor and exact Undo. Polygon
-authority, deformation, explicit UV pins and seams, and typed materials
-still need their own adapter for repacking.
+run also checked closing the material editor and exact Undo.
 [Mapped texture-set face editing evidence](validation/mapped-texture-set-membership-20261204.json)
 [Mapped texture-set repack evidence](validation/mapped-texture-set-repack-20261204.json)
+
+Static native polygons with plain PBR paint can create their first set
+from picked faces. Picking uses the logical polygon ID, so a quad or N-gon
+stays one face in the material editor. Reassigning overlapping UVs packs
+the charts, reprojects paint and Bake, and preserves the ordered face and
+corner IDs, edge topology, original positions and authored normals. The
+worker checks that each assigned triangle has a paint texel at its slot's
+resolution before publication. Deformed polygons, explicit UV pins and
+seams, and independent corner colour or typed materials still need their
+own repack adapters.
+[Polygon texture-set repack evidence](validation/polygon-texture-set-repack-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.
