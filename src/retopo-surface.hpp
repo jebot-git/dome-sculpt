@@ -4,6 +4,7 @@
 #include "retopo-surface-device.hpp"
 
 namespace dome::detail {
+inline constexpr float retopo_transfer_distance = .2f;
 struct RetopoMatch {
   uint32_t triangle=UINT32_MAX;
   std::array<float,3> barycentric{};

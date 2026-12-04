@@ -476,44 +476,68 @@ void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::file
  if(!directory.empty())seam_scene.save(directory/"animated-freehand-seam.dsculpt");
  // The centre, edge midpoints and inset corner probes all miss this strip.
  // The two large source regions on either side use the same affine field.
- const std::array stripe_x{-.3f,.0625f,.078125f,.3f};
- const auto stripe_mesh=[&](bool discontinuous){
+ const auto stripe_mesh=[&](bool discontinuous,bool curved,bool hidden){
   Mesh guide;
-  for(size_t strip=0;strip+1<stripe_x.size();++strip){
-   const auto low=stripe_x[strip],high=stripe_x[strip+1];
-   const std::array<Vec3,4> vertices{{{low,-.3f,0},{high,-.3f,0},{high,.3f,0},{low,.3f,0}}};
+  const auto strip=[&](float low,float high,float left_z,float right_z,bool new_chart){
+   const std::array<Vec3,4> vertices{{{low,-.3f,left_z},{high,-.3f,right_z},
+                                     {high,.3f,right_z},{low,.3f,left_z}}};
    const auto base=uint32_t(guide.positions.size());
+   const auto normal=normalized(cross(vertices[1]-vertices[0],vertices[2]-vertices[0]));
    for(const auto p:vertices){
     guide.positions.push_back(p);
-    guide.normals.push_back({0,0,1});
-    guide.uv.push_back(discontinuous&&strip==1 ? std::array{p.x==low?.2f:.75f,p.y<0?.65f:.92f} :
+    guide.normals.push_back(normal);
+    guide.uv.push_back(new_chart ? std::array{.2f+(p.x-.0625f)*(.55f/.015625f),p.y<0?.65f:.92f} :
                        std::array{.15f+(p.x+.3f)*(.65f/.6f),.1f+(p.y+.3f)*(.45f/.6f)});
    }
    guide.indices.insert(guide.indices.end(),{base,base+1,base+2,base,base+2,base+3});
-  }
+  };
+  strip(-.3f,.0625f,0,0,false);
+  if(curved){
+   strip(.0625f,.0703125f,0,.0016f,discontinuous);
+   strip(.0703125f,.078125f,.0016f,0,discontinuous);
+  }else strip(.0625f,.078125f,0,0,discontinuous);
+  strip(.078125f,.3f,0,0,false);
+  if(hidden)strip(.0625f,.078125f,-.025f,-.025f,true);
   return guide;
  };
  RetopoMesh wide;
  const auto a=wide.add_vertex({{-.24f,-.2f,0}}),b=wide.add_vertex({{.24f,-.2f,0}}),c=wide.add_vertex({{0,.23f,0}});
  wide.add_face(std::array{a,b,c});
- for(const bool discontinuous:{false,true}){
-  const auto stripe=stripe_mesh(discontinuous);
+ struct StripCase {bool discontinuous,curved,hidden;const char *label;};
+ const std::array stripe_cases{
+  StripCase{false,false,false,"Continuous intersection accepts a narrow coplanar source strip with compatible UVs"},
+  StripCase{true,false,false,"Continuous intersection rejects a narrow coplanar UV discontinuity between probes"},
+  StripCase{false,true,false,"A narrow bent source strip with compatible UVs transfers"},
+  StripCase{false,false,true,"A geometric witness ignores the incompatible sheet behind the actual guide"},
+  StripCase{true,true,false,"A geometric witness rejects a narrow bent UV discontinuity between probes"}};
+ for(const auto &trial:stripe_cases){
+  const auto stripe=stripe_mesh(trial.discontinuous,trial.curved,trial.hidden);
   Scene striped;
   const auto stripe_id=striped.active().id;
-  initialize_texture_sets(striped,stripe_id,stripe,fields,std::array<TextureSetId,6>{});
+  std::vector<TextureSetId> stripe_slots(stripe.indices.size()/3);
+  if(trial.hidden)stripe_slots[stripe_slots.size()-2]=stripe_slots.back()=1;
+  initialize_texture_sets(striped,stripe_id,stripe,fields,stripe_slots);
   bind_texture_set_mtoon(striped,stripe_id,0,*scene.active().material_bindings);
+  auto target_patch=wide;
+  if(legacy&&trial.curved){
+   const AffineTransform placed(std::array<double,16>{-1,.12,0,0,.1,1,0,0,.07,.12,1,0,0,0,0,1});
+   striped.active().affine_edit=std::make_shared<const NativeAffineEdit>(placed);
+   target_patch.transform(placed);
+  }
   const auto from=striped.encode();
   bool rejected=false;
   try{
-   publish_retopology(striped,wide,stripe_id,{});
+   publish_retopology(striped,target_patch,stripe_id,{});
   }catch(const std::invalid_argument &error){
    if(std::string_view(error.what()).find("animated UVs")==std::string_view::npos)throw;
    rejected=true;
   }
-  check(discontinuous ? rejected&&striped.encode()==from : !rejected&&striped.active().retopology,
-        discontinuous?"Continuous intersection rejects a narrow coplanar UV discontinuity between probes":
-                      "Continuous intersection accepts a narrow coplanar source strip with compatible UVs");
-  if(!discontinuous&&!directory.empty())striped.save(directory/"animated-freehand-narrow-aligned.dsculpt");
+  check(trial.discontinuous ? rejected&&striped.encode()==from : !rejected&&striped.active().retopology,trial.label);
+  if(!trial.discontinuous&&!directory.empty()){
+   const char *name=trial.curved?"animated-freehand-bent-aligned.dsculpt":
+                    trial.hidden?"animated-freehand-hidden-strip.dsculpt":"animated-freehand-narrow-aligned.dsculpt";
+   striped.save(directory/name);
+  }
  }
  const auto &donor=assigned.object(object);
  const auto pose=donor.deformation->preview(packed);

@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-04",
+  "preceding_checkpoint": "adedf7d25de627a6c0d5c5558fdafb814e70d94d",
+  "scope": "The bent guide has two tilted strips with a combined width of 15.625 mm and a rise of 1.6 mm at their common edge. The original seven projection probes miss the strip. A consistent MToon UV field transfers. A discontinuity in the strip rejects the patch and preserves the exact original scene. The MToon 0 case uses reflected and sheared placement. A separate compatible guide has an incompatible material strip 25 mm behind it. The new queries select the nearer guide and Apply succeeds. The preceding retopology translation unit accepts the discontinuous bent fixture and fails the new assertion.",
+  "release": {
+    "backend": "oneAPI Level Zero",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "coverage_check": {
+    "source_candidates": "Bound the source BVH search in the authored world metric with the already witnessed source points and the maximum distance of the GPU matcher. Clip each facing facet's closest-interior footprint to the target triangle and distance limit.",
+    "queries": "Compare the two affine UV fields at the footprint vertices. When a noncoplanar candidate disagrees with the patch, batch extra closest-surface queries at its footprint centre and inside the discrepant corners. Compare the GPU result to the fitted UV field so hidden facets do not decide ownership.",
+    "remaining": "The regular GPU samples still cover grazing projections and nearest-edge and nearest-vertex regions without a facet interior. Extra witnesses sample noncoplanar ownership. Continuous ownership over arbitrary overlapping curved regions remains open."
+  },
+  "native": {
+    "Arc A770 checks": 263,
+    "UHD 770 checks": 263,
+    "files_identical_on_both_gpus_and_scoped_sanitizer": 35,
+    "selected_CTest_passes_on_Arc_A770": [
+      "retopology-authoring",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-painted",
+      "retopology-imported-mtoon-tinted",
+      "retopology-imported-mtoon-unprepared",
+      "texture-set-retained-remesh-affine",
+      "texture-set-retained-remesh-plain",
+      "texture-set-retained-retopology-affine",
+      "texture-set-retained-retopology-plain",
+      "triangle-remesh"
+    ],
+    "identical_sha256": {
+      "mtoon0/animated-freehand-bent-aligned.dsculpt": "6dfd73d5db767e33fa18e418f13ebb202125f1aa2774277c4e755ae87ffcc632",
+      "mtoon1/animated-freehand-bent-aligned.dsculpt": "e54a3972823301371eb04c83aa7a583d337b3821b883fc608e4a8faf49075b19",
+      "mtoon0/animated-freehand-hidden-strip.dsculpt": "ba6738b1a6b84897c98606362c8ae0b4a198653a609726998ae47c473b7567a6",
+      "mtoon1/animated-freehand-hidden-strip.dsculpt": "83e09be2e84247ec313559ea45605cb9734b60d2a856261869f2c372a7855f36"
+    }
+  },
+  "scoped_host_sanitizers_on_Arc_A770": {
+    "ASan_and_UBSan_checks": 263,
+    "instrumented_translation_units": ["src/mesh-processing.cpp", "src/retopo-authoring.cpp", "tests/mtoon-render.cpp"],
+    "LeakSanitizer": "The Level Zero adapter suppression accounts for 4160 bytes across 30 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 7,
+    "compositor_renderer": "zink Vulkan on Intel Arc A770",
+    "application_compute": "oneAPI Level Zero on Intel UHD 770",
+    "scope": "The universal menu and compositor-delivered pointer input exercise Cancel, Apply, ordered Save, Undo and Close. The accepted patch spans the bent strip and retains the original guide, typed binding and animated UVs. The Xvfb host lacks DRI3 swapchain presentation. The fixture uses desktop Wayland rather than nested XR transport."
+  },
+  "synthetic_OpenXR_on_Arc_A770": {
+    "checks": 17,
+    "scope": "Real loader with synthetic controllers and hardware stereo. Apply and focus recovery save triangles spanning the bent strip and preserve their animated binding and UVs. Exiting with an unconfirmed draft preserves the committed scene. Image acquisition, wait and release balance in each run.",
+    "stereo_submissions": {"apply": 72, "focus": 72, "unconfirmed": 70}
+  },
+  "remaining_hardware": ["Physical headset acceptance", "Positive AMD and NVIDIA execution"]
+}

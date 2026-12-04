@@ -644,7 +644,7 @@ uint32_t detail::RetopoSurface::match(std::span<const RetopoMatchPoint> points,s
 #ifdef DOME_BAKE_RAY_REFERENCE
   uint32_t visits=0;
   SurfaceQueryOptions options;
-  options.closest_maximum=.2f;
+  options.closest_maximum=retopo_transfer_distance;
   if(cancelled)options.cancelled=std::cref(cancelled);
   for(size_t i=0;i<points.size();++i){
     const auto &point=points[i];
@@ -665,7 +665,8 @@ uint32_t detail::RetopoSurface::match(std::span<const RetopoMatchPoint> points,s
     state->world=world;state->inverse=world.inverse();state->normals=normals;
     retopo_surface::TransferMetric metric{};
     metric.affine=affine;
-    metric.distance_limit=std::bit_cast<uint64_t>(std::nextafter(double(.2f)*.2f,INFINITY));
+    metric.distance_limit=std::bit_cast<uint64_t>(std::nextafter(
+        double(retopo_transfer_distance)*retopo_transfer_distance,INFINITY));
     for(size_t row=0;row<3;++row)for(size_t k=0;k<3;++k)
       metric.rows[row][k]=std::bit_cast<uint64_t>(world.matrix()[4*k+row]);
     const auto &tree=source_.impl_->tree;

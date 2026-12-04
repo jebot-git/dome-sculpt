@@ -269,9 +269,18 @@ Freehand Apply now clips each nearby coplanar guide triangle to the interior
 of the new patch triangle and checks the UV error at every intersection
 vertex. This detects strips that fall between the GPU projection samples.
 Compatible strips still transfer. The host reuses the posed source BVH and
-the worker's cancel and work budgets. Noncoplanar regions still use the GPU
-probes and need broader validation on production curved surfaces.
+the worker's cancel and work budgets.
 [Narrow animated UV boundaries evidence](validation/mtoon-planar-retopology-20261204.json)
+
+Freehand Apply now finds where a tilted source facet could supply the
+closest point. It clips that region to the new triangle in the same world
+metric used by the GPU matcher. When its UVs disagree with the fitted UVs,
+the worker places extra GPU queries inside the region to check the actual
+nearest facet. A narrow bent strip with incompatible UVs is rejected, a
+compatible strip transfers, and an incompatible surface behind the nearest
+guide does not prevent Apply. The checks cover reflected and sheared
+placement. General closest-edge and grazing coverage remains sampled.
+[Bent animated UV boundaries evidence](validation/mtoon-curved-retopology-20261204.json)
 
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.
