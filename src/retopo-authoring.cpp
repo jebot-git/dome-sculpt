@@ -1067,31 +1067,90 @@ struct RetopoMToonUv {
   std::vector<std::array<float,2>> uv;
 };
 
-struct RetopoUvFootprintCorner {
-  double u, v, depth;
-  std::array<double,2> uv;
+using RetopoFootprintPoint = std::array<double,2>;
+
+struct RetopoUvFootprint {
+  // The target triangle is clipped by at most six half-planes.
+  std::array<RetopoFootprintPoint,12> corners{};
+  size_t count = 3;
+
+  RetopoUvFootprint() {
+    constexpr double inset = 1e-6;
+    corners[0] = {inset,inset};
+    corners[1] = {1-2*inset,inset};
+    corners[2] = {inset,1-2*inset};
+  }
+  std::span<const RetopoFootprintPoint> vertices() const { return std::span(corners).first(count); }
+  static double area(RetopoFootprintPoint a,RetopoFootprintPoint b,RetopoFootprintPoint c) {
+    return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+  }
+  bool has_interior() const {
+    double covered_area = 0;
+    for (size_t k = 1; k+1 < count; ++k) covered_area += area(corners[0],corners[k],corners[k+1]);
+    return covered_area > 1e-12;
+  }
+  void clip(const auto &distance) {
+    std::array<RetopoFootprintPoint,12> clipped;
+    size_t next = 0;
+    for (size_t k = 0; k < count; ++k) {
+      const auto &from = corners[k], &to = corners[(k+1)%count];
+      const double left = distance(from), right = distance(to);
+      if (left >= 0) clipped.at(next++) = from;
+      if ((left < 0 && right > 0) || (left > 0 && right < 0)) {
+        const double t = left/(left-right);
+        clipped.at(next++) = {std::lerp(from[0],to[0],t),std::lerp(from[1],to[1],t)};
+      }
+    }
+    std::copy_n(clipped.begin(),next,corners.begin());
+    count = next;
+  }
+  RetopoFootprintPoint centre() const {
+    RetopoFootprintPoint out{};
+    for (const auto &point : vertices()) { out[0] += point[0]; out[1] += point[1]; }
+    return {out[0]/count,out[1]/count};
+  }
 };
 
-// A source triangle clipped against the three patch sides and two distance
-// planes has at most eight vertices, with space for round-off at a corner.
-using RetopoUvFootprint = std::array<RetopoUvFootprintCorner,16>;
+RetopoFootprintPoint interpolate(RetopoFootprintPoint a,RetopoFootprintPoint b,double t) {
+  return {std::lerp(a[0],b[0],t),std::lerp(a[1],b[1],t)};
+}
 
-size_t clip_uv_footprint(RetopoUvFootprint &polygon, size_t count, const auto &distance) {
-  RetopoUvFootprint clipped;
-  size_t next = 0;
-  for (size_t k = 0; k < count; ++k) {
-    const auto &from = polygon[k], &to = polygon[(k+1)%count];
-    const double left = distance(from), right = distance(to);
-    if (left >= 0) clipped.at(next++) = from;
-    if ((left < 0 && right > 0) || (left > 0 && right < 0)) {
-      const double t = left/(left-right);
-      clipped.at(next++) = {std::lerp(from.u,to.u,t),std::lerp(from.v,to.v,t),
-                            std::lerp(from.depth,to.depth,t),
-                            {std::lerp(from.uv[0],to.uv[0],t),std::lerp(from.uv[1],to.uv[1],t)}};
-    }
+// The affine residual is the displacement to the candidate edge or vertex.
+// Find its least squared length over the convex footprint, testing the
+// boundary as well as an unconstrained interior minimum when one exists.
+std::pair<RetopoFootprintPoint,double> closest_feature_witness(const RetopoUvFootprint &region,
+    const auto &residual) {
+  using detail::query_cross;
+  using detail::query_dot;
+  using detail::query_sub;
+  double best = INFINITY;
+  RetopoFootprintPoint point = region.corners[0];
+  const auto measure = [&](RetopoFootprintPoint probe) {
+    const auto delta = residual(probe);
+    const double squared = query_dot(delta,delta);
+    if (squared < best) { point = probe; best = squared; }
+  };
+  const auto origin = residual(RetopoFootprintPoint{0,0});
+  const auto x = query_sub(residual(RetopoFootprintPoint{1,0}),origin);
+  const auto y = query_sub(residual(RetopoFootprintPoint{0,1}),origin);
+  const auto normal = query_cross(x,y);
+  const double determinant = query_dot(normal,normal);
+  if (determinant > 1e-14*query_dot(x,x)*query_dot(y,y)) {
+    const RetopoFootprintPoint interior{-query_dot(query_cross(origin,y),normal)/determinant,
+                                       -query_dot(query_cross(x,origin),normal)/determinant};
+    bool inside = true;
+    for (size_t k = 0; k < region.count && inside; ++k)
+      inside = RetopoUvFootprint::area(region.corners[k],region.corners[(k+1)%region.count],interior) >= 0;
+    if (inside) measure(interior);
   }
-  std::copy_n(clipped.begin(),next,polygon.begin());
-  return next;
+  for (size_t k = 0; k < region.count; ++k) {
+    const auto a = region.corners[k], b = region.corners[(k+1)%region.count];
+    const auto from = residual(a), delta = query_sub(residual(b),from);
+    const double length = query_dot(delta,delta);
+    const double t = length > 0 ? std::clamp(-query_dot(from,delta)/length,0.,1.) : 0;
+    measure(interpolate(a,b,t));
+  }
+  return {point,best};
 }
 
 std::array<double,2> retopo_patch_uv(const std::array<std::array<double,2>,3> &corners, double u, double v) {
@@ -1101,10 +1160,10 @@ std::array<double,2> retopo_patch_uv(const std::array<std::array<double,2>,3> &c
   return uv;
 }
 
-// Reuse the posed source BVH to find candidate facets for the patch. A
-// coplanar intersection has an affine UV error. For a tilted facet, the
-// footprint shows where its interior can be the closest point. Query the
-// actual GPU projection there before counting a mismatch from that facet.
+// Reuse the posed source BVH to find candidate triangles for the patch.
+// Their face, edge and vertex footprints bound the regions where each
+// feature can supply the closest point. The GPU checks the actual sample
+// when these regions suggest a different material or UV field.
 void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
     const std::array<std::array<double,2>,3> &corners, std::span<const detail::RetopoMatch> witnesses,
     const AffineTransform &target_to_source, const AffineTransform &world_to_source,
@@ -1128,9 +1187,7 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
   const auto magnitude = [](const AffineVector &v) { return std::hypot(v[0],v[1],v[2]); };
   const auto normal = query_cross(x,y);
   const double normal_length = magnitude(normal);
-  const size_t dominant = std::ranges::max_element(normal,{},[](double n) { return std::abs(n); })-normal.begin();
   if (!(normal_length > 0)) throw std::invalid_argument("Retopology lost the animated patch plane");
-  const size_t a = (dominant+1)%3, b = (dominant+2)%3;
   const double margin = 2e-6*std::max(magnitude(x),magnitude(y));
   const double plane_limit = margin*normal_length;
 
@@ -1158,70 +1215,129 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
     low[axis] = std::min({source_corners[0][axis],source_corners[1][axis],source_corners[2][axis]})-pad;
     high[axis] = std::max({source_corners[0][axis],source_corners[1][axis],source_corners[2][axis]})+pad;
   }
-  const auto area = [](const RetopoUvFootprintCorner &i,const RetopoUvFootprintCorner &j,const RetopoUvFootprintCorner &k) {
-    return (j.u-i.u)*(k.v-i.v)-(j.v-i.v)*(k.u-i.u);
-  };
   const auto local_normal = cross(triangle[1]-triangle[0],triangle[2]-triangle[0]);
+  const auto target_point = [&](RetopoFootprintPoint p) {
+    return AffineVector{p[0]*x[0]+p[1]*y[0],p[0]*x[1]+p[1]*y[1],p[0]*x[2]+p[1]*y[2]};
+  };
+  const auto probe = [&](RetopoFootprintPoint p) {
+    AffineVector local;
+    for (size_t axis = 0; axis < 3; ++axis) local[axis] = local_origin[axis]+p[0]*local_x[axis]+p[1]*local_y[axis];
+    queue_witness(detail::affine_position(local),local_normal,retopo_patch_uv(corners,p[0],p[1]),slot);
+  };
   projection.visit_source_bounds(low,high,[&](uint32_t face) {
     const auto first = source.indices.begin()+3*size_t(face);
+    const std::array source_uv{authored[first[0]],authored[first[1]],authored[first[2]]};
     const auto p = source.positions[first[0]], q = source.positions[first[1]], r = source.positions[first[2]];
-    const auto sn = query_cross(projection.previous_metric().direction(query_sub(query_point(q),query_point(p))),
-                                projection.previous_metric().direction(query_sub(query_point(r),query_point(p))));
+    const auto pq = projection.previous_metric().direction(query_sub(query_point(q),query_point(p)));
+    const auto pr = projection.previous_metric().direction(query_sub(query_point(r),query_point(p)));
+    const auto sn = query_cross(pq,pr);
     const double cosine_area = query_dot(normal,sn);
     if ((reflected ? -cosine_area : cosine_area) <= 0) return;
     const std::array offsets{source_offset(p),source_offset(q),source_offset(r)};
     const bool planar = std::ranges::all_of(offsets,[&](const auto &d) {
       return std::abs(query_dot(normal,d)) <= plane_limit;
     });
-    const double source_normal_length = magnitude(sn);
-    if (!planar && std::abs(cosine_area) < 1e-6*source_normal_length*normal_length) return;
+    const double length = magnitude(sn);
+    const double squared_area = query_dot(sn,sn);
+    const auto bad_slot = source_slots[face] != slot;
+    const auto relative = [&](RetopoFootprintPoint v, size_t k) {return query_sub(target_point(v),offsets[k]);};
 
-    RetopoUvFootprint polygon;
-    for (size_t k = 0; k < 3; ++k) {
-      auto d = offsets[k];
-      const double depth = planar ? 0 : query_dot(normal,d)/cosine_area;
-      for (size_t axis = 0; axis < 3; ++axis) d[axis] -= depth*sn[axis];
-      polygon[k] = {(d[a]*y[b]-d[b]*y[a])/normal[dominant],
-                    (x[a]*d[b]-x[b]*d[a])/normal[dominant],depth*source_normal_length,
-                    {authored[first[k]][0],authored[first[k]][1]}};
-    }
-    constexpr double edge_margin = 1e-6;
-    auto count = clip_uv_footprint(polygon,3,[](const auto &v) {return v.u-edge_margin;});
-    count = clip_uv_footprint(polygon,count,[](const auto &v) {return v.v-edge_margin;});
-    count = clip_uv_footprint(polygon,count,[](const auto &v) {return 1-v.u-v.v-edge_margin;});
+    // Clip in the target plane using the source barycentric fields. This
+    // formulation remains defined when the two face normals nearly graze.
+    const auto u_axis = query_cross(pr,sn), v_axis = query_cross(sn,pq);
+    const auto u = [&](RetopoFootprintPoint v) {return query_dot(relative(v,0),u_axis)/squared_area;};
+    const auto v = [&](RetopoFootprintPoint v) {return query_dot(relative(v,0),v_axis)/squared_area;};
+    const auto error = [&](RetopoFootprintPoint point,const auto &predict) {
+      const auto candidate = predict(point);
+      const auto fitted = retopo_patch_uv(corners,point[0],point[1]);
+      return std::array{candidate[0]-fitted[0],candidate[1]-fitted[1]};
+    };
+    const std::array<std::array<double,2>,3> face_uv{{{source_uv[0][0],source_uv[0][1]},
+        {source_uv[1][0],source_uv[1][1]},{source_uv[2][0],source_uv[2][1]}}};
+    const auto predict_surface = [&](RetopoFootprintPoint point) {
+      return retopo_patch_uv(face_uv,u(point),v(point));
+    };
+    const auto review_feature = [&](const RetopoUvFootprint &footprint,const auto &predict,const auto &residual) {
+      if (!footprint.has_interior()) return;
+      const auto review = [&](const RetopoUvFootprint &region) {
+        if (!region.has_interior()) return;
+        const auto [near,squared] = closest_feature_witness(region,residual);
+        if (squared > radius*radius) return;
+        probe(interpolate(near,region.centre(),1./4096));
+      };
+      if (bad_slot) {
+        review(footprint);
+        return;
+      }
+      if (std::ranges::none_of(footprint.vertices(),[&](auto point) {
+            const auto d = error(point,predict);
+            return std::hypot(d[0],d[1]) > tolerance;
+          })) return;
+      // A vector outside the tolerance circle exceeds one of these four
+      // component bounds. The device checks the actual distance in UV space.
+      const double component_limit = tolerance/std::sqrt(2.);
+      for (size_t axis = 0; axis < 2; ++axis) for (double sign : {-1.,1.}) {
+        auto region = footprint;
+        region.clip([&](auto point){return sign*error(point,predict)[axis]-component_limit;});
+        review(region);
+      }
+    };
+
+    RetopoUvFootprint surface;
+    surface.clip(u);
+    surface.clip(v);
+    surface.clip([&](auto point){return 1-u(point)-v(point);});
     if (!planar) {
-      count = clip_uv_footprint(polygon,count,[&](const auto &v) {return radius-v.depth;});
-      count = clip_uv_footprint(polygon,count,[&](const auto &v) {return radius+v.depth;});
+      const auto depth = [&](auto point){return query_dot(relative(point,0),sn)/length;};
+      surface.clip([&](auto point){return radius-depth(point);});
+      surface.clip([&](auto point){return radius+depth(point);});
     }
-    double covered_area = 0;
-    for (size_t k = 1; k+1 < count; ++k) covered_area += area(polygon[0],polygon[k],polygon[k+1]);
-    if (std::abs(covered_area) <= 1e-12) return;
-    const auto differs = [&](const RetopoUvFootprintCorner &v) {
-      const auto expected = retopo_patch_uv(corners,v.u,v.v);
-      return source_slots[face] != slot || std::hypot(expected[0]-v.uv[0],expected[1]-v.uv[1]) > tolerance;
+    const auto face_differs = [&](auto point) {
+      const auto d = error(point,predict_surface);
+      return bad_slot || std::hypot(d[0],d[1]) > tolerance;
     };
-    const auto clipped = std::span(polygon).first(count);
-    if (std::ranges::none_of(clipped,differs)) return;
-    if (planar) {
-      if (source_slots[face] != slot)
-        throw std::invalid_argument("Split the patch along its animated source material boundary before Apply");
-      throw std::invalid_argument("Split or refine the patch to follow the source's animated UVs before Apply");
+    if (surface.has_interior() && std::ranges::any_of(surface.vertices(),face_differs)) {
+      if (planar) {
+        if (bad_slot) throw std::invalid_argument("Split the patch along its animated source material boundary before Apply");
+        throw std::invalid_argument("Split or refine the patch to follow the source's animated UVs before Apply");
+      }
+      review_feature(surface,predict_surface,[&](auto point) {
+        const double t = query_dot(relative(point,0),sn)/squared_area;
+        return AffineVector{t*sn[0],t*sn[1],t*sn[2]};
+      });
+      const auto centre = surface.centre();
+      probe(centre);
+      for (const auto &point : surface.vertices())
+        if (face_differs(point)) probe(interpolate(centre,point,15./16));
     }
 
-    // Pull witnesses into the footprint so a shared edge does not decide
-    // which chart is sampled. The GPU still arbitrates intervening facets.
-    double u = 0, v = 0;
-    for (const auto &point : clipped) { u += point.u; v += point.v; }
-    u /= count;
-    v /= count;
-    const auto probe = [&](double s,double t) {
-      AffineVector local;
-      for (size_t axis = 0; axis < 3; ++axis) local[axis] = local_origin[axis]+s*local_x[axis]+t*local_y[axis];
-      queue_witness(detail::affine_position(local),local_normal,retopo_patch_uv(corners,s,t),slot);
-    };
-    probe(u,v);
-    for (const auto &point : clipped)
-      if (differs(point)) probe(std::lerp(u,point.u,15./16),std::lerp(v,point.v,15./16));
+    for (size_t k = 0; k < 3; ++k) {
+      const size_t next = (k+1)%3, previous = (k+2)%3;
+      const auto side = query_sub(offsets[next],offsets[k]);
+      const auto back = query_sub(offsets[previous],offsets[k]);
+      const auto outward = query_cross(side,sn);
+      const double side_squared = query_dot(side,side);
+      const auto along = [&](auto point) {return query_dot(relative(point,k),side)/side_squared;};
+      RetopoUvFootprint edge;
+      edge.clip(along);
+      edge.clip([&](auto point){return 1-along(point);});
+      edge.clip([&](auto point){return query_dot(relative(point,k),outward);});
+      review_feature(edge,[&](auto point) {
+        const double t = along(point);
+        return std::array{std::lerp(double(source_uv[k][0]),double(source_uv[next][0]),t),
+                          std::lerp(double(source_uv[k][1]),double(source_uv[next][1]),t)};
+      },[&](auto point) {
+        auto delta = relative(point,k);
+        const double t = along(point);
+        for (size_t axis = 0; axis < 3; ++axis) delta[axis] -= t*side[axis];
+        return delta;
+      });
+
+      RetopoUvFootprint vertex;
+      vertex.clip([&](auto point){return -query_dot(relative(point,k),side);});
+      vertex.clip([&](auto point){return -query_dot(relative(point,k),back);});
+      review_feature(vertex,[&](auto) {return source_uv[k];},[&](auto point){return relative(point,k);});
+    }
   });
 }
 

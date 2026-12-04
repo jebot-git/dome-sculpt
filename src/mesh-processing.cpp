@@ -582,7 +582,7 @@ size_t detail::RetopoSurface::visit_bounds(const std::array<double,3> &low,
         node.box.lo.z > high[2] || node.box.hi.z < low[2]) return;
     if (node.left < 0) {
       for (size_t i = node.start; i < node.start + node.count; ++i) {
-        step(32);
+        step(96);
         visit(tree.order[i]);
       }
       return;

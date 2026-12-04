@@ -539,6 +539,48 @@ void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::file
    striped.save(directory/name);
   }
  }
+ // The elevated edge and tip lie outside the patch's projection. The
+ // near-vertical facet crosses its plane. Each is closest in a region that
+ // none of the seven regular probes touches.
+ for(const unsigned shape:{0u,1u,2u})for(const bool different_uv:{false,true}){
+  const bool tip=shape==1, grazing=shape==2;
+  if(grazing&&!different_uv)continue;
+  Mesh guide;
+  guide.positions={{-.3f,-.3f,-.0055f},{.3f,-.3f,-.0055f},{.3f,.3f,-.0055f},{-.3f,.3f,-.0055f}};
+  const std::array<Vec3,3> edge{{{.0625f,-.2025f,-.0005f},{.0703125f,-.245f,-.0005f},{.078125f,-.2025f,-.0005f}}};
+  const std::array<Vec3,3> vertex{{{.0703125f,-.203f,-.0005f},{.055f,-.26f,-.0005f},{.085f,-.26f,-.0005f}}};
+  const std::array<Vec3,3> blade{{{.07f,-.12f,-.008f},{std::nextafter(.07f,INFINITY),-.12f,.008f},{.07f,.12f,-.008f}}};
+  const auto &island=grazing?blade:tip?vertex:edge;
+  guide.positions.insert(guide.positions.end(),island.begin(),island.end());
+  guide.normals.assign(4,{0,0,1});
+  guide.normals.insert(guide.normals.end(),3,normalized(cross(island[1]-island[0],island[2]-island[0])));
+  guide.indices={0,1,2,0,2,3,4,5,6};
+  for(size_t i=0;i<guide.positions.size();++i){
+   const auto position=guide.positions[i];
+   guide.uv.push_back(i>=4&&different_uv ? std::array{.23f+.2f*float(i-4),i==5?.84f:.65f} :
+                     std::array{.15f+(position.x+.3f)*(.65f/.6f),.1f+(position.y+.3f)*(.45f/.6f)});
+  }
+  Scene feature;
+  const auto feature_id=feature.active().id;
+  initialize_texture_sets(feature,feature_id,guide,fields,std::array<TextureSetId,3>{0,0,1});
+  bind_texture_set_mtoon(feature,feature_id,0,*scene.active().material_bindings);
+  check(assign_texture_set_faces(feature,feature_id,0,std::array<uint64_t,1>{3}),
+        "The exterior source triangle shares the guide's animated material slot");
+  const auto from=feature.encode();
+  bool rejected=false;
+  try{
+   publish_retopology(feature,wide,feature_id,{});
+  }catch(const std::invalid_argument &error){
+   if(std::string_view(error.what()).find("animated UVs")==std::string_view::npos)throw;
+   rejected=true;
+  }
+  const char *label=grazing ? "GPU projection detects a UV mismatch on a nearly grazing facet" :
+      tip ? (different_uv?"GPU projection detects an incompatible nearest vertex":"A compatible nearest vertex transfers") :
+            (different_uv?"GPU projection detects an incompatible nearest edge":"A compatible nearest edge transfers");
+  check(different_uv ? rejected&&feature.encode()==from : !rejected&&feature.active().retopology,label);
+  if(!different_uv&&!directory.empty())feature.save(directory/(tip?"animated-freehand-nearest-vertex.dsculpt":
+                                                                "animated-freehand-nearest-edge.dsculpt"));
+ }
  const auto &donor=assigned.object(object);
  const auto pose=donor.deformation->preview(packed);
  const auto frozen_bake=[&](float time,bool front){

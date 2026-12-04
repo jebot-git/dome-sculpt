@@ -279,8 +279,18 @@ the worker places extra GPU queries inside the region to check the actual
 nearest facet. A narrow bent strip with incompatible UVs is rejected, a
 compatible strip transfers, and an incompatible surface behind the nearest
 guide does not prevent Apply. The checks cover reflected and sheared
-placement. General closest-edge and grazing coverage remains sampled.
+placement.
 [Bent animated UV boundaries evidence](validation/mtoon-curved-retopology-20261204.json)
+
+Freehand Apply now clips each triangle's nearest-edge and nearest-vertex
+regions to the patch and looks for the closest potential UV mismatch
+inside each region. GPU queries confirm the actual source geometry.
+Source barycentric clipping also covers near-grazing facets without
+dividing by the normals' dot product. Native fixtures verify
+compatible and incompatible projections to source edges and vertices lying
+outside the patch outline, and a mismatch on a nearly perpendicular facet.
+The worker still samples ownership where several source regions compete.
+[Nearest-feature animated UV evidence](validation/mtoon-feature-retopology-20261204.json)
 
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.

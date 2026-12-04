@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-04",
+  "preceding_checkpoint": "08a596a52649f2ffb2453a3ccbbbe1555f74f95f",
+  "scope": "Native MToon 0 and 1.0 guides with the additional source triangle sharing the animated material slot. For two fixtures the whole added triangle projects outside the patch outline, yet an edge or a vertex is the nearest source over a narrow region. Compatible UVs remain editable. Incompatible UVs reject without changing the guide. A third fixture checks a nearly perpendicular facing facet whose interior intersects the patch plane. The preceding retopology translation unit accepts the incompatible edge and fails the new assertion.",
+  "release": {
+    "backend": "oneAPI Level Zero",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "coverage_check": {
+    "facet": "Clip the target domain by the affine source barycentric fields and signed distance. This avoids division by the dot product between source and target normals.",
+    "edge_and_vertex": "Clip to the convex nearest-feature region. Where the candidate UV or material can disagree with the fitted patch, find the minimum distance inside the discrepant subregion and submit an inset point to the existing GPU matcher. The GPU arbitrates overlapping source regions.",
+    "independent_numeric_check": "Representative target points have their nearest point 2.354 mm away on the exterior edge, 2.844 mm away at the exterior vertex, and 0.500 mm away inside the near-grazing facet. The underlying sheet is 5.5 mm away in each fixture.",
+    "remaining": "Competing source regions are checked with targeted witnesses. Continuous ownership across overlapping curved surfaces and performance at production scale still need broader validation."
+  },
+  "native": {
+    "Arc A770 checks": 283,
+    "UHD 770 checks": 283,
+    "files_identical_on_both_gpus_and_scoped_sanitizer": 39,
+    "selected_CTest_passes_on_Arc_A770": [
+      "retopology-authoring",
+      "retopology-imported-mtoon-mixed-hdr",
+      "retopology-imported-mtoon-mixed-ldr",
+      "retopology-imported-mtoon-painted",
+      "retopology-imported-mtoon-tinted",
+      "retopology-imported-mtoon-unprepared",
+      "texture-set-retained-remesh-affine",
+      "texture-set-retained-remesh-plain",
+      "texture-set-retained-retopology-affine",
+      "texture-set-retained-retopology-plain",
+      "triangle-remesh"
+    ],
+    "identical_sha256": {
+      "mtoon0/animated-freehand-nearest-edge.dsculpt": "e93c741a417082be6de7569a0e9ca58b3e02f15a16a5fc2f1bf6d485d81fbbdd",
+      "mtoon0/animated-freehand-nearest-vertex.dsculpt": "747cf64c030e3db831e8acc48b94ad072a09211c950d101ac3b835bef11a1582",
+      "mtoon1/animated-freehand-nearest-edge.dsculpt": "1ffb6c6a9212353c7a6351cce508153d95e4ecaee2db520949aa88cf15b72caa",
+      "mtoon1/animated-freehand-nearest-vertex.dsculpt": "4eb6bdbfc57408398678b875e74a98b72b05d641872513a33d0c667873c5f6c0"
+    }
+  },
+  "scoped_host_sanitizers_on_Arc_A770": {
+    "ASan_and_UBSan_checks": 283,
+    "instrumented_translation_units": ["src/mesh-processing.cpp", "src/retopo-authoring.cpp", "tests/mtoon-render.cpp"],
+    "LeakSanitizer": "The Level Zero adapter suppression accounts for 4160 bytes across 30 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 7,
+    "compositor_renderer": "zink Vulkan on Intel Arc A770",
+    "application_compute": "oneAPI Level Zero on Intel UHD 770",
+    "scope": "The universal menu and compositor-delivered pointer input exercise Cancel, Apply, ordered Save, Undo and Close on the compatible guide that contains an exterior edge. The native patch retains its material and UVs, and the original guide and archived pre-repack mesh remain exact. The Xvfb host lacks DRI3 swapchain presentation."
+  },
+  "synthetic_OpenXR_on_Arc_A770": {
+    "checks": 17,
+    "scope": "The real loader, hardware stereo and synthetic controllers exercise Apply, focus recovery, and exit with an unconfirmed draft on the compatible exterior-edge guide. The accepted patch retains its animated material and UVs alongside the original guide and its archive. Image acquisition, wait and release balance in each run.",
+    "stereo_submissions": {"apply": 72, "focus": 72, "unconfirmed": 70}
+  },
+  "remaining_hardware": ["Physical headset acceptance", "Positive AMD and NVIDIA execution"]
+}
