@@ -143,6 +143,17 @@ Separately prepared corner fields and texture sets with independent corner
 colours still need adapters.
 [Overlapping polygon remesh evidence](validation/triangle-remesh-overlapping-uvs-20261204.json)
 
+Repeat isotropic remesh follows the authoring mesh's logical vertex identities.
+It reconnects compatible corners for topology operations and keeps UV and
+colour discontinuities constraining the GPU projection charts. The result
+keeps connected editable edges across attribute seams. Attribute-only inputs
+can reconnect copies along exact shared edges while keeping shells that meet
+at just one point separate. In the repeated painted-grid fixture, a 38 mm
+first pass produced 318 faces and a 50 mm second pass reduced it to 266.
+The saved result retained editable paint, corner provenance and exact Undo
+and Redo.
+[Connected polygon remesh evidence](validation/triangle-remesh-connected-topology-20261204.json)
+
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
 reference by at most `5.96e-8` in the two tested resolutions. Native FLTK and

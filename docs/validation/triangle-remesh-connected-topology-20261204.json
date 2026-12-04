@@ -1,0 +1,83 @@
+{
+  "date": "2026-12-04",
+  "product": "efa04791b852fe9aeb34a5eb561cbd914904fd6a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "release_fltk_runtime_profile_sha256": "d6f7122efbcb994bd99a21eeb2ea5d04ecdd893cdd552d372911a98c8d4c9b48",
+  "scope": "Polygon remeshing reuses logical vertex identities when corners agree. Attribute seam copies retain their logical owner through protected edge splits. Paint projection keeps the original ordered corners and chart restrictions. Meshes without logical identities join published polygon faces across exact shared edges.",
+  "closed_shell_regression": "The posed cube remains one closed logical shell across texture seams, also under reflected and sheared placement.",
+  "painted_grid_first": {
+    "edge_mm": 38,
+    "vertices": 178,
+    "edges": 495,
+    "faces": 318
+  },
+  "painted_grid_second": {
+    "edge_mm": 50,
+    "vertices": 152,
+    "edges": 417,
+    "faces": 266,
+    "components": 1
+  },
+  "native_checks": {
+    "Arc A770 oneAPI": 2158,
+    "UHD 770 oneAPI": 2158,
+    "headless CPU reference": 2158,
+    "scoped sanitizer": 2158
+  },
+  "selected_ctest": {
+    "Arc A770 oneAPI": 19,
+    "headless CPU reference": 19
+  },
+  "identical_sha256_on_both_gpus_headless_reference_and_scoped_sanitizers": {
+    "connected-first.dsculpt": "7d32878519e47c048011a7d4c31b5f7afdbb09ad7e99a5965d9aa973cdce7bd7",
+    "connected-repeat.dsculpt": "96048c74cc7a12c8fed09e8b89abdce4848c23b44db586d682e311eb874cf904",
+    "corners-affine-source.dsculpt": "dc8f75c5352e0be42b94a4c2a495e518796812d394f31f16d5b0039735f668d8",
+    "corners-affine.dsculpt": "c94b076d26d543c63fd73893424de805cf9cc5438588e4904c0df9985bdfb4a7",
+    "corners-overlap-source.dsculpt": "94cd9cd07846ee25c3eba376f1f73cadc88713d95d1bc231e1b07cd51b9ec28e",
+    "corners-overlap.dsculpt": "4e733e1a95356815338f4e7b1749021207c707605bb988600417e807e9132dbe",
+    "corners-plain-source.dsculpt": "647b336479b0c723dc48db7227605e3f163af0a0f40f93d73c94afcfd7aaf04e",
+    "corners-plain.dsculpt": "a7dd398259c9ed55253118372b0be7c8903e02b7788baef49a870629cb864f4d",
+    "immediate-save.dsculpt": "da7a59c09ec827e15bb398ae93cbcba295e559eb1b6310f285ea143abf0dc74e",
+    "painted-seam.dsculpt": "0b1735083de67343f2587df4faafa53d90b8acaadcdf0f17c8db1ee484120e96",
+    "roundtrip-0.dsculpt": "f4ad5498aff6226fab34fcc35fc979f44c9fbe8828cb7d61bbdca6d06c84f35c",
+    "roundtrip-1.dsculpt": "da7a59c09ec827e15bb398ae93cbcba295e559eb1b6310f285ea143abf0dc74e",
+    "roundtrip-2.dsculpt": "073dcb78da820dad7759f6dbb65312ad3ca1372a3a713a333aadf20dc29b7a41"
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "accepted_sha256": "96048c74cc7a12c8fed09e8b89abdce4848c23b44db586d682e311eb874cf904"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37,
+    "accepted_sha256": "96048c74cc7a12c8fed09e8b89abdce4848c23b44db586d682e311eb874cf904"
+  },
+  "scoped_ASan_UBSan": {
+    "leak_detection": true,
+    "instrumented_units": [
+      "src/mesh-authoring.cpp",
+      "src/atlas.cpp",
+      "src/polygon-conversion.cpp",
+      "src/remesh.cpp",
+      "tests/triangle-remesh.cpp"
+    ],
+    "linked_remaining_owners": "Release reference core"
+  },
+  "core_glTF_validation": {
+    "files": 5,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "remaining": [
+    "Raw multi-slot imports and separately prepared corner colour adapters",
+    "Quad remeshing and production latency",
+    "Physical headset and positive AMD and NVIDIA device validation"
+  ]
+}
