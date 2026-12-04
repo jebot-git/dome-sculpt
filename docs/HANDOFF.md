@@ -207,12 +207,21 @@ worker checks both surface directions after quantization. Standard and
 Editable GLB preserve the transformed normal coordinates on the tested
 deforming meshes. Rigidly skinned faces with compatible planar shape keys
 also export explicit tangents. The blended-skin fixture leaves tangent
-generation to the GLB reader. Deforming Core and legacy MToon normals,
-animated texture roles and prepared source-coordinate domains still need
-separate support.
+generation to the GLB reader. Deforming legacy MToon normals, animated texture
+roles and prepared source-coordinate domains still need separate support.
 [MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
 [Double-sided MToon texture-set repack evidence](validation/mtoon-backface-repack-20261204.json)
 [Deformable MToon texture-set repack evidence](validation/mtoon-deformed-repack-20261204.json)
+
+A material UV repack now preserves imported Core PBR UV0 normal maps on
+eligible native texture sets, including skinned and shape-key geometry.
+Uniform chart scaling preserves their sampling axes and handedness. Bake
+keeps Core PBR and MToon 1.0 normal directions independent on the posed mesh.
+Standard and Editable GLB place Core PBR on the default material and expose
+MToon through a material variant when both intrinsic roles coexist. Each
+material retains its own normal texture and UVs. Those GLBs depend on the
+viewer to generate tangent frames.
+[Core PBR normal repack evidence](validation/core-normal-repack-20261204.json)
 
 Stationary native MToon 1.0 surfaces can now donate their intrinsic normals
 before their first Bake, including the individual fields of a repacked

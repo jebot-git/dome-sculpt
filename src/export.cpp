@@ -294,6 +294,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   vertex_transparency.reserve(objects.size());
   // Compiled coordinate bindings are not native PaintSourceTexture authority.
   std::vector<unsigned> retained_normal_sets;retained_normal_sets.reserve(objects.size());
+  std::vector<unsigned> core_normal_sets;core_normal_sets.reserve(objects.size());
   std::vector<unsigned> retained_paint_sets;retained_paint_sets.reserve(objects.size());
   auto append_material=[&](const Material&m,bool vertex_alpha){
     m.validate();const int id=int(j["materials"].size());
@@ -315,7 +316,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   for (size_t object_index=0;object_index<objects.size();++object_index) {
     const auto&input=object_at(object_index);
     stop();
-    retained_normal_sets.push_back(0);retained_paint_sets.push_back(0);
+    retained_normal_sets.push_back(0);retained_paint_sets.push_back(0);core_normal_sets.push_back(0);
     const bool material_sets=bool(objects[object_index].texture_set_surface);
     auto validated_colors=material_sets?std::move(bundles[object_index]->colors):
                                          detail::current_vertex_colors(input,cancelled);
@@ -579,6 +580,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         const auto &bundle=*bundles[object_index];
         if(!bundle.paint_coordinates.empty())retained_paint_sets.back()=coordinate(bundle.paint_coordinates);
         if(!bundle.normal_coordinates.empty())retained_normal_sets.back()=coordinate(bundle.normal_coordinates);
+        if(!bundle.core_normal_coordinates.empty())core_normal_sets.back()=coordinate(bundle.core_normal_coordinates);
       }
     }
     bool uv_gap=false;
@@ -1153,7 +1155,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     auto output=typed.source_json();
     if(variant){
       output.erase("occlusionTexture");
-      output["pbrMetallicRoughness"].erase("metallicRoughnessTexture");
+      if(auto pbr=output.find("pbrMetallicRoughness");pbr!=output.end())
+        pbr->erase("metallicRoughnessTexture");
     }
     if(params.alpha!=MToonAlpha::Mask)
       output.erase("alphaCutoff");
@@ -1271,7 +1274,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   auto write_textures=[&](const ObjectSurface&object,size_t i,int material_id,bool vertex_alpha,bool compiled_paint=false,
       bool compiled_role=false,const TextureSetExportEmission *field_emission=nullptr,
       const PortableRetopoNormal *core_normal=nullptr,
-      const SourceMaterialBindings *field_binding=nullptr){
+      const SourceMaterialBindings *field_binding=nullptr,bool compiled_core_uv=false){
     if(!object.textures)return;
     if(!j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_0")) throw std::invalid_argument("Textured meshes require UV coordinates");
     for(size_t coordinate=0;coordinate<8;++coordinate)uv_available[coordinate]=j["meshes"][result.objects[i].mesh]["primitives"][0]["attributes"].contains("TEXCOORD_"+std::to_string(coordinate));
@@ -1348,7 +1351,12 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(maps.source_maps) {
       const auto &source=*maps.source_maps; source.validate();
       if(!core_normal&&source.normal.image && maps.normal.rgba.empty()) {
-        material["normalTexture"]=source_info(source.normal);
+        auto normal=source.normal;
+        if(compiled_core_uv){
+          normal.texcoord=int(core_normal_sets.at(i));
+          normal.uv_transform={1,0,0,1,0,0};
+        }
+        material["normalTexture"]=source_info(normal);
         material["normalTexture"]["scale"]=source.normal_scale;
         if(detail::retains_mtoon_sampling(object.material_bindings.get()))
           material["normalTexture"]["texCoord"]=retained_paint_sets.at(i);
@@ -1658,7 +1666,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     const auto owners=objects[object].texture_set_surface->fields();
     const auto original=std::ranges::find(owners,field.set,&TextureSetView::id);
     if(original==owners.end())throw std::logic_error("Exported material set lost its owning field");
-    if(!field.paired_normal_variant&&write_set_mtoon(*original,field,object,primitive,material))return;
+    if(!field.paired_normal_variant&&!field.intrinsic_normal_variant&&
+       write_set_mtoon(*original,field,object,primitive,material))return;
     PortableRetopoNormal core;
     if(field.paired_normal_variant){
       core=compile_paired_core_normal(*original,retopo_paint_limits,!raw_authority);
@@ -1672,8 +1681,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     const auto &view=primitive==0?object_at(object):extra;
     write_textures(view,object,material,field.vertex_alpha,!bundles[object]->paint_coordinates.empty(),field.normal_role,
                    field.emission?&*field.emission:nullptr,core.image?&core:nullptr,
-                   field.textures&&field.textures->mtoon_back_normal?original->material_bindings.get():nullptr);
-    if(field.paired_normal_variant&&core.image)write_mtoon_variant(*original,field,object,primitive,!raw_authority);
+                   field.textures&&field.textures->mtoon_back_normal?original->material_bindings.get():nullptr,
+                   field.portable_core_normal_coordinates);
+    if(field.intrinsic_normal_variant||(field.paired_normal_variant&&core.image))
+      write_mtoon_variant(*original,field,object,primitive,!raw_authority);
     if(primitive==0){
       write_prepared_mtoon(view,object,material);
       write_raw_refined_mtoon(view,object,material);

@@ -1599,6 +1599,19 @@ size_t mtoon_normal_workspace(const TextureSetView &field){
 }
 
 struct ExportBound { size_t bytes, work; bool independent_mtoon, scaled_mtoon_alpha, place_geometry; };
+
+const PaintSourceTexture *intrinsic_core_normal(const TextureSetView &field){
+ const auto &paint=*field.painted;
+ const auto &maps=paint.source_maps();
+ const auto &bake=paint.baked();
+ return !field.source&&maps&&maps->normal.image&&maps->normal.texcoord==0&&
+        (!bake||bake->maps.normal.rgba.empty())?&maps->normal:nullptr;
+}
+
+bool needs_core_normal_coordinates(const PaintSourceTexture *normal){
+ return normal&&normal->uv_transform!=std::array<float,6>{1,0,0,1,0,0};
+}
+
 ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits,bool measured_physical,
                          bool editable_materials,bool paired_materials=false){
  limits.validate();stop(limits);const auto&plan=input.texture_set_surface;
@@ -1620,7 +1633,13 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
  }
  charge(bytes,count,2*sizeof(Vec3)+sizeof(std::array<float,2>)+sizeof(Tangent)+3*sizeof(uint32_t)+1,limits.maximum_bytes);
  if(!plan->colors().empty())charge(bytes,count,sizeof(PolygonRgba),limits.maximum_bytes);
- charge(bytes,count,10*sizeof(void*)+12*sizeof(uint32_t),limits.maximum_bytes);
+ charge(bytes,count,10*sizeof(void*)+14*sizeof(uint32_t),limits.maximum_bytes);
+ if(std::ranges::any_of(plan->fields(),[](const auto &field){
+      return needs_core_normal_coordinates(intrinsic_core_normal(field));
+    })){
+  charge(bytes,count,sizeof(std::array<float,2>),limits.maximum_bytes);
+  charge(work,count,8,limits.maximum_work);
+ }
  if(std::ranges::any_of(plan->fields(),[](const auto &field){
       return field.material_bindings&&field.material_bindings->has_mtoon&&
           field.material_bindings->roles[size_t(MToonSlot::Normal)].image;
@@ -2898,6 +2917,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  const bool reverse=placement&&placement->orientation()==AffineOrientation::Reversing;
  bool normal=false;
  bool normal_coordinates=source;
+ bool core_coordinates=false;
  // Tangent basis is evaluated in REST, never the current pose. Include the
  // actual vertex and role-specific frame bits in every necessary split.
  const bool canonical_frames=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&field){return !field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();});
@@ -2907,7 +2927,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   if((c&1023)==0)stop(limits);
   frames[c]=placed_tangent(*placement,frames[c]);
  }
- using Signature=std::array<uint32_t,12>;std::map<Signature,uint32_t>vertices;std::vector<uint32_t>rest_vertices;
+ using Signature=std::array<uint32_t,14>;std::map<Signature,uint32_t>vertices;std::vector<uint32_t>rest_vertices;
  std::vector<uint32_t>tangent_corners_by_vertex;
  struct RetainedShapeRange {size_t field,first_vertex,output;bool reprojected;};
  std::vector<RetainedShapeRange> retained_shapes;
@@ -2916,12 +2936,15 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  for(size_t f=0;f<plan->fields().size();++f){
   stop(limits);const auto&field=plan->fields()[f];const auto&draw=plan->draws()[f];if(!draw.count)continue;
   const bool canonical=!field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();
+  const auto *core_normal=intrinsic_core_normal(field);
+  const bool normal_variant=core_normal&&field.material_bindings&&field.material_bindings->has_mtoon&&
+      field.material_bindings->material.version()==MToonVersion::V1;
   const auto portable=field.source?std::optional<PortableTextureSetField>(portable_texture_set_field(field,world,work,limits)):std::nullopt;
   // Morph normals can be shared across material edges. Certify the full
   // normal neighbourhood before publishing explicit tangents for the range.
   const auto typed_frames=!canonical&&!field.source&&(static_geometry||positive_similarity(render_world))?
       portable_mtoon_derivative_frames(render_mesh,field,render_world,limits,has_morphs):std::nullopt;
-  const bool typed_tangents=typed_frames&&(static_geometry||portable_fixed_tangent_deformation(*input.deformation,rest,limits,[&](size_t first){
+  const bool typed_tangents=!normal_variant&&typed_frames&&(static_geometry||portable_fixed_tangent_deformation(*input.deformation,rest,limits,[&](size_t first){
    const auto &corners=typed_frames->triangles[first/3];
    return PortableTangentFace{corners[0].tangent,{corners[0].uv,corners[1].uv,corners[2].uv}};
   }));
@@ -2940,10 +2963,17 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   output.tangent_attribute=tangent_attribute;
   output.portable_mtoon_derivative_frame=typed_tangents;
   output.portable_mtoon_normal_coordinates=typed_frames&&typed_frames->normal_coordinates;
+  output.intrinsic_normal_variant=normal_variant;
+  output.portable_core_normal_coordinates=needs_core_normal_coordinates(core_normal);
   if(output.portable_mtoon_normal_coordinates&&!normal_coordinates){
    out.normal_coordinates.reserve(count);
    out.normal_coordinates=mesh.uv;
    normal_coordinates=true;
+  }
+  if(output.portable_core_normal_coordinates&&!core_coordinates){
+   out.core_normal_coordinates.reserve(count);
+   out.core_normal_coordinates=mesh.uv;
+   core_coordinates=true;
   }
   const bool physical=texture_set_physical_emission(field);
   output.independent_mtoon_paint=independent_mtoon&&!physical;
@@ -2982,9 +3012,16 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
     throw std::logic_error("Typed tangent correspondence differs from the emitted material range");
    const auto *typed_corner=typed_frames?&typed_frames->triangles.at(has_morphs?logical/3:c/3)[c%3]:nullptr;
    const auto role=portable?portable->corners[c].role:typed_corner?typed_corner->uv:rest.uv.at(vertex);
+   auto core_uv=rest.uv.at(vertex);
+   if(output.portable_core_normal_coordinates){
+    const auto &matrix=core_normal->uv_transform;
+    const auto [u,v]=core_uv;
+    core_uv={float(double(matrix[0])*u+double(matrix[1])*v+matrix[4]),
+             float(double(matrix[2])*u+double(matrix[3])*v+matrix[5])};
+   }
    const Tangent tangent=portable?portable->corners[c].tangent:canonical?frames.at(logical):
        typed_tangents?typed_corner->tangent:Tangent{1,0,0,1};
-   Signature key{};key[0]=vertex;size_t k=1;for(float v:tangent)key[k++]=std::bit_cast<uint32_t>(v);for(float v:{n.x,n.y,n.z})key[k++]=std::bit_cast<uint32_t>(v);for(float v:paint)key[k++]=std::bit_cast<uint32_t>(v);for(float v:role)key[k++]=std::bit_cast<uint32_t>(v);
+   Signature key{};key[0]=vertex;size_t k=1;for(float v:tangent)key[k++]=std::bit_cast<uint32_t>(v);for(float v:{n.x,n.y,n.z})key[k++]=std::bit_cast<uint32_t>(v);for(float v:paint)key[k++]=std::bit_cast<uint32_t>(v);for(float v:role)key[k++]=std::bit_cast<uint32_t>(v);for(float v:core_uv)key[k++]=std::bit_cast<uint32_t>(v);
    // Independent retained frames can diverge at a shared rest vertex.
    // Preserve all logical corners needed to represent endpoint directions.
    const bool distinct=(canonical||portable.has_value())&&has_morphs;
@@ -2996,6 +3033,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
     if(!colors.empty())out.colors.push_back(colors[vertex]);
     if(source)out.paint_coordinates.push_back(paint);
     if(normal_coordinates)out.normal_coordinates.push_back(role);
+    if(core_coordinates)out.core_normal_coordinates.push_back(core_uv);
     if(has_morphs&&canonical_frames)tangent_corners_by_vertex.push_back(canonical?logical:UINT32_MAX);
    }
    mesh.indices.push_back(id);

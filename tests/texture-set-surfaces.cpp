@@ -789,6 +789,197 @@ void native(){
  check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Pinned UV charts overlap")!=std::string::npos,"Overlapping fixed charts leave the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
+void core_normal_membership(const std::filesystem::path &directory){
+ Mesh mesh;
+ std::array<TextureSetInitialField,3> fields;
+ for(uint32_t face=0;face<3;++face){
+  const float x=.66f*(float(face)-1);
+  mesh.positions.insert(mesh.positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x,.24f,0}});
+  mesh.normals.insert(mesh.normals.end(),3,{0,0,1});
+  mesh.uv.insert(mesh.uv.end(),{{.12f,.14f},{.88f,.14f},{.52f,.86f}});
+  mesh.indices.insert(mesh.indices.end(),{face*3,face*3+1,face*3+2});
+  auto maps=std::make_shared<PaintSourceMaps>();
+  auto normal=image(160,115,242);
+  for(size_t p=0;p<64*64;++p){
+   normal.rgba[p*4]=uint8_t(137+p%64);
+   normal.rgba[p*4+1]=uint8_t(86+p/64);
+  }
+  maps->normal.image=std::make_shared<const Image>(std::move(normal));
+  maps->normal.uv_transform={face==1?-.82f:.94f,.31f,-.27f,.76f,.04f,.04f};
+  maps->normal.wrap_s=maps->normal.wrap_t=33071;
+  maps->normal.min_filter=maps->normal.mag_filter=9729;
+  maps->normal_scale=.7f;
+  fields[face]={Material{},64,std::move(maps)};
+  fields[face].material.name="Core "+std::to_string(face);
+ }
+ Scene scene;
+ const auto object=scene.active().id;
+ initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,2});
+ SourceMaterialBindings binding;
+ binding.material=MToonMaterial::from_vrm1({
+   {"doubleSided",true},
+   {"normalTexture",{{"index",0},{"scale",.5f},{"extensions",{{"KHR_texture_transform",{{"rotation",.49f}}}}}}},
+   {"extensions",{{"VRMC_materials_mtoon",{{"specVersion","1.0"}}}}}
+ },1);
+ binding.roles[size_t(MToonSlot::Normal)].image=std::make_shared<const Image>(image(105,185,235));
+ const auto &native=fields[1].material;
+ binding.native_reference={native.color,native.emissive,int(native.alpha),native.alpha_cutoff,native.double_sided};
+ check(bind_texture_set_mtoon(scene,object,1,binding),"The secondary slot independently owns both normal roles");
+ check(edit_texture_set(scene,object,0,[](PaintedMesh &paint,Material &){
+  paint.add_layer("Core colour paint");return ink(paint,{.09f,.48f,.73f,.8f});
+ }),"A source field keeps paint above its independent Core normal texture");
+
+ DeformationState deformation(mesh);
+ Skeleton bones;
+ Bone root,tip;
+ root.name="Root";
+ tip.name="Tip";
+ tip.parent=0;
+ bones.bones={root,tip};
+ deformation.skeleton=std::move(bones);
+ deformation.skin=SkinWeights{};
+ deformation.pose={root.rest,tip.rest};
+ deformation.pose[1].translation.z=.06f;
+ deformation.pose[1].rotation=Quat{1,.14f,.03f,0}.unit();
+ deformation.morphs=MorphSet(mesh);
+ MorphTarget shape;
+ shape.name="Bend";
+ for(size_t vertex=0;vertex<mesh.positions.size();++vertex){
+  const float weight=.12f+.07f*float(vertex);
+  deformation.skin->vertices.push_back({{0,1-weight},{1,weight}});
+  shape.delta.push_back({0,.017f*float(vertex%3),.06f*float((vertex+2)%3)});
+ }
+ deformation.morphs->targets.push_back(std::move(shape));
+ deformation.morph_weights={.5f};
+ scene.set_deformation(object,std::move(deformation));
+ scene.save(directory/"core-repack-source.dsculpt");
+ Document document;
+ document.replace(scene);
+ check(document.wait_mesh()&&document.frame().state->can_author_shapes,"Mapped normal fields use the native skinned shape-editing entry points");
+ document.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the overlapping third Core material face");
+ document.texture_set_action(SpatialCommand::TextureAssign);
+ check(document.wait_asset()&&document.wait_mesh(),"Wait for the native Core normal repack worker");
+ if(!document.frame().state->error.empty())throw std::runtime_error(document.frame().state->error);
+ const auto after=document.copy_scene();
+ const auto &surface=after.active();
+ const auto &repacked=surface.painted->mesh();
+ check(surface.id==object&&surface.painted->has_paint_data()&&surface.deformation&&
+       after.objects().back().texture_sets==scene.active().texture_sets&&
+       texture_set_view(surface,0).domain->triangles().size()==2&&texture_set_view(surface,2).domain->triangles().empty(),
+       "Three Core fields retain their ownership, paint and exact source after the new assignment");
+ const auto resolve_toon=[](const SourceMaterialBindings &material){
+  PaintSourceMaps maps;
+  constexpr auto role=MToonSlot::Normal;
+  maps.normal=material.roles[size_t(role)];
+  maps.normal_scale=material.material.parameters.normal_scale;
+  const auto o=mtoon_uv(material.material,role,{0,0},0),x=mtoon_uv(material.material,role,{1,0},0),
+      y=mtoon_uv(material.material,role,{0,1},0);
+  maps.normal.uv_transform={x[0]-o[0],y[0]-o[0],x[1]-o[1],y[1]-o[1],o[0],o[1]};
+  return maps;
+ };
+ const auto normal=[](const Mesh &geometry,const PaintSourceMaps &maps,size_t face,std::array<float,3> weights){
+  Vec3 n{};
+  for(size_t c=0;c<3;++c)n+=geometry.normals[geometry.indices[3*face+c]]*weights[c];
+  return source_texture_normal_placed(geometry,maps,face,weights,n,AffineTransform{});
+ };
+ for(const float amount:{.5f,-.7f,.9f}){
+  auto old=*scene.active().deformation,current=*surface.deformation;
+  old.morph_weights=current.morph_weights={amount};
+  old.pose[1].translation.z=current.pose[1].translation.z=.11f*amount;
+  const auto posed_source=old.preview(mesh);
+  const auto posed_target=current.preview(repacked);
+  for(TextureSetId slot=0;slot<3;++slot){
+   const auto before=texture_set_view(scene.active(),slot),now=texture_set_view(surface,slot);
+   const auto &src=*before.painted->source_maps();
+   const auto &dst=*now.painted->source_maps();
+   check(dst.normal.image&&dst.normal.image!=src.normal.image&&dst.normal_scale==src.normal_scale,
+         "Each Core material owns a fitted normal raster with the original scale");
+   for(size_t face=0;face<3;++face)for(const auto weights:{std::array{.33f,.33f,.34f},std::array{.6f,.2f,.2f}}){
+    const auto expected=normal(posed_source,src,face,weights),actual=normal(posed_target,dst,face,weights);
+    check(length(expected-actual)<.025f,"Core PBR normal directions retain their affine coordinates through each evaluated pose");
+    if(slot==1){
+     const auto old_toon=normal(posed_source,resolve_toon(*before.material_bindings),face,weights);
+     const auto toon=normal(posed_target,resolve_toon(*now.material_bindings),face,weights);
+     check(length(old_toon-toon)<.025f&&length(toon-actual)>.08f,"The independent MToon direction survives the same repack and differs from Core PBR");
+    }
+   }
+  }
+ }
+ const auto saved=directory/"core-repack.dsculpt",standard=directory/"core-repack.glb",
+            editable=directory/"core-repack-editable.glb";
+ document.save(saved);
+ document.export_asset(standard).get();
+ document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+ const auto package=detail::make_gltf(after.export_surfaces()).json;
+ const auto &primitives=package.at("meshes").front().at("primitives");
+ const auto &materials=package.at("materials");
+ check(primitives.size()==2,"Standard GLB retains both nonempty material sets");
+ for(const auto &primitive:primitives){
+  const auto &primary=materials.at(primitive.at("material").get<size_t>());
+  const auto coordinate=primary.at("normalTexture").value("texCoord",0);
+  check(coordinate>0&&primitive.at("attributes").contains("TEXCOORD_"+std::to_string(coordinate)),
+        "Standard GLB carries the actual transformed Core normal coordinates");
+ }
+ const auto mapping=primitives[1].at("extensions").at("KHR_materials_variants").at("mappings")[0];
+ const auto &toon=materials.at(mapping.at("material").get<size_t>());
+ const auto &pbr=materials.at(primitives[1].at("material").get<size_t>());
+ check(toon.at("extensions").contains("VRMC_materials_mtoon")&&
+       toon.at("normalTexture").at("index")!=pbr.at("normalTexture").at("index")&&
+       toon.at("normalTexture").value("texCoord",0)!=pbr.at("normalTexture").value("texCoord",0),
+       "The MToon variant retains its own original normal role alongside the Core normal map");
+ const auto exact=after.encode();
+ check(Scene::load(saved).encode()==exact&&Scene::load(editable).encode()==exact&&
+       document.undo()&&document.copy_scene().encode()==scene.encode()&&
+       document.redo()&&document.copy_scene().encode()==exact,
+       "Native Save, Undo, Redo and Editable GLB retain both normal roles and the hidden source exactly");
+
+ auto baking=after.snapshot();
+ const auto &pose=surface.deformation->preview(repacked);
+ const auto receiver=baking.add("Combined normal receiver",Volume{});
+ auto &target=baking.active();
+ target.mesh_active=true;
+ target.painted=std::make_shared<PaintedMesh>(pose,64);
+ const auto &baseline=target.material;
+ auto target_binding=std::make_shared<SourceMaterialBindings>();
+ target_binding->material=MToonMaterial::from_vrm1({{"extensions",{{"VRMC_materials_mtoon",{
+      {"specVersion","1.0"}}}}}},0);
+ target_binding->native_reference={baseline.color,baseline.emissive,int(baseline.alpha),baseline.alpha_cutoff,baseline.double_sided};
+ target.material_bindings=std::move(target_binding);
+ ObjectBakeSettings settings;
+ settings.ao_samples=0;
+ settings.padding=0;
+ settings.corresponding_topology=true;
+ const auto report=bake_object(baking,object,settings);
+ const auto &baked=*baking.active().painted;
+ const auto &result=baked.baked();
+ check(baking.active().id==receiver&&report.projected&&result&&
+       !result->maps.mtoon_normal.rgba.empty()&&baking.object(object).deformation==surface.deformation,
+       "A real Bake from the repacked donor retains independent posed Core and MToon directions");
+ const auto owners=detail::EmissionExportAccess::writable_padding(baked);
+ const auto tangent=tangent_corners(pose);
+ std::array<size_t,3> checked{};
+ float max_error=0;
+ for(size_t at=0;at<owners.size();++at){
+  if(owners[at]!=int32_t(at)||!result->coverage[at])continue;
+  const auto [face,weights]=detail::EmissionExportAccess::writable_sample(baked,at);
+  if(std::ranges::min(weights)<.12f)continue;
+  const auto field=texture_set_view(surface,surface.texture_sets->triangle_sets()[face]);
+  const auto frame=tangent_frame(pose,tangent,face,weights);
+  const auto read=[&](const Image &image){
+   const auto *p=image.rgba.data()+at*4;
+   return frame.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
+  };
+  const auto core=normal(pose,*field.painted->source_maps(),face,weights);
+  const auto toon=field.material_bindings?normal(pose,resolve_toon(*field.material_bindings),face,weights):core;
+  max_error=std::max({max_error,length(core-read(result->maps.normal)),length(toon-read(result->maps.mtoon_normal))});
+  ++checked[face];
+ }
+ std::cout<<"Core and MToon Bake texels="<<checked[0]<<','<<checked[1]<<','<<checked[2]<<" error="<<max_error<<'\n';
+ check(std::ranges::min(checked)>30&&max_error<.025f,"Both baked tangent-space maps reproduce the posed donor on every material region");
+ baking.save(directory/"core-repacked-posed-bake.dsculpt");
+}
+
 enum class MToonRepackMotion { Static, BlendedSkin, RigidFaces };
 
 void mtoon_membership(const std::filesystem::path &directory,bool two_sided=false,bool bake_donor=false,
@@ -1323,6 +1514,10 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--core-normal-repack"){
+  std::filesystem::create_directories(argv[2]);core_normal_membership(argv[2]);
+  std::cout<<"PASS "<<checks<<" Core and MToon normal repack controls\n";return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--mtoon-deformed-repack"){
   const auto directory=std::filesystem::path(argv[2]);
   std::filesystem::create_directories(directory/"blended");
@@ -1360,6 +1555,8 @@ int main(int argc,char **argv)try{
   std::filesystem::create_directories(blended);mtoon_membership(blended,true,false,MToonRepackMotion::BlendedSkin);
   const auto rigid=directory/"mtoon-rigid-repack";
   std::filesystem::create_directories(rigid);mtoon_membership(rigid,true,false,MToonRepackMotion::RigidFaces);
+  const auto core_normal=directory/"core-normal-repack";
+  std::filesystem::create_directories(core_normal);core_normal_membership(core_normal);
  }
  mapped_membership(directory);
  polygon_membership(directory);

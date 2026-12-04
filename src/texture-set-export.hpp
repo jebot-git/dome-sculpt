@@ -29,6 +29,7 @@ struct TextureSetExportField {
   bool vertex_alpha=false;
   bool portable_mtoon_bake_frame=false, portable_mtoon_derivative_frame=false;
   bool portable_mtoon_normal_coordinates=false;
+  bool portable_core_normal_coordinates=false, intrinsic_normal_variant=false;
   bool paired_normal_variant=false;
   bool independent_mtoon_paint=false;
   bool scaled_mtoon_alpha=false;
@@ -94,6 +95,7 @@ struct TextureSetExport {
   std::vector<PolygonRgba> colors;
  std::vector<SourceMorphChannels> morph_channels;
   std::vector<std::array<float,2>>paint_coordinates,normal_coordinates;
+  std::vector<std::array<float,2>>core_normal_coordinates;
   std::vector<TextureSetExportField> fields;
   PortableRetopoNormal core_normal;
   size_t working_bound=0;

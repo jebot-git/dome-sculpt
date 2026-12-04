@@ -24,7 +24,8 @@ void write(const fs::path &p,std::span<const uint8_t> b){std::ofstream out(p,std
 void write(const fs::path &p,std::string s){write(p,std::span(reinterpret_cast<const uint8_t*>(s.data()),s.size()));}
 uint32_t word(const std::vector<uint8_t>&v,size_t at){return uint32_t(v.at(at))|uint32_t(v.at(at+1))<<8|uint32_t(v.at(at+2))<<16|uint32_t(v.at(at+3))<<24;}
 
-void check_native_material_slots(const fs::path &path, ImportSourceFormat format, const Image *source_image) {
+void check_native_material_slots(const fs::path &path, ImportSourceFormat format, const Image *source_image,
+                                 const Image *normal_image=nullptr) {
   ImportAuthoringOptions options{64,{},{}};
   auto raw=prepare_authoring_import(Scene{},path,options);
   check(raw.objects.size()==2 && raw.scene.object(raw.objects.front()).appearance,
@@ -44,6 +45,11 @@ void check_native_material_slots(const fs::path &path, ImportSourceFormat format
   if(source_image)
     check(primary.painted->source_maps()->color.image->rgba==source_image->rgba && !secondary.painted->source_maps(),
           "The textured slot owns its original UV0 image independently");
+  if(normal_image){
+    const auto &maps=*primary.painted->source_maps();
+    check(maps.normal.image&&maps.normal.image->rgba==normal_image->rgba&&maps.normal.texcoord==0,
+          "Preparing editable native material slots retains the UV0 normal map");
+  }
 
   const auto &placement=imported.scene.group(object.group).source_placement;
   const auto expected=capture_native_source(path).original;
@@ -106,7 +112,8 @@ void check_native_material_slots(const fs::path &path, ImportSourceFormat format
     const auto &target=scene.active();
     const auto left=texture_set_view(target,0),right=texture_set_view(target,1);
     check(target.texture_sets && !has_ink(left) && has_ink(right) &&
-          (!source_image || (left.painted->source_maps() && left.painted->source_maps()->color.image)),
+          (!source_image || (left.painted->source_maps() && left.painted->source_maps()->color.image))&&
+          (!normal_image || (left.painted->source_maps() && left.painted->source_maps()->normal.image)),
           "GPU remesh retains layered paint and the intrinsic source image in their respective slots");
     const auto &mesh=left.painted->mesh();
     for (const auto &field:{left,right}) {
@@ -130,6 +137,9 @@ void check_native_material_slots(const fs::path &path, ImportSourceFormat format
   check(Scene::load(editable).encode()==after && portable.primitives.size()==2 &&
         portable.primitives[0].material!=portable.primitives[1].material,
         "Editable GLB reopens exactly and Standard GLB preserves distinct materials");
+  if(normal_image)
+    check(portable.materials.at(portable.primitives[0].material).normal_texture>=0,
+          "Standard GLB retains the imported normal role after two native remesh operations");
 }
 }
 int main(int argc,char **argv){try{
@@ -197,7 +207,7 @@ int main(int argc,char **argv){try{
   write(root/"multi.obj","mtllib materials/nested.mtl second.mtl\no multi\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl Painted\nf 1/1 2/2 3/3\nusemtl Second\nf 1/1 2/2 3/3\n");
   auto multi=capture_native_source(root/"multi.obj");auto multiple=import_glb(*multi.canonical_glb);
   check(multi.original->resources.size()==3 && multiple.primitives.size()==2,"all OBJ mtllib files captured with their distinct material directories");
-  write(root/"material-slots.obj",R"OBJ(mtllib materials/nested.mtl second.mtl
+  const std::string slot_mesh=R"OBJ(mtllib materials/nested.mtl second.mtl
 o Panel
 v -.15 -.08 0
 v 0 -.08 0
@@ -213,8 +223,16 @@ usemtl Painted
 f 1/1 2/2 5/3 4/4
 usemtl Second
 f 2/1 3/2 6/3 5/4
-)OBJ");
+)OBJ";
+  write(root/"material-slots.obj",slot_mesh);
   check_native_material_slots(root/"material-slots.obj",ImportSourceFormat::Obj,&native_color);
+  const Image native_normal{2,2,{143,124,250,255,162,110,249,255,139,145,250,255,160,168,239,255}};
+  write(root/"maps"/"normal.png",native_normal.png());
+  write(root/"materials"/"normal.mtl","newmtl Painted\nKd 1 1 1\nmap_Kd ../maps/red.png\nnorm ../maps/normal.png\n");
+  auto normal_slots=slot_mesh;
+  normal_slots.replace(normal_slots.find("nested.mtl"),std::string("nested.mtl").size(),"normal.mtl");
+  write(root/"normal-slots.obj",normal_slots);
+  check_native_material_slots(root/"normal-slots.obj",ImportSourceFormat::Obj,&native_color,&native_normal);
   auto millimetre_options=ImportAuthoringOptions{64,{},{}};millimetre_options.choices.units=ImportUnits::Millimetres;
   std::string metres_obj="o metre\nv 0 0 0\nv 1000 0 0\nv 0 1000 0\nf 1 2 3\n";write(root/"metres.obj",metres_obj);
   auto metre_scene=prepare_authoring_import(Scene{},root/"metres.obj",millimetre_options);

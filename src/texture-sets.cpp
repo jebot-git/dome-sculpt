@@ -579,10 +579,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   if(field.material_bindings){
    if(!detail::texture_set_layer_editable(field))return false;
    const auto &binding=*field.material_bindings;
-   const auto &maps=field.painted->source_maps();
-   if(deformable&&((maps&&maps->normal.image)||
-       (binding.material.version()!=MToonVersion::V1&&binding.roles[size_t(MToonSlot::Normal)].image)))
-    throw std::invalid_argument("Deformable Core or legacy MToon normal maps need a retained derivative frame for material UV repacking");
+   if(deformable&&binding.material.version()!=MToonVersion::V1&&binding.roles[size_t(MToonSlot::Normal)].image)
+    throw std::invalid_argument("Deformable legacy MToon normal maps need a retained derivative frame for material UV repacking");
    return true;
   }
   return !field.material.toon&&detail::texture_set_layer_editable(field);
@@ -609,6 +607,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const bool remap_vertices=source.deformation||preserve_normal_basis;
  const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
  const auto needs_uniform_charts=[&](const auto &field){
+  const auto &maps=field.painted->source_maps();
+  if(maps&&maps->normal.image)return true;
   const auto *binding=field.material_bindings.get();
   return binding&&binding->material.version()==MToonVersion::V1&&
          binding->roles[size_t(MToonSlot::Normal)].image&&

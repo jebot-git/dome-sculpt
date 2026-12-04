@@ -355,7 +355,7 @@ bool native_material_slots(const ImportedAsset &asset, const ImportedNode &node,
     const auto &m=asset.materials.at(part.material);
     const auto &mesh=part.mesh;
     if (!part.morph_targets.empty() || !part.colors.empty() || !part.tangents.empty() ||
-        m.normal_texture>=0 ||
+        detail::imported_texture_coordinate(m.normal_texcoord,m.normal_transform) ||
         detail::imported_texture_coordinate(m.color_texcoord,m.color_transform) ||
         detail::imported_texture_coordinate(m.metal_rough_texcoord,m.metal_rough_transform) ||
         detail::imported_texture_coordinate(m.occlusion_texcoord,m.occlusion_transform) ||
@@ -363,7 +363,7 @@ bool native_material_slots(const ImportedAsset &asset, const ImportedNode &node,
         std::ranges::any_of(m.emissive,[&](float v){return v*m.emissive_strength>1;}) ||
         std::ranges::any_of(mesh.uv,[](const auto &uv){return uv[0]<0||uv[0]>1||uv[1]<0||uv[1]>1;}))
       return false;
-    const bool textured=m.color_texture>=0||m.metal_rough_texture>=0||m.occlusion_texture>=0||m.emissive_texture>=0;
+    const bool textured=m.color_texture>=0||m.metal_rough_texture>=0||m.occlusion_texture>=0||m.emissive_texture>=0||m.normal_texture>=0;
     if (textured && mesh.uv.empty()) return false;
     if (!mesh.uv.empty()) {
       for (size_t c=0;c<mesh.indices.size();c+=3) {

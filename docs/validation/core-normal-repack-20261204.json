@@ -1,0 +1,79 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native UV0 material reassignment across overlapping charts with a Core PBR map, a slot with independent Core PBR and MToon 1.0 maps, and a map-only slot. The tests cover separate affine transforms, a mirrored normal map, skinning, a shape key, editable paint, Undo and Redo, cold native and editable GLB reload and a posed Bake of both normal roles. The import-source suite covers a two-material OBJ with an MTL normal map through two GPU remesh passes and Standard GLB export.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 94,
+    "Intel UHD 770 scoped controls": 94,
+    "posed Bake oracle texels by slot": [
+      107,
+      107,
+      119
+    ],
+    "posed Bake maximum unit normal distance": 0.00591976,
+    "CTest passes": [
+      "dome-sculpt-texture-set-export",
+      "dome-sculpt-texture-set-surfaces",
+      "fbx-import-document",
+      "import-source-capture",
+      "import-texture-atlas",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-bounded",
+      "retopology-mtoon-detached",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-v0",
+      "retopology-remesh-mtoon-affine",
+      "retopology-remesh-mtoon-plain",
+      "retopology-remesh-mtoon-v0"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "core-repack-editable.glb": "0c31d37e92e4ff456bae0d633cab5bebcb5c1407b51c201713d2da62e164591a",
+    "core-repack-source.dsculpt": "ae8cca637ea83cfb2f364603c13ac2a62e78732c62b2d8911d79c5d6185aaa08",
+    "core-repack.dsculpt": "ea963ce3b154f898ee441f27d5a3a0d0970491cf076b658ab08f78ad7346a70e",
+    "core-repack.glb": "bc3907e87809fedbf347c8f41db8dd048fc6cca951f83b75f8ae2760450da468",
+    "core-repacked-posed-bake.dsculpt": "2bc2ebf398d16944c3948e75a0d3a5b9aa7f70d6ceeaa502826eb3ff54d6d72b"
+  },
+  "Khronos_glTF_validator": {
+    "errors_each": 0,
+    "warnings_each": 2,
+    "warning": "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE. Viewers generate tangent frames for the normal coordinates and results may vary by viewer.",
+    "extension_note": "The validator reports MToon as unsupported at informational severity. The native GLB checks verify the independent normal images, coordinate accessors and material variant."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 94,
+    "instrumented_host_units": [
+      "src/export.cpp",
+      "src/paint.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-set-surface.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 3328 bytes across 24 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. Offscreen compositor captures and the native Wayland workflow completed.",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic controller input. Physical headset qualification remains open."
+  }
+}

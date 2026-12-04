@@ -38,7 +38,7 @@ bool bits(Vec3 a,Vec3 b){return bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.z,b.z);}
 }
 bool native_texture_set_pbr_maps(const PaintedMesh &paint) noexcept {
  const auto &maps=paint.source_maps();
- return maps&&!maps->empty()&&!maps->uses_alternate_uv()&&!maps->normal.image&&
+ return maps&&!maps->empty()&&!maps->uses_alternate_uv()&&
      ordinary(&paint,nullptr,nullptr)&&paint.surface_diagnostics().policy==PaintUvPolicy::Strict;
 }
 bool texture_set_layer_editable(const TextureSetView &field) noexcept {
@@ -124,7 +124,8 @@ bool texture_set_shape_editable(const SculptObject &object) noexcept {
  const auto eligible=[](const PaintedMesh *paint,const CreatorAppearance *appearance,
      const SourceMaterialBindings *binding,const TextureSetFieldSource *source){
   if(source)return bool(source->source_preview());
-  return plain(paint,appearance,binding)||native_texture_set_mtoon(paint,appearance,binding);
+  return plain(paint,appearance,binding)||native_texture_set_mtoon(paint,appearance,binding)||
+      (paint&&!appearance&&!binding&&native_texture_set_pbr_maps(*paint));
  };
  return eligible(object.painted.get(),object.appearance.get(),object.material_bindings.get(),
                  object.texture_sets->primary_source().get())&&
