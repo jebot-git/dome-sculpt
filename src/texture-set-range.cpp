@@ -67,6 +67,11 @@ uint32_t TextureSetRangeProof::logical_corner(size_t corner,bool reversed)const{
  if(reversed&&corner%3)corner=corner/3*3+3-corner%3;
  return plan_->logical_corners()[draw().first+corner];
 }
+std::span<const std::array<float,2>> TextureSetRangeProof::mtoon_uv()const noexcept{
+ const auto &view=field();
+ if(!view.source&&view.material_bindings)return view.domain->topology()->mtoon_uv();
+ return {};
+}
 void TextureSetRangeProof::authenticate(const SurfaceRange&r)const{
  const auto self=self_.lock();
  if(!self||r.texture_set_proof!=self||r.texture_set_proof.owner_before(self)||self.owner_before(r.texture_set_proof))throw std::invalid_argument("Texture-set range borrowed a foreign proof control block");

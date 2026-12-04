@@ -295,6 +295,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
   // Compiled coordinate bindings are not native PaintSourceTexture authority.
   std::vector<unsigned> retained_normal_sets;retained_normal_sets.reserve(objects.size());
   std::vector<unsigned> core_normal_sets;core_normal_sets.reserve(objects.size());
+  std::vector<unsigned> mtoon_coordinate_sets;mtoon_coordinate_sets.reserve(objects.size());
   std::vector<unsigned> retained_paint_sets;retained_paint_sets.reserve(objects.size());
   auto append_material=[&](const Material&m,bool vertex_alpha){
     m.validate();const int id=int(j["materials"].size());
@@ -317,6 +318,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     const auto&input=object_at(object_index);
     stop();
     retained_normal_sets.push_back(0);retained_paint_sets.push_back(0);core_normal_sets.push_back(0);
+    mtoon_coordinate_sets.push_back(0);
     const bool material_sets=bool(objects[object_index].texture_set_surface);
     auto validated_colors=material_sets?std::move(bundles[object_index]->colors):
                                          detail::current_vertex_colors(input,cancelled);
@@ -581,6 +583,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         if(!bundle.paint_coordinates.empty())retained_paint_sets.back()=coordinate(bundle.paint_coordinates);
         if(!bundle.normal_coordinates.empty())retained_normal_sets.back()=coordinate(bundle.normal_coordinates);
         if(!bundle.core_normal_coordinates.empty())core_normal_sets.back()=coordinate(bundle.core_normal_coordinates);
+        if(!bundle.mtoon_coordinates.empty())mtoon_coordinate_sets.back()=coordinate(bundle.mtoon_coordinates);
       }
     }
     bool uv_gap=false;
@@ -1006,7 +1009,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         (objects[object].retopo_mtoon_export&&objects[object].retopo_mtoon_export->requires_paired_normals()));
     const bool try_editable_float=!variant&&editable_preview&&compiled.emission&&!hdr&&
         compiled.portable_mtoon_bake_frame;
+    const bool retained_toon=field.domain&&!field.domain->topology()->mtoon_uv().empty();
     if(field.source||binding->material.version()!=MToonVersion::V1||
+       (retained_toon&&(field.painted->has_paint_data()||field.painted->baked()))||
        (!variant&&native_mtoon_back_surface(field))||
        (binding->physical_emission&&!float_retopo)||
        (compiled.emission&&!hdr&&!try_editable_float&&!compiled.paired_normal_variant))
@@ -1132,8 +1137,8 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       if(view.image){
         auto &slot=typed.textures[role];
         slot.index=texture(*view.image,view);
-        if(role!=size_t(MToonSlot::Matcap)&&retains_mtoon_sampling(binding.get())){
-          const auto coordinate=retained_paint_sets.at(object);
+        if(role!=size_t(MToonSlot::Matcap)&&(retained_toon||retains_mtoon_sampling(binding.get()))){
+          const auto coordinate=retained_toon?mtoon_coordinate_sets.at(object):retained_paint_sets.at(object);
           if(!attributes.contains("TEXCOORD_"+std::to_string(coordinate)))
             throw std::logic_error("Compiled MToon material lost its retained atlas accessor");
           slot.texcoord=coordinate;

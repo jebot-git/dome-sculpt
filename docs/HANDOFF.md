@@ -207,8 +207,8 @@ worker checks both surface directions after quantization. Standard and
 Editable GLB preserve the transformed normal coordinates on the tested
 deforming meshes. Rigidly skinned faces with compatible planar shape keys
 also export explicit tangents. The blended-skin fixture leaves tangent
-generation to the GLB reader. Animated texture roles and prepared
-source-coordinate domains still need separate support.
+generation to the GLB reader. Prepared source-coordinate domains still need
+separate support.
 [MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
 [Double-sided MToon texture-set repack evidence](validation/mtoon-backface-repack-20261204.json)
 [Deformable MToon texture-set repack evidence](validation/mtoon-deformed-repack-20261204.json)
@@ -231,6 +231,16 @@ view-facing normal on both sides. Native projects and Editable GLB retain
 the exact typed material and paint. The portable preview in Editable GLB
 uses Core PBR. Standard GLB export still requires a legacy material adapter.
 [Legacy MToon normal repack evidence](validation/mtoon-legacy-normal-repack-20261204.json)
+
+Native MToon 0 and 1.0 material repacks now keep the original ordered UVs for
+scrolling, rotation, and animation masks. Rendering and alpha picking use
+that stream. Paint and Core PBR stay on their separate coordinates.
+Standard GLB transfers the original animated UVs and typed roles for the
+unpainted MToon 1.0 fixture. Editable GLB retains the complete project with
+independently painted MToon 0 or 1.0. Portable composition of live source
+animation with static paint, Bake at a chosen animation time, and transfer
+of these UVs to replacement topology remain open.
+[Animated MToon repack evidence](validation/mtoon-animated-repack-20261204.json)
 
 Stationary native MToon 1.0 surfaces can now donate their intrinsic normals
 before their first Bake, including the individual fields of a repacked

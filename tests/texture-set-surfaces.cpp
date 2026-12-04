@@ -1092,14 +1092,6 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
   model.morphs->targets.push_back(std::move(shape));
   model.morph_weights={.45f};
   scene.set_deformation(object,std::move(model));
-  auto animated=scene.snapshot();
-  auto live=*animated.active().material_bindings;
-  live.material.parameters.scroll={.2f,0};
-  check(bind_texture_set_mtoon(animated,object,0,live),"The original donor can animate its authored UVs");
-  const auto animated_before=animated.encode();
-  refuses([&]{assign_texture_set_faces(animated,object,0,std::array<uint64_t,1>{3});},
-          "A moving source still requires live role coordinates when repacking");
-  check(animated.encode()==animated_before,"Refusing animated UVs leaves the complete posed project exact");
  }
  scene.save(directory/"mtoon-repack-source.dsculpt");
  const auto original=scene.encode();

@@ -139,6 +139,7 @@ RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const Pa
     const std::shared_ptr<const SourceMaterialBindings> &primary_binding,
     const TextureSetCollection &, std::shared_ptr<const Mesh> replacement,
     std::span<const TextureSetId> assignments, RetopoTransferBudget &, const RetopoFieldProjector &,
-    const PolygonRender *polygon = nullptr,std::vector<std::array<float,2>> tangent_uv = {});
+    const PolygonRender *polygon = nullptr,std::vector<std::array<float,2>> tangent_uv = {},
+    std::vector<std::array<float,2>> mtoon_uv = {});
 
 } // namespace dome::detail

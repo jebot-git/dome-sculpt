@@ -16,6 +16,7 @@ public:
   const std::shared_ptr<const TextureMaps>&textures()const noexcept{return maps_;}
   const TextureSetView&field()const{return plan_->fields()[field_];}
   const TextureSetDraw&draw()const{return plan_->draws()[field_];}
+  std::span<const std::array<float,2>> mtoon_uv()const noexcept;
   uint32_t logical_corner(size_t packed_corner,bool reversed)const;
   void authenticate(const SurfaceRange&)const;
 private:

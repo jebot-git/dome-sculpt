@@ -34,6 +34,9 @@ public:
   std::span<const std::array<float,2>> tangent_uv()const noexcept{
     return tangent_uv_.empty()?std::span<const std::array<float,2>>(geometry_->uv):tangent_uv_;
   }
+  // Authored MToon UVs keep their original axes and animation origin. They
+  // share the current REST vertex domain with the separate writable atlas.
+  std::span<const std::array<float,2>> mtoon_uv()const noexcept{return mtoon_uv_;}
 private:
   friend struct detail::TextureSetAccess;
   friend struct detail::native_weight_retention_impl::Counter;
@@ -42,7 +45,7 @@ private:
   TextureSetTopology(const TextureSetTopology&)=default;
   std::shared_ptr<const Mesh> geometry_;
   std::vector<uint64_t> faces_,corners_;
-  std::vector<std::array<float,2>> tangent_uv_;
+  std::vector<std::array<float,2>> tangent_uv_,mtoon_uv_;
   bool polygon_ids_=false;
 };
 // Set membership is an exact subset of the full logical triangle sequence.

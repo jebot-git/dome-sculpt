@@ -96,6 +96,7 @@ struct TextureSetExport {
  std::vector<SourceMorphChannels> morph_channels;
   std::vector<std::array<float,2>>paint_coordinates,normal_coordinates;
   std::vector<std::array<float,2>>core_normal_coordinates;
+  std::vector<std::array<float,2>>mtoon_coordinates;
   std::vector<TextureSetExportField> fields;
   PortableRetopoNormal core_normal;
   size_t working_bound=0;

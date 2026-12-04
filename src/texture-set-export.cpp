@@ -1634,6 +1634,10 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
  charge(bytes,count,2*sizeof(Vec3)+sizeof(std::array<float,2>)+sizeof(Tangent)+3*sizeof(uint32_t)+1,limits.maximum_bytes);
  if(!plan->colors().empty())charge(bytes,count,sizeof(PolygonRgba),limits.maximum_bytes);
  charge(bytes,count,10*sizeof(void*)+14*sizeof(uint32_t),limits.maximum_bytes);
+ if(!plan->collection()->topology()->mtoon_uv().empty()){
+  charge(bytes,count,2*sizeof(std::array<float,2>),limits.maximum_bytes);
+  charge(work,count,4,limits.maximum_work);
+ }
  if(std::ranges::any_of(plan->fields(),[](const auto &field){
       return needs_core_normal_coordinates(intrinsic_core_normal(field));
     })){
@@ -2922,6 +2926,8 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  // actual vertex and role-specific frame bits in every necessary split.
  const bool canonical_frames=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&field){return !field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();});
  const auto basis_uv=plan->collection()->topology()->tangent_uv();
+ const auto mtoon_uv=plan->collection()->topology()->mtoon_uv();
+ if(!mtoon_uv.empty())out.mtoon_coordinates.reserve(count);
  auto frames=canonical_frames?tangent_corners(rest,basis_uv,limits.cancelled):std::vector<Tangent>{};
  if(placement)for(size_t c=0;c<frames.size();++c){
   if((c&1023)==0)stop(limits);
@@ -2942,7 +2948,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   const auto portable=field.source?std::optional<PortableTextureSetField>(portable_texture_set_field(field,world,work,limits)):std::nullopt;
   // Morph normals can be shared across material edges. Certify the full
   // normal neighbourhood before publishing explicit tangents for the range.
-  const auto typed_frames=!canonical&&!field.source&&(static_geometry||positive_similarity(render_world))?
+  const auto typed_frames=mtoon_uv.empty()&&!canonical&&!field.source&&(static_geometry||positive_similarity(render_world))?
       portable_mtoon_derivative_frames(render_mesh,field,render_world,limits,has_morphs):std::nullopt;
   const bool typed_tangents=!normal_variant&&typed_frames&&(static_geometry||portable_fixed_tangent_deformation(*input.deformation,rest,limits,[&](size_t first){
    const auto &corners=typed_frames->triangles[first/3];
@@ -3034,6 +3040,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
     if(source)out.paint_coordinates.push_back(paint);
     if(normal_coordinates)out.normal_coordinates.push_back(role);
     if(core_coordinates)out.core_normal_coordinates.push_back(core_uv);
+    if(!mtoon_uv.empty())out.mtoon_coordinates.push_back(mtoon_uv[vertex]);
     if(has_morphs&&canonical_frames)tangent_corners_by_vertex.push_back(canonical?logical:UINT32_MAX);
    }
    mesh.indices.push_back(id);

@@ -14,6 +14,7 @@ vec3 dome_preview_positive_finite(vec3 value){
 bvec3 overflow=bvec3(isinf(value.x)&&value.x>0.,isinf(value.y)&&value.y>0.,isinf(value.z)&&value.z>0.);
 return mix(value,vec3(uintBitsToFloat(0x7f7fffffu)),overflow);}
 uniform vec4 mt[12];uniform vec2 mt_offset[16],mt_scale[16];uniform float mt_rotation[16],mt_time;
+uniform int mt_original_uv;
 uniform vec3 mt_camera_up,mt_camera_forward;uniform float mt_aspect;
 uniform vec3 mt_pbr_x[2],mt_pbr_y[2];
 uniform sampler2D tex0,tex1,tex2,tex3,tex4,tex5,tex6,tex7,tex8,tex9,tex10,tex11,tex12,tex13,tex15;
@@ -31,7 +32,7 @@ return a;}
 vec2 mt_uv(int r,vec2 a,vec2 b,vec3 N,vec3 V,float mask,vec4 uv23,vec4 uv45,vec4 uv67){
 if(r==11||mt_derived[r]!=0)return a;
 if(r>=14){int k=r-14;return vec2(dot(mt_pbr_x[k],vec3(a,1)),dot(mt_pbr_y[k],vec3(a,1)));}
-int s=r==12?0:r==13?3:r;vec2 q=s==5?dome_mtoon_matcap_uv(N,V,mt_camera_up):mt_coordinate(mt_coord[s],a,b,uv23,uv45,uv67);
+int s=r==12?0:r==13?3:r;vec2 q=s==5?dome_mtoon_matcap_uv(N,V,mt_camera_up):mt_coordinate(mt_original_uv==1?1:mt_coord[s],a,b,uv23,uv45,uv67);
 int transform=mt[8].x<.5?0:s;
 return dome_mtoon_uv(mt,q,mt_offset[transform],mt_scale[transform],mt_rotation[transform],s==5,s==8,s==7,mt_time,mask);}
 )GLSL";
@@ -119,7 +120,7 @@ return coverage>1e-8?sum/coverage:vec3(0,0,1);
 vec2 mt_fragment_uv(int role,vec2 a,vec2 b,vec3 N,vec3 V,float mask){
 return mt_uv(role,a,b,N,V,mask,source_uv23,source_uv45,source_uv67);}
 vec2 mt_original_emission_uv(vec2 a,vec2 b,vec3 N,vec3 V,float mask){
-int transform=mt[8].x<.5?0:3;vec2 q=mt_coordinate(mt_coord[3],a,b,source_uv23,source_uv45,source_uv67);
+int transform=mt[8].x<.5?0:3;vec2 q=mt_coordinate(mt_original_uv==1?1:mt_coord[3],a,b,source_uv23,source_uv45,source_uv67);
 return dome_mtoon_uv(mt,q,mt_offset[transform],mt_scale[transform],mt_rotation[transform],false,false,false,mt_time,mask);}
 vec3 mt_source_normal(vec3 encoded){
 vec3 N=dome_mtoon_unit(source_n);bool legacy=mt[8].x<.5;

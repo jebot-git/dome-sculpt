@@ -11,6 +11,7 @@
 #include "dome/emission-native.hpp"
 #include "dome/texture-sets.hpp"
 #include "dome/import-image.hpp"
+#include "dome/import.hpp"
 #include "../src/gltf-document.hpp"
 #include "../src/texture-set-paint-access.hpp"
 #include "mtoon-painted-set-fixture.hpp"
@@ -91,6 +92,192 @@ void native_texture_sets(SurfaceRenderer &renderer){
  check(close(at(pbr,23,33),{0,0,255,255})&&close(at(pbr,77,33),{255,0,0,255}),
        "Core PBR preview switches only the typed range's visible result");
  check(doc.copy_scene().encode()==scene.encode(),"Preview selection preserves exact authored MToon data");
+}
+
+void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::filesystem::path &directory={}){
+ Mesh mesh;
+ for(uint32_t face=0;face<3;++face){
+  const float x=.66f*(float(face)-1);
+  mesh.positions.insert(mesh.positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x,.24f,0}});
+  mesh.normals.insert(mesh.normals.end(),3,{0,0,1});
+  mesh.uv.insert(mesh.uv.end(),{{.12f,.14f},{.88f,.14f},{.52f,.86f}});
+  mesh.indices.insert(mesh.indices.end(),{face*3,face*3+1,face*3+2});
+ }
+ auto base=std::make_shared<Image>(Image{16,16,std::vector<uint8_t>(16*16*4)});
+ auto mask=std::make_shared<Image>(*base);
+ auto normal=std::make_shared<Image>(*base);
+ for(size_t p=0;p<16*16;++p){
+  const auto x=uint8_t(p%16),y=uint8_t(p/16);
+  const std::array<uint8_t,4> color{uint8_t(36+x*12),uint8_t(48+y*11),90,uint8_t(x<7?0:255)};
+  const std::array<uint8_t,4> speed{uint8_t(70+y*8),0,uint8_t(130+x*7),255};
+  const std::array<uint8_t,4> bump{uint8_t(130+x*6),uint8_t(100+y*3),239,255};
+  std::copy(color.begin(),color.end(),base->rgba.begin()+p*4);
+  std::copy(speed.begin(),speed.end(),mask->rgba.begin()+p*4);
+  std::copy(bump.begin(),bump.end(),normal->rgba.begin()+p*4);
+ }
+ Scene scene;
+ const auto object=scene.active().id;
+ std::array<TextureSetInitialField,3> fields;
+ for(auto &field:fields){field.resolution=64;field.material=white();}
+ initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,2});
+ using Json=nlohmann::json;
+ const Json affine={{"offset",{.11f,-.03f}},{"scale",{-.88f,.92f}},{"rotation",.25f},{"texCoord",0}};
+ const Json role={{"index",0},{"extensions",{{"KHR_texture_transform",affine}}}};
+ const Json mtoon={{"specVersion","1.0"},{"shadeMultiplyTexture",role},
+                   {"uvAnimationMaskTexture",{{"index",2}}},{"uvAnimationScrollXSpeedFactor",.46f},
+                   {"uvAnimationRotationSpeedFactor",.73f}};
+ for(TextureSetId slot=0;slot<2;++slot){
+  SourceMaterialBindings binding;
+  binding.material=legacy?MToonMaterial::from_vrm0({
+      {"shader","VRM/MToon"},{"keywordMap",{{"_NORMALMAP",true}}},
+      {"textureProperties",{{"_MainTex",0},{"_ShadeTexture",0},{"_BumpMap",1},
+                            {"_UvAnimMaskTexture",2},{"_EmissionMap",0}}},
+      {"floatProperties",{{"_BlendMode",1},{"_UvAnimScrollX",.46f},{"_UvAnimRotation",.12f}}},
+      {"vectorProperties",{{"_MainTex",{.81f,-.03f,-.88f,.92f}},{"_EmissionColor",{.4f,.3f,.2f,1}}}}
+    },3):MToonMaterial::from_vrm1({
+      {"alphaMode","MASK"},{"pbrMetallicRoughness",{{"baseColorTexture",role}}},
+      {"normalTexture",{{"index",1},{"scale",.8f}}},{"emissiveFactor",{.4f,.3f,.2f}},
+      {"emissiveTexture",role},
+      {"extensions",{{"VRMC_materials_mtoon",mtoon}}}
+    },3);
+  for(auto id:{MToonSlot::Base,MToonSlot::Shade,MToonSlot::Emission})binding.roles[size_t(id)].image=base;
+  binding.roles[size_t(MToonSlot::Normal)].image=normal;
+  binding.roles[size_t(MToonSlot::UvMask)].image=mask;
+  for(auto &view:binding.roles){
+   view.wrap_s=GL_REPEAT;view.wrap_t=GL_MIRRORED_REPEAT;
+   view.min_filter=view.mag_filter=GL_LINEAR;
+  }
+  const auto &native=fields[slot].material;
+  binding.native_reference={native.color,native.emissive,int(native.alpha),native.alpha_cutoff,native.double_sided};
+  check(bind_texture_set_mtoon(scene,object,slot,binding),"Bind scrolling, rotating and masked MToon surface roles");
+ }
+ DeformationState deformed(mesh);
+ Skeleton skeleton;
+ Bone root,tip;
+ root.name="Root";tip.name="Tip";tip.parent=0;tip.rest.translation={.1f,0,0};
+ skeleton.bones={root,tip};
+ deformed.skeleton=std::move(skeleton);
+ deformed.pose={root.rest,tip.rest};deformed.pose[1].rotation=Quat{1,.05f,.08f,0}.unit();
+ deformed.skin=SkinWeights{};
+ deformed.morphs=MorphSet(mesh);
+ MorphTarget shape;shape.name="Bend";
+ for(size_t v=0;v<mesh.positions.size();++v){
+  const float weight=.2f+float(v)*.06f;
+  deformed.skin->vertices.push_back({{0,1-weight},{1,weight}});
+  shape.delta.push_back({0,.01f*float(v%3),.03f*float((v+1)%3)});
+ }
+ deformed.morphs->targets.push_back(std::move(shape));deformed.morph_weights={.5f};
+ scene.set_deformation(object,std::move(deformed));
+ if(!directory.empty()){
+  std::filesystem::create_directories(directory);
+  scene.save(directory/"animated-source.dsculpt");
+ }
+ const auto before=scene.encode();
+ Document doc;
+ doc.replace(Scene::decode(before));
+ check(doc.wait_mesh()&&doc.frame().state->error.empty(),"Cold animated material sets publish the posed source");
+ const auto source=doc.frame().surface;
+ doc.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(doc.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the clear overlapping face for a material UV repack");
+ doc.texture_set_action(SpatialCommand::TextureAssign);
+ check(doc.wait_asset()&&doc.wait_mesh(),"The active Material Assign runs the repack worker");
+ if(!doc.frame().state->error.empty())throw std::runtime_error(doc.frame().state->error);
+ const auto assigned=doc.copy_scene();
+ const auto &sets=*assigned.active().texture_sets;
+ const auto retained=sets.topology()->mtoon_uv();
+ const auto &packed=*sets.topology()->geometry();
+ check(packed.uv!=mesh.uv&&sets.triangle_sets()[2]==0&&retained.size()==packed.positions.size(),
+       "Material assignment publishes a new canvas and one shared authored UV stream");
+ for(size_t corner=0;corner<mesh.indices.size();++corner)
+  check(retained[packed.indices[corner]]==mesh.uv[mesh.indices[corner]],"Each logical corner keeps exact animated UV authority");
+ const auto encoding=assigned.encode();
+ check(Scene::decode(encoding).encode()==encoding&&doc.undo()&&doc.copy_scene().encode()==before&&
+       doc.redo()&&doc.copy_scene().encode()==encoding,"Cold load and one-step history preserve the exact animated material state");
+ auto corrupt=encoding;
+ for(auto &entry:corrupt.at("texture_set_geometry").at("topologies"))if(entry.contains("mtoon_uv"))
+  entry.at("mtoon_uv").get_binary().resize(8);
+ check(rejects([&]{(void)Scene::decode(corrupt);}),"A retained UV stream with foreign vertex count fails native loading");
+ const auto compare=[&](const Pixels &a,const Pixels &b){
+  for(int y=39;y<57;++y)for(int x=7;x<57;++x)
+   if(!close(at(a,x,y),at(b,x,y),2))return false;
+  return true;
+ };
+ MaterialSurfaceQuery original_query(source->mesh,source->ranges);
+ Document cold;
+ cold.replace(Scene::decode(encoding));
+ cold.shading(false);
+ check(cold.wait_mesh()&&cold.frame().state->error.empty(),"The cold project can start in Core PBR view");
+ (void)draw(renderer,cold.frame().surface);
+ cold.shading(true);
+ check(cold.wait_mesh()&&cold.frame().state->error.empty(),"MToon view restores its independent animated coordinates");
+ const auto repacked=cold.frame().surface;
+ MaterialSurfaceQuery repacked_query(repacked->mesh,repacked->ranges);
+ Pixels first;
+ bool moving=false,hit=false,miss=false;
+ for(const double time:{0.,.48,1.10}){
+  renderer.set_frame_time(time);
+  const auto expected=draw(renderer,source);
+  const auto current=draw(renderer,repacked);
+  check(compare(expected,current),"Real OpenGL matches the original shading and alpha at this animation time");
+  if(first.empty())first=current;
+  else moving|=!compare(first,current);
+  for(float x:{-.77f,-.70f,-.64f,-.58f,-.15f,-.07f,.03f,.12f}){
+   const auto before=original_query.raycast({x,-.08f,2},{0,0,-1},10,time);
+   const auto after=repacked_query.raycast({x,-.08f,2},{0,0,-1},10,time);
+   check(bool(before)==bool(after),"Time-aware material picking agrees before and after the animated repack");
+   hit|=bool(after);miss|=!after;
+  }
+ }
+ check(moving&&hit&&miss,"The original and repacked materials genuinely animate their shading and alpha masks");
+ if(!directory.empty()){
+  doc.save(directory/"animated-repacked.dsculpt");
+  if(!legacy){
+   const auto path=directory/"animated-repacked.glb";
+   doc.export_asset(path).get();
+   ImportLimits keep;keep.mode=ImportMode::PreserveGltf;
+   const auto portable=import_mesh(path,keep);
+   for(const auto index:portable.meshes.front().primitives){
+    const auto &primitive=portable.primitives[index];
+    check(primitive.uv1.size()==primitive.mesh.uv.size()&&primitive.tangents.empty(),
+          "Standard GLB transfers the independent animated coordinate stream and runtime tangent policy");
+    const auto &material=portable.materials[primitive.material];
+    check(material.color_texcoord==1&&material.normal_texcoord==1&&material.emissive_texcoord==1,
+          "The independent GLB reader uses the authored stream for all exported surface roles");
+   }
+  }
+ }
+ const auto stroke=[](PaintedMesh &paint,Material &){
+   PaintSettings settings;settings.color={.05f,.6f,.2f,1};settings.front_only=false;
+   Brush brush;brush.from=brush.to={0,-.08f,0};brush.radius=.14f;brush.strength=1;
+   paint.begin_stroke();paint.stamp(brush,settings);return paint.end_stroke();
+ };
+ auto painted=assigned.snapshot();
+ check(edit_texture_set(painted,object,1,stroke),"The repacked field can paint its own stable canvas");
+ cold.replace(painted);
+ check(cold.wait_mesh()&&cold.frame().state->error.empty(),"The animated typed preview presents the edited paint layer");
+ for(const double time:{0.,.48,1.10}){
+  renderer.set_frame_time(time);
+  const auto result=draw(renderer,cold.frame().surface);
+  check(at(result,48,44)[3]==255,"Opaque paint stays over the same point during source animation");
+ }
+ if(!directory.empty()){
+  const auto editable=directory/"animated-painted-editable.glb";
+  cold.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  check(Scene::load(editable).encode()==painted.encode(),"Editable GLB reopens exact live animation, paint and current UVs");
+ }
+ auto existing=scene.snapshot();
+ check(edit_texture_set(existing,object,1,stroke)&&
+       assign_texture_set_faces(existing,object,0,std::array<uint64_t,1>{3})&&
+       texture_set_view(existing.active(),1).painted->has_paint_data(),
+       "Material reassignment transfers a pre-existing editable layer on the retained field");
+ cold.replace(existing);
+ check(cold.wait_mesh()&&cold.frame().state->error.empty(),"The transferred layer and animated shader publish together");
+ for(const double time:{0.,.48,1.10}){
+  renderer.set_frame_time(time);
+  const auto result=draw(renderer,cold.frame().surface);
+  check(at(result,48,44)[3]==255,"Transferred paint stays opaque on the same posed point");
+ }
+ renderer.set_frame_time(0);
 }
 
 void verify_float_filter(const EmissionInterchangeImage &exr,const Image &portable,
@@ -736,7 +923,18 @@ void painted_texture_sets(SurfaceRenderer &renderer,const std::filesystem::path 
 }
 int main(int argc,char**argv)try{
  NativeGraphics graphics;std::string device=reinterpret_cast<const char*>(glGetString(GL_RENDERER));std::cout<<"GPU "<<device<<'\n';check(argc<2||std::string(argv[1])!="--hardware"||(device.find("llvmpipe")==std::string::npos&&device.find("softpipe")==std::string::npos),"Production renderer runs on requested hardware");
- if(argc>=2&&std::string(argv[1])=="--texture-sets"){Fbo test;SurfaceRenderer renderer;native_texture_sets(renderer);std::cout<<"PASS "<<checks<<" native MToon texture-set graphics checks\n";return 0;}
+ if(argc>=2&&std::string(argv[1])=="--texture-sets"){
+  Fbo test;SurfaceRenderer renderer;
+  native_texture_sets(renderer);animated_texture_sets(renderer,false);animated_texture_sets(renderer,true);
+  std::cout<<"PASS "<<checks<<" native MToon texture-set graphics checks\n";return 0;
+ }
+ if(argc==3&&std::string(argv[1])=="--animated-texture-sets"){
+  Fbo test;SurfaceRenderer renderer;
+  const std::filesystem::path directory(argv[2]);
+  animated_texture_sets(renderer,false,directory/"mtoon1");
+  animated_texture_sets(renderer,true,directory/"mtoon0");
+  std::cout<<"PASS "<<checks<<" animated texture-set graphics checks\n";return 0;
+ }
  if(argc==3&&std::string(argv[1])=="--resized-texture-set"){
   Fbo test;
   SurfaceRenderer renderer;

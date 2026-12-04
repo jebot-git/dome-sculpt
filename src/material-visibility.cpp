@@ -324,6 +324,18 @@ struct Visibility {
     if (toon) {
       auto coordinate = [&](MToonSlot role) {
         auto &slot = toon->textures[size_t(role)];
+        if(const auto &proof=range.texture_set_proof;proof){
+          const auto retained=proof->mtoon_uv();
+          if(!retained.empty()){
+            std::array<float,2> result{};
+            const auto vertices=proof->geometry_layout()->vertices();
+            for(size_t k=0;k<3;++k){
+              const auto q=retained[vertices[m.indices[first+k]-range.first_vertex]];
+              result[0]+=q[0]*bary[k];result[1]+=q[1]*bary[k];
+            }
+            return result;
+          }
+        }
         return slot.index>=0?uv(m,triangle,bary,mtoon_coordinate(slot,7)):primary;
       };
       auto mask_uv = mtoon_uv(*toon, MToonSlot::UvMask, coordinate(MToonSlot::UvMask), seconds);

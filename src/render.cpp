@@ -163,7 +163,7 @@ struct SurfaceRenderer::TextureState {
     std::array<bool,4> packed_srgb{true,true,true,false};
     MToonSourcePacks::Inputs packed_inputs;
     std::shared_ptr<const detail::PaintOverlayPacket> overlay;
-    bool derived=false,shade_alias=false,baked_normal=false,native_emission=false,back_normal=false;
+    bool derived=false,shade_alias=false,baked_normal=false,native_emission=false,back_normal=false,retained_uv=false;
   };
   static bool native_float(const Material &material,const TextureMaps *maps,
       const SourceMaterialBindings *binding) noexcept {
@@ -555,8 +555,19 @@ struct SurfaceRenderer::TextureState {
       if(range.source_normal_only && ((typed && typed->parameters.normal_enabled && typed->parameters.normal_scale!=0 && typed->textures[size_t(MToonSlot::Normal)].index>=0) ||
           (!typed && maps && maps->source_maps && maps->source_maps->normal.image && maps->source_maps->normal_scale!=0)))
         throw std::invalid_argument("Normal-mapped source material requires retained tangent authority");
+      const auto &proof=range.texture_set_proof;
+      const auto mtoon_uv=proof?proof->mtoon_uv():std::span<const std::array<float,2>>{};
+      if(!mtoon_uv.empty()&&geometry_changed){
+        const auto vertices=proof->geometry_layout()->vertices();
+        if(next_uv1.empty())next_uv1.resize(count);
+        for(size_t corner=range.first;corner<range.first+range.count;++corner){
+          const auto id=mesh.mesh.indices[corner];
+          next_uv1[id]=mtoon_uv[vertices[id-range.first_vertex]];
+        }
+      }
       if(typed){
         Toon toon;toon.appearance=range.appearance;toon.source=range.material_bindings;toon.material=*typed;
+        toon.retained_uv=!mtoon_uv.empty();
         // This packet was authenticated against the actual native paint/domain
         // above. Its color is already in maps; it carries emission only here.
         toon.native_emission=native_float(range);
@@ -1179,6 +1190,7 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     glUniform2fv(glGetUniformLocation(program_,"mt_offset[0]"),16,offsets.data());glUniform2fv(glGetUniformLocation(program_,"mt_scale[0]"),16,scales.data());glUniform1fv(glGetUniformLocation(program_,"mt_rotation[0]"),16,rotations.data());glUniform3fv(glGetUniformLocation(program_,"mt_pbr_x[0]"),2,pbrx.data());glUniform3fv(glGetUniformLocation(program_,"mt_pbr_y[0]"),2,pbry.data());
     glUniform3fv(glGetUniformLocation(program_,"mt_effective_emission"),1,effective_emission.data());
     glUniform1i(glGetUniformLocation(program_,"mt_overlay"),t.native_emission?(t.overlay?2:3):int(bool(t.overlay)));
+    glUniform1i(glGetUniformLocation(program_,"mt_original_uv"),t.retained_uv);
     glUniform1f(glGetUniformLocation(program_,"mt_emission_strength"),emission_strength);
     glUniform1i(glGetUniformLocation(program_,"mt_absolute_background"),background!=textures_->physical_backgrounds.end());
     if(background!=textures_->physical_backgrounds.end())glUniform3fv(glGetUniformLocation(program_,"mt_background"),1,background->second.data());

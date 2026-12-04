@@ -1,0 +1,146 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native MToon 0 and 1.0 material reassignment on three independent, overlapping UV0 fields. Blended skinning and a bending shape key are active. Ordered original UVs preserve moving Base, Shade, Normal and Emission, with rotation, scroll, and a spatially varying animation mask. Real OpenGL checks shaded color and alpha at three times. Picking follows the same animation, while transferred and new paint stay on the writable atlas. Cold native load and Editable GLB retain exact authoring state.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 121,
+    "Intel UHD 770 scoped controls": 121,
+    "viewport and picking timestamps in seconds": [
+      0.0,
+      0.48,
+      1.1
+    ],
+    "alpha picking samples per version": 24,
+    "compared viewport region per version and time": {
+      "width": 50,
+      "height": 18,
+      "allowed RGBA byte difference": 2
+    },
+    "CTest passes": [
+      "dome-sculpt-texture-set-export",
+      "dome-sculpt-texture-set-surfaces",
+      "mtoon-baked-texture-sets",
+      "mtoon-painted-texture-sets",
+      "mtoon-render",
+      "mtoon-texture-sets",
+      "mtoon-visibility",
+      "native-paired-bake-donor",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-bounded",
+      "retopology-mtoon-detached",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-v0",
+      "retopology-remesh-mtoon-affine",
+      "retopology-remesh-mtoon-plain",
+      "retopology-remesh-mtoon-v0",
+      "texture-set-repack-linked-vrm1"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "mtoon0/animated-painted-editable.glb": "4339f828ce27e5a8e845e8e9f71d2e7f9856680a53b7569cb33c36fc553f4b20",
+    "mtoon0/animated-repacked.dsculpt": "151b189e4e1c0f306c0918c8709c2a4b077736b3f466e1cb38f23a782597ec3e",
+    "mtoon0/animated-source.dsculpt": "b685142c3187c00c35848573c3fdec923b3b8a25dc304c2c78d91cc49730c831",
+    "mtoon1/animated-painted-editable.glb": "9df5344cbe2cbcb68381d81c2edbc44f67dda4df629da10cae5b8890d7da781f",
+    "mtoon1/animated-repacked.dsculpt": "831959f533dba1ae3cb707282aa0cc773faa81772770cde5b6f00e1f44513b9b",
+    "mtoon1/animated-repacked.glb": "baf313a3027e51aab3835e01da32a59fded148ecb50bc1a07ce0d361c4054fe1",
+    "mtoon1/animated-source.dsculpt": "2be26eaf4e25c21a6ea46903b85b7e03df46055fb4877309f5a941e678e78fa5"
+  },
+  "portable_MToon_1": {
+    "independently_parsed_materials": [
+      {
+        "texture_coordinate": 1,
+        "uv_scroll_x": 0.46000000834465027,
+        "uv_rotation": 0.7300000190734863,
+        "base_transform": {
+          "offset": [
+            0.10999999940395355,
+            -0.029999999329447746
+          ],
+          "rotation": 0.25,
+          "scale": [
+            -0.8799999952316284,
+            0.9200000166893005
+          ],
+          "texCoord": 1
+        }
+      },
+      {
+        "texture_coordinate": 1,
+        "uv_scroll_x": 0.46000000834465027,
+        "uv_rotation": 0.7300000190734863,
+        "base_transform": {
+          "offset": [
+            0.10999999940395355,
+            -0.029999999329447746
+          ],
+          "rotation": 0.25,
+          "scale": [
+            -0.8799999952316284,
+            0.9200000166893005
+          ],
+          "texCoord": 1
+        }
+      }
+    ],
+    "scope": "Standard GLB transfers the two unpainted MToon 1.0 fields and their normal, Base, Shade, Emission and animation-mask assignments. The independent parse confirms their original transform and animation speeds. Editable GLB embeds the exact painted Scene."
+  },
+  "Khronos_glTF_validator": {
+    "mtoon0/animated-painted-editable.glb": {
+      "errors": 0,
+      "warnings": 0,
+      "warning_codes": []
+    },
+    "mtoon1/animated-painted-editable.glb": {
+      "errors": 0,
+      "warnings": 1,
+      "warning_codes": [
+        "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE"
+      ]
+    },
+    "mtoon1/animated-repacked.glb": {
+      "errors": 0,
+      "warnings": 2,
+      "warning_codes": [
+        "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE"
+      ]
+    }
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 121,
+    "instrumented_host_units": [
+      "src/export.cpp",
+      "src/material-visibility.cpp",
+      "src/render.cpp",
+      "src/retopo-authoring.cpp",
+      "src/texture-set-archive.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-sets.cpp",
+      "tests/mtoon-render.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 1248 bytes across 9 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. Offscreen compositor captures and the native Wayland workflow completed.",
+    "checks_passed": 6,
+    "accepted_MToon_1_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_MToon_1_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic controller input. Physical headset qualification remains open."
+  }
+}

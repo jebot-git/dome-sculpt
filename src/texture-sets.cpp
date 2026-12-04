@@ -185,9 +185,13 @@ struct TextureSetAccess {
   return original;
  }
  static std::shared_ptr<TextureSetCollection>initial(std::shared_ptr<const Mesh> mesh,std::span<const TextureSetId>assignments,
-      const PolygonRender *polygon=nullptr,std::vector<std::array<float,2>> tangent_uv={}){
+      const PolygonRender *polygon=nullptr,std::vector<std::array<float,2>> tangent_uv={},
+      std::vector<std::array<float,2>> mtoon_uv={}){
   auto t=std::shared_ptr<TextureSetTopology>(new TextureSetTopology);t->geometry_=std::move(mesh);
   t->tangent_uv_=std::move(tangent_uv);
+  if(!mtoon_uv.empty()&&mtoon_uv.size()!=t->geometry_->positions.size())
+   throw std::invalid_argument("Retained MToon coordinates differ from the replacement vertices");
+  t->mtoon_uv_=std::move(mtoon_uv);
   t->faces_.reserve(assignments.size());t->corners_.reserve(t->geometry_->indices.size());
   if(polygon){
    if(polygon->triangle_faces.size()!=assignments.size()||polygon->corners.size()!=t->geometry_->positions.size())
@@ -222,13 +226,15 @@ struct TextureSetAccess {
      const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
      std::shared_ptr<const Mesh> mesh, std::span<const TextureSetId> assignments,
      RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon,
-     std::vector<std::array<float,2>> tangent_uv) {
+     std::vector<std::array<float,2>> tangent_uv,std::vector<std::array<float,2>> mtoon_uv) {
    if (!old.primary_->matches(primary->mesh_owner()) ||
        assignments.size() != mesh->indices.size() / 3)
      throw std::invalid_argument("Retopology material assignments lost their genuine triangle domain");
    budget.reserve(assignments.size(), 4 * sizeof(uint64_t) + 2 * sizeof(uint32_t));
    budget.work(assignments.size() * (old.additional_.size() + 2));
-   auto next = initial(std::move(mesh), assignments,polygon,std::move(tangent_uv));
+   if(!old.topology_->mtoon_uv().empty()&&mtoon_uv.empty())
+    throw std::invalid_argument("Geometry transfer needs the retained MToon animation coordinates");
+   auto next = initial(std::move(mesh),assignments,polygon,std::move(tangent_uv),std::move(mtoon_uv));
    next->active_ = old.active_;
    next->next_ = old.next_;
    next->primary_ = domain(next->topology_, 0, next->slots_);
@@ -294,9 +300,9 @@ RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const Pa
     const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
     std::shared_ptr<const Mesh> replacement, std::span<const TextureSetId> assignments,
     RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon,
-    std::vector<std::array<float,2>> tangent_uv) {
+    std::vector<std::array<float,2>> tangent_uv,std::vector<std::array<float,2>> mtoon_uv) {
   return TextureSetAccess::project_retopology(primary, primary_material,primary_recipe,primary_binding,old,std::move(replacement),
-                                              assignments, budget, project,polygon,std::move(tangent_uv));
+                                              assignments,budget,project,polygon,std::move(tangent_uv),std::move(mtoon_uv));
 }
 void stage_texture_set_bake(SculptObject &target,
     const std::shared_ptr<const TextureSetCollection> &membership,
@@ -575,6 +581,13 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const auto &sets=*source.texture_sets;
  const auto &mesh=source.painted->mesh();
  const bool deformable=source.deformation&&(source.deformation->skin||source.deformation->morphs);
+ const auto animated_toon=[](const auto &field){
+  const auto &binding=field.material_bindings;
+  return binding&&binding->has_mtoon&&(binding->material.parameters.scroll!=std::array<float,2>{}||
+                                     binding->material.parameters.rotation_speed!=0);
+ };
+ const bool retain_toon_uv=!sets.topology()->mtoon_uv().empty()||animated_toon(source)||
+     std::ranges::any_of(sets.additional(),animated_toon);
  const auto native_field=[](const TextureSetView &field) {
   return (field.material_bindings||!field.material.toon)&&detail::texture_set_layer_editable(field);
  };
@@ -597,13 +610,13 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
       (keeps_normal_bake(texture_set_view(source,0))||std::ranges::any_of(sets.additional(),[&](const auto &field){
        return keeps_normal_bake(texture_set_view(source,field.id));
       })));
- const bool remap_vertices=source.deformation||preserve_normal_basis;
+ const bool remap_vertices=source.deformation||preserve_normal_basis||retain_toon_uv;
  const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
  const auto needs_uniform_charts=[&](const auto &field){
   const auto &maps=field.painted->source_maps();
   if(maps&&maps->normal.image)return true;
   const auto *binding=field.material_bindings.get();
-  return binding&&binding->roles[size_t(MToonSlot::Normal)].image&&
+  return !retain_toon_uv&&binding&&binding->roles[size_t(MToonSlot::Normal)].image&&
          (deformable||detail::mtoon_bake_backfaces(binding,field.material));
  };
  const bool uniform_charts=needs_uniform_charts(source)||std::ranges::any_of(sets.additional(),needs_uniform_charts);
@@ -742,11 +755,23 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
  }
  detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis,uniform_charts);
+ std::vector<std::array<float,2>> mtoon_uv;
+ if(retain_toon_uv){
+  const auto retained=sets.topology()->mtoon_uv();
+  const auto original=retained.empty()?std::span<const std::array<float,2>>(mesh.uv):retained;
+  budget.reserve(source_vertices.size(),sizeof(original.front()));
+  budget.work(source_vertices.size());
+  mtoon_uv.reserve(source_vertices.size());
+  for(auto vertex:source_vertices){
+   if((mtoon_uv.size()&1023)==0)stop(limits);
+   mtoon_uv.push_back(original[vertex]);
+  }
+ }
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,
      [&](const TextureSetView &field,const auto &domain){
       return detail::reproject_retopology_field(field,domain,projection);
-     },derivative?&*derivative:nullptr,std::move(tangent_uv));
+     },derivative?&*derivative:nullptr,std::move(tangent_uv),std::move(mtoon_uv));
  stop(limits);
  const auto original_name=text::utf8_prefix(source.name,224)+" (before UV repack)";
  std::shared_ptr<const PolygonOrigin> original_link;

@@ -166,8 +166,10 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
   return !object.appearance&&!object.material_bindings;
  }
  if(!object.mesh_active||!object.painted)return false;
- const auto eligible=[](const auto &field){
+ const bool retained_toon=!object.texture_sets->topology()->mtoon_uv().empty();
+ const auto eligible=[&](const auto &field){
   if(field.domain->triangles().empty())return true;
+  if(retained_toon&&field.material_bindings&&field.material_bindings->has_mtoon)return false;
   if(field.source)return field.source->source_preview()&&
       field.material_bindings&&!field.material_bindings->has_mtoon;
   if(has_native_paired_bake(field.painted.get()))

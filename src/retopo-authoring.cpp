@@ -262,8 +262,13 @@ detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetVi
   }
   TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding)||mapped_pbr,
       mtoon_bake_backfaces(binding.get(),field.material));
-  auto material = binding || mapped_pbr ? TextureSetPaintAccess::reproject_retopology_roles(
-      source,*output,field.material,binding,projection) : nullptr;
+  const bool retained_toon=binding&&!domain->topology()->mtoon_uv().empty();
+  auto material=retained_toon?binding:nullptr;
+  if((binding&&!retained_toon)||mapped_pbr||(retained_toon&&source.source_maps())){
+    const auto typed=retained_toon?nullptr:binding;
+    auto projected=TextureSetPaintAccess::reproject_retopology_roles(source,*output,field.material,typed,projection);
+    if(!retained_toon)material=std::move(projected);
+  }
   return {std::move(output),std::move(material),{}};
 }
 
