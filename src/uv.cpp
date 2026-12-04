@@ -5,6 +5,7 @@
 #include "dome/uv.hpp"
 #include "dome/uv-solve.hpp"
 #include "uv-overlap.hpp"
+#include "uv-packing.hpp"
 #include <bit>
 #include <map>
 #include <numeric>
@@ -42,6 +43,144 @@ struct Dsu {
 };
 
 } // namespace
+std::vector<P> detail::pack_uv_rectangles(
+    std::span<const P> uv, std::span<const std::vector<uint32_t>> charts,
+    std::span<const uint8_t> pins, float pad, bool allow_rotation,
+    size_t maximum_rectangles, const std::function<void()> &step) {
+  struct Rect {
+    float x, y, w, h;
+  };
+  struct Island {
+    std::span<const uint32_t> vs;
+    P low{1, 1}, high{};
+    bool pinned = false;
+  };
+  std::vector<Island> islands;
+  islands.reserve(charts.size());
+  for (const auto &chart : charts) {
+    step();
+    Island i;
+    i.vs = chart;
+    for (auto v : i.vs) {
+      step();
+      for (int k = 0; k < 2; ++k) {
+        i.low[k] = std::min(i.low[k], uv[v][k]);
+        i.high[k] = std::max(i.high[k], uv[v][k]);
+      }
+      i.pinned |= !pins.empty() && pins[v] != 0;
+    }
+    islands.push_back(i);
+  }
+  std::sort(islands.begin(), islands.end(), [](auto &a, auto &b) {
+    auto x = sub(a.high, a.low), y = sub(b.high, b.low);
+    return x[0] * x[1] > y[0] * y[1];
+  });
+  auto attempt = [&](float scale, std::vector<P> &output) {
+    std::vector<Rect> free{{0, 0, 1, 1}};
+    auto subtract = [&](Rect box) {
+      std::vector<Rect> next;
+      for (auto r : free) {
+        step();
+        if (box.x >= r.x + r.w || box.x + box.w <= r.x ||
+            box.y >= r.y + r.h || box.y + box.h <= r.y) {
+          next.push_back(r);
+          continue;
+        }
+        if (box.x > r.x)
+          next.push_back({r.x, r.y, box.x - r.x, r.h});
+        if (box.x + box.w < r.x + r.w)
+          next.push_back(
+              {box.x + box.w, r.y, r.x + r.w - box.x - box.w, r.h});
+        if (box.y > r.y)
+          next.push_back({r.x, r.y, r.w, box.y - r.y});
+        if (box.y + box.h < r.y + r.h)
+          next.push_back(
+              {r.x, box.y + box.h, r.w, r.y + r.h - box.y - box.h});
+      }
+      if (next.size() > maximum_rectangles)
+        throw std::length_error("UV packing rectangle budget exceeded");
+      free = std::move(next);
+      for (size_t a = 0; a < free.size(); ++a)
+        for (size_t b = a + 1; b < free.size();) {
+          step();
+          auto u = free[a], v = free[b];
+          auto contains = [](Rect a, Rect b) {
+            return b.x >= a.x - 1e-7 && b.y >= a.y - 1e-7 &&
+                   b.x + b.w <= a.x + a.w + 1e-7 &&
+                   b.y + b.h <= a.y + a.h + 1e-7;
+          };
+          if (contains(u, v))
+            free.erase(free.begin() + b);
+          else if (contains(v, u)) {
+            free.erase(free.begin() + a);
+            --a;
+            break;
+          } else
+            ++b;
+        }
+    };
+    for (auto &i : islands)
+      if (i.pinned)
+        subtract({i.low[0] - pad, i.low[1] - pad,
+                  i.high[0] - i.low[0] + 2 * pad,
+                  i.high[1] - i.low[1] + 2 * pad});
+    for (auto &i : islands)
+      if (!i.pinned) {
+        auto size = mul(sub(i.high, i.low), scale);
+        int best = -1;
+        bool rotate = false;
+        float score = INFINITY;
+        for (size_t k = 0; k < free.size(); ++k)
+          for (int turn = 0; turn < (allow_rotation ? 2 : 1); ++turn) {
+            step();
+            float w = size[turn] + 2 * pad, h = size[1 - turn] + 2 * pad;
+            auto r = free[k];
+            if (w <= r.w && h <= r.h && std::min(r.w - w, r.h - h) < score) {
+              best = int(k);
+              rotate = turn;
+              score = std::min(r.w - w, r.h - h);
+            }
+          }
+        if (best < 0)
+          return false;
+        auto r = free[best];
+        for (auto v : i.vs) {
+          step();
+          auto p = mul(sub(uv[v], i.low), scale);
+          if (rotate)
+            p = {size[1] - p[1], p[0]};
+          output[v] = {r.x + pad + p[0], r.y + pad + p[1]};
+        }
+        subtract({r.x, r.y, size[rotate] + 2 * pad, size[!rotate] + 2 * pad});
+      }
+    return true;
+  };
+  float lo = 0, hi = 1;
+  std::vector<P> best(uv.begin(), uv.end());
+  auto trial = best;
+  if (!attempt(.0001f, trial))
+    throw std::runtime_error("Pinned islands leave no room for packing");
+  for (int k = 0; k < 4; ++k) {
+    trial.assign(uv.begin(), uv.end());
+    if (!attempt(hi, trial))
+      break;
+    lo = hi;
+    best = trial;
+    hi *= 2;
+  }
+  for (int k = 0; k < 20; ++k) {
+    float mid = (lo + hi) / 2;
+    trial.assign(uv.begin(), uv.end());
+    if (attempt(mid, trial)) {
+      lo = mid;
+      best = trial;
+    } else
+      hi = mid;
+  }
+  if (lo == 0)
+    throw std::runtime_error("UV islands do not fit with four-pixel padding");
+  return best;
+}
 UvTopology::UvTopology(const Mesh &m)
     : UvTopology(m, {}, SIZE_MAX) {}
 UvTopology::UvTopology(const Mesh &m, const std::function<bool()> &cancelled,
@@ -554,138 +693,19 @@ void UvWorkspace::edit(UvAction action, float x, float y,
         m.uv = std::move(uv);
     }
   } else if (action == UvAction::Pack) {
-    struct Rect {
-      float x, y, w, h;
-    };
-    struct Island {
-      std::vector<uint32_t> vs;
-      P low{1, 1}, high{};
-      bool pinned = false;
-    };
-    std::vector<Island> islands;
-    for (auto &faces : view_.topology->islands) {
-      Island i;
-      std::set<uint32_t> vs;
-      for (auto f : faces)
-        for (int k = 0; k < 3; ++k)
-          vs.insert(m.indices[f * 3 + k]);
-      i.vs.assign(vs.begin(), vs.end());
-      for (auto v : i.vs) {
-        for (int k = 0; k < 2; ++k) {
-          i.low[k] = std::min(i.low[k], m.uv[v][k]);
-          i.high[k] = std::max(i.high[k], m.uv[v][k]);
-        }
-        i.pinned |= m.uv_pins[v];
+    std::vector<std::vector<uint32_t>> charts;
+    charts.reserve(view_.topology->islands.size());
+    for (const auto &faces : view_.topology->islands) {
+      std::set<uint32_t> vertices;
+      for (auto face : faces) {
+        step();
+        for (size_t corner = 0; corner < 3; ++corner)
+          vertices.insert(m.indices[face * 3 + corner]);
       }
-      islands.push_back(std::move(i));
+      charts.emplace_back(vertices.begin(), vertices.end());
     }
-    std::sort(islands.begin(), islands.end(), [](auto &a, auto &b) {
-      auto x = sub(a.high, a.low), y = sub(b.high, b.low);
-      return x[0] * x[1] > y[0] * y[1];
-    });
-    float pad = 4.f / resolution_;
-    auto attempt = [&](float scale, std::vector<P> &uv) {
-      std::vector<Rect> free{{0, 0, 1, 1}};
-      auto subtract = [&](Rect box) {
-        std::vector<Rect> next;
-        for (auto r : free) {
-          step();
-          if (box.x >= r.x + r.w || box.x + box.w <= r.x ||
-              box.y >= r.y + r.h || box.y + box.h <= r.y) {
-            next.push_back(r);
-            continue;
-          }
-          if (box.x > r.x)
-            next.push_back({r.x, r.y, box.x - r.x, r.h});
-          if (box.x + box.w < r.x + r.w)
-            next.push_back(
-                {box.x + box.w, r.y, r.x + r.w - box.x - box.w, r.h});
-          if (box.y > r.y)
-            next.push_back({r.x, r.y, r.w, box.y - r.y});
-          if (box.y + box.h < r.y + r.h)
-            next.push_back(
-                {r.x, box.y + box.h, r.w, r.y + r.h - box.y - box.h});
-        }
-        free = std::move(next);
-        for (size_t a = 0; a < free.size(); ++a)
-          for (size_t b = a + 1; b < free.size();) {
-            step();
-            auto u = free[a], v = free[b];
-            auto contains = [](Rect a, Rect b) {
-              return b.x >= a.x - 1e-7 && b.y >= a.y - 1e-7 &&
-                     b.x + b.w <= a.x + a.w + 1e-7 &&
-                     b.y + b.h <= a.y + a.h + 1e-7;
-            };
-            if (contains(u, v))
-              free.erase(free.begin() + b);
-            else if (contains(v, u)) {
-              free.erase(free.begin() + a);
-              --a;
-              break;
-            } else
-              ++b;
-          }
-      };
-      for (auto &i : islands)
-        if (i.pinned)
-          subtract({i.low[0] - pad, i.low[1] - pad,
-                    i.high[0] - i.low[0] + 2 * pad,
-                    i.high[1] - i.low[1] + 2 * pad});
-      for (auto &i : islands)
-        if (!i.pinned) {
-          auto size = mul(sub(i.high, i.low), scale);
-          int best = -1;
-          bool rotate = false;
-          float score = INFINITY;
-          for (size_t k = 0; k < free.size(); ++k)
-            for (int turn = 0; turn < 2; ++turn) {
-              step();
-              float w = size[turn] + 2 * pad, h = size[1 - turn] + 2 * pad;
-              auto r = free[k];
-              if (w <= r.w && h <= r.h && std::min(r.w - w, r.h - h) < score) {
-                best = int(k);
-                rotate = turn;
-                score = std::min(r.w - w, r.h - h);
-              }
-            }
-          if (best < 0)
-            return false;
-          auto r = free[best];
-          for (auto v : i.vs) {
-            auto p = mul(sub(m.uv[v], i.low), scale);
-            if (rotate)
-              p = {size[1] - p[1], p[0]};
-            uv[v] = {r.x + pad + p[0], r.y + pad + p[1]};
-          }
-          subtract({r.x, r.y, size[rotate] + 2 * pad, size[!rotate] + 2 * pad});
-        }
-      return true;
-    };
-    float lo = 0, hi = 1;
-    std::vector<P> best = m.uv;
-    auto trial = m.uv;
-    if (!attempt(.0001f, trial))
-      throw std::runtime_error("Pinned islands leave no room for packing");
-    for (int k = 0; k < 4; ++k) {
-      trial = m.uv;
-      if (!attempt(hi, trial))
-        break;
-      lo = hi;
-      best = trial;
-      hi *= 2;
-    }
-    for (int k = 0; k < 20; ++k) {
-      float mid = (lo + hi) / 2;
-      trial = m.uv;
-      if (attempt(mid, trial)) {
-        lo = mid;
-        best = trial;
-      } else
-        hi = mid;
-    }
-    if (lo == 0)
-      throw std::runtime_error("UV islands do not fit with four-pixel padding");
-    m.uv = std::move(best);
+    m.uv = detail::pack_uv_rectangles(m.uv, charts, m.uv_pins,
+        4.f / resolution_, true, UvInitializationLimits{}.maximum_bytes / 128, step);
   } else if (action == UvAction::Move) {
     P delta{x,y};
     const Mesh *basis=view_.mesh.get();

@@ -180,10 +180,18 @@ explicit UV seams on static triangles and polygon boundaries. It retains
 the recorded seam flags and keeps the two sides separate when their
 original UVs coincide. When a cut has another route around it, the packer
 can introduce another chart boundary while keeping compatible neighbours
-joined. Explicit UV pins, seams inside a single polygon or at nonmanifold
-edges, deformation, and independent corner colour or typed materials still
-need their own repack adapters.
+joined. Seams inside a single polygon or at nonmanifold edges, deformation,
+and independent corner colour or typed materials still need their own
+repack adapters.
 [Explicit UV seam repack evidence](validation/texture-set-seam-repack-20261204.json)
+
+When a chart contains an explicit UV pin, material reassignment now keeps
+that chart's UVs fixed and reserves its padded bounds. Movable charts pack
+around those bounds using the UV editor's rectangle packer. The worker
+verifies triangle winding and overlap before transferring paint and Bake.
+If two fixed charts overlap or their padded bounds leave too little room
+for movable charts, the project and Undo history remain exact.
+[Pinned UV chart repack evidence](validation/texture-set-pin-repack-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

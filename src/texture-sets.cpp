@@ -14,6 +14,7 @@
 #include "retopo-transfer.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
+#include "uv-packing.hpp"
 #include <algorithm>
 #include <limits>
 #include <cmath>
@@ -401,7 +402,7 @@ TextureSetId create_texture_set(Scene&scene,uint64_t object,std::span<const uint
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return id;
 }
 namespace {
-void protect_repacked_seams(const Mesh &mesh,std::span<const uint64_t> faces,
+void refine_repack_charts(const Mesh &mesh,std::span<const uint64_t> faces,
                             std::span<uint32_t> charts,detail::RetopoTransferBudget &budget,
                             const TextureSetLimits &limits) {
  detail::RetopoTransferBudget::Scratch scratch(budget);
@@ -436,7 +437,8 @@ void protect_repacked_seams(const Mesh &mesh,std::span<const uint64_t> faces,
  for(const auto &edge:uv.edges){
   stop(limits);
   budget.work(edge.corners.size());
-  if(std::ranges::none_of(edge.corners,[&](uint32_t corner){return mesh.uv_seams[corner]!=0;}))
+  if(mesh.uv_seams.empty()||
+     std::ranges::none_of(edge.corners,[&](uint32_t corner){return mesh.uv_seams[corner]!=0;}))
    continue;
   if(edge.corners.size()>2)
    throw std::invalid_argument("Separate the faces sharing this nonmanifold UV seam before reassigning them");
@@ -477,6 +479,36 @@ void protect_repacked_seams(const Mesh &mesh,std::span<const uint64_t> faces,
  }
 }
 
+std::vector<std::array<float,2>> pack_material_uvs(const Mesh &mesh,
+    std::span<const std::array<float,2>> corners,std::span<const uint32_t> charts,
+    uint32_t resolution,bool pinned,detail::RetopoTransferBudget &budget,
+    const TextureSetLimits &limits) {
+ if(!pinned)return detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
+ detail::RetopoTransferBudget::Scratch scratch(budget);
+ scratch.reserve(corners.size()*32+charts.size()*40);
+ std::vector<std::vector<uint32_t>> chart_corners(charts.size());
+ std::vector<uint8_t> pins(corners.size()),fixed(charts.size());
+ for(uint32_t corner=0;corner<corners.size();++corner){
+  if((corner&1023)==0)stop(limits);
+  const auto chart=charts[corner/3];
+  chart_corners[chart].push_back(corner);
+  pins[corner]=mesh.uv_pins[mesh.indices[corner]];
+  fixed[chart]|=pins[corner];
+ }
+ std::erase_if(chart_corners,[](const auto &chart){return chart.empty();});
+ const auto work=std::min(budget.remaining_work(),budget.remaining_bytes()/(2*sizeof(uint32_t)));
+ if(!detail::visit_uv_overlaps(mesh,mesh.uv,[&](uint32_t face){return !fixed[charts[face]];},
+      [](uint32_t,uint32_t){return false;},limits.cancelled,work))
+  throw std::invalid_argument("Pinned UV charts overlap. Unpin one chart or keep the faces in separate sets.");
+ const auto rectangles=std::min(budget.remaining_work()/2,budget.remaining_bytes()/256);
+ if(!rectangles)throw std::length_error("Pinned UV packing exceeds the working budget");
+ scratch.reserve(rectangles*256);
+ return detail::pack_uv_rectangles(corners,chart_corners,pins,4.f/resolution,false,rectangles,[&]{
+  stop(limits);
+  budget.work();
+ });
+}
+
 std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
     std::span<const std::array<float,2>> packed,detail::RetopoTransferBudget &budget) {
  auto replacement=std::make_shared<Mesh>();
@@ -505,7 +537,7 @@ std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
    const auto [it,inserted]=splits.try_emplace({index,uv[0],uv[1]},uint32_t(replacement->positions.size()));
    target=it->second;
    if(inserted){
-    budget.reserve(1,2*sizeof(Vec3)+sizeof(uv));
+    budget.reserve(1,2*sizeof(Vec3)+sizeof(uv)+!replacement->uv_pins.empty());
     replacement->positions.push_back(mesh.positions[index]);
     replacement->normals.push_back(mesh.normals[index]);
     replacement->uv.push_back(uv);
@@ -533,8 +565,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
      return !native_field(texture_set_view(source,field.id));
     }))
   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
- if(std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;}))
-  throw std::invalid_argument("Unpin the UVs or create a separate set before assigning these overlapping faces");
+ const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
  budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
@@ -555,8 +586,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
    const auto group=std::pair{old[face],assignments[face]};
    charts.push_back(membership_charts.try_emplace(group,uint32_t(membership_charts.size())).first->second);
   }
-  if(std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;}))
-   protect_repacked_seams(mesh,sets.topology()->triangle_faces(),charts,budget,limits);
+  if(pinned||std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;}))
+   refine_repack_charts(mesh,sets.topology()->triangle_faces(),charts,budget,limits);
   std::vector<std::array<float,2>> corners;
   corners.reserve(mesh.indices.size());
   for(auto index:mesh.indices){
@@ -565,10 +596,15 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   uint32_t resolution=source.painted->resolution();
   for(const auto &field:sets.additional())resolution=std::min(resolution,field.painted->resolution());
-  if(!authority){
-   const auto packed=detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
-   return repacked_triangle_mesh(mesh,packed,budget);
+  const auto packed_uvs=pack_material_uvs(mesh,corners,charts,resolution,pinned,budget,limits);
+  if(pinned){
+   for(size_t corner=0;corner<corners.size();++corner){
+    if((corner&1023)==0)stop(limits);
+    if(mesh.uv_pins[mesh.indices[corner]]&&packed_uvs[corner]!=corners[corner])
+     throw std::logic_error("Repacked material atlas moved a pinned UV");
+   }
   }
+  if(!authority)return repacked_triangle_mesh(mesh,packed_uvs,budget);
 
   // The atlas must give both triangles of an N-gon the same UV for each
   // shared logical corner. Keep its actual topology and precise normals.
@@ -583,7 +619,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   auto updated=std::make_shared<PolygonAuthority>();
   updated->origin=authority->origin;
-  updated->topology=pack_projected_polygon_atlas(topology,corners,charts,resolution,limits.cancelled);
+  updated->topology=replace_polygon_ordered_uvs(topology,packed_uvs,PolygonLimits{.cancelled=limits.cancelled});
   derivative=updated->topology.triangulate(PolygonLimits{.cancelled=limits.cancelled});
   auto &packed=derivative->mesh;
   if(packed.indices!=mesh.indices||packed.positions.size()!=mesh.positions.size()||
@@ -601,6 +637,24 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   return std::make_shared<Mesh>(std::move(packed));
  }();
  replacement->validate();
+ if(pinned){
+  const auto area=[](const Mesh &surface,size_t offset){
+   const auto a=surface.uv[surface.indices[offset]];
+   const auto b=surface.uv[surface.indices[offset+1]];
+   const auto c=surface.uv[surface.indices[offset+2]];
+   return (double(b[0])-a[0])*(double(c[1])-a[1])-(double(b[1])-a[1])*(double(c[0])-a[0]);
+  };
+  budget.work(mesh.indices.size());
+  for(size_t offset=0;offset<mesh.indices.size();offset+=3){
+   if((offset&1023)==0)stop(limits);
+   const auto after=area(*replacement,offset);
+   if(std::abs(after)<1e-12||std::signbit(after)!=std::signbit(area(mesh,offset)))
+    throw std::invalid_argument("A chart loses its writable area around the pinned UVs");
+  }
+  if(!detail::visit_uv_overlaps(*replacement,replacement->uv,[](uint32_t){return false;},
+       [](uint32_t,uint32_t){return false;},limits.cancelled,budget.remaining_work()))
+   throw std::invalid_argument("UV charts overlap after packing around pins");
+ }
  detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,false);
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,

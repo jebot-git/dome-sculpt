@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native static ordinary PBR triangle and polygon texture sets. Overlapping assignments retain the exact UV coordinates of charts containing pins and pack movable charts around their padded rectangles. The fixtures cover a pinned destination quad, a pinned incoming triangle, retained explicit seam flags, ordered Save, paint and Bake, and atomic refusal when two pinned charts overlap.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 170,
+    "UHD 770 scoped texture-set controls": 59,
+    "Arc A770 UV editor and UV workflow regressions": "passed"
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 59,
+    "instrumented_units": [
+      "src/atlas.cpp",
+      "src/paint.cpp",
+      "src/polygon-conversion.cpp",
+      "src/texture-sets.cpp",
+      "src/uv.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 1248 bytes in nine allocations."
+  },
+  "identical_sha256_on_both_gpus": {
+    "seamed-faces-repacked.dsculpt": "1b54375e95cc899fae6cb1c4b294e7c12ae7191238d4845b4efca2e61928e008",
+    "seamed-faces-repacked.glb": "4cea4a9f26b2086cc23715c0fde7cc52fb31cbd93cab26a7ba7fe6c47facb81c",
+    "seamed-faces-repacked-editable.glb": "6b81e58e2afea8274914cc3c8320227a940ffa774cc58dab1790ee91adb511cd",
+    "polygon-faces-repacked.dsculpt": "4a641b28b4a87f84c54d4381ea3c32f0a826680921394fec37172a5f8514c29c",
+    "polygon-faces-repacked.glb": "7068ab4537404011482dfbd79bccf937683d132e89f789870b2df760250c01f8",
+    "polygon-faces-repacked-editable.glb": "45cc99f1fc2271bdac22dee3ff8b258cba72b6e7b8dd3b7f3d18d6305680f5fa"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["seamed-faces-repacked.glb", "seamed-faces-repacked-editable.glb", "polygon-faces-repacked.glb", "polygon-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "nested_DomeD_Wayland": {
+    "renderer": "zink Vulkan on Intel UHD 770",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "The viewport picks the pinned triangle, the shared FLTK material editor applies the assignment, Save writes the repaired atlas, and Undo restores the original project."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Real OpenXR loader and hardware-rendered stereo, with synthetic joystick and trigger events to pick and reassign the pinned triangle. Physical headset qualification remains open."
+  }
+}

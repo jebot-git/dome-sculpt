@@ -28,7 +28,7 @@ Mesh triangles(bool coincident){
 Scene overlap(bool coincident,bool pinned=false){
  Scene s;std::array<TextureSetInitialField,2>fields;for(auto&f:fields){f.resolution=64;f.material.double_sided=true;}fields[0].material.name="Back material";fields[1].material.name="Front material";
  auto mesh=triangles(coincident);
- if(pinned){mesh.uv_pins.resize(mesh.positions.size());mesh.uv_pins[0]=1;}
+ if(pinned){mesh.uv_pins.resize(mesh.positions.size());mesh.uv_pins[0]=mesh.uv_pins[3]=1;}
  initialize_texture_sets(s,s.active().id,mesh,fields,std::array<TextureSetId,2>{0,1});select_texture_set(s,s.active().id,1);
  check(s.active().painted->surface_diagnostics().policy==PaintUvPolicy::Strict&&s.active().texture_sets->at(1).painted->surface_diagnostics().policy==PaintUvPolicy::Strict,"Actual initial material membership precedes both strict rasters without an original-source policy flag");
  check(vectors(s.active().painted->mesh().positions,mesh.positions)&&vectors(s.active().painted->mesh().normals,mesh.normals)&&s.active().painted->mesh().uv==mesh.uv&&s.active().painted->mesh().indices==mesh.indices,"Genuine producer preserves all original coincident/depth/UV/normal/index data without repair or relabeling");
@@ -333,6 +333,8 @@ void polygon_membership(const std::filesystem::path &directory) {
  check(seam!=uncut.edges.end()&&!seam->seam,"The two neighboring quads initially share continuous UVs");
  derivative.mesh.uv_seams.resize(derivative.mesh.indices.size());
  for(auto corner:seam->corners)derivative.mesh.uv_seams[corner]=1;
+ derivative.mesh.uv_pins.resize(derivative.mesh.positions.size());
+ derivative.mesh.uv_pins[0]=1;
  const auto &last_face=authority->topology.faces()[2];
  const auto face_id=last_face.id;
  Scene scene;
@@ -414,6 +416,9 @@ void polygon_membership(const std::filesystem::path &directory) {
  check(cuts.face_island[0]==cuts.face_island[1]&&cuts.face_island[2]==cuts.face_island[3]&&
        cuts.face_island[0]!=cuts.face_island[2],
        "The physical seam separates neighboring quads without cutting either internal diagonal");
+ check(mesh.uv_pins==derivative.mesh.uv_pins&&
+       std::equal(mesh.uv.begin(),mesh.uv.begin()+4,derivative.mesh.uv.begin()),
+       "The pinned quad keeps all four exact UV corners while an overlapping quad moves");
  const auto &archive=after.objects().back();
  check(after.objects().size()==2&&!archive.visible&&archive.locked&&archive.polygon==authority&&
        archive.texture_sets==before.active().texture_sets&&archive.painted->baked()==before.active().painted->baked()&&
@@ -452,6 +457,8 @@ void seamed_triangle_membership(const std::filesystem::path &directory) {
  mesh.indices={0,1,4,1,2,4,2,3,4,3,0,4,5,6,7};
  mesh.uv_seams.resize(mesh.indices.size());
  mesh.uv_seams[1]=mesh.uv_seams[5]=1;
+ mesh.uv_pins.resize(mesh.positions.size());
+ mesh.uv_pins[6]=1;
  const UvTopology slit(mesh);
  check(slit.face_island[0]==slit.face_island[1]&&mesh.uv[mesh.indices[1]]==mesh.uv[mesh.indices[3]],
        "A coincident explicit cut in the fan still has another path around its center");
@@ -484,6 +491,10 @@ void seamed_triangle_membership(const std::filesystem::path &directory) {
  check(packed.face_island[1]==packed.face_island[2]||packed.face_island[2]==packed.face_island[3]||
        packed.face_island[3]==packed.face_island[0],
        "Repack keeps compatible fan triangles joined around the explicit cut");
+ check(target.uv[target.indices[12]]==mesh.uv[5]&&
+       target.uv[target.indices[13]]==mesh.uv[6]&&
+       target.uv[target.indices[14]]==mesh.uv[7]&&target.uv_pins[target.indices[13]],
+       "The assigned pinned triangle stays fixed while the original destination moves around it");
  check(result.objects().size()==2&&result.objects().back().painted->mesh().uv==mesh.uv&&
        result.active().painted->has_paint_data()&&Scene::load(directory/"seamed-faces-repacked.dsculpt").encode()==result.encode()&&
        document.undo()&&document.copy_scene().encode()==scene.encode(),
@@ -515,7 +526,7 @@ void native(){
  denied.edit_scene("Reject ambiguous same-grid material assignment",[object=distinct.active().id](Scene&scene,const auto&cancelled){TextureSetLimits limits;limits.cancelled=cancelled;assign_texture_set_faces(scene,object,1,std::array<uint64_t,1>{1},limits);});
  check(denied.wait_asset(std::chrono::seconds(30)),"Actual rejected material worker terminates without publishing a partial endpoint");
  const auto refused=denied.copy_scene();check(refused.encode()==values&&refused.active().texture_sets==owner&&refused.active().painted->mesh_owner()==before.active().painted->mesh_owner(),"Actual native worker refusal preserves full Scene and genuine geometry/collection owners");
- check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Unpin the UVs")!=std::string::npos,"The pin-specific refusal leaves the native history unchanged");
+ check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Pinned UV charts overlap")!=std::string::npos,"Overlapping fixed charts leave the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
 void native_mtoon(){

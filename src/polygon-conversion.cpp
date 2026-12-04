@@ -327,13 +327,17 @@ PolygonMesh pack_projected_polygon_atlas(const PolygonMesh &source,
     uint32_t resolution,const std::function<bool()> &cancelled) {
   PolygonLimits limits;
   limits.cancelled=cancelled;
-  const auto derivative=source.triangulate(limits);
   const auto packed=detail::pack_oriented_chart_uvs(coordinates,face_charts,resolution,4,cancelled);
+  return replace_polygon_ordered_uvs(source,packed,limits);
+}
+PolygonMesh replace_polygon_ordered_uvs(const PolygonMesh &source,
+    std::span<const std::array<float,2>> packed,const PolygonLimits &limits) {
+  const auto derivative=source.triangulate(limits);
   if(packed.size()!=derivative.mesh.indices.size())
     throw std::logic_error("Projected polygon atlas needs the same ordered corners");
   std::map<PolygonId,std::array<float,2>> values;
   for(size_t c=0;c<packed.size();++c){
-    check(cancelled);
+    check(limits.cancelled);
     const auto id=derivative.corners.at(derivative.mesh.indices[c]);
     const auto [entry,added]=values.emplace(id,packed[c]);
     if(!added&&entry->second!=packed[c])
