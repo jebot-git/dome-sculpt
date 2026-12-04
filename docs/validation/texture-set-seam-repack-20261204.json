@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-04",
+  "scope": "Texture-set assignment for static ordinary PBR geometry. Repacking retains explicit UV seam flags and separates the two sides of a coincident cut. The tests cover adjacent quads, a triangle fan with another route around the cut, plain depth-separated triangles sharing UVs, and atomic refusal for pinned UVs.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 168,
+    "UHD 770 scoped texture-set controls": 57,
+    "Arc A770 texture-set model and codec controls": 32,
+    "Arc A770 texture-set polygon controls": 6,
+    "Arc A770 UV editor and UV workflow regressions": "passed"
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 57,
+    "instrumented_units": [
+      "src/atlas.cpp",
+      "src/paint.cpp",
+      "src/polygon-conversion.cpp",
+      "src/texture-sets.cpp",
+      "src/uv.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 1248 bytes in nine allocations."
+  },
+  "identical_sha256_on_both_gpus": {
+    "seamed-faces-repacked.dsculpt": "94e61c8d41750a70814a03651013be391c2020e5453d67ba8594712492e35693",
+    "seamed-faces-repacked.glb": "bcb9afd0b4a2b9462985de926e139b871c7e21ad00aaa9291ece27825924fdf0",
+    "seamed-faces-repacked-editable.glb": "a61e2298cbef55e296fb4989edf50b620bc2af6e566d50d82b5f91e7b601d936",
+    "polygon-faces-repacked.dsculpt": "c78fdf31e395ff6ded88cefad69c5bbbe4df1877ff7962a428489aa387a26f36",
+    "polygon-faces-repacked.glb": "81f9a97fedd1ace012759474a050f066e208970a578d1954bb532044ee9afe02",
+    "polygon-faces-repacked-editable.glb": "25a12be6555d9b9e3f166d5dccb83f7b30648e760b0730517326d9eaec9b69c0"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["seamed-faces-repacked.glb", "seamed-faces-repacked-editable.glb", "polygon-faces-repacked.glb", "polygon-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "nested_DomeD_Wayland": {
+    "renderer": "zink Vulkan on Intel UHD 770",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Viewport picks the conflicting triangle in the seamed fan fixture. The shared material editor applies the assignment, Save writes the repaired atlas, and Undo restores the original project."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Real OpenXR loader and hardware-rendered stereo, with synthetic joystick and trigger events to pick and reassign the triangle in the seamed fan fixture. Physical headset qualification remains open."
+  }
+}

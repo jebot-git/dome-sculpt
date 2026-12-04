@@ -5,6 +5,7 @@
 #include "texture-set-bake.hpp"
 #include "bake-recipe-remap.hpp"
 #include "dome/polygon-scene.hpp"
+#include "dome/uv.hpp"
 #include "texture-set-paint-access.hpp"
 #include "texture-set-graph.hpp"
 #include "texture-set-surface.hpp"
@@ -400,6 +401,82 @@ TextureSetId create_texture_set(Scene&scene,uint64_t object,std::span<const uint
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return id;
 }
 namespace {
+void protect_repacked_seams(const Mesh &mesh,std::span<const uint64_t> faces,
+                            std::span<uint32_t> charts,detail::RetopoTransferBudget &budget,
+                            const TextureSetLimits &limits) {
+ detail::RetopoTransferBudget::Scratch scratch(budget);
+ scratch.reserve(mesh.positions.size()*96+mesh.indices.size()*240);
+ const auto topology_work=mesh.positions.size()+4*mesh.indices.size()+charts.size()+1;
+ budget.work(topology_work);
+ const UvTopology uv(mesh,limits.cancelled,topology_work);
+
+ // Polygon faces are indivisible. A seam between triangles of the same
+ // polygon would require giving one logical corner two UV coordinates.
+ struct Region {
+  uint32_t parent;
+  size_t size=1;
+  std::set<uint32_t> cuts;
+ };
+ std::vector<Region> regions;
+ regions.reserve(charts.size());
+ uint32_t first=0;
+ for(uint32_t face=0;face<charts.size();++face){
+  if((face&1023)==0)stop(limits);
+  if(!face||faces[face]!=faces[face-1])first=face;
+  regions.push_back({first,1,{}});
+  if(first!=face)++regions[first].size;
+ }
+ const auto root=[&](uint32_t region) {
+  while(regions[region].parent!=region){
+   regions[region].parent=regions[regions[region].parent].parent;
+   region=regions[region].parent;
+  }
+  return region;
+ };
+ for(const auto &edge:uv.edges){
+  stop(limits);
+  budget.work(edge.corners.size());
+  if(std::ranges::none_of(edge.corners,[&](uint32_t corner){return mesh.uv_seams[corner]!=0;}))
+   continue;
+  if(edge.corners.size()>2)
+   throw std::invalid_argument("Separate the faces sharing this nonmanifold UV seam before reassigning them");
+  if(edge.corners.size()!=2)continue;
+  const auto left=edge.corners[0]/3,right=edge.corners[1]/3;
+  if(charts[left]!=charts[right])continue;
+  const auto a=root(left),b=root(right);
+  if(a==b)throw std::invalid_argument("Cut the polygon along its internal UV seam before reassigning it");
+  regions[a].cuts.insert(b);
+  regions[b].cuts.insert(a);
+ }
+ for(const auto &edge:uv.edges){
+  stop(limits);
+  budget.work();
+  if(edge.seam||edge.corners.size()!=2)continue;
+  const auto left=edge.corners[0]/3,right=edge.corners[1]/3;
+  if(charts[left]!=charts[right])continue;
+  auto a=root(left),b=root(right);
+  if(a==b||regions[a].cuts.contains(b))continue;
+  // Merge through continuous edges without reconnecting the two sides of
+  // a cut through another path. The smaller region pays for updating links.
+  if(regions[a].size<regions[b].size||(regions[a].size==regions[b].size&&a>b))
+   std::swap(a,b);
+  budget.work(regions[b].cuts.size());
+  for(auto other:regions[b].cuts){
+   stop(limits);
+   regions[other].cuts.erase(b);
+   regions[other].cuts.insert(a);
+   regions[a].cuts.insert(other);
+  }
+  regions[b].cuts.clear();
+  regions[b].parent=a;
+  regions[a].size+=regions[b].size;
+ }
+ for(uint32_t face=0;face<charts.size();++face){
+  if((face&1023)==0)stop(limits);
+  charts[face]=root(face);
+ }
+}
+
 std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
     std::span<const std::array<float,2>> packed,detail::RetopoTransferBudget &budget) {
  auto replacement=std::make_shared<Mesh>();
@@ -409,6 +486,8 @@ std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
  replacement->positions=mesh.positions;
  replacement->normals=mesh.normals;
  replacement->uv=mesh.uv;
+ replacement->uv_seams=mesh.uv_seams;
+ replacement->uv_pins=mesh.uv_pins;
  replacement->indices.reserve(packed.size());
  std::vector<uint8_t> assigned(mesh.positions.size());
  std::map<std::tuple<uint32_t,float,float>,uint32_t> splits;
@@ -430,6 +509,7 @@ std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
     replacement->positions.push_back(mesh.positions[index]);
     replacement->normals.push_back(mesh.normals[index]);
     replacement->uv.push_back(uv);
+    if(!replacement->uv_pins.empty())replacement->uv_pins.push_back(0);
    }
   }
   replacement->indices.push_back(target);
@@ -448,17 +528,18 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  };
  if((source.polygon&&(!source.polygon->active||source.polygon->colors))||
     source.deformation||source.retopology||source.shape_source||source.rig_source||
-    std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;})||
-    std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;})||
     !native_field(texture_set_view(source,0))||
     std::ranges::any_of(sets.additional(),[&](const auto &field){
      return !native_field(texture_set_view(source,field.id));
     }))
   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
+ if(std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;}))
+  throw std::invalid_argument("Unpin the UVs or create a separate set before assigning these overlapping faces");
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
  budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
  budget.reserve(mesh.indices.size(),sizeof(uint32_t));
+ budget.reserve(mesh.uv_seams.size()+mesh.uv_pins.size(),1);
  std::shared_ptr<const PolygonAuthority> authority=source.polygon;
  std::optional<PolygonRender> derivative;
  const auto replacement=[&]() -> std::shared_ptr<Mesh> {
@@ -474,6 +555,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
    const auto group=std::pair{old[face],assignments[face]};
    charts.push_back(membership_charts.try_emplace(group,uint32_t(membership_charts.size())).first->second);
   }
+  if(std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;}))
+   protect_repacked_seams(mesh,sets.topology()->triangle_faces(),charts,budget,limits);
   std::vector<std::array<float,2>> corners;
   corners.reserve(mesh.indices.size());
   for(auto index:mesh.indices){
@@ -547,7 +630,7 @@ bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::
   return detail::native_texture_set_pbr_maps(*field.painted);
  };
  if(o.texture_sets&&(mapped(o)||std::ranges::any_of(o.texture_sets->additional(),mapped)||
-     (o.polygon&&o.polygon->active&&detail::texture_set_plain_fields(o)))){
+     detail::texture_set_plain_fields(o))){
   // Verify destination charts even when the shared area is smaller than a
   // paint texel. The normal bound raster check then verifies that same domain.
   const auto &mesh=*c->topology_->geometry();

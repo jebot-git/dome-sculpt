@@ -5,6 +5,7 @@
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/source-maps.hpp"
+#include "dome/uv.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
 #include "polygon-paint.hpp"
@@ -24,9 +25,11 @@ Mesh triangles(bool coincident){
  Mesh m;m.positions={{-.8f,-.8f,0},{.8f,-.8f,0},{0,.8f,0},{-.8f,-.8f,coincident?0.f:.5f},{.8f,-.8f,coincident?0.f:.5f},{0,.8f,coincident?0.f:.5f}};
  m.normals.assign(6,{0,0,1});m.uv={{{.1f,.1f}},{{.9f,.1f}},{{.5f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.5f,.9f}}};m.indices={0,1,2,3,4,5};return m;
 }
-Scene overlap(bool coincident){
+Scene overlap(bool coincident,bool pinned=false){
  Scene s;std::array<TextureSetInitialField,2>fields;for(auto&f:fields){f.resolution=64;f.material.double_sided=true;}fields[0].material.name="Back material";fields[1].material.name="Front material";
- const auto mesh=triangles(coincident);initialize_texture_sets(s,s.active().id,mesh,fields,std::array<TextureSetId,2>{0,1});select_texture_set(s,s.active().id,1);
+ auto mesh=triangles(coincident);
+ if(pinned){mesh.uv_pins.resize(mesh.positions.size());mesh.uv_pins[0]=1;}
+ initialize_texture_sets(s,s.active().id,mesh,fields,std::array<TextureSetId,2>{0,1});select_texture_set(s,s.active().id,1);
  check(s.active().painted->surface_diagnostics().policy==PaintUvPolicy::Strict&&s.active().texture_sets->at(1).painted->surface_diagnostics().policy==PaintUvPolicy::Strict,"Actual initial material membership precedes both strict rasters without an original-source policy flag");
  check(vectors(s.active().painted->mesh().positions,mesh.positions)&&vectors(s.active().painted->mesh().normals,mesh.normals)&&s.active().painted->mesh().uv==mesh.uv&&s.active().painted->mesh().indices==mesh.indices,"Genuine producer preserves all original coincident/depth/UV/normal/index data without repair or relabeling");
  return s;
@@ -85,7 +88,15 @@ void query(){
  auto foreign=overlap(false);auto plan=detail::prepare_texture_set_surface(foreign.active());refuses([&]{layout->authenticate_plan(*plan);},"Numerically equal foreign geometry/membership owners cannot reuse the packed layout");
  const auto old_collection=s.active().texture_sets;edit_texture_set(s,s.active().id,1,[](PaintedMesh&p,Material&m){m.roughness=.25f;p.add_layer("Independent metadata");return true;});
  plan=detail::prepare_texture_set_surface(s.active());check(old_collection!=s.active().texture_sets&&layout->matches_plan(*plan),"A genuine paint/material edit changes its field owner without rebuilding the unchanged geometry-only layout");
- const auto before_invalid_merge=s.encode();const auto merge_collection=s.active().texture_sets;const auto merge_primary=s.active().painted;const auto merge_extra=s.active().texture_sets->at(1).painted;refuses([&]{assign_texture_set_faces(s,s.active().id,1,std::array<uint64_t,1>{1});},"Two depth-separated faces with identical UVs cannot silently become independently writable in one Strict material grid");check(s.encode()==before_invalid_merge,"Ambiguous same-grid reassignment preserves every set, image, source and ID exactly");check(s.active().texture_sets==merge_collection&&s.active().painted==merge_primary&&s.active().texture_sets->at(1).painted==merge_extra,"Strict reassignment refusal preserves the actual collection and both field owners");
+ const auto before_merge=s.encode();
+ auto merged=s;
+ check(assign_texture_set_faces(merged,s.active().id,1,std::array<uint64_t,1>{1})&&
+       merged.active().texture_sets->at(1).domain->triangles().size()==2&&
+       merged.active().painted->mesh().uv!=s.active().painted->mesh().uv,
+       "Depth-separated faces with identical UVs acquire separate writable charts in one plain material set");
+ check(s.encode()==before_merge&&merged.objects().size()==2&&
+       merged.objects().back().texture_sets==s.active().texture_sets,
+       "Plain reassignment preserves the original fields and IDs in its archive and prior snapshot");
  create_texture_set(s,s.active().id,std::array<uint64_t,1>{1},"Genuine changed face membership");plan=detail::prepare_texture_set_surface(s.active());check(!layout->matches_plan(*plan),"Changing actual material membership invalidates the packed EBO dependency");
  check(exact!=s.encode(),"The COW/cache controls used actual state-changing edits");
 }
@@ -291,14 +302,19 @@ void polygon_membership(const std::filesystem::path &directory) {
  std::vector<Vec3> positions;
  std::vector<std::vector<uint32_t>> loops;
  for(size_t face=0;face<3;++face){
-  const float x=.66f*(float(face)-1);
+  const float x=face==0?-.46f:face==1?0.f:.66f;
   const auto base=uint32_t(positions.size());
+  if(face==1){
+   positions.insert(positions.end(),{{x+.23f,-.2f,0},{x+.23f,.2f,0}});
+   loops.push_back({1,base,base+1,2});
+   continue;
+  }
   positions.insert(positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x+.23f,.2f,0},{x-.23f,.2f,0}});
   loops.push_back({base,base+1,base+2,base+3});
  }
  auto encoded=PolygonMesh::from_faces(positions,loops).encode();
  for(size_t face=0;face<3;++face){
-  const float u=face==1?.56f:.06f;
+  const float u=face==1?.06f+.37f:.06f;
   const std::array<std::array<float,2>,4> uv{{{u,.12f},{u+.37f,.12f},{u+.37f,.88f},{u,.88f}}};
   for(size_t corner=0;corner<4;++corner){
    auto &value=encoded["faces"][face]["corners"][corner];
@@ -310,6 +326,13 @@ void polygon_membership(const std::filesystem::path &directory) {
  authority->topology=PolygonMesh::decode(encoded);
  auto derivative=authority->topology.triangulate();
  derivative.mesh.normals.assign(derivative.mesh.positions.size(),{0,.2f,.9797959f});
+ const UvTopology uncut(derivative.mesh);
+ const auto seam=std::ranges::find_if(uncut.edges,[](const UvEdge &e){
+  return e.corners.size()==2&&e.corners[0]/6!=e.corners[1]/6;
+ });
+ check(seam!=uncut.edges.end()&&!seam->seam,"The two neighboring quads initially share continuous UVs");
+ derivative.mesh.uv_seams.resize(derivative.mesh.indices.size());
+ for(auto corner:seam->corners)derivative.mesh.uv_seams[corner]=1;
  const auto &last_face=authority->topology.faces()[2];
  const auto face_id=last_face.id;
  Scene scene;
@@ -384,9 +407,13 @@ void polygon_membership(const std::filesystem::path &directory) {
        target.polygon->topology.faces()[2].corners.size()==4,
        "The repack keeps the original editable quads, edges, face IDs and ordered corner IDs");
  check(vectors(mesh.positions,derivative.mesh.positions)&&vectors(mesh.normals,derivative.mesh.normals)&&
-       mesh.indices==derivative.mesh.indices&&mesh.uv!=derivative.mesh.uv&&
+       mesh.indices==derivative.mesh.indices&&mesh.uv!=derivative.mesh.uv&&mesh.uv_seams==derivative.mesh.uv_seams&&
        target.painted->surface_diagnostics().policy==PaintUvPolicy::Strict,
-       "Only the UV derivative changes and its writable raster is strict");
+       "The strict replacement raster keeps the authored normals and outgoing seam flags");
+ const UvTopology cuts(mesh);
+ check(cuts.face_island[0]==cuts.face_island[1]&&cuts.face_island[2]==cuts.face_island[3]&&
+       cuts.face_island[0]!=cuts.face_island[2],
+       "The physical seam separates neighboring quads without cutting either internal diagonal");
  const auto &archive=after.objects().back();
  check(after.objects().size()==2&&!archive.visible&&archive.locked&&archive.polygon==authority&&
        archive.texture_sets==before.active().texture_sets&&archive.painted->baked()==before.active().painted->baked()&&
@@ -415,6 +442,58 @@ void polygon_membership(const std::filesystem::path &directory) {
        document.redo()&&document.copy_scene().encode()==after.encode(),
        "Save, Editable GLB and one Undo/Redo preserve the complete polygon repack transaction");
 }
+void seamed_triangle_membership(const std::filesystem::path &directory) {
+ Mesh mesh;
+ mesh.positions={{-.83f,-.4f,0},{-.03f,-.4f,0},{-.03f,.4f,0},{-.83f,.4f,0},{-.43f,0,0},
+                 {.43f,-.2f,0},{.89f,-.2f,0},{.66f,.24f,0}};
+ mesh.normals.assign(mesh.positions.size(),{0,0,1});
+ mesh.uv={{.12f,.12f},{.88f,.12f},{.88f,.88f},{.12f,.88f},{.5f,.5f},
+          {.12f,.12f},{.88f,.12f},{.5f,.5f}};
+ mesh.indices={0,1,4,1,2,4,2,3,4,3,0,4,5,6,7};
+ mesh.uv_seams.resize(mesh.indices.size());
+ mesh.uv_seams[1]=mesh.uv_seams[5]=1;
+ const UvTopology slit(mesh);
+ check(slit.face_island[0]==slit.face_island[1]&&mesh.uv[mesh.indices[1]]==mesh.uv[mesh.indices[3]],
+       "A coincident explicit cut in the fan still has another path around its center");
+ std::array<TextureSetInitialField,2> fields;
+ for(auto &field:fields)field.resolution=64;
+ Scene scene;
+ const auto id=scene.active().id;
+ initialize_texture_sets(scene,id,mesh,fields,std::array<TextureSetId,5>{0,0,0,0,1});
+ edit_texture_set(scene,id,0,[](PaintedMesh &paint,Material &){
+  paint.add_layer("Seam test paint");
+  return ink(paint,{.2f,.8f,.3f,1});
+ });
+ scene.save(directory/"seamed-faces-source.dsculpt");
+ Document document;
+ document.replace(scene);
+ check(document.wait_mesh(),"Seamed native triangle scene publishes its initial view");
+ document.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the triangle that conflicts with the marked fan");
+ document.texture_set_action(SpatialCommand::TextureAssign);
+ document.save_async(directory/"seamed-faces-repacked.dsculpt").get();
+ check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
+       "Material assignment finishes with a writable atlas and ordered Save");
+ const auto result=document.copy_scene();
+ const auto &target=result.active().painted->mesh();
+ const UvTopology packed(target);
+ check(target.uv_seams==mesh.uv_seams&&packed.face_island[0]!=packed.face_island[1]&&
+       target.uv[target.indices[1]]!=target.uv[target.indices[3]]&&
+       target.uv[target.indices[2]]!=target.uv[target.indices[5]],
+       "Repack gives both ends of a coincident slit separate UVs and keeps its explicit flags");
+ check(packed.face_island[1]==packed.face_island[2]||packed.face_island[2]==packed.face_island[3]||
+       packed.face_island[3]==packed.face_island[0],
+       "Repack keeps compatible fan triangles joined around the explicit cut");
+ check(result.objects().size()==2&&result.objects().back().painted->mesh().uv==mesh.uv&&
+       result.active().painted->has_paint_data()&&Scene::load(directory/"seamed-faces-repacked.dsculpt").encode()==result.encode()&&
+       document.undo()&&document.copy_scene().encode()==scene.encode(),
+       "The repaired fan keeps paint, exact archived UVs, native reopening and one Undo");
+ document.redo();
+ document.export_asset(directory/"seamed-faces-repacked.glb").get();
+ document.export_asset(directory/"seamed-faces-repacked-editable.glb",AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(directory/"seamed-faces-repacked-editable.glb").encode()==result.encode(),
+       "The editable GLB restores the repacked fan's exact explicit cuts");
+}
 void boundary(){
  Mesh m;m.positions={{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};m.normals.assign(4,{0,0,1});m.uv={{{.1f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.9f,.9f}}};m.indices={0,1,2,0,2,3};Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(m,64);
  create_texture_set(s,s.active().id,std::array<uint64_t,1>{2},"Normal frame needs a real boundary split");
@@ -431,12 +510,12 @@ void native(){
  check(f.state->error.empty()&&f.surface->ranges.size()==2&&f.surface->picking,"Actual immutable native endpoint contains both genuine ranges and material-aware picking");
  check(f.surface->ranges[0].object==f.surface->ranges[1].object&&f.surface->ranges[0].texture_set!=f.surface->ranges[1].texture_set,"Actual producer keeps one native object and distinct persistent material slots");
  check(doc.copy_scene().encode()==original,"Worker surface preparation cannot mutate native paint, memberships, history or source state");
- auto distinct=overlap(false);Document denied;denied.replace(distinct);check(denied.wait_mesh(std::chrono::seconds(30)),"Distinct-depth actual native endpoint is ready before the rejected assignment");
+ auto distinct=overlap(false,true);Document denied;denied.replace(distinct);check(denied.wait_mesh(std::chrono::seconds(30)),"The pinned native endpoint is ready before the rejected assignment");
  const auto before=denied.copy_scene();const auto values=before.encode();const auto owner=before.active().texture_sets;const auto history=denied.frame().state->can_undo;
  denied.edit_scene("Reject ambiguous same-grid material assignment",[object=distinct.active().id](Scene&scene,const auto&cancelled){TextureSetLimits limits;limits.cancelled=cancelled;assign_texture_set_faces(scene,object,1,std::array<uint64_t,1>{1},limits);});
  check(denied.wait_asset(std::chrono::seconds(30)),"Actual rejected material worker terminates without publishing a partial endpoint");
  const auto refused=denied.copy_scene();check(refused.encode()==values&&refused.active().texture_sets==owner&&refused.active().painted->mesh_owner()==before.active().painted->mesh_owner(),"Actual native worker refusal preserves full Scene and genuine geometry/collection owners");
- check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Overlapping UV islands")!=std::string::npos,"Actual native refusal retains its strict cause and adds no history entry");
+ check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Unpin the UVs")!=std::string::npos,"The pin-specific refusal leaves the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
 void native_mtoon(){
@@ -575,6 +654,7 @@ int main(int argc,char **argv)try{
  if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();}
  mapped_membership(directory);
  polygon_membership(directory);
+ seamed_triangle_membership(directory);
  std::cout<<"PASS "<<checks<<" texture-set raster/worker/query controls\n";
  return 0;
 }catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

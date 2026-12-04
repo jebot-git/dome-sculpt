@@ -172,10 +172,18 @@ stays one face in the material editor. Reassigning overlapping UVs packs
 the charts, reprojects paint and Bake, and preserves the ordered face and
 corner IDs, edge topology, original positions and authored normals. The
 worker checks that each assigned triangle has a paint texel at its slot's
-resolution before publication. Deformed polygons, explicit UV pins and
-seams, and independent corner colour or typed materials still need their
-own repack adapters.
+resolution before publication.
 [Polygon texture-set repack evidence](validation/polygon-texture-set-repack-20261204.json)
+
+Material reassignment also repacks plain triangle meshes and honours
+explicit UV seams on static triangles and polygon boundaries. It retains
+the recorded seam flags and keeps the two sides separate when their
+original UVs coincide. When a cut has another route around it, the packer
+can introduce another chart boundary while keeping compatible neighbours
+joined. Explicit UV pins, seams inside a single polygon or at nonmanifold
+edges, deformation, and independent corner colour or typed materials still
+need their own repack adapters.
+[Explicit UV seam repack evidence](validation/texture-set-seam-repack-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.
