@@ -2,6 +2,7 @@
 #include "dome/texture-sets.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/import.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/source-maps.hpp"
@@ -447,7 +448,7 @@ void polygon_membership(const std::filesystem::path &directory) {
        document.redo()&&document.copy_scene().encode()==after.encode(),
        "Save, Editable GLB and one Undo/Redo preserve the complete polygon repack transaction");
 }
-void seamed_triangle_membership(const std::filesystem::path &directory) {
+void seamed_triangle_membership(const std::filesystem::path &directory,bool deformed=false) {
  Mesh mesh;
  mesh.positions={{-.83f,-.4f,0},{-.03f,-.4f,0},{-.03f,.4f,0},{-.83f,.4f,0},{-.43f,0,0},
                  {.43f,-.2f,0},{.89f,-.2f,0},{.66f,.24f,0}};
@@ -471,14 +472,59 @@ void seamed_triangle_membership(const std::filesystem::path &directory) {
   paint.add_layer("Seam test paint");
   return ink(paint,{.2f,.8f,.3f,1});
  });
- scene.save(directory/"seamed-faces-source.dsculpt");
+ if(deformed){
+  DeformationState model(mesh);
+  Skeleton skeleton;
+  Bone root,tip;
+  root.name="Root";
+  tip.name="Card";
+  tip.parent=0;
+  tip.rest.translation={.1f,0,0};
+  skeleton.bones={root,tip};
+  model.skeleton=std::move(skeleton);
+  model.pose={root.rest,tip.rest};
+  model.pose[1].translation.z=.14f;
+  model.skin=SkinWeights{};
+  model.morphs=MorphSet(mesh);
+  MorphTarget morph;
+  morph.name="Asymmetric fold";
+  for(size_t vertex=0;vertex<mesh.positions.size();++vertex){
+   const auto end=.2f+float(vertex)*.075f;
+   model.skin->vertices.push_back({{0,1-end},{1,end}});
+   morph.delta.push_back({0,0,std::array{.03f,-.04f,.04f,-.09f,.18f,.013f,-.02f,.06f}[vertex]});
+  }
+  model.morphs->targets.push_back(std::move(morph));
+  model.morph_weights={.45f};
+  scene.set_deformation(id,std::move(model));
+  const auto bake=[&](Scene &target,bool normal){
+   edit_texture_set(target,id,0,[&](PaintedMesh &paint,Material &){
+    BakedTextures textures;
+    textures.maps.color=image(116,142,170);
+    textures.maps.metal_rough=image(221,103,34);
+    textures.maps.emission=image(0,0,0);
+    if(normal)textures.maps.normal=image(172,128,247);
+    textures.coverage.assign(64*64,255);
+    paint.install_bake(std::move(textures));
+    return true;
+   });
+  };
+  auto normal_baked=scene;
+  bake(normal_baked,true);
+  const auto before=normal_baked.encode();
+  refuses([&]{assign_texture_set_faces(normal_baked,id,0,std::array<uint64_t,1>{5});},
+          "A dynamic normal Bake with a changed tangent basis blocks publication");
+  check(normal_baked.encode()==before,"Refused repacking preserves the original rig, shape, Bake and texture slots");
+  bake(scene,false);
+ }
+ const auto name=std::string(deformed?"deformed-faces":"seamed-faces");
+ scene.save(directory/(name+"-source.dsculpt"));
  Document document;
  document.replace(scene);
  check(document.wait_mesh(),"Seamed native triangle scene publishes its initial view");
  document.texture_set_action(SpatialCommand::TexturePickFaces);
  check(document.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the triangle that conflicts with the marked fan");
  document.texture_set_action(SpatialCommand::TextureAssign);
- document.save_async(directory/"seamed-faces-repacked.dsculpt").get();
+ document.save_async(directory/(name+"-repacked.dsculpt")).get();
  check(document.wait_asset()&&document.wait_mesh()&&document.frame().state->error.empty(),
        "Material assignment finishes with a writable atlas and ordered Save");
  const auto result=document.copy_scene();
@@ -496,14 +542,63 @@ void seamed_triangle_membership(const std::filesystem::path &directory) {
        target.uv[target.indices[14]]==mesh.uv[7]&&target.uv_pins[target.indices[13]],
        "The assigned pinned triangle stays fixed while the original destination moves around it");
  check(result.objects().size()==2&&result.objects().back().painted->mesh().uv==mesh.uv&&
-       result.active().painted->has_paint_data()&&Scene::load(directory/"seamed-faces-repacked.dsculpt").encode()==result.encode()&&
+       result.active().painted->has_paint_data()&&Scene::load(directory/(name+"-repacked.dsculpt")).encode()==result.encode()&&
        document.undo()&&document.copy_scene().encode()==scene.encode(),
        "The repaired fan keeps paint, exact archived UVs, native reopening and one Undo");
- document.redo();
- document.export_asset(directory/"seamed-faces-repacked.glb").get();
- document.export_asset(directory/"seamed-faces-repacked-editable.glb",AssetExportFormat::EditableGlb256).get();
- check(Scene::load(directory/"seamed-faces-repacked-editable.glb").encode()==result.encode(),
+ check(document.redo(),"Redo republishes the repaired fan");
+ document.export_asset(directory/(name+"-repacked.glb")).get();
+ document.export_asset(directory/(name+"-repacked-editable.glb"),AssetExportFormat::EditableGlb256).get();
+ check(Scene::load(directory/(name+"-repacked-editable.glb")).encode()==result.encode(),
        "The editable GLB restores the repacked fan's exact explicit cuts");
+ if(deformed){
+  const auto &old=*scene.active().deformation;
+  const auto &model=*result.active().deformation;
+  check(target.positions.size()>mesh.positions.size()&&model.morph_normal_origins.size()==target.positions.size()&&
+        result.objects().back().deformation==scene.active().deformation&&result.active().painted->baked(),
+        "UV seam copies retain a morph normal origin, the exact source rig and the live material Bake");
+  for(size_t corner=0;corner<target.indices.size();++corner){
+   const auto vertex=target.indices[corner],original=mesh.indices[corner];
+   check(model.morph_normal_origins[vertex]==original&&model.skin->vertices[vertex]==old.skin->vertices[original]&&
+         length(model.morphs->targets[0].delta[vertex]-old.morphs->targets[0].delta[original])<1e-8f,
+         "Each repacked corner keeps its genuine normal origin, skin weights and shape delta");
+  }
+  for(float amount:{.45f,-.7f,1.f}){
+   auto before=old,after=model;
+   before.morph_weights={amount};
+   after.morph_weights={amount};
+   before.pose[1].translation.z=amount*.14f;
+   after.pose[1].translation.z=amount*.14f;
+   const auto posed_source=before.preview(mesh);
+   const auto posed_target=after.preview(target);
+   for(size_t corner=0;corner<target.indices.size();++corner){
+    const auto vertex=target.indices[corner],original=mesh.indices[corner];
+    check(length(posed_target.positions[vertex]-posed_source.positions[original])<1e-6f&&
+          length(posed_target.normals[vertex]-posed_source.normals[original])<1e-6f,
+          "Repacked seam copies preserve both position and smooth normal under changing skin and morph poses");
+   }
+  }
+  ImportLimits import_limits;
+  import_limits.mode=ImportMode::PreserveGltf;
+  const auto exported=import_mesh(directory/(name+"-repacked.glb"),import_limits);
+  check(exported.skins.size()==1&&exported.meshes.size()==1&&exported.meshes[0].primitives.size()==1,
+       "Portable GLB uses one real skin and one mesh after the material merge");
+  const auto expected=old.morphs->target_surface(mesh,0);
+  const auto &primitive=exported.primitives.at(exported.meshes[0].primitives[0]);
+  check(primitive.morph_targets.size()==1&&primitive.morph_targets[0].normals.size()==primitive.mesh.positions.size(),
+       "The exported shape contains explicit smooth morph normals for the split vertices");
+  for(size_t vertex=0;vertex<primitive.mesh.positions.size();++vertex){
+   const auto at=std::ranges::find_if(mesh.positions,[&](Vec3 p){
+    return length(p-primitive.mesh.positions[vertex])<1e-6f;
+   });
+   check(at!=mesh.positions.end()&&length(primitive.mesh.normals[vertex]+primitive.morph_targets[0].normals[vertex]-
+       expected.normals[size_t(at-mesh.positions.begin())])<1e-5f,
+       "The GLB normal target matches the original unsplit shape at every emitted vertex");
+  }
+  auto invalid=model.encode(target);
+  invalid["morph_normal_origins"][1]=0;
+  refuses([&]{(void)DeformationState::decode(invalid,target);},
+          "A saved morph origin cannot weld unrelated rest vertices");
+ }
 }
 void boundary(){
  Mesh m;m.positions={{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};m.normals.assign(4,{0,0,1});m.uv={{{.1f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.9f,.9f}}};m.indices={0,1,2,0,2,3};Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(m,64);
@@ -666,6 +761,7 @@ int main(int argc,char **argv)try{
  mapped_membership(directory);
  polygon_membership(directory);
  seamed_triangle_membership(directory);
+ seamed_triangle_membership(directory,true);
  std::cout<<"PASS "<<checks<<" texture-set raster/worker/query controls\n";
  return 0;
 }catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

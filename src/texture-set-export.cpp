@@ -21,6 +21,7 @@
 #include "normal-bake-encoding.hpp"
 #include "mtoon-normal-raster.hpp"
 #include "native-paint-bake.hpp"
+#include "morph-normal-basis.hpp"
 #include "native-paint-sampling.hpp"
 #include "source-bake-normal.hpp"
 #include "dome/material-bindings.hpp"
@@ -2972,7 +2973,9 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   out.morph_channels.reserve(morphs->targets.size());
   for(size_t target=0;target<morphs->targets.size();++target){
    stop(limits);
-   const auto shaped=morphs->target_surface(rest,target,limits.cancelled);
+   const auto &model=*input.deformation;
+   const auto shaped=morph_target_surface(rest,*morphs,target,MorphNormalBasis::PreserveRestForUnchanged,
+       limits.cancelled,model.morph_normal_origins,model.skin?&*model.skin:nullptr);
    auto &channels=out.morph_channels.emplace_back();
    channels.normals.reserve(rest_vertices.size());
    const auto shaped_tangents=canonical_frames?tangent_corners(shaped,limits.cancelled):std::vector<Tangent>{};

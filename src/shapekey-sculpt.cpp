@@ -39,6 +39,7 @@ ShapeSculptDraft::ShapeSculptDraft(std::shared_ptr<const PaintedMesh> paint,
  if(detail::evaluates_skin(*deformation_))
   joints_=deformation_->skeleton->skin_matrices(deformation_->pose);
  normal_origins_=detail::native_paint_normal_origins(rest,material,paint_->paint_sampling_attachment(),cancelled);
+ if(normal_origins_.empty())normal_origins_=deformation_->morph_normal_origins;
  seam_groups_=detail::morph_seam_groups(original_,normal_origins_,joints_.empty()?nullptr:&*deformation_->skin,cancelled);
  auto posed=preview(cancelled);world_positions_.reserve(original_.size());world_normals_.reserve(original_.size());
  for(size_t v=0;v<original_.size();++v){consume(1,cancelled);auto p=point(world,posed.positions[v]);auto n=direction(normal,posed.normals[v]);

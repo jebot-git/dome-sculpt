@@ -15,17 +15,22 @@ namespace dome::detail {
 // state; pose/skin/morph data never roundtrip through evaluated geometry.
 inline std::shared_ptr<const DeformationState> normal_frame_remap_deformation(
     const std::shared_ptr<const DeformationState> &input,const Mesh &source,const Mesh &target,
-    std::span<const uint32_t> vertices,const std::function<bool()> &cancelled={}) {
+    std::span<const uint32_t> vertices,const std::function<bool()> &cancelled={},
+    bool preserve_native_morph_normals=false) {
   if(!input)return {};
   input->validate(source);
   if(vertices.size()!=target.positions.size() || vertices.size()>2'000'000)throw std::invalid_argument("Deformation remap dimensions differ");
   size_t entries=input->pose.size()+input->morph_weights.size()+input->source_skin_joints.size();constexpr size_t limit=8'000'000;
+  if(input->refined_skin_source)entries+=input->refined_skin_source->joint_nodes.size();
   for(const auto &pose:input->pose)if(pose.full_local_matrix){if(16>limit-entries)throw std::length_error("Remapped exact pose matrices exceed native deformation quota");entries+=16;}
   if(input->morphs && vertices.size() && input->morphs->targets.size()>(limit-entries)/vertices.size())throw std::length_error("Remapped morph POSITION arrays exceed native deformation quota");
   if(input->morphs)entries+=input->morphs->targets.size()*vertices.size();
   bool identity=vertices.size()==source.positions.size();
   for(size_t n=0;n<vertices.size();++n){if((n&1023)==0 && cancelled && cancelled())throw std::runtime_error("Deformation remap cancelled");auto v=vertices[n];if(v>=source.positions.size())throw std::invalid_argument("Deformation remap vertex is outside its source");if(target.positions[n].x!=source.positions[v].x || target.positions[n].y!=source.positions[v].y || target.positions[n].z!=source.positions[v].z)throw std::invalid_argument("Deformation remap changed rest POSITION values");identity&=v==n;if(input->skin){auto count=input->skin->vertices[v].size();if(count>limit-entries)throw std::length_error("Remapped skin and morph arrays exceed native deformation quota");entries+=count;}}
   if(identity && target.indices==source.indices)return input;
+  const bool retain_origins=preserve_native_morph_normals||!input->morph_normal_origins.empty();
+  if(retain_origins&&vertices.size()>limit-entries)
+    throw std::length_error("Remapped morph normal origins exceed native deformation quota");
   auto out=std::make_shared<DeformationState>(target);out->skeleton=input->skeleton;out->humanoid=input->humanoid;out->landmarks=input->landmarks;out->expressions=input->expressions;out->pose=input->pose;out->morph_weights=input->morph_weights;
   out->source_skin_joints=input->source_skin_joints;
   out->source_skin_instance=input->source_skin_instance;
@@ -33,6 +38,21 @@ inline std::shared_ptr<const DeformationState> normal_frame_remap_deformation(
   out->refined_skin_source=input->refined_skin_source;
   if(input->skin){out->skin=SkinWeights{};out->skin->vertices.reserve(vertices.size());for(size_t n=0;n<vertices.size();++n){if((n&1023)==0 && cancelled && cancelled())throw std::runtime_error("Deformation remap cancelled");out->skin->vertices.push_back(input->skin->vertices[vertices[n]]);}}
   if(input->morphs){out->morphs=MorphSet(target);for(const auto &old:input->morphs->targets){MorphTarget t;t.name=old.name;t.delta.reserve(vertices.size());for(size_t n=0;n<vertices.size();++n){if((n&1023)==0 && cancelled && cancelled())throw std::runtime_error("Deformation remap cancelled");t.delta.push_back(old.delta[vertices[n]]);}out->morphs->targets.push_back(std::move(t));}}
+  if(retain_origins){
+    std::vector<uint32_t> representatives(source.positions.size(),UINT32_MAX);
+    out->morph_normal_origins.reserve(vertices.size());
+    bool split=false;
+    for(uint32_t vertex=0;vertex<vertices.size();++vertex){
+      if((vertex&1023)==0&&cancelled&&cancelled())throw std::runtime_error("Deformation remap cancelled");
+      const auto old=vertices[vertex];
+      const auto root=input->morph_normal_origins.empty()?old:input->morph_normal_origins[old];
+      auto &representative=representatives[root];
+      if(representative==UINT32_MAX)representative=vertex;
+      else split=true;
+      out->morph_normal_origins.push_back(representative);
+    }
+    if(!split)out->morph_normal_origins.clear();
+  }
   out->validate(target);return out;
 }
 struct NormalFrameLayout {

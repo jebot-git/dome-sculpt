@@ -180,8 +180,8 @@ explicit UV seams on static triangles and polygon boundaries. It retains
 the recorded seam flags and keeps the two sides separate when their
 original UVs coincide. When a cut has another route around it, the packer
 can introduce another chart boundary while keeping compatible neighbours
-joined. Seams inside a single polygon or at nonmanifold edges, deformation,
-and independent corner colour or typed materials still need their own
+joined. Seams inside a single polygon or at nonmanifold edges, and
+independent corner colour or typed materials still need their own
 repack adapters.
 [Explicit UV seam repack evidence](validation/texture-set-seam-repack-20261204.json)
 
@@ -192,6 +192,16 @@ verifies triangle winding and overlap before transferring paint and Bake.
 If two fixed charts overlap or their padded bounds leave too little room
 for movable charts, the project and Undo history remain exact.
 [Pinned UV chart repack evidence](validation/texture-set-pin-repack-20261204.json)
+
+Material reassignment can repack ordinary native skinned meshes and meshes
+with shape keys. A UV-only vertex copy keeps its skin weights and shape-key
+deltas. Its saved normal origin keeps smoothing continuous across the new
+UV split in the viewport, shape sculpting and portable GLB morph targets.
+The project keeps the pre-repack rig, pose, layers and Bake in its hidden
+source object. A dynamic normal Bake with a changed tangent basis still
+requires retained tangent frames. Skins linked to the original imported
+rig graph also need their own repack adapter.
+[Deformed texture-set repack evidence](validation/deformed-texture-set-repack-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native ordinary PBR skinning and shape keys during material UV repack. The fixture splits genuine shared vertices, carries two-joint weights and one asymmetric shape, compares ordered positions and smooth normals at three skin and morph poses, and reimports the portable GLB morph normal channel for comparison with the unsplit mesh. It also checks native and Editable GLB reopening, undo, the original archived rig, and atomic refusal when a dynamic normal Bake would lose its tangent basis.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 258,
+    "UHD 770 scoped texture-set controls": 147,
+    "Arc A770 multi-primitive texture-set export controls": 256,
+    "Arc A770 UV editor and UV workflow regressions": "passed"
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 147,
+    "instrumented_units": [
+      "src/deformation.cpp",
+      "src/rig.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 2080 bytes in fifteen allocations."
+  },
+  "identical_sha256_on_both_gpus": {
+    "deformed-faces-repacked.dsculpt": "0bd46c85f71f44815158eaa8716becb600d5b579a8d05f3ef1fd330f64b52a63",
+    "deformed-faces-repacked.glb": "e7f6194794e387142a6501d77661087cc7281801d6f172d76aad6ed595d022fd",
+    "deformed-faces-repacked-editable.glb": "b4a845e3758ded4865e5be1cbd67a82be3400de7aa2bf2f35d25ba376263de5e"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["deformed-faces-repacked.glb", "deformed-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 1,
+    "warning": "NODE_SKINNED_MESH_NON_ROOT. The same warning is reproduced by the existing unmodified portable.glb skin fixture."
+  },
+  "nested_DomeD_Wayland": {
+    "renderer": "zink Vulkan on Intel UHD 770",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Viewport picks the conflicting face of the posed mesh. The shared material editor applies the assignment, Save writes the repaired native project, and Undo restores the original."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Real OpenXR loader and hardware-rendered stereo, with synthetic joystick and trigger events to pick and reassign a face of the posed mesh. Physical headset qualification remains open."
+  }
+}

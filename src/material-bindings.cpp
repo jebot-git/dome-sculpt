@@ -610,6 +610,7 @@ size_t SourceMaterialArchive::deformation_entries(const nlohmann::json &input) {
     if(!d.at("pose").is_array() || d.at("pose").size()>256 || !d.at("morph_weights").is_array() || d.at("morph_weights").size()>128)
       throw std::runtime_error("Invalid original deformation preview dimensions");
     add(d.at("pose").size());add(d.at("morph_weights").size());add(detail::encoded_pose_matrix_entries(d));
+    add(detail::encoded_morph_normal_origins_entries(d));
     if(!d.at("skin").is_null()) {
       const auto &vertices=d.at("skin").at("vertices");
       if(!vertices.is_array() || vertices.size()>2'000'000)throw std::runtime_error("Invalid original skin count");

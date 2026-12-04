@@ -277,43 +277,8 @@ void Document::process_uv_transfer(FileJob &job) {
     if (!error.empty()) throw std::runtime_error(error);
   }
   std::shared_ptr<const DeformationState> deformation;
-  if (!source_aware && source.deformation) {
-    source.deformation->validate(old);
-    auto remapped = *source.deformation;
-    remapped.source = morph_topology_id(target);
-    size_t entries = remapped.pose.size() + remapped.morph_weights.size();
-    for(const auto &joint:remapped.pose)if(joint.full_local_matrix)entries+=16;
-    if (remapped.skin) {
-      SkinWeights skin;
-      skin.vertices.reserve(map->size());
-      for (auto original : *map) {
-        if (cancelled()) throw std::runtime_error("UV skin remap cancelled");
-        const auto &row = source.deformation->skin->vertices.at(original);
-        if (row.size() > 8'000'000 - std::min(entries, size_t(8'000'000)))
-          throw std::runtime_error("UV remap exceeds deformation resource budget");
-        entries += row.size(); skin.vertices.push_back(row);
-      }
-      remapped.skin = std::move(skin);
-    }
-    if (remapped.morphs) {
-      if (map->size() && remapped.morphs->targets.size() >
-          (8'000'000 - std::min(entries, size_t(8'000'000))) / map->size())
-        throw std::runtime_error("UV morph remap exceeds deformation resource budget");
-      MorphSet morphs(target);
-      for (const auto &original : source.deformation->morphs->targets) {
-        MorphTarget morph{original.name, {}};
-        morph.delta.reserve(map->size());
-        for (auto vertex : *map) {
-          if (cancelled()) throw std::runtime_error("UV morph remap cancelled");
-          morph.delta.push_back(original.delta.at(vertex));
-        }
-        morphs.targets.push_back(std::move(morph));
-      }
-      remapped.morphs = std::move(morphs);
-    }
-    remapped.validate(target);
-    deformation = std::make_shared<const DeformationState>(std::move(remapped));
-  }
+  if (!source_aware && source.deformation)
+    deformation = detail::normal_frame_remap_deformation(source.deformation,old,target,*map,cancelled);
   std::shared_ptr<const CreatorAppearance> appearance;
   if (!source_aware && source.appearance) {
     if (source.appearance->source_vertices.size() != old.positions.size())

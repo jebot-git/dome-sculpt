@@ -12,6 +12,8 @@ enum class MorphNormalBasis { Geometry, PreserveRestForUnchanged };
 
 Mesh morph_target_surface(const Mesh &rest, const MorphSet &morphs, size_t target,
                          MorphNormalBasis basis,
-                         const std::function<bool()> &cancelled);
+                         const std::function<bool()> &cancelled,
+                         std::span<const uint32_t> normal_origins = {},
+                         const SkinWeights *skin = nullptr);
 
 } // namespace dome::detail

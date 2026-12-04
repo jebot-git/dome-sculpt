@@ -24,6 +24,9 @@ struct DeformationState {
   // geometry.
   std::vector<JointTransform> pose;
   std::vector<float> morph_weights;
+  // UV splits keep copies of one original smooth vertex in the same group.
+  // Empty uses the current mesh's own vertex identities.
+  std::vector<uint32_t> morph_normal_origins;
   // Keep the imported instance and mesh node independent from native
   // placement so reparenting cannot silently bind the skin to another rig.
   uint64_t source_skin_instance = 0;

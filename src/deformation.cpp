@@ -25,7 +25,7 @@ void source_valid(const Mesh &mesh, uint64_t source) {
 DeformationState::DeformationState(const Mesh &mesh)
     : source(morph_topology_id(mesh)) {}
 size_t DeformationState::resource_entries() const {
-  size_t count = pose.size() + morph_weights.size() + source_skin_joints.size();
+  size_t count = pose.size() + morph_weights.size() + source_skin_joints.size() + morph_normal_origins.size();
   if(refined_skin_source)count+=refined_skin_source->joint_nodes.size();
   for(const auto &t:pose)if(t.full_local_matrix)count+=16;
   if (morphs) {
@@ -95,6 +95,17 @@ void DeformationState::validate(const Mesh &rest) const {
   }
   if (!morphs && (!morph_weights.empty() || expressions))
     fail("Morph values or expressions require morph targets");
+  if(!morph_normal_origins.empty()){
+    if(morph_normal_origins.size()!=rest.positions.size())
+      fail("Morph normal origins require the current rest vertices");
+    const auto same=[](Vec3 a,Vec3 b){return a.x==b.x&&a.y==b.y&&a.z==b.z;};
+    for(size_t vertex=0;vertex<rest.positions.size();++vertex){
+      const auto root=morph_normal_origins[vertex];
+      if(root>=rest.positions.size()||morph_normal_origins[root]!=root||
+         !same(rest.positions[vertex],rest.positions[root])||!same(rest.normals[vertex],rest.normals[root]))
+        fail("Morph normal origins must identify copies of the same rest vertex");
+    }
+  }
   if (morphs) {
     morphs->validate(rest);
     if (!morph_weights.empty() &&
@@ -125,6 +136,7 @@ Mesh detail::evaluate_deformation(const DeformationState &model,const Mesh &rest
   stop();
   model.validate(rest);
   const bool skinning=evaluates_skin(model);
+  if(normal_origins.empty())normal_origins=model.morph_normal_origins;
   Mesh result=model.morphs&&!model.morph_weights.empty()?
       evaluate_morph(*model.morphs,rest,model.morph_weights,normal_origins,skinning?&*model.skin:nullptr,cancelled):rest;
   if(skinning){
@@ -137,7 +149,7 @@ Mesh detail::evaluate_deformation(const DeformationState &model,const Mesh &rest
 nlohmann::json DeformationState::encode(const Mesh &rest) const {
   validate(rest);
   const bool exact_pose=std::any_of(pose.begin(),pose.end(),[](const auto &t){return bool(t.full_local_matrix);});
-  auto json = nlohmann::json{{"version", refined_skin_source?4:source_skin_joints.empty()?(exact_pose?2:1):3},
+  auto json = nlohmann::json{{"version", !morph_normal_origins.empty()?5:refined_skin_source?4:source_skin_joints.empty()?(exact_pose?2:1):3},
                              {"source", source},
                              {"pose", nlohmann::json::array()},
                              {"morph_weights", morph_weights}};
@@ -165,11 +177,12 @@ nlohmann::json DeformationState::encode(const Mesh &rest) const {
     record={{"instance",refined_skin_source->instance},{"node",refined_skin_source->node}};
     if(!refined_skin_source->joint_nodes.empty())record["joint_nodes"]=refined_skin_source->joint_nodes;
   }
+  if(!morph_normal_origins.empty())json["morph_normal_origins"]=morph_normal_origins;
   return json;
 }
 DeformationState DeformationState::decode(const nlohmann::json &j,
                                           const Mesh &rest) {
-  if (!j.is_object() || !j.at("version").is_number_integer() || (j.at("version") != 1 && j.at("version") != 2 && j.at("version") != 3 && j.at("version") != 4) ||
+  if (!j.is_object() || !j.at("version").is_number_integer() || (j.at("version") != 1 && j.at("version") != 2 && j.at("version") != 3 && j.at("version") != 4 && j.at("version") != 5) ||
       (!j.at("source").is_number_unsigned() &&
        (!j.at("source").is_number_integer() ||
         j.at("source").get<int64_t>() < 0)))
@@ -187,7 +200,10 @@ DeformationState DeformationState::decode(const nlohmann::json &j,
   const auto link_entries = detail::encoded_source_skin_entries(j);
   entries += link_entries;
   entries+=detail::encoded_refined_skin_entries(j);
-  if(j.at("version")==4){
+  const auto origin_entries=detail::encoded_morph_normal_origins_entries(j);
+  if(origin_entries&&origin_entries!=rest.positions.size())fail("Morph normal origins differ from rest geometry");
+  entries+=origin_entries;
+  if(j.contains("refined_skin_source")){
     const auto &record=j.at("refined_skin_source");
     result.refined_skin_source=RefinedSkinSource{record.at("instance").get<uint64_t>(),record.at("node").get<uint32_t>(),{}};
     if(record.contains("joint_nodes"))result.refined_skin_source->joint_nodes=record.at("joint_nodes").get<std::vector<uint32_t>>();
@@ -233,6 +249,7 @@ DeformationState DeformationState::decode(const nlohmann::json &j,
   }
   if (!morphs.is_null())
     result.morphs = MorphSet::decode(morphs, rest);
+  if(origin_entries)result.morph_normal_origins=j.at("morph_normal_origins").get<std::vector<uint32_t>>();
   if (!j.at("humanoid").is_null()) {
     if (!result.skeleton)
       fail("Humanoid mapping requires a skeleton");

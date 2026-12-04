@@ -12,6 +12,8 @@
 #include "atlas-detail.hpp"
 #include "polygon-conversion.hpp"
 #include "retopo-transfer.hpp"
+#include "normal-frame-runtime.hpp"
+#include "uv-canonical-transport.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
 #include "uv-packing.hpp"
@@ -19,6 +21,7 @@
 #include <limits>
 #include <cmath>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 namespace dome {
@@ -510,7 +513,8 @@ std::vector<std::array<float,2>> pack_material_uvs(const Mesh &mesh,
 }
 
 std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
-    std::span<const std::array<float,2>> packed,detail::RetopoTransferBudget &budget) {
+    std::span<const std::array<float,2>> packed,detail::RetopoTransferBudget &budget,
+    std::vector<uint32_t> *source_vertices) {
  auto replacement=std::make_shared<Mesh>();
  auto scratch=detail::RetopoTransferBudget::Scratch(budget);
  scratch.reserve(mesh.indices.size()*80+mesh.positions.size());
@@ -521,6 +525,11 @@ std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
  replacement->uv_seams=mesh.uv_seams;
  replacement->uv_pins=mesh.uv_pins;
  replacement->indices.reserve(packed.size());
+ if(source_vertices){
+  budget.reserve(mesh.positions.size(),sizeof(uint32_t));
+  source_vertices->resize(mesh.positions.size());
+  std::iota(source_vertices->begin(),source_vertices->end(),0u);
+ }
  std::vector<uint8_t> assigned(mesh.positions.size());
  std::map<std::tuple<uint32_t,float,float>,uint32_t> splits;
  const auto &cancelled=budget.cancelled();
@@ -542,6 +551,10 @@ std::shared_ptr<Mesh> repacked_triangle_mesh(const Mesh &mesh,
     replacement->normals.push_back(mesh.normals[index]);
     replacement->uv.push_back(uv);
     if(!replacement->uv_pins.empty())replacement->uv_pins.push_back(0);
+    if(source_vertices){
+     budget.reserve(1,sizeof(uint32_t));
+     source_vertices->push_back(index);
+    }
    }
   }
   replacement->indices.push_back(target);
@@ -559,7 +572,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
  };
  if((source.polygon&&(!source.polygon->active||source.polygon->colors))||
-    source.deformation||source.retopology||source.shape_source||source.rig_source||
+    source.retopology||(source.deformation&&
+       (source.deformation->source_skin_instance||source.deformation->refined_skin_source))||
     !native_field(texture_set_view(source,0))||
     std::ranges::any_of(sets.additional(),[&](const auto &field){
      return !native_field(texture_set_view(source,field.id));
@@ -573,6 +587,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  budget.reserve(mesh.uv_seams.size()+mesh.uv_pins.size(),1);
  std::shared_ptr<const PolygonAuthority> authority=source.polygon;
  std::optional<PolygonRender> derivative;
+ std::vector<uint32_t> source_vertices;
  const auto replacement=[&]() -> std::shared_ptr<Mesh> {
   auto scratch=detail::RetopoTransferBudget::Scratch(budget);
   scratch.reserve(mesh.indices.size()*(128+sizeof(std::array<float,2>)));
@@ -604,7 +619,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
      throw std::logic_error("Repacked material atlas moved a pinned UV");
    }
   }
-  if(!authority)return repacked_triangle_mesh(mesh,packed_uvs,budget);
+  if(!authority)return repacked_triangle_mesh(mesh,packed_uvs,budget,source.deformation?&source_vertices:nullptr);
 
   // The atlas must give both triangles of an N-gon the same UV for each
   // shared logical corner. Keep its actual topology and precise normals.
@@ -633,6 +648,11 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   packed.normals=mesh.normals;
   packed.uv_pins=mesh.uv_pins;
   packed.uv_seams=mesh.uv_seams;
+  if(source.deformation){
+   budget.reserve(mesh.positions.size(),sizeof(uint32_t));
+   source_vertices.resize(mesh.positions.size());
+   std::iota(source_vertices.begin(),source_vertices.end(),0u);
+  }
   authority=std::move(updated);
   return std::make_shared<Mesh>(std::move(packed));
  }();
@@ -655,7 +675,43 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
        [](uint32_t,uint32_t){return false;},limits.cancelled,budget.remaining_work()))
    throw std::invalid_argument("UV charts overlap after packing around pins");
  }
- detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,false);
+ std::shared_ptr<const DeformationState> deformation;
+ bool preserve_normal_basis=false;
+ if(source.deformation){
+  budget.work(mesh.indices.size());
+  for(size_t corner=0;corner<mesh.indices.size();++corner){
+   if((corner&1023)==0)stop(limits);
+   if(source_vertices.at(replacement->indices[corner])!=mesh.indices[corner])
+    throw std::logic_error("Repacked material atlas changed a deformation corner");
+  }
+  if(source.deformation->skin||source.deformation->morphs){
+   const auto keeps_normal_bake=[&](const TextureSetView &field){
+    const auto &bake=field.painted->baked();
+    return bake&&!bake->maps.normal.rgba.empty()&&
+        std::ranges::any_of(field.domain->triangles(),[&](uint32_t face){return assignments[face]==field.id;});
+   };
+   preserve_normal_basis=keeps_normal_bake(texture_set_view(source,0))||
+       std::ranges::any_of(sets.additional(),[&](const auto &field){
+        return keeps_normal_bake(texture_set_view(source,field.id));
+       });
+   if(preserve_normal_basis&&!detail::preserves_canonical_uv_derivatives(
+       mesh,*replacement,source_vertices,budget.remaining_bytes(),limits.cancelled))
+    throw std::invalid_argument("This repack would change the tangent basis of a normal Bake on the deformable mesh. Keep its faces in a separate set.");
+  }
+  const auto entries=source.deformation->resource_entries();
+  budget.reserve(entries,sizeof(Vec3));
+  budget.reserve(source_vertices.size(),sizeof(VertexWeights)+sizeof(uint32_t)*2);
+  if(source.deformation->morphs)
+   budget.reserve((source_vertices.size()-mesh.positions.size())*source.deformation->morphs->targets.size(),sizeof(Vec3));
+  if(source.deformation->skin)
+   for(size_t vertex=mesh.positions.size();vertex<source_vertices.size();++vertex){
+    if((vertex&1023)==0)stop(limits);
+    budget.reserve(source.deformation->skin->vertices.at(source_vertices[vertex]).size(),sizeof(Influence));
+   }
+  deformation=detail::normal_frame_remap_deformation(source.deformation,mesh,*replacement,
+      source_vertices,limits.cancelled,true);
+ }
+ detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis);
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,
      [&](const TextureSetView &field,const auto &domain){
@@ -672,6 +728,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  target.painted=std::move(projected.primary);
  target.texture_sets=std::move(projected.membership);
  target.polygon=std::move(authority);
+ target.deformation=std::move(deformation);
  scene.select(selected);
 }
 }

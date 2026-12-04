@@ -1020,7 +1020,8 @@ Mesh MorphSet::target_surface(const Mesh &m, size_t target,
 }
 Mesh detail::morph_target_surface(const Mesh &m, const MorphSet &morphs, size_t target,
                                  MorphNormalBasis basis,
-                                 const std::function<bool()> &cancelled) {
+                                 const std::function<bool()> &cancelled,
+                                 std::span<const uint32_t> normal_origins,const SkinWeights *skin) {
   const auto &delta = morphs.targets.at(target).delta;
   m.validate();
   if (morphs.topology != morph_topology_id(m) || delta.size() != m.positions.size())
@@ -1029,7 +1030,7 @@ Mesh detail::morph_target_surface(const Mesh &m, const MorphSet &morphs, size_t 
   const MorphTerm term{delta,1};
   morph_geometry(result,std::span(&term,1),[&](const Mesh &posed)->std::optional<MorphNormalGroups>{
     if(basis==MorphNormalBasis::Geometry||morph_positions_changed(m,posed))
-      return MorphNormalGroups{{},posed.positions.size()};
+      return MorphNormalGroups{morph_seam_groups(posed.positions,normal_origins,skin,cancelled),posed.positions.size()};
     return {};
   },cancelled);
   result.validate();
