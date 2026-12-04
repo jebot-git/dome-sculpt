@@ -7,7 +7,11 @@ using TextureSetId = uint32_t;
 struct PolygonOrigin;
 struct TextureSetView;
 namespace detail { class TextureSetFieldSource; struct TextureSetAccess; struct TextureSetPaintAccess; class TextureSetArchive; namespace native_weight_retention_impl { struct Counter; } }
-struct TextureSetInitialField {Material material;uint32_t resolution=512;};
+struct TextureSetInitialField {
+  Material material;
+  uint32_t resolution=512;
+  std::shared_ptr<const PaintSourceMaps> source_maps{};
+};
 struct TextureSetLimits {
   size_t maximum_sets_per_object=64,maximum_sets_per_scene=256;
   size_t maximum_triangles=2'000'000,maximum_corners=6'000'000;
@@ -138,9 +142,8 @@ TextureSetView active_texture_set(const SculptObject&);
 // Detached operations: every allocation, membership/owner check and raster
 // construction precedes replacing the caller Scene. A failed/cancelled call
 // leaves all objects, geometry, layers, high-water IDs and sources untouched.
-// Creates genuine plain current geometry on a new empty actor. Membership is
-// minted before any paint raster, so separate material slots may share UV0
-// without claiming original-source authority or duplicating the mesh.
+// Builds one current mesh on a new empty actor. Membership precedes the
+// paint rasters so slots may share UV0 with independent native PBR maps.
 void initialize_texture_sets(Scene&,uint64_t,const Mesh&,
     std::span<const TextureSetInitialField>,std::span<const TextureSetId>,const TextureSetLimits & = {});
 TextureSetId create_texture_set(Scene&,uint64_t object,std::span<const uint64_t> faces,

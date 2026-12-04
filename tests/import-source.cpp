@@ -3,6 +3,9 @@
 #include "dome/import-authoring.hpp"
 #include "dome/import-image.hpp"
 #include "dome/humanoid-creator.hpp"
+#include "dome/document.hpp"
+#include "dome/source-placement.hpp"
+#include "dome/texture-sets.hpp"
 #include <cstdio>
 #include <jpeglib.h>
 #include "import-authoring-fixtures.hpp"
@@ -20,6 +23,100 @@ template<class F>void refuses(F f,const char *what){bool failed=false;try{f();}c
 void write(const fs::path &p,std::span<const uint8_t> b){std::ofstream out(p,std::ios::binary);out.write(reinterpret_cast<const char*>(b.data()),std::streamsize(b.size()));if(!out)throw std::runtime_error("fixture write");}
 void write(const fs::path &p,std::string s){write(p,std::span(reinterpret_cast<const uint8_t*>(s.data()),s.size()));}
 uint32_t word(const std::vector<uint8_t>&v,size_t at){return uint32_t(v.at(at))|uint32_t(v.at(at+1))<<8|uint32_t(v.at(at+2))<<16|uint32_t(v.at(at+3))<<24;}
+
+void check_native_material_slots(const fs::path &path, ImportSourceFormat format, const Image *source_image) {
+  ImportAuthoringOptions options{64,{},{}};
+  auto raw=prepare_authoring_import(Scene{},path,options);
+  check(raw.objects.size()==2 && raw.scene.object(raw.objects.front()).appearance,
+        "Default native import retains two separate authored primitives");
+  options.prepare_texture_atlas=true;
+  auto imported=prepare_authoring_import(Scene{},path,options);
+  check(imported.objects.size()==1,"Preparing a static native mesh groups its two material assignments");
+  const auto id=imported.objects.front();
+  const auto &object=imported.scene.object(id);
+  check(bool(object.texture_sets) && object.texture_sets->additional().size()==1,
+        "Native material assignments have their own editable fields");
+  const auto primary=texture_set_view(object,0), secondary=texture_set_view(object,1);
+  check(primary.painted->mesh_owner()==secondary.painted->mesh_owner() &&
+        primary.domain->triangles().size()==2 && secondary.domain->triangles().size()==2 &&
+        primary.material.name=="Painted" && secondary.material.name=="Second",
+        "Both named material slots share geometry and own their original faces");
+  if(source_image)
+    check(primary.painted->source_maps()->color.image->rgba==source_image->rgba && !secondary.painted->source_maps(),
+          "The textured slot owns its original UV0 image independently");
+
+  const auto &placement=imported.scene.group(object.group).source_placement;
+  const auto expected=capture_native_source(path).original;
+  check(placement && placement->model->source_receipt->format==format &&
+        placement->model->source_receipt->encode()==expected->encode(),
+        "The exact native source and local resources remain attached to its group");
+  check(edit_texture_set(imported.scene,id,1,[](PaintedMesh &paint,Material &){
+    Brush brush;
+    brush.from=brush.to={.15f,0,0};
+    brush.normal={0,0,1};
+    brush.radius=.5f;
+    brush.strength=1;
+    PaintSettings ink;
+    ink.color={0,0,1,1};
+    ink.front_only=false;
+    paint.add_layer("Independent ink");
+    paint.begin_stroke();
+    paint.stamp(brush,ink);
+    return paint.end_stroke();
+  }),"A native brush stroke paints the secondary slot");
+  imported.scene.select(id);
+  const auto before=imported.scene.encode();
+  auto reopened=Scene::decode(before);
+  auto has_ink=[](const TextureSetView &field){
+    return std::ranges::any_of(field.painted->layers(),[](const auto &layer){
+      return std::ranges::any_of(layer.tiles,[](const auto &tile){return bool(tile);});
+    });
+  };
+  check(reopened.encode()==before && !has_ink(texture_set_view(reopened.object(id),0)) &&
+        has_ink(texture_set_view(reopened.object(id),1)),
+        "Native save and reopen retain the independent paint and source");
+
+  if(compute_backend()=="CPU") return; // Opt-in headless reference.
+  Document document;
+  document.replace(std::move(reopened));
+  if(!document.wait_mesh()||!document.frame().state->error.empty())
+    throw std::runtime_error("Native material slot preview failed: "+document.frame().state->error);
+  const auto preview=document.frame().surface;
+  check(preview->ranges.size()==2 && preview->ranges[0].texture_set==0 && preview->ranges[1].texture_set==1,
+        "The immutable viewport snapshot draws both assigned material regions");
+  auto remesh=[&](float edge){
+    document.remesh_to_triangles(edge);
+    if(!document.wait_asset()||!document.frame().state->error.empty())
+      throw std::runtime_error("Native material slot remesh failed: "+document.frame().state->error);
+    auto scene=document.copy_scene();
+    const auto &target=scene.active();
+    const auto left=texture_set_view(target,0),right=texture_set_view(target,1);
+    check(target.texture_sets && !has_ink(left) && has_ink(right) &&
+          (!source_image || (left.painted->source_maps() && left.painted->source_maps()->color.image)),
+          "GPU remesh retains layered paint and the intrinsic source image in their respective slots");
+    const auto &mesh=left.painted->mesh();
+    for (const auto &field:{left,right}) {
+      check(field.domain->triangles().size()>2,"Remesh subdivides both material regions");
+      for (const auto triangle:field.domain->triangles()) {
+        float x=0;
+        for (size_t corner=0;corner<3;++corner) x+=mesh.positions[mesh.indices[triangle*3+corner]].x;
+        if ((x>0)!=(field.id==1)) throw std::runtime_error("Remesh changed a triangle's native material region");
+      }
+    }
+  };
+  remesh(48);
+  remesh(40);
+  const auto after=document.copy_scene().encode();
+  auto editable=path;editable+=".editable.glb";
+  auto standard=path;standard+=".standard.glb";
+  document.export_asset(editable,AssetExportFormat::EditableGlb256).get();
+  document.export_asset(standard).get();
+  ImportLimits limits;limits.mode=ImportMode::PreserveGltf;
+  const auto portable=import_mesh(standard,limits);
+  check(Scene::load(editable).encode()==after && portable.primitives.size()==2 &&
+        portable.primitives[0].material!=portable.primitives[1].material,
+        "Editable GLB reopens exactly and Standard GLB preserves distinct materials");
+}
 }
 int main(int argc,char **argv){try{
   fs::path root=argc>1?argv[1]:"import-source";fs::create_directories(root);
@@ -86,6 +183,24 @@ int main(int argc,char **argv){try{
   write(root/"multi.obj","mtllib materials/nested.mtl second.mtl\no multi\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl Painted\nf 1/1 2/2 3/3\nusemtl Second\nf 1/1 2/2 3/3\n");
   auto multi=capture_native_source(root/"multi.obj");auto multiple=import_glb(*multi.canonical_glb);
   check(multi.original->resources.size()==3 && multiple.primitives.size()==2,"all OBJ mtllib files captured with their distinct material directories");
+  write(root/"material-slots.obj",R"OBJ(mtllib materials/nested.mtl second.mtl
+o Panel
+v -.15 -.08 0
+v 0 -.08 0
+v .15 -.08 0
+v -.15 .08 0
+v 0 .08 0
+v .15 .08 0
+vt 0 0
+vt 1 0
+vt 1 1
+vt 0 1
+usemtl Painted
+f 1/1 2/2 5/3 4/4
+usemtl Second
+f 2/1 3/2 6/3 5/4
+)OBJ");
+  check_native_material_slots(root/"material-slots.obj",ImportSourceFormat::Obj,&native_color);
   auto millimetre_options=ImportAuthoringOptions{64,{},{}};millimetre_options.choices.units=ImportUnits::Millimetres;
   std::string metres_obj="o metre\nv 0 0 0\nv 1000 0 0\nv 0 1000 0\nf 1 2 3\n";write(root/"metres.obj",metres_obj);
   auto metre_scene=prepare_authoring_import(Scene{},root/"metres.obj",millimetre_options);
@@ -183,6 +298,47 @@ Connections: {
   check(std::abs(normal.y-std::sqrt(.5f))<1e-6&&std::abs(normal.z-std::sqrt(.5f))<1e-6,"explicit smooth normal option area-weights shared original control points");
   std::string authored_cm(fbx.original->root.bytes->begin(),fbx.original->root.bytes->end());
   auto replace_once=[](std::string &value,std::string_view from,std::string_view to){auto at=value.find(from);if(at==value.npos)throw std::runtime_error("Native unit/axes fixture source not found");value.replace(at,from.size(),to);};
+  auto slots_fbx=authored_cm.substr(0,authored_cm.find("Objects:"));
+  slots_fbx+=R"FBX(Objects: {
+ Geometry: 10, "Geometry::Panel", "Mesh" {
+  Vertices: *18 { a: -.15,-.08,0,0,-.08,0,.15,-.08,0,-.15,.08,0,0,.08,0,.15,.08,0 }
+  PolygonVertexIndex: *8 { a: 0,1,4,-4,1,2,5,-5 }
+  LayerElementMaterial: 0 {
+   Version: 101
+   Name: ""
+   MappingInformationType: "ByPolygon"
+   ReferenceInformationType: "IndexToDirect"
+   Materials: *2 { a: 0,1 }
+  }
+  Layer: 0 {
+   Version: 100
+   LayerElement: {
+    Type: "LayerElementMaterial"
+    TypedIndex: 0
+   }
+  }
+ }
+ Model: 21, "Model::Panel", "Mesh" { Version: 232 }
+ Material: 41, "Material::Painted", "" {
+  Version: 102
+  ShadingModel: "lambert"
+  Properties70: { P: "DiffuseColor", "Color", "", "A",1,0,0 }
+ }
+ Material: 42, "Material::Second", "" {
+  Version: 102
+  ShadingModel: "lambert"
+  Properties70: { P: "DiffuseColor", "Color", "", "A",0,1,0 }
+ }
+}
+Connections: {
+ C: "OO",21,0
+ C: "OO",10,21
+ C: "OO",41,21
+ C: "OO",42,21
+}
+)FBX";
+  write(root/"material-slots.fbx",slots_fbx);
+  check_native_material_slots(root/"material-slots.fbx",ImportSourceFormat::Fbx,nullptr);
   replace_once(authored_cm,"UnitScaleFactor\", \"double\", \"Number\", \"\",100","UnitScaleFactor\", \"double\", \"Number\", \"\",1");
   replace_once(authored_cm,"a: 0,0,0,1,0,0,0,1,0","a: 0,0,0,200,0,0,0,200,0");
   replace_once(authored_cm,"UpAxis\", \"int\", \"Integer\", \"\",1","UpAxis\", \"int\", \"Integer\", \"\",2");

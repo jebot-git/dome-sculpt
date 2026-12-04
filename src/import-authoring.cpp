@@ -13,9 +13,12 @@
 #include "initial-source-atlas.hpp"
 #include "dome/projection.hpp"
 #include "dome/source-placement.hpp"
+#include "dome/texture-sets.hpp"
 #include "import-skin.hpp"
 #include "source-tangent-frames.hpp"
 #include "text-utf8.hpp"
+#include "uv-overlap.hpp"
+#include <algorithm>
 #include "vrm-import.hpp"
 #include "bone-metadata.hpp"
 #include "humanoid-placement-import.hpp"
@@ -30,6 +33,8 @@
 #include <unistd.h>
 #include <nlohmann/json.hpp>
 #include <numeric>
+#include <map>
+#include <tuple>
 namespace dome {
 namespace {
 void stop(const ImportAuthoringOptions &o) {
@@ -336,6 +341,95 @@ frames(const ImportedPrimitive &p, const ImportedMaterial &m,
   set->validate();
   return set;
 }
+
+bool native_material_slots(const ImportedAsset &asset, const ImportedNode &node,
+                           const ImportAuthoringOptions &options) {
+  if (!options.prepare_texture_atlas || !options.choices.materials || node.mesh<0 || node.skin>=0)
+    return false;
+  const auto &parts=asset.meshes.at(size_t(node.mesh)).primitives;
+  if (parts.size()<2 || parts.size()>TextureSetLimits{}.maximum_sets_per_object) return false;
+  bool any_uv=false, missing_uv=false;
+  for (const auto index:parts) {
+    stop(options);
+    const auto &part=asset.primitives.at(index);
+    const auto &m=asset.materials.at(part.material);
+    const auto &mesh=part.mesh;
+    if (!part.morph_targets.empty() || !part.colors.empty() || !part.tangents.empty() ||
+        m.normal_texture>=0 ||
+        detail::imported_texture_coordinate(m.color_texcoord,m.color_transform) ||
+        detail::imported_texture_coordinate(m.metal_rough_texcoord,m.metal_rough_transform) ||
+        detail::imported_texture_coordinate(m.occlusion_texcoord,m.occlusion_transform) ||
+        detail::imported_texture_coordinate(m.emissive_texcoord,m.emissive_transform) ||
+        std::ranges::any_of(m.emissive,[&](float v){return v*m.emissive_strength>1;}) ||
+        std::ranges::any_of(mesh.uv,[](const auto &uv){return uv[0]<0||uv[0]>1||uv[1]<0||uv[1]>1;}))
+      return false;
+    const bool textured=m.color_texture>=0||m.metal_rough_texture>=0||m.occlusion_texture>=0||m.emissive_texture>=0;
+    if (textured && mesh.uv.empty()) return false;
+    if (!mesh.uv.empty()) {
+      for (size_t c=0;c<mesh.indices.size();c+=3) {
+        if ((c&4095)==0) stop(options);
+        const auto a=mesh.uv[mesh.indices[c]], b=mesh.uv[mesh.indices[c+1]], d=mesh.uv[mesh.indices[c+2]];
+        if (std::abs(double(b[1]-d[1])*(a[0]-d[0])+double(d[0]-b[0])*(a[1]-d[1]))<1e-14)
+          return false;
+      }
+      if (!detail::visit_uv_overlaps(mesh,mesh.uv,[](uint32_t){return false;},
+            [](uint32_t,uint32_t){return false;},options.limits.cancelled))
+        return false;
+    }
+    missing_uv|=mesh.uv.empty();
+    any_uv|=!mesh.uv.empty();
+  }
+  return !any_uv || !missing_uv;
+}
+
+uint64_t adopt_native_material_slots(Scene &scene, uint64_t group, const ImportedAsset &asset,
+    const ImportedNode &node, const std::vector<std::shared_ptr<const Image>> &images,
+    const ImportAuthoringOptions &options) {
+  Mesh mesh;
+  const auto &parts=asset.meshes.at(size_t(node.mesh)).primitives;
+  std::vector<TextureSetInitialField> fields;
+  std::vector<TextureSetId> assignments;
+  std::map<std::tuple<uint32_t,std::array<float,3>,std::array<float,2>>,uint32_t> corners;
+  bool authored_uv=false;
+  for (const auto index:parts) {
+    stop(options);
+    const auto &part=asset.primitives.at(index);
+    const auto &material=asset.materials.at(part.material);
+    const auto &geometry=part.mesh;
+    const auto points=nlohmann::json::parse(part.extras_json).at("dome_source_vertices").get<std::vector<uint32_t>>();
+    if(points.size()!=geometry.positions.size())
+      throw std::invalid_argument("Native material slot lost its source control points");
+    std::vector<uint32_t> original(geometry.positions.size());
+    std::iota(original.begin(),original.end(),0u);
+    const auto roles=maps(asset,material,images,part,original);
+    const auto slot=TextureSetId(fields.size());
+    fields.push_back({native_material(material),options.paint_resolution,roles->empty()?nullptr:roles});
+    authored_uv=!geometry.uv.empty();
+    for (size_t c=0;c<geometry.indices.size();++c) {
+      if ((c&1023)==0) stop(options);
+      const auto i=geometry.indices[c];
+      const auto p=geometry.positions[i], n=geometry.normals[i];
+      const auto uv=authored_uv?geometry.uv[i]:std::array<float,2>{};
+      const auto [corner,added]=corners.try_emplace(
+          std::tuple{points[i],std::array{n.x,n.y,n.z},uv},uint32_t(mesh.positions.size()));
+      if (added) {
+        mesh.positions.push_back(p);
+        mesh.normals.push_back(n);
+        if (authored_uv) mesh.uv.push_back(uv);
+      }
+      mesh.indices.push_back(corner->second);
+      if (c%3==0) assignments.push_back(slot);
+    }
+  }
+  if (!authored_uv)
+    detail::unwrap_atlas(mesh,options.paint_resolution,4,nullptr,options.limits.cancelled,assignments);
+  const auto id=scene.add(name(node.name,"Imported mesh"),Volume{});
+  scene.object(id).group=group;
+  TextureSetLimits limits;
+  limits.cancelled=options.limits.cancelled;
+  initialize_texture_sets(scene,id,mesh,fields,assignments,limits);
+  return id;
+}
 } // namespace
 ImportedAuthoring prepare_authoring_import(const Scene &input,
                                            const std::filesystem::path &path,
@@ -437,6 +531,9 @@ ImportedAuthoring prepare_authoring_import(const Scene &input,
     walk(walk, n);
   size_t objects = 0;
   bool affine_graph = vrm.version != detail::VrmImportVersion::None;
+  const bool native_format=captured.original->format==ImportSourceFormat::Obj || captured.original->format==ImportSourceFormat::Fbx;
+  std::vector<uint8_t> grouped_slots(asset->nodes.size());
+  size_t paint_domains=0;
   std::vector<CanvasTransform> native_locals(asset->nodes.size());
   for (auto n : ordered) {
     const auto &node = asset->nodes[n];
@@ -444,8 +541,13 @@ ImportedAuthoring prepare_authoring_import(const Scene &input,
     // Editing/query inversion must be well defined before native adoption.
     (void)AffineTransform(node.world).inverse();
     auto local=similarity(node);if(local)native_locals[n]=*local;else affine_graph=true;
-    if (node.mesh >= 0)
-      objects += asset->meshes.at(size_t(node.mesh)).primitives.size();
+    if (node.mesh >= 0) {
+      const auto parts=asset->meshes.at(size_t(node.mesh)).primitives.size();
+      grouped_slots[n]=native_format && native_material_slots(*asset,node,options);
+      affine_graph|=bool(grouped_slots[n]);
+      objects+=grouped_slots[n]?1:parts;
+      paint_domains+=grouped_slots[n]?parts:parts*2;
+    }
   }
   if (objects == 0)
     throw std::runtime_error(
@@ -484,9 +586,8 @@ ImportedAuthoring prepare_authoring_import(const Scene &input,
   // result after each fully prepared primitive (including existing owners).
   if (options.prepare_texture_atlas) {
     constexpr size_t scene_texels = 16 * 1024 * 1024;
-    const size_t domains =
-        2 * size_t(options.paint_resolution) * options.paint_resolution;
-    if (objects > scene_texels / domains)
+    const size_t texels = size_t(options.paint_resolution) * options.paint_resolution;
+    if (paint_domains > scene_texels / texels)
       throw std::length_error(
           "Editable atlas import exceeds Scene paint-map budget");
   }
@@ -526,6 +627,11 @@ ImportedAuthoring prepare_authoring_import(const Scene &input,
     }
     if (node.mesh < 0)
       continue;
+    if (grouped_slots[n]) {
+      output.objects.push_back(adopt_native_material_slots(output.scene,groups[n],*asset,node,*images,options));
+      output.diagnostics.push_back("Imported native material assignments as editable texture sets on one mesh");
+      continue;
+    }
     const auto &source_mesh = asset->meshes.at(size_t(node.mesh));
     for (auto primitive : source_mesh.primitives) {
       stop(options);

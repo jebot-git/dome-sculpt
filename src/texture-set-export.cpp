@@ -1685,7 +1685,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
    charge(bytes,metadata,1,limits.maximum_bytes);
    scratch=std::max(scratch,metadata*4);
   }else{
-   charge(bytes,size_t(resolution)*resolution,64,limits.maximum_bytes);
+   charge(bytes,texture_set_composite_pixels(*field.painted),64,limits.maximum_bytes);
    scratch=std::max(scratch,TextureSetPaintAccess::working_bytes(*field.painted,resolution));
   }
   if(field.source){
@@ -1711,7 +1711,7 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
    }
   }
   if(hdr)charge(bytes,size_t(resolution)*resolution,4,limits.maximum_bytes);
-  if(!sparse_retained)charge(work,size_t(resolution)*resolution,16+8*field.painted->layers().size(),limits.maximum_work);
+  if(!sparse_retained)charge(work,texture_set_composite_pixels(*field.painted),16+8*field.painted->layers().size(),limits.maximum_work);
  }
  charge(bytes,scratch,1,limits.maximum_bytes);
  if(input.deformation){

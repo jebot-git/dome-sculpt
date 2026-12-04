@@ -45,8 +45,11 @@ std::shared_ptr<const TextureSetRangeProof> prepare_texture_set_range(
   if(render_only&&!typed&&!result->maps_)result->maps_=EmissionExportAccess::preview_texture_set_bake(*view.painted,view.material,cancelled);
   if(!result->maps_)result->maps_=EmissionExportAccess::requires_preview(*view.painted,view.material,view.material_bindings.get())?
     EmissionExportAccess::preview(*view.painted,view.material,cancelled):view.painted->preview(view.material,cancelled);
-  if(!result->maps_||(!typed&&(result->maps_->source_only||result->maps_->source_maps))||
-     (typed&&result->maps_->source_maps!=view.painted->source_maps())||
+  const bool mapped=!typed&&native_texture_set_pbr_maps(*view.painted);
+  const auto &native_maps=view.painted->source_maps();
+  if(!result->maps_||(!(typed||mapped)&&(result->maps_->source_only||result->maps_->source_maps))||
+     ((typed||mapped)&&(result->maps_->source_maps!=native_maps||
+       result->maps_->source_maps.owner_before(native_maps)||native_maps.owner_before(result->maps_->source_maps)))||
      result->maps_->normal_projection||result->maps_->color_projection||result->maps_->polygon_surface)
    throw std::invalid_argument("Texture-set material maps differ from their owning field");
   if((!result->maps_->normal.rgba.empty())!=result->layout_->canonical(field))throw std::invalid_argument("Texture-set canonical tangent layout differs from its actual field");

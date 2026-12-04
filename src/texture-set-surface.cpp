@@ -18,15 +18,33 @@ void stop(const TextureSetLimits&l){if(l.cancelled&&l.cancelled())throw std::run
 void charge(size_t&total,size_t n,size_t unit,const TextureSetLimits&l){if(total>l.maximum_bytes||(unit&&n>(l.maximum_bytes-total)/unit))throw std::length_error("Texture-set surface staging exceeds its byte budget");total+=n*unit;}
 void work(size_t&total,size_t n,const TextureSetLimits&l){if(n>l.maximum_work-total)throw std::length_error("Texture-set surface exceeds its work budget");total+=n;}
 void bounded_product(size_t&total,size_t n,size_t unit,const TextureSetLimits&l){if(unit&&n>(l.maximum_work-total)/unit)throw std::length_error("Texture-set topology replay exceeds its work budget");total+=n*unit;}
-bool plain(const PaintedMesh *paint, const CreatorAppearance *appearance,
+bool ordinary(const PaintedMesh *paint, const CreatorAppearance *appearance,
            const SourceMaterialBindings *binding) noexcept {
- return paint && !appearance && !binding && !paint->source_maps() &&
+ return paint && !appearance && !binding &&
         !paint->color_projection() && !paint->normal_projection() &&
         !paint->paint_sampling_domain() && !paint->source_sampling_prepared() &&
         (!paint->baked() || (!paint->baked()->normal_field && !paint->baked()->normal_authority));
 }
+bool plain(const PaintedMesh *paint, const CreatorAppearance *appearance,
+           const SourceMaterialBindings *binding) noexcept {
+ return ordinary(paint,appearance,binding)&&!paint->source_maps();
+}
 bool bits(float a,float b){return std::bit_cast<uint32_t>(a)==std::bit_cast<uint32_t>(b);}
 bool bits(Vec3 a,Vec3 b){return bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.z,b.z);}
+}
+bool native_texture_set_pbr_maps(const PaintedMesh &paint) noexcept {
+ const auto &maps=paint.source_maps();
+ return maps&&!maps->empty()&&!maps->uses_alternate_uv()&&!maps->normal.image&&
+     ordinary(&paint,nullptr,nullptr)&&paint.surface_diagnostics().policy==PaintUvPolicy::Strict;
+}
+size_t texture_set_composite_pixels(const PaintedMesh &paint) noexcept {
+ uint32_t width=paint.resolution(),height=width;
+ if(native_texture_set_pbr_maps(paint)){
+  const auto &maps=*paint.source_maps();
+  for(const auto *role:{&maps.color,&maps.metal_rough,&maps.occlusion,&maps.emission})
+   if(role->image){width=std::max(width,role->image->width);height=std::max(height,role->image->height);}
+ }
+ return size_t(width)*height;
 }
 bool texture_set_plain_fields(const SculptObject&o)noexcept{
  if (!o.mesh_active || !plain(o.painted.get(), o.appearance.get(), o.material_bindings.get()) ||
@@ -148,6 +166,7 @@ std::shared_ptr<const TextureSetSurfacePlan> prepare_texture_set_surface(const S
    if(!field.source->source_preview())throw std::invalid_argument("Retained texture-set field has no genuine before-role packet");
   }
   else if(!plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())&&
+          !(!field.appearance&&!field.material_bindings&&!field.material.toon&&native_texture_set_pbr_maps(*field.painted))&&
           !native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get()))
     throw std::invalid_argument("Texture-set complex frames need their complete corner-attribute surface adapter");
  };

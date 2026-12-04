@@ -7,6 +7,7 @@
 #include "texture-set-field-source.hpp"
 #include "polygon-surface-preview.hpp"
 #include "texture-set-recipe-wire.hpp"
+#include "texture-set-surface.hpp"
 #include <algorithm>
 #include <bit>
 #include <map>
@@ -97,7 +98,8 @@ void primary_context(
 void plain(const PaintedMesh &p, const SourceMaterialBindings *b,
            const CreatorAppearance *a, const ObjectBakeRecipe *r) {
   if (b || a || r || p.paint_sampling_domain() ||
-      p.source_sampling_prepared() || p.source_maps() || p.color_projection() ||
+      p.source_sampling_prepared() ||
+      (p.source_maps() && !native_texture_set_pbr_maps(p)) || p.color_projection() ||
       p.normal_projection() || (p.baked() && p.baked()->normal_field))
     throw std::invalid_argument("Texture-set source/normal/recipe graph needs "
                                 "its owning Scene40 adapter");

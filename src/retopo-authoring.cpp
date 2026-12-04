@@ -244,6 +244,7 @@ detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetVi
     const std::shared_ptr<const TextureSetFaceDomain> &domain,RetopoTransfer &projection) {
   const auto &source = *field.painted;
   const auto &binding = field.material_bindings;
+  const bool mapped_pbr = !field.material.toon && !binding && native_texture_set_pbr_maps(source);
   if (field.appearance || (field.source && !projection.first_patch()) ||
       (!field.source && binding && !native_texture_set_mtoon(&source,nullptr,binding.get())))
     throw std::invalid_argument("Retopology needs the original texture set's retained material adapter");
@@ -259,9 +260,9 @@ detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetVi
     TextureSetPaintAccess::reproject_retopology(source, *output, projection, false, &field);
     return {std::move(output),{},binding->physical_emission};
   }
-  TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding),
+  TextureSetPaintAccess::reproject_retopology(source,*output,projection,false,nullptr,nullptr,bool(binding)||mapped_pbr,
       mtoon_bake_backfaces(binding.get(),field.material));
-  auto material = binding ? TextureSetPaintAccess::reproject_retopology_roles(
+  auto material = binding || mapped_pbr ? TextureSetPaintAccess::reproject_retopology_roles(
       source,*output,field.material,binding,projection) : nullptr;
   return {std::move(output),std::move(material),{}};
 }

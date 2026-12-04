@@ -58,6 +58,9 @@ void TextureSetCollection::validate_owner(const TextureSetView&primary,bool acti
     throw std::invalid_argument("MToon texture set requires its supported current UV0 material and paint owners");
    v.material_bindings->validate(deep);
   }
+  else if(v.painted->source_maps()&&(v.material.toon||v.appearance||v.material_bindings||v.bake_recipe||
+           !detail::native_texture_set_pbr_maps(*v.painted)))
+   throw std::invalid_argument("Native texture-set images require their supported PBR UV0 field");
  };
  validate_source(primary);for(const auto&f:additional_)validate_source({f.id,f.name,f.painted,f.material,f.appearance,f.material_bindings,f.bake_recipe,f.domain,f.source});
  if(!selected||texels>16*1024*1024)throw std::length_error("Texture-set active ID or aggregate paint-map budget is invalid");
@@ -370,8 +373,8 @@ void initialize_texture_sets(Scene&scene,uint64_t object,const Mesh&mesh,
  }
  // Every forecast/shape/slot check precedes the sole detached geometry copy.
  auto collection=detail::TextureSetAccess::initial(std::make_shared<const Mesh>(mesh),assignments);collection->next_=fields.size();collection->primary_=detail::TextureSetAccess::domain(collection->topology_,0,collection->slots_);collection->additional_.reserve(fields.size()-1);
- auto primary=detail::TextureSetPaintAccess::empty(collection->primary_,fields[0].resolution,limits);
- for(size_t k=1;k<fields.size();++k){stop(limits);auto domain=detail::TextureSetAccess::domain(collection->topology_,TextureSetId(k),collection->slots_);auto paint=detail::TextureSetPaintAccess::empty(domain,fields[k].resolution,limits);collection->additional_.push_back({TextureSetId(k),fields[k].material.name,std::move(paint),fields[k].material,{},{},{},std::move(domain)});}
+ auto primary=detail::TextureSetPaintAccess::empty(collection->primary_,fields[0].resolution,limits,fields[0].source_maps);
+ for(size_t k=1;k<fields.size();++k){stop(limits);auto domain=detail::TextureSetAccess::domain(collection->topology_,TextureSetId(k),collection->slots_);auto paint=detail::TextureSetPaintAccess::empty(domain,fields[k].resolution,limits,fields[k].source_maps);collection->additional_.push_back({TextureSetId(k),fields[k].material.name,std::move(paint),fields[k].material,{},{},{},std::move(domain)});}
  auto next=scene;auto&target=next.object(object);target.mesh_active=true;target.painted=std::move(primary);target.material=fields[0].material;target.texture_sets=std::move(collection);
  target.texture_sets->validate(target,true,limits);next.validate();detail::validate_texture_set_graph(next,limits);stop(limits);scene=std::move(next);
 }

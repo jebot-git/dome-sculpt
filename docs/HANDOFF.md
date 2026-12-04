@@ -108,7 +108,23 @@ If normal validation detects an incompatible back-face direction, the
 worker can pack the projected source UVs without rotation and validate both
 sides again. It keeps the requested edge length and the original geometry
 transfer work budget.
-Raw multi-slot imports still need their own source adapter.
+For eligible static OBJ and FBX meshes, **Prepare editable texture atlas**
+now keeps the source material assignments on one mesh with independent paint
+layers. Unit UV0 charts may overlap across materials. Meshes without textures
+or authored UVs get a material-aware atlas. The original source and captured
+resources stay with the imported group. Isotropic remesh carries the editable
+layers and intrinsic PBR maps through subsequent passes. Standard GLB preserves
+the separate materials. Editable GLB restores the native project. Textured
+slots with normal maps, alternate UVs, or overlapping charts within a slot
+still use the per-primitive import path. Mapped slots still need material
+reassignment, grid resizing and Bake authoring support.
+The oneAPI Release fixtures verify a textured OBJ with two overlapping
+UV0 charts and an FBX with generated UVs. They exercise source capture, native
+painting and viewport publication, two remesh passes, and both GLB exports.
+Arc A770 and UHD 770 each pass 81 import checks and produce byte-identical
+GLBs. The Arc A770 also passes 2,158 triangle-remesh checks and 112 texture-set
+controls. The Khronos validator reports zero errors and warnings across all
+four exported GLBs.
 [Texture-set remesh evidence](validation/texture-set-remesh-20261129.json)
 [Two-sided texture-set evidence](validation/two-sided-material-sets-20261129.json)
 [Default-edge MToon remesh evidence](validation/oriented-mtoon-remesh-20261129.json)

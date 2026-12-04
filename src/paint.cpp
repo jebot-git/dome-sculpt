@@ -2273,14 +2273,22 @@ size_t detail::TextureSetPaintAccess::initial_raster_bytes(uint32_t r){
  return sizeof(PaintedMesh)+sizeof(PaintedMesh::CompositeCache)+sizeof(PaintedMesh::SurfaceMap)+sizeof(PaintLayer)+256+
    size_t(r)*r*(sizeof(PaintedMesh::SurfaceMap::Texel)+2*sizeof(int32_t))+size_t(r/32)*(r/32)*(sizeof(PaintedMesh::SurfaceMap::Bounds)+sizeof(std::shared_ptr<const PaintTile>));
 }
-std::shared_ptr<PaintedMesh> detail::TextureSetPaintAccess::empty(std::shared_ptr<const TextureSetFaceDomain>domain,uint32_t r,const TextureSetLimits&limits){
+std::shared_ptr<PaintedMesh> detail::TextureSetPaintAccess::empty(std::shared_ptr<const TextureSetFaceDomain>domain,uint32_t r,const TextureSetLimits&limits,
+    const std::shared_ptr<const PaintSourceMaps> &source_maps){
  limits.validate();if(limits.cancelled&&limits.cancelled())throw std::runtime_error("Initial texture-set raster cancelled");if(domain)domain->authenticate_owner(domain);
  if(!domain||!domain->topology()||!domain->topology()->geometry()||!domain->matches(domain->topology()->geometry()))throw std::invalid_argument("Initial paint raster needs its actual owning membership");
  if(initial_raster_bytes(r)>limits.maximum_bytes)throw std::length_error("Initial paint raster exceeds its prospective bytes");
  PaintSurfaceOptions options;options.policy=PaintUvPolicy::Strict;options.cancelled=limits.cancelled;
  options.max_raster_samples=std::min(options.max_raster_samples,limits.maximum_work);options.max_candidate_checks=std::min(options.max_candidate_checks,limits.maximum_work);
  auto geometry=domain->topology()->geometry();
- return std::shared_ptr<PaintedMesh>(new PaintedMesh(std::move(geometry),r,options,{},std::move(domain)));
+ if(source_maps){
+  if(source_maps->empty()||source_maps->normal.image||source_maps->uses_alternate_uv())
+   throw std::invalid_argument("Initial texture-set maps need UV0 material images without an authored normal frame");
+  source_maps->validate_surface(*geometry);
+ }
+ auto result=std::shared_ptr<PaintedMesh>(new PaintedMesh(std::move(geometry),r,options,{},std::move(domain)));
+ if(source_maps)result->source_maps_=std::make_shared<const PaintSourceMaps>(*source_maps);
+ return result;
 }
 size_t detail::TextureSetPaintAccess::working_bytes(const PaintedMesh&paint,uint32_t r){
   if(r<64||r>2048||(r&(r-1)))throw std::invalid_argument("Invalid texture-set resolution");

@@ -121,7 +121,7 @@ void append_texture_set_surface(MeshSnapshot&snapshot,const ObjectSurface&o,
  for(size_t i=0;i<plan->fields().size();++i){
   if(!plan->draws()[i].count)continue;
   const auto&field=plan->fields()[i];
-  const size_t pixels=size_t(field.painted->resolution())*field.painted->resolution();
+  const size_t pixels=texture_set_composite_pixels(*field.painted);
   const auto layers=field.painted->layers().size();
   if(view.render_only&&CurrentGridPaintPreview::eligible_field(plan->object(),field)){
    charge_grid_capture(bytes,preview_work,field,limits,true);
