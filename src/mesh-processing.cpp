@@ -564,6 +564,35 @@ SurfaceHit detail::RetopoSurface::closest(Vec3 point,const std::function<bool()>
   closest(std::span(&point,1),std::span(&hit,1),cancelled);
   return hit;
 }
+size_t detail::RetopoSurface::visit_bounds(const std::array<double,3> &low,
+    const std::array<double,3> &high, const std::function<void(uint32_t)> &visit,
+    size_t work, const std::function<bool()> &cancelled) const {
+  const auto &tree = source_.impl_->tree;
+  size_t used = 0, visited = 0;
+  const auto step = [&](size_t cost) {
+    if (cost > work-used) throw std::length_error("Retopology transfer exceeds the surface work budget");
+    used += cost;
+    if ((visited++ & 127) == 0) cancel(cancelled);
+  };
+  const auto traverse = [&](const auto &self, int index) -> void {
+    step(1);
+    const auto &node = tree.nodes[index];
+    if (node.box.lo.x > high[0] || node.box.hi.x < low[0] ||
+        node.box.lo.y > high[1] || node.box.hi.y < low[1] ||
+        node.box.lo.z > high[2] || node.box.hi.z < low[2]) return;
+    if (node.left < 0) {
+      for (size_t i = node.start; i < node.start + node.count; ++i) {
+        step(32);
+        visit(tree.order[i]);
+      }
+      return;
+    }
+    self(self,node.left);
+    self(self,node.right);
+  };
+  traverse(traverse,0);
+  return used;
+}
 void detail::RetopoSurface::closest(std::span<const Vec3> points,std::span<SurfaceHit> hits,
     const std::function<bool()> &cancelled,uint32_t triangle_budget){
   cancel(cancelled);

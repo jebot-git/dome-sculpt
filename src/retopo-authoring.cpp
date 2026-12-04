@@ -380,6 +380,13 @@ void detail::RetopoTransfer::match(std::span<const RetopoMatchPoint> points,std:
   submit(hits,nullptr);
 }
 
+void detail::RetopoTransfer::visit_source_bounds(const std::array<double,3> &low,
+    const std::array<double,3> &high, const std::function<void(uint32_t)> &visit) {
+  if (!old_surface_) throw std::logic_error("Retopology source bounds need an ordinary source surface");
+  if (!projection_) projection_ = std::make_unique<RetopoSurface>(*old_surface_);
+  work(projection_->visit_bounds(low,high,visit,remaining_work(),cancelled()));
+}
+
 bool detail::RetopoTransfer::has_retained(uint32_t face) const noexcept {
   return face < retained_.size() && retained_[face].witnessed && retained_[face].triangle < world_normals_.size();
 }
@@ -1059,6 +1066,92 @@ struct RetopoMToonUv {
   std::vector<std::array<float,2>> uv;
 };
 
+// Reuse the projection's source BVH to find coplanar overlaps. Both UV
+// fields are affine there, so their maximum error occurs at a clipped
+// polygon vertex.
+void check_planar_mtoon_uv(const std::array<Vec3,3> &triangle,
+    const std::array<std::array<double,2>,3> &corners, const AffineTransform &target_to_source,
+    bool reflected, std::span<const std::array<float,2>> authored,
+    std::span<const TextureSetId> source_slots, TextureSetId slot, double tolerance,
+    detail::RetopoTransfer &projection) {
+  using Point = std::array<double,3>;
+  const auto point = [&](Vec3 p) { return target_to_source.point({p.x,p.y,p.z}); };
+  const auto difference = [](const Point &a,const Point &b) { return Point{a[0]-b[0],a[1]-b[1],a[2]-b[2]}; };
+  const std::array p{point(triangle[0]),point(triangle[1]),point(triangle[2])};
+  const auto x = difference(p[1],p[0]), y = difference(p[2],p[0]);
+  const Point normal{x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]};
+  const size_t dominant = std::ranges::max_element(normal,{},[](double n) { return std::abs(n); })-normal.begin();
+  if (normal[dominant] == 0) throw std::invalid_argument("Retopology lost the animated patch plane");
+  const size_t a = (dominant+1)%3, b = (dominant+2)%3;
+  const double margin = 2e-6*std::max(std::hypot(x[0],x[1],x[2]),std::hypot(y[0],y[1],y[2]));
+  const double plane_limit = margin*std::hypot(normal[0],normal[1],normal[2]);
+  Point low,high;
+  for (size_t axis = 0; axis < 3; ++axis) {
+    low[axis] = std::min({p[0][axis],p[1][axis],p[2][axis]})-margin;
+    high[axis] = std::max({p[0][axis],p[1][axis],p[2][axis]})+margin;
+  }
+  struct Corner {
+    double u,v;
+    std::array<double,2> uv;
+  };
+  const auto area = [](const Corner &i,const Corner &j,const Corner &k) {
+    return (j.u-i.u)*(k.v-i.v)-(j.v-i.v)*(k.u-i.u);
+  };
+  const auto &source = projection.source_geometry();
+  projection.visit_source_bounds(low,high,[&](uint32_t face) {
+    std::array<Corner,9> polygon;
+    for (size_t k = 0; k < 3; ++k) {
+      const auto vertex = source.indices[3*size_t(face)+k];
+      const auto position = source.positions[vertex];
+      const auto d = difference({position.x,position.y,position.z},p[0]);
+      if (std::abs(normal[0]*d[0]+normal[1]*d[1]+normal[2]*d[2]) > plane_limit) return;
+      polygon[k] = {(d[a]*y[b]-d[b]*y[a])/normal[dominant],
+                    (x[a]*d[b]-x[b]*d[a])/normal[dominant],
+                    {authored[vertex][0],authored[vertex][1]}};
+    }
+    const double facing = area(polygon[0],polygon[1],polygon[2]);
+    if ((reflected ? -facing : facing) <= 0) return;
+
+    // Clip to the interior of the patch triangle. The tiny barycentric
+    // margin excludes shared edges obscured by placement round-off.
+    constexpr double edge_margin = 1e-6;
+    size_t count = 3;
+    for (size_t edge = 0; edge < 3 && count >= 3; ++edge) {
+      const auto signed_distance = [&](const Corner &c) {
+        return (edge == 0 ? c.u : edge == 1 ? c.v : 1-c.u-c.v)-edge_margin;
+      };
+      std::array<Corner,9> clipped;
+      size_t next = 0;
+      for (size_t k = 0; k < count; ++k) {
+        const auto &from = polygon[k], &to = polygon[(k+1)%count];
+        const double left = signed_distance(from), right = signed_distance(to);
+        if (left >= 0) clipped[next++] = from;
+        if ((left < 0 && right > 0) || (left > 0 && right < 0)) {
+          const double t = left/(left-right);
+          clipped[next++] = {std::lerp(from.u,to.u,t),std::lerp(from.v,to.v,t),
+                              {std::lerp(from.uv[0],to.uv[0],t),std::lerp(from.uv[1],to.uv[1],t)}};
+        }
+      }
+      std::copy_n(clipped.begin(),next,polygon.begin());
+      count = next;
+    }
+    double covered_area = 0;
+    for (size_t k = 1; k+1 < count; ++k) covered_area += area(polygon[0],polygon[k],polygon[k+1]);
+    if (std::abs(covered_area) <= 1e-12) return;
+    if (source_slots[face] != slot)
+      throw std::invalid_argument("Split the patch along its animated source material boundary before Apply");
+    for (size_t k = 0; k < count; ++k) {
+      const auto &sample = polygon[k];
+      std::array<double,2> error;
+      for (size_t axis = 0; axis < 2; ++axis)
+        error[axis] = corners[0][axis]+sample.u*(corners[1][axis]-corners[0][axis])+
+            sample.v*(corners[2][axis]-corners[0][axis])-sample.uv[axis];
+      if (std::hypot(error[0],error[1]) > tolerance)
+        throw std::invalid_argument("Split or refine the patch to follow the source's animated UVs before Apply");
+    }
+  });
+}
+
 RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
     const TextureSetCollection &sets, const SourceMaterialBindings *primary,
     std::span<const TextureSetId> assignments, detail::RetopoTransfer &projection) {
@@ -1082,6 +1175,8 @@ RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
   measure(primary);
   for (const auto &field : sets.additional()) measure(field.material_bindings.get());
   const double tolerance = .125 / pixels_per_uv;
+  const auto target_to_source = projection.placement_change().inverse();
+  const bool reflected = target_to_source.orientation() == AffineOrientation::Reversing;
   const auto distance = [](const auto &a, const auto &b) {
     return std::hypot(double(a[0])-b[0],double(a[1])-b[1]);
   };
@@ -1206,6 +1301,7 @@ RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
         if (distance(expected,sample(hits[read++],slot)) > tolerance)
           throw std::invalid_argument("Split or refine the patch to follow the source's animated UVs before Apply");
       }
+      check_planar_mtoon_uv(triangle(face),corners,target_to_source,reflected,authored,source_slots,slot,tolerance,projection);
       for (size_t k = 0; k < 3; ++k) store(3*face+k,corners[k]);
     }
   }

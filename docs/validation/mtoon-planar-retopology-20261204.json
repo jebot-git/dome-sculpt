@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-04",
+  "preceding_checkpoint": "a8e2045682dfda4aadb959dd8778b04dd7017a24",
+  "scope": "An animated MToon texture-set guide contains a 15.625 mm wide coplanar strip inside a 480 mm wide freehand patch. The seven GPU projection probes lie outside the strip. Two versions of the guide have the same topology and material assignment. The new overlap check accepts the version with a consistent field and rejects the version with distinct UVs, retaining the exact original scene. The preceding retopology translation unit accepts the discontinuous fixture and fails the new regression assertion.",
+  "release": {
+    "backend": "oneAPI Level Zero",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+    "build_location": "Regular-user Release build on the home filesystem. A private copy of libumf declares its libm dependency for the current system loader."
+  },
+  "planar_check": {
+    "source_candidates": "Reuse the existing posed source BVH with bounds in source-local coordinates. The host checks affine UV differences on the clipped intersection vertices. GPU closest-point projection is unchanged.",
+    "edge_margin": 1e-06,
+    "minimum_doubled_overlap_area_in_barycentric_coordinates": 1e-12,
+    "plane_margin_relative_to_target_edge_length": 2e-06
+  },
+  "native": {
+    "Arc A770 checks": 257,
+    "UHD 770 checks": 257,
+    "files_identical_on_both_gpus_and_scoped_sanitizer": 31,
+    "selected_CTest_passes_on_Arc_A770": [
+      "retopology-authoring",
+      "texture-set-retained-remesh-affine",
+      "texture-set-retained-remesh-plain",
+      "texture-set-retained-retopology-affine",
+      "texture-set-retained-retopology-plain",
+      "triangle-remesh"
+    ],
+    "identical_sha256": {
+      "mtoon0/animated-freehand-narrow-aligned.dsculpt": "7b05597a433b3e0e83897c221bd7d445966d0ec179c75541deb5a78d862f2d12",
+      "mtoon1/animated-freehand-narrow-aligned.dsculpt": "52536135f965bc01ea6643dd24dfbd8d812166090ee437991c2bd325132c0508"
+    }
+  },
+  "scoped_host_sanitizers_on_Arc_A770": {
+    "ASan_and_UBSan_checks": 257,
+    "instrumented_translation_units": [
+      "src/mesh-processing.cpp",
+      "src/retopo-authoring.cpp",
+      "tests/mtoon-render.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounts for 4160 bytes across 30 allocations."
+  },
+  "synthetic_OpenXR_on_UHD_770": {
+    "checks": 17,
+    "scope": "The real loader, hardware stereo and synthetic controller input exercise Apply, focus recovery, and exit with an unconfirmed draft on an animated seam guide. Accepted triangles retain the typed binding and UVs. Image acquisition, wait and release balance in each run.",
+    "stereo_submissions": {"apply": 72, "focus": 72, "unconfirmed": 70}
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 7,
+    "compositor_renderer": "zink Vulkan on Intel Arc A770",
+    "application_compute": "oneAPI Level Zero on Intel UHD 770",
+    "scope": "Regular-user Release compositor built from the listed DomeD revision. The universal menu and compositor-delivered pointer input exercise Cancel, Apply, ordered Save, Undo and Close on a compatible animated guide. The native patch retains its material and UVs. The nested Xvfb host lacks DRI3 swapchain presentation."
+  },
+  "remaining": [
+    "Continuous coverage checks on curved and noncoplanar guide regions",
+    "Physical headset acceptance and positive AMD and NVIDIA execution"
+  ]
+}

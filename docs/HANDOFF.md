@@ -262,9 +262,16 @@ The original shader and images remain live, Core PBR and editable layers
 use the new paint atlas, and subdivision inherits the previous patch's
 corner weights. Controller pressure can place patch points on a texture-set
 guide. Standard GLB preserves the animation mask and separate coordinates
-for the unpainted MToon 1.0 seam fixture. Thin discontinuities between the
-probes and quality on large curved sources still need broader coverage.
+for the unpainted MToon 1.0 seam fixture.
 [Animated MToon freehand retopology evidence](validation/mtoon-animated-freehand-20261204.json)
+
+Freehand Apply now clips each nearby coplanar guide triangle to the interior
+of the new patch triangle and checks the UV error at every intersection
+vertex. This detects strips that fall between the GPU projection samples.
+Compatible strips still transfer. The host reuses the posed source BVH and
+the worker's cancel and work budgets. Noncoplanar regions still use the GPU
+probes and need broader validation on production curved surfaces.
+[Narrow animated UV boundaries evidence](validation/mtoon-planar-retopology-20261204.json)
 
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.

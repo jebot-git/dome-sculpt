@@ -71,6 +71,8 @@ public:
   RetopoTransfer &operator=(const RetopoTransfer &) = delete;
   void reserve_query_staging(const TextureSetFaceDomain *domain=nullptr);
   void match(std::span<const RetopoMatchPoint>,std::span<RetopoMatch>);
+  void visit_source_bounds(const std::array<double,3> &low, const std::array<double,3> &high,
+                           const std::function<void(uint32_t)> &visit);
   void match_patch(std::span<const RetopoPatchPoint>,std::span<RetopoMatch>,
                    const TextureSetFaceDomain *source_domain=nullptr);
   RetopoMatch match_retained(Vec3 normal,uint32_t face,

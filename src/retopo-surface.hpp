@@ -29,5 +29,7 @@ public:
   uint32_t match(std::span<const RetopoMatchPoint>,std::span<RetopoMatch>,const AffineTransform &,
                  std::span<const Vec3> normals,std::optional<std::span<const uint32_t>> members,
                  uint32_t work,const std::function<bool()> &cancelled);
+  size_t visit_bounds(const std::array<double,3> &low, const std::array<double,3> &high,
+      const std::function<void(uint32_t)> &visit, size_t work, const std::function<bool()> &cancelled) const;
 };
 }
