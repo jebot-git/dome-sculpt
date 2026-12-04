@@ -1,0 +1,74 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native MToon 1.0 UV0 material reassignment on three independent, overlapping charts with separately rotated normal textures. The two fixtures use blended skinning and a bending shape key, or rigidly skinned faces and a planar shape key. The native tests compare repacked geometry, the published posed mesh, and both normal directions across three poses. A real corresponding-topology Bake evaluates the blended donor's live pose. Standard and Editable GLB retain skin, shape keys and independent normal coordinates. The rigid fixture has explicit tangents, and the blended fixture uses viewer-generated tangents. Animated role refusal preserves the original posed project.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 314,
+    "Intel UHD 770 scoped controls": 314,
+    "Intel Arc A770 full texture-set controls": 991,
+    "Intel Arc A770 multi-primitive export controls": 256,
+    "posed Bake oracle texels": 333,
+    "posed Bake maximum unit normal distance": 0.00567055,
+    "CTest passes": [
+      "dome-sculpt-texture-set-surfaces",
+      "dome-sculpt-texture-set-export",
+      "native-paired-bake-donor",
+      "texture-set-repack-linked-vrm1",
+      "retopology-linked-vrm1",
+      "vrm1-retained-skinned-accessory",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-v0",
+      "retopology-mtoon-detached",
+      "retopology-mtoon-bounded",
+      "retopology-remesh-mtoon-plain",
+      "retopology-remesh-mtoon-affine",
+      "retopology-remesh-mtoon-v0"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "blended/mtoon-repack.dsculpt": "5ea5ea3dd51e264ffc4c6d90478db97a57fe0deb70f44ad762b03f3c7c722334",
+    "blended/mtoon-repack.glb": "127abcc3e4b05966b416f5f2f6515b81ae02baafc8909961d6020bdfdd76f5ff",
+    "blended/mtoon-repack-editable.glb": "e9d47d8939e6f2745a7ea185c2f1e18b89098384f0d9af2f02ae95fe9afb9dce",
+    "blended/mtoon-repacked-posed-bake.dsculpt": "79f534d671135deb2f71bf63c8fbf664ab7f93e1ea8a515fd4a6e13d00f2b6ec",
+    "rigid/mtoon-repack.dsculpt": "a5cfab43bbc520fae2b63c34943f0acd6a652d05ac3c66bd0ffd9f643d98ee56",
+    "rigid/mtoon-repack.glb": "d21282f21da6ed0c6010209efa8cb209ecffe9f7c2958f6c4faddc5655ea4e4f",
+    "rigid/mtoon-repack-editable.glb": "3fe8b6a0ed6734798b1061acfe3700384d1523832918f1bcb82e6e5d23670251"
+  },
+  "Khronos_glTF_validator": {
+    "errors_each": 0,
+    "warnings_each_rigid_file": 0,
+    "warnings_each_blended_file": 2,
+    "blended_warning": "MESH_PRIMITIVE_GENERATED_TANGENT_SPACE on the two native MToon primitives. Viewer-generated tangent results can differ across implementations.",
+    "extension_note": "MToon support is reported at informational severity. The independent import checks the emitted UV and tangent streams."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 314,
+    "instrumented_host_units": ["src/paint.cpp", "src/texture-set-export.cpp", "src/texture-sets.cpp", "tests/texture-set-surfaces.cpp"],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 2912 bytes in 21 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. Offscreen compositor captures and the native Wayland workflow completed.",
+    "checks_passed": 6,
+    "accepted_blended_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel Arc A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_blended_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic joystick and trigger input. Physical headset qualification remains open."
+  }
+}

@@ -200,14 +200,19 @@ Material reassignment also repacks eligible native MToon UV0 texture sets.
 The selected GPU resamples static texture roles into the new atlas. Primary,
 secondary, and empty material slots keep independent bindings, and shared
 Base and Shade maps remain shared. Intrinsic normals retain their directions
-in the new sampling frame. Double-sided MToon 1.0 uses uniform UV chart
-packing and a separate normal grid for each rotated texture role. The worker
-checks both surface directions after quantization. Standard and Editable GLB
-carry the transformed normal coordinates and tangents for the tested static
-surface. Deforming intrinsic normal maps, animated roles and prepared
-source-coordinate domains still need separate support.
+in the new sampling frame. Double-sided and deforming native MToon 1.0 use
+uniform UV chart packing and a separate normal grid for each material. The
+normal transform keeps its axes when the skin and shape keys change. The
+worker checks both surface directions after quantization. Standard and
+Editable GLB preserve the transformed normal coordinates on the tested
+deforming meshes. Rigidly skinned faces with compatible planar shape keys
+also export explicit tangents. The blended-skin fixture leaves tangent
+generation to the GLB reader. Deforming Core and legacy MToon normals,
+animated texture roles and prepared source-coordinate domains still need
+separate support.
 [MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
 [Double-sided MToon texture-set repack evidence](validation/mtoon-backface-repack-20261204.json)
+[Deformable MToon texture-set repack evidence](validation/mtoon-deformed-repack-20261204.json)
 
 Stationary native MToon 1.0 surfaces can now donate their intrinsic normals
 before their first Bake, including the individual fields of a repacked

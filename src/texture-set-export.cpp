@@ -217,14 +217,16 @@ bool portable_mtoon_bake_frame(const Mesh &mesh,const TextureSetView &field,
  return true;
 }
 
-// glTF transports vertex tangents while Dome Sculpt recomputes Mikk tangents
-// on the evaluated mesh. A common similarity per triangle preserves the
-// frame, including the bitangent used to combine intrinsic and baked detail.
-bool portable_paired_deformation(const ObjectSurface &object,const Mesh &sampling,
-    std::span<const Tangent> frames,const TextureSetLimits &limits){
- const auto &model=*object.deformation;
- const auto &mesh=object.mesh;
- model.validate(mesh);
+struct PortableTangentFace {
+ Tangent tangent;
+ std::array<std::array<float,2>,3> uv;
+};
+
+// glTF transports vertex tangents. A common similarity and shape deltas
+// constrained to the rest plane can preserve the evaluated texture axes.
+template<class Frame>
+bool portable_fixed_tangent_deformation(const DeformationState &model,const Mesh &mesh,
+    const TextureSetLimits &limits,const Frame &frame){
  if(model.source_skin_instance||model.refined_skin_source)return false;
  std::vector<bool> supported_joints;
  if(model.skin){
@@ -249,16 +251,16 @@ bool portable_paired_deformation(const ObjectSurface &object,const Mesh &samplin
   if(!morphs)continue;
 
   const auto n=mesh.normals[a];
-  const auto t=frames[first];
+  const auto [t,uv]=frame(first);
   const Vec3 tangent{t[0],t[1],t[2]};
   const auto bitangent=cross(n,tangent)*t[3];
   const auto ab=mesh.positions[b]-mesh.positions[a],ac=mesh.positions[c]-mesh.positions[a];
   // Native geometry regenerates smooth normals when a shape key changes
   // positions. All incident faces must agree with the authored normal.
   const auto geometric=cross(ab,ac);
-  if(length(geometric)<1e-10f||length(normalized(geometric)-n)>1e-5f)return false;
-  const auto u=sampling.uv[sampling.indices[first]],v=sampling.uv[sampling.indices[first+1]],
-      w=sampling.uv[sampling.indices[first+2]];
+  if(length(geometric)<1e-10f||length(normalized(geometric)-n)>1e-5f||
+     length(mesh.normals[b]-n)>1e-5f||length(mesh.normals[c]-n)>1e-5f)return false;
+  const auto [u,v,w]=uv;
   const float du=v[0]-u[0],dv=v[1]-u[1],eu=w[0]-u[0],ev=w[1]-u[1];
   const auto determinant=du*ev-dv*eu;
   const auto derivative_u=(ab*ev-ac*dv)/determinant;
@@ -284,6 +286,16 @@ bool portable_paired_deformation(const ObjectSurface &object,const Mesh &samplin
  return true;
 }
 
+bool portable_paired_deformation(const ObjectSurface &object,const Mesh &sampling,
+    std::span<const Tangent> frames,const TextureSetLimits &limits){
+ const auto &model=*object.deformation;
+ model.validate(object.mesh);
+ return portable_fixed_tangent_deformation(model,object.mesh,limits,[&](size_t first){
+  return PortableTangentFace{frames[first],{sampling.uv[sampling.indices[first]],
+      sampling.uv[sampling.indices[first+1]],sampling.uv[sampling.indices[first+2]]}};
+ });
+}
+
 struct MToonNormalCorner {
  Tangent tangent;
  std::array<float,2> uv;
@@ -294,7 +306,7 @@ struct PortableMToonFrames {
 };
 
 std::optional<PortableMToonFrames> portable_mtoon_derivative_frames(const Mesh &mesh,
-    const TextureSetView &field,const AffineTransform &world,const TextureSetLimits &limits) {
+    const TextureSetView &field,const AffineTransform &world,const TextureSetLimits &limits,bool whole_mesh=false) {
  const auto &binding=field.material_bindings;
  constexpr size_t normal=size_t(MToonSlot::Normal);
  if(!native_texture_set_mtoon(field.painted.get(),field.appearance.get(),binding.get()) ||
@@ -321,7 +333,8 @@ std::optional<PortableMToonFrames> portable_mtoon_derivative_frames(const Mesh &
  PortableMToonFrames result;
  result.normal_coordinates=transformed||texture.transform_texcoord>=0;
  auto &frames=result.triangles;
- const size_t faces=field.domain?field.domain->triangles().size():mesh.indices.size()/3;
+ const auto *domain=whole_mesh?nullptr:field.domain.get();
+ const size_t faces=domain?domain->triangles().size():mesh.indices.size()/3;
  frames.reserve(faces);
  constexpr double axis_limit=2e-4, hand_margin=1e-3;
  const auto variance_bound=[](const std::array<D,3> &corners){
@@ -333,7 +346,7 @@ std::optional<PortableMToonFrames> portable_mtoon_derivative_frames(const Mesh &
   return diameter/3;
  };
  for(size_t i=0;i<faces;++i){
-  const auto face=field.domain?field.domain->triangles()[i]:i;
+  const auto face=domain?domain->triangles()[i]:i;
   if((frames.size()&1023)==0)stop(limits);
   const size_t first=size_t(face)*3;
   const auto a=mesh.indices[first], b=mesh.indices[first+1], c=mesh.indices[first+2];
@@ -1596,6 +1609,10 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
  const auto&rest=*plan->geometry();plan->authenticate_rest(rest,input.deformation,limits);rest.validate();
  size_t bytes=sizeof(TextureSetExport)+plan->preparation_bytes(),work=plan->preparation_work();const auto count=plan->indices().size();
  const bool place_geometry=bool(texture_set_export_linear(input.world_matrix(),bool(input.deformation),plan->fields()));
+ const auto *model=input.deformation.get();
+ const auto morphs=model&&model->morphs?model->morphs->targets.size():0;
+ const bool skin=model&&evaluates_skin(*model);
+ const bool dynamic_tangent_proof=(morphs||skin)&&positive_similarity(input.world_matrix());
  if(place_geometry){
   charge(bytes,rest.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>),limits.maximum_bytes);
   charge(bytes,rest.indices.size(),sizeof(uint32_t),limits.maximum_bytes);
@@ -1620,8 +1637,17 @@ ExportBound export_bound(const ObjectSurface&input,const TextureSetLimits&limits
   if(hdr)scratch=std::max(scratch,emission_device_scratch(*field.painted,true));
   const bool mtoon=field.material_bindings&&field.material_bindings->has_mtoon;
   if(mtoon&&field.material_bindings->roles[size_t(MToonSlot::Normal)].image){
-   charge(bytes,draw.count,sizeof(MToonNormalCorner),limits.maximum_bytes);
-   charge(work,draw.count,64,limits.maximum_work);
+   const auto &bake=field.painted->baked();
+   const bool prove=dynamic_tangent_proof&&!field.source&&(!bake||bake->maps.normal.rgba.empty())&&
+       native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+   const auto corners=prove&&morphs?rest.indices.size():draw.count;
+   charge(bytes,corners,sizeof(MToonNormalCorner),limits.maximum_bytes);
+   charge(work,corners,64,limits.maximum_work);
+   if(prove&&morphs)charge(work,rest.indices.size()/3,24*morphs,limits.maximum_work);
+   if(prove&&skin){
+    charge(bytes,model->skeleton->bones.size(),2*sizeof(RigMatrix)+1,limits.maximum_bytes);
+    charge(work,rest.indices.size()+model->skeleton->bones.size(),8,limits.maximum_work);
+   }
   }
   const bool paired=use_paired_set_variant(field,paired_materials,editable_materials);
   const bool paired_hdr=paired&&native_mtoon_hdr_grid(field);
@@ -2863,6 +2889,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  const bool has_morphs=morphs&&!morphs->targets.empty();
  const bool skin_check=source&&input.deformation&&evaluates_skin(*input.deformation);
  const bool static_geometry=!has_morphs&&(!input.deformation||!evaluates_skin(*input.deformation));
+ if(!static_geometry)input.deformation->validate(rest);
  const auto world=input.world_matrix();
  const auto placement=place_geometry?std::optional<AffineInteractionFrame>(portable_linear_frame(world)):std::nullopt;
  const auto placed=placement?std::optional<Mesh>(portable_linear_mesh(rest,*placement,limits.cancelled)):std::nullopt;
@@ -2890,12 +2917,18 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   stop(limits);const auto&field=plan->fields()[f];const auto&draw=plan->draws()[f];if(!draw.count)continue;
   const bool canonical=!field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();
   const auto portable=field.source?std::optional<PortableTextureSetField>(portable_texture_set_field(field,world,work,limits)):std::nullopt;
-  const auto typed_frames=static_geometry&&!canonical&&!field.source?
-      portable_mtoon_derivative_frames(render_mesh,field,render_world,limits):std::nullopt;
+  // Morph normals can be shared across material edges. Certify the full
+  // normal neighbourhood before publishing explicit tangents for the range.
+  const auto typed_frames=!canonical&&!field.source&&(static_geometry||positive_similarity(render_world))?
+      portable_mtoon_derivative_frames(render_mesh,field,render_world,limits,has_morphs):std::nullopt;
+  const bool typed_tangents=typed_frames&&(static_geometry||portable_fixed_tangent_deformation(*input.deformation,rest,limits,[&](size_t first){
+   const auto &corners=typed_frames->triangles[first/3];
+   return PortableTangentFace{corners[0].tangent,{corners[0].uv,corners[1].uv,corners[2].uv}};
+  }));
   if(portable&&(has_morphs||skin_check))
    retained_shapes.push_back({f,mesh.positions.size(),out.fields.size(),portable->reprojected});
   const bool retained_normal=portable&&portable->normal_role;
-  const bool tangent_attribute=canonical||retained_normal||bool(typed_frames);
+  const bool tangent_attribute=canonical||retained_normal||typed_tangents;
   normal|=tangent_attribute;
   TextureSetExportField output;
   output.set=field.id;
@@ -2905,7 +2938,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
   output.material=field.material;
   output.normal_role=retained_normal;
   output.tangent_attribute=tangent_attribute;
-  output.portable_mtoon_derivative_frame=bool(typed_frames);
+  output.portable_mtoon_derivative_frame=typed_tangents;
   output.portable_mtoon_normal_coordinates=typed_frames&&typed_frames->normal_coordinates;
   if(output.portable_mtoon_normal_coordinates&&!normal_coordinates){
    out.normal_coordinates.reserve(count);
@@ -2947,10 +2980,10 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
    const auto paint=portable?portable->corners[c].paint:rest.uv.at(vertex);
    if(typed_frames&&field.domain->triangles()[c/3]!=logical/3)
     throw std::logic_error("Typed tangent correspondence differs from the emitted material range");
-   const auto *typed_corner=typed_frames?&typed_frames->triangles.at(c/3)[c%3]:nullptr;
+   const auto *typed_corner=typed_frames?&typed_frames->triangles.at(has_morphs?logical/3:c/3)[c%3]:nullptr;
    const auto role=portable?portable->corners[c].role:typed_corner?typed_corner->uv:rest.uv.at(vertex);
    const Tangent tangent=portable?portable->corners[c].tangent:canonical?frames.at(logical):
-       typed_corner?typed_corner->tangent:Tangent{1,0,0,1};
+       typed_tangents?typed_corner->tangent:Tangent{1,0,0,1};
    Signature key{};key[0]=vertex;size_t k=1;for(float v:tangent)key[k++]=std::bit_cast<uint32_t>(v);for(float v:{n.x,n.y,n.z})key[k++]=std::bit_cast<uint32_t>(v);for(float v:paint)key[k++]=std::bit_cast<uint32_t>(v);for(float v:role)key[k++]=std::bit_cast<uint32_t>(v);
    // Independent retained frames can diverge at a shared rest vertex.
    // Preserve all logical corners needed to represent endpoint directions.
@@ -3063,6 +3096,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  if(placed)place_portable_mesh_node(out.surface,world);
  out.surface.material=out.fields[0].material;out.surface.textures=out.fields[0].textures;
  out.surface.deformation=normal_frame_remap_deformation(input.deformation,rest,mesh,rest_vertices,limits.cancelled);
- if(!normal){out.tangents.clear();out.normal_coordinates.clear();}stop(limits);return out;
+ if(!normal)out.tangents.clear();
+ stop(limits);return out;
 }
 } // namespace dome::detail

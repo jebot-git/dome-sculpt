@@ -4900,9 +4900,8 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       !from.valid_source_sampling_attachment() || !binding->normal_frames || animated))
     throw std::invalid_argument("MToon retopology requires original static sampling and authored frames");
   const bool synthesize_normal=framed_source && (!parameters.normal_enabled || !binding->roles[normal].image);
-  const bool preserve_toon_axes=typed&&!framed_source&&transfer.uniform_uv_charts()&&
-      mtoon_bake_backfaces(binding.get(),current)&&binding->roles[normal].image&&
-      material.textures[normal].rotation!=0;
+  const bool preserve_toon_axes=typed&&!legacy&&!framed_source&&transfer.uniform_uv_charts()&&
+      binding->roles[normal].image;
   std::vector<size_t> roles;
   uint32_t resolution=replacement.resolution();
   for (size_t role=0;typed&&role<binding->roles.size();++role) {
@@ -5119,9 +5118,9 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       image.rgba[index*4+channel]=byte(srgb&&channel<3?linear_to_srgb(value[channel]):value[channel]);
   };
   if(preserve_toon_axes){
-    // Both sides share one image. Preserve the normal texture's axes on the
-    // scaled and translated charts, and rasterize that role in its own grid.
-    // Each material may have a different normal texture transform.
+    // Both sides and every pose share one image. Uniform chart transforms
+    // preserve its derivatives when the evaluated geometry changes. Each
+    // material can still sample a differently rotated normal grid.
     auto scratch=transfer.scratch();
     scratch.reserve(initial_raster_bytes(resolution)+new_mesh.positions.size()*(2*sizeof(Vec3)+sizeof(ToonUv))+
                     new_mesh.indices.size()*sizeof(uint32_t)+new_mesh.uv_pins.size()+new_mesh.uv_seams.size());
