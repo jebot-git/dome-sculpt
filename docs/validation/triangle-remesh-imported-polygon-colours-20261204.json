@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-04",
+  "product": "d05a74e657411067c2066b641ba65405f847602f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "release_fltk_runtime_profile_sha256": "d6f7122efbcb994bd99a21eeb2ea5d04ecdd893cdd552d372911a98c8d4c9b48",
+  "edge_mm": 50,
+  "scope": "Core PBR glTF import with a reflected, sheared placement, all five authored UV0 texture roles, an alpha mask, visible morph and HDR emission. Native polygon conversion plus an edge cut retains the original glTF and produces independent corner RGBA. Remesh reprojects the intrinsic textures, editable colour paint and partial Bake onto the new atlas.",
+  "export": "Standard GLB provides independently readable ordered linear COLOR_0 and explicit tangents, including the alpha mask and portable HDR emission. Editable GLB reopens the complete native checkpoint. Clear Bake exposes the independently transported material roles.",
+  "native_checks": {
+    "Arc A770 oneAPI": 13,
+    "UHD 770 oneAPI": 13,
+    "headless CPU reference": 13,
+    "scoped sanitizer": 13
+  },
+  "analytic_material_probes": {
+    "face_centres": 52,
+    "maximum_texture_channel_error": 0.00348222,
+    "maximum_corner_rgba_error": 5.96046e-08,
+    "minimum_intrinsic_normal_cosine": 0.999999
+  },
+  "selected_ctest": {
+    "Arc A770 oneAPI": 16,
+    "headless CPU reference": 16
+  },
+  "identical_sha256_on_both_gpus_headless_reference_and_scoped_sanitizers": {
+    "corner-editable.glb": "daf87cddda1d31fd68ee86df0c3cf854acd78b029fd2a2ab1135c2e72b83e666",
+    "corner-guide.dsculpt": "e00ebffe370b15e144952ed3bdd728f8aa505dda51bf75bb1a2e5e8915630f18",
+    "corner-import.glb": "1245e6eea45c3ca9f3cc45b7b96d0ac792181358a06c5b2bc3b9baf0ad8b0c67",
+    "corner-remesh.dsculpt": "4333b355d832b07f595d3b0dec4cb24ac5fd9108ef945c39fb1b12513dc2a47e",
+    "corner-standard.glb": "1f3e454a7226c0b8bf8d69ce9c4cc4e3a59acb5be9da77a2537e3f6b186b5f16"
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "optimized_compositor_sha256": "7e0b2f1195f02f4727f6912cd2022b36822cf7da1d5c5aecdf052accacf10d03",
+    "accepted_sha256": "4333b355d832b07f595d3b0dec4cb24ac5fd9108ef945c39fb1b12513dc2a47e"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37,
+    "accepted_sha256": "4333b355d832b07f595d3b0dec4cb24ac5fd9108ef945c39fb1b12513dc2a47e"
+  },
+  "scoped_ASan_UBSan": {
+    "leak_detection": true,
+    "instrumented_units": [
+      "src/mesh-authoring.cpp",
+      "src/retopo-authoring.cpp",
+      "src/paint.cpp",
+      "src/export.cpp",
+      "tests/texture-set-source-export.cpp"
+    ],
+    "linked_remaining_owners": "Release reference core"
+  },
+  "core_glTF_validation": {
+    "files": 2,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "remaining": [
+    "Adapt separately prepared corner colour fields and overlapping paint atlases",
+    "Raw multi-slot imports and texture sets with independent corner colours",
+    "Physical headset and positive AMD and NVIDIA device validation"
+  ]
+}

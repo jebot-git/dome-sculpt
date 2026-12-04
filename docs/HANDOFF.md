@@ -1,7 +1,7 @@
-# Dome Sculpt current handoff — 2026-12-03
+# Dome Sculpt current handoff — 2026-12-04
 
-The full production goal is ACTIVE after the user's Nov26 resume and remains
-incomplete. The Nov18 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
+The full production goal remains open. The Nov18
+[assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
 the prior round's results and remaining goals. Earlier pause/resume records
 below retain their dated scope.
 Read [REQUIREMENTS.md](REQUIREMENTS.md) and the original
@@ -10,7 +10,7 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Current stage — November 27–December 3
+## Current stage — November 27–December 4
 
 Dome Sculpt now requires hardware OpenGL and an available GPU for the
 selected compute backend. ONEAPI is the default. CUDA and ROCm remain
@@ -119,9 +119,19 @@ The ordered GPU hits compose weights through the original colour basis and
 preserve both sides of a colour seam, including under reflected placement.
 Standard GLB retains linear `COLOR_0` with alpha and a separate base texture.
 Native projects and Editable GLB retain the original and derived colour
-fields. Imported and separately prepared corner fields, overlapping paint
-atlases and texture sets with their own corner colours still need adapters.
+fields.
 [Native corner colour remesh evidence](validation/triangle-remesh-corner-colours-20261203.json)
+
+Isotropic remesh also supports corner RGBA on textured Core PBR polygons
+produced by the glTF polygon conversion. The selected GPU samples the source
+texture roles onto the new atlas, with the original corner tint kept separate
+from the base texture and editable colour paint. Clear Bake exposes the
+projected intrinsic material. Standard GLB preserves the alpha mask, separate
+`COLOR_0` and explicit tangents for the projected UV0 normal map. Editable GLB
+reopens with the original glTF retained in
+the polygon source chain. Separately prepared corner fields, overlapping paint
+atlases and texture sets with independent corner colours still need adapters.
+[Imported polygon colour remesh evidence](validation/triangle-remesh-imported-polygon-colours-20261204.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless
