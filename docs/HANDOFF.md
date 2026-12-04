@@ -248,9 +248,23 @@ planar source. Curved charts use projected corner samples. The editable
 paint atlas and Core PBR maps transfer separately. Native MToon 0 and 1.0
 retain their original images and continue animating after repeat remesh,
 including under reflected placement. The project keeps the source rig and
-pose. Freehand retopology on the remeshed guide keeps the draft intact and
-reports the missing animated-coordinate transfer at Apply.
+pose.
 [Animated MToon remesh evidence](validation/mtoon-animated-remesh-20261204.json)
+
+Freehand Retopology Apply now transfers animated MToon 0 and 1.0 texture
+sets from eligible posed triangle and polygon guides. The GPU matches
+points just inside each patch corner. Edge and centre samples check that
+the new triangle can carry the projected coordinates within a tolerance
+based on the source texture sizes. A patch edge aligned to an authored UV
+seam keeps separate display vertices and one connected editable edge.
+Unresolved material or UV boundaries leave the draft and scene intact.
+The original shader and images remain live, Core PBR and editable layers
+use the new paint atlas, and subdivision inherits the previous patch's
+corner weights. Controller pressure can place patch points on a texture-set
+guide. Standard GLB preserves the animation mask and separate coordinates
+for the unpainted MToon 1.0 seam fixture. Thin discontinuities between the
+probes and quality on large curved sources still need broader coverage.
+[Animated MToon freehand retopology evidence](validation/mtoon-animated-freehand-20261204.json)
 
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.

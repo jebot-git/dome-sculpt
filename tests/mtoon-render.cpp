@@ -341,34 +341,139 @@ void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::file
  const auto remeshed=remeshing.copy_scene();
  const auto &guide=remeshed.active().painted->mesh();
  const auto placement=remeshed.world_matrix(remeshed.active().id);
- const std::array<Vec3,3> corners{guide.positions[guide.indices[0]],guide.positions[guide.indices[1]],
-                                 guide.positions[guide.indices[2]]};
- const auto centre=(corners[0]+corners[1]+corners[2])/3.f;
  remeshing.begin_retopology();
  check(remeshing.wait_retopology()&&remeshing.frame().state->retopology->source,
        "Freehand retopology opens on the remeshed animated material guide");
- for(const auto corner:corners){
-  const auto point=centre+(corner-centre)*.84f;
-  const auto world=placement.point({point.x,point.y,point.z});
-  Brush brush;
-  brush.from=brush.to={float(world[0]),float(world[1]),float(world[2])};
-  check(remeshing.begin_desktop(),"The retopology guide accepts a desktop point gesture");
-  remeshing.stamp_desktop(brush);
-  remeshing.end_desktop();
-  if(!remeshing.wait_retopology())throw std::runtime_error("Animated guide point did not finish");
+ for (TextureSetId slot : {0u,1u}) {
+  const auto domain=texture_set_view(remeshed.active(),slot).domain;
+  const auto corners_of=[&](uint32_t face){
+   return std::array{guide.positions[guide.indices[3*face]],guide.positions[guide.indices[3*face+1]],
+                     guide.positions[guide.indices[3*face+2]]};
+  };
+  const auto centre_of=[&](uint32_t face){
+   const auto corners=corners_of(face);
+   return (corners[0]+corners[1]+corners[2])/3.f;
+  };
+  const auto near_paint=[&](uint32_t face){return length(centre_of(face)-Vec3{slot?0.f:-.65f,-.08f,0});};
+  const auto face=*std::ranges::min_element(domain->triangles(),{},near_paint);
+  const auto centre=centre_of(face);
+  for(const auto corner:corners_of(face)){
+   const auto point=centre+(corner-centre)*.84f;
+   const auto world=placement.point({point.x,point.y,point.z});
+   Brush brush;
+   brush.from=brush.to={float(world[0]),float(world[1]),float(world[2])};
+   check(remeshing.begin_desktop(),"The retopology guide accepts a desktop point gesture");
+   remeshing.stamp_desktop(brush);
+   remeshing.end_desktop();
+   if(!remeshing.wait_retopology())throw std::runtime_error("Animated guide point did not finish");
+  }
+  remeshing.edit_retopology(RetopoAction::Face);
+  check(remeshing.wait_retopology()&&remeshing.frame().state->retopology->topology->faces().size()==slot+1,
+        "A valid freehand draft reaches Apply on each animated material slot");
  }
- remeshing.edit_retopology(RetopoAction::Face);
- check(remeshing.wait_retopology()&&remeshing.frame().state->retopology->topology->faces().size()==1,
-       "A valid freehand draft reaches Apply on the animated guide");
- const auto draft=remeshing.frame().state->retopology->topology->encode();
  remeshing.end_retopology(true);
- check(remeshing.wait_asset()&&remeshing.frame().state->retopology&&
-       remeshing.frame().state->retopology->error.find("animated material coordinates")!=std::string::npos&&
-       remeshing.frame().state->retopology->topology->encode()==draft&&remeshing.copy_scene().encode()==remeshed.encode(),
-       "An unsupported freehand Apply preserves the editable draft and existing animated texture sets");
- remeshing.end_retopology(false);
- check(remeshing.undo()&&remeshing.redo()&&remeshing.copy_scene().encode()==remeshed.encode(),
-       "The rejected freehand Apply leaves the remesh undo and redo history exact");
+ check(remeshing.wait_asset()&&remeshing.wait_mesh(),"The freehand Apply worker finishes on the animated guide");
+ if(!remeshing.frame().state->error.empty())throw std::runtime_error(remeshing.frame().state->error);
+ const auto patched=remeshing.copy_scene();
+ const auto &patch=patched.active();
+ check(patch.retopology&&patch.texture_sets&&texture_set_view(patch,1).painted->has_paint_data()&&
+       !patched.object(remeshed.active().id).visible,"Freehand Apply retains both materials and editable paint");
+ for(TextureSetId slot : {0u,1u})
+  check(texture_set_view(patch,slot).material_bindings==texture_set_view(remeshed.active(),slot).material_bindings,
+        "Freehand Apply preserves the exact authored animated material of each slot");
+ const auto &patch_mesh=patch.painted->mesh();
+ const auto patch_uv=patch.texture_sets->topology()->mtoon_uv();
+ const auto patch_placement=patched.world_matrix(patch.id);
+ const auto to_guide=placement.inverse()*patch_placement;
+ check(patch_uv.size()==patch_mesh.positions.size(),"Every freehand display vertex has its own authored UV");
+ for(size_t vertex=0;vertex<patch_uv.size();++vertex){
+  const auto position=patch_mesh.positions[vertex];
+  const auto local=to_guide.point({position.x,position.y,position.z});
+  const auto hit=original_surface.closest({float(local[0]),float(local[1]),float(local[2])});
+  std::array<float,2> expected{};
+  for(size_t k=0;k<3;++k)for(size_t axis=0;axis<2;++axis)
+   expected[axis]+=retained[packed.indices[size_t(hit.triangle)*3+k]][axis]*hit.barycentric[k];
+  check(std::hypot(expected[0]-patch_uv[vertex][0],expected[1]-patch_uv[vertex][1])<2e-5,
+        "An independent posed projection verifies the freehand animated UV");
+ }
+ const auto saved_patch=patched.encode();
+ check(Scene::decode(saved_patch).encode()==saved_patch&&remeshing.undo()&&remeshing.copy_scene().encode()==remeshed.encode()&&
+       remeshing.redo()&&remeshing.copy_scene().encode()==saved_patch,"Freehand Apply round-trips with exact Undo and Redo");
+ auto refined=patched.snapshot();
+ auto patch_mesh_edit=patch.retopology->topology;
+ patch_mesh_edit.subdivide_edge(patch_mesh_edit.edges().begin()->first);
+ publish_retopology(refined,patch_mesh_edit,patch.retopology->source,patched.world_transform(patch.id));
+ check(refined.active().retopology->topology.faces().size()>patch.retopology->topology.faces().size()&&
+       !refined.active().texture_sets->topology()->mtoon_uv().empty()&&texture_set_view(refined.active(),1).painted->has_paint_data(),
+       "Published subdivision preserves animated UV ancestry and the independent paint layer");
+ if(!directory.empty()){
+  remeshing.save(directory/"animated-freehand.dsculpt");
+  refined.save(directory/"animated-freehand-subdivided.dsculpt");
+ }
+ // Both source charts deliberately use one material slot so a material-only
+ // boundary check cannot distinguish the two animation coordinate fields.
+ Scene seam_scene;
+ const auto seam_guide=seam_scene.active().id;
+ Mesh seam;
+ const std::array<Vec3,4> square{{{-.3f,-.3f,0},{.3f,-.3f,0},{.3f,.3f,0},{-.3f,.3f,0}}};
+ seam.positions={square[0],square[1],square[2],square[0],square[2],square[3]};
+ seam.normals.assign(6,{0,0,1});
+ seam.indices={0,1,2,3,4,5};
+ seam.uv={{{.04f,.05f}},{{.32f,.05f}},{{.32f,.38f}},{{.62f,.55f}},{{.90f,.88f}},{{.62f,.88f}}};
+ initialize_texture_sets(seam_scene,seam_guide,seam,fields,std::array<TextureSetId,2>{0,0});
+ check(bind_texture_set_mtoon(seam_scene,seam_guide,0,*scene.active().material_bindings),
+       "A single animated slot uses two discontinuous source charts");
+ if(!directory.empty())seam_scene.save(directory/"animated-freehand-seam-guide.dsculpt");
+ Document controller;
+ controller.replace(seam_scene.snapshot());
+ controller.begin_spatial();
+ controller.begin_retopology();
+ check(controller.wait_retopology()&&controller.wait_mesh(),"Controller workspace opens on an animated texture-set guide");
+ SpatialFrame hand;
+ hand.focused=hand.head_valid=hand.hands[1].tracked.valid=true;
+ hand.head.position={0,1.6f,0};
+ const auto send=[&](float pressure){
+  ++hand.sequence;
+  hand.time+=.02;
+  hand.hands[1].tracked.trigger=pressure;
+  controller.submit(hand);
+  if(!controller.wait_input())throw std::runtime_error("Animated guide controller input timed out");
+ };
+ send(0);
+ hand.hands[1].tracked.grip.position=ob::transform(controller.frame().state->canvas,{.12f,-.12f,.01f});
+ send(.7f);
+ send(0);
+ check(controller.wait_retopology()&&controller.frame().state->retopology->topology->vertices().size()==1,
+       "Controller pressure places a retopology point even when the guide owns texture sets");
+ controller.end_retopology(false);
+ controller.finish_spatial();
+ RetopoMesh aligned;
+ std::array<TopologyID,4> logical{};
+ for(size_t i=0;i<logical.size();++i)logical[i]=aligned.add_vertex({square[i]});
+ auto crossed=aligned;
+ crossed.add_face(std::array{logical[0],logical[1],logical[3]});
+ const auto seam_before=seam_scene.encode();
+ bool refused=false;
+ try{
+  publish_retopology(seam_scene,crossed,seam_guide,{});
+ }catch(const std::invalid_argument &error){
+  refused=std::string_view(error.what()).find("animated UVs")!=std::string_view::npos;
+ }
+ check(refused&&seam_before==seam_scene.encode(),"A face across a same-slot animated UV seam fails atomically");
+ aligned.add_face(std::array{logical[0],logical[1],logical[2]});
+ aligned.add_face(std::array{logical[0],logical[2],logical[3]});
+ publish_retopology(seam_scene,aligned,seam_guide,{});
+ const auto &seam_result=seam_scene.active();
+ const auto &split_geometry=seam_result.painted->mesh();
+ const auto seam_uv=seam_result.texture_sets->topology()->mtoon_uv();
+ check(seam_result.retopology->topology.vertices().size()==4&&split_geometry.positions.size()==6,
+       "An aligned same-slot seam splits display vertices and keeps the logical edge connected");
+ for(size_t corner=0;corner<seam.indices.size();++corner){
+  const auto actual=seam_uv[split_geometry.indices[corner]];
+  check(std::hypot(actual[0]-seam.uv[corner][0],actual[1]-seam.uv[corner][1])<2e-6,
+        "The aligned patch keeps the original UV on each side of the discontinuity");
+ }
+ if(!directory.empty())seam_scene.save(directory/"animated-freehand-seam.dsculpt");
  const auto &donor=assigned.object(object);
  const auto pose=donor.deformation->preview(packed);
  const auto frozen_bake=[&](float time,bool front){

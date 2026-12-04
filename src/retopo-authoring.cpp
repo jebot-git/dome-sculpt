@@ -1054,6 +1054,164 @@ SculptObject prepare_refined_retopology_source(SculptObject source,const AffineT
   return source;
 }
 
+struct RetopoMToonUv {
+  std::shared_ptr<const Mesh> geometry;
+  std::vector<std::array<float,2>> uv;
+};
+
+RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
+    const TextureSetCollection &sets, const SourceMaterialBindings *primary,
+    std::span<const TextureSetId> assignments, detail::RetopoTransfer &projection) {
+  const auto authored = detail::texture_set_mtoon_coordinates(sets, primary);
+  if (authored.empty()) return {target, {}};
+  const auto &source = projection.source_geometry();
+  if (authored.size() != source.positions.size() || sets.topology()->geometry()->indices != source.indices)
+    throw std::invalid_argument("Retopology lost the animated source corner order");
+
+  double pixels_per_uv = 1;
+  const auto measure = [&](const SourceMaterialBindings *binding) {
+    if (!binding || !binding->has_mtoon) return;
+    for (size_t role = 0; role < binding->roles.size(); ++role) {
+      const auto &image = binding->roles[role].image;
+      if (!image || role == size_t(MToonSlot::Matcap)) continue;
+      const auto &scale = binding->material.textures[role].scale;
+      pixels_per_uv = std::max(pixels_per_uv, double(std::max(image->width,image->height)) *
+          std::max({1.f,std::abs(scale[0]),std::abs(scale[1])}));
+    }
+  };
+  measure(primary);
+  for (const auto &field : sets.additional()) measure(field.material_bindings.get());
+  const double tolerance = .125 / pixels_per_uv;
+  const auto distance = [](const auto &a, const auto &b) {
+    return std::hypot(double(a[0])-b[0],double(a[1])-b[1]);
+  };
+
+  // Query just inside each corner so a ray on a shared edge samples this
+  // face's side. The three samples determine its UVs; independent edge and
+  // centre samples check that one affine triangle can represent that field.
+  constexpr float inset = 1.f / 256, near = 1 - 2*inset, middle = (1-inset)/2;
+  constexpr std::array<std::array<float,3>,7> probes{{
+      {near,inset,inset}, {inset,near,inset}, {inset,inset,near},
+      {inset,middle,middle}, {middle,inset,middle}, {middle,middle,inset},
+      {1.f/3,1.f/3,1.f/3}}};
+  const auto source_slots = sets.triangle_sets();
+  const auto sample = [&](const detail::RetopoMatch &hit, TextureSetId slot) {
+    if (!hit || source_slots[hit.triangle] != slot)
+      throw std::invalid_argument("Split the patch along its animated source material boundary before Apply");
+    const double total = double(hit.barycentric[0])+hit.barycentric[1]+hit.barycentric[2];
+    if (!std::isfinite(total) || total <= 0)
+      throw std::logic_error("An animated UV projection lost its source barycentric weights");
+    std::array<double,2> uv{};
+    for (size_t k = 0; k < 3; ++k) {
+      const auto &corner = authored[source.indices[3*size_t(hit.triangle)+k]];
+      for (size_t axis = 0; axis < 2; ++axis) uv[axis] += double(corner[axis])*hit.barycentric[k];
+    }
+    for (auto &value : uv) value /= total;
+    return uv;
+  };
+
+  auto scratch = projection.scratch();
+  const size_t vertices = target->positions.size();
+  const size_t faces = assignments.size();
+  const size_t batch = std::min(faces,detail::retopo_surface::transfer_capacity / probes.size());
+  scratch.reserve(batch*probes.size()*(sizeof(detail::RetopoMatchPoint)+sizeof(detail::RetopoMatch)));
+  scratch.reserve(vertices*sizeof(uint8_t));
+  projection.reserve(vertices,sizeof(std::array<float,2>));
+  projection.work(faces*probes.size()*8);
+  std::vector<std::array<float,2>> uv(vertices);
+  std::vector<uint8_t> written(vertices);
+  std::vector<detail::RetopoMatchPoint> points;
+  std::vector<detail::RetopoMatch> hits;
+  points.reserve(batch*probes.size());
+  hits.reserve(batch*probes.size());
+
+  std::shared_ptr<Mesh> split;
+  std::multimap<uint32_t,uint32_t> seam_vertices;
+  const auto store = [&](size_t corner, const std::array<double,2> &value) {
+    const auto vertex = target->indices[corner];
+    const std::array coordinate{float(value[0]),float(value[1])};
+    if (!written[vertex]) {
+      uv[vertex] = coordinate;
+      written[vertex] = 1;
+      return;
+    }
+    // Coincident paint UVs along the boundary are valid. Duplicate the
+    // derivative vertex while keeping the editable face and paint grid.
+    const double seam_tolerance = std::min(tolerance,2e-6);
+    if (distance(uv[vertex],coordinate) <= seam_tolerance) return;
+    if (!split) {
+      projection.reserve(vertices,2*sizeof(Vec3)+sizeof(std::array<float,2>)+1);
+      projection.reserve(target->indices.size(),sizeof(uint32_t)+1);
+      split = std::make_shared<Mesh>(*target);
+    }
+    const auto [begin,end] = seam_vertices.equal_range(vertex);
+    for (auto it = begin; it != end; ++it) {
+      projection.work();
+      if (distance(uv[it->second],coordinate) <= seam_tolerance) {
+        split->indices[corner] = it->second;
+        return;
+      }
+    }
+    if (uv.size() >= 2'000'000) throw std::length_error("Retopology animated UVs exceed the vertex limit");
+    scratch.reserve(64);
+    projection.reserve(2,2*sizeof(Vec3)+2*sizeof(std::array<float,2>)+1);
+    const auto id = uint32_t(uv.size());
+    seam_vertices.emplace(vertex,id);
+    uv.push_back(coordinate);
+    split->positions.push_back(target->positions[vertex]);
+    split->normals.push_back(target->normals[vertex]);
+    split->uv.push_back(target->uv[vertex]);
+    if (!target->uv_pins.empty()) split->uv_pins.push_back(target->uv_pins[vertex]);
+    split->indices[corner] = id;
+  };
+  const auto triangle = [&](size_t face) {
+    return std::array{target->positions[target->indices[3*face]],
+        target->positions[target->indices[3*face+1]],target->positions[target->indices[3*face+2]]};
+  };
+  for (size_t first = 0; first < faces; first += batch) {
+    stop(projection.cancelled());
+    const size_t end = std::min(faces, first+batch);
+    points.clear();
+    for (size_t face = first; face < end; ++face) {
+      if (projection.has_retained(uint32_t(face))) continue;
+      const auto p = triangle(face);
+      const auto normal = cross(p[1]-p[0],p[2]-p[0]);
+      for (const auto &w : probes) points.push_back({p[0]*w[0]+p[1]*w[1]+p[2]*w[2],normal});
+    }
+    hits.resize(points.size());
+    projection.match(points,hits);
+    size_t read = 0;
+    for (size_t face = first; face < end; ++face) {
+      const auto slot = assignments[face];
+      if (projection.has_retained(uint32_t(face))) {
+        const auto p = triangle(face);
+        const auto normal = cross(p[1]-p[0],p[2]-p[0]);
+        for (size_t k = 0; k < 3; ++k) {
+          std::array<float,3> weights{};
+          weights[k] = 1;
+          store(3*face+k,sample(projection.match_retained(normal,uint32_t(face),weights),slot));
+        }
+        continue;
+      }
+      std::array<std::array<double,2>,3> corners;
+      for (auto &corner : corners) corner = sample(hits[read++],slot);
+      for (size_t axis = 0; axis < 2; ++axis) {
+        const double sum = corners[0][axis]+corners[1][axis]+corners[2][axis];
+        for (auto &corner : corners) corner[axis] = (corner[axis]-inset*sum)/(1-3*inset);
+      }
+      for (size_t at = 3; at < probes.size(); ++at) {
+        std::array<double,2> expected{};
+        for (size_t k = 0; k < 3; ++k)
+          for (size_t axis = 0; axis < 2; ++axis) expected[axis] += corners[k][axis]*probes[at][k];
+        if (distance(expected,sample(hits[read++],slot)) > tolerance)
+          throw std::invalid_argument("Split or refine the patch to follow the source's animated UVs before Apply");
+      }
+      for (size_t k = 0; k < 3; ++k) store(3*face+k,corners[k]);
+    }
+  }
+  return {split?std::move(split):target,std::move(uv)};
+}
+
 class RetopoReplacement {
 public:
   struct State {
@@ -1088,16 +1246,24 @@ public:
       throw std::invalid_argument("Retopology needs a transfer for the refined vertex color seams");
     const auto &old_paint = *primary;
     auto &projection = query(old_paint);
+    // Each field gets its own raster over the shared replacement geometry.
+    // An animated seam can split the display vertices before deforming them.
+    const bool owned_set_material = old_sets && (old_sets->primary_source() || (old_material && old_material->has_mtoon));
+    auto fields = old_sets ? reproject_sets(primary, material, recipe, owned_set_material ? old_material : nullptr,
+                                            *old_sets, projection)
+                           : detail::RetopoTextureSets{};
     std::shared_ptr<const DeformationState> deformation;
     if (old_deformation) {
+      const auto &target = fields.primary ? fields.primary->mesh() : first_grid_->mesh();
       const auto match = [&](const Deformation &entry) {
-        return entry.mesh == old_paint.mesh_owner().get() && entry.source == old_deformation.get();
+        return entry.mesh == old_paint.mesh_owner().get() && entry.source == old_deformation.get() &&
+               entry.target == &target;
       };
       const auto found = std::ranges::find_if(deformations_, match);
       if (found != deformations_.end()) deformation = found->projected;
       else {
-        deformation = transfer_patch_deformation(*old_deformation, old_paint.mesh(), first_grid_->mesh(), projection);
-        deformations_.push_back({old_paint.mesh_owner().get(), old_deformation.get(), deformation});
+        deformation = transfer_patch_deformation(*old_deformation, old_paint.mesh(), target, projection);
+        deformations_.push_back({old_paint.mesh_owner().get(), old_deformation.get(), &target, deformation});
       }
     }
     if (!old_sets && !material.toon && detail::retopology_mapped_pbr(old_paint,old_material)) {
@@ -1117,12 +1283,6 @@ public:
       auto binding = detail::TextureSetPaintAccess::reproject_retopology_roles(old_paint,*paint,material,old_material,projection);
       return {std::move(paint),std::move(deformation),std::move(binding),{}};
     }
-    // Every field of a texture set shares the replacement REST geometry. Its
-    // own raster bounds and same-slot source filter preserve material seams.
-    const bool owned_set_material = old_sets && (old_sets->primary_source() || (old_material && old_material->has_mtoon));
-    auto fields = old_sets ? reproject_sets(primary, material, recipe, owned_set_material ? old_material : nullptr,
-                                            *old_sets, projection)
-                           : detail::RetopoTextureSets{};
     std::shared_ptr<const PaintedMesh> paint = fields.primary ? std::move(fields.primary) : reproject(old_paint, projection);
     auto binding = owned_set_material ? std::move(fields.primary_binding)
                                       : transfer_patch_material(old_paint, old_material, *paint, deformation, projection);
@@ -1144,6 +1304,7 @@ private:
   struct Deformation {
     const Mesh *mesh;
     const DeformationState *source;
+    const Mesh *target;
     std::shared_ptr<const DeformationState> projected;
   };
   std::vector<Paint> paints_;
@@ -1340,11 +1501,12 @@ private:
       if(points.size()==batch)flush();
     }
     flush();
+    auto authored = transfer_mtoon_uv(first_grid_->mesh_owner(),sets,primary_binding.get(),slots,projection);
     auto result = detail::project_retopology_texture_sets(primary, primary_material, recipe, primary_binding, sets,
-        first_grid_->mesh_owner(), slots, budget_, [&](const TextureSetView &field,
+        std::move(authored.geometry), slots, budget_, [&](const TextureSetView &field,
             const std::shared_ptr<const TextureSetFaceDomain> &domain) {
           return detail::reproject_retopology_field(field,domain,projection);
-        });
+        },nullptr,{},std::move(authored.uv));
     projected_sets_.push_back({primary.get(), &sets, primary_binding.get(), result});
     return result;
   }
@@ -1533,9 +1695,11 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
     const auto &sets = previous.texture_sets;
     const bool retained = sets && sets->topology()->polygon_ids() &&
         (sets->primary_source() || std::ranges::any_of(sets->additional(),[](const auto &field) { return bool(field.source); }));
+    const bool animated = !detail::texture_set_mtoon_coordinates(previous).empty();
     const bool project_materials = previous.id == source && sets && !previous.appearance &&
-        (retained || (!sets->topology()->polygon_ids() && detail::texture_set_editable_fields(previous)));
-    if (previous.id == source && !project_materials && !detail::texture_set_mtoon_coordinates(previous).empty())
+        (retained || (!sets->topology()->polygon_ids() && detail::texture_set_editable_fields(previous)) ||
+         (animated && detail::texture_set_membership_editable(previous) && !(previous.polygon && previous.polygon->colors)));
+    if (previous.id == source && !project_materials && animated)
       throw std::invalid_argument("Retopology needs to preserve this guide's animated material coordinates");
     const auto &binding = previous.material_bindings;
     const bool source_mesh = previous.id == source && !sets && previous.mesh_active && previous.painted;

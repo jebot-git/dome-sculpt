@@ -1641,7 +1641,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
   if(state_.texture_face_select||state_.shape_sculpt||state_.selection_mode||state_.rig_fit)input_.edit_allowed=false;
   if (state_.retopology) input_.edit_allowed = bool(state_.retopology->source) && !retopo_accepting_ && !state_.asset_busy;
   if(state_.cut)input_.edit_allowed=false;
-  if(scene_.active().texture_sets&&!state_.weights.enabled)input_.edit_allowed=false;
+  if(scene_.active().texture_sets&&!state_.weights.enabled&&!state_.retopology)input_.edit_allowed=false;
   input_.painting = scene_.active().mesh_active&&!state_.shape_sculpt;
   input_.retopology = bool(state_.retopology);
   input_.cutting = bool(state_.cut);

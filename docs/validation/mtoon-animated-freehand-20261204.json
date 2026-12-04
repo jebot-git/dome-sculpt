@@ -1,0 +1,58 @@
+{
+  "date": "2026-12-04",
+  "scope": "Freehand Retopology Apply on posed and painted native MToon 0 and 1.0 texture sets, including remeshed polygon guides under reflected placement. The original guide, typed sampler bindings and editable layers are retained. The fixture verifies the projected UVs against the original posed mesh and checks native reload and exact Undo and Redo. Reapply after an edge subdivision carries the stable UV witnesses and paint. A second fixture covers raw UV0 with different charts in one material slot, connected logical edges with split display corners, and atomic rejection when a face crosses the UV seam.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Arc A770 checks": 253,
+    "UHD 770 checks": 253,
+    "files_identical_on_both_gpus_and_scoped_sanitizer": 29,
+    "selected_CTest_passes_on_UHD_770_at_the_final_revision_and_Arc_A770_before_the_XR_input_change": [
+      "retopology-authoring",
+      "texture-set-retained-remesh-affine",
+      "texture-set-retained-remesh-plain",
+      "texture-set-retained-retopology-affine",
+      "texture-set-retained-retopology-plain",
+      "triangle-remesh"
+    ],
+    "identical_sha256": {
+      "mtoon0/animated-freehand.dsculpt": "9e1f8929646cd43afda8e296447899d3ec55c18a9b7825b018641808aa683e65",
+      "mtoon0/animated-freehand-subdivided.dsculpt": "f54128517cfcaa7ef1c751bff7e49512b99dfcfc8ceb7bdd051c1e43fe74d560",
+      "mtoon0/animated-freehand-seam.dsculpt": "8f529bdaa9625dc1ab0b40db039d173bb34c4fb109dc45ff99de96d3a0ef753b",
+      "mtoon1/animated-freehand.dsculpt": "03b1f11faad6f6654a24b5203c1622fda040348ec7884b558af063680c26049e",
+      "mtoon1/animated-freehand-subdivided.dsculpt": "d7f5efb4fa0047601b0aec92c9aecc0eeda58169b0cb1e33fa7d9b80c54bcb00",
+      "mtoon1/animated-freehand-seam.dsculpt": "e1bab1057a6069d4f72e4d2042f55f511ef1d2c8ed96f90a953994d1faace153"
+    }
+  },
+  "standard_glb_on_UHD_770": {
+    "scope": "An independent GLB reader verified all six position and authored UV pairs on the unpainted native MToon 1.0 seam. The six display vertices represent four logical positions. The base texture and animation mask reference TEXCOORD_1 and the original scroll and rotation values remain live.",
+    "sha256": "435d2f791bd4ba485ec9ad86c6963916c28f5ef2348d2227f6d70958d761d511"
+  },
+  "scoped_host_sanitizers_on_Arc_A770": {
+    "ASan_and_UBSan_checks": 253,
+    "instrumented_translation_units": [
+      "src/document.cpp",
+      "src/retopo-authoring.cpp",
+      "src/texture-set-surface.cpp",
+      "tests/mtoon-render.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounts for 4160 bytes across 30 allocations."
+  },
+  "nested_DomeD_Wayland_on_UHD_770": {
+    "checks": 7,
+    "scope": "Compositor-delivered pointer gestures and the exported universal menu exercise Start, Cancel, Make face, Apply, ordered Save, Undo and Close. The accepted patch keeps the typed material and independent animated UVs. This run preceded the XR-specific input change. The nested Xvfb host lacks DRI3 swapchain presentation."
+  },
+  "synthetic_OpenXR_on_Arc_A770": {
+    "checks": 17,
+    "scope": "The real loader and hardware stereo accept synthetic joystick and pressure input through Start, Make face and Apply. An additional run loses and regains focus and cancels the held point before accepting. Exiting with an unconfirmed draft saves the exact committed prefix. The test exposed and verified a fix for pressure input being disabled by the texture-set painting guard while retopology owned the gesture.",
+    "stereo_submissions": {"apply": 72, "focus": 72, "unconfirmed": 70}
+  },
+  "remaining": [
+    "Broader curved-source and sub-probe UV-boundary coverage",
+    "Portable composition of live source animation with independent paint",
+    "Physical headset acceptance and positive AMD and NVIDIA execution"
+  ]
+}

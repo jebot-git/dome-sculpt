@@ -90,15 +90,19 @@ bool native_texture_set_mtoon(const PaintedMesh *paint,const CreatorAppearance *
 }
 std::span<const std::array<float,2>> texture_set_mtoon_coordinates(const SculptObject &object) noexcept{
  if(!object.texture_sets)return {};
- const auto &sets=*object.texture_sets;
+ return texture_set_mtoon_coordinates(*object.texture_sets,object.material_bindings.get());
+}
+std::span<const std::array<float,2>> texture_set_mtoon_coordinates(
+    const TextureSetCollection &sets,const SourceMaterialBindings *primary) noexcept{
  const auto &topology=*sets.topology();
  if(!topology.mtoon_uv().empty())return topology.mtoon_uv();
- const auto animated=[](const auto &field){
-  const auto &binding=field.material_bindings;
+ const auto animated=[](const SourceMaterialBindings *binding){
   return binding&&binding->has_mtoon&&(binding->material.parameters.scroll!=std::array<float,2>{}||
                                        binding->material.parameters.rotation_speed!=0);
  };
- if(animated(object)||std::ranges::any_of(sets.additional(),animated))return topology.geometry()->uv;
+ if(animated(primary)||std::ranges::any_of(sets.additional(),[&](const auto &field){
+       return animated(field.material_bindings.get());
+     }))return topology.geometry()->uv;
  return {};
 }
 bool projected_polygon_mtoon(const SculptObject &object) noexcept {
