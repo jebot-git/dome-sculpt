@@ -200,11 +200,14 @@ Material reassignment also repacks eligible native MToon UV0 texture sets.
 The selected GPU resamples static texture roles into the new atlas. Primary,
 secondary, and empty material slots keep independent bindings, and shared
 Base and Shade maps remain shared. Intrinsic normals retain their directions
-in the new sampling frame on the tested single-sided mesh. An incompatible
-double-sided response or a deforming intrinsic normal map rejects the entire
-edit. Animated roles and prepared source-coordinate domains still need
-separate support.
+in the new sampling frame. Double-sided MToon 1.0 uses uniform UV chart
+packing and a separate normal grid for each rotated texture role. The worker
+checks both surface directions after quantization. Standard and Editable GLB
+carry the transformed normal coordinates and tangents for the tested static
+surface. Deforming intrinsic normal maps, animated roles and prepared
+source-coordinate domains still need separate support.
 [MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
+[Double-sided MToon texture-set repack evidence](validation/mtoon-backface-repack-20261204.json)
 
 When a chart contains an explicit UV pin, material reassignment now keeps
 that chart's UVs fixed and reserves its padded bounds. Movable charts pack

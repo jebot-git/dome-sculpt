@@ -63,7 +63,7 @@ public:
                  const DeformationState *source_pose = nullptr);
   // UV Apply has already authenticated the ordered source corners.
   RetopoTransfer(const Mesh &, const AffineTransform &placement, RetopoTransferBudget &,
-                 bool preserve_normal_basis);
+                 bool preserve_normal_basis, bool uniform_uv_charts = false);
   RetopoTransfer(const Mesh &posed, const Mesh &world, const AffineTransform &placement,
                  RetopoTransferBudget &, const RemeshPaintCharts &, bool posed_source);
   ~RetopoTransfer();
@@ -82,6 +82,7 @@ public:
   const Mesh &source_geometry() const;
   bool ordered_uv() const noexcept { return ordered_uv_ != nullptr; }
   bool preserves_normal_basis() const noexcept { return preserve_normal_basis_; }
+  bool uniform_uv_charts() const noexcept { return uniform_uv_charts_; }
   void work(size_t amount = 1) { budget_.work(amount); }
   void reserve(size_t count, size_t stride) { budget_.reserve(count, stride); }
   RetopoTransferBudget::Scratch scratch() {return RetopoTransferBudget::Scratch(budget_);}
@@ -99,6 +100,7 @@ private:
   AffineTransform previous_metric_, replacement_metric_, placement_change_;
   const Mesh *ordered_uv_ = nullptr;
   bool preserve_normal_basis_ = false;
+  bool uniform_uv_charts_ = false;
   std::unique_ptr<SurfaceQuery> old_surface_;
   std::vector<Vec3> world_normals_;
   std::unique_ptr<RetopoSurface> projection_;

@@ -159,9 +159,9 @@ detail::RetopoTransfer::RetopoTransfer(const Mesh &previous_mesh,
 }
 
 detail::RetopoTransfer::RetopoTransfer(const Mesh &mesh,const AffineTransform &placement,
-    RetopoTransferBudget &budget,bool preserve_normal_basis)
+    RetopoTransferBudget &budget,bool preserve_normal_basis,bool uniform_uv_charts)
     : budget_(budget),first_patch_(false),posed_source_(false),ordered_uv_(&mesh),
-      preserve_normal_basis_(preserve_normal_basis) {
+      preserve_normal_basis_(preserve_normal_basis),uniform_uv_charts_(uniform_uv_charts) {
   auto metric=placement.matrix();
   std::fill_n(metric.begin()+12,3,0.);
   previous_metric_=replacement_metric_=AffineTransform(metric);

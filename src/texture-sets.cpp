@@ -487,9 +487,10 @@ void refine_repack_charts(const Mesh &mesh,std::span<const uint64_t> faces,
 
 std::vector<std::array<float,2>> pack_material_uvs(const Mesh &mesh,
     std::span<const std::array<float,2>> corners,std::span<const uint32_t> charts,
-    uint32_t resolution,bool pinned,detail::RetopoTransferBudget &budget,
+    uint32_t resolution,bool pinned,bool uniform_charts,detail::RetopoTransferBudget &budget,
     const TextureSetLimits &limits) {
- if(!pinned)return detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
+ if(!pinned&&!uniform_charts)
+  return detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
  detail::RetopoTransferBudget::Scratch scratch(budget);
  scratch.reserve(corners.size()*32+charts.size()*40);
  std::vector<std::vector<uint32_t>> chart_corners(charts.size());
@@ -498,12 +499,14 @@ std::vector<std::array<float,2>> pack_material_uvs(const Mesh &mesh,
   if((corner&1023)==0)stop(limits);
   const auto chart=charts[corner/3];
   chart_corners[chart].push_back(corner);
-  pins[corner]=mesh.uv_pins[mesh.indices[corner]];
-  fixed[chart]|=pins[corner];
+  if(pinned){
+   pins[corner]=mesh.uv_pins[mesh.indices[corner]];
+   fixed[chart]|=pins[corner];
+  }
  }
  std::erase_if(chart_corners,[](const auto &chart){return chart.empty();});
  const auto work=std::min(budget.remaining_work(),budget.remaining_bytes()/(2*sizeof(uint32_t)));
- if(!detail::visit_uv_overlaps(mesh,mesh.uv,[&](uint32_t face){return !fixed[charts[face]];},
+ if(pinned&&!detail::visit_uv_overlaps(mesh,mesh.uv,[&](uint32_t face){return !fixed[charts[face]];},
       [](uint32_t,uint32_t){return false;},limits.cancelled,work))
   throw std::invalid_argument("Pinned UV charts overlap. Unpin one chart or keep the faces in separate sets.");
  const auto rectangles=std::min(budget.remaining_work()/2,budget.remaining_bytes()/256);
@@ -604,6 +607,12 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
       })));
  const bool remap_vertices=source.deformation||preserve_normal_basis;
  const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
+ const auto needs_uniform_charts=[](const auto &field){
+  const auto *binding=field.material_bindings.get();
+  return detail::mtoon_bake_backfaces(binding,field.material)&&
+         binding->roles[size_t(MToonSlot::Normal)].image;
+ };
+ const bool uniform_charts=needs_uniform_charts(source)||std::ranges::any_of(sets.additional(),needs_uniform_charts);
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
  budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
@@ -635,7 +644,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   uint32_t resolution=source.painted->resolution();
   for(const auto &field:sets.additional())resolution=std::min(resolution,field.painted->resolution());
-  const auto packed_uvs=pack_material_uvs(mesh,corners,charts,resolution,pinned,budget,limits);
+  const auto packed_uvs=pack_material_uvs(mesh,corners,charts,resolution,pinned,uniform_charts,budget,limits);
   if(pinned){
    for(size_t corner=0;corner<corners.size();++corner){
     if((corner&1023)==0)stop(limits);
@@ -682,7 +691,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   return std::make_shared<Mesh>(std::move(packed));
  }();
  replacement->validate();
- if(pinned){
+ if(pinned||uniform_charts){
   const auto area=[](const Mesh &surface,size_t offset){
    const auto a=surface.uv[surface.indices[offset]];
    const auto b=surface.uv[surface.indices[offset+1]];
@@ -694,11 +703,11 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
    if((offset&1023)==0)stop(limits);
    const auto after=area(*replacement,offset);
    if(std::abs(after)<1e-12||std::signbit(after)!=std::signbit(area(mesh,offset)))
-    throw std::invalid_argument("A chart loses its writable area around the pinned UVs");
+    throw std::invalid_argument("A chart loses its writable area during material UV packing");
   }
   if(!detail::visit_uv_overlaps(*replacement,replacement->uv,[](uint32_t){return false;},
        [](uint32_t,uint32_t){return false;},limits.cancelled,budget.remaining_work()))
-   throw std::invalid_argument("UV charts overlap after packing around pins");
+   throw std::invalid_argument("UV charts overlap after material packing");
  }
  std::shared_ptr<const DeformationState> deformation;
  if(remap_vertices){
@@ -738,7 +747,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
    tangent_uv.push_back(basis[vertex]);
   }
  }
- detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis);
+ detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis,uniform_charts);
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,
      [&](const TextureSetView &field,const auto &domain){

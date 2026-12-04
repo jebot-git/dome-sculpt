@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-04",
+  "scope": "Overlapping static native MToon 1.0 UV0 material charts with three independent rotated normal-texture transforms. Uniform chart packing keeps each role's normal axes. The selected GPU samples each normal image onto its own transformed raster. The worker checks front and back directions after quantization. The regression samples both directions on every chart, including the empty former slot, and verifies native Save, Editable GLB, Undo and Redo. Independent GLB import checks normal UVs and tangent streams of the two visible material ranges. Deforming intrinsic normal maps still refuse the edit atomically.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 109,
+    "Intel UHD 770 scoped controls": 109,
+    "Intel Arc A770 full texture-set controls": 549,
+    "Intel Arc A770 multi-primitive export controls": 256,
+    "CTest passes": [
+      "dome-sculpt-texture-set-surfaces",
+      "dome-sculpt-texture-set-export",
+      "texture-set-repack-linked-vrm1",
+      "retopology-linked-vrm1",
+      "vrm1-retained-skinned-accessory",
+      "retopology-mtoon-plain",
+      "retopology-mtoon-affine",
+      "retopology-mtoon-v0",
+      "retopology-mtoon-detached",
+      "retopology-mtoon-bounded",
+      "retopology-remesh-mtoon-plain",
+      "retopology-remesh-mtoon-affine",
+      "retopology-remesh-mtoon-v0"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "mtoon-repack.dsculpt": "c1affd28d031a32e4f475b164de401315141e55c87775207f204e6eacf776062",
+    "mtoon-repack.glb": "4c56024339461902c8b448a6ef4f388fdac37fb574ce252f18024489d2af8e75",
+    "mtoon-repack-editable.glb": "462252106bad69186b202cef74780f3361c7e5d43ab20e53203332539f7b453b"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["mtoon-repack.glb", "mtoon-repack-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0,
+    "extension_note": "The validator reports MToon as unsupported at informational severity. The native regression independently checks the emitted material extension."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 109,
+    "instrumented_host_units": [
+      "src/paint.cpp",
+      "src/retopo-authoring.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 416 bytes in 3 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host reports unavailable DRI3 for swapchain presentation. Offscreen compositor captures and the native Wayland menu workflow completed.",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel Arc A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic joystick and trigger input. Physical headset qualification remains open."
+  }
+}

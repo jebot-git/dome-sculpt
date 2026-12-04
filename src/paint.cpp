@@ -4839,6 +4839,8 @@ RetopoToonFrame retopo_toon_frame(const Mesh &mesh,const detail::AffineInteracti
   return {t,b*(dot(b,derivative.bitangent)<0?-1.f:1.f),n,true};
 }
 
+constexpr float retopo_toon_cosine=.9998f;
+
 std::array<float,4> retopo_toon_normal(std::array<float,4> encoded,Vec3 world,
     const RetopoToonFrame &target,float scale,std::optional<Vec3> back={}) {
   std::array<double,3> raw{0,0,dot(target.n,world)};
@@ -4851,10 +4853,9 @@ std::array<float,4> retopo_toon_normal(std::array<float,4> encoded,Vec3 world,
   const auto result=mtoon_normal_map({encoded[0],encoded[1],encoded[2]},scale);
   // V1 reverses B and N on back faces. One atlas image can carry both
   // orientations only when the two angle checks pass after quantization.
-  constexpr float accepted_cosine=.9998f;
-  if(dot(world,target.mapped(result))<accepted_cosine)
+  if(dot(world,target.mapped(result))<retopo_toon_cosine)
     throw std::invalid_argument("MToon retopology cannot preserve the typed normal frame within its angular bound");
-  if(back&&dot(*back,target.mapped(result,-1))<accepted_cosine)
+  if(back&&dot(*back,target.mapped(result,-1))<retopo_toon_cosine)
     throw detail::RetopoToonBackFrameError("MToon retopology cannot preserve the typed normal frame within its angular bound");
   return encoded;
 }
@@ -4899,6 +4900,9 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       !from.valid_source_sampling_attachment() || !binding->normal_frames || animated))
     throw std::invalid_argument("MToon retopology requires original static sampling and authored frames");
   const bool synthesize_normal=framed_source && (!parameters.normal_enabled || !binding->roles[normal].image);
+  const bool preserve_toon_axes=typed&&!framed_source&&transfer.uniform_uv_charts()&&
+      mtoon_bake_backfaces(binding.get(),current)&&binding->roles[normal].image&&
+      material.textures[normal].rotation!=0;
   std::vector<size_t> roles;
   uint32_t resolution=replacement.resolution();
   for (size_t role=0;typed&&role<binding->roles.size();++role) {
@@ -4908,7 +4912,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       throw std::invalid_argument("MToon retopology needs a live sampling adapter for animated texture roles");
     if (shared_shade && role==shade) continue;
     resolution=std::max({resolution,source.image->width,source.image->height});
-    roles.push_back(role);
+    if(role!=normal||!preserve_toon_axes)roles.push_back(role);
   }
   if (synthesize_normal && !binding->roles[normal].image) roles.push_back(normal);
   const std::array core_roles{&PaintSourceMaps::color,&PaintSourceMaps::metal_rough,
@@ -4946,16 +4950,17 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     }
   }
   if (!core && prepared_toon) core_fields.push_back(3);
-  if (roles.empty() && core_fields.empty()) return binding;
+  const bool common_roles=!roles.empty()||!core_fields.empty();
+  if (!common_roles && !preserve_toon_axes) return binding;
   if (resolution>2048) throw std::length_error("Retopology role images exceed its atlas resolution limit");
   resolution=std::bit_ceil(resolution);
   if(typed)transfer.reserve(1,sizeof(SourceMaterialBindings)+
       material.copy_working_bytes(transfer.remaining_bytes(),transfer.cancelled()));
-  transfer.reserve(size_t(resolution)*resolution,4*(roles.size()+core_fields.size()));
+  transfer.reserve(size_t(resolution)*resolution,4*(roles.size()+core_fields.size()+preserve_toon_axes));
   std::shared_ptr<PaintedMesh> separate_grid;
   const bool reassigned=transfer.ordered_uv()&&replacement.texture_set_domain_;
   auto grid_storage=transfer.scratch();
-  if (reassigned || resolution!=replacement.resolution()) {
+  if (common_roles && (reassigned || resolution!=replacement.resolution())) {
     grid_storage.reserve(initial_raster_bytes(resolution));
     TextureSetLimits limits;
     limits.cancelled=transfer.cancelled();
@@ -4971,7 +4976,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     transfer.work(stats.raster_samples+stats.candidate_checks);
   }
   const auto &surface=*(separate_grid?separate_grid->surface_:replacement.surface_);
-  if(reassigned){
+  if(common_roles&&reassigned){
     const auto faces=replacement.mesh().indices.size()/3;
     grid_storage.reserve(faces);
     std::vector<uint8_t> covered(faces);
@@ -5042,7 +5047,8 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   // derivative roles still use the UVs that address their new textures.
   const bool retained_bake_basis=typed&&reassigned&&replacement.texture_set_domain_->topology()->has_retained_tangent_uv();
   const bool preserve_derivatives=transfer.preserves_normal_basis()&&!retained_bake_basis;
-  const bool reorient=!preserve_derivatives && (framed_source || (typed && binding->roles[normal].image && parameters.normal_enabled));
+  const bool reorient=!preserve_derivatives && (framed_source ||
+      (typed && !preserve_toon_axes && binding->roles[normal].image && parameters.normal_enabled));
   const bool core_normal=std::ranges::find(core_fields,3)!=core_fields.end();
   const bool draws_back=typed&&(current.double_sided!=binding->native_reference.double_sided
       ?current.double_sided:parameters.cull!=MToonCull::Back);
@@ -5112,6 +5118,111 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     for (size_t channel=0;channel<4;++channel)
       image.rgba[index*4+channel]=byte(srgb&&channel<3?linear_to_srgb(value[channel]):value[channel]);
   };
+  if(preserve_toon_axes){
+    // Both sides share one image. Preserve the normal texture's axes on the
+    // scaled and translated charts, and rasterize that role in its own grid.
+    // Each material may have a different normal texture transform.
+    auto scratch=transfer.scratch();
+    scratch.reserve(initial_raster_bytes(resolution)+new_mesh.positions.size()*(2*sizeof(Vec3)+sizeof(ToonUv))+
+                    new_mesh.indices.size()*sizeof(uint32_t)+new_mesh.uv_pins.size()+new_mesh.uv_seams.size());
+    const auto &source_texture=material.textures[normal];
+    const RetopoToonUv source_coordinates(source_texture);
+    const auto x=source_coordinates.direction({1,0}),y=source_coordinates.direction({0,1});
+    const float span=std::max(std::abs(x[0])+std::abs(y[0]),std::abs(x[1])+std::abs(y[1]));
+    if(!std::isfinite(span)||span==0||source_texture.scale[0]==0||source_texture.scale[1]==0)
+      throw std::invalid_argument("MToon normal coordinates need two finite axes for material repacking");
+    auto &texture=result->material.textures[normal];
+    reset_coordinates(texture);
+    texture.rotation=source_texture.rotation;
+    const double scale=(1-4./resolution)/span;
+    for(size_t axis=0;axis<2;++axis)texture.scale[axis]=float(source_texture.scale[axis]*scale);
+    const auto center=RetopoToonUv(texture).direction({.5f,.5f});
+    texture.offset={.5f-center[0],.5f-center[1]};
+    const RetopoToonUv target_coordinates(texture);
+    Mesh normal_geometry=new_mesh;
+    transfer.work(new_mesh.positions.size());
+    for(size_t vertex=0;vertex<normal_geometry.uv.size();++vertex){
+      if((vertex&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      normal_geometry.uv[vertex]=target_coordinates.point(new_mesh.uv[vertex]);
+    }
+    PaintSurfaceOptions options;
+    options.cancelled=transfer.cancelled();
+    options.max_candidate_checks=options.max_raster_samples=transfer.remaining_work();
+    const auto grid=PaintedMesh::from_mesh(std::move(normal_geometry),resolution,options);
+    const auto &stats=grid->surface_diagnostics();
+    transfer.work(stats.raster_samples+stats.candidate_checks);
+    const auto &normal_surface=*grid->surface_;
+    const auto &normal_mesh=grid->mesh();
+    const auto source_basis=retopo_toon_derivatives(old_mesh,previous,source_coordinates,transfer);
+    const auto target_basis=retopo_toon_derivatives(normal_mesh,next,RetopoToonUv(identity),transfer);
+    scratch.reserve(source_basis.size());
+    std::vector<uint8_t> covered(source_basis.size());
+    const auto sampler_roles=std::array{RetopoImageBatch::Role{&binding->roles[normal],false}};
+    RetopoImageBatch filter(sampler_roles,std::min(normal_surface.texels.size(),retopo_surface::transfer_capacity),
+                           sizeof(size_t),transfer);
+    std::vector<size_t> samples;
+    samples.reserve(filter.capacity());
+    auto image=std::make_shared<Image>(blank_image(resolution,true));
+    auto &view=result->roles[normal];
+    view.image=image;
+    view.wrap_s=view.wrap_t=33071;
+    const auto flush=[&]{
+      if(samples.empty())return;
+      filter.read(samples.size(),[&](size_t,size_t i){
+        const auto &texel=normal_surface.texels[samples[i]];
+        const auto first=size_t(texel.face)*3;
+        const std::array weights{texel.bary[0],texel.bary[1],1-texel.bary[0]-texel.bary[1]};
+        ToonUv point{};
+        for(size_t k=0;k<3;++k){
+          const auto &uv=old_mesh.uv[old_mesh.indices[first+k]];
+          for(size_t axis=0;axis<2;++axis)point[axis]+=weights[k]*uv[axis];
+        }
+        return source_coordinates.point(point);
+      });
+      for(size_t i=0;i<samples.size();++i){
+        if((i&255)==0)paint_compute::checkpoint(transfer.cancelled());
+        const auto index=samples[i];
+        const auto &texel=normal_surface.texels[index];
+        const std::array weights{texel.bary[0],texel.bary[1],1-texel.bary[0]-texel.bary[1]};
+        const auto before=retopo_toon_frame(old_mesh,previous,source_basis[texel.face],texel.face,weights);
+        const auto after=retopo_toon_frame(normal_mesh,next,target_basis[texel.face],texel.face,weights);
+        const auto value=filter.value(0,i);
+        const auto normal_map=[&](const auto &rgba){return mtoon_normal_map({rgba[0],rgba[1],rgba[2]},parameters.normal_scale);};
+        const auto original=normal_map(value);
+        write(*image,index,value,false);
+        const auto pixel=image->rgba.data()+4*index;
+        const auto stored=normal_map(std::array{unit(pixel[0]),unit(pixel[1]),unit(pixel[2])});
+        if(dot(before.mapped(original),after.mapped(stored))<retopo_toon_cosine||
+           dot(before.mapped(original,-1),after.mapped(stored,-1))<retopo_toon_cosine)
+          throw RetopoToonBackFrameError("Material UV repacking cannot preserve both MToon normal directions");
+      }
+      samples.clear();
+    };
+    for(size_t index=0;index<normal_surface.texels.size();++index){
+      if((index&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      transfer.work();
+      const auto &texel=normal_surface.texels[index];
+      if(!texel.covered())continue;
+      covered[texel.face]=1;
+      transfer.work(64);
+      samples.push_back(index);
+      if(samples.size()==filter.capacity())flush();
+    }
+    flush();
+    if(std::ranges::any_of(covered,[](uint8_t face){return !face;}))
+      throw std::invalid_argument("A repacked face needs more texels in its MToon normal texture");
+    for(size_t index=0;index<normal_surface.texels.size();++index){
+      if((index&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      transfer.work();
+      const auto owner=normal_surface.padding[index];
+      if(owner>=0&&!normal_surface.texels[index].covered())
+        std::copy_n(image->rgba.data()+size_t(owner)*4,4,image->rgba.data()+index*4);
+    }
+  }
+  if(!common_roles){
+    result->validate();
+    return result;
+  }
   const auto core_default=[](size_t i){
     return i==3?std::array{.5f,.5f,1.f,1.f}:std::array{1.f,1.f,1.f,1.f};
   };

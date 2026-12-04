@@ -787,7 +787,7 @@ void native(){
  check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Pinned UV charts overlap")!=std::string::npos,"Overlapping fixed charts leave the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
-void mtoon_membership(const std::filesystem::path &directory){
+void mtoon_membership(const std::filesystem::path &directory,bool two_sided=false){
  Mesh mesh;
  for(uint32_t face=0;face<3;++face){
   const float x=.66f*(float(face)-1);
@@ -810,10 +810,10 @@ void mtoon_membership(const std::filesystem::path &directory){
  for(TextureSetId slot=0;slot<fields.size();++slot){
   SourceMaterialBindings binding;
   binding.material=MToonMaterial::from_vrm1({
-    {"doubleSided",false},
+    {"doubleSided",two_sided},
     {"pbrMetallicRoughness",{{"baseColorTexture",color_role}}},
     {"normalTexture",{{"index",1},{"scale",.65f},{"extensions",{{"KHR_texture_transform",{
-      {"rotation",.29f},{"scale",{.91f,1.08f}}}}}}}},
+      {"rotation",two_sided?.29f-.4f*float(slot):.29f},{"scale",{.91f,1.08f}}}}}}}},
     {"emissiveFactor",{.25f,.2f,.35f}},{"emissiveTexture",{{"index",2}}},
     {"extensions",{{"VRMC_materials_mtoon",{{"specVersion","1.0"},
       {"shadeColorFactor",{.4f,.55f,.65f}},{"shadeMultiplyTexture",color_role}}}}}
@@ -823,7 +823,12 @@ void mtoon_membership(const std::filesystem::path &directory){
   const auto shared=std::make_shared<const Image>(std::move(color));
   binding.roles[size_t(MToonSlot::Base)].image=shared;
   binding.roles[size_t(MToonSlot::Shade)].image=shared;
-  binding.roles[size_t(MToonSlot::Normal)].image=std::make_shared<const Image>(image(169,108,243));
+  auto normal=image(169,108,243);
+  if(two_sided)for(size_t pixel=0;pixel<64*64;++pixel){
+   normal.rgba[pixel*4]=uint8_t(137+pixel%64);
+   normal.rgba[pixel*4+1]=uint8_t(86+pixel/64);
+  }
+  binding.roles[size_t(MToonSlot::Normal)].image=std::make_shared<const Image>(std::move(normal));
   binding.roles[size_t(MToonSlot::Emission)].image=std::make_shared<const Image>(image(86,167,174));
   for(auto &role:binding.roles){
    role.wrap_s=role.wrap_t=33071;
@@ -833,14 +838,6 @@ void mtoon_membership(const std::filesystem::path &directory){
   binding.native_reference={native.color,native.emissive,int(native.alpha),native.alpha_cutoff,native.double_sided};
   check(bind_texture_set_mtoon(scene,object,slot,binding),"Attach an independent native MToon material to each overlapping chart");
  }
- auto two_sided=scene;
- auto double_binding=*two_sided.active().material_bindings;
- double_binding.material.parameters.cull=MToonCull::Off;
- check(bind_texture_set_mtoon(two_sided,object,0,double_binding),"Enable the independent back-face response");
- const auto original_two_sided=two_sided.encode();
- refuses([&]{assign_texture_set_faces(two_sided,object,0,std::array<uint64_t,1>{3});},
-         "A rotated double-sided normal map cannot silently lose its back-face response");
- check(two_sided.encode()==original_two_sided,"An incompatible back-face response leaves the original atlas exact");
  auto deformable=scene;
  DeformationState deformation(mesh);
  deformation.morphs=MorphSet(mesh);
@@ -877,13 +874,16 @@ void mtoon_membership(const std::filesystem::path &directory){
   return std::array{geometry.uv[geometry.indices[3*face]],geometry.uv[geometry.indices[3*face+1]],
                     geometry.uv[geometry.indices[3*face+2]]};
  };
- const auto role_sample=[&](const SourceMaterialBindings &binding,MToonSlot slot,const Mesh &geometry,size_t face){
+ const auto role_sample=[&](const SourceMaterialBindings &binding,MToonSlot slot,const Mesh &geometry,
+                            size_t face,std::array<float,3> coordinates_in_face){
   const auto uv=coordinates(geometry,face);
-  const std::array center{(uv[0][0]+uv[1][0]+uv[2][0])/3.f,(uv[0][1]+uv[1][1]+uv[2][1])/3.f};
-  const auto sample=mtoon_uv(binding.material,slot,center,0);
+  std::array<float,2> point{};
+  for(size_t c=0;c<3;++c)for(size_t axis=0;axis<2;++axis)point[axis]+=uv[c][axis]*coordinates_in_face[c];
+  const auto sample=mtoon_uv(binding.material,slot,point,0);
   return sample_source_texture(binding.roles[size_t(slot)],sample[0],sample[1],slot!=MToonSlot::Normal);
  };
- const auto normal_sample=[&](const SourceMaterialBindings &binding,const Mesh &geometry,size_t face){
+ const auto normal_sample=[&](const SourceMaterialBindings &binding,const Mesh &geometry,
+                              size_t face,std::array<float,3> coordinates_in_face,bool front){
   auto uv=coordinates(geometry,face);
   for(auto &corner:uv)corner=mtoon_uv(binding.material,MToonSlot::Normal,corner,0);
   const std::array u{uv[1][0]-uv[0][0],uv[1][1]-uv[0][1]};
@@ -893,10 +893,12 @@ void mtoon_membership(const std::filesystem::path &directory){
   const auto y=geometry.positions[geometry.indices[3*face+2]]-first;
   const auto tangent=normalized((x*v[1]-y*u[1])/(u[0]*v[1]-u[1]*v[0]));
   const auto bitangent=cross(Vec3{0,0,1},tangent)*(u[0]*v[1]-u[1]*v[0]>0?1.f:-1.f);
-  const auto rgba=role_sample(binding,MToonSlot::Normal,geometry,face);
+  const auto rgba=role_sample(binding,MToonSlot::Normal,geometry,face,coordinates_in_face);
   const auto scale=binding.material.parameters.normal_scale;
-  return normalized(tangent*((rgba[0]*2-1)*scale)+bitangent*((rgba[1]*2-1)*scale)+Vec3{0,0,rgba[2]*2-1});
+  const float side=front?1.f:-1.f;
+  return normalized(tangent*((rgba[0]*2-1)*scale)+(bitangent*((rgba[1]*2-1)*scale)+Vec3{0,0,rgba[2]*2-1})*side);
  };
+ const std::array<float,3> center{1.f/3,1.f/3,1.f/3};
  for(TextureSetId slot=0;slot<fields.size();++slot){
   const auto source=texture_set_view(scene.active(),slot).material_bindings;
   const auto current=texture_set_view(surface,slot).material_bindings;
@@ -906,12 +908,17 @@ void mtoon_membership(const std::filesystem::path &directory){
         "Every slot adopts its generated typed atlas and retains the shared Base and Shade image");
   for(size_t face=0;face<3;++face){
    for(auto role:{MToonSlot::Base,MToonSlot::Shade,MToonSlot::Emission}){
-    const auto old=role_sample(*source,role,mesh,face),now=role_sample(*current,role,repacked,face);
+    const auto old=role_sample(*source,role,mesh,face,center),now=role_sample(*current,role,repacked,face,center);
     check(std::equal(old.begin(),old.end(),now.begin(),[](float a,float b){return std::abs(a-b)<.016f;}),
           "Every chart retains the destination field's intrinsic color, shade and emission sampling");
    }
-   check(length(normal_sample(*source,mesh,face)-normal_sample(*current,repacked,face))<.025f,
-         "Each atlas normal texture retains its transformed derivative-frame direction");
+   for(const auto point:{center,std::array{.6f,.2f,.2f},std::array{.2f,.6f,.2f}}){
+    check(length(normal_sample(*source,mesh,face,point,true)-normal_sample(*current,repacked,face,point,true))<.025f,
+          "Each atlas normal texture retains its transformed front-face derivative direction");
+    if(two_sided)
+     check(length(normal_sample(*source,mesh,face,point,false)-normal_sample(*current,repacked,face,point,false))<.025f,
+           "Each atlas normal texture retains its transformed back-face derivative direction");
+   }
   }
  }
  const auto saved=directory/"mtoon-repack.dsculpt";
@@ -924,10 +931,26 @@ void mtoon_membership(const std::filesystem::path &directory){
  const auto portable=import_mesh(standard,preserve);
  check(portable.meshes.size()==1&&portable.meshes.front().primitives.size()==2,
        "Standard GLB retains both visible material ranges");
+ if(two_sided){
+  for(TextureSetId slot=0;slot<2;++slot){
+   const auto &primitive=portable.primitives.at(portable.meshes.front().primitives[slot]);
+   const auto &material=portable.materials.at(primitive.material);
+   const auto binding=texture_set_view(surface,slot).material_bindings;
+   check(material.normal_texture>=0&&material.normal_texcoord==1&&material.double_sided&&
+         primitive.uv1.size()==primitive.mesh.uv.size()&&primitive.tangents.size()==primitive.mesh.uv.size(),
+         "The independent GLB importer reads the double-sided normal map and its own UV and tangent streams");
+   for(const auto v:primitive.mesh.indices){
+    const auto expected=mtoon_uv(binding->material,MToonSlot::Normal,primitive.mesh.uv[v],0);
+    check(std::hypot(expected[0]-primitive.uv1[v][0],expected[1]-primitive.uv1[v][1])<2e-6f,
+          "Each exported normal UV addresses the same repacked samples as the native material");
+   }
+  }
+ }
  const auto gltf=detail::make_gltf(after.export_surfaces()).json;
  for(const auto &primitive:gltf.at("meshes").front().at("primitives")){
   const auto &material=gltf.at("materials").at(primitive.at("material").get<size_t>());
-  check(material.at("extensions").contains("VRMC_materials_mtoon")&&material.contains("normalTexture"),
+  check(material.at("extensions").contains("VRMC_materials_mtoon")&&material.contains("normalTexture")&&
+        material.value("doubleSided",false)==two_sided,
         "The portable material has native MToon shading and its intrinsic normal map");
  }
  const auto encoding=after.encode();
@@ -1067,6 +1090,10 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--mtoon-backface-repack"){
+  std::filesystem::create_directories(argv[2]);mtoon_membership(argv[2],true);
+  std::cout<<"PASS "<<checks<<" double-sided MToon texture-set repack controls\n";return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--mtoon-repack"){
   std::filesystem::create_directories(argv[2]);mtoon_membership(argv[2]);
   std::cout<<"PASS "<<checks<<" typed texture-set repack controls\n";return 0;
@@ -1077,7 +1104,12 @@ int main(int argc,char **argv)try{
  }
  const auto directory=argc>1?std::filesystem::path(argv[1]):std::filesystem::current_path();
  std::filesystem::create_directories(directory);
- if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();polygon_membership(directory,true);mtoon_membership(directory);}
+ if(argc==1){
+  initial_controls();raster();query();boundary();native();native_mtoon();polygon_membership(directory,true);
+  mtoon_membership(directory);
+  const auto back_faces=directory/"mtoon-backface-repack";
+  std::filesystem::create_directories(back_faces);mtoon_membership(back_faces,true);
+ }
  mapped_membership(directory);
  polygon_membership(directory);
  seamed_triangle_membership(directory);
