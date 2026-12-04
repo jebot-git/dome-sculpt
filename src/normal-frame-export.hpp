@@ -10,6 +10,7 @@
 #include "native-paint-frame-source.hpp"
 #include "native-paint-export-policy.hpp"
 #include "dome/color-paint-sampling.hpp"
+#include "dome/polygon-color.hpp"
 #include "source-morph.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "normal-preparation-state.hpp"
@@ -36,11 +37,22 @@ struct NormalFrameExport {
 inline bool native_mikk_texture(const ObjectSurface &surface) {
   const auto &maps=surface.textures;
   if (!maps || surface.appearance || surface.material_bindings || surface.material.toon ||
-      maps->source_maps || maps->normal_projection || maps->color_projection || maps->normal.rgba.empty())
+      maps->normal_projection || maps->color_projection)
     return false;
   const auto &bake=maps->baked_base;
-  return bake && bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk &&
+  const bool canonical_bake=bake && bake->normal_interpretation==BakedNormalInterpretation::CanonicalMikk &&
       !bake->normal_field && !bake->normal_authority && !bake->maps.normal.rgba.empty();
+  if (!maps->source_maps) return canonical_bake && !maps->normal.rgba.empty();
+  // A static triangle polygon uses distinct vertices and one geometric normal
+  // on each face. An untransformed UV0 derivative has the same tangent frame
+  // as Mikk there, so portable output can carry the actual normal basis.
+  const auto &source=*maps->source_maps;
+  return surface.polygon_colors && surface.polygon_colors->topology && !surface.deformation &&
+      !source.uses_alternate_uv() && source.normal.image && source.normal_scale>0 &&
+      source.normal.texcoord==0 && source.normal.uv_transform==std::array<float,6>{1,0,0,1,0,0} &&
+      (maps->normal.rgba.empty() || canonical_bake) &&
+      std::ranges::all_of(surface.polygon_colors->topology->faces(),
+          [](const PolygonFace &face){return face.corners.size()==3;});
 }
 
 // Static bakes can use the full native corner domain. Keep one representative

@@ -266,6 +266,16 @@ detail::RetopoTextureField detail::reproject_retopology_field(const TextureSetVi
   return {std::move(output),std::move(material),{}};
 }
 
+bool detail::retopology_mapped_pbr(const PaintedMesh &paint,const std::shared_ptr<const SourceMaterialBindings> &material) {
+  if (!paint.source_maps() || paint.source_sampling_prepared() || paint.paint_sampling_domain() ||
+      paint.color_projection() || paint.normal_projection()) return false;
+  return !material || (!material->has_mtoon && !material->normal_frames && !material->normal_preparation &&
+      !material->color_preparation && !material->uv_origin && !material->canonical_attributes &&
+      !material->canonical_uv && !material->native_paint_sampling && !material->native_paint_frames &&
+      !material->canonical_paint_sampling && !material->polygon_surface_transfer &&
+      !material->sampling_reparameterized && !material->key_derivation);
+}
+
 bool detail::prepared_retopology_mtoon(const SculptObject &source) noexcept {
   return source.mesh_active&&source.painted&&source.material_bindings&&source.material_bindings->has_mtoon&&
       source.painted->normal_projection()&&source.material_bindings->normal_preparation;
@@ -982,16 +992,6 @@ std::shared_ptr<const SourceMaterialBindings> transfer_patch_material(const Pain
   return result;
 }
 
-bool retopology_mapped_pbr(const PaintedMesh &paint,const std::shared_ptr<const SourceMaterialBindings> &material) {
-  if (!paint.source_maps() || paint.source_sampling_prepared() || paint.paint_sampling_domain() ||
-      paint.color_projection() || paint.normal_projection()) return false;
-  return !material || (!material->has_mtoon && !material->normal_frames && !material->normal_preparation &&
-      !material->color_preparation && !material->uv_origin && !material->canonical_attributes &&
-      !material->canonical_uv && !material->native_paint_sampling && !material->native_paint_frames &&
-      !material->canonical_paint_sampling && !material->polygon_surface_transfer &&
-      !material->sampling_reparameterized && !material->key_derivation);
-}
-
 SculptObject prepare_refined_retopology_source(SculptObject source,const AffineTransform &world,
                                                const std::function<bool()> &cancelled) {
   const auto &binding=source.material_bindings;
@@ -1094,7 +1094,7 @@ public:
         deformations_.push_back({old_paint.mesh_owner().get(), old_deformation.get(), deformation});
       }
     }
-    if (!old_sets && !material.toon && retopology_mapped_pbr(old_paint,old_material)) {
+    if (!old_sets && !material.toon && detail::retopology_mapped_pbr(old_paint,old_material)) {
       auto paint=grid_for(old_paint.resolution())->snapshot();
       auto binding=detail::TextureSetPaintAccess::reproject_retopology_roles(old_paint,*paint,material,old_material,projection,nullptr,refined_base);
       detail::TextureSetPaintAccess::reproject_retopology(old_paint,*paint,projection,false,nullptr,nullptr,true);

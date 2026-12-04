@@ -7,6 +7,7 @@ namespace dome::detail {
 struct RetopoPreparedNormals {
   SourceBakeNormalResolver intrinsic, active_bake;
 };
+bool retopology_mapped_pbr(const PaintedMesh &,const std::shared_ptr<const SourceMaterialBindings> &);
 bool prepared_retopology_mtoon(const SculptObject &) noexcept;
 RetopoPreparedNormals capture_prepared_retopology_normals(const SculptObject &,const AffineTransform &,
     const std::function<bool()> &cancelled);

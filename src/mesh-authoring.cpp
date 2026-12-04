@@ -157,8 +157,11 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       !corner_colors && !original_paint->paint_sampling_domain() &&
       !original_paint->color_projection();
   const bool standalone = independent_field && !original_paint->normal_projection();
-  const bool native_corners = corner_colors && original_paint && !sets && !source.appearance && !binding &&
-      !original_paint->source_maps() && !original_paint->paint_sampling_domain() &&
+  const bool mapped_corners = corner_colors && original_paint && !source.material.toon &&
+      detail::retopology_mapped_pbr(*original_paint, binding);
+  const bool native_corners = corner_colors && original_paint && !sets && !source.appearance &&
+      (mapped_corners || (!binding && !original_paint->source_maps())) &&
+      !original_paint->paint_sampling_domain() && !original_paint->source_sampling_prepared() &&
       !original_paint->color_projection() && !original_paint->normal_projection() &&
       detail::TextureSetPaintAccess::remesh_native_grid(*original_paint);
   if (corner_colors && !native_corners)
@@ -287,12 +290,12 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       } else if (framed) {
         material_binding=detail::reproject_framed_retopology_paint(source,*paint,transfer,normals);
       } else {
-        if (native_toon) {
+        if (native_toon || mapped_corners) {
           material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
               *original_paint, *paint, source.material, binding, transfer);
         }
         detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
-            nullptr, native_toon,
+            nullptr, native_toon || mapped_corners,
             detail::mtoon_bake_backfaces(binding.get(), source.material));
       }
     }

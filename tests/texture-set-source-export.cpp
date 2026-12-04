@@ -6,6 +6,8 @@
 #include "dome/native-authoring.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/mesh-authoring.hpp"
+#include "dome/mesh-processing.hpp"
+#include "dome/polygon-color.hpp"
 #include "dome/emission-native.hpp"
 #include "humanoid-sha256.hpp"
 #include "dome/normal-preparation.hpp"
@@ -25,6 +27,7 @@
 #include "texture-set-bake.hpp"
 #include "texture-set-field-source.hpp"
 #include "polygon-surface-preview.hpp"
+#include "polygon-conversion.hpp"
 #include "paint-composite-backend.hpp"
 #include "baked-normal-field.hpp"
 #include "gltf-document.hpp"
@@ -2285,6 +2288,155 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal, bool remesh 
  return input;
 }
 
+void remesh_imported_polygon_colours() {
+  auto input=imported_retopo_input(true,true);
+  auto &material=input.json["materials"][0];
+  material["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"]=0;
+  for (const auto *role : {"normalTexture","occlusionTexture","emissiveTexture"})
+    material[role]["texCoord"]=0;
+  detail::write_glb(input,"corner-import.glb");
+  ImportAuthoringOptions options;
+  options.paint_resolution=128;
+  auto imported=prepare_authoring_import(Scene{},"corner-import.glb",options);
+  auto scene=std::move(imported.scene);
+  const auto id=imported.objects.at(0);
+  scene.select(id);
+  auto shear=AffineTransform{}.matrix();
+  shear[0]=shear[5]=shear[10]=1./7;
+  shear[1]=.12/7;
+  shear[4]=.17/7;
+  scene.active().affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(shear));
+  const auto before_conversion=scene.snapshot();
+  const auto workspace=prepare_polygon_workspace_source(scene.active(),true);
+  auto cut=edit_colored_polygon(workspace.topology,*workspace.colors,
+      {PolygonOperation::CutEdges,{PolygonSelectionMode::Edge,{workspace.topology.edges()[0].id}}, {}, 0, 1});
+  adopt_polygon_edit(scene,id,*cut.geometry.replacement,
+      std::make_shared<const PolygonColorField>(std::move(*cut.colors)),before_conversion,true);
+  auto &source=scene.active();
+  const auto &paint=*source.painted;
+  const auto &maps=*paint.source_maps();
+  check(!source.appearance && source.polygon->origin->appearance && source.polygon->colors &&
+        maps.color.image && maps.metal_rough.image && maps.normal.image && maps.occlusion.image && maps.emission.image,
+        "Native polygon conversion keeps all five imported Core PBR roles and a separate corner field");
+  check(scene.world_matrix(id).orientation()==AffineOrientation::Reversing &&
+        source.material.emissive[0]>1,
+        "The converted source owns reflected placement and HDR emission");
+
+  Brush brush;
+  brush.normal={0,0,1};
+  brush.radius=3;
+  PaintSettings ink;
+  ink.color={.73f,.12f,.18f,.54f};
+  source.painted->begin_stroke();
+  source.painted->stamp(brush,ink);
+  check(source.painted->end_stroke(),"The converted polygon has independent editable colour paint");
+  BakedTextures bake;
+  bake.coverage.assign(128*128,112);
+  const auto image=[](std::array<uint8_t,4> value){
+    Image out{128,128,std::vector<uint8_t>(4*128*128)};
+    for (size_t i=0; i<out.rgba.size(); i+=4)
+      std::ranges::copy(value,out.rgba.begin()+i);
+    return out;
+  };
+  bake.maps.color=image({122,51,170,210});
+  bake.maps.metal_rough=image({190,95,115,255});
+  bake.maps.emission=image({5,25,40,255});
+  source.painted->install_bake(std::move(bake));
+  scene.save("corner-guide.dsculpt");
+  const auto before=scene.encode();
+  Document document;
+  document.replace(scene.snapshot());
+  document.remesh_to_triangles(50);
+  auto checkpoint=document.save_async("corner-remesh.dsculpt");
+  checkpoint.get();
+  check(document.wait_asset() && document.frame().state->error.empty(),"The mesh worker publishes the converted textured polygon");
+  const auto after=document.copy_scene();
+  const auto &target=after.active();
+  const auto &current=*target.painted;
+  const auto &current_maps=*current.source_maps();
+  check(target.polygon->colors->source_owner()==source.polygon->colors->source_owner() &&
+        target.material.emissive==source.material.emissive && current.has_paint_data() && current.baked() &&
+        current.baked()->coverage.end()!=std::find(current.baked()->coverage.begin(),current.baked()->coverage.end(),112),
+        "Corner provenance, HDR emission, paint and partial Bake stay independent");
+
+  const auto &mesh=current.mesh();
+  const auto &rest=paint.mesh();
+  const SurfaceQuery query(rest);
+  const auto src_colors=source.polygon->colors->packed(source.polygon->topology);
+  const auto dst_colors=target.polygon->colors->packed(target.polygon->topology);
+  constexpr std::array<float,3> center{1.f/3,1.f/3,1.f/3};
+  const auto placement=scene.world_matrix(id);
+  float role_error=0, tint_error=0, minimum_normal_cosine=1;
+  for (size_t face=0; face<mesh.indices.size()/3; ++face) {
+    Vec3 point{};
+    PolygonRgba colour{};
+    for (size_t k=0; k<3; ++k) {
+      const auto vertex=mesh.indices[face*3+k];
+      point+=mesh.positions[vertex]*center[k];
+      for (size_t channel=0; channel<4; ++channel)
+        colour[channel]+=dst_colors[vertex][channel]*center[k];
+    }
+    const auto hit=query.closest(point);
+    for (size_t channel=0; channel<4; ++channel) {
+      float expected=0;
+      for (size_t k=0; k<3; ++k)
+        expected+=src_colors[rest.indices[hit.triangle*3+k]][channel]*hit.barycentric[k];
+      tint_error=std::max(tint_error,std::abs(colour[channel]-expected));
+    }
+    for (const auto member : {&PaintSourceMaps::color,&PaintSourceMaps::emission,
+                              &PaintSourceMaps::metal_rough,&PaintSourceMaps::occlusion}) {
+      const bool srgb=member==&PaintSourceMaps::color || member==&PaintSourceMaps::emission;
+      const auto expected=sample_surface_texture(rest,maps,maps.*member,hit.triangle,hit.barycentric,srgb);
+      const auto actual=sample_surface_texture(mesh,current_maps,current_maps.*member,face,center,srgb);
+      for (size_t k=0; k<4; ++k) role_error=std::max(role_error,std::abs(expected[k]-actual[k]));
+    }
+    const Vec3 old_normal=source_texture_normal_placed(rest,maps,hit.triangle,hit.barycentric,{0,0,1},placement);
+    const Vec3 new_normal=source_texture_normal_placed(mesh,current_maps,face,center,{0,0,1},placement);
+    minimum_normal_cosine=std::min(minimum_normal_cosine,dot(old_normal,new_normal));
+  }
+  std::cout<<"Corner remesh probes="<<mesh.indices.size()/3<<" texture_error="<<role_error
+           <<" tint_error="<<tint_error<<" min_normal_cosine="<<minimum_normal_cosine<<'\n';
+  check(mesh.indices.size()>rest.indices.size() && role_error<.025f && tint_error<2e-5f && minimum_normal_cosine>.9995f,
+        "Independent probes verify textured roles, linear RGBA and placed intrinsic normal direction");
+  document.export_asset("corner-standard.glb").get();
+  document.export_asset("corner-editable.glb",AssetExportFormat::EditableGlb256).get();
+  const auto accepted=after.encode();
+  check(Scene::load("corner-remesh.dsculpt").encode()==accepted && Scene::load("corner-editable.glb").encode()==accepted &&
+        document.undo() && document.copy_scene().encode()==before && document.redo() && document.copy_scene().encode()==accepted,
+        "Ordered Save and Editable GLB retain both source generations and exact Undo and Redo");
+  document.clear_bake();
+  check(document.wait_asset() && document.frame().state->error.empty(),"Clearing the projected Bake completes through native controls");
+  const auto cleared=document.copy_scene();
+  check(!cleared.active().painted->baked() && cleared.active().painted->source_maps()==current.source_maps() &&
+        cleared.active().polygon->colors==target.polygon->colors,
+        "Clear Bake exposes the projected intrinsic textures and exact corner field");
+  cgltf_options gltf_options{};
+  cgltf_data *raw=nullptr;
+  check(cgltf_parse_file(&gltf_options,"corner-standard.glb",&raw)==cgltf_result_success,"Independent parser opens Standard GLB");
+  const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> gltf(raw,&cgltf_free);
+  check(cgltf_load_buffers(&gltf_options,raw,"corner-standard.glb")==cgltf_result_success &&
+        cgltf_validate(raw)==cgltf_result_success && raw->meshes_count==1 && raw->meshes[0].primitives_count==1,
+        "Standard GLB validates as one visible PBR primitive");
+  const auto &primitive=raw->meshes[0].primitives[0];
+  const auto *color=cgltf_find_accessor(&primitive,cgltf_attribute_type_color,0);
+  const auto *tangent=cgltf_find_accessor(&primitive,cgltf_attribute_type_tangent,0);
+  check(color && color->type==cgltf_type_vec4 && color->count==dst_colors.size() &&
+        tangent && tangent->type==cgltf_type_vec4 && tangent->count==color->count &&
+        primitive.material->alpha_mode==cgltf_alpha_mode_mask &&
+        primitive.material->pbr_metallic_roughness.base_color_texture.texture && primitive.material->normal_texture.texture,
+        "Standard GLB exports separate corner RGBA, alpha mask, painted colour and explicit normal tangents");
+  const auto native_tangents=tangent_corners(mesh);
+  bool exact=primitive.indices && primitive.indices->count==mesh.indices.size();
+  for (size_t corner=0; exact && corner<mesh.indices.size(); ++corner) {
+    const auto index=cgltf_accessor_read_index(primitive.indices,corner);
+    PolygonRgba colour{};
+    Tangent basis{};
+    exact=cgltf_accessor_read_float(color,index,colour.data(),4) && colour==dst_colors[mesh.indices[corner]] &&
+        cgltf_accessor_read_float(tangent,index,basis.data(),4) && basis==native_tangents[corner];
+  }
+  check(exact,"Independent GLB accessors match all ordered native colours and tangent columns");
+}
+
 void retopology_imported_pbr(bool prior_bake=false,bool resize=false,bool remesh=false) {
  detail::write_glb(imported_retopo_input(prior_bake,remesh),"original-import.glb");
  ImportAuthoringOptions options;options.paint_resolution=64;options.prepare_texture_atlas=true;
@@ -3746,6 +3898,13 @@ int main(int argc,char **argv)try {
   std::filesystem::current_path(argv[2]);
   retopology_imported_pbr(mode=="--imported-remesh-bake",false,true);
   std::cout<<"PASS "<<checks<<" imported PBR remesh checks\n";
+  return 0;
+ }
+ if(argc==3&&mode=="--imported-polygon-colour-remesh") {
+  std::filesystem::create_directories(argv[2]);
+  std::filesystem::current_path(argv[2]);
+  remesh_imported_polygon_colours();
+  std::cout<<"PASS "<<checks<<" converted polygon colour remesh checks\n";
   return 0;
  }
  if(argc==4&&(mode=="--imported-mtoon"||mode=="--imported-mtoon-remesh")) {
