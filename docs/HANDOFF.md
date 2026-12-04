@@ -128,10 +128,20 @@ texture roles onto the new atlas, with the original corner tint kept separate
 from the base texture and editable colour paint. Clear Bake exposes the
 projected intrinsic material. Standard GLB preserves the alpha mask, separate
 `COLOR_0` and explicit tangents for the projected UV0 normal map. Editable GLB
-reopens with the original glTF retained in
-the polygon source chain. Separately prepared corner fields, overlapping paint
-atlases and texture sets with independent corner colours still need adapters.
+reopens with the original glTF retained in the polygon source chain.
 [Imported polygon colour remesh evidence](validation/triangle-remesh-imported-polygon-colours-20261204.json)
+
+Isotropic remesh now accepts paintable, overlapping UVs on a single native
+polygon atlas. The GPU matches each destination sample to its original triangle
+before it reads the shared pixels. The replacement atlas gives the former UV
+recipients independent paint regions and preserves their own corner tint and
+normal frames. A localized stroke and partial Bake survive on both recipients,
+including under reflected placement. The same transfer works for uncoloured
+polygons with Core PBR textures and for native Bake-only polygons. A painted
+polygon with an unpaintable UV face refuses transfer before publication.
+Separately prepared corner fields and texture sets with independent corner
+colours still need adapters.
+[Overlapping polygon remesh evidence](validation/triangle-remesh-overlapping-uvs-20261204.json)
 
 Volume Geodesic now propagates closed-mesh
 bone fields on the selected GPU. The Arc A770 results differ from the headless

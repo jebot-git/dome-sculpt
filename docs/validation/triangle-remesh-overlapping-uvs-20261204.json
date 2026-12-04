@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-04",
+  "product": "25c049d741135417527d87a646b4a62cbb30c32e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "release_fltk_runtime_profile_sha256": "d6f7122efbcb994bd99a21eeb2ea5d04ecdd893cdd552d372911a98c8d4c9b48",
+  "edge_mm": 50,
+  "scope": "Native and glTF-derived polygon meshes with mirrored triangles sharing a writable UV footprint. A localized stroke on one recipient projects onto both faces, and a partial Bake keeps each recipient's normal direction. Reflected and sheared placement, corner RGBA, transformed Core PBR roles, alpha and HDR emission are retained.",
+  "negative_case": "A source with an unpaintable UV face refuses remesh and retains the exact scene. The remaining paint is never silently discarded.",
+  "source_linked_texels": 8128,
+  "probes": {
+    "face_centres": 52,
+    "maximum_texture_channel_error": 0.00339752,
+    "maximum_corner_rgba_error": 5.96046e-08,
+    "minimum_intrinsic_normal_cosine": 0.999999,
+    "minimum_shared_Bake_normal_cosine_bound": 0.9995
+  },
+  "native_checks": {
+    "Arc A770 oneAPI": {
+      "triangle_remesh": 2148,
+      "imported_overlap": 20
+    },
+    "UHD 770 oneAPI": {
+      "triangle_remesh": 2148,
+      "imported_overlap": 20
+    },
+    "headless CPU reference": {
+      "triangle_remesh": 2148,
+      "imported_overlap": 20
+    },
+    "scoped sanitizer": {
+      "triangle_remesh": 2148,
+      "imported_overlap": 20
+    }
+  },
+  "selected_ctest": {
+    "Arc A770 oneAPI": 17,
+    "headless CPU reference": 17
+  },
+  "identical_sha256_on_both_gpus_headless_reference_and_scoped_sanitizers": {
+    "corner-editable.glb": "6b06aa7aefb27d0c3a9439c26c4ef72eff0fda87b5056a675bf7bb31341bfe98",
+    "corner-import.glb": "05187ded4180ddd89e7cdbca20909582c60a0d4b3d66020a369c6f3f984f34dc",
+    "corner-standard.glb": "91bc8d737fdfe90a873de094258c12cbdfbaf09d20a093d84b2235db62ab0428",
+    "uncoloured-standard.glb": "a993825eb231d2fe67202a47be5c9f45cb475dc44404f39bb27bd790149bd3ee",
+    "corner-guide.dsculpt": "7dd131d0351386778f88053791e771829716a275ea26ddb68725c0b24fac7acb",
+    "corner-remesh.dsculpt": "bc204950783b84d188c7606ac84b80b6616d71d3ce74effe31739a7d75414547",
+    "corners-overlap-editable.glb": "4e1de1390116e3bb58393d791d861e708a34c1514e49bc7b8a92ca24c500b094",
+    "corners-overlap-source.dsculpt": "94cd9cd07846ee25c3eba376f1f73cadc88713d95d1bc231e1b07cd51b9ec28e",
+    "corners-overlap-standard.glb": "39fc6a9ee760121ebf4ebdb50d1d23843f354b7e8342d2b7a22ad080dec489e0",
+    "corners-overlap.dsculpt": "ede927b75a453145877ae7ca9385e7cb53be6c0f212d505ac3ac926ad00bbf68"
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 6,
+    "renderer": "vulkan (zink Vulkan 1.4(Intel(R) UHD Graphics 770 (ADL-S GT1) (INTEL_OPEN_SOURCE_MESA)))",
+    "accepted_sha256": "bc204950783b84d188c7606ac84b80b6616d71d3ce74effe31739a7d75414547"
+  },
+  "synthetic_OpenXR": {
+    "checks": 16,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "acquires": 76,
+    "image_waits": 76,
+    "releases": 76,
+    "left_eye_nonblank": 37,
+    "right_eye_nonblank": 37,
+    "accepted_sha256": "bc204950783b84d188c7606ac84b80b6616d71d3ce74effe31739a7d75414547"
+  },
+  "scoped_ASan_UBSan": {
+    "leak_detection": true,
+    "instrumented_units": [
+      "src/mesh-authoring.cpp",
+      "src/paint.cpp",
+      "src/export.cpp",
+      "tests/texture-set-source-export.cpp",
+      "tests/triangle-remesh.cpp"
+    ],
+    "linked_remaining_owners": "Release reference core"
+  },
+  "core_glTF_validation": {
+    "files": 5,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "remaining": [
+    "Adapt separately prepared corner colour fields and texture sets with independent corner colours",
+    "Raw multi-slot imports",
+    "Physical headset and positive AMD and NVIDIA device validation"
+  ]
+}
