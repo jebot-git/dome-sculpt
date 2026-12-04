@@ -199,9 +199,19 @@ deltas. Its saved normal origin keeps smoothing continuous across the new
 UV split in the viewport, shape sculpting and portable GLB morph targets.
 The project keeps the pre-repack rig, pose, layers and Bake in its hidden
 source object. A dynamic normal Bake with a changed tangent basis still
-requires retained tangent frames. Skins linked to the original imported
-rig graph also need their own repack adapter.
+requires retained tangent frames.
 [Deformed texture-set repack evidence](validation/deformed-texture-set-repack-20261204.json)
+
+Native PBR texture sets bound to an imported VRM 1.0 rig now repack both
+material ranges without losing the live link. The worker verifies the
+original skin before changing the atlas. The hidden, locked source keeps
+its saved pose and stores the original link in its Rig Restore data. Later
+avatar pose and rest edits update the repacked mesh. Explicit Rig Restore
+can reconnect the archived atlas to the current source pose. Native Save,
+Undo and Redo retain the packed mesh and archive together. Both GLB and
+both VRM modes preserve the tested posed geometry and material ranges.
+Refined imported skins and retained material frames still need adapters.
+[Linked texture-set repack evidence](validation/linked-texture-set-repack-20261204.json)
 
 Standard and Editable GLB place native skinned surfaces at scene roots while
 keeping their joints under the original group and object transforms. For

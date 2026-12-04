@@ -1,0 +1,39 @@
+{
+  "date": "2026-12-04",
+  "scope": "The worker repacks overlapping ordinary native PBR material assignments on a painted mesh linked to a real imported VRM 1.0 rig. The fixture splits genuine shared vertices, preserves smooth shape normals and exact skin slots, refuses an unsynchronised link atomically, and tests native Save, Undo, Redo and cold reopen. Later pose and rest edits follow the live rig. The locked archive keeps its saved pose, and Rig Restore reconnects its old atlas to the current source pose.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_and_independent_consumer": {
+    "Intel Arc A770 passing checks": 700,
+    "Intel UHD 770 passing checks": 700,
+    "export_check": "cgltf reads both material ranges and independently reproduces all nine posed corners from POSITION, active morph, JOINTS, WEIGHTS, inverse binds and the exported joint hierarchy in each package.",
+    "Arc A770 CTest passes": [
+      "texture-set-repack-linked-vrm1",
+      "dome-sculpt-texture-set-export",
+      "dome-sculpt-texture-set-surfaces",
+      "retopology-linked-vrm1",
+      "vrm1-retained-skinned-accessory"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "repacked.dsculpt": "e43df769e3eafa5529736931a33679906861056d848621ef9a44a339c62e13a0",
+    "repacked.glb": "aedd559ddf22075ea8d9e73c59d04ffd30d8511555026da1138d06a02eecbee0",
+    "repacked-editable.glb": "de3cb55f0b45c49d430cac5fb720f444ec0f9451aac338f5ad805fecfa3a724b",
+    "repacked.vrm": "33fe2cf1305aec0742fb8a952a5e0328f172bfd15b1ec02d41b5a6276cfb7355",
+    "repacked-editable.vrm": "09305f34d39446b94bb13b147091de3c21a6bab0e5d51de6227069f0ca6e24e7"
+  },
+  "Khronos_glTF_validator": {
+    "errors_each": 0,
+    "warnings_each_GLB": 3,
+    "warnings_each_VRM": 8,
+    "warnings": "Retained imported skin hierarchy in both formats. The VRM packages also carry VRM extensions and existing mesh-node transforms. This run validates the glTF container and accessors only."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan checks": 700,
+    "instrumented_host_units": ["src/texture-sets.cpp", "tests/vrm1-source-export.cpp"],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 2912 bytes in 21 allocations."
+  }
+}

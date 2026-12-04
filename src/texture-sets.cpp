@@ -13,6 +13,7 @@
 #include "polygon-conversion.hpp"
 #include "retopo-transfer.hpp"
 #include "normal-frame-runtime.hpp"
+#include "source-skin-link.hpp"
 #include "uv-canonical-transport.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
@@ -572,13 +573,14 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
  };
  if((source.polygon&&(!source.polygon->active||source.polygon->colors))||
-    source.retopology||(source.deformation&&
-       (source.deformation->source_skin_instance||source.deformation->refined_skin_source))||
+    source.retopology||(source.deformation&&source.deformation->refined_skin_source)||
     !native_field(texture_set_view(source,0))||
     std::ranges::any_of(sets.additional(),[&](const auto &field){
      return !native_field(texture_set_view(source,field.id));
     }))
   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
+ const bool linked=source.deformation&&!source.deformation->source_skin_joints.empty();
+ if(linked)detail::authenticate_native_source_skin(scene,source,limits.cancelled);
  const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
@@ -700,6 +702,10 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   }
   const auto entries=source.deformation->resource_entries();
   budget.reserve(entries,sizeof(Vec3));
+  if(linked){
+   budget.reserve(entries,sizeof(Vec3));
+   budget.reserve(mesh.positions.size(),sizeof(VertexWeights));
+  }
   budget.reserve(source_vertices.size(),sizeof(VertexWeights)+sizeof(uint32_t)*2);
   if(source.deformation->morphs)
    budget.reserve((source_vertices.size()-mesh.positions.size())*source.deformation->morphs->targets.size(),sizeof(Vec3));
@@ -719,11 +725,29 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
      },derivative?&*derivative:nullptr);
  stop(limits);
  const auto original_name=text::utf8_prefix(source.name,224)+" (before UV repack)";
+ std::shared_ptr<const PolygonOrigin> original_link;
+ std::shared_ptr<const DeformationState> archived_pose;
+ if(linked){
+  // The archival mesh displays the original pose independently. Keep the
+  // complete linked state in its rig source so the locked copy cannot block
+  // shared rig edits and the original association can still be restored.
+  original_link=capture_polygon_origin(scene,id);
+  auto independent=std::make_shared<DeformationState>(*source.deformation);
+  independent->source_skin_instance=0;
+  independent->source_skin_node=0;
+  independent->source_skin_joints.clear();
+  archived_pose=std::move(independent);
+ }
+ stop(limits);
  const auto archive=scene.duplicate(id);
  auto &original=scene.object(archive);
  original.name=original_name;
  original.visible=false;
  original.locked=true;
+ if(linked){
+  original.rig_source=std::move(original_link);
+  original.deformation=std::move(archived_pose);
+ }
  auto &target=scene.object(id);
  target.painted=std::move(projected.primary);
  target.texture_sets=std::move(projected.membership);

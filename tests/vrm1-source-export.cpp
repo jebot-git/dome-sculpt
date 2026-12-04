@@ -950,6 +950,192 @@ std::filesystem::path linked_skin_fixture(const std::filesystem::path &out) {
   return source_path;
 }
 
+void linked_material_repack(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  Scene scene;
+  const auto id=scene.active().id;
+  scene.active().name="Repacked native collar";
+  Mesh rest;
+  rest.positions={{.24f,.13f,.043f},{.66f,.13f,.043f},{.66f,.46f,.043f},{.24f,.46f,.043f},
+                  {.24f,.13f,.055f},{.66f,.13f,.055f},{.66f,.46f,.055f}};
+  rest.normals.assign(7,{0,0,1});
+  rest.uv={{.12f,.12f},{.88f,.12f},{.88f,.88f},{.12f,.88f},{.12f,.12f},{.88f,.12f},{.88f,.88f}};
+  rest.indices={0,1,2,0,2,3,4,5,6};
+  std::array<TextureSetInitialField,2> fields;
+  for(auto &field:fields)field.resolution=64;
+  fields[1].material.name="Collar trim";
+  initialize_texture_sets(scene,id,rest,fields,std::array<TextureSetId,3>{0,0,1});
+  check(edit_texture_set(scene,id,1,[](PaintedMesh &paint,Material &){
+    paint.add_layer("Original ink");
+    PaintSettings ink;ink.front_only=false;ink.color={.05f,.7f,.3f,1};
+    Brush brush;brush.from=brush.to={.52f,.22f,.055f};brush.normal={0,0,1};
+    brush.radius=.09f;brush.strength=1;
+    paint.begin_stroke();paint.stamp(brush,ink);
+    return paint.end_stroke();
+  }),"The retained material starts with actual editable paint");
+  DeformationState shape(rest);
+  shape.morphs=MorphSet(rest);
+  auto target=rest.positions;target[2].z+=.035f;
+  shape.morphs->set_target(rest,"Flare",target);
+  shape.morph_weights={.45f};
+  scene.set_deformation(id,std::move(shape));
+  ImportAuthoringOptions options;options.paint_resolution=64;
+  auto imported=prepare_authoring_import(scene,linked_skin_fixture(out),options);
+  scene=std::move(imported.scene);scene.select(id);
+  const auto rig=imported.objects.front();
+  const auto head=scene.object(rig).deformation->humanoid->joints.at("head");
+  SkinAuthoringOptions bind;bind.mode=SkinAuthoringMode::Transfer;bind.reference=rig;bind.transfer_distance=2;
+  check(author_skin(scene,id,bind),"The material model binds to the imported original joints");
+  RigEdit pose;pose.joint=JointAdjustment{head,{5,12,9},{.006f,.004f,.01f}};
+  edit_rig(scene,rig,pose);
+  const auto before=scene.encode();
+  const auto old=scene.active().deformation;
+  const auto link=detail::source_skin_link(scene.group_path(scene.active().group),*old);
+  const auto world=scene.world_matrix(id);
+  const auto old_preview=old->preview(rest);
+  auto stale=scene.snapshot();
+  auto unsynchronised=*old;
+  if(unsynchronised.pose.empty())
+    for(const auto &bone:unsynchronised.skeleton->bones)unsynchronised.pose.push_back(bone.rest);
+  unsynchronised.pose[head].translation.x+=.1f;
+  unsynchronised.pose[head].full_local_matrix.reset();
+  stale.set_deformation(id,std::move(unsynchronised));
+  const auto before_refusal=stale.encode();
+  bool refused=false;
+  try { assign_texture_set_faces(stale,id,1,std::array<uint64_t,1>{1}); }
+  catch(const std::invalid_argument &e){refused=std::string_view(e.what()).find("linked original skin")!=std::string_view::npos;}
+  check(refused&&stale.encode()==before_refusal,"An unsynchronised rig refuses the repack before changing any project state");
+  Document document;
+  const auto settle=[&]{
+    if(!document.wait_asset()||!document.wait_mesh()||!document.frame().state->error.empty())
+      throw std::runtime_error("Linked material repack did not settle: "+document.frame().state->error);
+  };
+  document.replace(scene);settle();
+  document.save_async(out/"linked-before.dsculpt").get();
+  document.edit_texture_set({.action=TextureSetAction::AssignFaces,.set=1,.faces={1}});
+  document.save_async(out/"repacked.dsculpt").get();settle();
+  const auto repacked=document.copy_scene();
+  const auto &active=repacked.active();
+  const auto &mesh=active.painted->mesh();
+  const auto &model=*active.deformation;
+  const auto &archive=repacked.objects().back();
+  check(active.texture_sets->triangle_sets()[0]==1&&active.texture_sets->triangle_sets()[1]==0&&
+        active.texture_sets->triangle_sets()[2]==1&&texture_set_view(active,1).painted->has_paint_data(),
+        "Conflicting material membership is repacked with the retained pigment and another material range");
+  check(mesh.positions.size()>rest.positions.size()&&model.morph_normal_origins.size()==mesh.positions.size()&&
+        repacked.world_matrix(id).matrix()==world.matrix()&&
+        detail::source_skin_link(repacked.group_path(active.group),model)==link&&
+        model.source_skin_joints==old->source_skin_joints&&model.skeleton->encode()==old->skeleton->encode(),
+        "Packed UV vertices retain the real linked joint slots and exact bind");
+  const auto new_preview=model.preview(mesh);
+  for(size_t corner=0;corner<mesh.indices.size();++corner){
+    const auto now=mesh.indices[corner],original=rest.indices[corner];
+    check(model.skin->vertices[now]==old->skin->vertices[original]&&
+          length(new_preview.positions[now]-old_preview.positions[original])<1e-6f&&
+          length(new_preview.normals[now]-old_preview.normals[original])<1e-6f,
+          "Every UV copy retains the posed surface and continuous morph normals");
+  }
+  check(archive.locked&&!archive.visible&&archive.rig_source&&archive.rig_source->deformation==old&&
+        archive.deformation->source_skin_joints.empty()&&archive.painted->mesh().uv==rest.uv,
+        "The hidden archive retains the exact original linked state as a detached posed snapshot");
+  check(Scene::load(out/"repacked.dsculpt").encode()==repacked.encode()&&
+        document.undo()&&document.copy_scene().encode()==before&&
+        document.redo()&&document.copy_scene().encode()==repacked.encode(),
+        "The worker records the repack, archive and bind as one exact edit and ordered Save");
+  auto posed=Scene::load(out/"repacked.dsculpt");
+  const auto archive_pose=posed.object(archive.id).deformation;
+  pose.joint=JointAdjustment{head,{0,-11,3},{-.005f,.006f,0}};
+  edit_rig(posed,rig,pose);
+  detail::authenticate_native_source_skin(posed,posed.object(id),{});
+  const auto follow=posed.object(id).deformation->preview(mesh);
+  check(posed.object(archive.id).deformation==archive_pose&&
+        length(follow.positions[2]-new_preview.positions[2])>.002f,
+        "The repacked mesh follows the original rig after reopening and the historical pose stays fixed");
+  auto fitted=posed.snapshot();
+  const auto pivot=(fitted.world_matrix(rig)*AffineTransform(fitted.object(rig).deformation->skeleton->world().at(head))).point({0,0,0});
+  RigRestJointEdit rest_edit;
+  rest_edit.joint=head;
+  rest_edit.world_position=Vec3{float(pivot[0]+.008),float(pivot[1]-.003),float(pivot[2])};
+  check(author_rig_rest(fitted,id,{&rest_edit,1})&&fitted.active().texture_sets==posed.active().texture_sets&&
+        fitted.object(archive.id).deformation==archive_pose,
+        "Original rig rest fitting updates the repacked mesh without invalidating the archived atlas or changing paint");
+  detail::authenticate_native_source_skin(fitted,fitted.active(),{});
+  auto restored=posed.snapshot();
+  restored.object(archive.id).locked=false;restored.object(archive.id).visible=true;
+  restored.select(archive.id);
+  restore_rig_source(restored,archive.id,false);
+  detail::authenticate_native_source_skin(restored,restored.active(),{});
+  check(restored.active().deformation->source_skin_joints==model.source_skin_joints&&
+        restored.active().painted->mesh().uv==rest.uv,
+        "Explicit Rig Restore reconnects the original atlas to the current source pose");
+  document.replace(posed);settle();
+  for(const auto &[name,format]:{
+      std::pair{"repacked.glb",AssetExportFormat::Glb},
+      std::pair{"repacked-editable.glb",AssetExportFormat::EditableGlb256},
+      std::pair{"repacked.vrm",AssetExportFormat::Avatar},
+      std::pair{"repacked-editable.vrm",AssetExportFormat::EditableAvatar512}}){
+    const auto path=out/name;
+    document.export_asset(path,format).get();
+    cgltf_options read{};cgltf_data *raw=nullptr;
+    check(cgltf_parse_file(&read,path.c_str(),&raw)==cgltf_result_success,
+          "Independent consumer opens the linked material package");
+    const auto owned=std::unique_ptr<cgltf_data,decltype(&cgltf_free)>(raw,cgltf_free);
+    check(cgltf_load_buffers(&read,raw,path.c_str())==cgltf_result_success&&cgltf_validate(raw)==cgltf_result_success,
+          "Independent consumer validates the real skin and packed buffers");
+    const auto leaf=std::find_if(raw->nodes,raw->nodes+raw->nodes_count,[](const auto &node){
+      return node.mesh&&node.mesh->name&&std::string_view(node.mesh->name)=="Repacked native collar";
+    });
+    check(leaf!=raw->nodes+raw->nodes_count&&leaf->skin&&leaf->skin->inverse_bind_matrices&&
+          (leaf->weights_count||leaf->mesh->weights_count)&&leaf->mesh->primitives_count==2&&
+          leaf->mesh->primitives[0].targets_count==1&&leaf->mesh->primitives[1].targets_count==1,
+          "Both exported ranges use the actual linked skin and live morph target");
+    std::vector<AffineTransform> joints;
+    for(size_t slot=0;slot<leaf->skin->joints_count;++slot){
+      RigMatrix bind_matrix{},joint_world{};
+      cgltf_node_transform_world(leaf->skin->joints[slot],joint_world.data());
+      check(cgltf_accessor_read_float(leaf->skin->inverse_bind_matrices,slot,bind_matrix.data(),16),
+            "The independent consumer reads the actual linked inverse binds");
+      joints.push_back(AffineTransform(joint_world)*AffineTransform(bind_matrix));
+    }
+    size_t corners=0;
+    const auto morph_weight=leaf->weights_count?leaf->weights[0]:leaf->mesh->weights[0];
+    for(size_t part=0;part<leaf->mesh->primitives_count;++part){
+      const auto &primitive=leaf->mesh->primitives[part];
+      const auto positions=cgltf_find_accessor(&primitive,cgltf_attribute_type_position,0);
+      const auto joint_slots=cgltf_find_accessor(&primitive,cgltf_attribute_type_joints,0);
+      const auto weights=cgltf_find_accessor(&primitive,cgltf_attribute_type_weights,0);
+      const auto &morph=primitive.targets[0];
+      const auto direction=std::find_if(morph.attributes,morph.attributes+morph.attributes_count,
+          [](const auto &attribute){return attribute.type==cgltf_attribute_type_position;});
+      check(positions&&joint_slots&&weights&&direction!=morph.attributes+morph.attributes_count,
+            "Both packed primitives expose position, weight and morph attributes");
+      for(size_t corner=0;corner<primitive.indices->count;++corner){
+        const auto vertex=cgltf_accessor_read_index(primitive.indices,corner);
+        std::array<float,3> point{},delta{};
+        std::array<cgltf_uint,4> slots{};
+        std::array<float,4> influence{};
+        check(cgltf_accessor_read_float(positions,vertex,point.data(),3)&&
+              cgltf_accessor_read_float(direction->data,vertex,delta.data(),3)&&
+              cgltf_accessor_read_uint(joint_slots,vertex,slots.data(),4)&&
+              cgltf_accessor_read_float(weights,vertex,influence.data(),4),"The independent consumer reads a packed corner");
+        AffineVector deformed{};
+        for(size_t slot=0;slot<slots.size();++slot){
+          if(!influence[slot])continue;
+          const auto moved=joints.at(slots[slot]).point({point[0]+delta[0]*morph_weight,
+              point[1]+delta[1]*morph_weight,point[2]+delta[2]*morph_weight});
+          for(size_t axis=0;axis<3;++axis)deformed[axis]+=moved[axis]*influence[slot];
+        }
+        check(std::ranges::any_of(follow.positions,[&](Vec3 native){
+          const auto expected=world.point({native.x,native.y,native.z});
+          return std::hypot(expected[0]-deformed[0],expected[1]-deformed[1],expected[2]-deformed[2])<4e-5;
+        }),"The exported morph and weighted joint matrices reproduce the native posed corner");
+        ++corners;
+      }
+    }
+    check(corners==mesh.indices.size(),"Both exported primitives preserve all nine material corners");
+  }
+}
+
 void linked_retopology(const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   Scene scene;
@@ -1735,6 +1921,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--linked-retopology") {
     linked_retopology(argv[2]);
     std::cout << "PASS original-joint retopology reapply\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--linked-material-repack") {
+    linked_material_repack(argv[2]);
+    std::cout << "PASS original-joint material UV repack\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--retained-skinned-accessory") {
