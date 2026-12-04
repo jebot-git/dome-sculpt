@@ -203,6 +203,15 @@ requires retained tangent frames. Skins linked to the original imported
 rig graph also need their own repack adapter.
 [Deformed texture-set repack evidence](validation/deformed-texture-set-repack-20261204.json)
 
+Standard and Editable GLB place native skinned surfaces at scene roots while
+keeping their joints under the original group and object transforms. For
+reflected placement, the portable rest mesh and morph directions use a
+reflected basis. The exporter adjusts triangle winding, tangent handedness
+and inverse binds to preserve the posed surface. Both repacked GLBs and six
+affine skin fixtures pass Khronos validation with zero errors and warnings.
+Exports with original imported rig graphs retain their existing placement.
+[Native GLB skin placement evidence](validation/native-glb-skin-roots-20261204.json)
+
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.
 The ordered GPU hits compose weights through the original colour basis and

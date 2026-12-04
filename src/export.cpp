@@ -167,6 +167,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(bundles[i])bundle_working_bytes+=bundles[i]->working_bound;
   }
   auto object_at=[&](size_t i)->const ObjectSurface&{return bundles[i]?bundles[i]->surface:objects[i];};
+  std::vector<bool> reflected_skin_streams(objects.size());
 
   for(const auto &object:objects)if(object.source_dormant)
     throw std::invalid_argument("Source attributes are dormant for "+object.name+
@@ -197,19 +198,27 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
                               {"type", type}});
     return int(j["accessors"].size()) - 1;
   };
-  const auto reversed_normals=[&](std::span<const Vec3> values){
+  const auto reflect_vector=[](Vec3 v,bool reflected){
+    if(reflected)v.x=-v.x;
+    return v;
+  };
+  const auto reversed_normals=[&](std::span<const Vec3> values,bool reflected){
     const size_t offset=data.size();
-    for(const auto p:values)floats(std::array{-p.x,-p.y,-p.z});
+    for(auto p:values){
+      p=reflect_vector(p,reflected);
+      floats(std::array{-p.x,-p.y,-p.z});
+    }
     return add(offset,data.size()-offset,34962,values.size(),5126,"VEC3");
   };
-  const auto reversed_indices=[&](std::span<const uint32_t> indices){
+  const auto write_indices=[&](std::span<const uint32_t> indices,bool reverse){
     const size_t offset=data.size();
     if(indices.size()>(256*1024*1024-std::min(offset,size_t(256*1024*1024)))/sizeof(uint32_t))
-      throw std::length_error("MToon back-face indices exceed glTF geometry budget");
-    // Reversing winding and N preserves T and its handedness, and reverses B.
+      throw std::length_error("Triangle indices exceed glTF geometry budget");
     for(size_t at=0;at<indices.size();at+=3){
       checkpoint();
-      append(data,indices[at]);append(data,indices[at+2]);append(data,indices[at+1]);
+      append(data,indices[at]);
+      append(data,indices[at+(reverse?2:1)]);
+      append(data,indices[at+(reverse?1:2)]);
     }
     return add(offset,data.size()-offset,34963,indices.size(),5125,"SCALAR");
   };
@@ -374,11 +383,21 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if (o.deformation)
       o.deformation->validate(mesh);
     validate_transform(o.transform);
+    // Keep source-owned instance graphs intact. A native glTF skin can use an
+    // identity surface root while its joints keep the original world hierarchy.
+    const bool root_skin=material_policy==GltfMaterialPolicy::Standard&&source_space==SourceMorphSpace::Native&&
+        o.deformation&&o.deformation->skin&&o.deformation->source_skin_joints.empty()&&
+        !input.appearance&&!input.refined_skin_appearance;
+    // Move reflected placement into the rest-space basis. R is its own
+    // inverse, so IBM*R applied to R*p retains the original skin products.
+    const bool reflected=root_skin&&o.world_matrix().orientation()==AffineOrientation::Reversing;
+    reflected_skin_streams[object_index]=reflected;
     if (mesh.positions.empty())
       throw std::invalid_argument("Cannot export an empty mesh");
     size_t begin = data.size();
-    Vec3 lo = mesh.positions.front(), hi = lo;
+    Vec3 lo = reflect_vector(mesh.positions.front(),reflected), hi = lo;
     for (auto p : mesh.positions) {
+      p=reflect_vector(p,reflected);
       floats(std::array{p.x, p.y, p.z});
       lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
       hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
@@ -388,8 +407,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     j["accessors"][positions]["min"] = {lo.x, lo.y, lo.z};
     j["accessors"][positions]["max"] = {hi.x, hi.y, hi.z};
     begin = data.size();
-    for (auto p : mesh.normals)
+    for (auto p : mesh.normals){
+      p=reflect_vector(p,reflected);
       floats(std::array{p.x, p.y, p.z});
+    }
     int normals = add(begin, data.size() - begin, 34962, mesh.normals.size(),
                       5126, "VEC3");
     nlohmann::json attributes = {{"POSITION", positions}, {"NORMAL", normals}};
@@ -563,7 +584,11 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
       else if(uv_gap)throw std::invalid_argument("glTF export requires genuine contiguous TEXCOORD arrays; missing source sets cannot be invented or relabeled");
     }
     if(!tangents.empty()){
-      begin=data.size();for(auto t:tangents)floats(t);
+      begin=data.size();
+      for(auto t:tangents){
+        if(reflected){t[0]=-t[0];t[3]=-t[3];}
+        floats(t);
+      }
       attributes["TANGENT"]=add(begin,data.size()-begin,34962,mesh.positions.size(),5126,"VEC4");
     }
     if (o.deformation && o.deformation->skin) {
@@ -601,13 +626,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
             begin, data.size() - begin, 34962, weights.size(), 5126, "VEC4");
       }
     }
-    begin = data.size();
-    for (auto index : mesh.indices) {
-      checkpoint();
-      append(data, index);
-    }
-    int indices = add(begin, data.size() - begin, 34963, mesh.indices.size(),
-                      5125, "SCALAR");
+    const int indices = write_indices(mesh.indices,reflected);
     int parent=o.groups.empty()?-1:group_nodes.at(o.groups.back().id);
     for(auto &prefix:edit_nodes(o.affine_edit))parent=attach(parent,std::move(prefix));
     int material = int(j["materials"].size()),mesh_index = int(j["meshes"].size());
@@ -634,8 +653,9 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         size_t native_target=0;
         for (const auto &target : d.morphs->targets) {
           begin = data.size();
-          Vec3 low = target.delta.front(), high = low;
+          Vec3 low = reflect_vector(target.delta.front(),reflected), high = low;
           for (auto p : target.delta) {
+            p=reflect_vector(p,reflected);
             floats(std::array{p.x, p.y, p.z});
             low = {std::min(low.x, p.x), std::min(low.y, p.y),
                    std::min(low.z, p.z)};
@@ -650,7 +670,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           auto direction=[&](const std::vector<Vec3> &values,const char *name){
             if(values.empty())return;
             begin=data.size();
-            for(auto p:values)floats(std::array{p.x,p.y,p.z});
+            for(auto p:values){
+              p=reflect_vector(p,reflected);
+              floats(std::array{p.x,p.y,p.z});
+            }
             channels[name]=add(begin,data.size()-begin,34962,values.size(),5126,"VEC3");
           };
           if(frame){
@@ -695,17 +718,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
             authored|=s.bones[k].length!=Bone{}.length||(source_bones&&source_bones->lengths[rig_nodes[k]].has_value());
           if(authored)throw std::invalid_argument("Unbound skeleton bone-length export needs an explicit mesh/rig association; save the native project");
         }
-        // Keep the skinned surface under its exact object/group chain. glTF
-        // computes skinned positions from the joints, but the mesh-node global
-        // determinant still determines winding and tangent handedness. Moving
-        // it to an identity scene root loses reflected front-face authority.
-        // Rest inverse-bind matrices exclude the object transform.
-        int mesh_node = int(j["nodes"].size());
-        emission.node=mesh_node;
         j["nodes"][node].erase("mesh");
-        j["nodes"][node]["children"] = nlohmann::json::array({mesh_node});
-        j["nodes"].push_back(
+        const int mesh_node=attach(root_skin?-1:node,
             {{"name", o.name + " surface"}, {"mesh", mesh_index}});
+        emission.node=mesh_node;
         std::string rig_key;
         if (o.deformation->skin && !o.groups.empty()) {
           auto identity = nlohmann::json{{"group",o.groups.back().id},
@@ -714,6 +730,7 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
           // Object names/mesh identities are irrelevant; TRS must match exactly.
           identity["object"].erase("name"); identity["object"].erase("children");
           if(o.affine_edit)identity["nativeAffineEdit"]=o.affine_edit->matrix().matrix();
+          if(reflected)identity["meshBindBasis"]="reflected-x";
           for(const auto &pose:d.pose){ identity["pose"].push_back({
             {"t",{pose.translation.x,pose.translation.y,pose.translation.z}},
             {"r",{pose.rotation.w,pose.rotation.x,pose.rotation.y,pose.rotation.z}},
@@ -796,8 +813,10 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         }
         if (d.skin) {
           begin = data.size();
-          for (const auto &matrix : s.inverse_bind())
+          for (auto matrix : s.inverse_bind()){
+            if(reflected)for(size_t row=0;row<4;++row)matrix[row]=-matrix[row];
             floats(matrix);
+          }
           int accessor =
               add(begin, data.size() - begin, 0, s.bones.size(), 5126, "MAT4");
           auto joints = nlohmann::json::array();
@@ -845,17 +864,18 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
         throw std::invalid_argument("Portable MToon back faces need the emitted tangent frame");
       auto &primitives=j["meshes"][mesh_index]["primitives"];
       auto back=primitives.at(0);
-      back["attributes"]["NORMAL"]=reversed_normals(mesh.normals);
+      back["attributes"]["NORMAL"]=reversed_normals(mesh.normals,reflected);
       if(auto targets=back.find("targets");targets!=back.end())
         for(size_t target=0;target<targets->size();++target){
           auto &channels=targets->at(target);
           if(channels.contains("NORMAL")){
             const auto &deltas=frame?frame->normal_targets.at(target):
                 bundles[object_index]->morph_channels.at(target).normals;
-            channels["NORMAL"]=reversed_normals(deltas);
+            channels["NORMAL"]=reversed_normals(deltas,reflected);
           }
         }
-      back["indices"]=reversed_indices(mesh.indices);
+      // Reversing winding and N preserves T and its handedness, and reverses B.
+      back["indices"]=write_indices(mesh.indices,!reflected);
       primitives.push_back(std::move(back));
     }
     if (data.size() > 256 * 1024 * 1024)
@@ -952,10 +972,11 @@ static GltfDocument make_gltf_impl(const std::vector<ObjectSurface> &input_objec
     if(!back.at("attributes").contains("TANGENT")||back.contains("targets"))
       throw std::logic_error("MToon back-face material lost its static tangent frame");
     if(!reversed_set_normals[object])
-      reversed_set_normals[object]=reversed_normals(bundle.surface.mesh.normals);
+      reversed_set_normals[object]=reversed_normals(bundle.surface.mesh.normals,reflected_skin_streams[object]);
     if(!clipped_set_material)clipped_set_material=clipped_back_material();
     back["attributes"]["NORMAL"]=*reversed_set_normals[object];
-    back["indices"]=reversed_indices(std::span(bundle.surface.mesh.indices).subspan(field.first,field.count));
+    back["indices"]=write_indices(std::span(bundle.surface.mesh.indices).subspan(field.first,field.count),
+                                  !reflected_skin_streams[object]);
     back["material"]=*clipped_set_material;
     // Only the primary primitive carries the material-slot identity.
     back.erase("extras");

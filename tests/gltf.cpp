@@ -353,25 +353,27 @@ int main() try {
           "Independent validator accepts skin/morph GLB");
   require(raw->skins_count == 1 && raw->skins[0].joints_count == 5 &&
               raw->nodes_count == 7,
-          "Skinned hierarchy has one shared object parent, mesh node and all "
-          "joints");
+          "Skinned hierarchy retains one placement node, mesh node and all joints");
   auto &skin = raw->skins[0];
   auto &primitive = raw->meshes[0].primitives[0];
+  auto scene_root = [](const cgltf_data *asset, const cgltf_node *node) {
+    return !node->parent && std::find(asset->scene->nodes,
+        asset->scene->nodes + asset->scene->nodes_count, node) !=
+        asset->scene->nodes + asset->scene->nodes_count;
+  };
   require(
-      raw->nodes[1].skin == &skin && raw->nodes[1].parent == &raw->nodes[0] &&
+      raw->nodes[1].skin == &skin && scene_root(raw,&raw->nodes[1]) &&
           skin.joints[0]->parent == &raw->nodes[0],
-      "Object TRS parents joints and preserves the skinned surface global transform");
+      "Object TRS parents the joints and the surface is an actual scene root");
   auto transform = [](const float *m, dome::Vec3 p) {
     return dome::Vec3{m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
                       m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
                       m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]};
   };
   float surface_world[16];cgltf_node_transform_world(&raw->nodes[1],surface_world);
-  for(const auto point:std::array<dome::Vec3,4>{{{0,0,0},{1,0,0},{0,1,0},{0,0,1}}}) {
-    const auto expected=ob::transform(objects[0].transform,{point.x,point.y,point.z});
-    require(dome::length(transform(surface_world,point)-dome::Vec3{expected.x,expected.y,expected.z})<3e-6f,
-            "Independent mesh-node world basis retains complete native object placement");
-  }
+  for(const auto point:std::array<dome::Vec3,4>{{{0,0,0},{1,0,0},{0,1,0},{0,0,1}}})
+    require(dome::length(transform(surface_world,point)-point)<3e-6f,
+            "Native skinned surface has an identity global basis");
   auto j0 = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, 0),
        j1 = cgltf_find_accessor(&primitive, cgltf_attribute_type_joints, 1);
   auto w0 = cgltf_find_accessor(&primitive, cgltf_attribute_type_weights, 0),
@@ -497,8 +499,7 @@ int main() try {
     std::filesystem::copy_file(
         path, std::string(fixture) + ".humanoid.glb",
         std::filesystem::copy_options::overwrite_existing);
-  // Nested creator groups affect joint world matrices once. Keep the mesh's
-  // original global transform for determinant-based winding/frame semantics.
+  // Nested creator groups affect joint world matrices once.
   objects[0].deformation = std::make_shared<const dome::DeformationState>(rig);
   dome::CanvasTransform group_transform{};
   group_transform.position = {1,2,-.5f}; group_transform.scale = 1.3f;
@@ -519,19 +520,11 @@ int main() try {
   require(raw->nodes_count == 9 && raw->nodes[1].parent == &raw->nodes[0] &&
           grouped_skin.skeleton->parent == &raw->nodes[1],
           "Native group parents are actual glTF hierarchy nodes");
-  bool found_surface = false;const auto native_world = objects[0].world_transform();
-  for (size_t i = 0; i < raw->nodes_count; ++i)
-    if (raw->nodes[i].skin) {
-      found_surface=true;require(raw->nodes[i].parent==grouped_skin.skeleton,
-          "Grouped skin preserves its actual object parent");
-      float world[16];cgltf_node_transform_world(raw->nodes+i,world);
-      for(const auto point:std::array<dome::Vec3,4>{{{0,0,0},{1,0,0},{0,1,0},{0,0,1}}}) {
-        const auto expected=ob::transform(native_world,{point.x,point.y,point.z});
-        require(dome::length(transform(world,point)-dome::Vec3{expected.x,expected.y,expected.z})<3e-6f,
-            "Independent grouped mesh-node world basis retains complete native placement");
-      }
-    }
-  require(found_surface, "Grouped skinned surface remains in the exported hierarchy");
+  const auto native_world = objects[0].world_transform();
+  auto surface=std::find_if(raw->nodes,raw->nodes+raw->nodes_count,
+                           [&](const cgltf_node &n){return n.skin==&grouped_skin;});
+  require(surface!=raw->nodes+raw->nodes_count && scene_root(raw,surface),
+          "Grouped skinned surface is a scene root with its original grouped joints");
   dome::Vec3 grouped_weighted{};
   for (size_t i = 0; i < 5; ++i) {
     float inverse_bind[16], world[16];
@@ -561,12 +554,8 @@ int main() try {
           "Creator primitives share one skin and actual bone hierarchy");
   size_t shared_meshes=0; for(size_t i=0;i<raw->nodes_count;++i)
     if(raw->nodes[i].skin==&raw->skins[0]) {
-      ++shared_meshes;float world[16];cgltf_node_transform_world(raw->nodes+i,world);
-      for(const auto point:std::array<dome::Vec3,4>{{{0,0,0},{1,0,0},{0,1,0},{0,0,1}}}) {
-        const auto expected=ob::transform(native_world,{point.x,point.y,point.z});
-        require(dome::length(transform(world,point)-dome::Vec3{expected.x,expected.y,expected.z})<3e-6f,
-            "Every shared-rig surface retains complete object/group world placement");
-      }
+      ++shared_meshes;
+      require(scene_root(raw,raw->nodes+i),"Each shared-rig surface is a real scene root");
     }
   require(shared_meshes==2 && raw->skins[0].joints_count==5,
           "Both independent meshes bind the identical five joint nodes");

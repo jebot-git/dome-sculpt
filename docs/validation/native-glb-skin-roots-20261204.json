@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native skin scene roots in Standard and Editable GLB. The fixture evaluates weighted joint, inverse-bind and active morph positions independently with cgltf. It verifies authored winding, rest basis and actual tangent data for preserving and reflected affine placement. A separate fixture checks original placement matrices on grouped joints and cancellation before replacing a durable GLB. Original imported skin graphs and VRM remain on their existing export paths.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "independent_affine_skin": {
+    "Arc A770 checks": 210,
+    "UHD 770 checks": 210,
+    "maximum_world_position_error_m": 1.05367e-7,
+    "identical_GLBS_on_both_GPUs": 6,
+    "reflected_normal_mapped_GLB_sha256": "085adb1f260adf0b83aebff0179b59ef2c3c53fd1766fae00afa3e709b96b8be"
+  },
+  "regressions": {
+    "Arc A770 glTF interoperability and shared grouped skin": "passed",
+    "Arc A770 multi-primitive texture-set export controls": 256,
+    "Arc A770 texture-set raster, worker and query controls": 258,
+    "Arc A770 original imported skin pixel checks": 192,
+    "original imported skin mesh-node world-matrix maximum error": 0,
+    "UHD 770 affine hierarchy/export checks": 105,
+    "UHD 770 affine export cancellation boundaries": 28,
+    "UHD 770 creator VRM export and native reopen checks": 460
+  },
+  "sanitizers": {
+    "Arc A770 ASan and UBSan controls": 210,
+    "instrumented_host_units": ["src/export.cpp", "tests/skin-affine-export.cpp"],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 1664 bytes in twelve allocations."
+  },
+  "Khronos_glTF_validator": {
+    "affine_skin_fixtures": {"files": 6, "errors_each": 0, "warnings_each": 0},
+    "native_texture_set_fixtures": {
+      "files": ["portable.glb", "editable.glb", "deformed-faces-repacked.glb", "deformed-faces-repacked-editable.glb"],
+      "errors_each": 0,
+      "warnings_each": 0
+    },
+    "remaining_warnings": [
+      "The older glTF interoperability fixtures with normal maps and no explicit tangents still report MESH_PRIMITIVE_GENERATED_TANGENT_SPACE.",
+      "The original imported shared rig retains authored mesh ancestors and still reports NODE_SKINNED_MESH_NON_ROOT."
+    ]
+  }
+}
