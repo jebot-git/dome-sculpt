@@ -292,6 +292,17 @@ outside the patch outline, and a mismatch on a nearly perpendicular facet.
 The worker still samples ownership where several source regions compete.
 [Nearest-feature animated UV evidence](validation/mtoon-feature-retopology-20261204.json)
 
+Freehand Apply now narrows animated UV coverage checks using the seven
+source points already matched by the selected GPU. Their nearest-point
+cells bound the distance across each patch triangle. A guide triangle must
+overlap the resulting search bounds, and a conflicting feature can be
+skipped when one of the known source points is strictly closer throughout
+its candidate region. Arc A770 took about half as long on three generated
+guides from 8,192 to 32,768 triangles. The saved projects match the preceding
+release byte for byte. Continuous ownership on competing curved surfaces
+and representative production-mesh latency remain open.
+[Animated retopology scale evidence](validation/mtoon-retopo-scale-20261204.json)
+
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.
 The recipe stores it for recall and rebaking. The selected GPU samples

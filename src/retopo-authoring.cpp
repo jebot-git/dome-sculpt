@@ -1068,10 +1068,12 @@ struct RetopoMToonUv {
 };
 
 using RetopoFootprintPoint = std::array<double,2>;
+constexpr size_t retopo_uv_probe_count = 7;
 
 struct RetopoUvFootprint {
   // The target triangle is clipped by at most six half-planes.
-  std::array<RetopoFootprintPoint,12> corners{};
+  static constexpr size_t capacity = 12;
+  std::array<RetopoFootprintPoint,capacity> corners{};
   size_t count = 3;
 
   RetopoUvFootprint() {
@@ -1090,7 +1092,7 @@ struct RetopoUvFootprint {
     return covered_area > 1e-12;
   }
   void clip(const auto &distance) {
-    std::array<RetopoFootprintPoint,12> clipped;
+    std::array<RetopoFootprintPoint,capacity> clipped;
     size_t next = 0;
     for (size_t k = 0; k < count; ++k) {
       const auto &from = corners[k], &to = corners[(k+1)%count];
@@ -1113,6 +1115,41 @@ struct RetopoUvFootprint {
 
 RetopoFootprintPoint interpolate(RetopoFootprintPoint a,RetopoFootprintPoint b,double t) {
   return {std::lerp(a[0],b[0],t),std::lerp(a[1],b[1],t)};
+}
+
+// For each witnessed point, clip to where that point is the nearest of
+// the witnesses. The squared distance to it is convex on that polygon.
+// Therefore the largest vertex distance bounds the distance to the source
+// throughout the patch, including where none of the regular probes landed.
+double retopo_witness_radius(const AffineVector &x,const AffineVector &y,
+    std::span<const AffineVector,retopo_uv_probe_count> witnesses) {
+  using detail::query_dot;
+  using detail::query_sub;
+  std::array<double,retopo_uv_probe_count> norm_squared;
+  for (size_t i = 0; i < witnesses.size(); ++i) norm_squared[i] = query_dot(witnesses[i],witnesses[i]);
+  double farthest = 0;
+  for (size_t i = 0; i < witnesses.size(); ++i) {
+    RetopoUvFootprint cell;
+    cell.corners[0] = {0,0};
+    cell.corners[1] = {1,0};
+    cell.corners[2] = {0,1};
+    for (size_t j = 0; j < witnesses.size() && cell.count; ++j) {
+      if (j == i) continue;
+      const auto delta = query_sub(witnesses[j],witnesses[i]);
+      const double u = 2*query_dot(x,delta), v = 2*query_dot(y,delta);
+      const double slack = 64*std::numeric_limits<double>::epsilon()*
+          (norm_squared[i]+norm_squared[j]+std::abs(u)+std::abs(v));
+      const double intercept = norm_squared[j]-norm_squared[i]+slack;
+      cell.clip([&](auto point){return intercept-point[0]*u-point[1]*v;});
+    }
+    for (const auto point : cell.vertices()) {
+      AffineVector delta;
+      for (size_t axis = 0; axis < 3; ++axis)
+        delta[axis] = point[0]*x[axis]+point[1]*y[axis]-witnesses[i][axis];
+      farthest = std::max(farthest,query_dot(delta,delta));
+    }
+  }
+  return std::min<double>(detail::retopo_transfer_distance,std::sqrt(farthest));
 }
 
 // The affine residual is the displacement to the candidate edge or vertex.
@@ -1165,7 +1202,7 @@ std::array<double,2> retopo_patch_uv(const std::array<std::array<double,2>,3> &c
 // feature can supply the closest point. The GPU checks the actual sample
 // when these regions suggest a different material or UV field.
 void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
-    const std::array<std::array<double,2>,3> &corners, std::span<const detail::RetopoMatch> witnesses,
+    const std::array<std::array<double,2>,3> &corners, std::span<const detail::RetopoMatch,retopo_uv_probe_count> witnesses,
     const AffineTransform &target_to_source, const AffineTransform &world_to_source,
     bool reflected, std::span<const std::array<float,2>> authored,
     std::span<const TextureSetId> source_slots, TextureSetId slot, double tolerance,
@@ -1176,12 +1213,14 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
   using detail::query_sub;
   const auto &source = projection.source_geometry();
   const auto local_origin = query_point(triangle[0]);
+  const auto local_end_x = query_point(triangle[1]);
+  const auto local_end_y = query_point(triangle[2]);
   const auto source_origin = target_to_source.point(local_origin);
   const auto source_offset = [&](Vec3 p) {
     return projection.previous_metric().direction(query_sub(query_point(p),source_origin));
   };
-  const auto local_x = query_sub(query_point(triangle[1]),local_origin);
-  const auto local_y = query_sub(query_point(triangle[2]),local_origin);
+  const auto local_x = query_sub(local_end_x,local_origin);
+  const auto local_y = query_sub(local_end_y,local_origin);
   const auto x = projection.replacement_metric().direction(local_x);
   const auto y = projection.replacement_metric().direction(local_y);
   const auto magnitude = [](const AffineVector &v) { return std::hypot(v[0],v[1],v[2]); };
@@ -1191,10 +1230,9 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
   const double margin = 2e-6*std::max(magnitude(x),magnitude(y));
   const double plane_limit = margin*normal_length;
 
-  // Any fixed witnessed point on the source bounds the distance from the
-  // whole target triangle. Intersect those bounds with the GPU search cap.
-  double radius = detail::retopo_transfer_distance;
-  for (const auto &hit : witnesses) {
+  std::array<AffineVector,retopo_uv_probe_count> witness_points;
+  for (size_t i = 0; i < witnesses.size(); ++i) {
+    const auto &hit = witnesses[i];
     AffineVector offset{};
     double total = 0;
     for (size_t k = 0; k < 3; ++k) {
@@ -1203,11 +1241,25 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
       total += hit.barycentric[k];
     }
     for (auto &value : offset) value /= total;
-    radius = std::min(radius,std::max({magnitude(offset),magnitude(query_sub(offset,x)),magnitude(query_sub(offset,y))}));
+    witness_points[i] = offset;
   }
-  radius += margin;
-  const std::array source_corners{source_origin,target_to_source.point(query_point(triangle[1])),
-                                 target_to_source.point(query_point(triangle[2]))};
+  projection.work(retopo_uv_probe_count*retopo_uv_probe_count*8);
+  // Both the local and world query points are narrowed to binary32. Bound
+  // the local rounding after placement, even when translation cancels a
+  // large part of the linear transform.
+  const auto &placement = projection.replacement_metric();
+  const auto &matrix = placement.matrix();
+  double transformed_local_bound = 0;
+  for (size_t axis = 0; axis < 3; ++axis) {
+    const double local_bound = std::max({std::abs(local_origin[axis]),
+        std::abs(local_end_x[axis]),std::abs(local_end_y[axis])});
+    transformed_local_bound += local_bound*std::hypot(matrix[4*axis],matrix[4*axis+1],matrix[4*axis+2]);
+  }
+  const double roundoff = 32*std::numeric_limits<float>::epsilon()*
+      (1+transformed_local_bound+magnitude(placement.point(local_origin))+magnitude(x)+magnitude(y));
+  const double radius = retopo_witness_radius(x,y,witness_points)+margin+roundoff;
+  const std::array source_corners{source_origin,target_to_source.point(local_end_x),
+                                 target_to_source.point(local_end_y)};
   AffineVector low,high;
   const auto &inverse = world_to_source.matrix();
   for (size_t axis = 0; axis < 3; ++axis) {
@@ -1261,6 +1313,26 @@ void check_mtoon_uv_coverage(const std::array<Vec3,3> &triangle,
       if (!footprint.has_interior()) return;
       const auto review = [&](const RetopoUvFootprint &region) {
         if (!region.has_interior()) return;
+        // The difference between squared distance to a fixed source point
+        // and squared orthogonal distance to a feature is convex. A point
+        // closer at every region vertex rules out ownership everywhere in
+        // the region. Use a strict margin for the device's float input.
+        std::array<AffineVector,RetopoUvFootprint::capacity> world_corners;
+        std::array<double,RetopoUvFootprint::capacity> feature_distance;
+        for (size_t k = 0; k < region.count; ++k) {
+          world_corners[k] = target_point(region.corners[k]);
+          const auto offset = residual(region.corners[k]);
+          feature_distance[k] = query_dot(offset,offset);
+        }
+        for (const auto &witness : witness_points) {
+          bool closer = true;
+          for (size_t k = 0; k < region.count && closer; ++k) {
+            const auto delta = query_sub(world_corners[k],witness);
+            const double upper = std::abs(delta[0])+std::abs(delta[1])+std::abs(delta[2]);
+            closer = query_dot(delta,delta)+roundoff*(2*upper+roundoff) < feature_distance[k];
+          }
+          if (closer) return;
+        }
         const auto [near,squared] = closest_feature_witness(region,residual);
         if (squared > radius*radius) return;
         probe(interpolate(near,region.centre(),1./4096));
@@ -1375,7 +1447,7 @@ RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
   // face's side. The three samples determine its UVs; independent edge and
   // centre samples check that one affine triangle can represent that field.
   constexpr float inset = 1.f / 256, near = 1 - 2*inset, middle = (1-inset)/2;
-  constexpr std::array<std::array<float,3>,7> probes{{
+  constexpr std::array<std::array<float,3>,retopo_uv_probe_count> probes{{
       {near,inset,inset}, {inset,near,inset}, {inset,inset,near},
       {inset,middle,middle}, {middle,inset,middle}, {middle,middle,inset},
       {1.f/3,1.f/3,1.f/3}}};
@@ -1504,7 +1576,7 @@ RetopoMToonUv transfer_mtoon_uv(const std::shared_ptr<const Mesh> &target,
         }
         continue;
       }
-      const auto witnesses = std::span(hits).subspan(read,probes.size());
+      const auto witnesses = std::span<const detail::RetopoMatch,retopo_uv_probe_count>(hits.data()+read,probes.size());
       std::array<std::array<double,2>,3> corners;
       for (auto &corner : corners) corner = sample(hits[read++],slot);
       for (size_t axis = 0; axis < 2; ++axis) {

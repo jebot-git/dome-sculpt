@@ -9,6 +9,13 @@ references remain opt-in headless test targets and refuse installation.
 GPU coverage and data-transfer efficiency across the remaining workflows
 still require qualification.
 
+Animated MToon freehand retopology bounds candidate coverage from seven
+GPU-matched source points per patch triangle. Retopology Apply on Arc A770
+took about half as long on generated guides with 8,192, 18,432 and 32,768
+triangles, with byte-identical native output. Production guide performance,
+competing-surface ownership and physical workflow validation remain open.
+[Animated retopology scale evidence](validation/mtoon-retopo-scale-20261204.json)
+
 `cpu-production-config-refused` exercises the production build gate in both
 GPU and headless test builds. It independently rejects CPU configuration
 without the reference opt-in or CTest, and with either desktop or XR enabled.

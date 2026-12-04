@@ -574,16 +574,24 @@ size_t detail::RetopoSurface::visit_bounds(const std::array<double,3> &low,
     used += cost;
     if ((visited++ & 127) == 0) cancel(cancelled);
   };
+  const auto overlaps = [&](const Bounds &box) {
+    return box.lo.x <= high[0] && box.hi.x >= low[0] &&
+           box.lo.y <= high[1] && box.hi.y >= low[1] &&
+           box.lo.z <= high[2] && box.hi.z >= low[2];
+  };
   const auto traverse = [&](const auto &self, int index) -> void {
     step(1);
     const auto &node = tree.nodes[index];
-    if (node.box.lo.x > high[0] || node.box.hi.x < low[0] ||
-        node.box.lo.y > high[1] || node.box.hi.y < low[1] ||
-        node.box.lo.z > high[2] || node.box.hi.z < low[2]) return;
+    if (!overlaps(node.box)) return;
     if (node.left < 0) {
       for (size_t i = node.start; i < node.start + node.count; ++i) {
+        step(1);
+        const auto face = tree.order[i];
+        Bounds box;
+        for (size_t k = 0; k < 3; ++k) box.add(tree.point(face,k));
+        if (!overlaps(box)) continue;
         step(96);
-        visit(tree.order[i]);
+        visit(face);
       }
       return;
     }

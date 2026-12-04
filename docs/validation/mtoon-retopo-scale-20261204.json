@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-04",
+  "baseline": "72e38c30e14456a8ff808dd56bf8060b9407d6f7",
+  "release": {
+    "backend": "oneAPI Level Zero",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "arc_a770_apply_seconds": {
+    "method": "Time publish_retopology on three fresh copies of the input scene per case and executable, using the existing persistent SYCL cache. Guide construction, project Save and file comparison are outside the timed interval. Each Release executable uses the same native benchmark entry point and GPU.",
+    "fixture": "A 1 m square regular source grid has linear authored UVs, the MToon 1.0 animation mask and bindings from the animated texture-set test, and two 128 px texture sets. The target patch is a centered 0.72 m square grid. Both are triangulated with a consistent diagonal. For the bent case both grids sample z = 0.045 * (x*x + y*y).",
+    "cases": [
+      {
+        "guide": "flat",
+        "guide_triangles": 8192,
+        "patch_triangles": 72,
+        "baseline_samples": [0.40567, 0.347983, 0.349986],
+        "current_samples": [0.2591, 0.190968, 0.196508],
+        "baseline_median": 0.349986,
+        "current_median": 0.196508,
+        "identical_project_sha256": "94dafd52ff10fe7e27b09486a66dd1f784d84211e279dc3f985291f25d5b7333"
+      },
+      {
+        "guide": "bent",
+        "guide_triangles": 18432,
+        "patch_triangles": 32,
+        "baseline_samples": [2.80952, 2.74089, 2.73116],
+        "current_samples": [1.34587, 1.28601, 1.27865],
+        "baseline_median": 2.74089,
+        "current_median": 1.28601,
+        "identical_project_sha256": "b36e725203e916b8a1816e7419f42531d670be04796b476872471f984581cd9a"
+      },
+      {
+        "guide": "flat",
+        "guide_triangles": 32768,
+        "patch_triangles": 128,
+        "baseline_samples": [1.33872, 1.26346, 1.27252],
+        "current_samples": [0.700812, 0.630539, 0.631711],
+        "baseline_median": 1.27252,
+        "current_median": 0.631711,
+        "identical_project_sha256": "45e8da66d4b9adcac62a525e71e5b67b8cc88ed5c07da05b5bac6a88737d6dc8"
+      }
+    ]
+  },
+  "validation": {
+    "animated_texture_set_checks": {"Arc A770": 283, "UHD 770": 283, "scoped host ASan/UBSan on Arc A770": 283},
+    "native_files_identical_to_baseline_on_both_gpus_and_scoped_sanitizer": 39,
+    "host_sanitizer_units": ["src/mesh-processing.cpp", "src/retopo-authoring.cpp", "tests/mtoon-render.cpp"],
+    "leak_sanitizer": "The Level Zero adapter suppression accounts for 4160 bytes across 30 allocations.",
+    "selected_ctest_on_uhd_770": {
+      "passed": 11,
+      "scope": "Retopology authoring, triangle remesh, retained texture sets on plain and affine guides, and five imported MToon material cases."
+    },
+    "nested_dome_d_wayland": {
+      "passed": 7,
+      "scope": "Universal menu Cancel, compositor-delivered placement, Apply, ordered Save, animated UV persistence, Undo and Close. The compositor uses zink on Arc A770 and the app uses Level Zero on UHD 770. The Xvfb host lacks DRI3 swapchain presentation."
+    },
+    "synthetic_openxr_on_uhd_770": {
+      "passed": 17,
+      "scope": "Hardware stereo and the OpenXR loader with scripted controller Apply, focus recovery, ordered Save and exit with an unconfirmed draft."
+    }
+  },
+  "remaining": "Competing source features still use targeted GPU samples. Performance on production meshes, physical headset acceptance, and positive AMD and NVIDIA execution remain open."
+}
