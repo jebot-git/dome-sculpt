@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-04",
+  "baseline": "7e1d279209f50a942da73511133682cf861ced99",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "operation": "Standard and Editable VRM 1.0 export of a rotated and translated original source instance with uniform sizes 0.625 and 1.75. The native project and the Editable archive preserve the original scale and immutable source. The portable graph moves the uniform scale into model coordinates, which avoids applying it again to spring calculations in consumers.",
+  "fixture": "Two original skins with different authored inverse binds, a rigid attachment, position morphs, independent UVs, an explicit center-space spring, sphere and capsule colliders, bone-local look-at offset, and roll, aim and rotation constraints. The active spring joint inherits default stiffness in the input and carries nonzero gravity and hit radius.",
+  "native": {
+    "test": "vrm1-physics-scale",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "maximum_cgltf_world_corner_error_metres": 1.88634e-7,
+    "baseline_control": "The preceding vrm1-export.cpp refuses the smaller avatar at the former scaled/sheared placement check.",
+    "regressions_passed": 8,
+    "regression_scope": "Original VRM1 export and replay, FileJob cancellation and retry, retained skinned accessories, retopology and material UV repack against original VRM1 joints, synthetic OpenXR attachment and skinning, and the scaled physics export.",
+    "scoped_host_sanitizers": "ASan and UBSan on the two changed product translation units and the native test. The generated files match Release byte for byte. LeakSanitizer suppressed 1664 bytes in 12 allocations from the Level Zero adapter."
+  },
+  "independent_consumer": {
+    "three_vrm_version": "3.6.1",
+    "three_version": "0.180.0",
+    "validator_version": "2.0.0-dev.3.10",
+    "fixture": "Run tests/vrm1-physics-runtime.mjs with the --physics-scale output directory. Resolve its pinned npm dependencies beside a copy of the script in a temporary directory. The headless image stub permits the loader to read the original material references during the geometry and physics checks.",
+    "scale_cases": 4,
+    "frames_per_case": 144,
+    "maximum_tail_error_metres": 9.6966394074477e-8,
+    "maximum_constraint_rotation_error_radians": 4.2146848510894035e-8,
+    "independent_contacts": "Matching direction and scaled penetration for one interior contact on each collider shape in every case.",
+    "khronos_validator": "Zero errors. The rotated unit-scale control and all four outputs have the same seven warnings for extensions and skinned-node hierarchy/transforms.",
+    "official_schemas": "40 VRM 1.0, MToon, SpringBone and node constraint instances, including the unit-scale control, with zero errors and local reference-resolution controls."
+  },
+  "frontends": {
+    "nested_dome_d_wayland": "Five checks, including universal Close in the chooser and exact Standard VRM output. DomeD compositor uses zink on Arc A770, and the app uses oneAPI on UHD 770. The Xvfb host lacks DRI3 swapchain presentation.",
+    "synthetic_openxr_arc_a770": "Four checks. Hardware stereo with balanced image ownership, controller Files menu Editable VRM export, exact output bytes and exact ordered native Save. 39 stereo submissions."
+  },
+  "portable_sha256": {
+    "reference.vrm": "dab32415b492fd9a9dcd39baf3d4a394facfc27670035295bda2c86a2bc4b723",
+    "smaller.vrm": "bc7497e2226671c8ddc526366745c5fb40db739e695b361bf6d6162ba1e47872",
+    "larger.vrm": "16b626f982576b3acb2788ae2d272429921cac067b2cc927294447d722854ac4",
+    "smaller-editable.vrm": "47d98432e43b591c7fe2fef2bae177f79969a8593f8cdb8f82e45cf8f70981c6",
+    "larger-editable.vrm": "27a9c62078f8dc8f2ddd555a7ad247bbe487a3c52de9bb4d215a3b130bfddf4b"
+  },
+  "remaining": "Native physics preview and authoring, fitted or posed constraint frames, nonuniform or reflected physics placement, other consumers, and a physical XR export session."
+}

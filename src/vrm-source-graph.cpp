@@ -11,6 +11,8 @@
 #include "dome/humanoid-creator.hpp"
 #include "bone-metadata.hpp"
 #include "source-node-extras.hpp"
+#include <bit>
+#include <limits>
 #include <set>
 namespace dome::detail {
 namespace {
@@ -49,6 +51,82 @@ Json prefix_key(const std::vector<SceneGroup> &prefix) {
                       {"parent", g.parent},
                       {"local", group_local_matrix(g).matrix()}});
   return result;
+}
+
+float scale_coordinate(double value, double scale) {
+  const double result = value * scale;
+  require(std::isfinite(result) && std::abs(result) <= std::numeric_limits<float>::max(),
+          "scaled model coordinate exceeds FLOAT range");
+  const float rounded = float(result);
+  require(rounded != 0 || value == 0, "scaled model coordinate underflows FLOAT");
+  return rounded;
+}
+
+// Change units in the emitted model, leaving the authoring graph and GPU
+// geometry untouched. A uniform change of basis scales position streams and
+// the translation of each local matrix, including inverse bind matrices.
+void convert_model_units(GltfDocument &doc, size_t first_node, double scale,
+                         const std::function<bool()> &cancelled) {
+  auto &j = doc.json;
+  auto &nodes = j.at("nodes");
+  for (size_t i = first_node; i < nodes.size(); ++i) {
+    stop(cancelled);
+    auto &node = nodes[i];
+    if (node.contains("matrix")) {
+      auto &matrix = node.at("matrix");
+      for (size_t axis = 0; axis < 3; ++axis)
+        matrix.at(12 + axis) = scale_coordinate(matrix.at(12 + axis).get<double>(), scale);
+    }
+    if (node.contains("translation"))
+      for (auto &value : node.at("translation"))
+        value = scale_coordinate(value.get<double>(), scale);
+    if (node.contains("extras"))
+      if (auto length = bone_length_record(node.at("extras")))
+        write_bone_length(node, scale_coordinate(*length, scale));
+  }
+
+  auto scale_accessor = [&](size_t id, const char *type, size_t stride, size_t component) {
+    stop(cancelled);
+    auto &accessor = j.at("accessors").at(id);
+    const auto &view = j.at("bufferViews").at(accessor.at("bufferView").get<size_t>());
+    const auto offset = view.value("byteOffset", size_t(0));
+    const auto count = accessor.at("count").get<size_t>();
+    auto &data = doc.binary;
+    require(accessor.at("componentType") == 5126 && accessor.at("type") == type &&
+                !accessor.contains("sparse") && accessor.value("byteOffset", 0) == 0 &&
+                view.at("buffer") == 0 && view.value("byteStride", stride) == stride &&
+                offset <= data.size() && count <= (data.size() - offset) / stride &&
+                view.at("byteLength") == count * stride,
+            "scaled model requires its native packed FLOAT accessor");
+    for (size_t i = 0; i < count; ++i) {
+      if ((i & 4095) == 0) stop(cancelled);
+      for (size_t axis = 0; axis < 3; ++axis) {
+        const auto at = offset + i * stride + (component + axis) * 4;
+        uint32_t bits = 0;
+        for (size_t byte = 0; byte < 4; ++byte) bits |= uint32_t(data[at + byte]) << (8 * byte);
+        bits = std::bit_cast<uint32_t>(scale_coordinate(std::bit_cast<float>(bits), scale));
+        for (size_t byte = 0; byte < 4; ++byte) data[at + byte] = uint8_t(bits >> (8 * byte));
+      }
+    }
+    for (const char *key : {"min", "max"})
+      if (accessor.contains(key))
+        for (auto &value : accessor.at(key)) value = scale_coordinate(value.get<double>(), scale);
+  };
+
+  std::set<size_t> positions, binds;
+  for (const auto &mesh : j.at("meshes")) {
+    stop(cancelled);
+    for (const auto &part : mesh.at("primitives")) {
+      positions.insert(part.at("attributes").at("POSITION").get<size_t>());
+      if (part.contains("targets"))
+        for (const auto &target : part.at("targets"))
+          if (target.contains("POSITION")) positions.insert(target.at("POSITION").get<size_t>());
+    }
+  }
+  if (j.contains("skins"))
+    for (const auto &skin : j.at("skins")) binds.insert(skin.at("inverseBindMatrices").get<size_t>());
+  for (auto id : positions) scale_accessor(id, "VEC3", 12, 0);
+  for (auto id : binds) scale_accessor(id, "MAT4", 64, 12);
 }
 } // namespace
 bool native_vrm_texture_set_accessory(const ObjectSurface &object) noexcept {
@@ -289,7 +367,8 @@ VrmSourceGraph vrm_source_graph(const std::vector<ObjectSurface> &objects,
 }
 std::vector<int> emit_vrm_source_graph(
     GltfDocument &doc, const std::vector<ObjectSurface> &objects,
-    const VrmSourceGraph &graph, const std::function<bool()> &cancelled,std::vector<int> *metadata_nodes) {
+    const VrmSourceGraph &graph, const std::function<bool()> &cancelled,
+    std::vector<int> *metadata_nodes, double model_units_scale) {
   auto &j = doc.json;
   const auto &asset = *graph.model->asset;
   require(objects.size() == doc.objects.size(),
@@ -350,6 +429,10 @@ std::vector<int> emit_vrm_source_graph(
     }
     if (g.source_placement)
       root = matrix(root, g.source_placement->local(), g.name + " original");
+  }
+  if (model_units_scale != 1) {
+    const auto inverse = scale_coordinate(1, 1 / model_units_scale);
+    root = attach(root, {{"name", "VRM model units"}, {"scale", {inverse, inverse, inverse}}});
   }
   const int avatar_root = root;
   root = attach(root, {{"name", "Original VRM shared source graph"}});
@@ -551,6 +634,8 @@ std::vector<int> emit_vrm_source_graph(
     if (!objects[i].deformation || !objects[i].deformation->skin)continue;
     remap_skin(emitted, a.source_joint_nodes);
   }
+  if (model_units_scale != 1)
+    convert_model_units(doc, size_t(avatar_root + 1), model_units_scale, cancelled);
   return nodes;
 }
 } // namespace dome::detail

@@ -3582,6 +3582,7 @@ if(BUILD_TESTING)
   target_include_directories(dome-sculpt-vrm1-source-export-test PRIVATE src third_party/cgltf)
   target_link_libraries(dome-sculpt-vrm1-source-export-test PRIVATE dome-sculpt-core)
   add_test(NAME vrm1-source-export COMMAND dome-sculpt-vrm1-source-export-test --selftest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-source-export)
+  add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
   add_test(NAME vrm1-retained-skinned-accessory COMMAND dome-sculpt-vrm1-source-export-test
     --retained-skinned-accessory ${CMAKE_CURRENT_BINARY_DIR}/vrm1-retained-skinned-accessory)
   set_tests_properties(vrm1-retained-skinned-accessory PROPERTIES TIMEOUT 300)

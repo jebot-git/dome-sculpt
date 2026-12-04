@@ -30,6 +30,57 @@ void stop(const VrmExportOptions &o) {
   if (o.cancelled && o.cancelled())
     throw std::runtime_error("VRM1 export cancelled");
 }
+double physics_model_scale(std::span<const SceneGroup> prefix) {
+  AffineTransform placement;
+  for (const auto &group : prefix)
+    placement = placement * group_local_matrix(group);
+  require(placement.orientation() == AffineOrientation::Preserving,
+          "reflected native physics placement needs an exact handedness adapter");
+  const auto &m = placement.matrix();
+  const double scale = std::hypot(m[0], m[1], m[2]);
+  for (size_t a = 0; a < 3; ++a)
+    for (size_t b = a; b < 3; ++b) {
+      double dot = 0;
+      for (size_t k = 0; k < 3; ++k)
+        dot += (m[a * 4 + k] / scale) * (m[b * 4 + k] / scale);
+      require(std::abs(dot - double(a == b)) < 1e-6,
+              "native physics placement must have uniform positive scale without shear");
+    }
+  return std::abs(scale - 1) < 1e-6 ? 1 : scale;
+}
+
+void convert_physics_units(J &extensions, double scale, const VrmExportOptions &options) {
+  auto multiply = [scale](J &value) { value = value.get<double>() * scale; };
+  auto &avatar = extensions.at("VRMC_vrm");
+  if (avatar.contains("lookAt") && avatar.at("lookAt").contains("offsetFromHeadBone"))
+    for (auto &value : avatar.at("lookAt").at("offsetFromHeadBone")) multiply(value);
+  if (!extensions.contains("VRMC_springBone")) return;
+  auto &spring = extensions.at("VRMC_springBone");
+  if (spring.contains("colliders"))
+    for (auto &collider : spring.at("colliders")) {
+      stop(options);
+      auto &shape = collider.at("shape");
+      auto &data = shape.at(shape.contains("sphere") ? "sphere" : "capsule");
+      multiply(data.at("radius"));
+      for (auto &value : data.at("offset")) multiply(value);
+      if (data.contains("tail"))
+        for (auto &value : data.at("tail")) multiply(value);
+    }
+  if (spring.contains("springs"))
+    for (auto &chain : spring.at("springs")) {
+      auto &joints = chain.at("joints");
+      for (size_t i = 0; i < joints.size(); ++i) {
+        stop(options);
+        auto &joint = joints.at(i);
+        // The last joint supplies the endpoint. Other joints may use the
+        // specification's implicit stiffness of 1 in the original model.
+        if (i + 1 < joints.size() && !joint.contains("stiffness")) joint["stiffness"] = 1.;
+        for (const char *name : {"stiffness", "hitRadius", "gravityPower"})
+          if (joint.contains(name)) multiply(joint.at(name));
+      }
+    }
+}
+
 bool painted(const Image &image) {
   for (size_t p = 0; p < image.rgba.size(); p += 4)
     if (image.rgba[p])
@@ -490,26 +541,9 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   for (const auto &node : original.at("nodes"))
     constraints |= node.contains("extensions") &&
                    node.at("extensions").contains("VRMC_node_constraint");
-  if (constraints || original.at("extensions").contains("VRMC_springBone")) {
-    AffineTransform placement;
-    for (const auto &group : graph.prefix)
-      placement = placement * group_local_matrix(group);
-    const auto &m = placement.matrix();
-    for (size_t a = 0; a < 3; ++a)
-      for (size_t b = 0; b < 3; ++b) {
-        double dot = 0;
-        for (size_t k = 0; k < 3; ++k)
-          dot += m[a * 4 + k] * m[b * 4 + k];
-        require(std::abs(dot - double(a == b)) < 1e-6,
-                "scaled/sheared native physics placement needs a typed "
-                "radius/frame adapter");
-      }
-    require(
-        placement.orientation() == AffineOrientation::Preserving,
-        "reflected native physics placement needs an exact handedness adapter");
-  }
-  if (graph.fitted_rest &&
-      (constraints || original.at("extensions").contains("VRMC_springBone")))
+  const bool physics = constraints || original.at("extensions").contains("VRMC_springBone");
+  const double model_scale = physics ? physics_model_scale(graph.prefix) : 1;
+  if (graph.fitted_rest && physics)
     throw std::invalid_argument("VRM1 export: spring/constraint REST changes "
                                 "require an exact typed runtime adapter");
   if (constraints)
@@ -525,7 +559,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   auto &binary = document.binary;
   Vrm1IdentityMap identities;
   identities.nodes =
-      emit_vrm_source_graph(document, objects, graph, options.cancelled);
+      emit_vrm_source_graph(document, objects, graph, options.cancelled, nullptr, model_scale);
   identities.surfaces.resize(asset.nodes.size());
   identities.materials.resize(original.value("materials", J::array()).size());
   auto budget = [&] {
@@ -1289,6 +1323,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     look["offsetFromHeadBone"] = mapped;
   }
   auto extensions = remap_vrm1_metadata(source, identities, options.cancelled);
+  if (model_scale != 1) convert_physics_units(extensions, model_scale, options);
   for (auto &extension : extensions.items())
     j["extensions"][extension.key()] = std::move(extension.value());
   remap_vrm1_constraints(j, source, identities, options.cancelled);
@@ -1408,6 +1443,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     j["extensionsRequired"] = original.at("extensionsRequired");
   if (original.contains("extras"))
     j["extras"] = original.at("extras");
+  if (model_scale != 1) validate_vrm1_metadata(j, options.cancelled, true);
   report.meshes = objects.size();
   report.joints = joints.size();
   report.materials = j["materials"].size();

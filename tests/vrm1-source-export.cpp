@@ -212,7 +212,8 @@ import_fixture::Fixture metadata_source() {
   f.j["extensionsUsed"].push_back("VRMC_node_constraint");
   return f;
 }
-void independent(const Scene &scene, const std::filesystem::path &output) {
+void independent(const Scene &scene, const std::filesystem::path &output,
+                 double model_scale = 1) {
   cgltf_options options{};
   cgltf_data *raw = nullptr;
   check(cgltf_parse_file(&options, output.c_str(), &raw) ==
@@ -334,13 +335,15 @@ void independent(const Scene &scene, const std::filesystem::path &output) {
         check(cgltf_accessor_read_float(node.skin->inverse_bind_matrices, j,
                                         actual.data(), 16),
               "Current bone-aligned IBM accessor independently decodes");
+        if (model_scale != 1)
+          for (size_t axis = 0; axis < 3; ++axis)
+            wanted[12 + axis] = float(wanted[12 + axis] * model_scale);
         check(std::equal(actual.begin(), actual.end(), wanted.begin(),
                          [](float x, float y) {
                            return std::bit_cast<uint32_t>(x) ==
                                   std::bit_cast<uint32_t>(y);
                          }),
-              "Each original skin retains exact IBM float bits; unweighted "
-              "closure is explicit identity");
+              "Each original skin retains its own inverse binds in the emitted model units");
       }
     }
     for (size_t c = 0; c < count; ++c) {
@@ -405,6 +408,122 @@ void independent(const Scene &scene, const std::filesystem::path &output) {
   check(emitted["extensions"]["VRMC_vrm"]["specVersion"] == "1.0" &&
             !emitted["extensions"].contains("VRM"),
         "Output preserves actual VRM1 version without legacy relabel");
+}
+
+void physics_scale_export(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &spring = fixture.j.at("extensions").at("VRMC_springBone");
+  auto &colliders = spring.at("colliders");
+  const auto head = colliders.at(0).at("node");
+  colliders.push_back({{"node", head}, {"shape", {{"capsule",
+      {{"offset", {.03, -.02, .08}}, {"tail", {-.04, .07, .12}}, {"radius", .023}}}}}});
+  spring.at("colliderGroups").at(0).at("colliders").push_back(1);
+  auto &joints = spring.at("springs").at(0).at("joints");
+  auto &active = joints.at(0);
+  active.erase("stiffness");
+  active["hitRadius"] = .013;
+  active["gravityPower"] = .31;
+  const auto input = out / "spring-source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  check(doc.wait_asset() && doc.frame().state->error.empty(), "Document imports the spring avatar");
+  const auto before = doc.copy_scene().encode();
+  const auto scene = doc.copy_scene();
+  const auto identity = detail::source_rig_instance(scene, scene.active());
+  check(bool(identity), "Resizing targets the original avatar instance");
+  const auto instance = identity->source_instance;
+  auto scaled_number = [](const J &actual, const J &original, double scale) {
+    return std::abs(actual.get<double>() - original.get<double>() * scale) < 1e-7;
+  };
+  auto scaled_vector = [&](const J &actual, const J &original, double scale) {
+    return actual.size() == 3 && original.size() == 3 &&
+        scaled_number(actual.at(0), original.at(0), scale) &&
+        scaled_number(actual.at(1), original.at(1), scale) &&
+        scaled_number(actual.at(2), original.at(2), scale);
+  };
+  for (const float scale : {1.f, .625f, 1.75f}) {
+    doc.edit_scene("Resize original avatar", [instance, scale](Scene &work, const std::function<bool()> &) {
+      auto &placement = work.group(instance).transform;
+      placement.scale = scale;
+      placement.position = {.23f, -.19f, .11f};
+      placement.orientation = {0, 0, .6f, .8f};
+    });
+    const auto path = out / (scale == 1 ? "reference" : scale < 1 ? "smaller" : "larger");
+    doc.save_async(path.string() + ".dsculpt").get();
+    check(doc.wait_asset() && doc.frame().state->error.empty(), "Avatar placement publishes before ordered Save");
+    const auto resized = doc.copy_scene();
+    const auto saved = resized.encode();
+    check(Scene::load(path.string() + ".dsculpt").encode() == saved && saved != before,
+          "Ordered Save retains the scaled native scene before export");
+    if (scale == 1) {
+      doc.export_asset(path.string() + ".vrm", AssetExportFormat::Avatar).get();
+      check(doc.undo() && doc.copy_scene().encode() == before, "Rigidly placed reference restores exactly");
+      continue;
+    }
+    const auto selected = resized.preview_surfaces();
+    std::vector<uint64_t> ids;
+    for (const auto &part : selected) ids.push_back(part.id);
+    const auto portable_owner = detail::emission_export_subset(resized, ids).encode();
+    for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+      const bool editable = format != AssetExportFormat::Avatar;
+      const auto target = path.string() + (editable ? "-editable.vrm" : ".vrm");
+      doc.export_asset(target, format).get();
+      independent(resized, target, scale);
+      const auto emitted = json(target);
+      detail::validate_vrm1_metadata(emitted, {}, true);
+      const auto &extensions = emitted.at("extensions");
+      const auto &current = extensions.at("VRMC_springBone");
+      const auto &seen_sphere = current.at("colliders").at(0).at("shape").at("sphere");
+      const auto &seen_capsule = current.at("colliders").at(1).at("shape").at("capsule");
+      const auto &source_sphere = colliders.at(0).at("shape").at("sphere");
+      const auto &source_capsule = colliders.at(1).at("shape").at("capsule");
+      check(scaled_vector(seen_sphere.at("offset"), source_sphere.at("offset"), scale) &&
+                scaled_number(seen_sphere.at("radius"), source_sphere.at("radius"), scale) &&
+                scaled_vector(seen_capsule.at("offset"), source_capsule.at("offset"), scale) &&
+                scaled_vector(seen_capsule.at("tail"), source_capsule.at("tail"), scale) &&
+                scaled_number(seen_capsule.at("radius"), source_capsule.at("radius"), scale),
+            "Sphere and capsule lengths use the new model units");
+      const auto &chain = current.at("springs").at(0);
+      const auto &first = chain.at("joints").at(0);
+      const auto &last = chain.at("joints").at(1);
+      check(scaled_number(first.at("stiffness"), 1., scale) &&
+                scaled_number(first.at("gravityPower"), active.at("gravityPower"), scale) &&
+                scaled_number(first.at("hitRadius"), active.at("hitRadius"), scale) &&
+                first.at("gravityDir") == active.at("gravityDir") &&
+                last.at("dragForce") == joints.at(1).at("dragForce") && !last.contains("stiffness"),
+            "Active spring forces and default stiffness scale while direction and drag retain their units");
+      const auto &vrm = extensions.at("VRMC_vrm");
+      const auto &look = vrm.at("lookAt");
+      const auto &old_look = fixture.j.at("extensions").at("VRMC_vrm").at("lookAt");
+      const auto new_head = vrm.at("humanoid").at("humanBones").at("head").at("node");
+      check(scaled_vector(look.at("offsetFromHeadBone"), old_look.at("offsetFromHeadBone"), scale) &&
+                look.at("rangeMapHorizontalInner") == old_look.at("rangeMapHorizontalInner") &&
+                chain.at("center") == new_head && current.at("colliders").at(1).at("node") == new_head,
+            "Look-at lengths, angular ranges and spring node identities survive conversion");
+      if (editable) {
+        const auto restored = extract_native_authoring(bytes(target));
+        check(restored && restored->encode() == portable_owner,
+              "Editable VRM restores the exact authored group and original physics");
+      }
+    }
+    check(doc.copy_scene().encode() == saved && doc.undo() && doc.copy_scene().encode() == before,
+          "Both exports leave the authored scene exact and Undo restores its placement");
+  }
+  auto unsupported = doc.copy_scene();
+  unsupported.group(instance).affine_edit = std::make_shared<const NativeAffineEdit>(
+      AffineTransform(std::array<double, 16>{1,0,0,0, 0,2,0,0, 0,0,1,0, 0,0,0,1}));
+  const auto output = out / "larger.vrm";
+  const auto previous = bytes(output);
+  bool refused = false;
+  try { export_vrm(unsupported.preview_surfaces(), output); }
+  catch (const std::invalid_argument &error) {
+    refused = std::string_view(error.what()).find("uniform positive scale") != std::string_view::npos;
+  }
+  check(refused && bytes(output) == previous, "Nonuniform placement preserves the previous portable file");
 }
 void spatial_bone_accessory(const std::filesystem::path &out, const Scene &original,
                             const std::filesystem::path &source, uint64_t accessory) {
@@ -1918,6 +2037,11 @@ void bone_accessory(const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   if (argc < 3)
     return 2;
+  if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
+    physics_scale_export(argv[2]);
+    std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--linked-retopology") {
     linked_retopology(argv[2]);
     std::cout << "PASS original-joint retopology reapply\n";

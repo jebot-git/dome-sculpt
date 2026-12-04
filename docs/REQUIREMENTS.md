@@ -4501,6 +4501,14 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Standard and Editable VRM 1.0 now carry spring bones and node constraints
+through positive uniform avatar resizing. The detached exporter changes
+portable model units and retains the original authoring state. Independent
+geometry, spring and collider playback, schema validation and both frontend
+export paths pass. Native spring/constraint preview, reauthoring after rest
+changes, and reflected or nonuniform physics placement remain open.
+[VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
+
 1. Integrate the existing import/retopology/rig/deformation kernels into complete
    desktop/XR workflows and continue remeshing/baking, masks/symmetry/resolution,
    local meshing and durable editable topology. Preserve the implemented sculpt

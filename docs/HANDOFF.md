@@ -12,6 +12,18 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 4
 
+Standard and Editable VRM 1.0 now export existing avatars with spring bones
+or node constraints after uniform resizing. Export converts the portable
+mesh, morph deltas, node translations and inverse binds into the resized
+model units. Spring radii, forces, collider endpoints and the head-local
+look-at offset use those units. Draft and saved projects retain their original
+authoring data, and Editable VRM reopens that data exactly. Three-vrm
+reproduces spring, collider and all three constraint behaviors at both
+tested sizes. Nested DomeD and synthetic OpenXR export the same files as
+the Document worker. Reflected or nonuniform physics placement and native
+physics preview remain open.
+[VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
+
 Dome Sculpt now requires hardware OpenGL and an available GPU for the
 selected compute backend. ONEAPI is the default. CUDA and ROCm remain
 explicit build choices. Desktop and OpenXR refuse software OpenGL or missing

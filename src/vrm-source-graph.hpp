@@ -32,5 +32,6 @@ VrmSourceGraph vrm_source_graph(const std::vector<ObjectSurface> &,
 std::vector<int> emit_vrm_source_graph(GltfDocument &,
                                        const std::vector<ObjectSurface> &,
                                        const VrmSourceGraph &,
-                                       const std::function<bool()> &,std::vector<int> *metadata_nodes=nullptr);
+                                       const std::function<bool()> &,std::vector<int> *metadata_nodes=nullptr,
+                                       double model_units_scale=1);
 } // namespace dome::detail
