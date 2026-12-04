@@ -5681,6 +5681,8 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME isotropic-imported-polygon-colours COMMAND dome-sculpt-texture-set-source-export-test
     --imported-polygon-colour-remesh ${CMAKE_CURRENT_BINARY_DIR}/isotropic-imported-polygon-colours)
+  add_test(NAME isotropic-overlapping-polygon-colours COMMAND dome-sculpt-texture-set-source-export-test
+    --overlapping-polygon-colour-remesh ${CMAKE_CURRENT_BINARY_DIR}/isotropic-overlapping-polygon-colours)
   foreach(case painted tinted unprepared mixed-hdr mixed-ldr resize)
     add_test(NAME retopology-imported-mtoon-${case} COMMAND dome-sculpt-texture-set-source-export-test
       --imported-mtoon ${CMAKE_CURRENT_BINARY_DIR}/retopology-imported-mtoon-${case} ${case})

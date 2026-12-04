@@ -162,14 +162,16 @@ void painted_chart_seam(const std::filesystem::path &output){
  expect(Scene::load(file).encode()==detached.encode(),"The projected HDR atlas saves and cold-opens with its native layers and Bake");
 }
 
-void corner_colours(const std::filesystem::path &output, bool reflected) {
+void corner_colours(const std::filesystem::path &output, bool reflected, bool overlapping_uvs=false) {
   Mesh rectangle;
   rectangle.positions={{-.12f,-.08f,0},{.12f,-.08f,0},{.12f,.08f,0},{-.12f,.08f,0}};
   rectangle.normals.assign(4,{0,0,1});
   rectangle.uv={{.125f,.125f},{.875f,.125f},{.875f,.875f},{.125f,.875f}};
   rectangle.indices={0,1,2,0,2,3};
+  const auto strict_topology=PolygonMesh::from_triangles(rectangle);
+  if (overlapping_uvs) rectangle.uv[3]=rectangle.uv[1];
   auto authority=std::make_shared<PolygonAuthority>();
-  authority->topology=PolygonMesh::from_triangles(rectangle);
+  authority->topology=overlapping_uvs?PolygonMesh::from_triangles(rectangle):strict_topology;
   const auto original_mesh=authority->topology.triangulate();
   const auto rgba=[](Vec3 p, bool upper){
     return PolygonRgba{upper?.8f:.2f,.5f+2*p.x,.5f+3*p.y,upper?.9f:.35f};
@@ -187,15 +189,18 @@ void corner_colours(const std::filesystem::path &output, bool reflected) {
   object.mesh_active=true;
   object.material.alpha=Material::AlphaMode::Blend;
   PaintSurfaceOptions options;
+  if (reflected || overlapping_uvs) options.policy=PaintUvPolicy::PolygonAuthored;
   if (reflected) {
-    options.policy=PaintUvPolicy::PolygonAuthored;
     object.affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(
         std::array<double,16>{-1.1,.07,0,0, .13,.9,0,0, 0,0,1,0, .21,0,0,1}));
   }
   constexpr uint32_t resolution=128;
-  object.painted=std::make_shared<PaintedMesh>(original_mesh.mesh,resolution);
-  if (reflected)
+  object.painted=std::make_shared<PaintedMesh>(strict_topology.triangulate().mesh,resolution);
+  if (reflected || overlapping_uvs)
     object.painted=polygon_paint_geometry(*object.painted,original_mesh.mesh,options);
+  if (overlapping_uvs)
+    expect(object.painted->surface_diagnostics().linked_texels>4000,
+           "Native polygon paint shares its editable pixels across mirrored UVs");
   Brush brush;
   brush.normal={0,0,1};
   brush.radius=.22f;
@@ -212,7 +217,7 @@ void corner_colours(const std::filesystem::path &output, bool reflected) {
   bake.maps.emission={resolution,resolution,std::vector<uint8_t>(4*resolution*resolution,0)};
   object.painted->install_bake(std::move(bake));
   const auto before=scene.encode();
-  const auto stem=output/(reflected?"corners-affine":"corners-plain");
+  const auto stem=output/(overlapping_uvs?"corners-overlap":reflected?"corners-affine":"corners-plain");
   scene.save(stem.string()+"-source.dsculpt");
   Document document;
   document.replace(scene.snapshot());
@@ -282,6 +287,34 @@ void corner_colours(const std::filesystem::path &output, bool reflected) {
   std::sort(ordered.begin(),ordered.end());
   std::sort(exported.begin(),exported.end());
   expect(exported==ordered,"Standard GLB retains every output corner colour and alpha exactly");
+  if (overlapping_uvs) {
+    auto bake_only=scene.snapshot();
+    auto topology=std::make_shared<PolygonAuthority>(*authority);
+    topology->colors.reset();
+    bake_only.active().polygon=topology;
+    const PaintedMesh empty(strict_topology.triangulate().mesh,resolution);
+    bake_only.active().painted=polygon_paint_geometry(empty,original_mesh.mesh,options);
+    bake_only.active().painted->install_bake(*object.painted->baked());
+    create_triangle_remesh(bake_only,50);
+    const auto &projected=*bake_only.active().painted;
+    expect(projected.layers().size()==1 &&
+           std::ranges::none_of(projected.layers().front().tiles,[](const auto &tile){return bool(tile);}) &&
+           projected.baked() &&
+           projected.baked()->coverage==target.painted->baked()->coverage &&
+           projected.baked()->maps.color.rgba==target.painted->baked()->maps.color.rgba,
+           "Native Bake alone survives shared-UV remeshing without corner colours or authored layers");
+
+    auto unpaintable=scene.snapshot();
+    rectangle.uv[3]=rectangle.uv[0];
+    auto collapsed=std::make_shared<PolygonAuthority>();
+    collapsed->topology=PolygonMesh::from_triangles(rectangle);
+    unpaintable.active().polygon=collapsed;
+    unpaintable.active().painted=polygon_paint_geometry(*object.painted,collapsed->topology.triangulate().mesh,options);
+    const auto invalid=unpaintable.encode();
+    expect(unpaintable.active().painted->surface_diagnostics().unpaintable_uv_faces.size()==1 &&
+           rejected([&]{create_triangle_remesh(unpaintable,50);}) && unpaintable.encode()==invalid,
+           "An unpaintable UV face refuses remesh without discarding the other face's paint");
+  }
 }
 }
 int main(int argc,char **argv)try{
@@ -293,6 +326,7 @@ int main(int argc,char **argv)try{
  painted_chart_seam(out);
  corner_colours(out,false);
  corner_colours(out,true);
+ corner_colours(out,true,true);
  expect(legacy_remesh_main()==0,"Unchanged complete triangle kernel regression still passes");
  std::cout<<"STAGE shaped"<<std::endl;auto source=shaped(1);auto exact=source.encode();std::cout<<"STAGE Document ctor"<<std::endl;Document doc;std::cout<<"STAGE replace"<<std::endl;doc.replace(source.snapshot());std::cout<<"STAGE controls"<<std::endl;
  doc.begin_triangle_remesh();doc.edit_triangle_edge(140);expect(doc.frame().state->controls.parameter==VrParameter::TriangleEdge&&doc.copy_scene().encode()==exact&&!doc.frame().state->dirty,"Continuous native controls stage physical edge length without editing the scene");doc.end_triangle_remesh(false);expect(doc.copy_scene().encode()==exact,"Native Cancel leaves exact original source/history");

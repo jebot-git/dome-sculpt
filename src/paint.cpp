@@ -2391,9 +2391,11 @@ bool detail::TextureSetPaintAccess::has_authored_layers(const PaintedMesh &paint
 }
 bool detail::TextureSetPaintAccess::remesh_native_grid(const PaintedMesh &paint) noexcept {
   const auto &grid = paint.surface_->diagnostics;
+  // Remesh matches geometry within the ordered source chart before looking
+  // up UVs. Overlapping faces intentionally read the same editable pixels,
+  // while corner attributes and normal frames follow the matched triangle.
   return grid.policy == PaintUvPolicy::Strict ||
-      (grid.policy == PaintUvPolicy::PolygonAuthored && !grid.additional_candidates &&
-       grid.unpaintable_uv_faces.empty());
+      (grid.policy == PaintUvPolicy::PolygonAuthored && grid.unpaintable_uv_faces.empty());
 }
 bool detail::TextureSetPaintAccess::can_resize_unpainted(const PaintedMesh &paint)noexcept{
   return can_resize_raw(paint)&&!paint.allocated_tiles_&&!paint.allocated_color_tiles_&&

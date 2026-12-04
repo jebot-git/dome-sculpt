@@ -152,23 +152,21 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(mesh.indices.empty())throw std::runtime_error("The source has no surface to remesh");
   const auto &original_paint = source.painted;
   const auto &binding = source.material_bindings;
-  const bool corner_colors = source.polygon && source.polygon->active && source.polygon->colors;
+  const bool polygon_source = source.polygon && source.polygon->active;
+  const bool corner_colors = polygon_source && source.polygon->colors;
   const bool independent_field = source.mesh_active && original_paint && !sets &&
-      !corner_colors && !original_paint->paint_sampling_domain() &&
-      !original_paint->color_projection();
+      !original_paint->paint_sampling_domain() && !original_paint->color_projection();
   const bool standalone = independent_field && !original_paint->normal_projection();
-  const bool mapped_corners = corner_colors && original_paint && !source.material.toon &&
-      detail::retopology_mapped_pbr(*original_paint, binding);
-  const bool native_corners = corner_colors && original_paint && !sets && !source.appearance &&
-      (mapped_corners || (!binding && !original_paint->source_maps())) &&
-      !original_paint->paint_sampling_domain() && !original_paint->source_sampling_prepared() &&
-      !original_paint->color_projection() && !original_paint->normal_projection() &&
+  const bool native_grid = standalone && !source.appearance && !original_paint->source_sampling_prepared() &&
+      (polygon_source || original_paint->surface_diagnostics().policy==PaintUvPolicy::Strict) &&
       detail::TextureSetPaintAccess::remesh_native_grid(*original_paint);
-  if (corner_colors && !native_corners)
-    throw std::invalid_argument("Isotropic remesh needs native corner colours on a single nonoverlapping paint atlas");
-  const bool native_paint = standalone && !source.appearance && !source.material_bindings &&
-      !original_paint->source_maps() && original_paint->surface_diagnostics().policy == PaintUvPolicy::Strict &&
-      detail::TextureSetPaintAccess::has_authored_layers(*original_paint);
+  const bool plain_paint = native_grid && !binding && !original_paint->source_maps();
+  const bool mapped_pbr = native_grid && !source.material.toon &&
+      detail::retopology_mapped_pbr(*original_paint, binding);
+  if (corner_colors && !(plain_paint || mapped_pbr))
+    throw std::invalid_argument("Isotropic remesh needs native corner colours and paintable UVs on one atlas");
+  const bool native_paint = plain_paint && (corner_colors ||
+      detail::TextureSetPaintAccess::has_authored_layers(*original_paint));
   const bool imported = standalone && source.appearance && binding && original_paint->source_maps();
   const bool imported_pbr = imported && !binding->has_mtoon && !source.material.toon;
   const bool imported_toon = imported && binding->has_mtoon;
@@ -177,7 +175,10 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   const bool native_toon = standalone && detail::native_texture_set_mtoon(
       original_paint.get(), source.appearance.get(), binding.get());
   const bool transfer_toon = imported_toon || prepared_toon || native_toon;
-  const bool transfer_paint = native_corners || native_paint || framed || native_toon || bool(sets);
+  const bool transfer_paint = native_paint || mapped_pbr || framed || native_toon || bool(sets);
+  if (polygon_source && original_paint && !transfer_paint && (binding ||
+      detail::TextureSetPaintAccess::has_authored_layers(*original_paint)))
+    throw std::invalid_argument("Isotropic remesh cannot preserve this polygon's paint or material on its new atlas");
   const uint32_t resolution = transfer_paint ? original_paint->resolution() : 512;
   auto atlas_resolution=resolution;
   if (sets) for (const auto &field : sets->additional())
@@ -236,7 +237,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   PolygonLimits limits;limits.cancelled=cancelled;
   const auto target_slots=sets?std::span<const TextureSetId>(result.materials):std::span<const TextureSetId>{};
   const auto polygon=PolygonMesh::from_triangles(result.mesh,limits);
-  const auto colors = native_corners ? remesh_polygon_colors(*source.polygon, polygon, result, reversed, limits) : nullptr;
+  const auto colors = corner_colors ? remesh_polygon_colors(*source.polygon, polygon, result, reversed, limits) : nullptr;
   std::vector<uint32_t> target_charts;
   if(posed_paint){
     const auto &faces = polygon.faces();
@@ -290,12 +291,12 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
       } else if (framed) {
         material_binding=detail::reproject_framed_retopology_paint(source,*paint,transfer,normals);
       } else {
-        if (native_toon || mapped_corners) {
+        if (native_toon || mapped_pbr) {
           material_binding = detail::TextureSetPaintAccess::reproject_retopology_roles(
               *original_paint, *paint, source.material, binding, transfer);
         }
         detail::TextureSetPaintAccess::reproject_retopology(*original_paint, *paint, transfer, false, nullptr,
-            nullptr, native_toon || mapped_corners,
+            nullptr, native_toon || mapped_pbr,
             detail::mtoon_bake_backfaces(binding.get(), source.material));
       }
     }
@@ -342,7 +343,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   target.group=source.group;target.affine_edit=source.affine_edit;
   target.painted=std::move(paint);target.mesh_active=true;target.polygon=std::move(authority);
   target.material_bindings=std::move(material_binding);
-  if (transfer_toon || sets || native_corners) target.bake_recipe=source.bake_recipe;
+  if (transfer_toon || sets || native_paint || mapped_pbr) target.bake_recipe=source.bake_recipe;
   target.texture_sets=std::move(projected_sets.membership);
   if (projected_sets.primary_emission) target.material.emissive=*projected_sets.primary_emission;
   prepared.object(source.id).visible=false;prepared.validate();stop();scene=std::move(prepared);

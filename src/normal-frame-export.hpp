@@ -10,7 +10,6 @@
 #include "native-paint-frame-source.hpp"
 #include "native-paint-export-policy.hpp"
 #include "dome/color-paint-sampling.hpp"
-#include "dome/polygon-color.hpp"
 #include "source-morph.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "normal-preparation-state.hpp"
@@ -47,12 +46,18 @@ inline bool native_mikk_texture(const ObjectSurface &surface) {
   // on each face. An untransformed UV0 derivative has the same tangent frame
   // as Mikk there, so portable output can carry the actual normal basis.
   const auto &source=*maps->source_maps;
-  return surface.polygon_colors && surface.polygon_colors->topology && !surface.deformation &&
-      !source.uses_alternate_uv() && source.normal.image && source.normal_scale>0 &&
-      source.normal.texcoord==0 && source.normal.uv_transform==std::array<float,6>{1,0,0,1,0,0} &&
-      (maps->normal.rgba.empty() || canonical_bake) &&
-      std::ranges::all_of(surface.polygon_colors->topology->faces(),
-          [](const PolygonFace &face){return face.corners.size()==3;});
+  if (surface.deformation || source.uses_alternate_uv() || !source.normal.image || source.normal_scale<=0 ||
+      source.normal.texcoord!=0 || source.normal.uv_transform!=std::array<float,6>{1,0,0,1,0,0} ||
+      (!maps->normal.rgba.empty() && !canonical_bake)) return false;
+  const auto &mesh=surface.mesh;
+  if (mesh.indices.size()!=mesh.positions.size() || mesh.normals.size()!=mesh.positions.size() ||
+      mesh.indices.size()%3) return false;
+  for (size_t corner=0; corner<mesh.indices.size(); ++corner) {
+    if (mesh.indices[corner]!=corner) return false;
+    const auto normal=mesh.normals[corner], face=mesh.normals[corner-corner%3];
+    if (normal.x!=face.x || normal.y!=face.y || normal.z!=face.z) return false;
+  }
+  return true;
 }
 
 // Static bakes can use the full native corner domain. Keep one representative

@@ -2288,12 +2288,20 @@ detail::GltfDocument imported_retopo_input(bool transformed_normal, bool remesh 
  return input;
 }
 
-void remesh_imported_polygon_colours() {
+void remesh_imported_polygon_colours(bool overlapping_uvs) {
   auto input=imported_retopo_input(true,true);
   auto &material=input.json["materials"][0];
   material["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"]=0;
   for (const auto *role : {"normalTexture","occlusionTexture","emissiveTexture"})
     material[role]["texCoord"]=0;
+  if (overlapping_uvs) {
+    // Both triangles occupy the same image footprint with opposite UV handedness.
+    const auto &attributes=input.json["meshes"][0]["primitives"][0]["attributes"];
+    const auto &accessor=input.json["accessors"].at(attributes.at("TEXCOORD_0").get<size_t>());
+    const auto &view=input.json["bufferViews"].at(accessor.at("bufferView").get<size_t>());
+    const auto start=input.binary.begin()+view.value("byteOffset",0u)+accessor.value("byteOffset",0u);
+    std::copy_n(start+8,8,start+24);
+  }
   detail::write_glb(input,"corner-import.glb");
   ImportAuthoringOptions options;
   options.paint_resolution=128;
@@ -2321,10 +2329,20 @@ void remesh_imported_polygon_colours() {
   check(scene.world_matrix(id).orientation()==AffineOrientation::Reversing &&
         source.material.emissive[0]>1,
         "The converted source owns reflected placement and HDR emission");
+  if (overlapping_uvs) {
+    const auto &grid=paint.surface_diagnostics();
+    check(grid.policy==PaintUvPolicy::PolygonAuthored && grid.linked_texels>4000 && grid.unpaintable_uv_faces.empty(),
+          "Converted mirrored UVs expose shared editable texels on both geometric faces");
+    std::cout<<"Shared source paint texels="<<grid.linked_texels<<'\n';
+  }
 
   Brush brush;
   brush.normal={0,0,1};
   brush.radius=3;
+  if (overlapping_uvs) {
+    brush.from=brush.to={.25f,-.2f,.04f};
+    brush.radius=.3f;
+  }
   PaintSettings ink;
   ink.color={.73f,.12f,.18f,.54f};
   source.painted->begin_stroke();
@@ -2341,6 +2359,7 @@ void remesh_imported_polygon_colours() {
   bake.maps.color=image({122,51,170,210});
   bake.maps.metal_rough=image({190,95,115,255});
   bake.maps.emission=image({5,25,40,255});
+  if (overlapping_uvs) bake.maps.normal=image({156,147,250,255});
   source.painted->install_bake(std::move(bake));
   scene.save("corner-guide.dsculpt");
   const auto before=scene.encode();
@@ -2362,6 +2381,38 @@ void remesh_imported_polygon_colours() {
   const auto &mesh=current.mesh();
   const auto &rest=paint.mesh();
   const SurfaceQuery query(rest);
+  if (overlapping_uvs) {
+    check(current.surface_diagnostics().policy==PaintUvPolicy::Strict && !current.surface_diagnostics().linked_texels,
+          "The two recipients now have separate writable atlas regions");
+    const SurfaceQuery projected(mesh);
+    const auto texel_coverage=[](const PaintedMesh &surface,const PaintSourceMaps &maps,const SurfaceHit &hit){
+      const auto uv=source_texture_uv(surface.mesh(),maps,0,hit.triangle,hit.barycentric);
+      const auto size=surface.resolution();
+      return surface.pixel(surface.active_layer(),std::min(uint32_t(uv[0]*size),size-1),
+                           std::min(uint32_t(uv[1]*size),size-1)).data[9];
+    };
+    const auto old_frames=tangent_corners(rest), new_frames=tangent_corners(mesh);
+    PaintSourceTexture normal_view;
+    normal_view.image=std::shared_ptr<const Image>(current.baked(),&current.baked()->maps.normal);
+    normal_view.wrap_s=normal_view.wrap_t=33071;
+    const Vec3 encoded{156*(2.f/255)-1,147*(2.f/255)-1,250*(2.f/255)-1};
+    bool paint_preserved=true;
+    float normal_cosine=1;
+    for (const auto point : {Vec3{.25f,-.2f,.04f},Vec3{-.2f,.25f,.04f}}) {
+      const auto a=query.closest(point), b=projected.closest(point);
+      const auto old=texel_coverage(paint,maps,a), fresh=texel_coverage(current,current_maps,b);
+      paint_preserved&=old>170 && std::abs(int(old)-int(fresh))<22;
+      const auto pixel=sample_surface_texture(mesh,current_maps,normal_view,b.triangle,b.barycentric,false);
+      const auto old_direction=tangent_frame(rest,old_frames,a.triangle,a.barycentric).to_world(normalized(encoded));
+      const auto new_direction=tangent_frame(mesh,new_frames,b.triangle,b.barycentric).to_world(
+          normalized(Vec3{2*pixel[0]-1,2*pixel[1]-1,2*pixel[2]-1}));
+      normal_cosine=std::min(normal_cosine,dot(old_direction,new_direction));
+    }
+    std::cout<<"Shared UV Bake normal cosine="<<normal_cosine<<'\n';
+    check(paint_preserved && texel_coverage(current,current_maps,projected.closest({-.55f,-.45f,.04f}))==0,
+          "A local stroke on one source face reaches both former UV recipients and stays local");
+    check(normal_cosine>.9995f,"A shared Bake normal is reoriented with each recipient's original tangent frame");
+  }
   const auto src_colors=source.polygon->colors->packed(source.polygon->topology);
   const auto dst_colors=target.polygon->colors->packed(target.polygon->topology);
   constexpr std::array<float,3> center{1.f/3,1.f/3,1.f/3};
@@ -2435,6 +2486,27 @@ void remesh_imported_polygon_colours() {
         cgltf_accessor_read_float(tangent,index,basis.data(),4) && basis==native_tangents[corner];
   }
   check(exact,"Independent GLB accessors match all ordered native colours and tangent columns");
+  if (overlapping_uvs) {
+    auto uncoloured=scene.snapshot();
+    auto topology=std::make_shared<PolygonAuthority>(*uncoloured.active().polygon);
+    topology->colors.reset();
+    uncoloured.active().polygon=std::move(topology);
+    create_triangle_remesh(uncoloured,50);
+    const auto &surface=uncoloured.active();
+    check(!surface.polygon->colors && surface.painted->encode()==current.encode(),
+          "Core PBR textures and strokes survive the same remesh without a corner colour layer");
+    Document material_only;
+    material_only.replace(std::move(uncoloured));
+    material_only.export_asset("uncoloured-standard.glb").get();
+    raw=nullptr;
+    check(cgltf_parse_file(&gltf_options,"uncoloured-standard.glb",&raw)==cgltf_result_success,
+          "Independent parser opens the remeshed material without corner colours");
+    const std::unique_ptr<cgltf_data,decltype(&cgltf_free)> portable(raw,&cgltf_free);
+    check(raw->meshes_count==1 && raw->meshes[0].primitives_count==1 &&
+          cgltf_find_accessor(&raw->meshes[0].primitives[0],cgltf_attribute_type_tangent,0) &&
+          !cgltf_find_accessor(&raw->meshes[0].primitives[0],cgltf_attribute_type_color,0),
+          "The projected normal basis remains explicit on a mesh with no vertex tint");
+  }
 }
 
 void retopology_imported_pbr(bool prior_bake=false,bool resize=false,bool remesh=false) {
@@ -3900,10 +3972,10 @@ int main(int argc,char **argv)try {
   std::cout<<"PASS "<<checks<<" imported PBR remesh checks\n";
   return 0;
  }
- if(argc==3&&mode=="--imported-polygon-colour-remesh") {
+ if(argc==3&&(mode=="--imported-polygon-colour-remesh"||mode=="--overlapping-polygon-colour-remesh")) {
   std::filesystem::create_directories(argv[2]);
   std::filesystem::current_path(argv[2]);
-  remesh_imported_polygon_colours();
+  remesh_imported_polygon_colours(mode=="--overlapping-polygon-colour-remesh");
   std::cout<<"PASS "<<checks<<" converted polygon colour remesh checks\n";
   return 0;
  }
