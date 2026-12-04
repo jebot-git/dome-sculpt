@@ -117,7 +117,7 @@ layers and intrinsic PBR maps through subsequent passes. Standard GLB preserves
 the separate materials. Editable GLB restores the native project. Textured
 slots with normal maps, alternate UVs, or overlapping charts within a slot
 still use the per-primitive import path. Mapped slots still need material
-reassignment and Bake authoring support.
+reassignment.
 The oneAPI Release fixtures verify a textured OBJ with two overlapping
 UV0 charts and an FBX with generated UVs. They exercise source capture, native
 painting and viewport publication, two remesh passes, and both GLB exports.
@@ -136,6 +136,16 @@ coverage and keeps the original images, sampler settings, UVs and assignments.
 Arc A770 and UHD 770 saves agree byte for byte. The nested DomeD and synthetic
 OpenXR controls also produce the same resized project after ordered Save.
 [Mapped texture-set resize evidence](validation/mapped-texture-set-resize-20261204.json)
+
+Native UV0 PBR slots can be Bake recipients and donors. The existing GPU
+projection assigns donor hits to their material even when slots reuse UV0.
+The selected recipient gets separate colour, ORM, emission and canonical
+tangent-space normal maps beneath its paint. Clear Bake reveals its intrinsic
+images and preserves the reusable recipe. The reflected and sheared fixture
+also preserves HDR radiance in the FLOAT Bake and in both GLB exports.
+Intel Arc A770 and UHD 770 produce identical native and GLB files. Nested
+DomeD and synthetic OpenXR reproduce the same accepted Bake.
+[Mapped texture-set Bake evidence](validation/mapped-texture-set-bake-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

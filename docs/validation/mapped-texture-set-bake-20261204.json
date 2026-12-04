@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native UV0 mapped PBR texture-set donor and recipient Bake, with four overlapping UV0 triangles on each object. The selected slot gets color, ORM, AO, emission and canonical normal. Neighboring material, source images and paint layers stay independent. Clear Bake keeps the reusable recipe. The affine case verifies reflection, shear and physically linear HDR emission.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 mapped": 15,
+    "UHD 770 mapped": 15,
+    "Arc A770 Bake recipe and mapped suite": 42,
+    "Arc A770 texture-set resize regression": 3135,
+    "Arc A770 native import regression": 81
+  },
+  "identical_sha256_on_both_gpus": {
+    "mapped-baked.dsculpt": "e9112d7f973f5331c193d06b3e5e4144f1ce3a7fa6930034adbed28104761299",
+    "mapped-cleared.dsculpt": "a398e9dae96a17e23be5487a5d5f975c633fe3dc30354b9be3b2984b9a8633ab",
+    "mapped-baked.glb": "ef25d95524afb907b4d0bf40989e658eadb11fc91897856853ebb0b75fd700f7",
+    "mapped-baked-editable.glb": "4bfd3176301cb9a4a6eddee90eb1adc8d973da5b57411b2895d5654c180cf228",
+    "mapped-float-bake.glb": "0b4069bb54f84cb2ae105759a1c336f55d8ceb6867b96a99e6f5c0b12f310b39",
+    "mapped-float-bake-editable.glb": "d3297cbf21b4a8f1abd946977d60294609ed1da7e229d7f65f925ffe9089939d"
+  },
+  "nested_DomeD_Wayland": {
+    "checks": 7,
+    "renderer": "zink Vulkan on Intel UHD 770",
+    "accepted_sha256": "e9112d7f973f5331c193d06b3e5e4144f1ce3a7fa6930034adbed28104761299",
+    "scope": "Universal menu and native FLTK Bake dialog with keyboard confirmation, Cancel, Clear Bake, Undo and saved equivalents"
+  },
+  "synthetic_OpenXR": {
+    "checks": 19,
+    "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "frames_waited": 100,
+    "acquires": 172,
+    "image_waits": 172,
+    "releases": 172,
+    "left_eye_nonblank": 85,
+    "right_eye_nonblank": 85,
+    "accepted_sha256": "e9112d7f973f5331c193d06b3e5e4144f1ce3a7fa6930034adbed28104761299",
+    "scope": "Real OpenXR loader and hardware stereo with synthetic Apply, Cancel and focus loss"
+  },
+  "core_glTF_validation": {
+    "files": 4,
+    "validator": "2.0.0-dev.3.10",
+    "errors": 0,
+    "warnings": 0
+  },
+  "scoped_ASan_UBSan": {
+    "checks": 15,
+    "instrumented_units": [
+      "src/bake-authoring.cpp",
+      "src/texture-set-field-codec.cpp",
+      "src/texture-set-surface.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-bake-recipe.cpp"
+    ],
+    "linked_remaining_owners": "oneAPI Release core and GPU library",
+    "Level Zero library leak suppression bytes": 2912
+  },
+  "remaining": [
+    "Material assignment changes on mapped slots",
+    "Intrinsic imported normal maps and alternate source UVs on grouped native slots",
+    "Physical headset acceptance and positive AMD and NVIDIA device validation"
+  ]
+}

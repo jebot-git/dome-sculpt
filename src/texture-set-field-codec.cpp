@@ -35,9 +35,7 @@ nlohmann::json TextureSetFieldCodec::encode(const TextureSetView&view,uint32_t g
   const bool mtoon=native_texture_set_mtoon(view.painted.get(),view.appearance.get(),view.material_bindings.get());
   if((mtoon&&!materials)||(!mtoon&&(view.material_bindings||view.appearance)))
     throw std::invalid_argument("Texture-set material needs its actual Scene40 writer");
-  if(!mtoon&&view.bake_recipe&&(view.painted->paint_sampling_domain()||
-      view.painted->source_sampling_prepared()||view.painted->source_maps()||view.painted->color_projection()||
-      view.painted->normal_projection()||(view.painted->baked()&&view.painted->baked()->normal_field)))
+  if(!mtoon&&view.bake_recipe&&!texture_set_layer_editable(view))
     throw std::invalid_argument("Texture-set recipe field needs its actual source/material adapter");
   auto member=TextureSetPaintAccess::encode(*view.painted,&images,normal,sampling);
   if(!mtoon&&!view.bake_recipe)return member;
@@ -88,7 +86,8 @@ DecodedTextureSetField TextureSetFieldCodec::decode(const nlohmann::json&j,const
   auto paint=TextureSetPaintAccess::decode(member,&images,polygon,normal,sampling,context,domain,raster);
   if(binding&&!native_texture_set_mtoon(paint.get(),nullptr,binding.get()))
     throw std::invalid_argument("MToon texture set has an incompatible paint or material owner");
-  if(!binding&&(paint->paint_sampling_domain()||paint->source_sampling_prepared()||paint->source_maps()||paint->color_projection()||
+  if(!binding&&(paint->paint_sampling_domain()||paint->source_sampling_prepared()||
+      (paint->source_maps()&&!native_texture_set_pbr_maps(*paint))||paint->color_projection()||
       paint->normal_projection()||(paint->baked()&&paint->baked()->normal_field)))
     throw std::invalid_argument("Texture-set recipe field cannot grant source/material capability");
   return {std::move(paint),{},std::move(binding),{},std::move(recipe)};

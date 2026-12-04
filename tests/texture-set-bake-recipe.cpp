@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/bake-recipe.hpp"
+#include "dome/document.hpp"
+#include "dome/import.hpp"
 #include "dome/native-scene-append.hpp"
+#include "dome/source-maps.hpp"
+#include "dome/source-placement.hpp"
 #include "dome/texture-sets.hpp"
 #include "dome/polygon-scene.hpp"
 #include "texture-set-paint-access.hpp"
 #include "polygon-conversion.hpp"
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <fstream>
@@ -16,9 +21,173 @@ void refuses(auto action){try{action();}catch(const std::exception &e){std::cout
 Mesh quad(){Mesh m;m.positions={{-.5f,-.5f,0},{.5f,-.5f,0},{.5f,.5f,0},{-.5f,.5f,0}};m.normals.assign(4,{0,0,1});m.uv={{{0,0}},{{1,0}},{{1,1}},{{0,1}}};m.indices={0,1,2,0,2,3};return m;}
 Scene plain(){Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(quad(),64);return s;}
 std::vector<uint8_t> bytes(const std::filesystem::path&p){std::ifstream f(p,std::ios::binary);return {std::istreambuf_iterator<char>(f),{}};}
+
+void mapped_bake(const std::filesystem::path &out) {
+ const auto image=[](std::array<uint8_t,4> pixel){
+  return std::make_shared<const Image>(Image{1,1,{pixel.begin(),pixel.end()}});
+ };
+ Mesh mesh=quad();
+ for(auto &p:mesh.positions) p.x-=.55f;
+ const auto left=mesh;
+ for(auto p:left.positions){p.x+=1.1f;mesh.positions.push_back(p);}
+ mesh.normals.insert(mesh.normals.end(),left.normals.begin(),left.normals.end());
+ mesh.uv.insert(mesh.uv.end(),left.uv.begin(),left.uv.end());
+ for(auto index:left.indices) mesh.indices.push_back(index+4);
+ const std::array<TextureSetId,4> membership{0,0,1,1};
+ std::array<TextureSetInitialField,2> slots;
+ slots[0].material.name="Other slot";
+ slots[0].material.color={.01f,1,.01f,1};
+ slots[0].resolution=slots[1].resolution=64;
+ slots[1].material.name="Mapped slot";
+ slots[1].material.color={1,1,1,1};
+ slots[1].material.metallic=1;
+ slots[1].material.roughness=1;
+ auto original=std::make_shared<PaintSourceMaps>();
+ original->color.image=image({47,72,221,255});
+ original->metal_rough.image=image({255,149,23,255});
+ original->occlusion.image=image({172,255,255,255});
+ slots[1].source_maps=original;
+ Scene scene;
+ const auto target=scene.active().id;
+ initialize_texture_sets(scene,target,mesh,slots,membership);
+ select_texture_set(scene,target,1);
+ check(edit_texture_set(scene,target,1,[](PaintedMesh &paint,Material &){
+  PaintSettings ink;
+  ink.color={.55f,.15f,.2f,1};
+  ink.front_only=false;
+  Brush brush;
+  brush.from=brush.to={.25f,.2f,0};
+  brush.radius=.17f;
+  brush.normal={0,0,1};
+  brush.strength=1;
+  paint.add_layer("Receiver tint");
+  paint.begin_stroke();
+  paint.stamp(brush,ink);
+  return paint.end_stroke();
+ }),"The receiver owns genuine editable paint above the intrinsic material");
+ auto projected=std::make_shared<PaintSourceMaps>();
+ projected->color.image=image({190,95,52,255});
+ projected->metal_rough.image=image({255,74,182,255});
+ projected->occlusion.image=image({122,255,255,255});
+ projected->emission.image=image({91,135,49,255});
+ slots[1].source_maps=projected;
+ slots[1].material.emissive={1,1,1};
+ const auto donor=scene.add("Mapped donor",Volume{});
+ scene.object(donor).transform.position.z=.025f;
+ initialize_texture_sets(scene,donor,mesh,slots,membership);
+ scene.object(donor).visible=false;
+ scene.select(target);
+ const auto before=scene.encode();
+ scene.save(out/"mapped-unbaked.dsculpt");
+ const auto target_field=active_texture_set(scene.active());
+ const auto neighbor=scene.active().painted;
+ Document doc;
+ const auto settle=[&]{
+  check(doc.wait_asset()&&doc.wait_mesh(),"The Bake worker and surface publication finish");
+  if(!doc.frame().state->error.empty())throw std::runtime_error(doc.frame().state->error);
+ };
+ doc.replace(scene);
+ settle();
+ check(doc.frame().state->can_bake,"The native Bake controls admit both mapped texture-set objects");
+ ObjectBakeSettings settings;
+ settings.front_mm=40;
+ settings.back_mm=40;
+ settings.ao_samples=4;
+ settings.ao_distance_mm=20;
+ settings.padding=0;
+ doc.bake_from_object(donor,settings);
+ auto saving=doc.save_async(out/"mapped-baked.dsculpt");
+ settle();
+ saving.get();
+ const auto baked=doc.copy_scene();
+ const auto endpoint=baked.encode();
+ const auto field=active_texture_set(baked.active());
+ const auto &paint=*field.painted;
+ check(paint.baked()&&field.bake_recipe&&field.bake_recipe->source.object==donor&&
+       field.domain==target_field.domain&&paint.source_maps()==target_field.painted->source_maps()&&
+       detail::TextureSetPaintAccess::same_current(*baked.active().painted,*neighbor),
+       "Bake preserves the mapped receiver's original roles, neighboring field and mesh membership");
+ const auto &base=*paint.baked();
+ const auto sample=[](const Image &map){
+  const auto at=(size_t(32)*map.width+32)*4;
+  return std::array{map.rgba.at(at),map.rgba.at(at+1),map.rgba.at(at+2),map.rgba.at(at+3)};
+ };
+ check(std::count(base.coverage.begin(),base.coverage.end(),255)==64*64&&
+       sample(base.maps.color)==std::array<uint8_t,4>{190,95,52,255}&&
+       sample(base.maps.metal_rough)==std::array<uint8_t,4>{122,74,182,255}&&
+       sample(base.maps.emission)==std::array<uint8_t,4>{91,135,49,255}&&
+       sample(base.maps.normal)==std::array<uint8_t,4>{128,128,255,255},
+       "Ray projection samples the correct donor slot despite overlapping UVs and captures its PBR, AO and canonical normal");
+ const auto old_layer=target_field.painted->layers().back().id;
+ check(paint.layers().back().tiles==target_field.painted->layers().back().tiles&&
+       paint.pixel(old_layer,12,44).data==target_field.painted->pixel(old_layer,12,44).data,
+       "Bake leaves editable receiver ink above the projected base");
+ check(Scene::load(out/"mapped-baked.dsculpt").encode()==endpoint&&
+       doc.undo()&&doc.copy_scene().encode()==before&&
+       doc.redo()&&doc.copy_scene().encode()==endpoint,
+       "Ordered Save and one Undo/Redo preserve the full mapped Bake transaction");
+ doc.export_asset(out/"mapped-baked.glb").get();
+ doc.export_asset(out/"mapped-baked-editable.glb",AssetExportFormat::EditableGlb256).get();
+ ImportLimits portable;
+ portable.mode=ImportMode::PreserveGltf;
+ const auto exported=import_mesh(out/"mapped-baked.glb",portable);
+ check(exported.primitives.size()==2&&
+       std::ranges::any_of(exported.materials,[](const auto &material){return material.normal_texture>=0;})&&
+       Scene::load(out/"mapped-baked-editable.glb").encode()==endpoint,
+       "Standard GLB exports the active normal map and Editable GLB restores both intrinsic and baked material");
+
+ doc.clear_bake();
+ settle();
+ const auto cleared=doc.copy_scene();
+ cleared.save(out/"mapped-cleared.dsculpt");
+ const auto restored=active_texture_set(cleared.active());
+ const auto restored_maps=restored.painted->composite(restored.material);
+ const auto original_maps=target_field.painted->composite(target_field.material);
+ check(!restored.painted->baked()&&restored.painted->source_maps()==paint.source_maps()&&
+       restored.bake_recipe==field.bake_recipe&&restored_maps->color.rgba==original_maps->color.rgba&&
+       restored_maps->metal_rough.rgba==original_maps->metal_rough.rgba&&
+       doc.undo()&&doc.copy_scene().encode()==endpoint,
+       "Clear Bake restores the intrinsic sampled material and paint while keeping the reusable recipe");
+
+ auto luminous=cleared.snapshot();
+ luminous.object(donor).visible=true;
+ edit_texture_set(luminous,donor,1,[](PaintedMesh &,Material &material){
+  material.emissive={32,1,1};
+  return true;
+ });
+ luminous.object(donor).visible=false;
+ const auto reflected=std::make_shared<const NativeAffineEdit>(AffineTransform(
+     std::array<double,16>{-.91,.11,0,0,.17,1.03,0,0,0,0,1,0,.06,0,0,1}));
+ luminous.object(target).affine_edit=reflected;
+ luminous.object(donor).affine_edit=reflected;
+ doc.replace(std::move(luminous));
+ settle();
+ doc.bake_from_object(donor,settings);
+ settle();
+ const auto bright=doc.copy_scene();
+ const auto bright_bake=active_texture_set(bright.active()).painted->baked();
+ const auto radiance=bright_bake?bright_bake->emission_field:nullptr;
+ const auto expected=[](uint8_t v){
+  return std::pow((double(v)/255+.055)/1.055,2.4);
+ };
+ check(radiance&&radiance->texel(32*64+32).coverage==1&&
+       std::abs(radiance->texel(32*64+32).absolute[0]-expected(91)*32)<2e-6&&
+       std::abs(radiance->texel(32*64+32).absolute[1]-expected(135))<2e-6&&
+       std::abs(radiance->texel(32*64+32).absolute[2]-expected(49))<2e-6,
+       "Rebaking a reflected and sheared mapped donor retains the original texture's HDR radiance");
+ doc.export_asset(out/"mapped-float-bake.glb").get();
+ doc.export_asset(out/"mapped-float-bake-editable.glb",AssetExportFormat::EditableGlb256).get();
+ const auto hdr=import_mesh(out/"mapped-float-bake.glb",portable);
+ check(std::ranges::any_of(hdr.materials,[](const auto &material){return material.emissive_strength>1;})&&
+       Scene::load(out/"mapped-float-bake-editable.glb").encode()==bright.encode(),
+       "Standard GLB exports HDR radiance and the Editable package restores both intrinsic and FLOAT Bake images");
+}
 }
 int main(int argc,char **argv)try{
- if(argc!=2)return 2;const std::filesystem::path out=argv[1];std::filesystem::create_directories(out);
+ if(argc<2||argc>3)return 2;const std::filesystem::path out=argv[1];std::filesystem::create_directories(out);
+ if(argc==3&&std::string_view(argv[2])=="mapped"){
+  mapped_bake(out);std::cout<<"PASS "<<checks<<" mapped texture-set Bake controls\n";return 0;
+ }
  auto legacy=plain();create_texture_set(legacy,legacy.active().id,std::array<uint64_t,1>{2},"Legacy plain set",64);const auto old=legacy.encode();
  check(old.at("version")==40&&old.at("texture_set_geometry").at("version")==1,"Existing ordinary Scene40 keeps its exact legacy wire form");check(Scene::decode(old).encode()==old,"Existing plain Scene40 replay remains exact");
  auto scene=plain();const auto actor=scene.active().id;const auto a=scene.add("Actual source A",Volume{}),b=scene.add("Actual source B",Volume{}),c=scene.add("Actual cage/source C",Volume{});scene.select(actor);
@@ -80,5 +249,6 @@ int main(int argc,char **argv)try{
  check(Scene::decode(appended_wire).encode() == appended_wire && scene.encode() == nested,
        "Same-scene append and its untouched source both reopen exactly");
 
- std::cout<<"PASS "<<checks<<" texture-set recipe controls\n";return 0;
+ mapped_bake(out);
+ std::cout<<"PASS "<<checks<<" texture-set recipe and Bake controls\n";return 0;
 }catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

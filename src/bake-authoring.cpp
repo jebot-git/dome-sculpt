@@ -165,6 +165,21 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
             &material.emission_batch,force_absolute_emission);
         return;
       }
+      const auto &paint=*field.painted;
+      if(detail::native_texture_set_pbr_maps(paint)&&
+         (paint.baked()||detail::EmissionExportAccess::requires_preview(paint,field.material,nullptr)||
+          std::ranges::any_of(paint.layers(),[](const auto &layer){
+            return layer.visible&&layer.opacity>0&&
+                std::ranges::any_of(layer.tiles,[](const auto &tile){return bool(tile);});
+          }))){
+        // A painted donor can composite at the intrinsic image dimensions.
+        // Reserve all role output planes before capturing any mapped donor.
+        const auto pixels=detail::texture_set_composite_pixels(paint);
+        constexpr size_t bytes_per_pixel=32;
+        if(pixels>atlas_budget/bytes_per_pixel)
+          throw std::length_error("Mapped Bake donors exceed the material workspace");
+        atlas_budget-=pixels*bytes_per_pixel;
+      }
       material.resolved_emission=detail::emission_bake_source(source,cancelled,nullptr,&material.emission_batch);
       material.maps=material.resolved_emission
         ? detail::EmissionExportAccess::preview(*field.painted,field.material,cancelled)

@@ -131,8 +131,7 @@ bool bake_target_supported(const SculptObject &object) {
  if((object.polygon&&object.polygon->colors)||!field.domain||field.domain->triangles().empty())
   return false;
  if(field.source)return bool(field.source->source_preview());
- return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
-        native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+ return texture_set_layer_editable(field);
 }
 
 bool bake_source_supported(const SculptObject &object, bool affine) {
@@ -155,7 +154,9 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
       field.material_bindings&&!field.material_bindings->has_mtoon;
   if(has_native_paired_bake(field.painted.get()))
    return native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get());
-  return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+  return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
+      (!field.appearance&&!field.material_bindings&&!field.material.toon&&
+       native_texture_set_pbr_maps(*field.painted));
  };
  return eligible(texture_set_view(object,0))&&
     std::all_of(object.texture_sets->additional().begin(),object.texture_sets->additional().end(),eligible);

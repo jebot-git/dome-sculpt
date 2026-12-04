@@ -58,7 +58,7 @@ void TextureSetCollection::validate_owner(const TextureSetView&primary,bool acti
     throw std::invalid_argument("MToon texture set requires its supported current UV0 material and paint owners");
    v.material_bindings->validate(deep);
   }
-  else if(v.painted->source_maps()&&(v.material.toon||v.appearance||v.material_bindings||v.bake_recipe||
+  else if(v.painted->source_maps()&&(v.material.toon||v.appearance||v.material_bindings||
            !detail::native_texture_set_pbr_maps(*v.painted)))
    throw std::invalid_argument("Native texture-set images require their supported PBR UV0 field");
  };
