@@ -3887,6 +3887,7 @@ public:
     if(transfer_.ordered_uv()){
       transfer_.work();
       const auto &texel=surface_.texels[index];
+      if(domain_&&!domain_->contains(texel.face))return nullptr;
       const auto &w=texel.bary;
       ordered_={.triangle=texel.face,.barycentric={w[0],w[1],1-w[0]-w[1]}};
       return &ordered_;
@@ -4726,7 +4727,10 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
       layer.emission[i].reset();
     }
   }
-  if (!hits && (!old_domain || (!old_domain->triangles().empty() && !new_domain->triangles().empty())))
+  const bool needs_old_surface=!old_domain||(transfer.ordered_uv()
+      ?std::ranges::any_of(new_domain->triangles(),[&](uint32_t face){return old_domain->contains(face);})
+      :!old_domain->triangles().empty()&&!new_domain->triangles().empty());
+  if (!hits && needs_old_surface)
     throw std::invalid_argument("No matching old surface for the retopology paint or Bake");
   for (const auto &layer : replacement.layers_) {
     replacement.allocated_tiles_ += tile_count(layer);
@@ -4933,12 +4937,14 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
       material.copy_working_bytes(transfer.remaining_bytes(),transfer.cancelled()));
   transfer.reserve(size_t(resolution)*resolution,4*(roles.size()+core_fields.size()));
   std::shared_ptr<PaintedMesh> separate_grid;
-  if (resolution!=replacement.resolution()) {
-    transfer.reserve(1,initial_raster_bytes(resolution));
+  const bool reassigned=transfer.ordered_uv()&&replacement.texture_set_domain_;
+  auto grid_storage=transfer.scratch();
+  if (reassigned || resolution!=replacement.resolution()) {
+    grid_storage.reserve(initial_raster_bytes(resolution));
     TextureSetLimits limits;
     limits.cancelled=transfer.cancelled();
     limits.maximum_work=transfer.remaining_work();
-    if (replacement.texture_set_domain_) separate_grid=empty(replacement.texture_set_domain_,resolution,limits);
+    if (replacement.texture_set_domain_&&!reassigned) separate_grid=empty(replacement.texture_set_domain_,resolution,limits);
     else {
       PaintSurfaceOptions options;
       options.cancelled=limits.cancelled;
@@ -4949,6 +4955,19 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     transfer.work(stats.raster_samples+stats.candidate_checks);
   }
   const auto &surface=*(separate_grid?separate_grid->surface_:replacement.surface_);
+  if(reassigned){
+    const auto faces=replacement.mesh().indices.size()/3;
+    grid_storage.reserve(faces);
+    std::vector<uint8_t> covered(faces);
+    for(size_t at=0;at<surface.texels.size();++at){
+      if((at&1023)==0)paint_compute::checkpoint(transfer.cancelled());
+      const auto &texel=surface.texels[at];
+      if(texel.covered())covered[texel.face]=1;
+    }
+    transfer.work(surface.texels.size()+faces);
+    if(std::ranges::any_of(covered,[](uint8_t face){return !face;}))
+      throw std::invalid_argument("A repacked face needs more texels at the current material resolution");
+  }
   const auto &old_mesh=transfer.source_geometry(), &new_mesh=replacement.mesh();
   const AffineInteractionFrame previous(transfer.previous_metric()), next(transfer.replacement_metric());
   auto logical=from.source_sampling_prepared()?PaintOverlayFactory::source_coordinates(from):
@@ -5097,7 +5116,9 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
   struct Sample { size_t texel; RetopoMatch hit; };
   size_t hits=0;
   {
-    RetopoTexelMatches matches(surface,transfer,from.texture_set_domain_.get());
+    // Keep intrinsic images addressable across the entire repacked mesh for
+    // future assignments. Paint and Bake still require matching membership.
+    RetopoTexelMatches matches(surface,transfer,transfer.ordered_uv()?nullptr:from.texture_set_domain_.get());
     std::optional<RetopoImageBatch> filter;
     std::vector<Sample> samples;
     const auto flush=[&] {
@@ -5208,7 +5229,7 @@ std::shared_ptr<const SourceMaterialBindings> detail::TextureSetPaintAccess::rep
     }
     flush();
   }
-  if (!hits && (!from.texture_set_domain_ || !from.texture_set_domain_->triangles().empty()) &&
+  if (!hits && (transfer.ordered_uv() || !from.texture_set_domain_ || !from.texture_set_domain_->triangles().empty()) &&
       (!replacement.texture_set_domain_ || !replacement.texture_set_domain_->triangles().empty()))
     throw std::invalid_argument("No matching old surface for the retopology material textures");
   for (size_t index=0;index<surface.texels.size();++index) {

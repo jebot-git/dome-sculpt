@@ -102,14 +102,30 @@ void mapped_membership(const std::filesystem::path &directory) {
  std::array<TextureSetInitialField,2> fields;
  for(size_t id=0;id<fields.size();++id){
   auto maps=std::make_shared<PaintSourceMaps>();
-  maps->color.image=std::make_shared<const Image>(id?image(201,73,25):image(19,81,191));
+  auto color=id?image(201,73,25):image(19,81,191);
+  if(id)for(size_t pixel=0;pixel<64*64;++pixel)
+   color.rgba[pixel*4+1]=uint8_t(4*(pixel%64));
+  maps->color.image=std::make_shared<const Image>(std::move(color));
   maps->occlusion.image=std::make_shared<const Image>(image(211,255,255));
   fields[id]={Material{},64,std::move(maps)};
   fields[id].material.name=id?"Copper":"Blue";
+  fields[id].material.color={1,1,1,1};
  }
  Scene scene;
  const auto object=scene.active().id;
  initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,1});
+ edit_texture_set(scene,object,0,[](PaintedMesh &paint,Material &){
+  paint.add_layer("Editable blue");
+  if(!ink(paint,{.04f,.4f,.8f,.8f})) return false;
+  BakedTextures bake;
+  bake.maps.color=image(72,113,179);
+  bake.maps.metal_rough=image(255,97,46);
+  bake.maps.emission=image(0,0,0);
+  bake.maps.normal=image(173,128,247);
+  bake.coverage.assign(64*64,255);
+  paint.install_bake(std::move(bake));
+  return true;
+ });
  edit_texture_set(scene,object,1,[](PaintedMesh &paint,Material &){
   paint.add_layer("Editable copper");
   if(!ink(paint,{.35f,.2f,.1f,.74f})) return false;
@@ -167,9 +183,69 @@ void mapped_membership(const std::filesystem::path &directory) {
  if(!doc.frame().state->texture_face_select)doc.texture_set_action(SpatialCommand::TexturePickFaces);
  check(doc.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the mapped face with reused UV space");
  doc.texture_set_action(SpatialCommand::TextureAssign);
- check(doc.wait_asset()&&doc.copy_scene().encode()==after&&
-       doc.frame().state->error.find("overlap in the destination paint UVs")!=std::string::npos,
-       "An overlapping destination is refused without changing paint, bake, or membership");
+ auto repack_save=doc.save_async(directory/"mapped-faces-repacked.dsculpt");
+ settle();
+ repack_save.get();
+ const auto repacked=doc.copy_scene();
+ const auto &current=repacked.active();
+ const auto &new_mesh=current.painted->mesh();
+ const auto blue_repacked=texture_set_view(current,0);
+ const auto copper_empty=texture_set_view(current,1);
+ check(current.id==object&&blue_repacked.domain->triangles().size()==3&&
+       copper_empty.domain->triangles().empty()&&new_mesh.uv!=mesh.uv&&
+       vectors(new_mesh.positions,mesh.positions)&&vectors(new_mesh.normals,mesh.normals)&&new_mesh.indices==mesh.indices,
+       "Conflicting UVs are repacked in place with all three original face and normal identities");
+ check(repacked.objects().size()==2,"A successful repack retains one exact source object");
+ const auto &original=repacked.objects().back();
+ const auto archived_copper=texture_set_view(original,1);
+ check(!original.visible&&original.locked&&original.painted->mesh_owner()==geometry&&
+       original.painted->source_maps()==blue.painted->source_maps()&&original.painted->baked()==blue.painted->baked()&&
+       archived_copper.painted->baked()==initial.painted->baked()&&
+       archived_copper.painted->layers().back().tiles==initial.painted->layers().back().tiles,
+       "Hidden source keeps original geometry, high fidelity images, and exact paint and Bake owners");
+ const auto face_pixel=[&](size_t face,uint32_t resolution){
+  std::array<float,2> uv{};
+  for(size_t corner=0;corner<3;++corner){
+   const auto &value=new_mesh.uv[new_mesh.indices[face*3+corner]];
+   uv[0]+=value[0]/3;
+   uv[1]+=value[1]/3;
+  }
+  return size_t(uv[1]*resolution)*resolution+size_t(uv[0]*resolution);
+ };
+ const auto new_bake=blue_repacked.painted->baked();
+ const auto &layer=blue_repacked.painted->layers().back();
+ check(layer.name=="Editable blue"&&blue_repacked.painted->has_paint_data()&&new_bake&&
+       new_bake->coverage[face_pixel(0,64)]>240&&new_bake->coverage[face_pixel(2,64)]==0&&
+       new_bake->maps.normal.rgba[face_pixel(0,64)*4]>160,
+       "Reprojection preserves the authored layer and tilted Bake only on the former destination surface");
+ const auto resolved=blue_repacked.painted->preview(blue_repacked.material);
+ const auto newly_assigned=4*face_pixel(2,resolved->color.width);
+ check(resolved->color.rgba[newly_assigned]<30&&resolved->color.rgba[newly_assigned+2]>180,
+       "A newly assigned face samples the destination's intrinsic image without unrelated paint or Bake");
+ const auto &latent=*copper_empty.painted->source_maps()->color.image;
+ check(latent.rgba[4*face_pixel(0,latent.width)]>195&&latent.rgba[4*face_pixel(2,latent.width)]>195&&
+       latent.rgba[4*face_pixel(0,latent.width)+1]<85&&latent.rgba[4*face_pixel(1,latent.width)+1]>175,
+       "An empty slot retains its intrinsic texture on every repacked face for later assignments");
+ auto returned=repacked;
+ check(assign_texture_set_faces(returned,object,1,std::array<uint64_t,1>{3})&&
+       returned.objects().size()==2&&texture_set_view(returned.active(),1).domain->contains(2),
+       "Moving a face back succeeds on the repaired UVs and reuses the saved slot material");
+ const auto return_field=texture_set_view(returned.active(),1);
+ const auto returned_color=return_field.painted->preview(return_field.material);
+ check(returned_color->color.rgba[4*face_pixel(2,returned_color->color.width)]>195,
+       "Return assignment uses the correct original destination color");
+ const auto repacked_encoding=repacked.encode();
+ doc.export_asset(directory/"mapped-faces-repacked-editable.glb",AssetExportFormat::EditableGlb256).get();
+ doc.export_asset(directory/"mapped-faces-repacked.glb").get();
+ check(Scene::load(directory/"mapped-faces-repacked.dsculpt").encode()==repacked_encoding&&
+       Scene::load(directory/"mapped-faces-repacked-editable.glb").encode()==repacked_encoding&&
+       doc.undo()&&doc.copy_scene().encode()==after&&
+       doc.redo()&&doc.copy_scene().encode()==repacked_encoding&&doc.undo(),
+       "Native, Editable GLB, and one Undo/Redo preserve the repack and hidden source together");
+ settle();
+ if(!doc.frame().state->texture_face_select)doc.texture_set_action(SpatialCommand::TexturePickFaces);
+ if(doc.frame().state->texture_faces!=std::vector<uint64_t>{3})
+  check(doc.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Re-pick the original reused-UV face after Undo");
  doc.texture_set_action(SpatialCommand::TextureCreate);
  settle();
  const auto split=doc.copy_scene();
@@ -199,10 +275,15 @@ void mapped_membership(const std::filesystem::path &directory) {
  const auto small_id=subtexel.active().id;
  initialize_texture_sets(subtexel,small_id,tiny,fields,std::array<TextureSetId,2>{0,1});
  const auto small_before=subtexel.encode();
- refuses([&]{assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{2});},
-         "A sub-texel UV conflict cannot enter a native mapped slot");
+ TextureSetLimits constrained;
+ constrained.maximum_work=10000;
+ refuses([&]{assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{2},constrained);},
+         "A repack above its working budget cannot publish a replacement atlas or backup");
  check(subtexel.encode()==small_before&&assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{1})==false,
-       "A refused conflict and same-slot no-op both retain exact mapped Scene state");
+       "A refused repack and a same-slot no-op retain exact mapped Scene state");
+ check(assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{2})&&
+       subtexel.objects().size()==2&&texture_set_view(subtexel.active(),0).domain->triangles().size()==2,
+       "A sub-texel overlap is still detected analytically and repacked");
 }
 void boundary(){
  Mesh m;m.positions={{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};m.normals.assign(4,{0,0,1});m.uv={{{.1f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.9f,.9f}}};m.indices={0,1,2,0,2,3};Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(m,64);

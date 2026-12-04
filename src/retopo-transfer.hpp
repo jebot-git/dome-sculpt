@@ -11,8 +11,9 @@ namespace dome::detail {
 
 class RetopoTransferBudget {
 public:
-  explicit RetopoTransferBudget(const std::function<bool()> &cancelled,size_t work=500'000'000)
-      : cancelled_(cancelled),work_left_(work) {}
+  explicit RetopoTransferBudget(const std::function<bool()> &cancelled,size_t work=500'000'000,
+                                size_t bytes=256*1024*1024)
+      : cancelled_(cancelled),work_left_(work),bytes_left_(bytes) {}
   void work(size_t amount = 1);
   void reserve(size_t count, size_t stride);
   class Scratch {
@@ -35,7 +36,7 @@ public:
 
 private:
   const std::function<bool()> &cancelled_;
-  size_t work_left_, bytes_left_ = 256 * 1024 * 1024;
+  size_t work_left_, bytes_left_;
 };
 
 struct RetopoCorrespondence {

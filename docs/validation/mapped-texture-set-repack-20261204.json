@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native static triangle meshes with ordinary UV0 PBR texture sets and no explicit UV pins or seams. Assigning faces with overlapping destination UVs packs the charts and reprojects intrinsic maps, layers and Bake. The whole repacked atlas remains addressable in every intrinsic map for subsequent assignments. A hidden locked object keeps the exact pre-repack source. One Undo/Redo covers the entire change.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 141,
+    "UHD 770 mapped controls": 29,
+    "Arc A770 texture-set Bake, Clear and Recall": 23,
+    "Arc A770 retained Bake retopology": 13,
+    "Arc A770 paired Bake UV": 18
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 29,
+    "instrumented_units": [
+      "src/atlas.cpp",
+      "src/paint.cpp",
+      "src/retopo-authoring.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "The unsuppressed run reported 1248 bytes in nine allocations in the oneAPI Level Zero adapter. The rerun passed with only libur_adapter_level_zero.so.0 suppressed."
+  },
+  "identical_sha256_on_both_gpus": {
+    "mapped-faces-repacked.dsculpt": "15ea7cbbd79e01fbe6cd215a207a3ab1bb12575e2b89e18fec464644ba5213a3",
+    "mapped-faces-repacked.glb": "d9d09151b04bd1f3cd2b164d2183acb39574fdceec35c76d1560c95143b6297f",
+    "mapped-faces-repacked-editable.glb": "36e9d9228d8ca557e2a3aa1e47e531a4326c37912b8856befdbb30c802dd2f03"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["mapped-faces-repacked.glb", "mapped-faces-repacked-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "coverage": "The Document worker fixture checks viewport picking, ordered Save, preserved vertex positions and normals, tilted Bake coverage, an intrinsic texture gradient in a vacated slot, assigning a face back, native and editable GLB reopening, one Undo/Redo, the work budget, and sub-texel conflicts. The nested compositor and headset were not rerun for this milestone."
+}

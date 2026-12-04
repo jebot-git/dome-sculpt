@@ -152,9 +152,19 @@ Reassignment uses the destination set's material and preserves each slot's
 original image, paint and Bake owners. Creating a set copies those owners
 into an independently editable field and keeps the original OBJ resource
 capture. The transaction checks the destination UVs analytically, including
-overlaps below a paint texel, before publishing. Automatic repacking of
-overlapping charts during reassignment remains open.
+overlaps below a paint texel, before publishing. On static native triangle
+meshes with ordinary UV0 PBR slots, assignment automatically packs conflicting
+charts and reprojects editable layers, Bake and intrinsic images on the
+selected GPU. Incoming faces use the destination's intrinsic material. Paint
+and Bake stay with triangles that already belonged to each slot. Every slot
+keeps intrinsic samples for the whole new atlas, including empty slots, so
+another assignment can use them. The original mesh, images, paint and Bake
+remain in a hidden, locked source object in the same project. Undo restores
+the atlas, membership and source together. Polygon authority, deformation,
+explicit UV pins and seams, and typed materials still need their own adapter
+for repacking.
 [Mapped texture-set face editing evidence](validation/mapped-texture-set-membership-20261204.json)
+[Mapped texture-set repack evidence](validation/mapped-texture-set-repack-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

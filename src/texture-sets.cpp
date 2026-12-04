@@ -8,6 +8,7 @@
 #include "texture-set-paint-access.hpp"
 #include "texture-set-graph.hpp"
 #include "texture-set-surface.hpp"
+#include "atlas-detail.hpp"
 #include "retopo-transfer.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
@@ -16,6 +17,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <tuple>
 namespace dome {
 namespace {
 void stop(const TextureSetLimits&l){if(l.cancelled&&l.cancelled())throw std::runtime_error("Texture-set operation cancelled");}
@@ -396,6 +398,107 @@ TextureSetId create_texture_set(Scene&scene,uint64_t object,std::span<const uint
  c->additional_.push_back(std::move(record));
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return id;
 }
+namespace {
+void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const TextureSetId> assignments,
+                                   const TextureSetLimits &limits) {
+ const auto &source=scene.object(id);
+ const auto selected=scene.active().id;
+ const auto &sets=*source.texture_sets;
+ const auto &mesh=source.painted->mesh();
+ const auto native_field=[](const TextureSetView &field) {
+  return !field.material.toon&&!field.material_bindings&&detail::texture_set_layer_editable(field);
+ };
+ if(source.polygon||source.deformation||source.retopology||source.shape_source||source.rig_source||
+    std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;})||
+    std::ranges::any_of(mesh.uv_seams,[](uint8_t seam){return seam!=0;})||
+    !native_field(texture_set_view(source,0))||
+    std::ranges::any_of(sets.additional(),[&](const auto &field){
+     return !native_field(texture_set_view(source,field.id));
+    }))
+  throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
+
+ detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
+ budget.reserve(mesh.indices.size(),sizeof(std::array<float,2>));
+ const auto packed=[&] {
+  auto scratch=detail::RetopoTransferBudget::Scratch(budget);
+  scratch.reserve(mesh.indices.size()*128);
+  budget.work(mesh.indices.size()*16);
+  const auto old=sets.triangle_sets();
+  std::map<std::pair<TextureSetId,TextureSetId>,uint32_t> membership_charts;
+  std::vector<uint32_t> charts;
+  charts.reserve(assignments.size());
+  for(size_t face=0;face<assignments.size();++face){
+   if((face&1023)==0)stop(limits);
+   const auto group=std::pair{old[face],assignments[face]};
+   charts.push_back(membership_charts.try_emplace(group,uint32_t(membership_charts.size())).first->second);
+  }
+  std::vector<std::array<float,2>> corners;
+  corners.reserve(mesh.indices.size());
+  for(auto index:mesh.indices){
+   if((corners.size()&1023)==0)stop(limits);
+   corners.push_back(mesh.uv[index]);
+  }
+  uint32_t resolution=source.painted->resolution();
+  for(const auto &field:sets.additional())resolution=std::min(resolution,field.painted->resolution());
+  return detail::pack_oriented_chart_uvs(corners,charts,resolution,4,limits.cancelled);
+ }();
+
+ auto replacement=std::make_shared<Mesh>();
+ budget.reserve(mesh.positions.size(),2*sizeof(Vec3)+sizeof(std::array<float,2>));
+ budget.reserve(mesh.indices.size(),sizeof(uint32_t));
+ {
+  auto scratch=detail::RetopoTransferBudget::Scratch(budget);
+  scratch.reserve(mesh.indices.size()*80+mesh.positions.size());
+  // Keep the original vertex stream and duplicate only corners that now
+  // need two UV coordinates. The ordered triangle and corner IDs stay valid.
+  replacement->positions=mesh.positions;
+  replacement->normals=mesh.normals;
+  replacement->uv=mesh.uv;
+  replacement->indices.reserve(packed.size());
+  std::vector<uint8_t> assigned(mesh.positions.size());
+  std::map<std::tuple<uint32_t,float,float>,uint32_t> splits;
+  for(size_t corner=0;corner<packed.size();++corner){
+   if((corner&1023)==0)stop(limits);
+   const auto index=mesh.indices[corner];
+   const auto &uv=packed[corner];
+   uint32_t target=index;
+   if(!assigned[index]){
+    replacement->uv[index]=uv;
+    assigned[index]=1;
+   }else if(replacement->uv[index]!=uv){
+    const auto [it,inserted]=splits.try_emplace({index,uv[0],uv[1]},uint32_t(replacement->positions.size()));
+    target=it->second;
+    if(inserted){
+     budget.reserve(1,2*sizeof(Vec3)+sizeof(uv));
+     replacement->positions.push_back(mesh.positions[index]);
+     replacement->normals.push_back(mesh.normals[index]);
+     replacement->uv.push_back(uv);
+    }
+   }
+   replacement->indices.push_back(target);
+  }
+ }
+ replacement->validate();
+ detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,false);
+ auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
+     source.material_bindings,sets,std::move(replacement),assignments,budget,
+     [&](const TextureSetView &field,const auto &domain){
+      return detail::reproject_retopology_field(field,domain,projection);
+     });
+ stop(limits);
+ const auto original_name=text::utf8_prefix(source.name,224)+" (before UV repack)";
+ const auto archive=scene.duplicate(id);
+ auto &original=scene.object(archive);
+ original.name=original_name;
+ original.visible=false;
+ original.locked=true;
+ auto &target=scene.object(id);
+ target.painted=std::move(projected.primary);
+ target.texture_sets=std::move(projected.membership);
+ scene.select(selected);
+}
+}
+
 bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::span<const uint64_t>faces,const TextureSetLimits&l){
  l.validate();detail::validate_texture_set_graph(scene,l);stop(l);auto next=scene;auto&o=next.object(object);auto c=detail::TextureSetAccess::begin(o,l);if(set)(void)c->at(set);
  auto chosen=detail::TextureSetAccess::selected(*c,faces,l);bool changed=false;for(auto f:chosen)changed|=(*c->slots_)[f]!=set;if(!changed)return false;
@@ -413,8 +516,10 @@ bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::
   const auto work=std::min(l.maximum_work,(l.maximum_bytes-bytes)/(2*sizeof(uint32_t)));
   if(!detail::visit_uv_overlaps(mesh,mesh.uv,
       [&](uint32_t triangle){return c->slots_->at(triangle)!=set;},
-      [](uint32_t,uint32_t){return false;},l.cancelled,work))
-   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
+      [](uint32_t,uint32_t){return false;},l.cancelled,work)){
+   repack_texture_set_assignment(next,object,*c->slots_,l);
+   next.validate();detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return true;
+  }
  }
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return true;
 }
