@@ -3,6 +3,7 @@
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/source-placement.hpp"
+#include "dome/source-maps.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
 #include <nlohmann/json.hpp>
@@ -87,6 +88,122 @@ void query(){
  check(exact!=s.encode(),"The COW/cache controls used actual state-changing edits");
 }
 Image image(uint8_t r,uint8_t g,uint8_t b){Image out{64,64,std::vector<uint8_t>(64*64*4)};for(size_t p=0;p<out.rgba.size();p+=4){out.rgba[p]=r;out.rgba[p+1]=g;out.rgba[p+2]=b;out.rgba[p+3]=255;}return out;}
+void mapped_membership(const std::filesystem::path &directory) {
+ Mesh mesh;
+ for (size_t member=0;member<3;++member) {
+  const float x=.66f*(float(member)-1);
+  const float offset=member==1?.55f:.05f;
+  mesh.positions.insert(mesh.positions.end(),{{x-.23f,-.2f,0},{x+.23f,-.2f,0},{x,.24f,0}});
+  mesh.normals.insert(mesh.normals.end(),3,{0,0,1});
+  mesh.uv.insert(mesh.uv.end(),{{offset,.1f},{offset+.4f,.1f},{offset+.2f,.9f}});
+  const auto base=uint32_t(member*3);
+  mesh.indices.insert(mesh.indices.end(),{base,base+1,base+2});
+ }
+ std::array<TextureSetInitialField,2> fields;
+ for(size_t id=0;id<fields.size();++id){
+  auto maps=std::make_shared<PaintSourceMaps>();
+  maps->color.image=std::make_shared<const Image>(id?image(201,73,25):image(19,81,191));
+  maps->occlusion.image=std::make_shared<const Image>(image(211,255,255));
+  fields[id]={Material{},64,std::move(maps)};
+  fields[id].material.name=id?"Copper":"Blue";
+ }
+ Scene scene;
+ const auto object=scene.active().id;
+ initialize_texture_sets(scene,object,mesh,fields,std::array<TextureSetId,3>{0,1,1});
+ edit_texture_set(scene,object,1,[](PaintedMesh &paint,Material &){
+  paint.add_layer("Editable copper");
+  if(!ink(paint,{.35f,.2f,.1f,.74f})) return false;
+  BakedTextures bake;
+  bake.maps.color=image(168,76,45);
+  bake.maps.metal_rough=image(182,116,73);
+  bake.maps.emission=image(0,0,0);
+  bake.maps.normal=image(128,128,255);
+  bake.coverage.assign(64*64,255);
+  paint.install_bake(std::move(bake));
+  return true;
+ });
+ const auto before=scene.encode();
+ scene.save(directory/"mapped-faces-source.dsculpt");
+ const auto initial=texture_set_view(scene.active(),1);
+ const auto geometry=initial.painted->mesh_owner();
+ Document doc;
+ const auto settle=[&]{
+  check(doc.wait_asset()&&doc.wait_mesh(),"Native face edit and surface publication terminate");
+  if(!doc.frame().state->error.empty())throw std::runtime_error(doc.frame().state->error);
+ };
+ doc.replace(scene);
+ settle();
+ check(doc.frame().state->can_edit_texture_membership&&
+       !doc.frame().state->can_edit_texture_sets,
+       "Mapped fields expose native face editing while the generic material editor stays unavailable");
+ doc.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(doc.texture_face_pointer({0,0,2},{0,0,-1},false)&&
+       doc.frame().state->texture_faces==std::vector<uint64_t>{2},
+       "Viewport picking returns the mapped material's actual logical face");
+ doc.texture_set_action(SpatialCommand::TextureAssign);
+ auto saving=doc.save_async(directory/"mapped-faces-assigned.dsculpt");
+ settle();
+ saving.get();
+ const auto assigned=doc.copy_scene();
+ const auto after=assigned.encode();
+ const auto copper=texture_set_view(assigned.active(),1);
+ const auto blue=texture_set_view(assigned.active(),0);
+ const auto slots=assigned.active().texture_sets->triangle_sets();
+ check(slots[0]==0&&slots[1]==0&&slots[2]==1&&copper.painted->mesh_owner()==geometry&&
+       blue.painted->source_maps()==scene.active().painted->source_maps(),
+       "Reassigned faces use the destination material while preserving the original mesh and sampler owners");
+ check(copper.painted->source_maps()==initial.painted->source_maps()&&copper.painted->baked()==initial.painted->baked()&&
+       copper.painted->layers().back().tiles==initial.painted->layers().back().tiles,
+       "Reassignment retains the source slot's separate authored paint and bake");
+ check(Scene::load(directory/"mapped-faces-assigned.dsculpt").encode()==after&&
+       doc.undo()&&doc.copy_scene().encode()==before&&doc.redo()&&doc.copy_scene().encode()==after,
+       "The assigned project and one Undo/Redo preserve the complete membership change");
+ settle();
+ const auto frame=doc.frame();
+ const auto moved=frame.surface->picking->raycast({0,0,2},{0,0,-1});
+ check(moved&&frame.surface->picking->material_identity(moved->triangle).texture_set==0,
+       "The new draw and picking ranges report the reassigned face's destination");
+
+ if(!doc.frame().state->texture_face_select)doc.texture_set_action(SpatialCommand::TexturePickFaces);
+ check(doc.texture_face_pointer({.66f,0,2},{0,0,-1},false),"Pick the mapped face with reused UV space");
+ doc.texture_set_action(SpatialCommand::TextureAssign);
+ check(doc.wait_asset()&&doc.copy_scene().encode()==after&&
+       doc.frame().state->error.find("overlap in the destination paint UVs")!=std::string::npos,
+       "An overlapping destination is refused without changing paint, bake, or membership");
+ doc.texture_set_action(SpatialCommand::TextureCreate);
+ settle();
+ const auto split=doc.copy_scene();
+ const auto fork=active_texture_set(split.active());
+ check(fork.id==2&&fork.domain->triangles().size()==1&&
+       texture_set_view(split.active(),1).domain->triangles().empty()&&
+       fork.painted->source_maps()==initial.painted->source_maps()&&
+       fork.painted->baked()==initial.painted->baked()&&
+       fork.painted->layers().back().tiles==initial.painted->layers().back().tiles,
+       "Forking the shared UV face copies intrinsic images, editable paint and bake to a new independent set");
+ doc.export_asset(directory/"mapped-faces-split-editable.glb",AssetExportFormat::EditableGlb256).get();
+ doc.export_asset(directory/"mapped-faces-split.glb").get();
+ check(Scene::load(directory/"mapped-faces-split-editable.glb").encode()==split.encode()&&
+       doc.undo()&&doc.copy_scene().encode()==after,
+       "Editable GLB and one Undo retain every independent field including the empty former slot");
+
+ auto tiny=mesh;
+ tiny.positions.resize(6);
+ tiny.normals.resize(6);
+ tiny.indices.resize(6);
+ tiny.uv.resize(6);
+ for(size_t corner=0;corner<3;++corner)tiny.uv[3+corner][0]=tiny.uv[corner][0]+.3999f;
+ const PaintedMesh raster_only(tiny,64);
+ check(raster_only.surface_diagnostics().covered_texels>0,
+       "The conflicting source charts do not share a texel center at the current resolution");
+ Scene subtexel;
+ const auto small_id=subtexel.active().id;
+ initialize_texture_sets(subtexel,small_id,tiny,fields,std::array<TextureSetId,2>{0,1});
+ const auto small_before=subtexel.encode();
+ refuses([&]{assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{2});},
+         "A sub-texel UV conflict cannot enter a native mapped slot");
+ check(subtexel.encode()==small_before&&assign_texture_set_faces(subtexel,small_id,0,std::array<uint64_t,1>{1})==false,
+       "A refused conflict and same-slot no-op both retain exact mapped Scene state");
+}
 void boundary(){
  Mesh m;m.positions={{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}};m.normals.assign(4,{0,0,1});m.uv={{{.1f,.9f}},{{.1f,.1f}},{{.9f,.1f}},{{.9f,.9f}}};m.indices={0,1,2,0,2,3};Scene s;s.active().mesh_active=true;s.active().painted=std::make_shared<PaintedMesh>(m,64);
  create_texture_set(s,s.active().id,std::array<uint64_t,1>{2},"Normal frame needs a real boundary split");
@@ -241,4 +358,11 @@ void native_mtoon(){
        "The spatial action assigns MToon to the active field and preserves the neighbor");
 }
 }
-int main()try{initial_controls();raster();query();boundary();native();native_mtoon();std::cout<<"PASS "<<checks<<" texture-set raster/worker/query controls\n";return 0;}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
+int main(int argc,char **argv)try{
+ const auto directory=argc>1?std::filesystem::path(argv[1]):std::filesystem::current_path();
+ std::filesystem::create_directories(directory);
+ if(argc==1){initial_controls();raster();query();boundary();native();native_mtoon();}
+ mapped_membership(directory);
+ std::cout<<"PASS "<<checks<<" texture-set raster/worker/query controls\n";
+ return 0;
+}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

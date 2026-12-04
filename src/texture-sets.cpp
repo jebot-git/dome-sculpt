@@ -10,6 +10,7 @@
 #include "texture-set-surface.hpp"
 #include "retopo-transfer.hpp"
 #include "text-utf8.hpp"
+#include "uv-overlap.hpp"
 #include <algorithm>
 #include <limits>
 #include <cmath>
@@ -399,6 +400,22 @@ bool assign_texture_set_faces(Scene&scene,uint64_t object,TextureSetId set,std::
  l.validate();detail::validate_texture_set_graph(scene,l);stop(l);auto next=scene;auto&o=next.object(object);auto c=detail::TextureSetAccess::begin(o,l);if(set)(void)c->at(set);
  auto chosen=detail::TextureSetAccess::selected(*c,faces,l);bool changed=false;for(auto f:chosen)changed|=(*c->slots_)[f]!=set;if(!changed)return false;
  auto slots=std::make_shared<std::vector<TextureSetId>>(*c->slots_);for(auto f:chosen)(*slots)[f]=set;c->slots_=std::move(slots);
+ const auto mapped=[](const auto &field){
+  return detail::native_texture_set_pbr_maps(*field.painted);
+ };
+ if(o.texture_sets&&(mapped(o)||std::ranges::any_of(o.texture_sets->additional(),mapped))){
+  // Verify destination charts even when the shared area is smaller than a
+  // paint texel. The normal bound raster check then verifies that same domain.
+  const auto &mesh=*c->topology_->geometry();
+  size_t bytes=0;
+  charge(bytes,mesh.indices.size()/3,sizeof(uint32_t),l);
+  charge(bytes,detail::uv_overlap_grid_size*detail::uv_overlap_grid_size,sizeof(std::vector<uint32_t>),l);
+  const auto work=std::min(l.maximum_work,(l.maximum_bytes-bytes)/(2*sizeof(uint32_t)));
+  if(!detail::visit_uv_overlaps(mesh,mesh.uv,
+      [&](uint32_t triangle){return c->slots_->at(triangle)!=set;},
+      [](uint32_t,uint32_t){return false;},l.cancelled,work))
+   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
+ }
  detail::TextureSetAccess::bind(o,*c,l);o.texture_sets=c;c->validate(o,true,l);detail::validate_texture_set_graph(next,l);stop(l);scene=std::move(next);return true;
 }
 bool select_texture_set(Scene&scene,uint64_t object,TextureSetId set){

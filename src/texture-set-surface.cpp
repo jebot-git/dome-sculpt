@@ -29,6 +29,10 @@ bool plain(const PaintedMesh *paint, const CreatorAppearance *appearance,
            const SourceMaterialBindings *binding) noexcept {
  return ordinary(paint,appearance,binding)&&!paint->source_maps();
 }
+bool mapped_pbr(const auto &field) noexcept {
+ return field.painted&&!field.appearance&&!field.material_bindings&&!field.material.toon&&
+     native_texture_set_pbr_maps(*field.painted);
+}
 bool bits(float a,float b){return std::bit_cast<uint32_t>(a)==std::bit_cast<uint32_t>(b);}
 bool bits(Vec3 a,Vec3 b){return bits(a.x,b.x)&&bits(a.y,b.y)&&bits(a.z,b.z);}
 }
@@ -43,7 +47,7 @@ bool texture_set_layer_editable(const TextureSetView &field) noexcept {
  const auto *binding=field.material_bindings.get();
  return paint&&!field.source&&
      (plain(paint,appearance,binding)||native_texture_set_mtoon(paint,appearance,binding)||
-      (!appearance&&!binding&&!field.material.toon&&native_texture_set_pbr_maps(*paint)));
+      mapped_pbr(field));
 }
 size_t texture_set_composite_pixels(const PaintedMesh &paint) noexcept {
  uint32_t width=paint.resolution(),height=width;
@@ -94,14 +98,23 @@ bool projected_polygon_mtoon(const SculptObject &object) noexcept {
      paint->surface_diagnostics().policy==PaintUvPolicy::Strict&&
      native_texture_set_mtoon(paint.get(),object.appearance.get(),object.material_bindings.get());
 }
-bool texture_set_editable_fields(const SculptObject &object) noexcept {
+namespace {
+bool editable_fields(const SculptObject &object, bool allow_mapped) noexcept {
  if(!object.mesh_active||!object.painted||(object.polygon&&object.polygon->colors))return false;
- const auto eligible=[](const auto &field){
+ const auto eligible=[&](const auto &field){
   return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
-      native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+      native_texture_set_mtoon(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
+      (allow_mapped&&object.texture_sets&&mapped_pbr(field));
  };
  return eligible(object)&&(!object.texture_sets||
      std::all_of(object.texture_sets->additional().begin(),object.texture_sets->additional().end(),eligible));
+}
+}
+bool texture_set_editable_fields(const SculptObject &object) noexcept {
+ return editable_fields(object,false);
+}
+bool texture_set_membership_editable(const SculptObject &object) noexcept {
+ return editable_fields(object,true);
 }
 bool texture_set_shape_editable(const SculptObject &object) noexcept {
  if(!object.texture_sets||!object.mesh_active||!object.painted||
@@ -154,9 +167,7 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
       field.material_bindings&&!field.material_bindings->has_mtoon;
   if(has_native_paired_bake(field.painted.get()))
    return native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get());
-  return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||
-      (!field.appearance&&!field.material_bindings&&!field.material.toon&&
-       native_texture_set_pbr_maps(*field.painted));
+  return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||mapped_pbr(field);
  };
  return eligible(texture_set_view(object,0))&&
     std::all_of(object.texture_sets->additional().begin(),object.texture_sets->additional().end(),eligible);

@@ -116,8 +116,7 @@ resources stay with the imported group. Isotropic remesh carries the editable
 layers and intrinsic PBR maps through subsequent passes. Standard GLB preserves
 the separate materials. Editable GLB restores the native project. Textured
 slots with normal maps, alternate UVs, or overlapping charts within a slot
-still use the per-primitive import path. Mapped slots still need material
-reassignment.
+still use the per-primitive import path.
 The oneAPI Release fixtures verify a textured OBJ with two overlapping
 UV0 charts and an FBX with generated UVs. They exercise source capture, native
 painting and viewport publication, two remesh passes, and both GLB exports.
@@ -146,6 +145,16 @@ also preserves HDR radiance in the FLOAT Bake and in both GLB exports.
 Intel Arc A770 and UHD 770 produce identical native and GLB files. Nested
 DomeD and synthetic OpenXR reproduce the same accepted Bake.
 [Mapped texture-set Bake evidence](validation/mapped-texture-set-bake-20261204.json)
+
+Mapped UV0 slots support face picking, reassignment, renaming and creating
+a separate set from picked faces through the native material tools.
+Reassignment uses the destination set's material and preserves each slot's
+original image, paint and Bake owners. Creating a set copies those owners
+into an independently editable field and keeps the original OBJ resource
+capture. The transaction checks the destination UVs analytically, including
+overlaps below a paint texel, before publishing. Automatic repacking of
+overlapping charts during reassignment remains open.
+[Mapped texture-set face editing evidence](validation/mapped-texture-set-membership-20261204.json)
 
 Native polygons with a single nonoverlapping paint atlas retain their
 independent corner RGBA, editable paint and Bake through isotropic remesh.

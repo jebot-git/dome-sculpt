@@ -54,7 +54,8 @@ void resize_native_paint(Document &doc,const AssetSource &source,TextureSetId se
 void edit_texture_sets(Document&doc){
  const auto state=doc.frame().state;
  const AssetSource source{state->generation,state->revision,state->active_object,state->edit_authority};
- const bool selection_only=!state->can_edit_texture_sets;
+ const bool full_editor=state->can_edit_texture_sets;
+ const bool selection_only=!full_editor&&!state->can_edit_texture_membership;
  const bool can_resize=doc.can_resize_native_paint();
  if(selection_only&&state->texture_sets.size()==1&&can_resize){
   const auto &set=state->texture_sets.front();
@@ -65,7 +66,8 @@ void edit_texture_sets(Document&doc){
   fl_alert("Choose an editable painting mesh and finish pending work first.");return;
  }
  int sx,sy,sw,sh;Fl::screen_work_area(sx,sy,sw,sh);
- const int row=std::max(28,dx::size+12),width=std::min(std::max(560,dx::size*36),sw-40),height=std::min(row*(selection_only?5:20),sh-60),label=width*2/5;
+ const int row=std::max(28,dx::size+12),width=std::min(std::max(560,dx::size*36),sw-40),
+     height=std::min(row*(full_editor?20:selection_only?5:10),sh-60),label=width*2/5;
  DomeDialog window(width,height,"Material texture sets");Fl_Scroll scroll(0,0,width,height-row*2);Fl_Group content(0,0,width-24,row*19);content.resizable(nullptr);int y=row;
  Fl_Choice member(label,y,width-label-40,row-4,"Material set");
  std::vector<std::string>labels;labels.reserve(state->texture_sets.size());std::vector<Fl_Menu_Item>items(state->texture_sets.size()+1);
@@ -73,16 +75,34 @@ void edit_texture_sets(Document&doc){
  member.copy(items.data());member.value(selected);y+=row;
  Fl_Group operations(0,y,width-24,row*17);operations.resizable(nullptr);
  Fl_Choice action(label,y,width-label-40,row-4,"Apply action");action.add("Select set|New set from picked faces|Assign picked faces to set|Rename set|Edit active set material|Resize active set|Use MToon 1.0");action.value(0);y+=row;
+ if(!full_editor){
+  action.mode(4,FL_MENU_INACTIVE);
+  action.mode(6,FL_MENU_INACTIVE);
+  if(!can_resize)action.mode(5,FL_MENU_INACTIVE);
+  if(state->texture_faces.empty()){
+   action.mode(1,FL_MENU_INACTIVE);
+   action.mode(2,FL_MENU_INACTIVE);
+  }
+ }
  Fl_Choice resolution(label,y,width-label-40,row-4,"Paint resolution");choose_paint_resolution(resolution,state->texture_sets[size_t(selected)].resolution);y+=row;
  Fl_Output faces(label,y,width-label-40,row-4,"Picked faces");const auto count=std::to_string(state->texture_faces.size());faces.value(count.c_str());y+=row;
  Fl_Input name(label,y,width-label-40,row-4,"New / replacement name");name.value(state->texture_sets[size_t(selected)].name.c_str());y+=row;
  const auto material=state->texture_material;
+ const int material_top=y;
+ Fl_Group material_values(0,y,width-24,row*10);
  auto field=[&](const char*name,double value,double maximum=1){auto*p=new Fl_Value_Input(label,y,width-label-40,row-4,name);p->bounds(0,maximum);p->step(.01);p->value(value);y+=row;return p;};
  std::array<Fl_Value_Input*,4>color;const char*names[]={"Red","Green","Blue","Opacity"};for(size_t k=0;k<4;++k)color[k]=field(names[k],material.color[k]);
  auto*metal=field("Metallic",material.metallic);auto*rough=field("Roughness",material.roughness);
  std::array<Fl_Value_Input*,3>emission;const char*glow[]={"Emission red","Emission green","Emission blue"};for(size_t k=0;k<3;++k)emission[k]=field(glow[k],material.emissive[k],maximum_native_emission);
  Fl_Check_Button toon(16,y,width/2-20,row,"Toon material"),sided(width/2,y,width/2-20,row,"Double sided");toon.value(material.toon);sided.value(material.double_sided);y+=row;
- Fl_Output help(16,y,width-56,row*2);help.value("Pick visible mesh faces in the viewport. Each set has independent paint layers; other sets stay visible. Resize applies to the active set and preserves every layer. Fine detail may prevent a quality-safe reduction.");operations.end();
+ material_values.end();
+ if(!full_editor){material_values.hide();y=material_top;}
+ Fl_Output help(16,y,width-56,row*2);
+ help.value(full_editor?
+     "Pick visible mesh faces in the viewport. Each set has independent paint layers; other sets stay visible. Resize applies to the active set and preserves every layer. Fine detail may prevent a quality-safe reduction.":
+     "Assign faces to use the chosen set's material. New set copies the picked faces' material, paint and bake into an independent set.");
+ operations.end();
+ operations.size(width-24,y-operations.y()+row*2);
  if(selection_only)operations.hide();
  content.size(width-24,selection_only?row*3:y+row*3);content.end();scroll.end();
  Fl_Button cancel(width/2-150,height-row*1.5,140,row,"Cancel"),apply(width/2+10,height-row*1.5,140,row,"Apply");bool accepted=false;

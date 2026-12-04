@@ -3,6 +3,7 @@
 #include "dome/mesh.hpp"
 #include <span>
 namespace dome::detail {
+inline constexpr int uv_overlap_grid_size = 64;
 inline bool uv_triangles_overlap(const Mesh &m,std::span<const std::array<float,2>> uv,uint32_t f,uint32_t g) {
   using D = std::array<double, 2>;
   auto point = [&](uint32_t face, int k) {
@@ -50,7 +51,7 @@ bool visit_uv_overlaps(const Mesh &m,std::span<const std::array<float,2>> uv,
                        size_t maximum_work=50'000'000) {
   if(m.indices.size()>6'000'000 || uv.size()!=m.positions.size())
     throw std::length_error("UV overlap surface budget exceeded");
-  constexpr int grid=64;size_t work=0;
+  constexpr int grid=uv_overlap_grid_size;size_t work=0;
   auto step=[&]{if(work++>=maximum_work)throw std::length_error("UV overlap work budget exceeded");
     if((work&511)==0&&cancelled&&cancelled())throw std::runtime_error("UV overlap validation cancelled");};
   if(cancelled&&cancelled())throw std::runtime_error("UV overlap validation cancelled");

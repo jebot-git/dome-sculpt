@@ -75,6 +75,20 @@ void check_native_material_slots(const fs::path &path, ImportSourceFormat format
   check(reopened.encode()==before && !has_ink(texture_set_view(reopened.object(id),0)) &&
         has_ink(texture_set_view(reopened.object(id),1)),
         "Native save and reopen retain the independent paint and source");
+  if(source_image){
+    auto forked=reopened.snapshot();
+    const auto &current=forked.object(id);
+    const auto native_group=forked.group(current.group).source_placement;
+    const auto field=texture_set_view(current,0);
+    const auto face=field.domain->topology()->triangle_faces()[field.domain->triangles().front()];
+    const auto fork=create_texture_set(forked,id,std::span(&face,1),"Independent imported face");
+    const auto &result=forked.object(id);
+    const auto encoded=forked.encode();
+    check(texture_set_view(result,fork).painted->source_maps()==field.painted->source_maps() &&
+          forked.group(result.group).source_placement==native_group &&
+          Scene::decode(encoded).encode()==encoded,
+          "Forking an imported OBJ face keeps its intrinsic image and exact captured source group");
+  }
 
   if(compute_backend()=="CPU") return; // Opt-in headless reference.
   Document document;

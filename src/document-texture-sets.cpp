@@ -57,9 +57,11 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
  const bool layer_edit=edit.action>=TextureSetAction::LayerOpacity&&edit.action<=TextureSetAction::ToggleLayer&&
    active.texture_sets&&(!active.polygon||!active.polygon->colors)&&
    detail::texture_set_layer_editable(texture_set_view(active,edit.set));
+ const bool membership_edit=(edit.action==TextureSetAction::Create||edit.action==TextureSetAction::AssignFaces||
+   (edit.action==TextureSetAction::Rename&&active.texture_sets))&&detail::texture_set_membership_editable(active);
  if(edit.action==TextureSetAction::Select){
   if(!active.texture_sets)throw std::logic_error("Choose an object with material sets");
- }else if(!native_resize&&!set_resize&&!layer_edit&&!detail::texture_set_editable_fields(active))
+ }else if(!native_resize&&!set_resize&&!layer_edit&&!membership_edit&&!detail::texture_set_editable_fields(active))
   throw std::logic_error("This texture-set edit requires an editable native material");
  if(edit.action==TextureSetAction::MToon&&!scene_.active().texture_sets)
   throw std::logic_error("Choose an object with material sets");
@@ -131,8 +133,9 @@ bool Document::texture_set_command_enabled_locked(SpatialCommand command)const{
  const auto&o=scene_.active();
  if(command==SpatialCommand::TexturePrevious||command==SpatialCommand::TextureNext)
   return o.texture_sets&&!o.texture_sets->additional().empty();
- if((o.polygon&&!o.texture_sets)||!detail::texture_set_editable_fields(o))return false;
- if(command==SpatialCommand::TextureMToon)return o.texture_sets&&!active_texture_set(o).material_bindings;
+ if((o.polygon&&!o.texture_sets)||!detail::texture_set_membership_editable(o))return false;
+ if(command==SpatialCommand::TextureMToon)
+  return o.texture_sets&&detail::texture_set_editable_fields(o)&&!active_texture_set(o).material_bindings;
  if(command==SpatialCommand::TextureCreate)return !state_.texture_faces.empty()&&(!o.texture_sets||o.texture_sets->additional().size()<63);
  if(command==SpatialCommand::TextureAssign)return o.texture_sets&&!state_.texture_faces.empty();
  if(command==SpatialCommand::TextureClearFaces)return !state_.texture_faces.empty();return true;
