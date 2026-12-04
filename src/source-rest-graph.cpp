@@ -117,9 +117,16 @@ SourceRestGraph capture_source_rest_graph(std::span<const ObjectSurface> objects
  }
  return capture_source_rest_inputs(inputs,selected,cancelled);
 }
-SourceRestPose source_rest_pose(const SourceRestGraph &graph,const std::function<bool()> &cancelled){
+SourceRestPose source_rest_pose(const SourceRestGraph &graph,const std::function<bool()> &cancelled,SourcePosePolicy policy){
  stop(cancelled);require(bool(graph.model),"Missing source rest model");SourceRestPose result;result.local=graph.rest_local;
- for(const auto &[node,_]:graph.pose_witnesses){stop(cancelled);const auto resolved=graph.pose_agreement(node);require(resolved.agreement==SourcePoseAgreement::Shared&&resolved.shared.has_value(),"Source skins have distinct current pose views; resolve that authority explicitly before a shared edit");result.local.at(node)=*resolved.shared;}
+ for(const auto &[node,witnesses]:graph.pose_witnesses){
+  stop(cancelled);const auto resolved=graph.pose_agreement(node);
+  if(resolved.shared)result.local.at(node)=*resolved.shared;
+  else if(policy==SourcePosePolicy::PreviewOneEditedView&&resolved.agreement==SourcePoseAgreement::OneEditedView){
+   const auto edited=std::ranges::find_if(witnesses,[&](const auto &witness){return witness.local!=graph.rest_local.at(node);});
+   result.local.at(node)=edited->local;
+  }else throw std::invalid_argument("Source skins have distinct current pose views; resolve that authority explicitly before a shared evaluation");
+ }
  result.world.resize(result.local.size());std::vector<uint8_t> state(result.local.size());
  auto visit=[&](auto &&self,size_t node,size_t depth)->void{stop(cancelled);require(depth<=256,"Source pose ancestry exceeds256 levels");if(state[node]==2)return;require(state[node]==0,"Cyclic source current pose graph");state[node]=1;const auto parent=graph.parents.at(node);require(parent>=-1&&parent<int(result.local.size()),"Source current pose parent is out of range");if(parent>=0)self(self,size_t(parent),depth+1);
   if(result.local[node]==graph.rest_local[node]&&(parent<0||result.world[size_t(parent)]==graph.rest_world[size_t(parent)]))result.world[node]=graph.rest_world[node];

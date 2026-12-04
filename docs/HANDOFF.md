@@ -12,6 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 4
 
+Native VRM 1.0 preview now evaluates imported roll, aim and rotation
+constraints in original-node dependency order. The shared mesh worker
+uses the detached result for GPU skinning, rigid descendants, normals and
+picking. Texture painting and skin weighting use the same evaluated contact
+geometry. Ordered Save and Undo keep the authored transforms, original
+bytes and paint exact. Three-vrm independently matches the driven node
+matrices. Native spring simulation, constraint authoring, and Bake and
+retopology against the evaluated constraints remain open.
+[Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
+
 Standard and Editable VRM 1.0 now export existing avatars with spring bones
 or node constraints after uniform resizing. Export converts the portable
 mesh, morph deltas, node translations and inverse binds into the resized
@@ -21,7 +31,7 @@ authoring data, and Editable VRM reopens that data exactly. Three-vrm
 reproduces spring, collider and all three constraint behaviors at both
 tested sizes. Nested DomeD and synthetic OpenXR export the same files as
 the Document worker. Reflected or nonuniform physics placement and native
-physics preview remain open.
+spring simulation remain open.
 [VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
 
 Dome Sculpt now requires hardware OpenGL and an available GPU for the

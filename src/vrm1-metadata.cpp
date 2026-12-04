@@ -2,6 +2,7 @@
 #include "vrm1-metadata.hpp"
 #include "vrm1-prepared-uv.hpp"
 #include "dome/avatar.hpp"
+#include "dome/import.hpp"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -101,7 +102,8 @@ int mapped(const J &value, const std::vector<int> &ids) {
 } // namespace
 void validate_vrm1_metadata(const J &source,
                             const std::function<bool()> &cancelled,
-                            bool standard_export) {
+                            bool standard_export,
+                            std::vector<ImportedVrmConstraint> *constraints_out) {
   stop(cancelled);
   const auto &ext = source.at("extensions");
   require(!ext.contains("VRM"), "mixed VRM0/VRM1 versions");
@@ -376,6 +378,7 @@ void validate_vrm1_metadata(const J &source,
   }
   std::vector<uint8_t> aim(nodes.size());
   std::vector<int> constraints(nodes.size(), -1);
+  std::vector<ImportedVrmConstraint> typed;
   for (size_t n = 0; n < nodes.size(); ++n)
     if (nodes[n].contains("extensions") &&
         nodes[n].at("extensions").contains("VRMC_node_constraint")) {
@@ -393,16 +396,24 @@ void validate_vrm1_metadata(const J &source,
           auto source = index(value.at("source"), nodes.size());
           require(source != n, "constraint cannot reference itself");
           constraints[n] = int(source);
+          ImportedVrmConstraint entry{uint32_t(n), uint32_t(source), ImportedVrmConstraint::Kind::Rotation};
           if (value.contains("weight"))
-            number(value.at("weight"), 0, 1);
-          if (std::string_view(mode) == "roll")
+            entry.weight = float(number(value.at("weight"), 0, 1));
+          if (std::string_view(mode) == "roll") {
             choice(value.at("rollAxis"), {"X", "Y", "Z"});
+            entry.kind = ImportedVrmConstraint::Kind::Roll;
+            entry.axis = int8_t(text(value.at("rollAxis")).back() - 'X' + 1);
+          }
           if (std::string_view(mode) == "aim") {
             aim[n] = 1;
             choice(value.at("aimAxis"),
                    {"PositiveX", "NegativeX", "PositiveY", "NegativeY",
                     "PositiveZ", "NegativeZ"});
+            const auto &axis = text(value.at("aimAxis"));
+            entry.kind = ImportedVrmConstraint::Kind::Aim;
+            entry.axis = int8_t((axis.front() == 'N' ? -1 : 1) * (axis.back() - 'X' + 1));
           }
+          if (constraints_out) typed.push_back(entry);
         }
       require(count == 1, "constraint must contain exactly one supported kind");
     }
@@ -431,6 +442,7 @@ void validate_vrm1_metadata(const J &source,
   for (size_t n = 0; n < nodes.size(); ++n)
     visit(visit, n, 0);
   stop(cancelled);
+  if (constraints_out) *constraints_out = std::move(typed);
 }
 J remap_vrm1_metadata(const J &source, const Vrm1IdentityMap &map,
                       const std::function<bool()> &cancelled) {

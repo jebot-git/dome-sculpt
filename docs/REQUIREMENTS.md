@@ -4501,11 +4501,19 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+The native VRM 1.0 viewport evaluates imported roll, aim and rotation
+constraints from the authenticated source instance. GPU skinning, picking,
+texture paint and weight brushes use the resulting pose. The editable pose
+and immutable original graph keep their authority through Save, Open and
+Undo. Constraint and spring authoring, native spring simulation, and
+projected Bake and retopology against constrained surfaces remain open.
+[Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
+
 Standard and Editable VRM 1.0 now carry spring bones and node constraints
 through positive uniform avatar resizing. The detached exporter changes
 portable model units and retains the original authoring state. Independent
 geometry, spring and collider playback, schema validation and both frontend
-export paths pass. Native spring/constraint preview, reauthoring after rest
+export paths pass. Native spring preview, reauthoring after rest
 changes, and reflected or nonuniform physics placement remain open.
 [VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
 

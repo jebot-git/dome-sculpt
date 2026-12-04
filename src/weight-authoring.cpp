@@ -6,6 +6,7 @@
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "source-skin-world.hpp"
+#include "vrm1-constraint-preview.hpp"
 #include <nlohmann/json.hpp>
 namespace dome {
 namespace {
@@ -100,6 +101,8 @@ PreparedWeightStroke::PreparedWeightStroke(const Scene &scene,uint64_t object,ui
   bones=source.skeleton->bones.size();
   settings.validate(bones);
   if(joint>=bones)throw std::invalid_argument("Weight gesture needs an eligible source joint");
+  const auto constrained = detail::vrm1_constraint_preview(scene, cancelled);
+  const auto &posed_scene = constrained ? *constrained : scene;
   const bool affine = scene.has_affine_placement(object);
   const auto inverse = affine ? CanvasTransform{} : ob::inverse(scene.world_transform(object));
   const auto brush_from_world = affine_similarity(inverse);
@@ -118,6 +121,7 @@ PreparedWeightStroke::PreparedWeightStroke(const Scene &scene,uint64_t object,ui
   for (auto id : ids) {
     if (cancelled && cancelled()) throw std::runtime_error("Weight gesture cancelled");
     const auto &part = scene.object(id);
+    const auto &preview = posed_scene.object(id);
     const auto direct = weight_joint_slot(active, part, joint);
     const auto reflected = weight_joint_slot(active, part, mirror);
     if (!direct && !reflected) continue;
@@ -129,15 +133,15 @@ PreparedWeightStroke::PreparedWeightStroke(const Scene &scene,uint64_t object,ui
     std::optional<std::vector<Vec3>> posed;
     if (exact && (part.appearance||part.deformation->refined_skin_source)) {
       ObjectSurface surface;
-      surface.id = id; surface.mesh = rest; surface.transform = part.transform;
-      surface.groups = scene.group_path(part.group); surface.affine_edit = part.affine_edit;
-      surface.appearance = part.appearance; surface.deformation = part.deformation;
+      surface.id = id; surface.mesh = rest; surface.transform = preview.transform;
+      surface.groups = posed_scene.group_path(preview.group); surface.affine_edit = preview.affine_edit;
+      surface.appearance = part.appearance; surface.deformation = preview.deformation;
       if(!part.appearance)surface.refined_skin_appearance=detail::source_rig_appearance(part);
       surface.rig_source = part.rig_source;
       posed = detail::source_skin_world_positions(surface, cancelled, 256u*1024u*1024u, &brush_from_world);
     }
     if (!posed) {
-      posed = part.deformation->preview(rest).positions;
+      posed = preview.deformation->preview(rest).positions;
       const auto transform = exact ? CanvasTransform{} : ob::compose(inverse, scene.world_transform(id));
       const auto matrix = exact ? brush_from_world * scene.world_matrix(id) : AffineTransform{};
       for (auto &p : *posed) {

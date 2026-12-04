@@ -44,10 +44,12 @@ std::vector<uint64_t> source_rest_targets(const Scene &,uint64_t);
 struct SourceRestPose {
  std::vector<RigMatrix> local,world;
 };
-// One MODEL-node pose authority, resolved only from exact shared witnesses.
+// Edits/export require exact shared witnesses. A detached preview can accept
+// one agreed edited pose when the other source views are still at rest.
 // Call once per detached operation, not per vertex or per rigid descendant.
+enum class SourcePosePolicy { Shared, PreviewOneEditedView };
 SourceRestPose source_rest_pose(const SourceRestGraph &,
- const std::function<bool()> &cancelled={});
+ const std::function<bool()> &cancelled={}, SourcePosePolicy = SourcePosePolicy::Shared);
 std::vector<SceneGroup> source_rest_groups(const SourceRestGraph &,
  const SourceRestPose &,std::vector<SceneGroup>,
  const std::function<bool()> &cancelled={});

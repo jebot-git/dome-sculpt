@@ -40,6 +40,7 @@
 #include "editable-avatar-eligibility.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
+#include "vrm1-constraint-preview.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -1919,7 +1920,9 @@ void Document::mesh_loop() {
         std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[&](const auto &o){return o.visible&&job->scene.has_affine_placement(o.id);});
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
-      auto sculpt_preview=detail::SculptSceneChunks::capture(job->scene,
+      const auto constraint_preview = detail::vrm1_constraint_preview(job->scene, cancelled);
+      const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
+      auto sculpt_preview=detail::SculptSceneChunks::capture(render_scene,
           {job->generation,job->revision,job->view_epoch,job->sculpt_mask_view,wants_query},
           sculpt_cache,{},cancelled);
       auto objects=std::move(sculpt_preview.legacy);
@@ -1943,10 +1946,10 @@ void Document::mesh_loop() {
         return !maps->normal.rgba.empty()||(maps->overlay&&maps->overlay->source_baked_geometry()&&
             bool(maps->overlay->source_baked_normal()));
       };
-      for(const auto &o:job->scene.objects())if(o.visible&&!sculpt_preview.chunks->captures(o.id)) {
+      for(const auto &o:render_scene.objects())if(o.visible&&!sculpt_preview.chunks->captures(o.id)) {
         geometry_detail::Dependency dep;dep.object=o.id;
-        if(job->scene.has_affine_placement(o.id))dep.affine_world=job->scene.world_matrix(o.id);
-        else dep.world=job->scene.world_transform(o.id);
+        if(render_scene.has_affine_placement(o.id))dep.affine_world=render_scene.world_matrix(o.id);
+        else dep.world=render_scene.world_transform(o.id);
         if(o.mesh_active){dep.paint=o.painted->mesh_owner();dep.paint_sampling_attachment=o.painted->paint_sampling_attachment();if(o.painted->source_maps()){dep.source_uv1=o.painted->source_maps()->uv1;dep.source_extra_uv=o.painted->source_maps()->extra_uv_sets;}}
         else {dep.volume=o.volume->geometry_owner();dep.voxel=o.volume->voxel_size();dep.band=o.volume->band();}
         dep.deformation=o.deformation;dep.appearance=o.appearance;dep.material_bindings=o.material_bindings;dep.polygon=o.polygon;

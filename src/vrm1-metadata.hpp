@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <nlohmann/json.hpp>
+namespace dome { struct ImportedVrmConstraint; }
 namespace dome::detail {
 // Each source mesh NODE can emit multiple primitive leaves. VRM1 expression
 // and first-person binds address nodes, unlike VRM0's mesh identities.
@@ -17,7 +18,8 @@ struct Vrm1IdentityMap {
 };
 void validate_vrm1_metadata(const nlohmann::json &source,
                             const std::function<bool()> &cancelled = {},
-                            bool standard_export = false);
+                            bool standard_export = false,
+                            std::vector<ImportedVrmConstraint> *constraints_out = nullptr);
 // Returns the versioned root extensions. Node constraints are remapped onto
 // the emitted original endpoints separately, never onto generated mesh leaves.
 nlohmann::json remap_vrm1_metadata(const nlohmann::json &source,

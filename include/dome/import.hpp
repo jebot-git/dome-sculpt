@@ -103,6 +103,14 @@ struct ImportedAnimationDiagnostic {
   std::string name;
   size_t channels = 0, samplers = 0;
 };
+struct ImportedVrmConstraint {
+  enum class Kind : uint8_t { Roll, Aim, Rotation };
+  uint32_t destination, source;
+  Kind kind;
+  // Signed one-based axis for Aim and Roll. Rotation has no axis.
+  int8_t axis = 0;
+  float weight = 1;
+};
 struct ImportedPrimitive {
   std::string name;
   Mesh mesh; // StaticScene bakes world; PreserveGltf retains mesh coordinates.
@@ -140,6 +148,7 @@ struct ImportedAsset {
   // Derived from actual supported metadata under the explicit avatar adapter.
   // Replayed from immutable bytes; extensions_used remains the authored list.
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
+  std::vector<ImportedVrmConstraint> vrm_constraints;
 };
 // OBJ concave polygons are ear-clipped. Default static glTF import explicitly
 // rejects skins/morphs. PreserveGltf retains node/skin/morph authoring payload

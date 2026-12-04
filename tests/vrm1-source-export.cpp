@@ -19,8 +19,11 @@
 #include "source-skin-link.hpp"
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
+#include "vrm1-constraint-preview.hpp"
+#include "source-skin-world.hpp"
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <thread>
 #define main matcap_fixture_main
 #include "vrm-matcap-import.cpp"
@@ -524,6 +527,207 @@ void physics_scale_export(const std::filesystem::path &out) {
     refused = std::string_view(error.what()).find("uniform positive scale") != std::string_view::npos;
   }
   check(refused && bytes(output) == previous, "Nonuniform placement preserves the previous portable file");
+}
+
+void constraint_preview(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &raw = fixture.j.at("nodes");
+  const auto find_node = [&](const char *name) {
+    auto found = std::ranges::find_if(raw, [name](const J &node) { return node.value("name", "") == name; });
+    if (found == raw.end()) throw std::runtime_error("Missing constraint fixture node");
+    return uint32_t(found - raw.begin());
+  };
+  const auto roll = find_node("Actual roll constraint");
+  const auto aim = find_node("Actual aim constraint");
+  const auto rotation = find_node("Actual rotation constraint");
+  const auto accessory = find_node("Genuine rigid head accessory");
+  auto &root = fixture.j.at("extensions");
+  const auto &human = root.at("VRMC_vrm").at("humanoid").at("humanBones");
+  const auto head = human.at("head").at("node").get<uint32_t>();
+  root.erase("VRMC_springBone");
+  std::erase(fixture.j.at("extensionsUsed").get_ref<J::array_t &>(), J("VRMC_springBone"));
+  const auto target = raw.size();
+  raw.push_back({{"name", "Actual constraint aim target"}, {"translation", {.24, .18, .35}}});
+  raw[roll]["children"] = {accessory, target};
+  std::erase(raw[head].at("children").get_ref<J::array_t &>(), J(accessory));
+  const auto set_constraint = [&](size_t node, const char *kind, J record) {
+    raw[node]["extensions"]["VRMC_node_constraint"]["constraint"] = {{kind, std::move(record)}};
+  };
+  set_constraint(rotation, "rotation", {{"source", head}, {"weight", .7}});
+  set_constraint(roll, "roll", {{"source", rotation}, {"rollAxis", "Y"}, {"weight", .7}});
+  set_constraint(aim, "aim", {{"source", target}, {"aimAxis", "NegativeZ"}});
+  const auto bind = fixture.values({1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}, 16, "MAT4");
+  for (auto &skin : fixture.j.at("skins")) {
+    skin["joints"] = {head, roll, aim, rotation};
+    skin["inverseBindMatrices"] = bind;
+  }
+  const auto joints = fixture.j.at("meshes").at(0).at("primitives").at(0).at("attributes").at("JOINTS_0").get<size_t>();
+  const auto view = fixture.j.at("accessors").at(joints).at("bufferView").get<size_t>();
+  const auto offset = fixture.j.at("bufferViews").at(view).at("byteOffset").get<size_t>();
+  for (size_t vertex = 0; vertex < 4; ++vertex) fixture.bin.at(offset + vertex * 8) = uint8_t(vertex);
+  const auto input = out / "constraints.vrm";
+  fixture.save(input);
+
+  Document document;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  settings.prepare_texture_atlas = true;
+  document.import_asset(input, settings);
+  const auto ready = [&] { return document.wait_asset() && document.wait_mesh() && document.frame().state->error.empty(); };
+  check(ready(), "Document draws the imported constraint graph");
+  const auto initial = document.copy_scene();
+  auto rig = std::ranges::find_if(initial.objects(), [](const SculptObject &o) {
+    return o.appearance && o.deformation && o.deformation->skin;
+  });
+  check(rig != initial.objects().end() && rig->appearance->asset->vrm_constraints.size() == 3,
+        "Immutable import authenticates three typed original-node constraints");
+  const auto selected = rig->id;
+  const auto mesh_before = document.frame().surface;
+  document.select_object(selected);
+  check(ready(), "Selecting the original rig keeps its constrained preview");
+  const auto before = document.copy_scene().encode();
+  document.copy_scene().save(out / "rest.dsculpt");
+  document.edit_scene("Rotate constraint driver", [selected](Scene &scene, const std::function<bool()> &cancelled) {
+    RigEdit edit;
+    const auto joint = scene.object(selected).deformation->humanoid->joints.at("head");
+    edit.joint = JointAdjustment{joint, {0, 60, 0}, {}};
+    edit_rig(scene, selected, edit, cancelled);
+  });
+  const auto native = out / "posed.dsculpt";
+  document.save_async(native).get();
+  check(ready(), "Linked authored rotation reaches a fresh constrained mesh and ordered Save");
+  const auto authored = document.copy_scene();
+  const auto graph = detail::capture_source_rest_graph(authored, selected);
+  const auto authored_pose = detail::source_rest_pose(graph);
+  const auto evaluated = detail::evaluate_vrm1_constraint_pose(graph, authored_pose, {});
+  const auto direction = [&](size_t node, Vec3 axis) {
+    const auto point = AffineTransform(evaluated.local.at(node)).direction({axis.x,axis.y,axis.z});
+    return normalized(Vec3{float(point[0]),float(point[1]),float(point[2])});
+  };
+  const auto y_rotated_x = [](float angle) { return Vec3{std::cos(angle), 0, -std::sin(angle)}; };
+  check(length(direction(rotation,{1,0,0}) - y_rotated_x(.7f*60*std::numbers::pi_v<float>/180)) < 2e-6f &&
+        length(direction(roll,{1,0,0}) - y_rotated_x(.49f*60*std::numbers::pi_v<float>/180)) < 2e-6f &&
+        length(direction(roll,{0,1,0}) - Vec3{0,1,0}) < 2e-6f,
+        "A forward-referenced roll consumes weighted rotation and transfers only its authored axis");
+  const auto &aim_world = evaluated.world.at(aim);
+  const auto &goal_world = evaluated.world.at(target);
+  const Vec3 toward{goal_world[12]-aim_world[12],goal_world[13]-aim_world[13],goal_world[14]-aim_world[14]};
+  const auto aim_direction = normalized(Vec3{-aim_world[8],-aim_world[9],-aim_world[10]});
+  check(length(aim_direction - normalized(toward)) < 2e-6f,
+        "Negative Z aims toward the real target through its evaluated parent");
+  check(authored_pose.local[aim] == graph.rest_local[aim] && authored_pose.local[roll] == graph.rest_local[roll] &&
+        authored_pose.local[rotation] == graph.rest_local[rotation] && Scene::load(native).encode() == authored.encode(),
+        "The evaluated rotations stay out of the authored pose and native file");
+  const auto mesh = document.frame().surface;
+  const auto same_positions = [](const Mesh &a, const Mesh &b) {
+    return std::ranges::equal(a.positions, b.positions, [](Vec3 x, Vec3 y) {
+      return x.x == y.x && x.y == y.y && x.z == y.z;
+    });
+  };
+  check(!same_positions(mesh->mesh, mesh_before->mesh) && mesh->picking && mesh->ranges.size() == 3,
+        "GPU-skinned and rigid constraint geometry reaches the shared viewport and picking snapshot");
+  const auto preview = detail::vrm1_constraint_preview(authored, {});
+  check(bool(preview), "The detached preview carries original skin and rigid placement overrides");
+  const auto surfaces = preview->preview_surfaces();
+  for (const auto &surface : surfaces) {
+    const auto range = std::ranges::find(mesh->ranges, surface.id, &SurfaceRange::object);
+    check(range != mesh->ranges.end(), "Each original surface has its published range");
+    const auto expected = surface.preview_mesh();
+    const auto world = surface.world_matrix();
+    const auto position = expected.positions.at(expected.indices.front());
+    const auto normal = expected.normals.at(expected.indices.front());
+    const auto wanted = world.point({position.x,position.y,position.z});
+    const auto n = world.normal({normal.x,normal.y,normal.z});
+    const auto actual = mesh->mesh.indices.at(range->first);
+    check(length(mesh->mesh.positions.at(actual) - Vec3{float(wanted[0]),float(wanted[1]),float(wanted[2])}) < 2e-6f &&
+          length(mesh->mesh.normals.at(actual) - normalized(Vec3{float(n[0]),float(n[1]),float(n[2])})) < 2e-6f,
+          "Published positions and normals use the same constrained pose");
+  }
+  const auto driver = authored.object(selected).deformation->humanoid->joints.at("head");
+  const auto skin = detail::source_skin_world_positions(authored, authored.object(selected), AffineTransform{});
+  const auto driven = detail::source_skin_world_positions(*preview, preview->object(selected), AffineTransform{});
+  check(skin && driven && skin->size() == driven->size(), "Both poses retain the same skin vertices");
+  std::optional<size_t> stroke_vertex;
+  for (size_t i = 0; i < skin->size() && !stroke_vertex; ++i)
+    if (std::ranges::all_of(*skin, [&](Vec3 p) { return length(p - driven->at(i)) > .015f; }))
+      stroke_vertex = i;
+  check(stroke_vertex.has_value(), "The posed brush witness lies outside the authored skin contact radius");
+  auto weighted_scene = authored.snapshot();
+  WeightToolSettings weight;
+  weight.linked = false;
+  weight.mode = WeightBrushMode::Replace;
+  weight.value = 1;
+  weight.strength = 1;
+  const auto sample = driven->at(*stroke_vertex);
+  WeightBrush brush{sample, sample, .009f, 1, 1, 1, driver, weight.mode};
+  const auto result = paint_scene_weights(weighted_scene, selected, std::span(&brush, 1), weight);
+  const auto &new_skin = weighted_scene.object(selected).deformation->skin->vertices.at(*stroke_vertex);
+  check(result.changed == 1 && new_skin.size() == 1 && new_skin[0].joint == driver &&
+        weighted_scene.object(selected).deformation->skeleton->local_matrices(weighted_scene.object(selected).deformation->pose) ==
+            authored.object(selected).deformation->skeleton->local_matrices(authored.object(selected).deformation->pose),
+        "GPU brush contact uses constraint-driven vertices and saves only the weights");
+  std::ofstream(out / "pose-world.json") << J{{"head", authored_pose.local.at(head)},
+      {"roll",evaluated.world.at(roll)}, {"aim",evaluated.world.at(aim)},
+      {"rotation",evaluated.world.at(rotation)}, {"target",evaluated.world.at(target)},
+      {"accessory",evaluated.world.at(accessory)}};
+  check(document.undo() && ready() && document.copy_scene().encode() == before &&
+        same_positions(document.frame().surface->mesh, mesh_before->mesh),
+        "One Undo restores the authored rig and its previous evaluated geometry exactly");
+  document.replace(Scene::load(native));
+  check(ready() && document.copy_scene().encode() == authored.encode() &&
+        same_positions(document.frame().surface->mesh, mesh->mesh),
+        "Cold Open reauthenticates and evaluates the original constraints exactly");
+
+  const auto rigid = std::ranges::find_if(authored.objects(), [accessory](const SculptObject &o) {
+    return o.appearance && o.appearance->source_node == int(accessory);
+  });
+  check(rigid != authored.objects().end(), "Rigid painting uses the constrained attachment");
+  document.select_object(rigid->id);
+  check(ready(), "The evaluated rigid attachment is ready for painting");
+  const auto paint_before = document.copy_scene().encode();
+  const auto range = std::ranges::find(mesh->ranges, rigid->id, &SurfaceRange::object);
+  const auto &positions = mesh->mesh.positions;
+  const auto a = positions.at(mesh->mesh.indices.at(range->first));
+  const auto b = positions.at(mesh->mesh.indices.at(range->first + 1));
+  const auto c = positions.at(mesh->mesh.indices.at(range->first + 2));
+  const auto centre = (a + b + c) / 3;
+  const auto normal = normalized(cross(b-a,c-a));
+  PaintSettings paint;
+  paint.color = {1,0,.8f,1};
+  paint.front_only = false;
+  document.paint_settings(paint);
+  NativeStrokeSample ray;
+  ray.origin = centre + normal * .15f;
+  ray.direction = normal * -1;
+  ray.brush.radius = .025f;
+  ray.brush.strength = 1;
+  if (!document.begin_native_stroke()) throw std::runtime_error(document.frame().state->message);
+  check(document.sample_native_stroke(ray),
+        "The native brush admits the displayed attachment ray");
+  document.end_native_stroke();
+  check(document.wait_native_stroke() && ready() && document.copy_scene().encode() != paint_before &&
+        document.undo() && ready() && document.copy_scene().encode() == paint_before,
+        "Painting the evaluated attachment updates its source UV field with exact Undo");
+
+  auto local = Scene::decode(before);
+  RigEdit local_edit;
+  local_edit.linked_pose = false;
+  local_edit.joint = JointAdjustment{rig->deformation->humanoid->joints.at("head"), {0, 60, 0}, {}};
+  edit_rig(local, selected, local_edit);
+  const auto locally_authored = local.encode();
+  const auto local_view = detail::vrm1_constraint_preview(local, {});
+  check(local_view && local.encode() == locally_authored &&
+        std::ranges::count_if(local.objects(), [](const SculptObject &o) {
+          return o.deformation && o.deformation->skin && !o.deformation->pose.empty();
+        }) == 1,
+        "A single edited source view can drive shared preview without rewriting another skin's authored pose");
+  document.replace(std::move(local));
+  check(ready() && document.copy_scene().encode() == locally_authored,
+        "An existing locally posed project retains a live constraint viewport");
 }
 void spatial_bone_accessory(const std::filesystem::path &out, const Scene &original,
                             const std::filesystem::path &source, uint64_t accessory) {
@@ -2037,6 +2241,11 @@ void bone_accessory(const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   if (argc < 3)
     return 2;
+  if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {
+    constraint_preview(argv[2]);
+    std::cout << "PASS native VRM 1.0 constraint preview\n";
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
