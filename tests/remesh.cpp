@@ -121,6 +121,26 @@ int main() try {
           "Every remeshed corner carries reconstructable source triangle "
           "barycentrics");
   {
+    const std::array<std::array<float,2>,4> authored{{{.1f,.1f},{.85f,.2f},{.07f,.65f},{.88f,.9f}}};
+    auto parameterized=o;
+    parameterized.parameter_uv=authored;
+    parameterized.collapse=parameterized.flip=parameterized.relax=true;
+    const auto protected_mesh=remesh_triangles(plane,parameterized);
+    require(protected_mesh.splits>0&&protected_mesh.source_charts[0]!=protected_mesh.source_charts[1],
+            "The original parameter gradient break stays on a protected remesh edge");
+    for(size_t i=0;i<protected_mesh.source_corners.size();i+=3){
+      const auto &corners=protected_mesh.source_corners;
+      if(corners[i].triangle!=corners[i+1].triangle||corners[i].triangle!=corners[i+2].triangle)
+        throw std::runtime_error("A remeshed face crosses a discontinuity in the original parameter gradient");
+    }
+    parameterized.parameter_uv=plane.uv;
+    const auto affine=remesh_triangles(plane,parameterized);
+    require(affine.source_charts[0]==affine.source_charts[1],
+            "A continuous planar parameterization leaves internal edges available for remeshing");
+    parameterized.parameter_uv=std::span(authored).first(3);
+    rejects([&]{(void)remesh_triangles(plane,parameterized);},"A foreign parameter vertex count is rejected");
+  }
+  {
     Mesh fold;
     fold.positions = {{0, 0, 0}, {.1f, 0, 0}, {0, .1f, 0}, {0, .1f, .02f}};
     fold.normals = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, -1}};

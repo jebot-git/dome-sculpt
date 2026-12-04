@@ -24,7 +24,9 @@ using Point = std::array<float, 3>;
 Point coordinates(Vec3 p) { return {p.x, p.y, p.z}; }
 
 Mesh remesh_polygon_input(const PolygonAuthority &polygon, const Mesh &posed,
-                          const PolygonLimits &limits, std::vector<uint64_t> &identities) {
+                          const PolygonLimits &limits, std::vector<uint64_t> &identities,
+                          std::span<const std::array<float,2>> authored_uv,
+                          std::vector<std::array<float,2>> &parameter_uv) {
   const auto stop = [&] {
     if (limits.cancelled && limits.cancelled())
       throw std::runtime_error("Remesh polygon preparation cancelled");
@@ -35,7 +37,7 @@ Mesh remesh_polygon_input(const PolygonAuthority &polygon, const Mesh &posed,
   const auto colors = polygon.colors ? polygon.colors->packed(polygon.topology, limits) : std::vector<PolygonRgba>{};
   if (!colors.empty() && colors.size()!=posed.positions.size())
     throw std::logic_error("Remesh lost the polygon colour correspondence");
-  using VertexKey = std::tuple<PolygonId, std::array<float, 2>, PolygonRgba>;
+  using VertexKey = std::tuple<PolygonId,std::array<float,2>,PolygonRgba,std::array<float,2>>;
   std::map<VertexKey, uint32_t> vertices;
   std::map<PolygonId, Point> positions;
   std::vector<uint32_t> remap;
@@ -48,14 +50,16 @@ Mesh remesh_polygon_input(const PolygonAuthority &polygon, const Mesh &posed,
     const auto [placed, new_position]=positions.emplace(id,point);
     if (!new_position && placed->second!=point)
       throw std::invalid_argument("Remesh cannot join inconsistently posed corners of a polygon vertex");
+    const auto uv=authored_uv.empty()?std::array<float,2>{}:authored_uv[i];
     const auto [entry, added]=vertices.try_emplace(
-        VertexKey{id,posed.uv[i],colors.empty()?PolygonRgba{}:colors[i]},uint32_t(out.positions.size()));
+        VertexKey{id,posed.uv[i],colors.empty()?PolygonRgba{}:colors[i],uv},uint32_t(out.positions.size()));
     if (added) {
       out.positions.push_back(posed.positions[i]);
       out.normals.push_back(posed.normals[i]);
       out.uv.push_back(posed.uv[i]);
       out.uv_pins.push_back(0);
       identities.push_back(id);
+      if(!authored_uv.empty())parameter_uv.push_back(uv);
     }
     remap.push_back(entry->second);
     if (!posed.uv_pins.empty() && posed.uv_pins[i]) out.uv_pins[entry->second]=1;
@@ -202,6 +206,40 @@ std::shared_ptr<const PolygonColorField> remesh_polygon_colors(
   return std::make_shared<const PolygonColorField>(transfer_polygon_colors(
       source.topology, *source.colors, target, transfers, limits));
 }
+std::vector<std::array<float,2>> remesh_mtoon_uv(const Mesh &source,
+    std::span<const std::array<float,2>> authored,const PolygonMesh &polygon,
+    const PolygonRender &derivative,const RemeshResult &remesh,bool reverse,
+    detail::RetopoTransferBudget &budget){
+  if(authored.empty())return {};
+  const auto &faces=polygon.faces();
+  if(authored.size()!=source.positions.size()||remesh.source_corners.size()!=3*faces.size()||
+     derivative.corners.size()!=remesh.source_corners.size())
+    throw std::logic_error("Remesh MToon UVs lost their source or destination corners");
+  budget.reserve(derivative.corners.size(),sizeof(std::array<float,2>));
+  budget.work(derivative.corners.size()*8);
+  std::vector<std::array<float,2>> uv;
+  uv.reserve(derivative.corners.size());
+  constexpr std::array<size_t,3> reverse_order{0,2,1};
+  for(size_t face=0;face<faces.size();++face){
+    if((face&1023)==0&&budget.cancelled()&&budget.cancelled()())
+      throw std::runtime_error("Remesh MToon coordinate transfer cancelled");
+    for(size_t corner=0;corner<3;++corner){
+      if(derivative.corners[uv.size()]!=faces[face].corners[corner].id)
+        throw std::logic_error("Remesh MToon UVs differ from the packed polygon corner order");
+      const auto &hit=remesh.source_corners[3*face+(reverse?reverse_order[corner]:corner)];
+      const double sum=double(hit.barycentric[0])+hit.barycentric[1]+hit.barycentric[2];
+      if(!std::isfinite(sum)||sum<=0)
+        throw std::logic_error("Remesh MToon UVs lost their barycentric weights");
+      std::array<double,2> value{};
+      for(size_t k=0;k<3;++k){
+        const auto owner=source.indices.at(3*size_t(hit.triangle)+(reverse?reverse_order[k]:k));
+        for(size_t axis=0;axis<2;++axis)value[axis]+=authored[owner][axis]*double(hit.barycentric[k])/sum;
+      }
+      uv.push_back({float(value[0]),float(value[1])});
+    }
+  }
+  return uv;
+}
 } // namespace
 
 size_t condition_sculpt_normals(Mesh &mesh,const std::function<bool()> &cancelled) {
@@ -295,6 +333,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   if(!source.visible||source.locked)
     throw std::logic_error("Show and unlock the source before remeshing");
   const auto &sets = source.texture_sets;
+  const auto authored_uv=detail::texture_set_mtoon_coordinates(source);
   if (sets && (source.appearance || (source.polygon && source.polygon->colors)))
     throw std::invalid_argument("Isotropic remesh needs prepared texture sets without separate corner colours");
   if(scene.objects().size()>=256)throw std::length_error("The scene object limit is reached");
@@ -342,6 +381,8 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   PolygonLimits limits;limits.cancelled=cancelled;
   if(mesh.positions.size()>options.max_vertices||mesh.indices.size()/3>options.max_triangles)
     throw std::length_error("Remesh input exceeds its vertex/triangle budget");
+  if(!authored_uv.empty()&&authored_uv.size()!=mesh.positions.size())
+    throw std::logic_error("Remesh MToon UVs differ from the posed input vertices");
   // The paint sampler needs the original local corner order and tangent basis.
   // Remeshing and chart-restricted closest queries use the placed geometry.
   std::optional<Mesh> posed_paint;
@@ -372,12 +413,15 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
     for(size_t i=0;i<mesh.indices.size();i+=3){if((i&1023)==0)stop();std::swap(mesh.indices[i+1],mesh.indices[i+2]);
       if(!mesh.uv_seams.empty())std::swap(mesh.uv_seams[i],mesh.uv_seams[i+2]);}
   const auto source_slots=sets?sets->triangle_sets():std::span<const TextureSetId>{};
+  options.parameter_uv=authored_uv;
   auto result=[&] {
     if (!polygon_source) return remesh_triangles(mesh,options,source_slots);
     std::vector<uint64_t> identities;
-    const auto input=remesh_polygon_input(*source.polygon,mesh,limits,identities);
+    std::vector<std::array<float,2>> parameter_uv;
+    const auto input=remesh_polygon_input(*source.polygon,mesh,limits,identities,authored_uv,parameter_uv);
     auto identified=options;
     identified.vertex_ids=identities;
+    identified.parameter_uv=parameter_uv;
     return remesh_triangles(input,identified,source_slots);
   }();
   stop();
@@ -442,12 +486,13 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
           {result.source_charts, target_charts, options.maximum_projection_distance},
           detail::evaluates_geometry(source.deformation.get()));
       if (sets) {
+        auto mtoon_uv=remesh_mtoon_uv(*posed_paint,authored_uv,authority->topology,derivative,result,reversed,budget);
         auto geometry=std::make_shared<const Mesh>(std::move(derivative.mesh));
         projected_sets=detail::project_retopology_texture_sets(original_paint,source.material,source.bake_recipe,
             binding,*sets,std::move(geometry),target_slots,budget,
             [&](const TextureSetView &field,const std::shared_ptr<const TextureSetFaceDomain> &domain) {
               return detail::reproject_retopology_field(field,domain,transfer);
-            },&derivative);
+            },&derivative,{},std::move(mtoon_uv));
         paint=std::move(projected_sets.primary);
         material_binding=std::move(projected_sets.primary_binding);
       } else if (framed) {
@@ -468,7 +513,7 @@ uint64_t create_triangle_remesh(Scene &scene,float world_edge_mm,
   auto [authority,paint,material_binding,projected_sets]=[&]{
     try{
       return project(prepare_unpainted_polygon_atlas(polygon,atlas_resolution,cancelled,
-          polygon_source?std::span<const uint32_t>(target_charts):std::span<const uint32_t>{}),budget);
+          polygon_source||!authored_uv.empty()?std::span<const uint32_t>(target_charts):std::span<const uint32_t>{}),budget);
     }catch(const detail::RetopoToonBackFrameError &){
       if((!native_toon&&!sets)||result.mesh.uv.empty())throw;
       // Retain the projected source axes when a relaxed chart cannot represent

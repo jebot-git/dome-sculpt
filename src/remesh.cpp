@@ -5,6 +5,7 @@
 // integration.
 #include "dome/remesh.hpp"
 #include "remesh-surface.hpp"
+#include <algorithm>
 #include <bit>
 #include <limits>
 #include <map>
@@ -37,6 +38,42 @@ struct Face {
   uint32_t material = 0, chart = 0;
   bool live = true;
 };
+double parameter_area(std::span<const std::array<float,2>> uv,const Face &face){
+  const auto a=uv[face.v[0]],b=uv[face.v[1]],c=uv[face.v[2]];
+  return (double(b[0])-a[0])*(double(c[1])-a[1])-(double(b[1])-a[1])*(double(c[0])-a[0]);
+}
+bool parameter_break(const Mesh &mesh,std::span<const std::array<float,2>> uv,
+                     const Edge &shared,const Face &first,const Face &second){
+  if(uv.empty())return false;
+  const auto a=parameter_area(uv,first),b=parameter_area(uv,second);
+  if((a==0)!=(b==0)||(a!=0&&b!=0&&std::signbit(a)!=std::signbit(b)))return true;
+  const auto other=[&](const Face &face){
+    return *std::ranges::find_if(face.v,[&](auto v){return v!=shared[0]&&v!=shared[1];});
+  };
+  const auto origin=mesh.positions[shared[0]];
+  const auto delta=[&](uint32_t v){
+    const auto p=mesh.positions[v];
+    return std::array{double(p.x)-origin.x,double(p.y)-origin.y,double(p.z)-origin.z};
+  };
+  const auto scalar=[](const auto &a,const auto &b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];};
+  const auto c=other(first),d=other(second);
+  const auto x=delta(shared[1]),y=delta(c),z=delta(d);
+  const auto xx=scalar(x,x),xy=scalar(x,y),yy=scalar(y,y),xz=scalar(x,z),yz=scalar(y,z);
+  const auto determinant=xx*yy-xy*xy;
+  if(determinant<=1e-16*xx*yy)return true;
+  const auto u=(yy*xz-xy*yz)/determinant,v=(xx*yz-xy*xz)/determinant;
+  const auto residual=std::hypot(z[0]-u*x[0]-v*y[0],z[1]-u*x[1]-v*y[1],z[2]-u*x[2]-v*y[2]);
+  // At a bend the remesher projects onto the actual curved source. The
+  // planar case can retain the complete affine field by keeping this edge.
+  if(residual>1e-5*std::sqrt(std::max({xx,yy,scalar(z,z)})))return false;
+  for(size_t axis=0;axis<2;++axis){
+    const double s=uv[shared[0]][axis],t=uv[shared[1]][axis],p=uv[c][axis],q=uv[d][axis];
+    const double predicted=s+u*(t-s)+v*(p-s);
+    if(std::abs(predicted-q)>2e-6*std::max({1.,std::abs(t-s),std::abs(p-s),std::abs(q-s)}))
+      return true;
+  }
+  return false;
+}
 struct Use {
   uint32_t face = 0;
   uint8_t corner = 0;
@@ -570,11 +607,16 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
     throw std::length_error("Remesh input exceeds resource budget");
   if ((!materials.empty() && materials.size() != source.indices.size() / 3) ||
       (!targets.empty() && targets.size() != source.positions.size()) ||
-      (!o.vertex_ids.empty() && o.vertex_ids.size() != source.positions.size()))
-    throw std::invalid_argument("Remesh material, target or vertex identity count mismatch");
+      (!o.vertex_ids.empty() && o.vertex_ids.size() != source.positions.size()) ||
+      (!o.parameter_uv.empty() && o.parameter_uv.size() != source.positions.size()))
+    throw std::invalid_argument("Remesh material, target or vertex attribute count mismatch");
   Worker w(source, o);
   w.vertices.resize(source.positions.size());
   for (size_t i = 0; i < source.positions.size(); i++) {
+    if((i&1023)==0)w.stop();
+    if(!o.parameter_uv.empty()&&
+       (!std::isfinite(o.parameter_uv[i][0])||!std::isfinite(o.parameter_uv[i][1])))
+      throw std::invalid_argument("Nonfinite remesh parameter coordinate");
     auto &v = w.vertices[i];
     v.p = source.positions[i];
     v.n = source.normals[i];
@@ -618,8 +660,9 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
       auto bend = std::acos(alignment) / 3.14159265358979323846f;
       curvature[e[0]] = std::max(curvature[e[0]], bend);
       curvature[e[1]] = std::max(curvature[e[1]], bend);
-      barrier |= alignment < cosine ||
-                 w.faces[use[0].face].material != w.faces[use[1].face].material;
+      const auto &first=w.faces[use[0].face],&second=w.faces[use[1].face];
+      barrier |= alignment < cosine || first.material != second.material ||
+                 parameter_break(source,o.parameter_uv,e,first,second);
     }
     if (barrier)
       w.protected_edges.insert(e);

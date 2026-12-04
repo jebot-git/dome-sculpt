@@ -581,13 +581,8 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  const auto &sets=*source.texture_sets;
  const auto &mesh=source.painted->mesh();
  const bool deformable=source.deformation&&(source.deformation->skin||source.deformation->morphs);
- const auto animated_toon=[](const auto &field){
-  const auto &binding=field.material_bindings;
-  return binding&&binding->has_mtoon&&(binding->material.parameters.scroll!=std::array<float,2>{}||
-                                     binding->material.parameters.rotation_speed!=0);
- };
- const bool retain_toon_uv=!sets.topology()->mtoon_uv().empty()||animated_toon(source)||
-     std::ranges::any_of(sets.additional(),animated_toon);
+ const auto original_mtoon_uv=detail::texture_set_mtoon_coordinates(source);
+ const bool retain_toon_uv=!original_mtoon_uv.empty();
  const auto native_field=[](const TextureSetView &field) {
   return (field.material_bindings||!field.material.toon)&&detail::texture_set_layer_editable(field);
  };
@@ -757,14 +752,12 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
  detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis,uniform_charts);
  std::vector<std::array<float,2>> mtoon_uv;
  if(retain_toon_uv){
-  const auto retained=sets.topology()->mtoon_uv();
-  const auto original=retained.empty()?std::span<const std::array<float,2>>(mesh.uv):retained;
-  budget.reserve(source_vertices.size(),sizeof(original.front()));
+  budget.reserve(source_vertices.size(),sizeof(original_mtoon_uv.front()));
   budget.work(source_vertices.size());
   mtoon_uv.reserve(source_vertices.size());
   for(auto vertex:source_vertices){
    if((mtoon_uv.size()&1023)==0)stop(limits);
-   mtoon_uv.push_back(original[vertex]);
+   mtoon_uv.push_back(original_mtoon_uv[vertex]);
   }
  }
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,

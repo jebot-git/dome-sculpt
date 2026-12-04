@@ -88,6 +88,19 @@ bool native_texture_set_mtoon(const PaintedMesh *paint,const CreatorAppearance *
  }
  return true;
 }
+std::span<const std::array<float,2>> texture_set_mtoon_coordinates(const SculptObject &object) noexcept{
+ if(!object.texture_sets)return {};
+ const auto &sets=*object.texture_sets;
+ const auto &topology=*sets.topology();
+ if(!topology.mtoon_uv().empty())return topology.mtoon_uv();
+ const auto animated=[](const auto &field){
+  const auto &binding=field.material_bindings;
+  return binding&&binding->has_mtoon&&(binding->material.parameters.scroll!=std::array<float,2>{}||
+                                       binding->material.parameters.rotation_speed!=0);
+ };
+ if(animated(object)||std::ranges::any_of(sets.additional(),animated))return topology.geometry()->uv;
+ return {};
+}
 bool projected_polygon_mtoon(const SculptObject &object) noexcept {
  const auto &polygon=object.polygon;
  const auto &paint=object.painted;

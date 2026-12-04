@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-04",
+  "scope": "Native MToon 0 and 1.0 texture sets with scrolling, rotation, a varying mask, blended skinning, a bending shape key, and independent layered paint. Two isotropic passes derive editable triangles from the posed source. Each pass retains the original typed sampler bindings and separate paint coordinates, preserves alpha picking at 72 timed probes, and survives cold native reload and exact Undo and Redo.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 animated texture-set checks": 201,
+    "Intel UHD 770 animated texture-set checks": 201,
+    "identical saved files across both GPUs": 21,
+    "posed_remesh": [
+      {"material": "MToon 1.0", "pass": 1, "triangles": 30, "maximum_uv_error": 6.664e-08},
+      {"material": "MToon 1.0", "pass": 2, "triangles": 70, "maximum_uv_error": 6.664e-08},
+      {"material": "MToon 0 with reflected affine placement", "pass": 1, "triangles": 30, "maximum_uv_error": 8.42937e-08},
+      {"material": "MToon 0 with reflected affine placement", "pass": 2, "triangles": 70, "maximum_uv_error": 1.19209e-07}
+    ],
+    "uv_oracle": "Independent nearest-triangle interpolation from the original posed mesh, in object-local coordinates.",
+    "freehand_apply": "A real desktop point gesture builds a valid face on each remeshed guide. The worker reports the pending animated-coordinate transfer. The draft topology, saved material state and global Undo and Redo endpoints remain exact.",
+    "Arc A770 triangle remesh checks": 35,
+    "Arc A770 CTest passes": [
+      "dome-sculpt-texture-set-export",
+      "dome-sculpt-texture-set-surfaces",
+      "remesh",
+      "texture-set-retained-remesh-affine",
+      "texture-set-retained-remesh-plain",
+      "texture-set-retained-retopology-affine",
+      "texture-set-retained-retopology-plain",
+      "triangle-remesh"
+    ],
+    "UHD 770 CTest passes": ["retopology-authoring"]
+  },
+  "identical_sha256_on_both_gpus_and_scoped_sanitizer": {
+    "mtoon0/animated-remesh-source.dsculpt": "a4587fda51446796fac307d5cfab5f0f9b8f192452451a593ef8054d18920726",
+    "mtoon0/animated-remesh.dsculpt": "54019b1739e62b2e7f23815576451e385aafd28798bde4cc595670c2407c79f4",
+    "mtoon0/animated-remesh-twice.dsculpt": "1cc506ba3c38e3c67df97a4bb5a571945809f04416a91dced6d96ca546721c0d",
+    "mtoon1/animated-remesh-source.dsculpt": "f7173d994ed0cf080a7a0ad2137189fb7046a0acc28a910f512c2938a4da8ca1",
+    "mtoon1/animated-remesh.dsculpt": "7df893588cc1bf46c93bb20bae0ea911ee57e16c00221082d9c86a7392c5ed1c",
+    "mtoon1/animated-remesh-twice.dsculpt": "5df7ca8e792f307d2fccd0528bdab2645a6b602ddc6b1545b48e5720f8197914"
+  },
+  "scoped_host_sanitizers_on_Arc_A770": {
+    "ASan_and_UBSan_checks": 201,
+    "instrumented_translation_units": [
+      "src/mesh-authoring.cpp",
+      "src/remesh.cpp",
+      "src/retopo-authoring.cpp",
+      "src/texture-set-surface.cpp",
+      "src/texture-sets.cpp",
+      "tests/mtoon-render.cpp"
+    ],
+    "LeakSanitizer": "The Level Zero adapter suppression accounts for 3744 bytes across 27 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "checks_for_retained_uvs_on_Arc_A770": 7,
+    "checks_for_original_uv0_on_UHD_770": 7,
+    "scope": "The universal menu opens native isotropic options. Close preserves the input. Apply and ordered Save retain the original fields and an independent animated UV stream on the new editable polygon. One Undo and ordered Save recover the original. The nested Xvfb host lacks DRI3 swapchain presentation."
+  },
+  "synthetic_OpenXR_on_Arc_A770": {
+    "checks": 17,
+    "scope": "Real OpenXR loader and hardware stereo with synthetic controller input exercise Apply, Cancel, focus loss and Undo. Apply saves an animated texture-set polygon. The other paths preserve the original scene. Each run balances image acquisition, wait and release.",
+    "stereo_submissions": {"apply": 85, "cancel": 85, "focus": 85, "undo": 42}
+  },
+  "remaining": [
+    "Freehand transfer of animated UVs",
+    "Portable export of combined live MToon animation and independent paint",
+    "Curved-surface interpolation quality at production scale",
+    "Physical headset acceptance and positive AMD and NVIDIA execution"
+  ]
+}

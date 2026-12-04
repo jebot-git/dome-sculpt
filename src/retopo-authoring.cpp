@@ -1535,6 +1535,8 @@ uint64_t publish_retopology(Scene &scene, const RetopoMesh &topology, uint64_t s
         (sets->primary_source() || std::ranges::any_of(sets->additional(),[](const auto &field) { return bool(field.source); }));
     const bool project_materials = previous.id == source && sets && !previous.appearance &&
         (retained || (!sets->topology()->polygon_ids() && detail::texture_set_editable_fields(previous)));
+    if (previous.id == source && !project_materials && !detail::texture_set_mtoon_coordinates(previous).empty())
+      throw std::invalid_argument("Retopology needs to preserve this guide's animated material coordinates");
     const auto &binding = previous.material_bindings;
     const bool source_mesh = previous.id == source && !sets && previous.mesh_active && previous.painted;
     const bool imported = source_mesh && previous.appearance && previous.painted->source_maps() && binding &&

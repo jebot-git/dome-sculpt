@@ -12,6 +12,7 @@
 #include "dome/texture-sets.hpp"
 #include "dome/import-image.hpp"
 #include "dome/import.hpp"
+#include "dome/source-placement.hpp"
 #include "dome/bake-authoring.hpp"
 #include "dome/tangents.hpp"
 #include "../src/gltf-document.hpp"
@@ -280,6 +281,94 @@ void animated_texture_sets(SurfaceRenderer &renderer,bool legacy,const std::file
   const auto result=draw(renderer,cold.frame().surface);
   check(at(result,48,44)[3]==255,"Transferred paint stays opaque on the same posed point");
  }
+ auto remesh_source=painted.snapshot();
+ if(legacy)
+  remesh_source.object(object).affine_edit=std::make_shared<const NativeAffineEdit>(AffineTransform(
+      std::array<double,16>{-1,.12,0,0,.1,1,0,0,0,.12,1,0,0,0,0,1}));
+ const auto &remesh_original=remesh_source.object(object);
+ const auto remesh_pose=remesh_original.deformation->preview(packed);
+ SurfaceQuery original_surface(remesh_pose);
+ Document remeshing;
+ remeshing.replace(remesh_source);
+ check(remeshing.wait_mesh()&&remeshing.frame().state->error.empty(),"The painted animated source is visible before isotropic remesh");
+ const auto original_preview=remeshing.frame().surface;
+ MaterialSurfaceQuery original_picking(original_preview->mesh,original_preview->ranges);
+ if(!directory.empty())remeshing.save(directory/"animated-remesh-source.dsculpt");
+ for(size_t pass=0;pass<2;++pass){
+  const auto before=remeshing.copy_scene();
+  remeshing.remesh_to_triangles(pass==0?175.f:142.f);
+  check(remeshing.wait_asset()&&remeshing.wait_mesh(),"The GPU remesh worker finishes the animated material pass");
+  if(!remeshing.frame().state->error.empty())throw std::runtime_error(remeshing.frame().state->error);
+  const auto after=remeshing.copy_scene();
+  const auto &output=after.active();
+  check(output.id!=before.active().id&&output.polygon&&output.texture_sets&&
+        !after.object(before.active().id).visible&&after.object(object).deformation==remesh_original.deformation,
+        "Remeshing keeps the posed original and publishes a distinct editable polygon surface");
+  const auto &topology=*output.texture_sets->topology();
+  const auto &result=*topology.geometry();
+  const auto animated=topology.mtoon_uv();
+  check(animated.size()==result.positions.size()&&result.indices.size()>packed.indices.size()&&
+        texture_set_view(output,1).painted->has_paint_data(),
+        "Each new corner has MToon UVs and the independently painted set survives");
+  float error=0;
+  for(size_t i=0;i<result.positions.size();++i){
+   const auto hit=original_surface.closest(result.positions[i]);
+   std::array<float,2> expected{};
+   for(size_t k=0;k<3;++k)for(size_t axis=0;axis<2;++axis)
+    expected[axis]+=retained[packed.indices[size_t(hit.triangle)*3+k]][axis]*hit.barycentric[k];
+   error=std::max(error,std::hypot(expected[0]-animated[i][0],expected[1]-animated[i][1]));
+  }
+  std::cout<<"Animated remesh "<<(legacy?"MToon0 reflected":"MToon1")<<" pass="<<pass+1<<" triangles="
+           <<result.indices.size()/3<<" maximum_uv_error="<<error<<'\n';
+  check(error<2e-5f,"Independent posed surface samples verify the original animated coordinates");
+  for(TextureSetId slot=0;slot<2;++slot)
+   check(texture_set_view(output,slot).material_bindings==texture_set_view(remesh_original,slot).material_bindings,
+         "Remeshing retains the live sampler, image and animation bindings without resampling the source images");
+  const auto frame=remeshing.frame().surface;
+  MaterialSurfaceQuery picking(frame->mesh,frame->ranges);
+  size_t changed=0,probes=0;
+  for(double time:{0.,.48,1.10})for(float y:{-.1f,-.04f,.04f})for(float x:{-.74f,-.63f,-.52f,-.12f,0.f,.11f,.56f,.68f}){
+   const Vec3 origin{x,y,2};
+   changed+=bool(picking.raycast(origin,{0,0,-1},10,time))!=bool(original_picking.raycast(origin,{0,0,-1},10,time));
+   ++probes;
+  }
+  check(!changed&&probes==72,"Animated alpha picking is preserved through the reflected or unreflected remesh");
+  const auto encoded=after.encode();
+  check(Scene::decode(encoded).encode()==encoded&&remeshing.undo()&&remeshing.copy_scene().encode()==before.encode()&&
+        remeshing.redo()&&remeshing.copy_scene().encode()==encoded,"Each animated remesh is one exact persistent Undo and Redo step");
+  if(!directory.empty())remeshing.save(directory/(pass==0?"animated-remesh.dsculpt":"animated-remesh-twice.dsculpt"));
+ }
+ const auto remeshed=remeshing.copy_scene();
+ const auto &guide=remeshed.active().painted->mesh();
+ const auto placement=remeshed.world_matrix(remeshed.active().id);
+ const std::array<Vec3,3> corners{guide.positions[guide.indices[0]],guide.positions[guide.indices[1]],
+                                 guide.positions[guide.indices[2]]};
+ const auto centre=(corners[0]+corners[1]+corners[2])/3.f;
+ remeshing.begin_retopology();
+ check(remeshing.wait_retopology()&&remeshing.frame().state->retopology->source,
+       "Freehand retopology opens on the remeshed animated material guide");
+ for(const auto corner:corners){
+  const auto point=centre+(corner-centre)*.84f;
+  const auto world=placement.point({point.x,point.y,point.z});
+  Brush brush;
+  brush.from=brush.to={float(world[0]),float(world[1]),float(world[2])};
+  check(remeshing.begin_desktop(),"The retopology guide accepts a desktop point gesture");
+  remeshing.stamp_desktop(brush);
+  remeshing.end_desktop();
+  if(!remeshing.wait_retopology())throw std::runtime_error("Animated guide point did not finish");
+ }
+ remeshing.edit_retopology(RetopoAction::Face);
+ check(remeshing.wait_retopology()&&remeshing.frame().state->retopology->topology->faces().size()==1,
+       "A valid freehand draft reaches Apply on the animated guide");
+ const auto draft=remeshing.frame().state->retopology->topology->encode();
+ remeshing.end_retopology(true);
+ check(remeshing.wait_asset()&&remeshing.frame().state->retopology&&
+       remeshing.frame().state->retopology->error.find("animated material coordinates")!=std::string::npos&&
+       remeshing.frame().state->retopology->topology->encode()==draft&&remeshing.copy_scene().encode()==remeshed.encode(),
+       "An unsupported freehand Apply preserves the editable draft and existing animated texture sets");
+ remeshing.end_retopology(false);
+ check(remeshing.undo()&&remeshing.redo()&&remeshing.copy_scene().encode()==remeshed.encode(),
+       "The rejected freehand Apply leaves the remesh undo and redo history exact");
  const auto &donor=assigned.object(object);
  const auto pose=donor.deformation->preview(packed);
  const auto frozen_bake=[&](float time,bool front){

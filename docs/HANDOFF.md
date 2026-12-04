@@ -238,9 +238,19 @@ that stream. Paint and Core PBR stay on their separate coordinates.
 Standard GLB transfers the original animated UVs and typed roles for the
 unpainted MToon 1.0 fixture. Editable GLB retains the complete project with
 independently painted MToon 0 or 1.0. Portable composition of live source
-animation with static paint and transfer of these UVs to replacement
-topology remain open.
+animation with static paint remains open.
 [Animated MToon repack evidence](validation/mtoon-animated-repack-20261204.json)
+
+Isotropic remesh now carries the authored animated MToon UVs into each new
+polygon corner using the GPU's source triangle and barycentric weights.
+Chart constraints preserve UV folds, seams, and UV gradient changes on a
+planar source. Curved charts use projected corner samples. The editable
+paint atlas and Core PBR maps transfer separately. Native MToon 0 and 1.0
+retain their original images and continue animating after repeat remesh,
+including under reflected placement. The project keeps the source rig and
+pose. Freehand retopology on the remeshed guide keeps the draft intact and
+reports the missing animated-coordinate transfer at Apply.
+[Animated MToon remesh evidence](validation/mtoon-animated-remesh-20261204.json)
 
 Native Bake now evaluates an animated MToon 0 or 1.0 donor at a chosen time.
 The desktop dialog and XR projection controls set the time in seconds.

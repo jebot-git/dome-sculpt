@@ -17,6 +17,9 @@ struct RemeshOptions {
   // Exact logical identity of each input vertex, including attribute copies.
   // Without a witness, preserve the conventional exact-edge seam pairing.
   std::span<const uint64_t> vertex_ids;
+  // An authored parameterization may have different boundaries than the
+  // writable atlas. Protect its folds and piecewise affine breaks.
+  std::span<const std::array<float,2>> parameter_uv{};
 };
 struct RemeshCornerSource {
   uint32_t triangle = 0;
