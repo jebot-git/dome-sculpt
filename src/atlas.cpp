@@ -178,6 +178,8 @@ static AtlasInfo unwrap_with_materials(Mesh &mesh,uint32_t resolution,uint32_t p
   AtlasCancellation cancellation(cancelled);
   cancellation.checkpoint();
   mesh.validate();
+  if (!chart_materials.empty() && chart_materials.size()!=mesh.indices.size()/3)
+    throw std::invalid_argument("Atlas face charts do not match the ordered mesh");
   cancellation.checkpoint();
   if (resolution < 64 || resolution > 8192 || padding > resolution / 8)
     throw std::invalid_argument("Invalid atlas resolution or padding");
@@ -411,8 +413,8 @@ static AtlasInfo unwrap_with_materials(Mesh &mesh,uint32_t resolution,uint32_t p
   return info;
 }
 AtlasInfo detail::unwrap_atlas(Mesh &mesh,uint32_t resolution,uint32_t padding,
-    AtlasDiagnostics *diagnostics,const std::function<bool()> &cancelled) {
-  return unwrap_with_materials(mesh,resolution,padding,diagnostics,cancelled,{});
+    AtlasDiagnostics *diagnostics,const std::function<bool()> &cancelled,std::span<const uint32_t> face_charts) {
+  return unwrap_with_materials(mesh,resolution,padding,diagnostics,cancelled,face_charts);
 }
 AtlasInfo detail::unwrap_source_color_atlas(Mesh &mesh,std::span<const std::array<float,4>> colors,
     uint32_t resolution,uint32_t padding,size_t max_bytes,const std::function<bool()> &cancelled) {

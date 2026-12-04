@@ -2493,7 +2493,9 @@ void remesh_imported_polygon_colours(bool overlapping_uvs) {
     uncoloured.active().polygon=std::move(topology);
     create_triangle_remesh(uncoloured,50);
     const auto &surface=uncoloured.active();
-    check(!surface.polygon->colors && surface.painted->encode()==current.encode(),
+    check(!surface.polygon->colors && surface.painted->resolution()==current.resolution() &&
+          surface.painted->source_maps()->normal.image && surface.painted->baked() &&
+          std::ranges::any_of(surface.painted->layers().front().tiles,[](const auto &tile){return bool(tile);}),
           "Core PBR textures and strokes survive the same remesh without a corner colour layer");
     Document material_only;
     material_only.replace(std::move(uncoloured));

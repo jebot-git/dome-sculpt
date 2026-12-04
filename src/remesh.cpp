@@ -30,6 +30,7 @@ struct Vertex {
   std::array<float, 2> uv{};
   float target = 0;
   bool pinned = false;
+  uint64_t identity = 0;
 };
 struct Face {
   std::array<uint32_t, 3> v{};
@@ -71,6 +72,7 @@ struct Worker {
   std::vector<uint32_t> source_charts;
   std::vector<Vec3> source_normals;
   size_t operations = 0, edge_visits = 0, projection_tests = 0;
+  uint64_t next_identity = 0;
   RemeshResult result;
   Worker(const Mesh &s, const RemeshOptions &options)
       : source(s), o(options), query(s, options.cancelled) {}
@@ -235,9 +237,11 @@ struct Worker {
   }
   void split_pass(){
     auto a=adjacency();
-    std::map<GeometricEdge,std::vector<Edge>> groups;
-    for(const auto &[e,use]:a.edges)
-      groups[geometric(vertices[e[0]].p,vertices[e[1]].p)].push_back(e);
+    std::map<std::pair<GeometricEdge,std::array<uint64_t,2>>,std::vector<Edge>> groups;
+    for(const auto &[e,use]:a.edges) {
+      const auto &x=vertices[e[0]], &y=vertices[e[1]];
+      groups[{geometric(x.p,y.p),{std::min(x.identity,y.identity),std::max(x.identity,y.identity)}}].push_back(e);
+    }
     std::set<uint32_t> busy;
     const auto available=[&](const std::vector<Edge> &group){
       return std::ranges::none_of(group,[&](Edge e){
@@ -284,8 +288,10 @@ struct Worker {
           additions.push_back({e,v});
         }
         if(!valid)continue;
-        for(const auto &[e,v]:additions){
+        const auto identity=o.vertex_ids.empty()?0:++next_identity;
+        for(auto &[e,v]:additions){
           operation();
+          v.identity=identity;
           const auto middle=uint32_t(vertices.size());
           vertices.push_back(v);
           if(protected_edges.erase(e)){
@@ -345,7 +351,8 @@ struct Worker {
         const auto &[edge,incident]=proposals[index];
         const auto [aa,bb]=edge;
         if(busy.contains(aa)||busy.contains(bb)||conflicts(incident))continue;
-        const auto p=projected(replies[index],(vertices[aa].target+vertices[bb].target)*.5f);
+        auto p=projected(replies[index],(vertices[aa].target+vertices[bb].target)*.5f);
+        p.identity=vertices[aa].identity;
         bool okay=true;
         std::set<std::array<uint32_t, 3>> candidate;
         for (auto t : incident) {
@@ -504,7 +511,8 @@ struct Worker {
           projection->project(std::span(&point,1),std::span(&filtered,1),projection_budget(),o.cancelled);
           reply=&filtered;
         }
-        const auto v=projected(*reply,previous[i].target);
+        auto v=projected(*reply,previous[i].target);
+        v.identity=vertices[i].identity;
         const auto valid=[&](uint32_t f){return shape(faces[f].v,normal(faces[f]),std::pair{i,v.p});};
         if(std::ranges::all_of(a.faces[i],valid)&&length(v.p-vertices[i].p)>1e-10f){
           operation();
@@ -561,14 +569,21 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
       source.indices.size() / 3 > o.max_triangles)
     throw std::length_error("Remesh input exceeds resource budget");
   if ((!materials.empty() && materials.size() != source.indices.size() / 3) ||
-      (!targets.empty() && targets.size() != source.positions.size()))
-    throw std::invalid_argument("Remesh material/target field count mismatch");
+      (!targets.empty() && targets.size() != source.positions.size()) ||
+      (!o.vertex_ids.empty() && o.vertex_ids.size() != source.positions.size()))
+    throw std::invalid_argument("Remesh material, target or vertex identity count mismatch");
   Worker w(source, o);
   w.vertices.resize(source.positions.size());
   for (size_t i = 0; i < source.positions.size(); i++) {
     auto &v = w.vertices[i];
     v.p = source.positions[i];
     v.n = source.normals[i];
+    if (!o.vertex_ids.empty()) {
+      v.identity=o.vertex_ids[i];
+      if (!v.identity || v.identity>UINT64_MAX-o.max_operations)
+        throw std::invalid_argument("Remesh vertex identity exceeds its allocation range");
+      w.next_identity=std::max(w.next_identity,v.identity);
+    }
     if (!source.uv.empty())
       v.uv = source.uv[i];
     v.pinned = !source.uv_pins.empty() && source.uv_pins[i];
@@ -656,6 +671,7 @@ RemeshResult remesh_triangles(const Mesh &source, const RemeshOptions &o,
         if (added) {
           w.result.mesh.positions.push_back(v.p);
           w.result.mesh.normals.push_back(v.n);
+          if (!o.vertex_ids.empty()) w.result.vertex_ids.push_back(v.identity);
           if (!source.uv.empty())
             w.result.mesh.uv.push_back(v.uv);
           w.result.mesh.uv_pins.push_back(v.pinned);

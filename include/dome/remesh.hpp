@@ -14,6 +14,9 @@ struct RemeshOptions {
   size_t max_projection_triangle_tests = 20'000'000;
   bool split = true, collapse = true, flip = true, relax = true;
   std::function<bool()> cancelled;
+  // Exact logical identity of each input vertex, including attribute copies.
+  // Without a witness, preserve the conventional exact-edge seam pairing.
+  std::span<const uint64_t> vertex_ids;
 };
 struct RemeshCornerSource {
   uint32_t triangle = 0;
@@ -24,6 +27,7 @@ struct RemeshResult {
   std::vector<uint32_t> materials;                // Per triangle.
   std::vector<RemeshCornerSource> source_corners; // Per mesh index.
   std::vector<uint32_t> source_charts;             // Per input triangle.
+  std::vector<uint64_t> vertex_ids;                 // Per output vertex, when supplied.
   size_t splits = 0, collapses = 0, flips = 0, relaxed_vertices = 0;
 };
 // Native split, collapse, valence flip and GPU surface projection.

@@ -282,11 +282,11 @@ struct PolygonConversionAccess {
     return result;
   }
   static PolygonMesh atlas(const PolygonMesh &source, uint32_t resolution,
-                           const PolygonLimits &limits) {
+                           const PolygonLimits &limits, std::span<const uint32_t> face_charts = {}) {
     auto before = source.triangulate(limits);
     auto after = before.mesh;
     check(limits.cancelled);
-    unwrap(after, resolution, 4, limits.cancelled);
+    detail::unwrap_atlas(after, resolution, 4, nullptr, limits.cancelled, face_charts);
     check(limits.cancelled);
     if (after.indices.size() != before.mesh.indices.size())
       throw std::runtime_error(
@@ -318,9 +318,9 @@ struct PolygonConversionAccess {
   }
 };
 PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &source,
-    uint32_t resolution,const std::function<bool()> &cancelled) {
+    uint32_t resolution,const std::function<bool()> &cancelled,std::span<const uint32_t> face_charts) {
   PolygonLimits limits;limits.cancelled=cancelled;
-  return PolygonConversionAccess::atlas(source,resolution,limits);
+  return PolygonConversionAccess::atlas(source,resolution,limits,face_charts);
 }
 PolygonMesh pack_projected_polygon_atlas(const PolygonMesh &source,
     std::span<const std::array<float,2>> coordinates,std::span<const uint32_t> face_charts,

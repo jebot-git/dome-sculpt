@@ -13,7 +13,7 @@ struct AtlasDiagnostics {
 };
 AtlasInfo unwrap_atlas(Mesh &,uint32_t resolution,uint32_t padding,AtlasDiagnostics *);
 AtlasInfo unwrap_atlas(Mesh &,uint32_t resolution,uint32_t padding,AtlasDiagnostics *,
-                       const std::function<bool()> &cancelled);
+    const std::function<bool()> &cancelled,std::span<const uint32_t> face_charts = {});
 AtlasInfo unwrap_source_color_atlas(Mesh &,std::span<const std::array<float,4>>,
                        uint32_t resolution,uint32_t padding,size_t max_bytes,
                        const std::function<bool()> &cancelled);

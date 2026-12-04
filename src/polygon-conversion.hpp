@@ -12,7 +12,7 @@ std::shared_ptr<const PolygonOrigin> capture_polygon_origin(const SculptObject &
 // Pure atlas preparation for a fresh unpainted authority. Stable logical vertex
 // and corner identities survive UV seam splits in its packed derivative.
 PolygonMesh prepare_unpainted_polygon_atlas(const PolygonMesh &,uint32_t,
-    const std::function<bool()> & = {});
+    const std::function<bool()> & = {}, std::span<const uint32_t> face_charts = {});
 PolygonMesh pack_projected_polygon_atlas(const PolygonMesh &,std::span<const std::array<float,2>>,
     std::span<const uint32_t> face_charts,uint32_t resolution,const std::function<bool()> &cancelled);
 bool polygon_conversion_required(const SculptObject &);

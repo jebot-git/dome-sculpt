@@ -4,6 +4,7 @@
 #include "voxel-authoring.cpp"
 #undef main
 #include "dome/baked-emission.hpp"
+#include "dome/mesh-processing.hpp"
 #include "dome/polygon-color.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
@@ -45,6 +46,9 @@ void retained(const Scene &before,const Scene &after,uint64_t source){
  expect(!b.visible&&a.name==b.name&&a.group==b.group&&a.affine_edit==b.affine_edit,"New polygon retains the genuine hidden source and placement identity");
  expect(a.painted->encode()==b.painted->encode()&&a.volume->encode()==b.volume->encode()&&a.deformation->encode(a.painted->mesh())==b.deformation->encode(b.painted->mesh()),"All original paint layers, rig, pose, morphs and volume remain exact");
  const auto &out=after.active();expect(out.id!=source&&out.mesh_active&&out.painted&&out.polygon&&out.polygon->active&&!out.deformation&&!out.appearance&&!out.material_bindings,"Actual isotropic kernel produces an independent editable polygon object");
+ const auto &topology=out.polygon->topology;
+ expect(topology.vertices().size()+topology.faces().size()==topology.edges().size()+2,
+        "A closed sculpt becomes one connected logical shell across texture seams");
  const auto &paint=*out.painted;
  const auto &layers=paint.layers(), &original_layers=a.painted->layers();
  expect(paint.resolution()==a.painted->resolution()&&paint.active_layer()==a.painted->active_layer()&&
@@ -300,9 +304,13 @@ void corner_colours(const std::filesystem::path &output, bool reflected, bool ov
     expect(projected.layers().size()==1 &&
            std::ranges::none_of(projected.layers().front().tiles,[](const auto &tile){return bool(tile);}) &&
            projected.baked() &&
-           projected.baked()->coverage==target.painted->baked()->coverage &&
-           projected.baked()->maps.color.rgba==target.painted->baked()->maps.color.rgba,
+           std::ranges::count(projected.baked()->coverage,255)>4000,
            "Native Bake alone survives shared-UV remeshing without corner colours or authored layers");
+    const auto &baked=*projected.baked();
+    bool colour_exact=true;
+    for (size_t i=0; i<baked.coverage.size(); ++i)
+      if (baked.coverage[i]==255) colour_exact&=baked.maps.color.rgba[i*4]==230;
+    expect(colour_exact,"Every fully covered texel retains the analytic Bake colour after atlas repacking");
 
     auto unpaintable=scene.snapshot();
     rectangle.uv[3]=rectangle.uv[0];
@@ -316,6 +324,62 @@ void corner_colours(const std::filesystem::path &output, bool reflected, bool ov
            "An unpaintable UV face refuses remesh without discarding the other face's paint");
   }
 }
+
+void repeat_connected_remesh(const std::filesystem::path &output) {
+  Scene scene;
+  auto authority=std::make_shared<PolygonAuthority>();
+  authority->topology=PolygonMesh::grid(9,9,.42f);
+  const auto derivative=authority->topology.triangulate();
+  const auto rgba=[](Vec3 p) { return PolygonRgba{.5f+p.x,.3f,.6f+p.z,.75f}; };
+  std::vector<PolygonCornerRgba> samples;
+  for (size_t i=0; i<derivative.corners.size(); ++i)
+    samples.push_back({derivative.corners[i],rgba(derivative.mesh.positions[i])});
+  authority->colors=std::make_shared<const PolygonColorField>(PolygonColorField::from_corners(authority->topology,samples));
+  auto &source=scene.active();
+  source.polygon=authority;
+  source.painted=std::make_shared<PaintedMesh>(derivative.mesh,128);
+  source.mesh_active=true;
+  PaintSettings ink;
+  ink.color={.72f,.06f,.19f,.8f};
+  Brush brush;
+  brush.normal={0,1,0};
+  brush.radius=.17f;
+  source.painted->begin_stroke();
+  source.painted->stamp(brush,ink);
+  expect(source.painted->end_stroke(),"Connected source has a real editable paint stroke");
+  Document document;
+  document.replace(std::move(scene));
+  document.remesh_to_triangles(38);
+  document.save_async(output/"connected-first.dsculpt").get();
+  expect(document.wait_asset() && document.frame().state->error.empty(),"The first remesh publishes a connected painted polygon");
+  const auto first=document.copy_scene();
+  document.remesh_to_triangles(50);
+  document.save_async(output/"connected-repeat.dsculpt").get();
+  expect(document.wait_asset() && document.frame().state->error.empty(),"The second remesh edits the first remesh's actual polygon authority");
+  const auto second=document.copy_scene();
+  const auto &target=second.active();
+  const auto &topology=target.polygon->topology;
+  const auto &mesh=target.painted->mesh();
+  const auto report=inspect_mesh(mesh);
+  const auto colors=target.polygon->colors->packed(topology);
+  std::cout<<"Connected remesh faces "<<first.active().polygon->topology.faces().size()<<" -> "<<topology.faces().size()<<'\n';
+  expect(topology.faces().size()<first.active().polygon->topology.faces().size() && report.components==1 &&
+         topology.vertices().size()+topology.faces().size()==topology.edges().size()+1,
+         "A repeat remesh can coarsen the continuous chart and retains one connected logical sheet");
+  bool tint_exact=true;
+  for (size_t i=0; i<colors.size(); ++i) {
+    const auto expected=rgba(mesh.positions[i]);
+    for (size_t channel=0; channel<4; ++channel)
+      tint_exact&=std::abs(colors[i][channel]-expected[channel])<2e-5f;
+  }
+  expect(tint_exact && target.polygon->colors->source_owner()==authority->colors->source_owner() &&
+         std::ranges::any_of(target.painted->layers().front().tiles,[](const auto &tile){return bool(tile);}),
+         "Coarsening retains the linear corner field, original colour authority and editable paint");
+  expect(Scene::load(output/"connected-repeat.dsculpt").encode()==second.encode() &&
+         document.undo() && document.copy_scene().encode()==first.encode() &&
+         document.redo() && document.copy_scene().encode()==second.encode(),
+         "A repeated remesh keeps exact project Save, Undo and Redo");
+}
 }
 int main(int argc,char **argv)try{
  const std::filesystem::path out=argc>1?argv[1]:std::filesystem::temp_directory_path()/"dome-triangle-remesh-native";std::filesystem::create_directories(out);
@@ -327,6 +391,7 @@ int main(int argc,char **argv)try{
  corner_colours(out,false);
  corner_colours(out,true);
  corner_colours(out,true,true);
+ repeat_connected_remesh(out);
  expect(legacy_remesh_main()==0,"Unchanged complete triangle kernel regression still passes");
  std::cout<<"STAGE shaped"<<std::endl;auto source=shaped(1);auto exact=source.encode();std::cout<<"STAGE Document ctor"<<std::endl;Document doc;std::cout<<"STAGE replace"<<std::endl;doc.replace(source.snapshot());std::cout<<"STAGE controls"<<std::endl;
  doc.begin_triangle_remesh();doc.edit_triangle_edge(140);expect(doc.frame().state->controls.parameter==VrParameter::TriangleEdge&&doc.copy_scene().encode()==exact&&!doc.frame().state->dirty,"Continuous native controls stage physical edge length without editing the scene");doc.end_triangle_remesh(false);expect(doc.copy_scene().encode()==exact,"Native Cancel leaves exact original source/history");
