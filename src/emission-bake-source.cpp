@@ -309,7 +309,7 @@ uint64_t normal_replay_bytes(const SourceMaterialBindings &binding,const std::fu
   return bytes;
 }
 
-std::shared_ptr<const TextureMaps> paired_bake_maps(const SculptObject &object,
+std::shared_ptr<TextureMaps> paired_bake_maps(const SculptObject &object,
     const std::function<bool()> &cancelled) {
   const auto &paint=*object.painted;
   std::shared_ptr<TextureMaps> maps;
@@ -393,6 +393,15 @@ bool native_paired_bake_material_supported(const PaintedMesh *paint,const Creato
   return typed.version()==MToonVersion::V1&&typed.parameters.scroll==std::array<float,2>{}&&
       typed.parameters.rotation_speed==0;
 }
+bool native_intrinsic_mtoon_bake_supported(const PaintedMesh *paint,const CreatorAppearance *appearance,
+                                          const SourceMaterialBindings *binding) noexcept {
+  if(!native_texture_set_mtoon(paint,appearance,binding)||binding->material.version()!=MToonVersion::V1)
+    return false;
+  const auto &parameters=binding->material.parameters;
+  const auto &bake=paint->baked();
+  return parameters.scroll==std::array<float,2>{}&&parameters.rotation_speed==0&&
+      (!bake||bake->maps.normal.rgba.empty());
+}
 bool native_paired_bake_source_supported(const SculptObject &object) noexcept {
   return object.mesh_active&&!object.texture_sets&&
       !(object.polygon&&object.polygon->active&&object.polygon->colors)&&
@@ -408,8 +417,10 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
   const auto &binding=object.material_bindings;
   const auto domain=object.painted?object.painted->paint_sampling_domain():nullptr;
   auto stop=[&]{if(options.cancelled&&options.cancelled())throw std::runtime_error("Source normal capture cancelled");};stop();
-  if(has_native_paired_bake(object)||retains_mtoon_sampling(binding.get())){
-    if(!native_paired_bake_source_supported(object))
+  const bool intrinsic_mtoon=options.capture_intrinsic_mtoon&&object.mesh_active&&!object.texture_sets&&
+      native_intrinsic_mtoon_bake_supported(object.painted.get(),object.appearance.get(),binding.get());
+  if(intrinsic_mtoon||has_native_paired_bake(object)||retains_mtoon_sampling(binding.get())){
+    if(!intrinsic_mtoon&&!native_paired_bake_source_supported(object))
       throw std::invalid_argument("Paired native Bake donor requires a static MToon 1.0 material on its writable UV0 atlas");
     const auto &paint=*object.painted;
     const auto &diagnostics=paint.surface_diagnostics();
@@ -424,20 +435,42 @@ SourceBakeNormalResolver source_bake_normals(const SculptObject &object,CanvasTr
     source_paint_pairing(&paint,binding.get(),nullptr,true);
     auto typed=std::make_shared<PaintSourceMaps>();
     const auto &material=binding->material;
-    constexpr auto slot=size_t(MToonSlot::Normal);
-    const auto &texture=material.textures[slot];
-    if(material.parameters.normal_enabled&&texture.index>=0){
-      typed->normal=binding->roles[slot];
+    const auto role=[&](MToonSlot slot){
+      const auto &texture=material.textures[size_t(slot)];
+      auto view=binding->roles[size_t(slot)];
       const auto c=std::cos(double(texture.rotation)),s=std::sin(double(texture.rotation));
-      typed->normal.texcoord=0;
-      typed->normal.uv_transform={float(c*texture.scale[0]),float(-s*texture.scale[1]),
+      view.texcoord=0;
+      view.uv_transform={float(c*texture.scale[0]),float(-s*texture.scale[1]),
           float(s*texture.scale[0]),float(c*texture.scale[1]),texture.offset[0],texture.offset[1]};
+      return view;
+    };
+    if(material.parameters.normal_enabled&&material.textures[size_t(MToonSlot::Normal)].index>=0){
+      typed->normal=role(MToonSlot::Normal);
       typed->normal_scale=material.parameters.normal_scale;
       typed->validate_surface(mesh);
     }
     auto maps=paired_bake_maps(object,options.cancelled);
+    std::optional<std::array<float,4>> base_color;
+    bool opaque=false;
+    if(intrinsic_mtoon&&!maps->source_maps->color.image){
+      auto source=std::make_shared<PaintSourceMaps>(*maps->source_maps);
+      source->color=role(MToonSlot::Base);
+      source->validate_surface(mesh);
+      maps->source_maps=std::move(source);
+      base_color.emplace();
+      for(size_t channel=0;channel<base_color->size();++channel)
+        (*base_color)[channel]=mtoon_factor(material.parameters.base_color[channel],
+            binding->native_reference.color[channel],object.material.color[channel]);
+      if(!std::ranges::all_of(*base_color,[](float value){return std::isfinite(value)&&value>=0;}))
+        throw std::invalid_argument("MToon Bake base colour is out of range");
+      const auto alpha=object.material.alpha;
+      opaque=alpha!=Material::AlphaMode::Automatic&&int(alpha)!=binding->native_reference.alpha?
+          alpha==Material::AlphaMode::Opaque:material.parameters.alpha==MToonAlpha::Opaque;
+    }
     SourceBakeNormalResolver resolve({}, {}, maps->overlay, maps);
     resolve.native_mtoon_=std::move(typed);
+    resolve.native_mtoon_base_color_=base_color;
+    resolve.native_mtoon_opaque_=opaque;
     stop();
     return resolve;
   }
@@ -797,6 +830,7 @@ std::shared_ptr<const TextureMaps> raw_bake_source(const SculptObject &object,
   const auto typed=binding&&binding->has_mtoon?std::optional<MToonMaterial>(binding->material):
       (object.appearance?retained_mtoon(object.appearance.get()):std::optional<MToonMaterial>{});
   require_original_emission_uv1(object,typed);
+  if(captured_normals&&captured_normals->native_mtoon())return captured_normals->paired_maps();
   const bool framed_bake=framed_source_bake(object)&&!object.painted->baked()->maps.normal.rgba.empty();
   const bool original_prepared=prepared_original_normals(object.painted.get(),binding.get(),object.appearance.get());
   if(framed_bake||original_prepared||has_native_paired_bake(object)||(binding&&binding->canonical_attributes)||(object.painted&&(object.painted->paint_sampling_domain()||

@@ -153,6 +153,8 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
  if(!object.texture_sets){
   if(has_native_paired_bake(object)||retains_mtoon_sampling(object.material_bindings.get()))
     return native_paired_bake_source_supported(object);
+  if(object.mesh_active&&native_intrinsic_mtoon_bake_supported(object.painted.get(),object.appearance.get(),
+                                                               object.material_bindings.get()))return true;
   if(writable_bake_source_supported(object))return true;
   if(!cut_color_supported(object))return false;
   if(!affine)return true;
@@ -169,6 +171,7 @@ bool bake_source_supported(const SculptObject &object, bool affine) {
       field.material_bindings&&!field.material_bindings->has_mtoon;
   if(has_native_paired_bake(field.painted.get()))
    return native_paired_bake_material_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get());
+  if(native_intrinsic_mtoon_bake_supported(field.painted.get(),field.appearance.get(),field.material_bindings.get()))return true;
   return plain(field.painted.get(),field.appearance.get(),field.material_bindings.get())||mapped_pbr(field);
  };
  return eligible(texture_set_view(object,0))&&

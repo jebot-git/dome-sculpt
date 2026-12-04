@@ -209,6 +209,16 @@ source-coordinate domains still need separate support.
 [MToon texture-set repack evidence](validation/mtoon-texture-set-repack-20261204.json)
 [Double-sided MToon texture-set repack evidence](validation/mtoon-backface-repack-20261204.json)
 
+Stationary native MToon 1.0 surfaces can now donate their intrinsic normals
+before their first Bake, including the individual fields of a repacked
+texture-set mesh. The GPU samples each normal texture at its own coordinates.
+A MToon recipient records separate Core PBR and MToon directions, including
+when the projection hits the donor from behind. A standalone donor with a
+Core PBR normal map keeps it independent of its MToon normal. Bake uses the
+typed base image when the donor has no Core base image and retains emission
+as linear FLOAT data. The donor and its material fields remain unchanged.
+[Intrinsic MToon Bake donor evidence](validation/mtoon-intrinsic-bake-donor-20261204.json)
+
 When a chart contains an explicit UV pin, material reassignment now keeps
 that chart's UVs fixed and reserves its padded bounds. Movable charts pack
 around those bounds using the UV editor's rectangle packer. The worker

@@ -149,7 +149,9 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
       source.material=field.material;
       source.material_bindings=field.material_bindings;
       source.appearance=field.appearance;
-      if(detail::has_native_paired_bake(source)){
+      const bool intrinsic_mtoon=detail::native_intrinsic_mtoon_bake_supported(field.painted.get(),
+          field.appearance.get(),field.material_bindings.get());
+      if(detail::has_native_paired_bake(source)||intrinsic_mtoon){
         const auto bytes=detail::native_paired_bake_capture_bytes(*field.painted);
         if(bytes>atlas_budget)
           throw std::length_error("Paired native Bake members exceed the donor workspace");
@@ -157,12 +159,13 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
         options.max_working_bytes=atlas_budget;
         options.cancelled=cancelled;
         options.placement=placement?&*placement:nullptr;
+        options.capture_intrinsic_mtoon=intrinsic_mtoon;
         resolved.normals=detail::source_bake_normals(source,normal_to_target,options);
         atlas_budget-=bytes;
         material.maps=resolved.normals.paired_maps();
         material.maps_are_composited=!material.maps->source_only;
         material.resolved_emission=detail::emission_bake_source(source,cancelled,&resolved.normals,
-            &material.emission_batch,force_absolute_emission);
+            &material.emission_batch,force_absolute_emission||intrinsic_mtoon);
         return;
       }
       const auto &paint=*field.painted;
@@ -317,6 +320,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   detail::SourceBakeNormalOptions source_normal_options;
   source_normal_options.cancelled=cancelled;
   source_normal_options.placement=placement?&*placement:nullptr;
+  source_normal_options.capture_intrinsic_mtoon=true;
   auto source_normals=source.texture_sets?detail::SourceBakeNormalResolver{}:
       detail::source_bake_normals(source,relative,source_normal_options);
   // Authenticate ordered REST geometry before evaluation. Skin/morph changes
@@ -351,11 +355,16 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   else{
     high.materials[0].material=source.material;
     auto &material=high.materials[0];
+    const bool intrinsic_mtoon=source_normals.native_mtoon()&&detail::native_intrinsic_mtoon_bake_supported(
+        source.painted.get(),source.appearance.get(),source.material_bindings.get());
     material.resolved_emission=detail::emission_bake_source(source,cancelled,&source_normals,
-        &material.emission_batch,force_absolute_emission);
+        &material.emission_batch,force_absolute_emission||intrinsic_mtoon);
   }
-  const bool paired_members=std::ranges::any_of(source_fields,[](const auto &field){
+  const bool typed_members=std::ranges::any_of(source_fields,[](const auto &field){
     return bool(field.normals.native_mtoon());
+  });
+  const bool paired_bake=(typed_members||source_normals.native_mtoon())&&std::ranges::any_of(high.materials,[](const auto &material){
+    return material.maps&&material.maps->baked_base&&!material.maps->baked_base->maps.mtoon_normal.rgba.empty();
   });
   const auto topology=source.texture_sets?source.texture_sets->topology():nullptr;
   const bool needs_native_normals=std::ranges::any_of(high.materials,[](const auto &field){
@@ -363,7 +372,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   });
   std::vector<Tangent> placed_corners;
   const bool needs_placed_basis=(placement&&!source_normals)||(topology&&topology->has_retained_tangent_uv());
-  if(source_normals.native_mtoon()||paired_members||(needs_placed_basis&&needs_native_normals)){
+  if(paired_bake||(needs_placed_basis&&needs_native_normals)){
     placed_corners=topology?tangent_corners(high.mesh,topology->tangent_uv(),cancelled):
                             tangent_corners(high.mesh,cancelled);
     for(size_t i=0;i<placed_corners.size();++i){
@@ -414,7 +423,7 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
     }
   }
   const bool reverse=placement&&placement->orientation()==AffineOrientation::Reversing;
-  const bool mtoon=paired_members||(source_normals&&source.material_bindings&&source.material_bindings->has_mtoon);
+  const bool mtoon=typed_members||(source_normals&&source.material_bindings&&source.material_bindings->has_mtoon);
   return {std::move(high),std::move(source_normals),std::move(source_fields),std::move(placed_corners),
           reverse,requires_colors,mtoon};
 }

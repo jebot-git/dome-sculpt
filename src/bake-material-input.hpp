@@ -25,13 +25,14 @@ struct MaterialInput {
   const paint_compute::MaterialAtlas *atlas=nullptr;
   TransferLayout transfer{};
 
-  MaterialInput(const BakeMaterial &material,bool separate_pbr,const Image *normal,bool sample_normals=false,
-                const PaintSourceTexture *retained=nullptr,const paint_compute::MaterialAtlas *resident=nullptr,
-                bool retained_radiance=false,const PaintSourceMaps *native_mtoon=nullptr,
-                const SourceBakeNormalResolver *resolved=nullptr)
-      :retained_normal(retained),resolved_normals(resolved),atlas(resident) {
+  MaterialInput(const BakeMaterial &material,bool separate_pbr,const Image *normal,bool sample_normals,
+                const PaintSourceTexture *retained,const paint_compute::MaterialAtlas *resident,
+                bool retained_radiance,const SourceBakeNormalResolver &normals)
+      :retained_normal(retained),resolved_normals(normals.bake_normal_images()?&normals:nullptr),atlas(resident) {
     const auto &factor=material.material;
-    std::copy_n(factor.color.begin(),4,parameters.color);
+    const auto color=normals.native_mtoon_base_color().value_or(factor.color);
+    std::copy(color.begin(),color.end(),parameters.color);
+    const auto &native_mtoon=normals.native_mtoon();
     std::copy_n(factor.emissive.begin(),3,parameters.emission);
     parameters.roughness=factor.roughness;
     parameters.metallic=factor.metallic;
@@ -74,7 +75,8 @@ struct MaterialInput {
       images[MToonBackNormal]={normals[2].image.get(),&normals[2]};
     }
     parameters.include_baked_normal=(sample_normals||native_mtoon)&&covered_normal_image(material);
-    parameters.include_baked_mtoon_normal=bool(native_mtoon);
+    parameters.include_baked_mtoon_normal=native_mtoon&&parameters.include_baked_normal&&
+        !material.maps->baked_base->maps.mtoon_normal.rgba.empty();
     auto &layout=transfer.coordinates;
     const auto add=[&](uint8_t domain){
       const auto end=domains.begin()+layout.count;

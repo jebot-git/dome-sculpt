@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-04",
+  "scope": "Ordinary native stationary MToon 1.0 donors without an existing normal Bake. A three-face repacked texture-set mesh transfers independently transformed MToon normals from its visible material fields into a MToon recipient, including when projected from the back. A standalone donor also transfers its own PBR normal map independently. Typed base colour is sampled when the donor has no Core base image. The test verifies opaque alpha, linear FLOAT emission, distinct normal maps, donor preservation, ordered Save, Undo, and GLB export and recovery.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native": {
+    "Intel Arc A770 scoped controls": 134,
+    "Intel UHD 770 scoped controls": 134,
+    "Intel Arc A770 full texture-set controls": 683,
+    "Intel Arc A770 multi-primitive export controls": 256,
+    "independent_texel_samples_each_fixture": [107,107,119],
+    "maximum_unit_normal_distance": 0.00566933,
+    "maximum_linear_colour_error": 0.00170511,
+    "maximum_linear_emission_error": 1.49012e-8,
+    "CTest passes": [
+      "dome-sculpt-texture-set-surfaces",
+      "dome-sculpt-texture-set-export",
+      "native-paired-bake-donor",
+      "source-prepared-mtoon-retopology",
+      "source-retained-bake-retopology",
+      "source-two-sided-mtoon-isotropic-remesh"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "mtoon-donor-front.dsculpt": "d3ed08faf1b53addafefaa7027f014849704c3db89dd3028fac5c36aba6e47fb",
+    "mtoon-donor-back.dsculpt": "4a7fe743e444834cbe2b44d5fe8afcc9180f28c95d59ece028d4188d82134399",
+    "mtoon-donor-standalone.dsculpt": "93aa91500d006db14617411112c6e4f3d868bcac9ad54e5fb888f7d6531fb093",
+    "mtoon-donor-front.glb": "9924e4f58b4f8c76013ab14d7dbf32d3f5cc44d7cc50aac49c13cf65add7bea0",
+    "mtoon-donor-front-editable.glb": "29494b40b1b1b5d2c0b9f5c1fd1baf93197f0c960d261b97349481f19596cb09"
+  },
+  "Khronos_glTF_validator": {
+    "files": ["mtoon-donor-front.glb", "mtoon-donor-front-editable.glb", "mtoon-repack.glb", "mtoon-repack-editable.glb"],
+    "errors_each": 0,
+    "warnings_each": 0,
+    "extension_note": "MToon is reported as unsupported at informational severity. The native regression independently checks the exported normal and editable project."
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 134,
+    "instrumented_host_units": ["src/bake.cpp", "src/bake-authoring.cpp", "src/emission-bake-source.cpp", "src/texture-set-surface.cpp", "tests/texture-set-surfaces.cpp"],
+    "LeakSanitizer": "The Level Zero adapter suppression accounted for 5408 bytes in 39 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host lacks DRI3 swapchain presentation. The offscreen compositor captures and native Wayland workflow completed after resizing the host window to expose the dialog buttons.",
+    "checks_passed": 7,
+    "accepted_bake_matches_native_bytes": true
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel Arc A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 68,
+    "acquires": 136,
+    "image_waits": 136,
+    "releases": 136,
+    "left_eye_nonblank": 67,
+    "right_eye_nonblank": 67,
+    "comparison": "Bake maps, donor objects and all other native fields match the front fixture. The synthetic controller sets a different front distance, recorded in the Bake recipe.",
+    "scope": "Hardware stereo through the OpenXR loader with synthetic joystick and trigger input. Physical headset qualification remains open."
+  }
+}

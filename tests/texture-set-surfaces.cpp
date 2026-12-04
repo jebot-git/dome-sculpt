@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/texture-sets.hpp"
 #include "dome/bake-authoring.hpp"
+#include "dome/bake-recipe.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/import.hpp"
@@ -10,6 +11,7 @@
 #include "dome/source-maps.hpp"
 #include "dome/tangents.hpp"
 #include "dome/uv.hpp"
+#include "emission-paint-access.hpp"
 #include "gltf-document.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
@@ -787,7 +789,7 @@ void native(){
  check(denied.frame().state->can_undo==history&&denied.frame().state->error.find("Pinned UV charts overlap")!=std::string::npos,"Overlapping fixed charts leave the native history unchanged");
  denied.save("strict-reassignment-preserved.dsculpt");check(Scene::load("strict-reassignment-preserved.dsculpt").encode()==values,"Subsequent real native Save/reopen retains the exact pre-refusal material fields");
 }
-void mtoon_membership(const std::filesystem::path &directory,bool two_sided=false){
+void mtoon_membership(const std::filesystem::path &directory,bool two_sided=false,bool bake_donor=false){
  Mesh mesh;
  for(uint32_t face=0;face<3;++face){
   const float x=.66f*(float(face)-1);
@@ -819,7 +821,11 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
       {"shadeColorFactor",{.4f,.55f,.65f}},{"shadeMultiplyTexture",color_role}}}}}
   },3);
   auto color=image(uint8_t(36+75*slot),216,104);
-  for(size_t pixel=0;pixel<64*64;++pixel)color.rgba[4*pixel+1]=uint8_t(2*(pixel%64)+62);
+  for(size_t pixel=0;pixel<64*64;++pixel){
+   color.rgba[4*pixel+1]=uint8_t(2*(pixel%64)+62);
+   if(bake_donor)color.rgba[4*pixel+3]=113;
+  }
+  if(bake_donor)binding.material.parameters.base_color={.68f,.74f,.83f,.68f};
   const auto shared=std::make_shared<const Image>(std::move(color));
   binding.roles[size_t(MToonSlot::Base)].image=shared;
   binding.roles[size_t(MToonSlot::Shade)].image=shared;
@@ -958,6 +964,118 @@ void mtoon_membership(const std::filesystem::path &directory,bool two_sided=fals
        document.undo()&&document.copy_scene().encode()==original&&
        document.redo()&&document.copy_scene().encode()==encoding,
        "Native Save and Editable GLB retain exact MToon ownership and one-step history");
+ if(!bake_donor)return;
+ for(const auto &[front,standalone]:std::array{std::pair{true,false},std::pair{false,false},std::pair{true,true}}){
+  auto bake_scene=after.snapshot();
+  auto donor=object;
+  if(standalone){
+   donor=bake_scene.add("Standalone MToon donor",Volume{});
+   auto maps=std::make_shared<PaintSourceMaps>();
+   maps->normal.image=std::make_shared<const Image>(image(128,168,250));
+   bake_scene.active().mesh_active=true;
+   bake_scene.active().painted=PaintedMesh::from_maps(repacked,std::move(maps),64);
+   bake_scene.active().material=surface.material;
+   bake_scene.active().material_bindings=surface.material_bindings;
+  }
+  const std::string target_name=front?"Front Bake target":"Back Bake target";
+  const auto recipient=bake_scene.add(target_name,Volume{});
+  Mesh target_mesh=repacked;
+  for(auto &position:target_mesh.positions)position.z=front?.01f:-.01f;
+  if(!front){
+   for(auto &normal:target_mesh.normals)normal=normal*-1;
+   for(size_t first=0;first<target_mesh.indices.size();first+=3)
+    std::swap(target_mesh.indices[first+1],target_mesh.indices[first+2]);
+  }
+  auto &target=bake_scene.active();
+  target.mesh_active=true;
+  target.painted=std::make_shared<PaintedMesh>(target_mesh,64);
+  auto target_binding=std::make_shared<SourceMaterialBindings>();
+  target_binding->material=MToonMaterial::from_vrm1({{"extensions",{{"VRMC_materials_mtoon",{
+      {"specVersion","1.0"}}}}}},0);
+  target_binding->native_reference={target.material.color,target.material.emissive,int(target.material.alpha),
+                                    target.material.alpha_cutoff,target.material.double_sided};
+  target.material_bindings=std::move(target_binding);
+  const auto before=bake_scene.encode();
+  const std::string prefix=standalone?"mtoon-donor-standalone":front?"mtoon-donor-front":"mtoon-donor-back";
+  bake_scene.save(directory/(prefix+"-source.dsculpt"));
+  Document bake_document;
+  bake_document.replace(bake_scene);
+  check(bake_document.wait_mesh(),"The actual document publishes the MToon Bake recipient");
+  check(std::ranges::count(bake_document.frame().state->bake_sources,donor)==1,
+        "The native MToon mesh is available as a Bake source before its first Bake");
+  ObjectBakeSettings settings;
+  settings.allow_backfaces=!front;
+  bake_document.bake_from_object(donor,settings);
+  const auto output=directory/(prefix+".dsculpt");
+  auto writing=bake_document.save_async(output);
+  check(bake_document.wait_asset()&&bake_document.wait_mesh(),"The Bake worker publishes its result");
+  if(!bake_document.frame().state->error.empty())throw std::runtime_error(bake_document.frame().state->error);
+  writing.get();
+  const auto baked=bake_document.copy_scene();
+  const auto &paint=*baked.active().painted;
+  check(bool(paint.baked()),"The Bake attaches the projected maps to the recipient");
+  const auto &result=*paint.baked();
+  check(baked.active().id==recipient&&baked.active().bake_recipe&&baked.active().bake_recipe->source.object==donor&&
+        baked.object(donor).texture_sets==bake_scene.object(donor).texture_sets&&
+        baked.object(donor).material_bindings==bake_scene.object(donor).material_bindings&&
+        baked.object(donor).painted->source_maps()==bake_scene.object(donor).painted->source_maps()&&result.emission_field&&
+        result.maps.normal.rgba!=result.maps.mtoon_normal.rgba,
+        "Bake publishes separate Core and MToon normals and linear emission without changing the donor");
+  const auto frames=tangent_corners(target_mesh);
+  const auto owners=detail::EmissionExportAccess::writable_padding(paint);
+  std::array<size_t,3> checked{};
+  float max_normal_error=0,max_color_error=0,max_emission_error=0;
+  bool opaque=true;
+  for(size_t at=0;at<owners.size();++at){
+   if(owners[at]!=int32_t(at)||!result.coverage[at])continue;
+   const auto [face,weights]=detail::EmissionExportAccess::writable_sample(paint,at);
+   if(std::ranges::min(weights)<.12f)continue;
+   ++checked[face];
+   const auto donor_weights=front?weights:std::array{weights[0],weights[2],weights[1]};
+   const auto field=texture_set_view(surface,standalone?0:surface.texture_sets->triangle_sets()[face]);
+   const auto &binding=*field.material_bindings;
+   const auto basis=tangent_frame(target_mesh,frames,face,weights);
+   const auto decode=[&](const Image &normal){
+    const auto *p=normal.rgba.data()+at*4;
+    return basis.to_world({p[0]/127.5f-1,p[1]/127.5f-1,p[2]/127.5f-1});
+   };
+   const auto expected=normal_sample(binding,repacked,face,donor_weights,front);
+   max_normal_error=std::max(max_normal_error,length(expected-decode(result.maps.mtoon_normal)));
+   const auto core=standalone?normalized(Vec3{128/127.5f-1,168/127.5f-1,250/127.5f-1}):Vec3{0,0,1};
+   max_normal_error=std::max(max_normal_error,length(core*(front?1.f:-1.f)-decode(result.maps.normal)));
+   const auto rgb=role_sample(binding,MToonSlot::Base,repacked,face,donor_weights);
+   const auto tone=role_sample(binding,MToonSlot::Emission,repacked,face,donor_weights);
+   const auto emission=binding.material.parameters.emission;
+   const std::array factor{emission.x,emission.y,emission.z};
+   const auto absolute=result.emission_field->texel(at).resolve({},1);
+   for(size_t channel=0;channel<3;++channel){
+    const auto encoded=result.maps.color.rgba[at*4+channel]/255.f;
+    const auto linear=encoded<=.04045f?encoded/12.92f:std::pow((encoded+.055f)/1.055f,2.4f);
+    max_color_error=std::max(max_color_error,std::abs(linear-rgb[channel]*binding.material.parameters.base_color[channel]));
+    max_emission_error=std::max(max_emission_error,std::abs(absolute[channel]-tone[channel]*factor[channel]));
+   }
+   opaque&=result.maps.color.rgba[at*4+3]==255;
+  }
+  check(opaque,"Opaque MToon Bake ignores the source base texture's fractional alpha");
+  std::cout<<prefix<<" checked="<<checked[0]<<','<<checked[1]<<','<<checked[2]<<" normal="<<max_normal_error
+           <<" color="<<max_color_error<<" emission="<<max_emission_error<<'\n';
+  check(std::ranges::min(checked)>30&&max_normal_error<.025f&&max_color_error<.012f&&max_emission_error<.001f,
+        "Independent texel oracles verify both role normals, transformed base colour and linear radiance on all members");
+  if(front&&!standalone){
+   const auto standard_bake=directory/(prefix+".glb");
+   const auto editable_bake=directory/(prefix+"-editable.glb");
+   bake_document.export_asset(standard_bake).get();
+   bake_document.export_asset(editable_bake,AssetExportFormat::EditableGlb256).get();
+   const auto imported=import_mesh(standard_bake,preserve);
+   const auto baked_node=std::ranges::find(imported.nodes,target_name,&ImportedNode::name);
+   check(baked_node!=imported.nodes.end()&&baked_node->mesh>=0&&
+         imported.materials.at(imported.primitives.at(imported.meshes.at(baked_node->mesh).primitives.front()).material).normal_texture>=0&&
+         Scene::load(editable_bake).encode()==baked.encode(),
+         "Standard GLB includes the baked target normal and Editable GLB recovers both projected roles");
+  }
+  check(Scene::load(output).encode()==baked.encode()&&bake_document.undo()&&bake_document.copy_scene().encode()==before,
+        "Ordered Save and one Undo preserve the exact donor, target and projected result");
+ }
 }
 void native_mtoon(){
  using Json=nlohmann::json;
@@ -1090,6 +1208,10 @@ void native_mtoon(){
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--mtoon-bake-donor"){
+  std::filesystem::create_directories(argv[2]);mtoon_membership(argv[2],true,true);
+  std::cout<<"PASS "<<checks<<" intrinsic MToon Bake donor controls\n";return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--mtoon-backface-repack"){
   std::filesystem::create_directories(argv[2]);mtoon_membership(argv[2],true);
   std::cout<<"PASS "<<checks<<" double-sided MToon texture-set repack controls\n";return 0;
@@ -1109,6 +1231,8 @@ int main(int argc,char **argv)try{
   mtoon_membership(directory);
   const auto back_faces=directory/"mtoon-backface-repack";
   std::filesystem::create_directories(back_faces);mtoon_membership(back_faces,true);
+  const auto donor=directory/"mtoon-bake-donor";
+  std::filesystem::create_directories(donor);mtoon_membership(donor,true,true);
  }
  mapped_membership(directory);
  polygon_membership(directory);

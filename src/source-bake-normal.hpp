@@ -15,6 +15,7 @@ struct SourceBakeNormalOptions {
  const AffineInteractionFrame *placement=nullptr;
  std::shared_ptr<const std::vector<std::array<float,2>>> authored_mtoon_uv1{};
  SourceBakeNormalPurpose purpose=SourceBakeNormalPurpose::Bake;
+ bool capture_intrinsic_mtoon=false;
 };
 // Actual artist-frame roles after morph, skin and placement evaluation.
 // Only the capture function can pair a resolver with prepared material data.
@@ -48,6 +49,8 @@ public:
  const auto &paired_maps() const noexcept {return paired_maps_;}
  const auto &paint_domain() const noexcept {return paint_domain_;}
  const auto &native_mtoon() const noexcept {return native_mtoon_;}
+ const auto &native_mtoon_base_color() const noexcept {return native_mtoon_base_color_;}
+ bool native_mtoon_opaque() const noexcept {return native_mtoon_opaque_;}
  const auto &bake_normal_images() const noexcept {return bake_normal_images_;}
  std::optional<MToonVersion> toon_version() const noexcept {return toon_version_;}
 private:
@@ -64,6 +67,8 @@ private:
  std::shared_ptr<const TextureMaps> paired_maps_;
  std::shared_ptr<const PaintSamplingDomain> paint_domain_;
  std::shared_ptr<const PaintSourceMaps> native_mtoon_;
+ std::optional<std::array<float,4>> native_mtoon_base_color_;
+ bool native_mtoon_opaque_=false;
  TextureUv texture_uv_;
  std::shared_ptr<const NormalImages> bake_normal_images_;
  std::optional<MToonVersion> toon_version_;
@@ -80,6 +85,8 @@ inline bool has_native_paired_bake(const SculptObject &object) noexcept {
 }
 bool native_paired_bake_material_supported(const PaintedMesh *,const CreatorAppearance *,
                                            const SourceMaterialBindings *) noexcept;
+bool native_intrinsic_mtoon_bake_supported(const PaintedMesh *,const CreatorAppearance *,
+                                          const SourceMaterialBindings *) noexcept;
 uint64_t native_paired_bake_capture_bytes(const PaintedMesh &);
 bool native_paired_bake_source_supported(const SculptObject &) noexcept;
 bool affine_source_normal_supported(const SculptObject &) noexcept;

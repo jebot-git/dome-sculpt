@@ -101,8 +101,10 @@ std::array<float,4> sample(const Image &image, std::array<float,2> uv, bool repe
 uint8_t byte(float value) { return uint8_t(std::lround(std::clamp(value,0.f,1.f)*255)); }
 struct Channels { std::array<float,4> color; std::array<float,3> emission; float roughness,metallic,ao=1; };
 Channels material_base(const BakeMaterial &m,const Mesh &mesh,size_t triangle,
-                       const std::array<float,3> &bary,std::array<float,2> uv) {
-  Channels result{m.material.color,m.material.emissive,m.material.roughness,m.material.metallic,1};
+                       const std::array<float,3> &bary,std::array<float,2> uv,
+                       const detail::SourceBakeNormalResolver &normals) {
+  Channels result{normals.native_mtoon_base_color().value_or(m.material.color),m.material.emissive,
+                  m.material.roughness,m.material.metallic,1};
   if (!m.maps) return result;
   if(m.maps->source_only){
     const auto &raw=*m.maps->source_maps;
@@ -897,7 +899,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     const auto high_frames=donor.frames();
     const auto base=sampled?Channels{{sampled->color[0],sampled->color[1],sampled->color[2],sampled->color[3]},
         {sampled->emission[0],sampled->emission[1],sampled->emission[2]},sampled->roughness,sampled->metallic,sampled->occlusion}:
-        material_base(m,local.mesh,hit->triangle,hit->barycentric,paint_uv);
+        material_base(m,local.mesh,hit->triangle,hit->barycentric,paint_uv,normals);
     auto channels=sampled?base:material_overlay(m,base,paint_uv,false);
     auto high_normal=normalized(hit->normal);
     if(float_emission){
@@ -934,6 +936,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       std::array<float,4> tint{};for(int i=0;i<3;++i)for(int c=0;c<4;++c)tint[c]+=local.colors[local.mesh.indices[hit->triangle*3+i]][c]*hit->barycentric[i];
       for(int c=0;c<4;++c){if(!o.separate_pbr_color)channels.color[c]*=tint[c];else if(!resolved_source)pbr_color[c]*=tint[c];}
     }
+    if(normals.native_mtoon_opaque())channels.color[3]=pbr_color[3]=1;
     if(retained){
       const auto &field=source_fields[material_id];
       std::array<float,4> encoded{};
@@ -997,13 +1000,17 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     }
     std::array<Vec3,2> desired{high_normal,high_normal};
     if(const auto &typed=normals.native_mtoon()){
-#ifdef DOME_BAKE_RAY_REFERENCE
+      const auto &bake=m.maps->baked_base;
+      const bool paired=bake&&!bake->maps.mtoon_normal.rgba.empty();
+      const std::array maps{m.maps->source_maps.get(),typed.get()};
       shade_device::Values reference{};
-      const auto &packet=*m.maps->overlay;
-      const auto &bake=*packet.baked();
-      shade_device::sample_covered_normal({bake.maps.normal.rgba.data(),bake.resolved_normal_override?nullptr:bake.coverage.data(),
-          packet.padding()->data(),packet.resolution(),bake.maps.mtoon_normal.rgba.data()},
-          high_uv,paint_compute::quantization(),reference.baked_normal,reference.baked_mtoon_normal);
+#ifdef DOME_BAKE_RAY_REFERENCE
+      if(paired){
+        const auto &packet=*m.maps->overlay;
+        shade_device::sample_covered_normal({bake->maps.normal.rgba.data(),bake->resolved_normal_override?nullptr:bake->coverage.data(),
+            packet.padding()->data(),packet.resolution(),bake->maps.mtoon_normal.rgba.data()},
+            high_uv,paint_compute::quantization(),reference.baked_normal,reference.baked_mtoon_normal);
+      }
       const auto sample_intrinsic=[&](const PaintSourceMaps &maps,float (&output)[4]){
         if(!maps.normal.image)return;
         const auto sample=sample_surface_texture(local.mesh,maps,maps.normal,hit->triangle,hit->barycentric,false);
@@ -1011,9 +1018,9 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       };
       sample_intrinsic(*m.maps->source_maps,reference.normal);
       sample_intrinsic(*typed,reference.mtoon_normal);
-      if(bake.maps.mtoon_back_normal){
+      if(paired&&bake->maps.mtoon_back_normal){
         PaintSourceTexture view;
-        view.image=bake.maps.mtoon_back_normal;
+        view.image=bake->maps.mtoon_back_normal;
         view.wrap_s=view.wrap_t=33071;
         view.min_filter=view.mag_filter=9729;
         const auto value=sample_source_texture(view,high_uv[0],high_uv[1],false);
@@ -1021,11 +1028,15 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
       }
       sampled=&reference;
 #else
-      if(!sampled)throw std::logic_error("Native paired Bake donor requires GPU material samples");
+      if(!sampled){
+        if(paired||maps[0]->normal.image||typed->normal.image)
+          throw std::logic_error("Native MToon Bake donor requires GPU material samples");
+        sampled=&reference;
+      }
 #endif
-      const auto canonical=tangent_frame(local.mesh,high_frames,hit->triangle,hit->barycentric);
-      const auto coverage=sampled->baked_normal[3];
-      const std::array maps{m.maps->source_maps.get(),typed.get()};
+      const auto coverage=paired?sampled->baked_normal[3]:0.f;
+      const auto canonical=paired?tangent_frame(local.mesh,high_frames,hit->triangle,hit->barycentric):
+          TangentFrame{{},{},high_normal};
       const std::array intrinsic{sampled->normal,sampled->mtoon_normal};
       const std::array baked{sampled->baked_normal,sampled->baked_mtoon_normal};
       for(size_t role=0;role<desired.size();++role){
@@ -1036,7 +1047,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
         if(coverage>1e-8f){
           const auto *rgb=baked[role];
           Vec3 detail;
-          if(mtoon_back&&m.maps->baked_base->maps.mtoon_back_normal){
+          if(mtoon_back&&bake->maps.mtoon_back_normal){
             const auto *back=sampled->mtoon_back_normal;
             detail=canonical.to_world({back[0]*2-1,1-back[1]*2,1-back[2]*2});
           }else detail=mtoon_back?canonical.to_world({rgb[0],-rgb[1],-rgb[2]}):
@@ -1111,8 +1122,7 @@ static BakeResult bake_mesh_impl(const Mesh &low,const BakeSource &source,const 
     const auto &input=material_inputs.emplace_back(material,o.separate_pbr_color,
         sample_normals&&needs_map(i)?normal_image(material):nullptr,sample_normals,retained_image,
         retained_field(i)?source_fields[i].atlas.get():nullptr,
-        retained_field(i)&&source_fields[i].emission_background.has_value(),normals.native_mtoon().get(),
-        normals.bake_normal_images()?&normals:nullptr);
+        retained_field(i)&&source_fields[i].emission_background.has_value(),normals);
     device_material[i]=input.needs_sampling();
     maximum_coordinate_columns=std::max(maximum_coordinate_columns,size_t(input.transfer.coordinates.count));
   }
