@@ -28,6 +28,12 @@ public:
   std::span<const uint64_t> triangle_faces()const noexcept{return faces_;}
   std::span<const uint64_t> triangle_corners()const noexcept{return corners_;}
   bool polygon_ids()const noexcept{return polygon_ids_;}
+  // Canonical Bake tangents may use an earlier atlas layout. Its coordinates
+  // are aligned to the current geometry and separate from texture sampling.
+  bool has_retained_tangent_uv()const noexcept{return !tangent_uv_.empty();}
+  std::span<const std::array<float,2>> tangent_uv()const noexcept{
+    return tangent_uv_.empty()?std::span<const std::array<float,2>>(geometry_->uv):tangent_uv_;
+  }
 private:
   friend struct detail::TextureSetAccess;
   friend struct detail::native_weight_retention_impl::Counter;
@@ -36,6 +42,7 @@ private:
   TextureSetTopology(const TextureSetTopology&)=default;
   std::shared_ptr<const Mesh> geometry_;
   std::vector<uint64_t> faces_,corners_;
+  std::vector<std::array<float,2>> tangent_uv_;
   bool polygon_ids_=false;
 };
 // Set membership is an exact subset of the full logical triangle sequence.

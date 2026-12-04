@@ -4274,7 +4274,8 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
       if(!prepared_toon){
         if(paired_bake&&frames&&frames->canonical&&!frames->canonical->tangents.empty())
           source_columns=authored_columns(*frames,*source_object);
-        else source_tangents=tangent_corners(source_geometry,transfer.cancelled());
+        else source_tangents=old_domain?tangent_corners(source_geometry,old_domain->topology()->tangent_uv(),transfer.cancelled()):
+                                       tangent_corners(source_geometry,transfer.cancelled());
       }
       if (transfer.posed_source() || paired_bake) {
         if(!source_tangents.empty()&&source_columns.empty())
@@ -4591,10 +4592,10 @@ void detail::TextureSetPaintAccess::reproject_retopology(const PaintedMesh &sour
           }
           baked->coverage[at] = byte(coverage);
           baked_pixel(*baked, at, values,!posed_normal&&!resolved_bake&&!preserve_basis);
-          if(preserve_basis&&!resolved_bake){
+          if(preserve_basis&&!resolved_bake&&!baked->maps.normal.rgba.empty()){
             for(size_t c=0;c<3;++c){
               baked->maps.normal.rgba[4*at+c]=byte(values[10+c]*.5f+.5f);
-              baked->maps.mtoon_normal.rgba[4*at+c]=byte(filtered.mtoon_normal[c]/coverage*.5f+.5f);
+              if(paired_bake)baked->maps.mtoon_normal.rgba[4*at+c]=byte(filtered.mtoon_normal[c]/coverage*.5f+.5f);
             }
           }
           if (posed_normal)

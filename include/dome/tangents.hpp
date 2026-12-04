@@ -8,6 +8,9 @@ using Tangent = std::array<float, 4>;
 // mirrored UV islands. Never average these back onto original vertex IDs.
 std::vector<Tangent> tangent_corners(const Mesh &,
                                      const std::function<bool()> &cancelled = {});
+std::vector<Tangent> tangent_corners(const Mesh &,
+                                     std::span<const std::array<float,2>> basis_uv,
+                                     const std::function<bool()> &cancelled);
 struct TangentFrame {
   Vec3 tangent, bitangent, normal;
   Vec3 to_world(Vec3) const;

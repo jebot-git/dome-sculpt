@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/texture-sets.hpp"
+#include "dome/bake-authoring.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/import.hpp"
 #include "dome/polygon-scene.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/source-maps.hpp"
+#include "dome/tangents.hpp"
 #include "dome/uv.hpp"
 #include "texture-set-worker.hpp"
 #include "texture-set-paint-access.hpp"
 #include "polygon-paint.hpp"
+#include "source-bake-normal.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <chrono>
@@ -491,30 +494,22 @@ void seamed_triangle_membership(const std::filesystem::path &directory,bool defo
   for(size_t vertex=0;vertex<mesh.positions.size();++vertex){
    const auto end=.2f+float(vertex)*.075f;
    model.skin->vertices.push_back({{0,1-end},{1,end}});
-   morph.delta.push_back({0,0,std::array{.03f,-.04f,.04f,-.09f,.18f,.013f,-.02f,.06f}[vertex]});
+   morph.delta.push_back({std::array{.01f,-.11f,.07f,.02f,.15f,0.f,0.f,0.f}[vertex],0,
+                          std::array{.03f,-.04f,.04f,-.09f,.42f,.013f,-.02f,.06f}[vertex]});
   }
   model.morphs->targets.push_back(std::move(morph));
   model.morph_weights={.45f};
   scene.set_deformation(id,std::move(model));
-  const auto bake=[&](Scene &target,bool normal){
-   edit_texture_set(target,id,0,[&](PaintedMesh &paint,Material &){
+  edit_texture_set(scene,id,0,[&](PaintedMesh &paint,Material &){
     BakedTextures textures;
     textures.maps.color=image(116,142,170);
     textures.maps.metal_rough=image(221,103,34);
     textures.maps.emission=image(0,0,0);
-    if(normal)textures.maps.normal=image(172,128,247);
+    textures.maps.normal=image(172,128,247);
     textures.coverage.assign(64*64,255);
     paint.install_bake(std::move(textures));
     return true;
-   });
-  };
-  auto normal_baked=scene;
-  bake(normal_baked,true);
-  const auto before=normal_baked.encode();
-  refuses([&]{assign_texture_set_faces(normal_baked,id,0,std::array<uint64_t,1>{5});},
-          "A dynamic normal Bake with a changed tangent basis blocks publication");
-  check(normal_baked.encode()==before,"Refused repacking preserves the original rig, shape, Bake and texture slots");
-  bake(scene,false);
+  });
  }
  const auto name=std::string(deformed?"deformed-faces":"seamed-faces");
  scene.save(directory/(name+"-source.dsculpt"));
@@ -553,12 +548,23 @@ void seamed_triangle_membership(const std::filesystem::path &directory,bool defo
  if(deformed){
   const auto &old=*scene.active().deformation;
   const auto &model=*result.active().deformation;
+  const auto &topology=*result.active().texture_sets->topology();
+  const auto &normal=*result.active().painted->baked();
+  size_t detailed=0;
+  for(size_t texel=0;texel<normal.coverage.size();++texel){
+   if(normal.coverage[texel]<250)continue;
+   const auto pixel=normal.maps.normal.rgba.data()+texel*4;
+   if(std::abs(int(pixel[0])-172)<=1&&std::abs(int(pixel[1])-128)<=1&&std::abs(int(pixel[2])-247)<=1)
+    ++detailed;
+  }
+  check(topology.has_retained_tangent_uv()&&detailed>64&&normal.maps.mtoon_normal.rgba.empty(),
+        "Canonical PBR detail is reprojected in its retained frame with only its real normal plane");
   check(target.positions.size()>mesh.positions.size()&&model.morph_normal_origins.size()==target.positions.size()&&
         result.objects().back().deformation==scene.active().deformation&&result.active().painted->baked(),
         "UV seam copies retain a morph normal origin, the exact source rig and the live material Bake");
   for(size_t corner=0;corner<target.indices.size();++corner){
    const auto vertex=target.indices[corner],original=mesh.indices[corner];
-   check(model.morph_normal_origins[vertex]==original&&model.skin->vertices[vertex]==old.skin->vertices[original]&&
+   check(topology.tangent_uv()[vertex]==mesh.uv[original]&&model.morph_normal_origins[vertex]==original&&model.skin->vertices[vertex]==old.skin->vertices[original]&&
          length(model.morphs->targets[0].delta[vertex]-old.morphs->targets[0].delta[original])<1e-8f,
          "Each repacked corner keeps its genuine normal origin, skin weights and shape delta");
   }
@@ -570,6 +576,22 @@ void seamed_triangle_membership(const std::filesystem::path &directory,bool defo
    after.pose[1].translation.z=amount*.14f;
    const auto posed_source=before.preview(mesh);
    const auto posed_target=after.preview(target);
+   const auto original_frames=tangent_corners(posed_source);
+   const auto wrong_frames=tangent_corners(posed_target);
+   auto posed=result;
+   posed.set_deformation(id,after);
+   const auto layout=pack(posed).first;
+   bool distinct=false;
+   for(size_t c=0;c<layout->indices().size();++c){
+    const auto logical=layout->logical_corners()[c];
+    const auto actual=layout->tangents()[layout->indices()[c]];
+    const auto expected=original_frames[logical];
+    check(actual[3]==expected[3]&&length(Vec3{actual[0]-expected[0],actual[1]-expected[1],actual[2]-expected[2]})<2e-6f,
+          "The actual posed viewport uses the original dynamic tangent frame");
+    const auto wrong=wrong_frames[logical];
+    distinct|=length(Vec3{wrong[0]-expected[0],wrong[1]-expected[1],wrong[2]-expected[2]})>.001f;
+   }
+   check(distinct,"Using the new atlas itself would measurably change the normal basis at this pose");
    for(size_t corner=0;corner<target.indices.size();++corner){
     const auto vertex=target.indices[corner],original=mesh.indices[corner];
     check(length(posed_target.positions[vertex]-posed_source.positions[original])<1e-6f&&
@@ -586,6 +608,19 @@ void seamed_triangle_membership(const std::filesystem::path &directory,bool defo
   const auto &primitive=exported.primitives.at(exported.meshes[0].primitives[0]);
   check(primitive.morph_targets.size()==1&&primitive.morph_targets[0].normals.size()==primitive.mesh.positions.size(),
        "The exported shape contains explicit smooth morph normals for the split vertices");
+  check(primitive.tangents.size()==primitive.mesh.positions.size()&&
+        primitive.morph_targets[0].tangents.size()==primitive.mesh.positions.size(),
+        "The portable mesh writes its retained rest and morph tangent streams");
+  const auto rest_frames=tangent_corners(mesh),shape_frames=tangent_corners(expected);
+  for(size_t corner=0;corner<mesh.indices.size();++corner){
+   const auto vertex=primitive.mesh.indices[corner];
+   const auto actual=primitive.tangents[vertex];
+   const auto delta=primitive.morph_targets[0].tangents[vertex];
+   const auto rest=rest_frames[corner],shape=shape_frames[corner];
+   check(length(Vec3{actual[0]-rest[0],actual[1]-rest[1],actual[2]-rest[2]})<2e-6f&&
+         actual[3]==rest[3]&&length(Vec3{actual[0]-shape[0],actual[1]-shape[1],actual[2]-shape[2]}+delta)<2e-6f,
+         "Exported tangent endpoints use the original frame independently of the emitted texture coordinates");
+  }
   for(size_t vertex=0;vertex<primitive.mesh.positions.size();++vertex){
    const auto at=std::ranges::find_if(mesh.positions,[&](Vec3 p){
     return length(p-primitive.mesh.positions[vertex])<1e-6f;
@@ -598,6 +633,53 @@ void seamed_triangle_membership(const std::filesystem::path &directory,bool defo
   invalid["morph_normal_origins"][1]=0;
   refuses([&]{(void)DeformationState::decode(invalid,target);},
           "A saved morph origin cannot weld unrelated rest vertices");
+  auto corrupt=result.encode();
+  auto &topologies=corrupt.at("texture_set_geometry").at("topologies");
+  auto owner=std::ranges::find_if(topologies,[](const auto &entry){return entry.contains("tangent_uv");});
+  check(owner!=topologies.end(),"The retained basis has a persistent texture-set topology owner");
+  owner->at("tangent_uv").get_binary().resize(8);
+  refuses([&]{(void)Scene::decode(corrupt);},"A retained tangent basis with the wrong vertex count is refused");
+
+  // Compare both public Bake directions against independently supplied
+  // original frames. An atlas-derived frame is the negative control.
+  const auto geometry=model.preview(target);
+  const auto original=tangent_corners(old.preview(mesh));
+  BakeOptions options;
+  options.resolution=64;options.ao_samples=0;options.padding=0;
+  ObjectBakeSettings settings;
+  settings.ao_samples=0;settings.padding=0;settings.corresponding_topology=true;
+  auto bakes=result.snapshot();
+  const auto fresh=bakes.add("Unskinned Bake control",Volume{});
+  auto &control=bakes.object(fresh);
+  control.mesh_active=true;
+  auto donor_geometry=geometry;
+  donor_geometry.normals.assign(geometry.normals.size(),normalized(Vec3{.31f,-.2f,1}));
+  control.painted=std::make_shared<PaintedMesh>(donor_geometry,64);
+  const auto &active=result.active();
+  const auto faces=active.texture_sets->primary_domain()->triangles();
+  BakeSource reference;
+  reference.mesh=donor_geometry;
+  reference.materials.front().material=control.material;
+  const auto expected_receive=detail::bake_mesh_source_normals(geometry,reference,options,{},faces,{}, {},original,true);
+  const auto wrong_receive=detail::bake_mesh_source_normals(geometry,reference,options,{},faces,{}, {},{},true);
+  check(expected_receive.normal.rgba!=wrong_receive.normal.rgba,"A Bake into the new atlas is sensitive to its retained tangent frame");
+  bakes.select(id);
+  edit_texture_set(bakes,id,0,[](PaintedMesh &paint,Material &){paint.clear_bake();return true;});
+  check(bake_object(bakes,fresh,settings).projected&&bakes.active().painted->baked()->maps.normal.rgba==expected_receive.normal.rgba,
+        "A real rebake encodes directions against the same dynamic basis on the new atlas");
+
+  bakes=result.snapshot();
+  const auto receiver=bakes.add("Bake from retained normals",Volume{});
+  bakes.active().mesh_active=true;
+  bakes.active().painted=std::make_shared<PaintedMesh>(geometry,64);
+  reference.mesh=geometry;
+  reference.materials.front().material=active.material;
+  reference.materials.front().maps=active.painted->preview(active.material);
+  const auto expected_donate=detail::bake_mesh_source_normals(geometry,reference,options,{}, {},{}, {original}, {},true);
+  const auto wrong_donate=detail::bake_mesh_source_normals(geometry,reference,options,{}, {},{}, {}, {},true);
+  check(expected_donate.normal.rgba!=wrong_donate.normal.rgba,"A donor with the new atlas would point baked details in different directions");
+  check(bake_object(bakes,id,settings).projected&&bakes.object(receiver).painted->baked()->maps.normal.rgba==expected_donate.normal.rgba,
+        "A real Bake donor reproduces normal detail using the retained source frame");
  }
 }
 void boundary(){

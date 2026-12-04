@@ -14,7 +14,6 @@
 #include "retopo-transfer.hpp"
 #include "normal-frame-runtime.hpp"
 #include "source-skin-link.hpp"
-#include "uv-canonical-transport.hpp"
 #include "text-utf8.hpp"
 #include "uv-overlap.hpp"
 #include "uv-packing.hpp"
@@ -186,8 +185,9 @@ struct TextureSetAccess {
   return original;
  }
  static std::shared_ptr<TextureSetCollection>initial(std::shared_ptr<const Mesh> mesh,std::span<const TextureSetId>assignments,
-      const PolygonRender *polygon=nullptr){
+      const PolygonRender *polygon=nullptr,std::vector<std::array<float,2>> tangent_uv={}){
   auto t=std::shared_ptr<TextureSetTopology>(new TextureSetTopology);t->geometry_=std::move(mesh);
+  t->tangent_uv_=std::move(tangent_uv);
   t->faces_.reserve(assignments.size());t->corners_.reserve(t->geometry_->indices.size());
   if(polygon){
    if(polygon->triangle_faces.size()!=assignments.size()||polygon->corners.size()!=t->geometry_->positions.size())
@@ -221,13 +221,14 @@ struct TextureSetAccess {
      const Material &primary_material,const std::shared_ptr<const ObjectBakeRecipe> &primary_recipe,
      const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
      std::shared_ptr<const Mesh> mesh, std::span<const TextureSetId> assignments,
-     RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon) {
+     RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon,
+     std::vector<std::array<float,2>> tangent_uv) {
    if (!old.primary_->matches(primary->mesh_owner()) ||
        assignments.size() != mesh->indices.size() / 3)
      throw std::invalid_argument("Retopology material assignments lost their genuine triangle domain");
    budget.reserve(assignments.size(), 4 * sizeof(uint64_t) + 2 * sizeof(uint32_t));
    budget.work(assignments.size() * (old.additional_.size() + 2));
-   auto next = initial(std::move(mesh), assignments,polygon);
+   auto next = initial(std::move(mesh), assignments,polygon,std::move(tangent_uv));
    next->active_ = old.active_;
    next->next_ = old.next_;
    next->primary_ = domain(next->topology_, 0, next->slots_);
@@ -292,9 +293,10 @@ RetopoTextureSets project_retopology_texture_sets(const std::shared_ptr<const Pa
     const Material &primary_material,const std::shared_ptr<const ObjectBakeRecipe> &primary_recipe,
     const std::shared_ptr<const SourceMaterialBindings> &primary_binding, const TextureSetCollection &old,
     std::shared_ptr<const Mesh> replacement, std::span<const TextureSetId> assignments,
-    RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon) {
+    RetopoTransferBudget &budget, const RetopoFieldProjector &project,const PolygonRender *polygon,
+    std::vector<std::array<float,2>> tangent_uv) {
   return TextureSetAccess::project_retopology(primary, primary_material,primary_recipe,primary_binding,old,std::move(replacement),
-                                              assignments, budget, project,polygon);
+                                              assignments, budget, project,polygon,std::move(tangent_uv));
 }
 void stage_texture_set_bake(SculptObject &target,
     const std::shared_ptr<const TextureSetCollection> &membership,
@@ -581,6 +583,17 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   throw std::invalid_argument("These faces overlap in the destination paint UVs. Create a separate set to keep the regions independently paintable.");
  const bool linked=source.deformation&&!source.deformation->source_skin_joints.empty();
  if(linked)detail::authenticate_native_source_skin(scene,source,limits.cancelled);
+ const auto keeps_normal_bake=[&](const TextureSetView &field){
+  const auto &bake=field.painted->baked();
+  return bake&&!bake->maps.normal.rgba.empty()&&
+      std::ranges::any_of(field.domain->triangles(),[&](uint32_t face){return assignments[face]==field.id;});
+ };
+ const bool preserve_normal_basis=sets.topology()->has_retained_tangent_uv()||
+     (source.deformation&&(source.deformation->skin||source.deformation->morphs)&&
+      (keeps_normal_bake(texture_set_view(source,0))||std::ranges::any_of(sets.additional(),[&](const auto &field){
+       return keeps_normal_bake(texture_set_view(source,field.id));
+      })));
+ const bool remap_vertices=source.deformation||preserve_normal_basis;
  const bool pinned=std::ranges::any_of(mesh.uv_pins,[](uint8_t pin){return pin!=0;});
 
  detail::RetopoTransferBudget budget(limits.cancelled,limits.maximum_work,limits.maximum_bytes);
@@ -621,7 +634,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
      throw std::logic_error("Repacked material atlas moved a pinned UV");
    }
   }
-  if(!authority)return repacked_triangle_mesh(mesh,packed_uvs,budget,source.deformation?&source_vertices:nullptr);
+  if(!authority)return repacked_triangle_mesh(mesh,packed_uvs,budget,remap_vertices?&source_vertices:nullptr);
 
   // The atlas must give both triangles of an N-gon the same UV for each
   // shared logical corner. Keep its actual topology and precise normals.
@@ -650,7 +663,7 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   packed.normals=mesh.normals;
   packed.uv_pins=mesh.uv_pins;
   packed.uv_seams=mesh.uv_seams;
-  if(source.deformation){
+  if(remap_vertices){
    budget.reserve(mesh.positions.size(),sizeof(uint32_t));
    source_vertices.resize(mesh.positions.size());
    std::iota(source_vertices.begin(),source_vertices.end(),0u);
@@ -678,28 +691,15 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
    throw std::invalid_argument("UV charts overlap after packing around pins");
  }
  std::shared_ptr<const DeformationState> deformation;
- bool preserve_normal_basis=false;
- if(source.deformation){
+ if(remap_vertices){
   budget.work(mesh.indices.size());
   for(size_t corner=0;corner<mesh.indices.size();++corner){
    if((corner&1023)==0)stop(limits);
    if(source_vertices.at(replacement->indices[corner])!=mesh.indices[corner])
-    throw std::logic_error("Repacked material atlas changed a deformation corner");
+    throw std::logic_error("Repacked material atlas changed an original corner");
   }
-  if(source.deformation->skin||source.deformation->morphs){
-   const auto keeps_normal_bake=[&](const TextureSetView &field){
-    const auto &bake=field.painted->baked();
-    return bake&&!bake->maps.normal.rgba.empty()&&
-        std::ranges::any_of(field.domain->triangles(),[&](uint32_t face){return assignments[face]==field.id;});
-   };
-   preserve_normal_basis=keeps_normal_bake(texture_set_view(source,0))||
-       std::ranges::any_of(sets.additional(),[&](const auto &field){
-        return keeps_normal_bake(texture_set_view(source,field.id));
-       });
-   if(preserve_normal_basis&&!detail::preserves_canonical_uv_derivatives(
-       mesh,*replacement,source_vertices,budget.remaining_bytes(),limits.cancelled))
-    throw std::invalid_argument("This repack would change the tangent basis of a normal Bake on the deformable mesh. Keep its faces in a separate set.");
-  }
+ }
+ if(source.deformation){
   const auto entries=source.deformation->resource_entries();
   budget.reserve(entries,sizeof(Vec3));
   if(linked){
@@ -717,12 +717,23 @@ void repack_texture_set_assignment(Scene &scene,uint64_t id,std::span<const Text
   deformation=detail::normal_frame_remap_deformation(source.deformation,mesh,*replacement,
       source_vertices,limits.cancelled,true);
  }
+ std::vector<std::array<float,2>> tangent_uv;
+ if(preserve_normal_basis){
+  const auto basis=sets.topology()->tangent_uv();
+  budget.reserve(source_vertices.size(),sizeof(tangent_uv.front()));
+  budget.work(source_vertices.size());
+  tangent_uv.reserve(source_vertices.size());
+  for(auto vertex:source_vertices){
+   if((tangent_uv.size()&1023)==0)stop(limits);
+   tangent_uv.push_back(basis[vertex]);
+  }
+ }
  detail::RetopoTransfer projection(mesh,scene.world_matrix(id),budget,preserve_normal_basis);
  auto projected=detail::project_retopology_texture_sets(source.painted,source.material,source.bake_recipe,
      source.material_bindings,sets,std::move(replacement),assignments,budget,
      [&](const TextureSetView &field,const auto &domain){
       return detail::reproject_retopology_field(field,domain,projection);
-     },derivative?&*derivative:nullptr);
+     },derivative?&*derivative:nullptr,std::move(tangent_uv));
  stop(limits);
  const auto original_name=text::utf8_prefix(source.name,224)+" (before UV repack)";
  std::shared_ptr<const PolygonOrigin> original_link;

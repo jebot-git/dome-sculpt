@@ -1,0 +1,67 @@
+{
+  "date": "2026-12-04",
+  "scope": "Ordinary native PBR canonical normal Bake during material atlas repack. The fixture retains genuine coincident explicit UV cuts, a fixed pinned chart, asymmetric morphs and two-joint skinning. The viewport tangent directions match the original at three poses. Using the new sampling UVs for tangents changes the result. Single-plane normal detail, both Bake directions, explicit GLB rest and shape tangent endpoints, malformed persisted UV rejection and exact native and Editable GLB recovery are checked.",
+  "release": {
+    "backend": "oneAPI",
+    "fltk_prefix": "/opt/fltk-vr/toolkit",
+    "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f"
+  },
+  "native_checks": {
+    "Arc A770 texture-set controls": 334,
+    "UHD 770 scoped texture-set controls": 223,
+    "Arc A770 CTest passes": [
+      "dome-sculpt-texture-set-surfaces",
+      "dome-sculpt-texture-set-export",
+      "texture-set-repack-linked-vrm1",
+      "vrm1-retained-skinned-accessory",
+      "retopology-linked-vrm1",
+      "gltf-interoperability",
+      "skin-affine-export",
+      "sculpt-tangent-recovery"
+    ]
+  },
+  "identical_sha256_on_both_gpus": {
+    "deformed-faces-repacked.dsculpt": "57f7c190995d32c8ff9555fdb450ba767c336ad5ab5a0bdef5fb094ca331b7c7",
+    "deformed-faces-repacked.glb": "68493df7c86be57a87c76cf09dadb9364dbd0523f4448f7bdcb01256e605b78f",
+    "deformed-faces-repacked-editable.glb": "06688fac34d529398384a38bfed2f600310853a8ce76a1c584cccb7953e2d839"
+  },
+  "Khronos_glTF_validator": {
+    "errors_each": 0,
+    "warnings_each": 0
+  },
+  "sanitizers": {
+    "Arc A770 scoped ASan and UBSan controls": 223,
+    "instrumented_host_units": [
+      "src/bake-authoring.cpp",
+      "src/paint.cpp",
+      "src/tangents.cpp",
+      "src/texture-set-archive.cpp",
+      "src/texture-set-export.cpp",
+      "src/texture-set-packed.cpp",
+      "src/texture-sets.cpp",
+      "tests/texture-set-surfaces.cpp"
+    ],
+    "LeakSanitizer": "Only libur_adapter_level_zero.so.0 was suppressed. It accounted for 3328 bytes in 24 allocations."
+  },
+  "nested_DomeD_Wayland": {
+    "compositor_renderer": "zink Vulkan on Intel UHD 770",
+    "host_capture_note": "The nested Xvfb host reports unavailable DRI3 for swapchain presentation. The offscreen compositor captures and native Wayland menu workflow completed.",
+    "checks_passed": 6,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Ray pick, shared native material editor, Save and exact universal-menu Undo."
+  },
+  "synthetic_OpenXR": {
+    "renderer": "Mesa Intel Arc A770 Graphics (DG2)",
+    "frames_waited": 80,
+    "frames_begun": 80,
+    "frames_ended": 80,
+    "stereo_submissions": 69,
+    "acquires": 138,
+    "image_waits": 138,
+    "releases": 138,
+    "left_eye_nonblank": 68,
+    "right_eye_nonblank": 68,
+    "accepted_repack_matches_native_bytes": true,
+    "scope": "Hardware stereo through the OpenXR loader with synthetic joystick and trigger input. Physical headset qualification remains open."
+  }
+}

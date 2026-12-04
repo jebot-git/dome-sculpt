@@ -10,6 +10,7 @@
 #include "texture-set-surface.hpp"
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <map>
 namespace dome::detail {
 namespace {
@@ -149,6 +150,8 @@ TextureSetArchive::add(const std::shared_ptr<const TextureSetTopology> &t) {
     geometry_.push_back(t->geometry());
   }
   charge(t->faces_.size() + t->corners_.size(), sizeof(uint64_t));
+  charge(t->tangent_uv_.size(), sizeof(std::array<float,2>));
+  step(t->tangent_uv_.size());
   topology_.push_back(t);
   topology_geometry_.push_back(geometry);
   return uint32_t(topology_.size() - 1);
@@ -248,6 +251,12 @@ Json TextureSetArchive::geometry_records() const {
                                  {"faces", Json::binary(std::move(faces))},
                                  {"corners", Json::binary(std::move(corners))},
                                  {"polygon_ids", t->polygon_ids_}});
+    if(t->has_retained_tangent_uv()){
+      std::vector<uint8_t> basis;
+      basis.reserve(t->tangent_uv_.size()*8);
+      for(auto uv:t->tangent_uv_)for(auto value:uv)word(basis,std::bit_cast<uint32_t>(value),4);
+      out["topologies"].back()["tangent_uv"]=Json::binary(std::move(basis));
+    }
   }
   if (shared_) {
     out["version"] = 2;
@@ -313,7 +322,7 @@ TextureSetArchive TextureSetArchive::decode_geometry(const Json &j,
   }
   std::set<uint32_t> used_meshes;
   for (const auto &v : j.at("topologies")) {
-    if (!v.is_object() || v.size() != 4 || !v.at("polygon_ids").is_boolean())
+    if (!v.is_object() || v.size() != 4+size_t(v.contains("tangent_uv")) || !v.at("polygon_ids").is_boolean())
       throw std::invalid_argument("Invalid texture-set topology record");
     const auto geometry =
         uint32_t(integer(v.at("mesh"), j.at("meshes").size() - 1));
@@ -326,6 +335,13 @@ TextureSetArchive TextureSetArchive::decode_geometry(const Json &j,
           "Texture-set topology identities differ from actual corners");
     out.charge(f.size() + c.size(), 1);
     out.step(f.size() / 8 + c.size() / 8);
+    if(v.contains("tangent_uv")){
+      const auto count=j.at("meshes")[geometry].at("uv").get_binary().size()/8;
+      const auto &basis=blob(v.at("tangent_uv"),8,count);
+      if(basis.size()/8!=count)throw std::invalid_argument("Texture-set tangent UVs differ from the actual vertices");
+      out.charge(basis.size(),1);
+      out.step(count);
+    }
   }
   if (used_meshes.size() != j.at("meshes").size())
     throw std::invalid_argument("Unreachable texture-set mesh records");
@@ -369,6 +385,17 @@ TextureSetArchive TextureSetArchive::decode_geometry(const Json &j,
     for (size_t at = 0; at < c.size(); at += 8)
       t->corners_.push_back(word(c, at, 8));
     t->polygon_ids_ = v.at("polygon_ids").get<bool>();
+    if(v.contains("tangent_uv")){
+      const auto &basis=v.at("tangent_uv").get_binary();
+      t->tangent_uv_.reserve(basis.size()/8);
+      for(size_t at=0;at<basis.size();at+=8){
+        std::array<float,2> uv{std::bit_cast<float>(uint32_t(word(basis,at,4))),
+                               std::bit_cast<float>(uint32_t(word(basis,at+4,4)))};
+        if(!std::isfinite(uv[0])||!std::isfinite(uv[1]))
+          throw std::invalid_argument("Invalid retained texture-set tangent UV");
+        t->tangent_uv_.push_back(uv);
+      }
+    }
     out.topology_.push_back(std::move(t));
     out.topology_geometry_.push_back(geometry);
   }

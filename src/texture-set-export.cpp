@@ -2872,7 +2872,8 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
  // Tangent basis is evaluated in REST, never the current pose. Include the
  // actual vertex and role-specific frame bits in every necessary split.
  const bool canonical_frames=std::any_of(plan->fields().begin(),plan->fields().end(),[](const auto&field){return !field.source&&field.painted->baked()&&!field.painted->baked()->maps.normal.rgba.empty();});
- auto frames=canonical_frames?tangent_corners(rest,limits.cancelled):std::vector<Tangent>{};
+ const auto basis_uv=plan->collection()->topology()->tangent_uv();
+ auto frames=canonical_frames?tangent_corners(rest,basis_uv,limits.cancelled):std::vector<Tangent>{};
  if(placement)for(size_t c=0;c<frames.size();++c){
   if((c&1023)==0)stop(limits);
   frames[c]=placed_tangent(*placement,frames[c]);
@@ -2978,7 +2979,7 @@ TextureSetExport compile_texture_set_export(const ObjectSurface&input,const Text
        limits.cancelled,model.morph_normal_origins,model.skin?&*model.skin:nullptr);
    auto &channels=out.morph_channels.emplace_back();
    channels.normals.reserve(rest_vertices.size());
-   const auto shaped_tangents=canonical_frames?tangent_corners(shaped,limits.cancelled):std::vector<Tangent>{};
+   const auto shaped_tangents=canonical_frames?tangent_corners(shaped,basis_uv,limits.cancelled):std::vector<Tangent>{};
    if(normal)channels.tangents.resize(rest_vertices.size());
    const auto write_tangent=[&](size_t vertex,const Tangent &to){
     const auto &from=out.tangents[vertex];

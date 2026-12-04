@@ -198,9 +198,18 @@ with shape keys. A UV-only vertex copy keeps its skin weights and shape-key
 deltas. Its saved normal origin keeps smoothing continuous across the new
 UV split in the viewport, shape sculpting and portable GLB morph targets.
 The project keeps the pre-repack rig, pose, layers and Bake in its hidden
-source object. A dynamic normal Bake with a changed tangent basis still
-requires retained tangent frames.
+source object.
 [Deformed texture-set repack evidence](validation/deformed-texture-set-repack-20261204.json)
+
+A deformable native PBR normal Bake now survives a material atlas repack that
+changes its UV derivatives. The texture-set topology retains the original UVs
+for MikkTSpace, and the Bake samples move to the new paint atlas. The viewport
+rebuilds the tangent basis from the current posed mesh. Bake uses that basis
+when the mesh donates normal detail or receives a new Bake in its current pose.
+Standard and Editable GLB carry the original rest tangents and shape-key
+tangent endpoints alongside the new texture coordinates. Nested DomeD and
+synthetic OpenXR reproduced the native project exactly.
+[Deformable normal Bake repack evidence](validation/dynamic-normal-repack-20261204.json)
 
 Native PBR texture sets bound to an imported VRM 1.0 rig now repack both
 material ranges without losing the live link. The worker verifies the

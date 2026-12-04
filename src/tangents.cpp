@@ -5,6 +5,11 @@ extern "C" tbool dome_mikk_robust_genTangSpaceDefault(const SMikkTSpaceContext *
 namespace dome {
 std::vector<Tangent> tangent_corners(const Mesh &mesh,
                                      const std::function<bool()> &cancelled) {
+  return tangent_corners(mesh,mesh.uv,cancelled);
+}
+std::vector<Tangent> tangent_corners(const Mesh &mesh,
+                                     std::span<const std::array<float,2>> basis_uv,
+                                     const std::function<bool()> &cancelled) {
   auto check = [&] {
     if (cancelled && cancelled())
       throw std::runtime_error("Tangent generation cancelled");
@@ -13,15 +18,22 @@ std::vector<Tangent> tangent_corners(const Mesh &mesh,
   if (mesh.positions.size() > 2'000'000 || mesh.indices.size() > 6'000'000)
     throw std::length_error("Tangent mesh exceeds surface limits");
   mesh.validate();
-  if (mesh.uv.size() != mesh.positions.size())
+  if (basis_uv.size() != mesh.positions.size())
     throw std::invalid_argument("Tangent generation requires UV coordinates");
+  if(basis_uv.data()!=mesh.uv.data())
+    for(size_t v=0;v<basis_uv.size();++v){
+      if((v&1023)==0)check();
+      if(!std::isfinite(basis_uv[v][0])||!std::isfinite(basis_uv[v][1]))
+        throw std::invalid_argument("Invalid retained tangent UV coordinates");
+    }
   for (auto n : mesh.normals)
     if (length(n) < 1e-8f)
       throw std::invalid_argument("Tangent generation requires nonzero normals");
   struct Data {
     const Mesh &mesh;
+    std::span<const std::array<float,2>> uv;
     std::vector<Tangent> result;
-  } data{mesh, std::vector<Tangent>(mesh.indices.size())};
+  } data{mesh, basis_uv, std::vector<Tangent>(mesh.indices.size())};
   SMikkTSpaceInterface api{};
   api.m_getNumFaces = [](const SMikkTSpaceContext *c) {
     return int(static_cast<Data *>(c->m_pUserData)->mesh.indices.size() / 3);
@@ -38,8 +50,8 @@ std::vector<Tangent> tangent_corners(const Mesh &mesh,
     out[0] = n.x; out[1] = n.y; out[2] = n.z;
   };
   api.m_getTexCoord = [](const SMikkTSpaceContext *c, float *out, int f, int v) {
-    auto &m = static_cast<Data *>(c->m_pUserData)->mesh;
-    auto uv = m.uv[m.indices[size_t(f) * 3 + v]];
+    auto &frame = *static_cast<Data *>(c->m_pUserData);
+    auto uv = frame.uv[frame.mesh.indices[size_t(f) * 3 + v]];
     out[0] = uv[0]; out[1] = uv[1];
   };
   api.m_setTSpaceBasic = [](const SMikkTSpaceContext *c, const float *t,

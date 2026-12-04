@@ -55,7 +55,7 @@ std::shared_ptr<const TextureSetPackedGeometry> prepare_texture_set_packed(
   stop(limits);
   layout->draws_.assign(plan->draws().begin(),plan->draws().end());layout->corners_.assign(plan->logical_corners().begin(),plan->logical_corners().end());
   bool canonical=false;for(const auto&field:plan->fields())canonical|=!field.source&&field_canonical(field);
-  const auto frames=canonical?tangent_corners(*layout->posed_,limits.cancelled):std::vector<Tangent>{};
+  const auto frames=canonical?tangent_corners(*layout->posed_,plan->collection()->topology()->tangent_uv(),limits.cancelled):std::vector<Tangent>{};
   using Signature=std::array<uint32_t,16>;std::map<Signature,uint32_t>split;
   for(size_t f=0;f<plan->fields().size();++f){
    const auto&field=plan->fields()[f];const auto preview=field.source?field.source->source_preview():nullptr;
@@ -97,7 +97,7 @@ std::shared_ptr<const TextureSetPackedGeometry> prepare_texture_set_packed(
  auto layout=std::shared_ptr<TextureSetPackedGeometry>(new TextureSetPackedGeometry);
  layout->bytes_=bytes;layout->work_=work;layout->object_=plan->object();layout->rest_=plan->geometry();layout->deformation_=plan->deformation();layout->membership_=plan->collection()->primary_domain();
  layout->posed_=layout->deformation_?std::make_shared<const Mesh>(layout->deformation_->preview(rest)):layout->rest_;stop(limits);
- const auto frames=normal_corners?tangent_corners(*layout->posed_,limits.cancelled):std::vector<Tangent>{};
+ const auto frames=normal_corners?tangent_corners(*layout->posed_,plan->collection()->topology()->tangent_uv(),limits.cancelled):std::vector<Tangent>{};
  layout->draws_.assign(plan->draws().begin(),plan->draws().end());layout->corners_.assign(plan->logical_corners().begin(),plan->logical_corners().end());
  layout->indices_.reserve(count);layout->vertices_.reserve(count);layout->tangents_.reserve(count);layout->canonical_.reserve(plan->fields().size());
  std::vector<uint32_t>common(rest.positions.size(),UINT32_MAX);

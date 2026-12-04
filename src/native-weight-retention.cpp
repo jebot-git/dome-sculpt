@@ -472,6 +472,7 @@ void Counter::texture_domain(const std::shared_ptr<const TextureSetFaceDomain> &
     add(sizeof(*topology));
     vector(topology->faces_);
     vector(topology->corners_);
+    vector(topology->tangent_uv_);
     mesh(topology->geometry_);
     leave(topology);
   }

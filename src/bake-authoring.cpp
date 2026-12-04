@@ -230,7 +230,8 @@ std::vector<detail::RetainedSourceBakeField> capture_texture_set_bake_source(
 
 std::vector<Tangent> place_bake_target(Mesh &mesh,BakeOptions &options,
     const detail::AffineInteractionFrame &placement,const AffineTransform &metric_from_world,
-    std::span<const Vec3> exact_positions,std::span<const uint32_t> rest_corners) {
+    std::span<const Vec3> exact_positions,std::span<const uint32_t> rest_corners,
+    std::span<const std::array<float,2>> tangent_uv) {
   if(mesh.positions.size()>2'000'000||mesh.indices.size()/3>2'000'000)
     throw std::length_error("Low bake mesh exceeds surface limits");
   const auto stop=[&](size_t i) {
@@ -240,7 +241,8 @@ std::vector<Tangent> place_bake_target(Mesh &mesh,BakeOptions &options,
   // The viewport places native tangents and inverse-transpose normals
   // independently. Generate the corner tangents before moving any positions.
   std::vector<Tangent> corners;
-  if(options.low_tangents.empty())corners=tangent_corners(mesh,options.cancelled);
+  if(options.low_tangents.empty())corners=tangent_uv.empty()?tangent_corners(mesh,options.cancelled):
+                                                            tangent_corners(mesh,tangent_uv,options.cancelled);
   else {
     corners.reserve(mesh.indices.size());
     for(size_t c=0;c<mesh.indices.size();++c){
@@ -349,12 +351,15 @@ CapturedBakeDonor capture_bake_donor(const Scene &scene,SculptObject source,
   const bool paired_members=std::ranges::any_of(source_fields,[](const auto &field){
     return bool(field.normals.native_mtoon());
   });
+  const auto topology=source.texture_sets?source.texture_sets->topology():nullptr;
+  const bool needs_native_normals=std::ranges::any_of(high.materials,[](const auto &field){
+    return field.maps&&!field.maps->polygon_surface&&!field.maps->normal.rgba.empty();
+  });
   std::vector<Tangent> placed_corners;
-  if(source_normals.native_mtoon()||paired_members||(placement&&!source_normals&&
-      std::any_of(high.materials.begin(),high.materials.end(),[](const auto &field){
-        return field.maps&&!field.maps->polygon_surface&&!field.maps->normal.rgba.empty();
-      }))){
-    placed_corners=tangent_corners(high.mesh,cancelled);
+  const bool needs_placed_basis=(placement&&!source_normals)||(topology&&topology->has_retained_tangent_uv());
+  if(source_normals.native_mtoon()||paired_members||(needs_placed_basis&&needs_native_normals)){
+    placed_corners=topology?tangent_corners(high.mesh,topology->tangent_uv(),cancelled):
+                            tangent_corners(high.mesh,cancelled);
     for(size_t i=0;i<placed_corners.size();++i){
       if((i&1023)==0)check();
       const auto t=placement?detail::placed_tangent(*placement,placed_corners[i]):placed_corners[i];
@@ -495,7 +500,8 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
   const auto native_writable=target.material_bindings?target.material_bindings->native_paint_sampling:nullptr;
   const bool retained_mtoon=detail::retains_mtoon_sampling(target.material_bindings.get());
   const auto &deformation=target.deformation;
-  const bool posed_native=retained_mtoon&&deformation&&
+  const bool native_tangent_atlas=recipient&&!recipient->source&&recipient->domain->topology()->has_retained_tangent_uv();
+  const bool posed_native=(retained_mtoon||native_tangent_atlas)&&deformation&&
       !deformation->source_skin_instance&&!deformation->refined_skin_source;
   if(settings.mask_layer){
     if(!target.painted||!detail::has_bake_mask_layer(*target.painted,settings.mask_layer))
@@ -766,11 +772,14 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
         target.painted->mesh(),low?*low:target.painted->mesh(),cancelled,
         target_placement?&metric_from_world:nullptr,posed_target?&*posed_target:nullptr,&refined_cage);
   std::vector<Tangent> target_metric_corners;
+  std::span<const std::array<float,2>> tangent_uv;
+  if(native_tangent_atlas&&!prepared_normals)
+    tangent_uv=recipient->domain->topology()->tangent_uv();
   if(target_placement){
     if(!low)low=target.painted->mesh();
     target_metric_corners=place_bake_target(*low,options,*target_placement,metric_from_world,
         linked_positions?std::span<const Vec3>(*linked_positions):std::span<const Vec3>{},
-        target.painted->mesh().indices);
+        target.painted->mesh().indices,tangent_uv);
   }else if(bake_origin!=AffineVector{}){
     if(!low)low=target.painted->mesh();
     const auto recenter=[&](std::span<Vec3> positions){
@@ -784,6 +793,8 @@ ObjectBakeReport bake_objects(Scene &scene, std::span<const uint64_t> source_ids
     recenter(low->positions);
     recenter(options.cage_positions);
   }
+  if(!target_placement&&!tangent_uv.empty())
+    target_metric_corners=tangent_corners(low?*low:target.painted->mesh(),tangent_uv,cancelled);
   if(native_attributes){
     const auto frame=target.material_bindings->normal_frames->pbr;
     const auto *placed_low=target_placement?&*low:nullptr;
