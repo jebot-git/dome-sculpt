@@ -615,6 +615,108 @@ void author_creator_meta(const std::filesystem::path &out, std::string_view base
         "VRM 1.0 conversion refuses a restricted license and preserves the existing destination");
 }
 
+void author_creator_vrm1_meta(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  Scene scene;
+  scene.active().visible = false;
+  const auto group = append_humanoid(scene, HumanoidControls{}, "Creator publication", {}, 64);
+  const auto object = scene.active().id;
+  const auto model = detail::vrm_meta_source_model(scene, group);
+  auto legacy = *model->asset->vrm_meta;
+  legacy["title"] = "Legacy publication";
+  legacy["author"] = "Legacy author";
+  detail::replace_vrm_meta(scene, object, legacy);
+  const auto initial = out / "creator.dsculpt";
+  scene.save(initial);
+  const auto legacy_archive = scene.encode();
+  const auto inherited = detail::vrm_meta_editor_source(scene, scene.active(), true);
+  check(!inherited.legacy && inherited.initial->at("name") == legacy.at("title") &&
+        inherited.initial->at("authors") == J::array({legacy.at("author")}),
+        "Creator VRM 1.0 starts with independent modern fields seeded from the legacy publication");
+
+  auto publication = *inherited.initial;
+  publication.update(J{{"name", "Modern creator 月"}, {"authors", {"Eva Green", "月子"}},
+      {"copyrightInformation", "Original character design"}, {"references", {"https://example.test/credits"}},
+      {"thirdPartyLicenses", "CC0 base; independently published outfit"}, {"creditNotation", "required"},
+      {"commercialUsage", "personalProfit"}, {"allowRedistribution", false}, {"modification", "allowModification"},
+      {"allowPoliticalOrReligiousUsage", true}, {"allowAntisocialOrHateUsage", false},
+      {"otherLicenseUrl", "https://example.test/terms"}});
+  publication.erase("thumbnailImage");
+  const auto path = out / "cover.png";
+  const auto cover = Image{19, 19, std::vector<uint8_t>(19 * 19 * 4, 176)}.png();
+  {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(cover.data()), std::streamsize(cover.size()));
+  }
+  Document doc;
+  doc.open(initial);
+  const auto settled = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(settled() && doc.frame().state->can_edit_creator_vrm1_meta, "The document makes the creator VRM 1.0 publication editor available");
+  doc.edit_scene("Edit creator VRM 1.0 metadata", [=](Scene &work, const auto &stop) {
+    detail::replace_creator_vrm1_meta(work, object, &publication, stop, detail::load_vrm_thumbnail(path, stop));
+  }, doc.draft_scene().source);
+  const auto project = out / "publication.dsculpt";
+  doc.save_async(project).get();
+  check(settled(), "Ordered native Save records the modern publication and imported cover");
+  std::filesystem::remove(path);
+  const auto cold = Scene::load(project);
+  const auto both = cold.encode();
+  check(both.at("version") == detail::creator_vrm1_meta_scene_version &&
+        cold.group(group).creator_vrm1_meta->metadata == publication &&
+        cold.group(group).creator_vrm1_meta->thumbnail->bytes == cover &&
+        cold.group(group).vrm_meta->metadata == legacy &&
+        *cold.group(group).creator_vrm1_meta->model->asset->vrm_meta == *model->asset->vrm_meta,
+        "Cold Open preserves both editions, the imported cover and the immutable creator source");
+  check(doc.undo() && settled() && doc.copy_scene().encode() == legacy_archive &&
+        doc.redo() && settled() && doc.copy_scene().encode() == both,
+        "Authoring the modern publication is one exact Undo and Redo step");
+  auto forged = both;
+  forged["version"] = detail::vrm_thumbnail_scene_version;
+  bool refused = false;
+  try { (void)Scene::decode(forged); } catch (const std::invalid_argument &) { refused = true; }
+  check(refused, "Earlier native metadata envelopes cannot carry creator publication records");
+
+  const auto v0_path = out / "legacy.vrm";
+  doc.export_asset(v0_path, AssetExportFormat::Avatar).get();
+  const Source portable_v0(bytes(v0_path));
+  check(portable_v0.json.at("extensions").at("VRM").at("meta").at("title") == legacy.at("title"),
+        "VRM 0.0 export continues to use the independent legacy publication");
+  std::vector<uint64_t> ids;
+  for (const auto &part : cold.export_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(cold, ids).encode();
+  for (const auto mode : {AssetExportFormat::CreatorVrm1, AssetExportFormat::EditableCreatorVrm1}) {
+    const bool editable = mode == AssetExportFormat::EditableCreatorVrm1;
+    const auto target = out / (editable ? "publication-editable.vrm" : "publication.vrm");
+    doc.export_asset(target, mode).get();
+    const auto packed = bytes(target);
+    const Source modern(packed);
+    auto emitted = modern.json.at("extensions").at("VRMC_vrm").at("meta");
+    const auto &image = modern.json.at("images").at(emitted.at("thumbnailImage").get<size_t>());
+    const auto &range = modern.json.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto pixels = std::span(modern.bin).subspan(range.value("byteOffset", size_t(0)), range.at("byteLength").get<size_t>());
+    emitted.erase("thumbnailImage");
+    emitted.erase("extras"); // Legacy publication URL provenance.
+    check(emitted == publication && std::ranges::equal(pixels, cover),
+          "Creator VRM 1.0 carries the authored references, credits, permissions, and exact cover bytes");
+    if (editable) {
+      const auto native = extract_native_authoring(packed);
+      check(native && native->encode() == subset, "Editable VRM 1.0 restores both publication records");
+    }
+  }
+
+  LegacyController controller(doc);
+  controller.send(); controller.send(0, 0, true); controller.send();
+  controller.press(9); controller.press(9); controller.press(2); controller.press(6);
+  const auto view = [&] { return doc.frame().state->vrm_metadata; };
+  check(view() && view()->creator_vrm1 && view()->initial->at("name") == publication.at("name"),
+        "The XR creator menu edits the modern publication instead of the legacy record");
+  controller.press(9);
+  check(view() && view()->inherits(), "The XR editor can restore inherited legacy defaults");
+  controller.press(11);
+  check(settled() && doc.copy_scene().encode() == legacy_archive,
+        "Applying inherited defaults removes the modern publication and retains legacy edits");
+}
+
 void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
   auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
   first["extras"] = {{"owner", "Original camera settings"}};
@@ -893,6 +995,10 @@ void author_curves(Source &source, const std::filesystem::path &out) {
 }
 
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[1]) == "--creator-vrm1-metadata") {
+    author_creator_vrm1_meta(argv[2]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--creator-vrm1") {
     const std::filesystem::path out = argv[2];
     author_creator_meta(out / "female", "vroid-beta-female", true);

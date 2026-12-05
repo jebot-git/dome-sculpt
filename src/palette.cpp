@@ -582,6 +582,8 @@ void SpatialPalette::raster(const EditorState &s) {
       for (int c = 0; c < 3; ++c)
         label_color[c] = uint8_t((int(fg[c]) + bg[c]) / 2);
     std::string label = s.menu_page==11 && i==0 && s.can_attach_avatar_accessory ? "Attach to bone" : s.menu_page==14&&i==7&&detail::skin_binds_selection(s.skin_options.mode)&&s.selected_objects.size()>1 ? "Bind selected" : s.menu_page==27?rig_fit_tool_label(s.rig_fit.get(),i):s.menu_page==25?projection_tool_label(s.projection.get(),i):s.menu_page==19&&i==0 ? (s.polygon?"Resume editing":s.polygon_has_source?"Edit / original":s.polygon_requires_conversion?"Convert / source":"Start editing") : s.menu_page == 15 && i == 0 && s.sculpt_settings.mask_edit ? "Resume mask" : labels[i];
+    if (s.menu_page == vrm_meta_page && i == 9 && s.vrm_metadata && s.vrm_metadata->creator_vrm1)
+      label = "Use legacy defaults";
     if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().shape_editable())
       label = s.vrm_spring_settings->capsule() ? "Use sphere" : "Use capsule";
     if (s.menu_page == vrm_view_settings_page && s.vrm_view_settings && s.vrm_view_settings->legacy()) {
@@ -690,7 +692,8 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
   if (s.menu_page == vrm_additional_view_page) page = "View options";
-  if (s.menu_page == vrm_meta_page) page = "VRM metadata";
+  if (s.menu_page == vrm_meta_page)
+    page = s.vrm_metadata && s.vrm_metadata->creator_vrm1 ? "Creator VRM 1.0 metadata" : "VRM metadata";
   if (vrm_view_page(s.menu_page)) page = "VRM view settings";
   if (s.menu_page == vrm_view_curve_page) page = "Gaze curve keys";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
@@ -858,7 +861,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
   }
   if (s.vrm_metadata) {
     const auto &meta = *s.vrm_metadata;
-    signature += ":vrm-meta:" + std::to_string(meta.field) + ":" + meta.error;
+    signature += ":vrm-meta:" + std::to_string(meta.creator_vrm1) + ":" + std::to_string(meta.field) + ":" + meta.error;
     if (meta.page == vrm_meta_keyboard_page)
       signature += ":" + std::to_string(meta.entering_path) + std::to_string(meta.entering_scalar) +
           std::to_string(meta.keyboard_layout) + ":" + meta.keyboard_text() +

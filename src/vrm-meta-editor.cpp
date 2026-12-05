@@ -51,17 +51,18 @@ struct MetadataDraft {
   J metadata;
   std::shared_ptr<const ImportedImage> thumbnail;
   std::filesystem::path thumbnail_file;
+  bool inherit = false;
 };
 
 class MetadataDialog : public DomeDialog {
 public:
-  MetadataDialog(int width, int height, int row, const ImportedAsset &asset, const J &initial,
-                 std::shared_ptr<const ImportedImage> thumbnail)
-      : DomeDialog(width, height, "VRM metadata"), asset_(asset), legacy_(asset.avatar_version == ImportedAvatarVersion::Vrm0), row_(row),
+  MetadataDialog(int width, int height, int row, const detail::VrmMetaSource &source, bool creator_vrm1)
+      : DomeDialog(width, height, creator_vrm1 ? "Creator VRM 1.0 metadata" : "VRM metadata"),
+        asset_(*source.model->asset), source_(source), legacy_(source.legacy), creator_vrm1_(creator_vrm1), row_(row),
         left_(std::min(width / 2, std::max(155, dx::size * 13))), wide_(width - left_ - 42),
-        draft_(initial), imported_thumbnail_(std::move(thumbnail)),
+        draft_(*source.initial), imported_thumbnail_(source.thumbnail),
         status_(14, height - 2 * row, width - 28, row),
-        restore_(14, height - row, width / 3 - 10, row - 7, "&Restore source"),
+        restore_(14, height - row, width / 3 - 10, row - 7, creator_vrm1_ ? "&Use legacy defaults" : "&Restore source"),
         cancel_(width - 210, height - row, 94, row - 7, "&Cancel"),
         apply_(width - 104, height - row, 90, row - 7, "&Apply") {
     auto *scroll = new Fl_Scroll(12, 12, width - 24, height - 2 * row - 12);
@@ -91,9 +92,13 @@ public:
     status_.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
     restore_.callback([](Fl_Widget *, void *data) {
       auto &self = *static_cast<MetadataDialog *>(data);
-      self.draft_ = *self.asset_.vrm_meta;
+      self.draft_ = *self.source_.defaults;
       self.clear_pending_thumbnail();
-      self.refresh(false);
+      self.inherit_ = self.creator_vrm1_;
+      if (self.imported_index_ >= 0) self.thumbnail_->remove(self.imported_index_);
+      self.imported_thumbnail_ = self.source_.default_thumbnail;
+      self.imported_index_ = self.imported_thumbnail_ ? self.thumbnail_->add("Imported thumbnail") : -1;
+      self.refresh(bool(self.imported_thumbnail_));
     }, this);
     cancel_.callback([](Fl_Widget *, void *data) { static_cast<MetadataDialog *>(data)->hide(); }, this);
     apply_.callback([](Fl_Widget *, void *data) { static_cast<MetadataDialog *>(data)->accept(); }, this);
@@ -128,7 +133,7 @@ private:
       const auto *image = image_id >= 0 && size_t(image_id) < asset_.images.size() ? &asset_.images[size_t(image_id)] : nullptr;
       const bool embedded = image && (image->mime_type == "image/png" || image->mime_type == "image/jpeg");
       if (!embedded && draft_.value(thumbnail_key(), int64_t(-1)) != int64_t(i) &&
-          asset_.vrm_meta->value(thumbnail_key(), int64_t(-1)) != int64_t(i)) continue;
+          source_.defaults->value(thumbnail_key(), int64_t(-1)) != int64_t(i)) continue;
       auto label = (legacy_ ? "Texture " : "Image ") + std::to_string(i + 1);
       if (image && !image->name.empty()) label += ": " + menu_text(image->name);
       thumbnail_->add(label.c_str());
@@ -205,18 +210,21 @@ private:
     if (pending || imported) candidate.erase(thumbnail_key());
     else if (selected > 0) candidate[thumbnail_key()] = image_ids_.at(size_t(selected - 1));
     else if (!legacy_ || draft_.value(thumbnail_key(), int64_t(-2)) != -1) candidate.erase(thumbnail_key());
-    try { detail::validate_vrm_meta(candidate, asset_); }
+    const auto thumbnail = imported ? imported_thumbnail_ : nullptr;
+    const bool inherit = inherit_ && !pending && candidate == *source_.defaults && thumbnail == source_.default_thumbnail;
+    try { if (!inherit) detail::validate_vrm_meta(candidate, asset_, creator_vrm1_); }
     catch (const std::exception &error) {
       status_.copy_label(error.what());
       return;
     }
-    result_ = MetadataDraft{std::move(candidate), imported ? imported_thumbnail_ : nullptr,
-                            pending ? pending_thumbnail_ : std::filesystem::path{}};
+    result_ = MetadataDraft{std::move(candidate), thumbnail,
+                            pending ? pending_thumbnail_ : std::filesystem::path{}, inherit};
     hide();
   }
 
   const ImportedAsset &asset_;
-  bool legacy_;
+  const detail::VrmMetaSource &source_;
+  bool legacy_, creator_vrm1_, inherit_ = false;
   int row_, left_, wide_, y_ = 15;
   J draft_;
   std::shared_ptr<const ImportedImage> imported_thumbnail_;
@@ -232,27 +240,29 @@ private:
 };
 }
 
-void edit_vrm_meta_dialog(Document &document) {
-  if (!document.frame().state->can_edit_vrm_meta)
+void edit_vrm_meta_dialog(Document &document, bool creator_vrm1) {
+  const auto state = document.frame().state;
+  if (!(creator_vrm1 ? state->can_edit_creator_vrm1_meta : state->can_edit_vrm_meta))
     throw std::logic_error("Select an editable VRM avatar and stop preview");
   const auto draft = document.draft_scene();
   const auto &active = draft.scene.active();
-  const auto instance = detail::vrm_meta_edit_instance(draft.scene, active);
-  const auto model = instance ? detail::vrm_meta_source_model(draft.scene, instance) : nullptr;
-  if (!model || !model->asset->vrm_meta) throw std::logic_error("The selected VRM source changed");
-  const auto &group = draft.scene.group(instance);
-  const auto &initial = detail::effective_vrm_meta(group, model);
-  const auto thumbnail = group.vrm_meta ? group.vrm_meta->thumbnail : nullptr;
+  const auto source = detail::vrm_meta_editor_source(draft.scene, active, creator_vrm1);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   MetadataDialog dialog(std::min(std::max(720, dx::size * 44), width - 24),
                         std::min(std::max(560, dx::size * 37), height - 24), std::max(32, dx::size + 14),
-                        *model->asset, initial, thumbnail);
+                        source, creator_vrm1);
   auto result = dialog.run();
-  if (!result || (result->thumbnail_file.empty() && result->thumbnail == thumbnail && result->metadata == initial)) return;
-  document.edit_scene("Edit VRM metadata", [object = active.id, value = std::move(*result)](Scene &scene, const auto &stop) {
+  if (!result) return;
+  if (result->inherit ? !draft.scene.group(active.group).creator_vrm1_meta
+                      : result->thumbnail_file.empty() && result->thumbnail == source.thumbnail &&
+                        result->metadata == *source.initial) return;
+  document.edit_scene(creator_vrm1 ? "Edit creator VRM 1.0 metadata" : "Edit VRM metadata",
+                      [object = active.id, creator_vrm1, value = std::move(*result)](Scene &scene, const auto &stop) {
     auto thumbnail = value.thumbnail_file.empty() ? value.thumbnail : detail::load_vrm_thumbnail(value.thumbnail_file, stop);
-    detail::replace_vrm_meta(scene, object, value.metadata, stop, std::move(thumbnail));
+    if (creator_vrm1) detail::replace_creator_vrm1_meta(scene, object, value.inherit ? nullptr : &value.metadata,
+                                                        stop, std::move(thumbnail));
+    else detail::replace_vrm_meta(scene, object, value.metadata, stop, std::move(thumbnail));
   }, draft.source);
 }
 }

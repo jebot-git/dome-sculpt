@@ -23,5 +23,6 @@ struct SceneGroup {
   std::shared_ptr<const Vrm1ConstraintEdit> vrm1_constraints{};
   std::shared_ptr<const VrmViewEdit> vrm_view{};
   std::shared_ptr<const VrmMetaEdit> vrm_meta{};
+  std::shared_ptr<const VrmMetaEdit> creator_vrm1_meta{};
 };
 } // namespace dome

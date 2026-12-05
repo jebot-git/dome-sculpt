@@ -86,10 +86,14 @@ const ImportedImage *embedded(const ImportedAsset &asset, bool legacy, size_t in
 }
 }
 
-bool VrmMetaView::legacy() const { return asset->avatar_version == ImportedAvatarVersion::Vrm0; }
+bool VrmMetaView::legacy() const { return !creator_vrm1 && asset->avatar_version == ImportedAvatarVersion::Vrm0; }
 const VrmMetaField &VrmMetaView::selected_field() const { return vrm_meta_fields(legacy())[field]; }
 bool VrmMetaView::modified() const {
-  return !thumbnail_file.empty() || thumbnail != initial_thumbnail || (draft != initial && *draft != *initial);
+  return (has_publication && resetting) || !thumbnail_file.empty() || thumbnail != initial_thumbnail ||
+      (draft != initial && *draft != *initial);
+}
+bool VrmMetaView::inherits() const {
+  return creator_vrm1 && resetting && thumbnail_file.empty() && thumbnail == default_thumbnail && *draft == *defaults;
 }
 
 std::string VrmMetaView::value_label() const {
@@ -158,7 +162,9 @@ bool VrmMetaView::enabled(C command) const {
         (field.kind == K::Thumbnail && (thumbnail || !thumbnail_file.empty())));
   if (command == C::VrmMetaPreviousValue || command == C::VrmMetaNextValue)
     return !text_field(field.kind);
-  if (command == C::VrmMetaRestore) return thumbnail || !thumbnail_file.empty() || draft != asset->vrm_meta;
+  if (command == C::VrmMetaRestore)
+    return (has_publication && !resetting) || thumbnail != default_thumbnail ||
+        !thumbnail_file.empty() || (draft != defaults && *draft != *defaults);
   return command == C::VrmMetaApply && modified();
 }
 
@@ -230,7 +236,7 @@ void VrmMetaView::keyboard(int key) {
         set_value(values.empty() ? J() : std::move(values));
       } else {
         if (std::string_view(field.key) == "licenseUrl" &&
-            buffer != asset->vrm_meta->at(field.key).get_ref<const std::string &>() && buffer != vrm1_public_license_url) {
+            buffer != defaults->at(field.key).get_ref<const std::string &>() && buffer != vrm1_public_license_url) {
           error = "Use https://vrm.dev/licenses/1.0/";
           return;
         }
@@ -259,9 +265,10 @@ void VrmMetaView::act(C command) {
     entering_scalar = false;
     page = vrm_meta_keyboard_page;
   } else if (command == C::VrmMetaRestore) {
-    draft = asset->vrm_meta;
-    thumbnail.reset();
+    draft = defaults;
+    thumbnail = default_thumbnail;
     thumbnail_file.clear();
+    resetting = creator_vrm1;
   } else if (command == C::VrmMetaClear) {
     set_value(nullptr);
     if (field_info.kind == K::Thumbnail) { thumbnail.reset(); thumbnail_file.clear(); }

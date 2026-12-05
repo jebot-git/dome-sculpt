@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-05",
+  "baseline": "830120b6408e6508e20672f5384781637fe504db",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "native": {
+    "test": "creator-vrm1-metadata",
+    "hardware": "Intel UHD 770",
+    "checks_passed": 13,
+    "release_regressions_passed": ["vrm0-meta-edit", "creator-vrm1-export", "vrm1-meta-edit", "cpu-production-config-refused"],
+    "scoped_host_sanitizers": "ASan and UBSan passed all 13 metadata checks on UHD 770 with the test, metadata archive, creator converter and document and XR metadata units instrumented. All three VRM outputs match the Release files byte for byte.",
+    "coverage": "Separate VRM 0.0 and 1.0 author records survive ordered Save, Cold Open, Undo and Redo. Scene 54 retains the original VRoid model and imported PNG bytes. An older archive version refuses the modern record. VRM 0.0 retains its legacy fields. Both VRM 1.0 modes export Unicode credits, permissions, references and the exact PNG. Editable VRM recovers the native source and both records. Synthetic controller actions select and reset the modern record through the Document input path."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 12,
+    "coverage": "The desktop editor uses the universal menu. Ctrl+W cancels the metadata form or the nested chooser. JPEG import, ordered Save, Undo, Redo, Standard VRM 1.0 export and Use legacy defaults preserve the expected records and exact image bytes."
+  },
+  "interoperability": {
+    "exports_validated": 3,
+    "official_schema_checks": 35,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings": { "legacy": 20, "standard": 19, "editable": 19 },
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 read both modern publications, Unicode authors, authored credits, permissions and the 19-by-19 thumbnail."
+  },
+  "sha256": {
+    "legacy.vrm": "e315d6608e20e02c04d445a33e3d15542fb42583cf05ddb20f0ad61613e70055",
+    "publication.vrm": "4196b31fbde8edb24480a4b55317d7a0ec72ea64eb6739d565a50ccfd72c03bf",
+    "publication-editable.vrm": "10c06d79b001214408f2924183b34670986092fb68e58df2e1dc759d322a11b6",
+    "wayland/desktop.vrm": "5da805bde4c1a4aab0507ccb832d5aac04b4b127f14c4eadee6c6476f2f4919f"
+  },
+  "remaining": "Physical headset and stylus usability remain open. The new creator entry has document-level controller coverage."
+}

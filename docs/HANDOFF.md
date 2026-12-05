@@ -12,6 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+Native VRoid avatars can author a separate VRM 1.0 publication. Open
+**Scene → Creator VRM 1.0 metadata** on desktop or **Materials → View
+options → More views → Creator VRM 1.0 metadata** in OpenXR. Edit the
+title, authors, credits, references and permissions, and select an embedded
+thumbnail or import a square PNG or JPEG. The legacy publication and
+original VRoid source remain available. Native Save and Editable VRM 1.0
+retain both publication records. **Use legacy defaults** clears the modern
+record in one undoable edit and restores inheritance.
+[Creator publication evidence](validation/creator-vrm1-metadata-20261205.json)
+
 Native VRoid creator avatars with CC0 metadata can export Standard and
 Editable VRM 1.0. Use the creator VRM 1.0 commands in the universal **File**
 menu. In OpenXR, use **Materials → View options → More views → Export VRM
@@ -21,7 +31,8 @@ VRM 1.0 humanoid roles, MToon 1.0 materials, expressions, look-at, and
 spring chains with explicit tips. Legacy outline and UV masks are repacked
 into the linear channels used by MToon 1.0. Creator projects with legacy
 material expressions, nonlinear gaze curves, incompatible physics
-topology, or a license other than CC0 remain outside this conversion path.
+topology, or inherited publication terms other than CC0 remain outside
+this conversion path.
 [Creator VRM 1.0 evidence](validation/creator-vrm1-20261205.json)
 
 In OpenXR, **Materials → View options → More views → Avatar metadata**

@@ -48,23 +48,9 @@ ImportedImage emitted_image(const GltfDocument &file, size_t index) {
   return {"", image.at("mimeType").get<std::string>(), {}, {bytes.begin(), bytes.end()}};
 }
 
-J convert_meta(const GltfDocument &file, const J &source, const Stop &cancelled) {
-  require(source.at("licenseName") == "CC0", "the creator license must be CC0 for this export");
-  J meta{{"name", source.at("title")}, {"authors", J::array({source.at("author")})},
-         {"licenseUrl", vrm1_public_license_url}, {"otherLicenseUrl", "https://creativecommons.org/publicdomain/zero/1.0/"},
-         {"creditNotation", "unnecessary"}, {"allowRedistribution", true}, {"modification", "allowModificationRedistribution"}};
-  for (const auto *key : {"version", "contactInformation"})
-    if (source.contains(key) && source.at(key) != "") meta[key] = source.at(key);
-  if (source.contains("reference") && source.at("reference") != "")
-    meta["references"] = J::array({source.at("reference")});
-  const auto user = source.value("allowedUserName", "OnlyAuthor");
-  meta["avatarPermission"] = user == "Everyone" ? "everyone" :
-      user == "ExplicitlyLicensedPerson" ? "onlySeparatelyLicensedPerson" : "onlyAuthor";
-  meta["commercialUsage"] = source.value("commercialUssageName", "Disallow") == "Allow" ? "corporation" : "personalNonProfit";
-  if (source.contains("violentUssageName"))
-    meta["allowExcessivelyViolentUsage"] = source.at("violentUssageName") == "Allow";
-  if (source.contains("sexualUssageName"))
-    meta["allowExcessivelySexualUsage"] = source.at("sexualUssageName") == "Allow";
+J convert_meta(const GltfDocument &file, const J &source, const Stop &cancelled, const J *publication) {
+  require(publication || source.at("licenseName") == "CC0", "the creator license must be CC0 for inherited metadata export");
+  auto meta = publication ? *publication : creator_vrm1_meta_defaults(source);
   if (source.contains("extras")) meta["extras"] = source.at("extras");
   if (source.contains("otherPermissionUrl") || source.contains("otherLicenseUrl")) {
     require(!meta.contains("extras") || meta.at("extras").is_object(), "legacy custom metadata must be an object");
@@ -77,7 +63,7 @@ J convert_meta(const GltfDocument &file, const J &source, const Stop &cancelled)
       meta["extras"]["legacyLicenseUrls"] = std::move(urls);
     }
   }
-  if (const auto texture = source.value("texture", -1); texture >= 0) {
+  if (const auto texture = source.value("texture", -1); !publication && texture >= 0) {
     const auto id = file.json.at("textures").at(texture).at("source").get<size_t>();
     check(cancelled);
     const auto dimensions = imported_image_dimensions(emitted_image(file, id), 64 * 1024 * 1024);
@@ -448,7 +434,8 @@ J convert_springs(J &file, const J &source, const Stop &cancelled) {
 }
 }
 
-void convert_creator_vrm1(GltfDocument &document, size_t max_output_bytes, const Stop &cancelled) {
+void convert_creator_vrm1(GltfDocument &document, size_t max_output_bytes,
+                          const Stop &cancelled, const J *publication) {
   check(cancelled);
   auto &file = document.json;
   auto &extensions = file.at("extensions");
@@ -456,7 +443,7 @@ void convert_creator_vrm1(GltfDocument &document, size_t max_output_bytes, const
   auto &scenes = file.at("scenes");
   require(scenes.size() == 1, "creator export must contain one scene");
   const auto instances = mesh_nodes(file);
-  J vrm{{"specVersion", "1.0"}, {"meta", convert_meta(document, legacy.at("meta"), cancelled)},
+  J vrm{{"specVersion", "1.0"}, {"meta", convert_meta(document, legacy.at("meta"), cancelled, publication)},
         {"humanoid", convert_humanoid(legacy.at("humanoid"))}};
   const auto expressions = convert_expressions(legacy.at("blendShapeMaster"), instances, cancelled);
   if (!expressions.empty()) vrm["expressions"] = expressions;

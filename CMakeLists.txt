@@ -3674,6 +3674,9 @@ if(BUILD_TESTING)
   add_test(NAME creator-vrm1-export COMMAND dome-sculpt-vrm0-view-test --creator-vrm1
     ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm1-export)
   set_tests_properties(creator-vrm1-export PROPERTIES TIMEOUT 240)
+  add_test(NAME creator-vrm1-metadata COMMAND dome-sculpt-vrm0-view-test --creator-vrm1-metadata
+    ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm1-metadata)
+  set_tests_properties(creator-vrm1-metadata PROPERTIES TIMEOUT 240)
   set_tests_properties(vrm0-view-edit PROPERTIES FIXTURES_SETUP vrm0-authoring-scene TIMEOUT 180)
   add_test(NAME vrm0-curve-edit COMMAND dome-sculpt-vrm0-view-test --curves
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-curve-edit)

@@ -711,6 +711,7 @@ struct App {
     menu.add("&Scene/VRM node constraints...", 0, command, this);
     menu.add("&Scene/VRM first-person and look-at...", 0, command, this);
     menu.add("&Scene/VRM metadata...", 0, command, this);
+    menu.add("&Scene/Creator VRM 1.0 metadata...", 0, command, this);
     menu.add("&Scene/Shapekeys/New shapekey...",0,command,this);
     menu.add("&Scene/Shapekeys/Capture shape mix...",0,command,this);
     menu.add("&Scene/Shapekeys/Duplicate shapekey...",0,command,this);
@@ -941,6 +942,7 @@ struct App {
     enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm_constraints);
     enable("&Scene/VRM first-person and look-at...", !modal && s->can_edit_vrm_view);
     enable("&Scene/VRM metadata...", !modal && s->can_edit_vrm_meta);
+    enable("&Scene/Creator VRM 1.0 metadata...", !modal && s->can_edit_creator_vrm1_meta);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);
     for(const auto *name:{"&Scene/Shapekeys/Duplicate shapekey...","&Scene/Shapekeys/Mirror shapekey...","&Scene/Shapekeys/Rename shapekey..."})enable(name,!modal&&s->can_author_shapes&&s->can_select_shape);
@@ -1460,6 +1462,8 @@ struct App {
       edit_vrm_view_dialog(canvas.document);
     } else if (label == "VRM metadata...") {
       edit_vrm_meta_dialog(canvas.document);
+    } else if (label == "Creator VRM 1.0 metadata...") {
+      edit_vrm_meta_dialog(canvas.document, true);
     } else if(label=="Bake surface..."){edit_bake_dialog(canvas.document);
     } else if(label=="Clear baked surface"){canvas.document.clear_bake();
     } else if(label=="Convert to portable normals"){canvas.document.convert_baked_normals();

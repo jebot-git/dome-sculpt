@@ -14,8 +14,9 @@ struct VrmMetaView {
   uint64_t generation, revision, object, edit_authority;
   uint32_t owner;
   std::shared_ptr<const ImportedAsset> asset;
-  std::shared_ptr<const nlohmann::json> initial, draft;
-  std::shared_ptr<const ImportedImage> initial_thumbnail, thumbnail;
+  std::shared_ptr<const nlohmann::json> initial, draft, defaults;
+  std::shared_ptr<const ImportedImage> initial_thumbnail, thumbnail, default_thumbnail;
+  bool creator_vrm1 = false, has_publication = false, resetting = false;
   std::filesystem::path thumbnail_file;
   size_t field = 0;
   int page = vrm_meta_page;
@@ -27,6 +28,7 @@ struct VrmMetaView {
   bool legacy() const;
   const VrmMetaField &selected_field() const;
   bool modified() const;
+  bool inherits() const;
   bool enabled(SpatialCommand) const;
   void act(SpatialCommand);
   std::string value_label() const;

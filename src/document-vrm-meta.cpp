@@ -15,8 +15,9 @@ bool Document::vrm_meta_source_matches_locked() const {
 }
 
 bool Document::vrm_meta_command_enabled_locked(SpatialCommand command) const {
-  if (command == SpatialCommand::VrmMetaBegin)
-    return state_.can_edit_vrm_meta && !state_.vrm_authoring() && !stopping_.load() &&
+  if (command == SpatialCommand::VrmMetaBegin || command == SpatialCommand::CreatorVrmMetaBegin)
+    return (command == SpatialCommand::CreatorVrmMetaBegin ? state_.can_edit_creator_vrm1_meta : state_.can_edit_vrm_meta) &&
+        !state_.vrm_authoring() && !stopping_.load() &&
         !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   return vrm_meta_source_matches_locked() && !state_.asset_busy && state_.vrm_metadata->enabled(command);
@@ -24,22 +25,18 @@ bool Document::vrm_meta_command_enabled_locked(SpatialCommand command) const {
 
 void Document::vrm_meta_command_locked(SpatialCommand command, const CanvasTransform *head) {
   if (!vrm_meta_command_enabled_locked(command)) return;
-  if (command == SpatialCommand::VrmMetaBegin) {
+  if (command == SpatialCommand::VrmMetaBegin || command == SpatialCommand::CreatorVrmMetaBegin) {
     const auto &object = scene_.active();
-    const auto instance = detail::vrm_meta_edit_instance(scene_, object);
-    const auto model = instance ? detail::vrm_meta_source_model(scene_, instance) : nullptr;
+    const bool creator_vrm1 = command == SpatialCommand::CreatorVrmMetaBegin;
+    const auto source = detail::vrm_meta_editor_source(scene_, object, creator_vrm1);
     const auto owner = input_.command_device();
-    if (!model || owner < 1 || owner > state_.hands.size()) return;
-    const auto &group = scene_.group(instance);
-    const auto &effective = detail::effective_vrm_meta(group, model);
-    const auto metadata = group.vrm_meta
-        ? std::shared_ptr<const nlohmann::json>(group.vrm_meta, &effective)
-        : model->asset->vrm_meta;
-    const auto thumbnail = group.vrm_meta ? group.vrm_meta->thumbnail : nullptr;
+    if (owner < 1 || owner > state_.hands.size()) return;
     auto view = std::make_shared<const detail::VrmMetaView>(detail::VrmMetaView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
-        .edit_authority = state_.edit_authority, .owner = owner, .asset = model->asset,
-        .initial = metadata, .draft = metadata, .initial_thumbnail = thumbnail, .thumbnail = thumbnail,
+        .edit_authority = state_.edit_authority, .owner = owner, .asset = source.model->asset,
+        .initial = source.initial, .draft = source.initial, .defaults = source.defaults,
+        .initial_thumbnail = source.thumbnail, .thumbnail = source.thumbnail, .default_thumbnail = source.default_thumbnail,
+        .creator_vrm1 = creator_vrm1, .has_publication = creator_vrm1 && bool(scene_.group(object.group).creator_vrm1_meta),
         .thumbnail_file = {}, .buffer = {}, .scalar = {}, .error = {}});
     Transaction transaction(*this);
     state_.vrm_metadata = std::move(view);
@@ -74,9 +71,12 @@ void Document::vrm_meta_command_locked(SpatialCommand command, const CanvasTrans
       file = (path_.empty() ? std::filesystem::path(home ? home : ".") : path_.parent_path()) / file;
     }
     apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
-        "Edit VRM metadata", [view, file = std::move(file)](Scene &work, const auto &stop) {
+        view->creator_vrm1 ? "Edit creator VRM 1.0 metadata" : "Edit VRM metadata",
+        [view, file = std::move(file)](Scene &work, const auto &stop) {
           auto thumbnail = file.empty() ? view->thumbnail : detail::load_vrm_thumbnail(file, stop);
-          detail::replace_vrm_meta(work, view->object, *view->draft, stop, std::move(thumbnail));
+          if (view->creator_vrm1) detail::replace_creator_vrm1_meta(work, view->object,
+              view->inherits() ? nullptr : view->draft.get(), stop, std::move(thumbnail));
+          else detail::replace_vrm_meta(work, view->object, *view->draft, stop, std::move(thumbnail));
         });
     return;
   }

@@ -155,10 +155,11 @@ enum class SpatialCommand {
   VrmMetaBegin, VrmMetaPrevious, VrmMetaNext, VrmMetaEdit, VrmMetaPreviousValue, VrmMetaNextValue,
   VrmMetaBrowse, VrmMetaClear, VrmMetaCancel, VrmMetaRestore, VrmMetaSave, VrmMetaApply,
   VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49,
-  ExportCreatorVrm1, ExportEditableCreatorVrm1
+  ExportCreatorVrm1, ExportEditableCreatorVrm1, CreatorVrmMetaBegin
 };
 inline bool vrm_meta_command(SpatialCommand command) {
-  return command >= SpatialCommand::VrmMetaBegin && command <= SpatialCommand::VrmMetaKeyLast;
+  return command == SpatialCommand::CreatorVrmMetaBegin ||
+      (command >= SpatialCommand::VrmMetaBegin && command <= SpatialCommand::VrmMetaKeyLast);
 }
 inline bool vrm_view_command(SpatialCommand command) {
   return command >= SpatialCommand::VrmViewBegin && command <= SpatialCommand::VrmViewDeleteKey;

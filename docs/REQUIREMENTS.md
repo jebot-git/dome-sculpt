@@ -4501,13 +4501,21 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Native VRoid creator avatars have separate VRM 0.0 and 1.0 publication
+records. The universal Scene menu and OpenXR palette expose the modern
+identity, credits, permissions, license fields and thumbnail. The native
+project and Editable VRM 1.0 retain both records and the immutable creator
+source. Standard VRM 1.0 uses the chosen modern record. Restoring legacy
+defaults removes the override through the same Undo and Save transaction.
+[Creator publication evidence](validation/creator-vrm1-metadata-20261205.json)
+
 Native CC0 VRoid creator avatars export explicit Standard and Editable
 VRM 1.0 views through the document worker. The exporter carries the
 emitted geometry, rig, morphs, first-person policies, look-at limits and
 supported spring structures into the modern format. Editable VRM retains
 the exact native creator recipe and source. MToon 1.0 uses its own lighting
 model and sample channels. Broader migration of author-defined legacy
-materials, nonlinear look-at curves and non-CC0 publication terms remains
+materials, nonlinear look-at curves and inherited non-CC0 publication terms remains
 open. [Creator VRM 1.0 evidence](validation/creator-vrm1-20261205.json)
 
 The FLTK Scene menu edits VRM 0.0 and 1.0 identity, credits, permissions,

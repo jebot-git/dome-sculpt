@@ -503,6 +503,10 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     detail::overlay_vrm_spring_endpoints(original, *spring);
   }
   const auto *instance = creator ? &part->groups.back() : detail::vrm_export_source_instance(*part, *origin);
+  const auto *publication = instance && options.creator_vrm1 ? instance->creator_vrm1_meta.get() : nullptr;
+  if (publication && (publication->model->asset != origin->asset ||
+                      publication->model->original_bytes != origin->original_bytes))
+    fail("creator VRM 1.0 metadata belongs to a different source");
   const ImportedImage *imported_thumbnail = nullptr;
   if (instance) {
     if (const auto &edit = instance->vrm_view) {
@@ -514,7 +518,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       if (edit->model->asset != origin->asset || edit->model->original_bytes != origin->original_bytes)
         fail("metadata edits belong to a different source");
       original.at("extensions").at("VRM")["meta"] = edit->metadata;
-      imported_thumbnail = edit->thumbnail.get();
+      if (!publication) imported_thumbnail = edit->thumbnail.get();
     }
   }
   if (original_space) {
@@ -1320,6 +1324,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       remap.push_back(found);
     }
     for(auto &texture:j["textures"]){stop(options);if(texture.contains("source"))texture["source"]=remap.at(index(texture.at("source"),remap.size(),"emitted texture image"));}
+    for (auto &id : original_images) id = int(remap.at(size_t(id)));
     j["images"]=std::move(images);
   }
   j["buffers"] = {{{"byteLength", binary.size()}}};
@@ -1341,7 +1346,15 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
         "NORMAL deltas remain in the native source archive");
   if(physical){detail::finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);Vrm0Metadata::parse(j.at("extensions").at("VRM"),j.at("nodes").size(),j.at("meshes").size(),j.at("textures").size(),j.at("materials").size());for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
   if (options.creator_vrm1) {
-    detail::convert_creator_vrm1(document, options.max_output_bytes, options.cancelled);
+    Json emitted;
+    if (publication) {
+      emitted = publication->metadata;
+      if (publication->thumbnail) emitted["thumbnailImage"] = append_image(*publication->thumbnail);
+      else if (emitted.contains("thumbnailImage"))
+        emitted["thumbnailImage"] = original_images.at(emitted.at("thumbnailImage").get<size_t>());
+    }
+    detail::convert_creator_vrm1(document, options.max_output_bytes, options.cancelled,
+                                publication ? &emitted : nullptr);
     report.diagnostics.push_back("VRM 1.0 uses MToon 1.0 lighting and spring evaluation for the native VRoid avatar");
   }
   if (authoring) {
