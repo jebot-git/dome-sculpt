@@ -975,6 +975,17 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
       throw std::invalid_argument("Packed geometry attribute count mismatch");
     if(mesh->mesh.indices.size()>size_t(std::numeric_limits<GLsizei>::max()))
       throw std::length_error("Packed geometry exceeds GPU draw count limit");
+    for (const auto &range : mesh->ranges) if (range.visible_spans) {
+      if (range.first > mesh->mesh.indices.size() || range.count > mesh->mesh.indices.size()-range.first)
+        throw std::invalid_argument("VRM visibility references an invalid geometry range");
+      size_t previous = range.first, end = range.first + range.count;
+      for (const auto &span : *range.visible_spans) {
+        if (span.first < previous || span.first > end || !span.count || span.count > end-span.first ||
+            (span.first-range.first)%3 || span.count%3)
+          throw std::invalid_argument("VRM visibility references an invalid triangle span");
+        previous = span.first + span.count;
+      }
+    }
     if(reuse && (count!=cached_->mesh.positions.size() ||
                  mesh->mesh.indices.size()!=cached_->mesh.indices.size() ||
                  mesh->tangents.size()!=cached_->tangents.size() ||
@@ -1037,8 +1048,30 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     return alpha.value_or(m.color[3]) < 1 || (maps && (maps->color_projection?maps->pbr_transparent:maps->transparent)) || textures_->vertex_alpha.contains(key);
   };
   bool ghost_pass=false;
+  const auto draw_elements = [&](size_t first, size_t count) {
+    glDrawElements(GL_TRIANGLES, GLsizei(count), GL_UNSIGNED_INT, reinterpret_cast<void *>(first * sizeof(uint32_t)));
+  };
+  const auto submit_range = [&](size_t first, size_t count, const SurfaceRange *range) {
+    if (!range || !range->visible_spans) {
+      draw_elements(first, count);
+      return;
+    }
+    constexpr size_t batch = 256;
+    std::array<GLsizei, batch> counts;
+    std::array<const void *, batch> offsets;
+    size_t i = 0;
+    for (const auto &span : *range->visible_spans) {
+      counts[i] = GLsizei(span.count);
+      offsets[i] = reinterpret_cast<const void *>(span.first * sizeof(uint32_t));
+      if (++i == batch) {
+        glMultiDrawElements(GL_TRIANGLES, counts.data(), GL_UNSIGNED_INT, offsets.data(), GLsizei(i));
+        i = 0;
+      }
+    }
+    if (i) glMultiDrawElements(GL_TRIANGLES, counts.data(), GL_UNSIGNED_INT, offsets.data(), GLsizei(i));
+  };
   auto draw_range = [&](const Material &original, size_t first, size_t count,
-                        uint64_t id, const TextureMaps *maps,bool use_source=false,bool use_canonical=false,bool force_pbr=false,bool paint_domain=false,bool normal_domain=false,const SourceMaterialBindings *binding=nullptr,const detail::Vrm1SourceBackground *background=nullptr,uint32_t texture_set=0,bool submit=true) {
+                        uint64_t id, const TextureMaps *maps,bool use_source=false,bool use_canonical=false,bool force_pbr=false,bool paint_domain=false,bool normal_domain=false,const SourceMaterialBindings *binding=nullptr,const detail::Vrm1SourceBackground *background=nullptr,uint32_t texture_set=0,bool submit=true,const SurfaceRange *range=nullptr) {
     const TextureState::MaterialKey key{id,texture_set};
     const bool native_float=TextureState::native_float(original,maps,binding);
     const auto polygon=maps?maps->polygon_surface:nullptr;
@@ -1128,10 +1161,25 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     if(ghost_pass){glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE);glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);}
     if(!submit)return;
     if(polygon){
-      const auto range=std::find_if(drawing->ranges.begin(),drawing->ranges.end(),[&](const auto&r){return r.object==id&&r.texture_set==texture_set&&r.first==first&&r.count==count;});if(range==drawing->ranges.end())throw std::invalid_argument("Polygon draw lost its actual current range");
-      textures_->polygon_frames.draw(*polygon,detail::polygon_range_world(*range),first,count,range->texture_set_proof?range->texture_set_proof->field().domain:nullptr,[&](size_t offset,size_t n){glDrawElements(GL_TRIANGLES,GLsizei(n),GL_UNSIGNED_INT,reinterpret_cast<void*>(offset*sizeof(uint32_t)));});
-    }else glDrawElements(GL_TRIANGLES, GLsizei(count), GL_UNSIGNED_INT,
-                   reinterpret_cast<void *>(first * sizeof(uint32_t)));
+      if (!range) throw std::invalid_argument("Polygon draw lost its actual current range");
+      const auto base = glGetUniformLocation(program_, "polygon_primitive_base");
+      textures_->polygon_frames.draw(*polygon,detail::polygon_range_world(*range),first,count,range->texture_set_proof?range->texture_set_proof->field().domain:nullptr,[&](size_t offset,size_t n){
+        if (!range->visible_spans) {
+          glUniform1i(base, 0);
+          draw_elements(offset, n);
+          return;
+        }
+        const auto &spans = *range->visible_spans;
+        auto span = std::partition_point(spans.begin(), spans.end(),
+            [&](const auto &s) { return s.first + s.count <= offset; });
+        for (; span != spans.end() && span->first < offset+n; ++span) {
+          const auto start = std::max(offset, span->first);
+          const auto end = std::min(offset+n, span->first+span->count);
+          glUniform1i(base, GLint((start-offset)/3));
+          draw_elements(start, end-start);
+        }
+      });
+    }else submit_range(first,count,range);
   };
   auto toon_state=[&](const SurfaceRange&r,const TextureState::Toon&t,bool outline){
     auto state=t.material.render_state(outline);const auto &source=t.native;
@@ -1204,7 +1252,7 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     if(state.alpha_to_coverage)glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     if(outline&&t.material.version()==MToonVersion::V0){glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(1,1);}else glDisable(GL_POLYGON_OFFSET_FILL);
     if(ghost_pass){glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glBlendEquationSeparate(GL_FUNC_ADD,GL_FUNC_ADD);glDepthMask(GL_FALSE);glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);}
-    glDrawElements(GL_TRIANGLES,GLsizei(r.count),GL_UNSIGNED_INT,reinterpret_cast<void*>(r.first*sizeof(uint32_t)));glDisable(GL_POLYGON_OFFSET_FILL);
+    submit_range(r.first,r.count,&r);glDisable(GL_POLYGON_OFFSET_FILL);
   };
 
   if(drawing->ranges.empty()&&!drawing->sculpt_chunks) {
@@ -1283,7 +1331,9 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
     ordered.reserve(drawing->ranges.size()+(drawing->sculpt_chunks?drawing->sculpt_chunks->objects().size():0));
     // Empty ranges still pass material/source validation above, but submit no
     // primitive. An empty flat selection intentionally owns no core-profile VAO.
-    for(const auto &range:drawing->ranges)if(range.count)ordered.push_back({&range,nullptr,range.object});
+    for(const auto &range:drawing->ranges)
+      if(range.count && (!range.visible_spans || !range.visible_spans->empty()))
+        ordered.push_back({&range,nullptr,range.object});
     if(drawing->sculpt_chunks) {
       for(const auto &object:drawing->sculpt_chunks->objects())ordered.push_back({nullptr,&object,object.object});
       const auto &scene_order=drawing->sculpt_chunks->object_order();
@@ -1332,7 +1382,7 @@ void SurfaceRenderer::draw(std::shared_ptr<const MeshSnapshot> mesh,
       bool weighted=!ghost_pass && textures_->weighted.contains(r->object);
       glUniform1i(glGetUniformLocation(program_,"weight_pass"),weighted);
       auto typed=textures_->toons.find(TextureState::material_key(*r));
-      if(typed==textures_->toons.end()){const auto background=detail::vrm1_source_background(r->material,r->material_bindings.get(),r->appearance.get(),r->textures.get(),r->pbr_view);draw_range(r->material,r->first,r->count,r->object,r->textures.get(),r->source_frame,r->canonical_frame,r->pbr_view,bool(r->paint_sampling_attachment),bool(detail::retained_normal_coordinates(r->material_bindings.get(),r->textures.get())),r->material_bindings.get(),background?&*background:nullptr,r->texture_set);}
+      if(typed==textures_->toons.end()){const auto background=detail::vrm1_source_background(r->material,r->material_bindings.get(),r->appearance.get(),r->textures.get(),r->pbr_view);draw_range(r->material,r->first,r->count,r->object,r->textures.get(),r->source_frame,r->canonical_frame,r->pbr_view,bool(r->paint_sampling_attachment),bool(detail::retained_normal_coordinates(r->material_bindings.get(),r->textures.get())),r->material_bindings.get(),background?&*background:nullptr,r->texture_set,true,r);}
       else{
         draw_toon(*r,typed->second,false);
         if(!ghost_pass&&!weighted&&typed->second.material.parameters.outline!=MToonOutline::None&&typed->second.material.parameters.outline_width>0)

@@ -12,13 +12,24 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+The desktop View menu and OpenXR Material View palette preview VRM 1.0
+first-person and third-person visibility on the selected avatar. Explicit
+flags switch whole mesh ranges. Inherited Auto hides triangles with
+head or descendant weights and hides rigid head attachments in first
+person. The worker preserves material and mesh ownership, and the GPU
+draws the selected spans of the existing index buffer. Editing pauses
+while the preview is active. Save preserves the authored project.
+The preview uses the current viewport camera. Head-mounted camera,
+gaze preview and legacy VRM coverage remain open.
+[VRM visibility preview evidence](validation/vrm1-visibility-preview-20261205.json)
+
 **Scene → VRM first-person and look-at** sets visibility on original
 VRM 1.0 mesh nodes and edits the gaze type, head-local offset and four
 range maps. Apply records one undoable edit for the selected avatar.
 Both VRM export modes carry the accepted fields, including signed
 output scales. Standard VRM remaps flags onto emitted mesh nodes, and
 Editable VRM reopens the exact accepted project subset. In-headset
-authoring and native first-person visibility and gaze preview remain open.
+authoring and native gaze preview remain open.
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
 
 The OpenXR Material View palette exposes **Node constraints**. Select

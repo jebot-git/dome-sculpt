@@ -190,6 +190,10 @@ struct EditorState {
   bool pbr_view = false;
   bool can_preview = true;
   bool can_preview_springs = false;
+  bool can_preview_vrm_visibility = false;
+  VrmVisibilityMode vrm_visibility = VrmVisibilityMode::Authored;
+  uint64_t vrm_visibility_instance = 0;
+  bool avatar_read_only() const { return spring_preview_instance || vrm_visibility_instance; }
   bool can_edit_vrm1_springs = false;
   bool can_edit_vrm1_spring_structure = false;
   uint64_t spring_preview_instance = 0;
@@ -225,6 +229,10 @@ struct SurfaceRange {
   uint32_t texture_set=0; // Object-local persistent material slot, not a raw material table index.
   std::shared_ptr<const detail::TextureSetRangeProof> texture_set_proof;
   std::shared_ptr<const detail::KeyMaterialPreview> key_material_preview{};
+  struct DrawSpan { size_t first, count; };
+  // Preview-only ordered spans in the existing immutable element buffer.
+  // Null draws the complete authenticated range. An empty list draws none.
+  std::shared_ptr<const std::vector<DrawSpan>> visible_spans{};
 };
 struct SculptMeshingStats {
   size_t objects_reused=0,local_updates=0,full_rebuilds=0,history_fallbacks=0,capacity_fallbacks=0;
@@ -352,6 +360,7 @@ public:
   void shading(bool toon);
   void authored_shading();
   void toggle_vrm_springs();
+  void toggle_vrm_visibility(VrmVisibilityMode);
   bool can_preview_expressions() const;
   void begin_expression_preview();
   void configure_expression_preview(size_t entry,float weight,uint64_t session,AssetSource expected={});
@@ -816,6 +825,8 @@ private:
     uint64_t view_epoch = 0;
     std::shared_ptr<const VrmExpressionView> expressions;
     uint64_t spring_preview_instance = 0;
+    VrmVisibilityMode vrm_visibility = VrmVisibilityMode::Authored;
+    uint64_t vrm_visibility_instance = 0;
   };
   mutable std::mutex mesh_mutex_;
   mutable std::condition_variable mesh_changed_;

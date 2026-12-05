@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-05",
+  "baseline": "3ad1fa2ca2a06d7e84ea7538d0a368113740c7f8",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/firstPerson.md",
+  "native": {
+    "test": "vrm1-visibility-preview",
+    "checks_per_run": 16,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Inherited Auto removes one triangle with a positive head-descendant weight while retaining the other written triangle and its original packed corner positions. Explicit visibility flags switch their mesh ranges. The preview keeps packed indices and geometry upload identity. Picking and editing resume on exit. Save preserves the authored project. Accepted view edits apply only to the selected avatar, and selecting a different instance retires the policy.",
+    "release_regressions_passed": 19,
+    "final_focused": "After adding span bounds checks and instance isolation coverage, both focused CTest entries passed. Both Intel GPUs and the scoped sanitizer run produced the same original and preview saves.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, preview and view metadata, spatial input, document worker and interaction, original rig graph and source identity. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "openxr_test": "vrm1-visibility-preview-openxr",
+    "synthetic_openxr": "The loader submits 86 frames at 1024 × 1024 per eye and balances all 148 acquired, waited and released images. First and third person render distinct avatars in both eyes. Returning to the authored view restores the prior pixels, and ordered Save is byte-identical.",
+    "nested_dome_d_wayland_arc": "Eight checks exercised the universal View menu, both native GPU viewport modes, read-only menu state, ordered Save, exact pixel restoration after Escape and clean close.",
+    "polygon_gpu_arc": "292 native polygon checks and 54 render checks passed. The visible span beginning after the first triangle retains its correct per-primitive shading and reuses the authenticated GPU index buffer.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "result": "The inherited Auto mesh submits only the remaining body triangle to first person. The two explicit mesh flags resolve to opposite camera layers."
+  },
+  "sha256_authored_and_saved": "822bfdcc4dbcc4c1c4f518809c4c3b728f073a389144bfb0a95d8bdda6ff86ff",
+  "remaining": "Head-mounted first-person camera placement, gaze preview, OpenXR view metadata authoring, VRM 0.0 preview, physical headset acceptance and broader GPU vendor validation."
+}

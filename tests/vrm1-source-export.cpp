@@ -1951,6 +1951,125 @@ void view_edit(const std::filesystem::path &out) {
         "Restore original removes only the view editor envelope");
 }
 
+void visibility_preview(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &avatar = fixture.j.at("extensions").at("VRMC_vrm");
+  const auto &nodes = fixture.j.at("nodes");
+  const auto find_node = [&](const char *name) {
+    const auto node = std::ranges::find_if(nodes, [&](const J &n) { return n.value("name", "") == name; });
+    if (node == nodes.end()) throw std::logic_error(std::string("Missing fixture source node: ") + name);
+    return uint32_t(node - nodes.begin());
+  };
+  const auto &bones = avatar.at("humanoid").at("humanBones");
+  const auto head = bones.at("head").at("node").get<uint32_t>();
+  const auto hips = bones.at("hips").at("node").get<uint32_t>();
+  const auto child = find_node("Actual spring root");
+  const auto accessory = find_node("Genuine rigid head accessory");
+  const auto bind = fixture.values({1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}, 16, "MAT4");
+  for (auto &skin : fixture.j.at("skins")) {
+    skin["joints"] = {hips, head, child};
+    skin["inverseBindMatrices"] = bind;
+  }
+  const auto joints = fixture.j.at("meshes").at(0).at("primitives").at(0).at("attributes").at("JOINTS_0").get<size_t>();
+  const auto buffer = fixture.j.at("accessors").at(joints).at("bufferView").get<size_t>();
+  const auto start = fixture.j.at("bufferViews").at(buffer).at("byteOffset").get<size_t>();
+  for (size_t vertex = 0; vertex < 4; ++vertex)
+    fixture.bin.at(start + vertex * 8) = vertex == 1 ? 2 : 0;
+  avatar["firstPerson"]["meshAnnotations"] = {
+      {{"node", 2}, {"type", "firstPersonOnly"}},
+      {{"node", accessory}, {"type", "thirdPersonOnly"}}};
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import the first-person visibility fixture");
+  const auto baseline = doc.copy_scene();
+  const auto object_id = [&](uint32_t node) {
+    const auto object = std::ranges::find_if(baseline.objects(), [&](const SculptObject &part) {
+      return part.appearance && part.appearance->source_node == int(node);
+    });
+    if (object == baseline.objects().end()) throw std::logic_error("Fixture lost an original draw range");
+    return object->id;
+  };
+  const auto automatic = object_id(1), first_only = object_id(2), third_only = object_id(accessory);
+  doc.select_object(automatic);
+  check(ready() && doc.frame().state->can_preview_vrm_visibility, "Select an original avatar for either visibility mode");
+  const auto original_path = out / "original.dsculpt";
+  doc.save_async(original_path).get();
+  const auto authored = doc.frame().surface;
+  const auto original = doc.copy_scene().encode();
+  const auto range = [](const MeshSnapshot &mesh, uint64_t id) -> const SurfaceRange & {
+    const auto it = std::ranges::find(mesh.ranges, id, &SurfaceRange::object);
+    if (it == mesh.ranges.end()) throw std::logic_error("The original avatar range was discarded");
+    return *it;
+  };
+  const auto visible = [&](const MeshSnapshot &mesh, uint64_t id) {
+    const auto &r = range(mesh, id);
+    if (!r.visible_spans) return r.count;
+    size_t result = 0;
+    for (const auto &span : *r.visible_spans) result += span.count;
+    return result;
+  };
+  doc.toggle_vrm_visibility(VrmVisibilityMode::FirstPerson);
+  check(ready(), "The detached first-person preview completes");
+  const auto first = doc.frame().surface;
+  check(first->mesh.indices == authored->mesh.indices && first->geometry_identity == authored->geometry_identity &&
+        !first->picking && !doc.object_editable(automatic),
+        "Preview reuses the authenticated packed mesh and protects authoring");
+  check(visible(*first, automatic) == 3 && visible(*first, first_only) == range(*first, first_only).count &&
+        visible(*first, third_only) == 0,
+        "First person hides head-descendant weighted triangles and the third-person-only mesh");
+  const auto &span = range(*first, automatic).visible_spans->front();
+  check(span.count == 3 && span.first != range(*first, automatic).first,
+        "The body triangle follows the hidden triangle and keeps its original packed corner positions");
+  doc.save_async(out / "preview.dsculpt").get();
+  check(bytes(original_path) == bytes(out / "preview.dsculpt") && doc.copy_scene().encode() == original,
+        "Save during visibility preview writes the exact authored project");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::ThirdPerson);
+  check(ready(), "Switch directly to the third-person policy");
+  const auto third = doc.frame().surface;
+  check(visible(*third, first_only) == 0 && visible(*third, automatic) == range(*third, automatic).count &&
+        visible(*third, third_only) == range(*third, third_only).count,
+        "Third person omits the first-person-only mesh and includes all automatic triangles");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  check(ready() && doc.object_editable(automatic) && doc.frame().surface->picking &&
+        !range(*doc.frame().surface, automatic).visible_spans && doc.copy_scene().encode() == original,
+        "Stopping preview restores original draw and query authority without adding history");
+  VrmXrInput xr(doc);
+  xr.open_view(); xr.sector(10);
+  check(ready() && doc.frame().state->vrm_visibility == VrmVisibilityMode::FirstPerson &&
+        visible(*doc.frame().surface, automatic) == 3, "The OpenXR Material View sector uses the same visibility partition");
+  xr.open_view(); xr.sector(11);
+  check(ready() && doc.frame().state->vrm_visibility == VrmVisibilityMode::ThirdPerson &&
+        visible(*doc.frame().surface, first_only) == 0, "The OpenXR third-person sector applies the same authored flags");
+  xr.open_view(); xr.sector(11);
+  check(ready() && doc.frame().state->vrm_visibility == VrmVisibilityMode::Authored,
+        "Selecting the active OpenXR mode again restores the authored view");
+  auto revised = doc.copy_scene();
+  const auto instance = detail::vrm1_spring_edit_instance(revised, revised.object(automatic));
+  const auto model = detail::vrm1_source_instance_model(revised, instance);
+  auto view = detail::effective_vrm1_view(revised.group(instance), model);
+  detail::set_vrm1_first_person(view, 1, detail::Vrm1FirstPerson::ThirdOnly);
+  detail::replace_vrm1_view(revised, automatic, view);
+  const auto appended = append_native_scene(doc.copy_scene(), revised);
+  const auto edited_body = appended.scene.active().id;
+  doc.replace(appended.scene);
+  check(ready() && edited_body != automatic, "An appended avatar has separate authoring and preview authority");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::FirstPerson);
+  check(ready() && visible(*doc.frame().surface, edited_body) == 0 &&
+        visible(*doc.frame().surface, automatic) == range(*doc.frame().surface, automatic).count,
+        "Preview applies accepted visibility edits only to the selected avatar instance");
+  doc.select_object(automatic);
+  check(ready() && doc.frame().state->vrm_visibility == VrmVisibilityMode::Authored,
+        "Selecting a different avatar retires the previous visibility policy");
+}
+
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   auto scene = Scene::load(input);
@@ -3691,6 +3810,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--view-edit") {
     view_edit(argv[2]);
     std::cout << "PASS native VRM 1.0 view authoring\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--visibility-preview") {
+    visibility_preview(argv[2]);
+    std::cout << "PASS native VRM first-person and third-person visibility preview\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

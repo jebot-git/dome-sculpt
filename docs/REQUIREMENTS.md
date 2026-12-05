@@ -4507,9 +4507,15 @@ four input/output range maps. Valid signed output scales survive import.
 The native project preserves unrelated source fields, supports exact
 Undo and composes with authored springs and constraints. Both export
 modes preserve the accepted metadata and remap first-person node
-identities. Native viewpoint and gaze preview, OpenXR editing, and
-VRM 0.0 authoring remain open.
+identities. Desktop and OpenXR now preview both VRM 1.0 mesh policies
+from the current viewport. Auto uses the actual current skin influences
+and original head-node graph. The selected GPU draws visible spans while
+keeping the authored mesh and material streams intact. Save and stopping
+the preview restore the exact authoring project. Head-mounted camera
+placement, gaze preview, OpenXR metadata editing, and VRM 0.0 authoring
+remain open.
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
+[VRM visibility preview evidence](validation/vrm1-visibility-preview-20261205.json)
 
 The native VRM 1.0 viewport evaluates imported roll, aim and rotation
 constraints from the authenticated source instance. GPU skinning, picking,

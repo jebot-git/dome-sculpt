@@ -43,7 +43,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   if(page==28)return exporting;
   static const std::array<const char*,12> expressions={"Previous expression","Next expression","Weight -","Weight +","Reset weights","Apply static pose","Cancel preview","Authored","Back","Core PBR","",""};
   if(page==29)return expressions;
-  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Use MToon 1.0 on set","VRM springs","Spring settings","Spring structure","Back","Node constraints","",""};
+  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Use MToon 1.0 on set","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -216,6 +216,8 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if(index==6)return SpatialCommand::SpringSettingsBegin;
     if(index==7)return SpatialCommand::SpringStructureBegin;
     if(index==9)return SpatialCommand::ConstraintBegin;
+    if(index==10)return SpatialCommand::PreviewVrmFirstPerson;
+    if(index==11)return SpatialCommand::PreviewVrmThirdPerson;
     return {};
   }
   if (index < 0 || index >= 12 || page < 0 || page >= spatial_page_count || page == 5 ||

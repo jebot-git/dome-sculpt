@@ -43,6 +43,7 @@
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm-spring-preview.hpp"
+#include "vrm1-visibility-preview.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -638,7 +639,16 @@ void Document::publish_locked(bool force,bool checkpoint) {
       (state_.vrm_constraints && (!spring_idle || !vrm_constraint_source_matches_locked())))
     discard_vrm_authoring_locked();
   const bool vrm_authoring = state_.vrm_authoring();
-  state_.can_preview_springs = bool(spring_instance) && !vrm_authoring;
+  const auto visibility_instance = spring_idle && !vrm_authoring && !state_.spring_preview_instance
+      ? detail::vrm1_visibility_instance(scene_, active) : 0;
+  state_.can_preview_vrm_visibility = visibility_instance != 0;
+  if (state_.vrm_visibility_instance && (changed || state_.vrm_visibility_instance != visibility_instance)) {
+    if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM visibility preview identity exhausted");
+    state_.vrm_visibility_instance = 0;
+    state_.vrm_visibility = VrmVisibilityMode::Authored;
+    ++state_.view_epoch;
+  }
+  state_.can_preview_springs = bool(spring_instance) && !vrm_authoring && !state_.vrm_visibility_instance;
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
     state_.spring_preview_instance = 0;
@@ -873,7 +883,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.menu_enabled[i] = parameter ? parameter_enabled_locked(*parameter)
                              : command ? command_enabled_locked(*command)
                                        : true;
-    if(state_.menu_page==26&&(i==4||i>=10))state_.menu_enabled[i]=false;
+    if(state_.menu_page==26&&i==4)state_.menu_enabled[i]=false;
     if (state_.menu_page == 11 && i == 0 && state_.can_attach_avatar_accessory)
       state_.menu_enabled[i] = avatar_attachment_command_enabled_locked(SpatialCommand::AttachBoneBegin);
     if ((state_.menu_page == avatar_attachment_page || vrm_authoring_page(state_.menu_page)) && !command)
@@ -896,6 +906,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
     mesh_job->view_epoch=state_.view_epoch;
     mesh_job->expressions=state_.expressions;
     mesh_job->spring_preview_instance=state_.spring_preview_instance;
+    mesh_job->vrm_visibility = state_.vrm_visibility;
+    mesh_job->vrm_visibility_instance = state_.vrm_visibility_instance;
     if(state_.retopology&&active.retopology){
       mesh_job->scene.object(active.id).visible=false;
       mesh_job->scene.object(active.retopology->source).visible=true;
@@ -1862,6 +1874,15 @@ void Document::toggle_vrm_springs() {
   std::lock_guard lock(model_mutex_);
   command_locked(SpatialCommand::PreviewVrmSprings);
 }
+void Document::toggle_vrm_visibility(VrmVisibilityMode mode) {
+  std::lock_guard lock(model_mutex_);
+  if (mode == VrmVisibilityMode::Authored) {
+    if (state_.vrm_visibility_instance) command_locked(SpatialCommand::CancelWork);
+    return;
+  }
+  command_locked(mode == VrmVisibilityMode::FirstPerson ? SpatialCommand::PreviewVrmFirstPerson
+                                                       : SpatialCommand::PreviewVrmThirdPerson);
+}
 
 void Document::mesh_loop() {
   // Verified numerical bounds can follow immutable owners through history.
@@ -1992,6 +2013,9 @@ void Document::mesh_loop() {
                                       job->spring_preview_instance)
           : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
+      std::optional<detail::Vrm1VisibilityPreview> avatar_visibility;
+      if (job->vrm_visibility_instance)
+        avatar_visibility.emplace(job->scene, job->vrm_visibility_instance, job->vrm_visibility, cancelled);
       auto sculpt_preview=detail::SculptSceneChunks::capture(render_scene,
           {job->generation,job->revision,job->view_epoch,job->sculpt_mask_view,wants_query},
           sculpt_cache,{},cancelled);
@@ -2054,6 +2078,8 @@ void Document::mesh_loop() {
                                       : std::vector<uint64_t>{};
       std::unordered_set<uint64_t> frame_objects,texture_objects;
       for (auto &o : objects) {
+        const auto first_range = snapshot->ranges.size();
+        const auto packed_start = snapshot->mesh.positions.size();
         const auto weight_slot = std::ranges::find(weighted, o.id) != weighted.end()
             ? weight_joint_slot(job->scene.active(), job->scene.object(o.id), job->weight_joint)
             : std::nullopt;
@@ -2072,7 +2098,10 @@ void Document::mesh_loop() {
           view.selected=bool(weight_slot);view.joint=weight_slot.value_or(0);
           view.weight_values=proposed?proposed->object(o.id).deformation:o.deformation;
           if(view.masks&&o.id==job->scene.active().id)view.mask=[&](uint32_t v){return job->scene.object(o.id).volume->mask_sample(layout->posed()->positions.at(v));};
-          detail::append_texture_set_surface(*snapshot,o,layout,view,limits);continue;
+          detail::append_texture_set_surface(*snapshot,o,layout,view,limits);
+          if (avatar_visibility)
+            avatar_visibility->apply(*snapshot, first_range, render_scene, o.id, packed_start, layout->vertices(), cancelled);
+          continue;
         }
         auto colors=detail::current_vertex_colors(o,cancelled);
         const auto paint_attachment=o.paint_sampling_attachment;
@@ -2295,12 +2324,18 @@ void Document::mesh_loop() {
         range.pbr_view=job->pbr_view;
         if(polygon_field){range.source_frame=true;range.canonical_frame=false;range.source_normal_only=polygon_field->model()==detail::PolygonSurfaceNormalModel::NativeNOnly;}
         if(frame)range.affine_world=frame->world();
+        if (avatar_visibility) {
+          std::span<const uint32_t> vertices;
+          if (retained_layout) vertices = retained_layout->vertices;
+          else if (canonical) vertices = o.mesh.indices;
+          avatar_visibility->apply(*snapshot, first_range, render_scene, o.id, packed_start, vertices, cancelled);
+        }
       }
       for(auto it=frame_layouts.begin();it!=frame_layouts.end();)if(!frame_objects.contains(it->first) || it->second.mesh.expired() || (it->second.frames.expired()&&it->second.paint.expired())){frame_layout_bytes-=it->second.bytes;it=frame_layouts.erase(it);}else ++it;
       for(auto it=texture_layouts.begin();it!=texture_layouts.end();)if(!texture_objects.contains(it->first)){texture_layout_bytes-=it->second->owned_bytes();it=texture_layouts.erase(it);}else ++it;
       snapshot->normal_frame_layout_builds=frame_layout_builds;
       const bool has_polygon_colors=std::any_of(objects.begin(),objects.end(),[](const ObjectSurface &o){return bool(o.polygon_colors);});
-      if (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query) {
+      if (!avatar_visibility && (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query)) {
         // The actual typed owner retains separate packed and chunk triangle
         // spaces, with one total query budget. No whole sculpt flatten occurs.
         if(!snapshot->mesh.indices.empty()||!snapshot->sculpt_chunks->objects().empty())
@@ -3418,9 +3453,11 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if (vrm_spring_structure_command(command)) return vrm_spring_structure_command_enabled_locked(command);
   if (vrm_constraint_command(command)) return vrm_constraint_command_enabled_locked(command);
   if (state_.vrm_authoring()) return command == SpatialCommand::CancelWork;
+  if (vrm_visibility_command(command))
+    return state_.vrm_visibility_instance || (state_.can_preview_vrm_visibility && !navigation_.grabbing());
   if (command == SpatialCommand::PreviewVrmSprings)
     return state_.spring_preview_instance || (state_.can_preview_springs && !navigation_.grabbing());
-  if (state_.spring_preview_instance && command != SpatialCommand::CancelWork &&
+  if (state_.avatar_read_only() && command != SpatialCommand::CancelWork &&
       command != SpatialCommand::Center && command != SpatialCommand::Save && !preview_command(command))
     return false;
   if (avatar_attachment_command(command)) return avatar_attachment_command_enabled_locked(command);
@@ -3445,7 +3482,7 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if(preview_command(command))return !action_active_locked()&&!state_.object_grabbing&&!navigation_.grabbing()&&!control_before_&&(!state_.projection||!state_.projection->placing)&&(!state_.rig_fit||!state_.rig_fit->placing);
   if(command==SpatialCommand::Save&&state_.asset_busy)return state_.can_save_after_asset;
   if(command==SpatialCommand::CancelWork)
-    return state_.spring_preview_instance || bool(state_.expressions) || (state_.asset_busy && asset_status().cancellable) ||
+    return state_.avatar_read_only() || bool(state_.expressions) || (state_.asset_busy && asset_status().cancellable) ||
       (projection_load_&&!projection_load_->done.load()&&!projection_load_->cancelled.load()) ||
       std::any_of(exports_.begin(),exports_.end(),[](const auto &work){return work && work->cancellable();});
   if(command==SpatialCommand::SelectionMode||command==SpatialCommand::SelectionFocus)return selection_ready_locked();
@@ -3670,6 +3707,28 @@ void Document::command_locked(SpatialCommand command) {
     }
     return;
   }
+  if (vrm_visibility_command(command) ||
+      (state_.vrm_visibility_instance && command == SpatialCommand::CancelWork)) {
+    if (!command_enabled_locked(command)) return;
+    const auto requested = command == SpatialCommand::PreviewVrmFirstPerson ? VrmVisibilityMode::FirstPerson
+        : command == SpatialCommand::PreviewVrmThirdPerson ? VrmVisibilityMode::ThirdPerson
+                                                          : VrmVisibilityMode::Authored;
+    if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM visibility preview identity exhausted");
+    Transaction transaction(*this);
+    state_.vrm_visibility = requested == state_.vrm_visibility ? VrmVisibilityMode::Authored : requested;
+    state_.vrm_visibility_instance = state_.vrm_visibility == VrmVisibilityMode::Authored
+        ? 0 : detail::vrm1_visibility_instance(scene_, scene_.active());
+    state_.selection_release.fill(true);
+    state_.selection_pressed.fill(true);
+    ++state_.view_epoch;
+    state_.error.clear();
+    state_.message = state_.vrm_visibility == VrmVisibilityMode::FirstPerson ? "VRM first-person visibility"
+        : state_.vrm_visibility == VrmVisibilityMode::ThirdPerson ? "VRM third-person visibility"
+                                                               : "VRM visibility preview stopped";
+    publish_locked(false, false);
+    transaction.commit(false);
+    return;
+  }
   if (command == SpatialCommand::PreviewVrmSprings ||
       (state_.spring_preview_instance && command == SpatialCommand::CancelWork)) {
     if (!command_enabled_locked(command)) return;
@@ -3685,7 +3744,7 @@ void Document::command_locked(SpatialCommand command) {
     transaction.commit(false);
     return;
   }
-  if (state_.spring_preview_instance && !command_enabled_locked(command)) return;
+  if (state_.avatar_read_only() && !command_enabled_locked(command)) return;
   if(command==SpatialCommand::BlurColorLayer){if(command_enabled_locked(command)){PaintBlurOptions options;options.strength=state_.paint.flow;queue_blur_color_locked(options);}return;}
   if(texture_set_command(command)){texture_set_command_locked(command);return;}
   if(expression_command(command)){expression_command_locked(command);return;}

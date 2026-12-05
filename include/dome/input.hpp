@@ -21,6 +21,7 @@ inline bool vrm_authoring_page(int page) {
 }
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
+enum class VrmVisibilityMode { Authored, FirstPerson, ThirdPerson };
 enum class SpatialCommand {
   Undo,
   Redo,
@@ -129,7 +130,8 @@ enum class SpatialCommand {
   ConstraintRemove, ConstraintRestore, ConstraintApply, ConstraintBack,
   ConstraintPickPrevious, ConstraintPickNext, ConstraintPickEarlier, ConstraintPickLater,
   ConstraintPickSelect, ConstraintPreviousAxis, ConstraintNextAxis,
-  ConstraintDecrease, ConstraintIncrease, ConstraintFine
+  ConstraintDecrease, ConstraintIncrease, ConstraintFine,
+  PreviewVrmFirstPerson, PreviewVrmThirdPerson
 };
 inline bool vrm_spring_settings_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;
@@ -139,6 +141,9 @@ inline bool vrm_spring_structure_command(SpatialCommand command) {
 }
 inline bool vrm_constraint_command(SpatialCommand command) {
   return command >= SpatialCommand::ConstraintBegin && command <= SpatialCommand::ConstraintFine;
+}
+inline bool vrm_visibility_command(SpatialCommand command) {
+  return command == SpatialCommand::PreviewVrmFirstPerson || command == SpatialCommand::PreviewVrmThirdPerson;
 }
 inline bool avatar_attachment_command(SpatialCommand c) {
   return c >= SpatialCommand::AttachBoneBegin && c <= SpatialCommand::AttachBoneApply;

@@ -120,6 +120,7 @@ int import_atlas_sector(){
  if(frame>=80&&frame<=82)return 8;if(import_atlas_mode()=="accept"&&frame>=88&&frame<=90)return 6;return -1;
 }
 bool pbr_preview_fixture(){return getenv("DOME_XR_FIXTURE_PBR_VIEW")!=nullptr;}
+bool visibility_fixture(){return getenv("DOME_XR_FIXTURE_VRM_VISIBILITY")!=nullptr;}
 std::string_view spring_settings_mode() {
   const auto *value = getenv("DOME_XR_FIXTURE_SPRING_SETTINGS");
   return value ? value : "";
@@ -133,7 +134,8 @@ std::string_view constraint_mode() {
   return value ? value : "";
 }
 bool vrm_authoring_fixture() {
-  return !spring_settings_mode().empty() || !spring_structure_mode().empty() || !constraint_mode().empty();
+  return !spring_settings_mode().empty() || !spring_structure_mode().empty() || !constraint_mode().empty() ||
+      visibility_fixture();
 }
 constexpr std::array<int, 11> spring_settings_sectors{9, 9, 6, 3, 3, 5, 6, 5, 1, 7, 11};
 bool spring_settings_click() {
@@ -165,6 +167,20 @@ int constraint_sector() {
   if (frame < 12 || frame > 92 || (frame - 12) % 6 > 2) return -1;
   if (constraint_mode() == "cancel" && frame >= 90) return 8;
   return constraint_sectors.at((frame - 12) / 6);
+}
+bool visibility_click() {
+  return (frame >= 8 && frame <= 26 && (frame-8)%6 == 0) ||
+      (frame >= 32 && frame <= 50 && (frame-32)%6 == 0) ||
+      (frame >= 56 && frame <= 74 && (frame-56)%6 == 0);
+}
+int visibility_sector() {
+  if (frame >= 12 && frame <= 20 && (frame-12)%6 <= 2) return 9;
+  if (frame >= 24 && frame <= 26) return 10;
+  if (frame >= 36 && frame <= 44 && (frame-36)%6 <= 2) return 9;
+  if (frame >= 48 && frame <= 50) return 11;
+  if (frame >= 60 && frame <= 68 && (frame-60)%6 <= 2) return 9;
+  if (frame >= 72 && frame <= 74) return 11;
+  return -1;
 }
 bool selection_fixture(){return getenv("DOME_XR_FIXTURE_SELECTION")!=nullptr;}
 std::string_view editable_avatar_mode(){const auto *p=getenv("DOME_XR_FIXTURE_EDITABLE_AVATAR");return p?p:"";}
@@ -409,7 +425,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
     const bool detailed = !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
-        !editable_avatar_mode().empty() || !constraint_mode().empty();
+        !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture();
     p[i].recommendedImageRectWidth = p[i].recommendedImageRectHeight = detailed ? 1024 : 320;
     p[i].maxImageRectWidth = p[i].maxImageRectHeight = 1024;
     p[i].recommendedSwapchainSampleCount = p[i].maxSwapchainSampleCount = 1;
@@ -516,17 +532,19 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
   const bool spring_settings_frame = !spring_settings_mode().empty() && (frame == 6 || frame == 29 || frame == 47 || frame == 80);
   const bool spring_structure_frame = !spring_structure_mode().empty() && (frame == 6 || frame == 29 || frame == 137 || frame == 152);
   const bool constraint_frame = !constraint_mode().empty() && (frame == 6 || frame == 29 || frame == 83 || frame == 106);
-  if (spring_settings_frame || spring_structure_frame || constraint_frame) {
+  const bool visibility_frame = visibility_fixture() && (frame == 6 || frame == 30 || frame == 54 || frame == 82);
+  if (spring_settings_frame || spring_structure_frame || constraint_frame || visibility_frame) {
     size_t opaque = 0;
     uint64_t hash = 14695981039346656037ull;
     for (size_t pixel = 0; pixel < bytes.size(); pixel += 4) {
       opaque += bytes[pixel + 3] > 240;
       for (size_t c = 0; c < 3; ++c) hash = (hash ^ displayed(bytes[pixel + c])) * 1099511628211ull;
     }
-    report[constraint_frame ? "constraint_images" : spring_settings_frame ? "spring_settings_images" : "spring_structure_images"]
+    report[visibility_frame ? "visibility_images" : constraint_frame ? "constraint_images"
+        : spring_settings_frame ? "spring_settings_images" : "spring_structure_images"]
         [std::to_string(frame)][std::to_string(s->eye)] = {{"opaque", opaque}, {"hash", hash}};
   }
-  if(pbr_preview_fixture()&&(frame==6||frame==18||frame==34||constraint_frame)){
+  if(pbr_preview_fixture()&&(frame==6||frame==18||frame==34||constraint_frame||visibility_frame)){
     size_t solid=0;for(size_t at=3;at<bytes.size();at+=4)solid+=bytes[at]>240;
     report["pbr_preview_images"][std::to_string(frame)][std::to_string(s->eye)]={{"opaque",solid}};
     if(auto path=getenv("DOME_XR_FIXTURE_REPORT")){
@@ -1115,6 +1133,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   auto a = reinterpret_cast<Action *>(p->action);
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
+  if (visibility_fixture()) {
+    out->currentState = button && visibility_click();
+    out->changedSinceLastSync = button;
+    return XR_SUCCESS;
+  }
   if (!constraint_mode().empty()) {
     out->currentState = button && constraint_click();
     out->changedSinceLastSync = button;
@@ -1351,7 +1374,7 @@ FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
    XrActionStateVector2f *out) {
   auto a = reinterpret_cast<Action *>(p->action);
   if (vrm_authoring_fixture()) {
-    const int sector = !constraint_mode().empty() ? constraint_sector()
+    const int sector = visibility_fixture() ? visibility_sector() : !constraint_mode().empty() ? constraint_sector()
         : spring_structure_mode().empty() ? spring_settings_sector() : spring_structure_sector();
     const float angle = sector * 3.14159265358979323846f / 6;
     out->isActive = XR_TRUE;

@@ -45,6 +45,26 @@ int main(int argc,char**argv)try{
   const std::string n=std::to_string(canonical)+std::to_string(reflected)+std::to_string(flipped);const auto scene=Scene::load(source/n/"accepted.dsculpt");Document d;d.replace(scene);settled(d);const auto snapshot=d.frame().surface;check(snapshot&&!snapshot->ranges.empty()&&snapshot->ranges.front().textures->polygon_surface,"Loaded ordinary native frame has its genuine current field packet");
   fbo.bind();const auto a=framed(renderer,snapshot,flipped);const auto stats=renderer.texture_stats();const auto buffers=renderer.buffer_stats();size_t visible=0;for(size_t i=3;i<a.size();i+=4)visible+=a[i]>0;check(visible>100,"Actual accepted affine/reflected Move/Flip field draws visible pixels");png(out/(n+".png"),a);
   fbo.bind();check(framed(renderer,snapshot,flipped)==a,"Actual second eye reuses exact current field pixels");check(renderer.texture_stats().uploads==stats.uploads&&renderer.texture_stats().pack_builds==stats.pack_builds&&renderer.buffer_stats().geometry_uploads==buffers.geometry_uploads,"Second eye reuses immutable field/image and geometry uploads");
+  if(n=="000"){
+   auto mask=std::make_shared<MeshSnapshot>(*snapshot);
+   auto&range=mask->ranges.front();
+   check(range.count>3,"Primitive-frame visibility fixture has more than one triangle");
+   range.visible_spans=std::make_shared<const std::vector<SurfaceRange::DrawSpan>>(
+       std::vector<SurfaceRange::DrawSpan>{{range.first+3,range.count-3}});
+   fbo.bind();
+   const auto filtered=framed(renderer,mask);
+   size_t filtered_visible=0,solid=0,matching=0;
+   for(size_t i=0;i<filtered.size();i+=4){
+    filtered_visible+=filtered[i+3]>0;
+    if(filtered[i+3]<=250||a[i+3]<=250)continue;
+    ++solid;
+    matching+=std::equal(filtered.begin()+i,filtered.begin()+i+3,a.begin()+i);
+   }
+   check(filtered_visible>100&&filtered_visible<visible&&solid>100&&matching*100>=solid*98,
+         "A visible span after the first triangle keeps its original GPU primitive frames");
+   check(renderer.buffer_stats().geometry_uploads==buffers.geometry_uploads,
+         "Visibility does not require replacing the polygon index buffer");
+  }
   if(!flipped){auto mixed=scene.snapshot();imported_mtoon(mixed);Document m;m.replace(mixed);settled(m);fbo.bind();const auto p=framed(renderer,m.frame().surface);png(out/(n+"-mixed.png"),p);const auto st=renderer.texture_stats();fbo.bind();check(framed(renderer,m.frame().surface)==p&&renderer.texture_stats().pack_builds==st.pack_builds,"Mixed polygon/PBR and real MToon/image ranges retain scoped sampler-buffer bindings and stereo reuse");check(m.copy_scene().encode()==mixed.encode(),"Mixed material rendering leaves actual Scene and field ownership unchanged");}
   check(d.copy_scene().encode()==scene.encode(),"Renderer leaves actual accepted source and current paint graph exact");
  }
