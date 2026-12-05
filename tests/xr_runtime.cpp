@@ -135,9 +135,23 @@ std::string_view constraint_mode() {
   const auto *value = getenv("DOME_XR_FIXTURE_CONSTRAINT");
   return value ? value : "";
 }
+std::string_view vrm_view_settings_mode() {
+  const auto *value = getenv("DOME_XR_FIXTURE_VRM_VIEW_SETTINGS");
+  return value ? value : "";
+}
 bool vrm_authoring_fixture() {
   return !spring_settings_mode().empty() || !spring_structure_mode().empty() || !constraint_mode().empty() ||
-      visibility_fixture() || head_camera_fixture() || gaze_fixture();
+      !vrm_view_settings_mode().empty() || visibility_fixture() || head_camera_fixture() || gaze_fixture();
+}
+constexpr std::array<int, 24> vrm_view_sectors{
+    9, 9, 2, 2, 0, 7, 1, 4, 8, 6, 6, 1, 5, 1, 6, 4, 8, 3, 5, 1, 4, 8, 10, 11};
+bool vrm_view_settings_click() {
+  return frame == 8 || (frame >= 14 && frame <= 152 && (frame - 14) % 6 == 0);
+}
+int vrm_view_settings_sector() {
+  if (frame < 12 || frame > 152 || (frame - 12) % 6 > 2) return -1;
+  if (vrm_view_settings_mode() == "cancel" && frame >= 150) return 8;
+  return vrm_view_sectors.at((frame - 12) / 6);
 }
 constexpr std::array<int, 11> spring_settings_sectors{9, 9, 6, 3, 3, 5, 6, 5, 1, 7, 11};
 bool spring_settings_click() {
@@ -457,7 +471,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   for (int i = 0; i < 2; ++i) {
     const bool detailed = !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
-        head_camera_fixture() || gaze_fixture();
+        head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty();
     p[i].recommendedImageRectWidth = p[i].recommendedImageRectHeight = detailed ? 1024 : 320;
     p[i].maxImageRectWidth = p[i].maxImageRectHeight = 1024;
     p[i].recommendedSwapchainSampleCount = p[i].maxSwapchainSampleCount = 1;
@@ -568,7 +582,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
   const bool head_camera_frame = head_camera_fixture() &&
       (frame == 6 || frame == 32 || frame == 43 || frame == 51 || frame == 82);
   const bool gaze_frame = gaze_fixture() && (frame == 6 || frame == 39 || frame == 48 || frame == 54 || frame == 89);
-  if (spring_settings_frame || spring_structure_frame || constraint_frame || visibility_frame || head_camera_frame || gaze_frame) {
+  const bool view_settings_frame = !vrm_view_settings_mode().empty() && (frame == 6 || frame == 36 || frame == 137 || frame == 160);
+  if (spring_settings_frame || spring_structure_frame || constraint_frame || visibility_frame ||
+      head_camera_frame || gaze_frame || view_settings_frame) {
     size_t opaque = 0, witness_pixels = 0, witness_x = 0;
     uint64_t hash = 14695981039346656037ull;
     for (size_t pixel = 0; pixel < bytes.size(); pixel += 4) {
@@ -582,7 +598,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         witness_x += (pixel / 4) % s->width;
       }
     }
-    auto &capture = report[gaze_frame ? "gaze_images" : head_camera_frame ? "head_camera_images" : visibility_frame ? "visibility_images"
+    auto &capture = report[view_settings_frame ? "vrm_view_settings_images" : gaze_frame ? "gaze_images"
+        : head_camera_frame ? "head_camera_images" : visibility_frame ? "visibility_images"
         : constraint_frame ? "constraint_images"
         : spring_settings_frame ? "spring_settings_images" : "spring_structure_images"]
         [std::to_string(frame)][std::to_string(s->eye)];
@@ -592,7 +609,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       if (witness_pixels) capture["witness_x"] = double(witness_x) / double(witness_pixels);
     }
   }
-  if(pbr_preview_fixture()&&(frame==6||frame==18||frame==34||constraint_frame||visibility_frame||head_camera_frame||gaze_frame)){
+  if(pbr_preview_fixture()&&(frame==6||frame==18||frame==34||constraint_frame||visibility_frame||
+      head_camera_frame||gaze_frame||view_settings_frame)){
     size_t solid=0;for(size_t at=3;at<bytes.size();at+=4)solid+=bytes[at]>240;
     report["pbr_preview_images"][std::to_string(frame)][std::to_string(s->eye)]={{"opaque",solid}};
     if(auto path=getenv("DOME_XR_FIXTURE_REPORT")){
@@ -1189,6 +1207,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
     out->changedSinceLastSync = button;
     return XR_SUCCESS;
   }
+  if (!vrm_view_settings_mode().empty()) {
+    out->currentState = button && vrm_view_settings_click();
+    out->changedSinceLastSync = button;
+    return XR_SUCCESS;
+  }
   if (!spring_structure_mode().empty()) {
     out->currentState = button && spring_structure_click();
     out->changedSinceLastSync = button;
@@ -1421,6 +1444,7 @@ FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
   auto a = reinterpret_cast<Action *>(p->action);
   if (vrm_authoring_fixture()) {
     const int sector = gaze_fixture() ? gaze_sector() : head_camera_fixture() ? head_camera_sector() : visibility_fixture() ? visibility_sector()
+        : !vrm_view_settings_mode().empty() ? vrm_view_settings_sector()
         : !constraint_mode().empty() ? constraint_sector()
         : spring_structure_mode().empty() ? spring_settings_sector() : spring_structure_sector();
     const float angle = sector * 3.14159265358979323846f / 6;

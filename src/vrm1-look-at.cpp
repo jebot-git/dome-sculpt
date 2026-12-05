@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-look-at.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-metadata.hpp"
 #include <nlohmann/json.hpp>
 #include <numbers>
 
@@ -77,7 +78,7 @@ AffineTransform vrm1_model_placement(const Scene &scene, uint64_t instance) {
 
 Vrm1LookAtFrame vrm1_look_at_frame(const SourceRestGraph &graph, const SourceRestPose &pose,
                                   uint32_t head, const J &look) {
-  const auto offset = look.value("offsetFromHeadBone", AffineVector{0., .06, 0.});
+  const auto offset = look.value("offsetFromHeadBone", vrm1_default_head_offset);
   return {AffineTransform(pose.world.at(head)).point(offset),
           (model_rotation(graph, pose.local, int(head)) *
            model_rotation(graph, graph.rest_local, int(head)).inverse()).unit()};

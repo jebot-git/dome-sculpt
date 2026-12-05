@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-05",
+  "baseline": "49daa690b02bcfaba84ac478af6f36ddf666dce7",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specifications": [
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/firstPerson.md",
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/lookAt.md"
+  ],
+  "native": {
+    "test": "vrm1-view-xr-edit",
+    "coverage": "The original mesh catalog supports explicit and inherited visibility. The same controller draft edits gaze type, head offset and all four range maps, can remove or restart optional settings, and restores original metadata. Validation and both export modes preserve the accepted source identity and opaque fields. Save leaves a draft open. Cancel, focus loss, controller loss and selection changes discard it. Apply is one exact Undo and Redo step.",
+    "release_regressions_passed": 30,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, document worker, draft and metadata validation, spatial input and shared authoring controls. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "openxr": {
+    "test": "vrm1-view-edit-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 166,
+    "stereo_submissions_per_replay": 143,
+    "acquired_waited_released_each_per_replay": 286,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays visit mesh, offset and range controls. Both eyes see the changed panel and return to the authored viewport. Save inside the draft rewrites the working file with its original bytes. Cancel and Apply match the corresponding native controller projects.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 7,
+    "coverage": "The FLTK universal menu opens the headset-authored project. Ctrl+W cancels a staged desktop restore. Applying Restore original and invoking universal Undo reproduce the original and the XR-authored projects byte for byte."
+  },
+  "independent_consumer": {
+    "three": "0.180.0",
+    "three_vrm": "3.6.1",
+    "khronos_gltf_validator": "2.0.0-dev.3.10",
+    "coverage": "Standard and Editable VRM report zero glTF errors. The body resolves to the first-person camera layer, the second mesh inherits Auto, and the consumer recovers the authored head offset and signed horizontal output."
+  },
+  "sha256": {
+    "original_and_cancelled": "1023749fe7ac1feaea2ac977bc8e59aeb6794142a9edd298dcc3985cdd01d567",
+    "accepted": "e372f307840bef5035931c8ddbfc6361594879cba9d5d3b1709d315ee7ad3df9"
+  },
+  "remaining": "Physical headset and stylus usability, VRM 0.0 first-person and gaze authoring, full gaze material-expression coverage and broader GPU vendor validation."
+}

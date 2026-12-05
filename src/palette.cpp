@@ -16,6 +16,7 @@
 #include "vrm1-spring-settings.hpp"
 #include "vrm1-spring-structure-xr.hpp"
 #include "vrm1-constraint-xr.hpp"
+#include "vrm1-view-xr.hpp"
 namespace dome {
 namespace {
 GLuint shader(GLenum kind, const char *text) {
@@ -482,6 +483,8 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if (s.menu_page == vrm_spring_settings_page && sector == 6 && s.vrm_spring_settings)
       return s.vrm_spring_settings->fine;
+    if (s.vrm_view_settings && s.menu_page == s.vrm_view_settings->page)
+      if (const auto command = spatial_action(s.menu_page, sector)) return s.vrm_view_settings->marked(*command);
     if (s.vrm_spring_structure) {
       if (s.menu_page == vrm_spring_structure_page && sector >= 2 && sector <= 4)
         return int(s.vrm_spring_structure->kind) == sector - 2;
@@ -633,6 +636,7 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
   if (s.menu_page == vrm_additional_view_page) page = "View options";
+  if (vrm_view_page(s.menu_page)) page = "VRM view settings";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
     page = "VRM spring structure";
   if (s.menu_page >= vrm_constraint_page && s.menu_page <= vrm_constraint_settings_page)
@@ -656,6 +660,8 @@ void SpatialPalette::raster(const EditorState &s) {
     draw_draft(s.vrm_spring_structure->display());
   if (s.vrm_constraints && s.menu_page == s.vrm_constraints->page)
     draw_draft(s.vrm_constraints->display());
+  if (s.vrm_view_settings && s.menu_page == s.vrm_view_settings->page)
+    draw_draft(s.vrm_view_settings->display());
   auto active = std::find_if(s.objects.begin(), s.objects.end(),
                              [&](auto &o) { return o.id == s.active_object; });
   if(s.menu_page==31){const auto set=std::find_if(s.texture_sets.begin(),s.texture_sets.end(),[&](const auto&v){return v.id==s.active_texture_set;});text(320*unit_,280*unit_,"Set "+std::to_string(s.active_texture_set)+": "+(set==s.texture_sets.end()?std::string{}:set->name),fg);text(320*unit_,312*unit_,std::to_string(s.texture_faces.size())+" faces / "+(set==s.texture_sets.end()?std::string{}:std::to_string(set->resolution)+" px / ")+(s.texture_face_select?"Picking faces":"Paint selected set"),fg);}
@@ -785,6 +791,11 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       std::to_string(s.sculpt_layer_locked) + std::to_string(s.layer_visible) +
       std::to_string(int(s.paint.channel)) + std::to_string(s.paint.erase);
   signature+=":emission-units:"+std::to_string(int(s.paint.emission_units));
+  if (s.vrm_view_settings) {
+    for (const auto &line : s.vrm_view_settings->display())
+      signature += ":vrm-view:" + std::to_string(line.size()) + ":" + line;
+    signature += s.vrm_view_settings->fine ? ":fine" : ":coarse";
+  }
   signature+=":control-domain:"+std::to_string(s.controls.minimum)+":"+std::to_string(s.controls.maximum)+":"+std::to_string(s.controls.components)+":"+std::to_string(s.controls.logarithmic);
   signature+=":selection:"+std::to_string(s.can_select_objects)+":"+std::to_string(s.selection_mode)+":"+std::to_string(s.selection_focus)+":"+std::to_string(s.menu)+":"+std::to_string(s.hierarchy_open)+":"+std::to_string(s.hierarchy_offset)+":"+std::to_string(s.hierarchy_hover[0])+":"+std::to_string(s.hierarchy_hover[1]);
   for(const auto &row:s.hierarchy)signature+=":"+std::to_string(row.id)+":"+std::to_string(row.group)+":"+std::to_string(row.depth)+":"+std::to_string(row.expanded)+":"+std::to_string(row.selected)+":"+std::to_string(row.partial)+":"+std::to_string(row.active)+":"+std::to_string(row.visible)+":"+std::to_string(row.locked)+":"+std::to_string(row.name.size())+":"+row.name;

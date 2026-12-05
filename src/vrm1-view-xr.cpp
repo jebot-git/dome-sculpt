@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "vrm1-view-xr.hpp"
+#include "dome/import.hpp"
+#include "vrm1-metadata.hpp"
+#include "vrm1-view-edit.hpp"
+#include <algorithm>
+#include <cstdio>
+
+namespace dome::detail {
+namespace {
+using J = nlohmann::json;
+using C = SpatialCommand;
+using Type = VrmLookAtSettings::Type;
+constexpr std::array visibility_labels{"Inherit (Auto)", "Auto", "Both", "Third person only", "First person only"};
+constexpr std::array type_labels{"Default (bone)", "Bone", "Expression"};
+constexpr std::array offset_labels{"X (m)", "Y (m)", "Z (m)"};
+constexpr std::array range_labels{"Horizontal inner", "Horizontal outer", "Vertical up", "Vertical down"};
+
+bool look_changed(const VrmLookAtSettings &from, const VrmLookAtSettings &to) {
+  return from.present != to.present || (to.present && from != to);
+}
+
+std::optional<Vrm1FirstPerson> policy(C command) {
+  if (command < C::VrmViewInherit || command > C::VrmViewFirst) return {};
+  return Vrm1FirstPerson(int(command) - int(C::VrmViewInherit));
+}
+
+std::optional<double> range_field(const VrmViewSettingsView &view) {
+  const auto &range = view.look.ranges.at(size_t(view.range));
+  return view.field == 0 ? range.input : range.output;
+}
+
+double field_value(const VrmViewSettingsView &view) {
+  if (view.range < 0) return view.look.offset.value_or(vrm1_default_head_offset).at(view.field);
+  return range_field(view).value_or(view.field == 0 ? 90.0 : view.look.type == Type::Expression ? 1.0 : 10.0);
+}
+
+double step(const VrmViewSettingsView &view) {
+  if (view.range < 0) return view.fine ? .001 : .01;
+  if (view.field == 0) return view.fine ? 1.0 : 5.0;
+  if (view.look.type == Type::Expression) return view.fine ? .01 : .1;
+  return view.fine ? .1 : 1.0;
+}
+
+double adjusted(const VrmViewSettingsView &view, bool increase) {
+  const bool angle = view.range >= 0 && view.field == 0;
+  const auto value = field_value(view);
+  const auto change = step(view);
+  return std::clamp(value + (increase ? change : -change), angle ? 0.0 : -1e20, angle ? 180.0 : 1e20);
+}
+
+void set_optional(J &object, const char *key, std::optional<double> value) {
+  if (value) object[key] = *value;
+  else object.erase(key);
+}
+}
+
+VrmLookAtSettings read_vrm_look_at(const J &view) {
+  VrmLookAtSettings result;
+  const auto found = view.find("lookAt");
+  if (found == view.end()) return result;
+  result.present = true;
+  const auto &look = *found;
+  const auto type = look.value("type", "");
+  result.type = type == "bone" ? Type::Bone : type == "expression" ? Type::Expression : Type::Default;
+  if (look.contains("offsetFromHeadBone")) result.offset = look.at("offsetFromHeadBone").get<std::array<double, 3>>();
+  for (size_t i = 0; i < result.ranges.size(); ++i) {
+    const auto range = look.find(vrm1_look_at_ranges[i]);
+    if (range == look.end()) continue;
+    if (range->contains("inputMaxValue")) result.ranges[i].input = range->at("inputMaxValue").get<double>();
+    if (range->contains("outputScale")) result.ranges[i].output = range->at("outputScale").get<double>();
+  }
+  return result;
+}
+
+const J &VrmViewSettingsView::base() const { return restored ? *asset->vrm1_view : *initial; }
+
+Vrm1FirstPerson VrmViewSettingsView::visibility() const {
+  const auto node = meshes->at(mesh);
+  const auto change = visibility_edits.find(node);
+  return change == visibility_edits.end() ? base_visibility : change->second;
+}
+
+void VrmViewSettingsView::update_base_visibility() {
+  if (!meshes->empty()) base_visibility = vrm1_first_person(base(), meshes->at(mesh));
+}
+
+bool VrmViewSettingsView::modified() const {
+  return (restored && initial != asset->vrm1_view) ||
+      !visibility_edits.empty() || look_changed(original_look, look);
+}
+
+bool VrmViewSettingsView::enabled(C command) const {
+  if (command == C::VrmViewSave) return true;
+  if (command == C::VrmViewApply) return modified();
+  if (command == C::VrmViewCancel) return true;
+  if (page == vrm_view_settings_page) {
+    if (command == C::VrmViewMesh) return !meshes->empty();
+    if (command == C::VrmViewToggle) return true;
+    if (command == C::VrmViewRestore)
+      return (!restored && initial != asset->vrm1_view) ||
+          !visibility_edits.empty() || look_changed(original_look, look);
+    return look.present && command >= C::VrmViewOffset && command <= C::VrmViewType;
+  }
+  if (command == C::VrmViewBack) return true;
+  if (page == vrm_view_mesh_page) {
+    if (const auto desired = policy(command)) return *desired != visibility();
+    return meshes->size() > 1 && command >= C::VrmViewPreviousMesh && command <= C::VrmViewLaterMesh;
+  }
+  if (command == C::VrmViewDefaultField) return range < 0 ? bool(look.offset) : bool(range_field(*this));
+  if (command == C::VrmViewDecrease || command == C::VrmViewIncrease)
+    return adjusted(*this, command == C::VrmViewIncrease) != field_value(*this);
+  return command == C::VrmViewFine || command == C::VrmViewPreviousField || command == C::VrmViewNextField;
+}
+
+void VrmViewSettingsView::act(C command) {
+  if (const auto desired = policy(command)) {
+    const auto node = meshes->at(mesh);
+    if (*desired == base_visibility) visibility_edits.erase(node);
+    else visibility_edits[node] = *desired;
+    return;
+  }
+  if (command >= C::VrmViewOffset && command <= C::VrmViewDown) {
+    range = int(command) - int(C::VrmViewInner);
+    field = 0;
+    page = vrm_view_numbers_page;
+    return;
+  }
+  const auto cycle = [](size_t cursor, size_t count, bool forward, size_t amount = 1) {
+    amount = std::min(amount, count - 1);
+    return (cursor + (forward ? amount : count - amount)) % count;
+  };
+  switch (command) {
+  case C::VrmViewMesh: page = vrm_view_mesh_page; break;
+  case C::VrmViewBack: page = vrm_view_settings_page; break;
+  case C::VrmViewPreviousMesh: case C::VrmViewNextMesh: case C::VrmViewEarlierMesh: case C::VrmViewLaterMesh:
+    mesh = cycle(mesh, meshes->size(), command == C::VrmViewNextMesh || command == C::VrmViewLaterMesh,
+                 command >= C::VrmViewEarlierMesh ? 10 : 1);
+    update_base_visibility();
+    break;
+  case C::VrmViewPreviousField: case C::VrmViewNextField:
+    field = cycle(field, range < 0 ? 3 : 2, command == C::VrmViewNextField);
+    break;
+  case C::VrmViewIncrease: case C::VrmViewDecrease: {
+    const auto value = adjusted(*this, command == C::VrmViewIncrease);
+    if (range < 0) {
+      auto point = look.offset.value_or(vrm1_default_head_offset);
+      point.at(field) = value;
+      look.offset = point;
+    } else {
+      auto &map = look.ranges.at(size_t(range));
+      (field == 0 ? map.input : map.output) = value;
+    }
+    break;
+  }
+  case C::VrmViewDefaultField:
+    if (range < 0) look.offset.reset();
+    else {
+      auto &map = look.ranges.at(size_t(range));
+      (field == 0 ? map.input : map.output).reset();
+    }
+    break;
+  case C::VrmViewFine: fine = !fine; break;
+  case C::VrmViewToggle: look.present = !look.present; break;
+  case C::VrmViewType: look.type = Type((int(look.type) + 1) % type_labels.size()); break;
+  case C::VrmViewRestore:
+    restored = true;
+    visibility_edits.clear();
+    original_look = look = read_vrm_look_at(base());
+    update_base_visibility();
+    break;
+  default: break;
+  }
+}
+
+std::optional<bool> VrmViewSettingsView::marked(C command) const {
+  if (command == C::VrmViewFine) return fine;
+  if (command == C::VrmViewToggle) return look.present;
+  if (const auto desired = policy(command)) return *desired == visibility();
+  return {};
+}
+
+std::array<std::string, 3> VrmViewSettingsView::display() const {
+  const std::string draft = modified() ? "Draft edited" : "No pending edits";
+  if (page == vrm_view_settings_page) {
+    return {"First-person and look-at", look.present ? type_labels.at(size_t(look.type)) : "Look-at disabled", draft};
+  }
+  if (page == vrm_view_mesh_page) {
+    const auto node = meshes->at(mesh);
+    const auto &name = asset->nodes.at(node).name;
+    return {(name.empty() ? std::string("Source node") : name) + " [" + std::to_string(node) + "]",
+            visibility_labels.at(size_t(visibility())),
+            std::to_string(mesh + 1) + " / " + std::to_string(meshes->size()) + "  ·  " + draft};
+  }
+  char value[48];
+  std::snprintf(value, sizeof(value), "%.9g", field_value(*this));
+  const bool has_value = range < 0 ? bool(look.offset) : bool(range_field(*this));
+  const auto label = range < 0 ? offset_labels.at(field) : field == 0 ? "Input limit (degrees)" : "Output scale";
+  return {range < 0 ? "Head offset" : range_labels.at(size_t(range)),
+          std::string(label) + "  " + value + (has_value ? "" : " (default)"), draft};
+}
+
+J VrmViewSettingsView::applied(const std::function<bool()> &cancelled) const {
+  auto result = base();
+  for (const auto &[node, value] : visibility_edits) {
+    if (cancelled && cancelled()) throw std::runtime_error("VRM view authoring cancelled");
+    set_vrm1_first_person(result, node, value);
+  }
+  if (!look_changed(original_look, look)) return result;
+  if (!look.present) {
+    result.erase("lookAt");
+    return result;
+  }
+  if (!result.contains("lookAt")) result["lookAt"] = J::object();
+  auto &gaze = result["lookAt"];
+  if (look.type != original_look.type) {
+    if (look.type == Type::Default) gaze.erase("type");
+    else gaze["type"] = look.type == Type::Bone ? "bone" : "expression";
+  }
+  if (look.offset != original_look.offset) {
+    if (look.offset) gaze["offsetFromHeadBone"] = *look.offset;
+    else gaze.erase("offsetFromHeadBone");
+  }
+  for (size_t i = 0; i < look.ranges.size(); ++i) {
+    const auto &range = look.ranges[i], &before = original_look.ranges[i];
+    if (range == before) continue;
+    const auto key = vrm1_look_at_ranges[i];
+    auto attributes = gaze.value(key, J::object());
+    if (range.input != before.input) set_optional(attributes, "inputMaxValue", range.input);
+    if (range.output != before.output) set_optional(attributes, "outputScale", range.output);
+    if (attributes.empty()) gaze.erase(key);
+    else gaze[key] = std::move(attributes);
+  }
+  return result;
+}
+}

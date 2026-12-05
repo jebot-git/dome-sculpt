@@ -12,6 +12,15 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+In OpenXR, **Materials → View options → More views → First-person and
+look-at** edits the selected VRM 1.0 avatar. Choose an original mesh node
+and its visibility, select the gaze type, or adjust the head offset and
+four range maps in coarse or fine steps. Apply records one undoable edit.
+Save writes the accepted scene while the draft stays open. Cancel, losing
+headset focus or controller tracking, and changing the source selection
+discard the draft. Both VRM export modes carry the accepted settings.
+[OpenXR view authoring evidence](validation/vrm1-view-xr-edit-20261205.json)
+
 **View → VRM look at viewer** previews gaze on an imported VRM 1.0 avatar.
 In OpenXR, use **Materials → View options → More views → Look at viewer**.
 The same submenu contains **Toon preview**. The target follows the desktop
@@ -50,8 +59,7 @@ VRM 1.0 mesh nodes and edits the gaze type, head-local offset and four
 range maps. Apply records one undoable edit for the selected avatar.
 Both VRM export modes carry the accepted fields, including signed
 output scales. Standard VRM remaps flags onto emitted mesh nodes, and
-Editable VRM reopens the exact accepted project subset. In-headset
-metadata authoring remains open.
+Editable VRM reopens the exact accepted project subset.
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
 
 The OpenXR Material View palette exposes **Node constraints**. Select

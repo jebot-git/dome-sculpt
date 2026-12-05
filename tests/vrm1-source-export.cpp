@@ -29,6 +29,7 @@
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-constraint-xr.hpp"
 #include "vrm1-view-edit.hpp"
+#include "vrm1-view-xr.hpp"
 #include "vrm1-look-at.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
@@ -1950,6 +1951,143 @@ void view_edit(const std::filesystem::path &out) {
   apply(baseline);
   check(ready() && doc.copy_scene().encode() == combined.at("payload"),
         "Restore original removes only the view editor envelope");
+}
+
+void view_xr_edit(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  using Visibility = detail::Vrm1FirstPerson;
+  auto scene = Scene::load(input);
+  const auto body = std::ranges::find_if(scene.objects(), [](const SculptObject &object) {
+    return object.appearance && object.appearance->source_node == 1;
+  });
+  check(body != scene.objects().end(), "The XR fixture has an original body mesh node");
+  scene.select(body->id);
+  const auto original_path = out / "original.dsculpt";
+  scene.save(original_path);
+  const auto baseline = scene.encode();
+  const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
+  const auto model = detail::vrm1_source_instance_model(scene, instance);
+  const auto &original_view = *model->asset->vrm1_view;
+  Document doc;
+  doc.open(original_path);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Cold Open preserves the XR source identity and authored settings");
+  VrmXrInput xr(doc);
+  const auto view = [&] { return doc.frame().state->vrm_view_settings; };
+  const auto press = [&](int sector, bool undo = false) { xr.sector(sector, undo); };
+  const auto open = [&](bool clean = true) {
+    xr.open_view(); press(2);
+    check(doc.frame().state->menu_page == vrm_additional_view_page && doc.frame().state->menu_enabled[2],
+          "The XR View options open the avatar's first-person and look-at editor");
+    press(2);
+    check(view() && view()->page == vrm_view_settings_page && doc.frame().state->menu_index == 8 &&
+          (!clean || !doc.frame().state->menu_enabled[11]),
+          "The controller owns an immutable draft with Cancel highlighted and Apply disabled until edited");
+  };
+  const auto edit = [&] {
+    press(0);
+    const auto mesh_start = view();
+    check(mesh_start->page == vrm_view_mesh_page && mesh_start->meshes->at(mesh_start->mesh) == 1 &&
+          mesh_start->visibility() == Visibility::Both,
+          "The mesh page starts at the selected original node and shows its current flag");
+    press(7); press(1); press(4); press(8);
+    check(mesh_start->visibility() == Visibility::Both && view()->visibility_edits.at(1) == Visibility::FirstOnly &&
+          view()->visibility_edits.at(2) == Visibility::Inherit,
+          "Two mesh policies are staged independently without rewriting a published draft");
+    press(6); press(6);
+    press(1); press(5); press(1); press(6); press(4); press(8);
+    press(3); press(5); press(1); press(4); press(8);
+  };
+  open();
+  edit();
+  const auto staged = view();
+  check(staged->look.type == detail::VrmLookAtSettings::Type::Bone && staged->fine &&
+        std::abs(staged->look.offset->at(0)-.02) < 1e-8 && std::abs(staged->look.offset->at(1)-.019) < 1e-8 &&
+        staged->look.ranges[1].input == 66 && std::abs(*staged->look.ranges[1].output+.35) < 1e-8,
+        "The draft changes type, two offset axes and signed horizontal limits with coarse and fine steps");
+  press(10);
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(bytes(original_path) == bytes(out / "during-draft.dsculpt") && view() == staged,
+        "The controller Save writes the accepted scene and leaves the draft open");
+  press(8, true);
+  check(!view() && doc.copy_scene().encode() == baseline, "Cancel consumes the simultaneous controller Undo");
+
+  open(); press(7);
+  xr.frame.focused = false; xr.send();
+  xr.frame.focused = true; xr.send();
+  check(!view() && doc.copy_scene().encode() == baseline, "Headset focus loss discards the edited look-at record");
+  open(); press(7);
+  xr.hand().tracked.valid = false; xr.send();
+  xr.hand().tracked.valid = true; xr.send();
+  check(!view() && doc.copy_scene().encode() == baseline, "Loss of the owning controller discards the draft");
+  open(); press(7);
+  auto other = std::ranges::find_if(scene.objects(), [](const SculptObject &object) {
+    return object.appearance && object.appearance->source_node == 2;
+  });
+  check(other != scene.objects().end(), "Find a different original source mesh");
+  doc.select_object(other->id);
+  check(ready() && !view() && !doc.copy_scene().group(instance).vrm1_view,
+        "Changing source selection discards the draft without changing avatar settings");
+  doc.select_object(body->id);
+  check(ready(), "Return to the original body");
+
+  open(); edit(); press(11, true);
+  const auto accepted_path = out / "accepted.dsculpt";
+  doc.save_async(accepted_path).get();
+  check(ready() && !view(), "Apply closes the draft and completes before ordered Save");
+  const auto accepted = doc.copy_scene();
+  const auto encoded = accepted.encode();
+  const auto &settings = accepted.group(instance).vrm1_view->settings;
+  check(settings == staged->applied({}) && encoded.at("payload") == baseline &&
+        Scene::load(accepted_path).encode() == encoded &&
+        settings.at("firstPerson").at("extras") == original_view.at("firstPerson").at("extras") &&
+        settings.at("firstPerson").at("meshAnnotations").at(0).at("extras") ==
+            original_view.at("firstPerson").at("meshAnnotations").at(0).at("extras") &&
+        settings.at("lookAt").at("rangeMapHorizontalOuter").at("extras") ==
+            original_view.at("lookAt").at("rangeMapHorizontalOuter").at("extras"),
+        "The accepted scene preserves original geometry, paint, source payload and opaque view metadata");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == baseline &&
+        doc.redo() && ready() && doc.copy_scene().encode() == encoded, "The XR edit is one exact Undo and Redo step");
+  std::vector<uint64_t> ids;
+  for (const auto &part : accepted.preview_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(accepted, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "xr-view-editable.vrm" : "xr-view.vrm");
+    doc.export_asset(target, format).get();
+    const auto portable = json(target);
+    detail::validate_vrm1_metadata(portable, {}, true);
+    const auto &vrm = portable.at("extensions").at("VRMC_vrm");
+    const auto &annotations = vrm.at("firstPerson").at("meshAnnotations");
+    check(vrm.at("lookAt") == settings.at("lookAt") && annotations.size() == 1 &&
+          annotations.at(0).at("type") == "firstPersonOnly" &&
+          portable.at("nodes").at(annotations.at(0).at("node").get<size_t>()).contains("mesh"),
+          "The portable VRM remaps the XR visibility flag and writes the edited look-at settings");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(target));
+      check(native && native->encode() == subset, "Editable VRM reopens the exact XR-authored subset");
+    }
+  }
+
+  open(); press(7); press(11);
+  check(ready() && !doc.copy_scene().group(instance).vrm1_view->settings.contains("lookAt"),
+        "The controller can remove an optional look-at record");
+  open(); press(7);
+  press(1); press(5); press(8);
+  press(2); press(5); press(1); press(4); press(7); press(8);
+  press(4); press(5); press(8);
+  press(5); press(1); press(4); press(8);
+  press(11);
+  check(ready(), "From absent look-at, the XR editor can author all remaining range maps");
+  const auto rebuilt = doc.copy_scene().group(instance).vrm1_view->settings.at("lookAt");
+  check(rebuilt.at("offsetFromHeadBone") == J::array({.01, .06, 0}) &&
+        rebuilt.at("rangeMapHorizontalInner") == J{{"inputMaxValue", 95}} &&
+        rebuilt.at("rangeMapVerticalUp") == J{{"inputMaxValue", 95}} &&
+        rebuilt.at("rangeMapVerticalDown") == J{{"outputScale", 9}},
+        "New numeric fields inherit VRM defaults and can individually return to default");
+  open(); press(9); press(11);
+  check(ready() && !doc.copy_scene().group(instance).vrm1_view && doc.copy_scene().encode() == baseline,
+        "Restore original removes the edit and recovers the exact imported view settings");
 }
 
 void visibility_preview(const std::filesystem::path &out) {
@@ -4160,6 +4298,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--view-edit") {
     view_edit(argv[2]);
     std::cout << "PASS native VRM 1.0 view authoring\n";
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--view-xr-edit") {
+    view_xr_edit(argv[2], argv[3]);
+    std::cout << "PASS native OpenXR first-person and look-at authoring\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--visibility-preview") {

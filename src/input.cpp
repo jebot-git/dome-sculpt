@@ -3,6 +3,18 @@
 #include "dome/uv.hpp"
 namespace dome {
 const std::array<const char *, 12> &spatial_labels(int page) {
+  static const std::array<const char *, 12> view_settings = {
+      "Mesh visibility", "Head offset", "Horizontal inner", "Horizontal outer",
+      "Vertical up", "Vertical down", "Look-at type", "Look-at settings", "Cancel", "Restore original", "Save", "Apply"};
+  static const std::array<const char *, 12> view_mesh = {
+      "Previous mesh", "Next mesh", "Ten earlier", "Ten later", "Inherit", "Auto",
+      "Both", "First person", "Back", "Third person", "Save", "Apply"};
+  static const std::array<const char *, 12> view_numbers = {
+      "Previous field", "Next field", "", "", "Decrease", "Increase",
+      "Fine steps", "Use default", "Back", "", "Save", "Apply"};
+  if (page == vrm_view_settings_page) return view_settings;
+  if (page == vrm_view_mesh_page) return view_mesh;
+  if (page == vrm_view_numbers_page) return view_numbers;
   static const std::array<const char *, 12> attachment = {
       "Previous avatar", "Next avatar", "Previous bone", "Next bone", "", "",
       "", "", "Cancel", "", "Attach", ""};
@@ -46,7 +58,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   static const std::array<const char *,12> preview={"Authored","Core PBR","More views","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
   static const std::array<const char *,12> additional_views = {
-      "Look at viewer", "Toon preview", "", "", "", "", "", "", "Back", "", "", ""};
+      "Look at viewer", "Toon preview", "First-person and look-at", "", "", "", "", "", "Back", "", "", ""};
   if(page==vrm_additional_view_page)return additional_views;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -202,6 +214,31 @@ std::optional<VrParameter> spatial_parameter(int page, int sector) {
   return {};
 }
 std::optional<SpatialCommand> spatial_action(int page, int index) {
+  if (vrm_view_page(page)) {
+    if (index < 0 || index >= 12) return {};
+    using C = SpatialCommand;
+    static const std::array<C, 12> settings = {
+        C::VrmViewMesh, C::VrmViewOffset, C::VrmViewInner, C::VrmViewOuter, C::VrmViewUp, C::VrmViewDown,
+        C::VrmViewType, C::VrmViewToggle, C::VrmViewCancel, C::VrmViewRestore, C::VrmViewSave, C::VrmViewApply};
+    static const std::array<C, 12> mesh = {
+        C::VrmViewPreviousMesh, C::VrmViewNextMesh, C::VrmViewEarlierMesh, C::VrmViewLaterMesh,
+        C::VrmViewInherit, C::VrmViewAuto, C::VrmViewBoth, C::VrmViewFirst,
+        C::VrmViewBack, C::VrmViewThird, C::VrmViewSave, C::VrmViewApply};
+    if (page == vrm_view_settings_page) return settings[index];
+    if (page == vrm_view_mesh_page) return mesh[index];
+    switch (index) {
+    case 0: return C::VrmViewPreviousField;
+    case 1: return C::VrmViewNextField;
+    case 4: return C::VrmViewDecrease;
+    case 5: return C::VrmViewIncrease;
+    case 6: return C::VrmViewFine;
+    case 7: return C::VrmViewDefaultField;
+    case 8: return C::VrmViewBack;
+    case 10: return C::VrmViewSave;
+    case 11: return C::VrmViewApply;
+    default: return {};
+    }
+  }
   if(page==32){if(index==1)return SpatialCommand::BlurColorLayer;if(index==2)return SpatialCommand::TextureMToon;if(index==6)return SpatialCommand::CancelWork;if(index==7)return SpatialCommand::Save;if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;return {};}
   if(page==31){if(index>=0&&index<6)return SpatialCommand(int(SpatialCommand::TexturePrevious)+index);if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;if(index==11)return SpatialCommand::Save;return {};}
   if(page==30){if(index==4)return SpatialCommand::EmissionRelative;if(index==5)return SpatialCommand::EmissionPhysical;if(index==6)return SpatialCommand::EmissionBlack;if(index==7)return SpatialCommand::PaintGlow;if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;return {};}
@@ -212,6 +249,7 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
   if(page==vrm_additional_view_page){
     if(index==0)return SpatialCommand::PreviewVrmGaze;
     if(index==1)return SpatialCommand::PreviewToon;
+    if(index==2)return SpatialCommand::VrmViewBegin;
     return {};
   }
   if(page==26){
