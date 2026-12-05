@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
+#include "vrm1-view-edit.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm-spring-data.hpp"
@@ -130,8 +131,9 @@ J encode_vrm1_spring_edits(const Scene &scene, J payload) {
           {"spring_edits", std::move(records)}, {"payload", std::move(payload)}};
 }
 const J &scene_without_vrm1_edit_envelope(const J &scene) {
-  const auto &owning = scene.at("version") == vrm1_constraint_scene_version ? scene.at("payload") : scene;
-  return owning.at("version") == vrm1_spring_scene_version ? owning.at("payload") : owning;
+  const auto &view = scene.at("version") == vrm1_view_scene_version ? scene.at("payload") : scene;
+  const auto &constraints = view.at("version") == vrm1_constraint_scene_version ? view.at("payload") : view;
+  return constraints.at("version") == vrm1_spring_scene_version ? constraints.at("payload") : constraints;
 }
 
 void decode_vrm1_spring_edits(Scene &scene, const J &records) {

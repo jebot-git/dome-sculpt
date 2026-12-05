@@ -4501,6 +4501,16 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Desktop VRM 1.0 first-person and look-at authoring supports inherited
+and explicit mesh-node visibility, gaze type, head-local offset and all
+four input/output range maps. Valid signed output scales survive import.
+The native project preserves unrelated source fields, supports exact
+Undo and composes with authored springs and constraints. Both export
+modes preserve the accepted metadata and remap first-person node
+identities. Native viewpoint and gaze preview, OpenXR editing, and
+VRM 0.0 authoring remain open.
+[VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
+
 The native VRM 1.0 viewport evaluates imported roll, aim and rotation
 constraints from the authenticated source instance. GPU skinning, picking,
 texture paint and weight brushes use the resulting pose. The editable pose

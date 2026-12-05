@@ -28,6 +28,7 @@
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-constraint-xr.hpp"
+#include "vrm1-view-edit.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
 #include "source-skin-world.hpp"
@@ -1812,6 +1813,144 @@ void verify_spatial_constraint(const std::filesystem::path &input, const std::fi
         std::abs(entry.weight - .945f) < 1e-6f, "The saved constraint matches both controller weight steps and source nodes");
 }
 
+void view_edit(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  using Visibility = detail::Vrm1FirstPerson;
+  auto fixture = metadata_source();
+  auto &avatar = fixture.j.at("extensions").at("VRMC_vrm");
+  avatar["firstPerson"]["extras"] = {{"camera", "Original camera policy"}};
+  avatar["firstPerson"]["meshAnnotations"][0]["extras"] = {{"part", "Original body"}};
+  avatar["lookAt"]["rangeMapHorizontalOuter"] = {{"inputMaxValue", 65}, {"outputScale", -.25},
+      {"extras", {{"witness", true}}}};
+  avatar["lookAt"]["extras"] = {{"eyes", "Original gaze settings"}};
+  const auto original_path = out / "source.vrm";
+  fixture.save(original_path);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(original_path, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import admits a signed VRM look-at output scale");
+  const auto draft = doc.draft_scene();
+  const auto object = draft.source.object;
+  const auto instance = detail::vrm1_spring_edit_instance(draft.scene, draft.scene.active());
+  const auto model = detail::vrm1_source_instance_model(draft.scene, instance);
+  check(model && model->asset->vrm1_view &&
+        *model->asset->vrm1_view == J{{"firstPerson", avatar.at("firstPerson")}, {"lookAt", avatar.at("lookAt")}},
+        "Import authenticates original first-person and look-at data without rewriting fields");
+  const auto baseline = *model->asset->vrm1_view;
+  auto changed = baseline;
+  const auto accessory = std::ranges::find(model->asset->nodes, "Genuine rigid head accessory", &ImportedNode::name);
+  check(accessory != model->asset->nodes.end(), "An independent original mesh can receive its own annotation");
+  const auto accessory_id = uint32_t(accessory - model->asset->nodes.begin());
+  detail::set_vrm1_first_person(changed, 1, Visibility::ThirdOnly);
+  detail::set_vrm1_first_person(changed, 2, Visibility::Inherit);
+  detail::set_vrm1_first_person(changed, accessory_id, Visibility::FirstOnly);
+  auto &look = changed.at("lookAt");
+  look["type"] = "bone";
+  look["offsetFromHeadBone"] = {.015, -.025, .04};
+  look["rangeMapHorizontalOuter"]["inputMaxValue"] = 110;
+  look["rangeMapHorizontalOuter"]["outputScale"] = -.375;
+  look["rangeMapVerticalUp"] = {{"inputMaxValue", 0}, {"outputScale", 12}};
+  check(detail::vrm1_first_person(changed, 1) == Visibility::ThirdOnly &&
+        detail::vrm1_first_person(changed, 2) == Visibility::Inherit &&
+        detail::vrm1_first_person(changed, accessory_id) == Visibility::FirstOnly &&
+        changed.at("firstPerson").at("meshAnnotations")[0].at("extras") ==
+            baseline.at("firstPerson").at("meshAnnotations")[0].at("extras"),
+        "Set and inheritance operations preserve the exact other annotation data");
+
+  const auto original = draft.scene.encode();
+  draft.scene.save(out / "original.dsculpt");
+  const auto apply = [&](J value, AssetSource expected = {}) {
+    doc.edit_scene("Edit VRM view settings", [object, value = std::move(value)](Scene &scene, const auto &stop) {
+      detail::replace_vrm1_view(scene, object, value, stop);
+    }, expected);
+  };
+  apply(changed, draft.source);
+  const auto accepted = out / "edited.dsculpt";
+  doc.save_async(accepted).get();
+  check(ready(), "The view worker publishes before ordered Save");
+  const auto edited = doc.copy_scene();
+  const auto saved = edited.encode();
+  const auto &edit = edited.group(instance).vrm1_view;
+  check(edit && edit->settings == changed && *edit->model->original_bytes == bytes(original_path) &&
+        saved.at("payload") == original && Scene::load(accepted).encode() == saved,
+        "Native Save and cold Open preserve the original source and exact edited metadata");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == original &&
+        doc.redo() && ready() && doc.copy_scene().encode() == saved,
+        "The first-person and look-at edit is one exact Undo and Redo step");
+  auto invalid = changed;
+  invalid.at("lookAt").at("rangeMapHorizontalOuter")["inputMaxValue"] = 181;
+  apply(invalid);
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == saved,
+        "Out-of-schema input angles are rejected without changing the saved project");
+  auto invalid_annotation = changed;
+  invalid_annotation.at("firstPerson").at("meshAnnotations")[0]["node"] = 0;
+  apply(invalid_annotation);
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == saved,
+        "A first-person annotation cannot target a source node with no mesh");
+
+  auto triple = edited.snapshot();
+  auto springs = *model->asset->vrm_spring_bone->vrm1_source;
+  springs.at("springs").at(0).at("joints").at(0)["dragForce"] = .125;
+  detail::replace_vrm1_springs(triple, object, springs);
+  auto constraints = model->asset->vrm_constraints;
+  constraints.front().weight = .125;
+  detail::replace_vrm1_constraints(triple, object, constraints);
+  const auto combined = triple.encode();
+  check(combined.at("payload").contains("constraint_edits") &&
+        combined.at("payload").at("payload").contains("spring_edits") &&
+        Scene::decode(combined).encode() == combined,
+        "The native archive can store all three avatar metadata editors together");
+  const auto appended = append_native_scene(draft.scene, triple);
+  const auto appended_instance = detail::vrm1_spring_edit_instance(appended.scene, appended.scene.active());
+  check(appended_instance && appended_instance != instance && !appended.scene.group(instance).vrm1_view &&
+        appended.scene.group(appended_instance).vrm1_view->settings == changed &&
+        Scene::decode(appended.scene.encode()).encode() == appended.scene.encode(),
+        "Append remaps the owning avatar instance without transferring its settings to another instance");
+  auto duplicate = combined;
+  duplicate.at("view_edits").push_back(duplicate.at("view_edits").front());
+  bool rejected = false;
+  try { Scene::decode(duplicate); }
+  catch (const std::invalid_argument &) { rejected = true; }
+  check(rejected, "The native archive rejects duplicate view edit ownership");
+
+  doc.replace(std::move(triple));
+  check(ready(), "Reopen the combined avatar physics and view metadata");
+  std::vector<uint64_t> ids;
+  for (const auto &part : doc.copy_scene().preview_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(doc.copy_scene(), ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "edited-editable.vrm" : "edited.vrm");
+    doc.export_asset(target, format).get();
+    const auto portable = json(target);
+    detail::validate_vrm1_metadata(portable, {}, true);
+    const auto &vrm = portable.at("extensions").at("VRMC_vrm");
+    const auto &annotations = vrm.at("firstPerson").at("meshAnnotations");
+    check(vrm.at("lookAt") == look && annotations.size() == 2 &&
+          annotations[0].at("type") == "thirdPersonOnly" && annotations[1].at("type") == "firstPersonOnly" &&
+          annotations[0].at("extras") == changed.at("firstPerson").at("meshAnnotations")[0].at("extras") &&
+          std::ranges::all_of(annotations, [&](const auto &row) {
+            return portable.at("nodes").at(row.at("node").template get<size_t>()).contains("mesh");
+          }), "Portable VRM applies look-at ranges and remaps first-person flags onto actual emitted meshes");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(target));
+      check(native && native->encode() == subset, "Editable VRM reopens the exact authored avatar subset");
+    }
+  }
+  apply(J::object());
+  check(ready(), "Clear both optional view records explicitly");
+  const auto omitted = out / "omitted.vrm";
+  doc.export_asset(omitted, AssetExportFormat::Avatar).get();
+  const auto portable = json(omitted).at("extensions").at("VRMC_vrm");
+  check(!portable.contains("firstPerson") && !portable.contains("lookAt"),
+        "A portable avatar can fall back to consumer defaults for both settings");
+  apply(baseline);
+  check(ready() && doc.copy_scene().encode() == combined.at("payload"),
+        "Restore original removes only the view editor envelope");
+}
+
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   auto scene = Scene::load(input);
@@ -3547,6 +3686,11 @@ int main(int argc, char **argv) try {
   }
   if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-constraint") {
     verify_spatial_constraint(argv[2], argv[3]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--view-edit") {
+    view_edit(argv[2]);
+    std::cout << "PASS native VRM 1.0 view authoring\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

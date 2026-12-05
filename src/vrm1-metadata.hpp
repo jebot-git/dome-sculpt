@@ -12,6 +12,11 @@ struct ImportedNode;
 }
 namespace dome::detail {
 nlohmann::json read_vrm1_source_json(std::span<const uint8_t>, const std::function<bool()> &cancelled);
+inline constexpr const char *vrm1_view_fields[] = {"firstPerson", "lookAt"};
+inline constexpr const char *vrm1_look_at_ranges[] = {"rangeMapHorizontalInner", "rangeMapHorizontalOuter",
+    "rangeMapVerticalUp", "rangeMapVerticalDown"};
+void validate_vrm1_view(const nlohmann::json &, std::span<const ImportedNode>,
+                        const std::function<bool()> &cancelled = {});
 std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(
     const nlohmann::json &, std::span<const ImportedNode>,
     const std::function<bool()> &cancelled = {});
@@ -30,7 +35,8 @@ void validate_vrm1_metadata(const nlohmann::json &source,
                             const std::function<bool()> &cancelled = {},
                             bool standard_export = false,
                             std::vector<ImportedVrmConstraint> *constraints_out = nullptr,
-                            std::shared_ptr<const ImportedVrmSpringBone> *springs_out = nullptr);
+                            std::shared_ptr<const ImportedVrmSpringBone> *springs_out = nullptr,
+                            std::shared_ptr<const nlohmann::json> *view_out = nullptr);
 // Returns the versioned root extensions. Node constraints are remapped onto
 // the emitted original endpoints separately, never onto generated mesh leaves.
 nlohmann::json remap_vrm1_metadata(const nlohmann::json &source,

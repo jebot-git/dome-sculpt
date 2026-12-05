@@ -2,6 +2,7 @@
 #include "vrm-spring-data.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
+#include "vrm1-view-edit.hpp"
 #include "emission-export.hpp"
 #include "vrm1-export.hpp"
 #include "dome/material-bindings.hpp"
@@ -288,11 +289,11 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
           "missing immutable original source");
   const auto &origin = *source_part->appearance;
   const auto &asset = *origin.asset;
-  std::optional<J> physics_overlay;
+  std::optional<J> metadata_overlay;
   if (const auto edit = vrm1_export_spring_edit(*source_part, origin)) {
-    physics_overlay.emplace(authored_file);
-    physics_overlay->at("extensions")["VRMC_springBone"] = *edit->vrm1_source;
-    auto &extensions = (*physics_overlay)["extensionsUsed"];
+    metadata_overlay.emplace(authored_file);
+    metadata_overlay->at("extensions")["VRMC_springBone"] = *edit->vrm1_source;
+    auto &extensions = (*metadata_overlay)["extensionsUsed"];
     if (std::ranges::find(extensions, "VRMC_springBone") == extensions.end())
       extensions.push_back("VRMC_springBone");
   }
@@ -301,10 +302,17 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     const auto &edit = *instance->vrm1_constraints;
     require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
             "constraint edits belong to a different source");
-    if (!physics_overlay) physics_overlay.emplace(authored_file);
-    overlay_vrm1_constraints(*physics_overlay, edit, options.cancelled);
+    if (!metadata_overlay) metadata_overlay.emplace(authored_file);
+    overlay_vrm1_constraints(*metadata_overlay, edit, options.cancelled);
   }
-  const auto &original = physics_overlay ? *physics_overlay : authored_file;
+  if (instance && instance->vrm1_view) {
+    const auto &edit = *instance->vrm1_view;
+    require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
+            "first-person and look-at edits belong to a different source");
+    if (!metadata_overlay) metadata_overlay.emplace(authored_file);
+    overlay_vrm1_view(*metadata_overlay, edit);
+  }
+  const auto &original = metadata_overlay ? *metadata_overlay : authored_file;
   validate_vrm1_metadata(original, options.cancelled, true);
   std::optional<EmissionExportPrepared> editable_bakes;
   if(authoring&&authoring->baked_sources())editable_bakes=*authoring->baked_sources();

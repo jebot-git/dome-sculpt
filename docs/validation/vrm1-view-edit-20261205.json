@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-05",
+  "baseline": "d515e50f91402742e610bf7c991b85bacd0c67c1",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specifications": [
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/firstPerson.md",
+    "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/lookAt.md"
+  ],
+  "native": {
+    "test": "vrm1-view-edit",
+    "checks_per_run": 19,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "release_regressions_passed": 17,
+    "coverage": "Import a valid signed output scale. Edit mesh visibility, including removing an explicit annotation to inherit Auto. Author look-at type, offset, signed and zero-input ranges while retaining source extras. Verify ordered Save, cold Open, exact Undo and Redo, invalid angle and mesh-node rejection, archive ownership, combined spring and constraint edits, and native append isolation. Both export modes carry the accepted settings, and Restore clears only the view editor envelope.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, source import, VRM metadata and export, view editing, native scene envelope and source/group identity and append. All five outputs matched both Release GPU runs. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Nine checks exercised the universal Scene menu, searchable mesh picker, first-person flag and signed look-at output scale controls. Shortened numeric display preserved exact untouched source precision. Ctrl+W cancellation and universal Undo restored the original project byte for byte.",
+    "physical_headset": false
+  },
+  "consumer": {
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "schema": "The original fixture and all three exported avatars pass the VRMC_vrm 1.0 schema. Khronos glTF Validator reports zero errors for the exports.",
+    "behavior": "The first-person-only accessory and third-person-only body appear on the corresponding Three.js camera layers. The unannotated mesh inherits Auto. Both export modes load the edited head offset and evaluate the signed horizontal and zero-input vertical look-at maps. Removing the optional view records restores consumer defaults."
+  },
+  "sha256": {
+    "original.dsculpt": "829f21b2f7f062b06ff03f293c1daf6b2634209bb4d4619cccdb3f7afca2ba25",
+    "edited.dsculpt": "9c174a704b4b7caa3d94dccf5365268e1e9ff8f6b616195b045a75cee8c40f90",
+    "edited.vrm": "da3273b754dfc0c3ec8e92c4d52efe216315a665afa408cb48159505a9bd97ec",
+    "edited-editable.vrm": "5a5e46ac1e5466aeb426e4b4ddd5e803b199caa8fbeb6a8cd6b0ab3a2658d310",
+    "omitted.vrm": "2caee1b5aa60c7da633fd17ca6427228de28a7570ac3de260ed52233177f5218"
+  },
+  "remaining": "Native first-person visibility and gaze preview, OpenXR authoring, VRM 0.0 authoring, broader source graphs, and physical device qualification."
+}

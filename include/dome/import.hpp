@@ -6,6 +6,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <nlohmann/json_fwd.hpp>
 namespace dome {
 enum class ImportMode { StaticScene, PreserveGltf };
 enum class ImportedAvatarVersion { None, Vrm0, Vrm1 };
@@ -152,6 +153,7 @@ struct ImportedAsset {
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
   std::vector<ImportedVrmConstraint> vrm_constraints;
   std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
+  std::shared_ptr<const nlohmann::json> vrm1_view;
 };
 // OBJ concave polygons are ear-clipped. Default static glTF import explicitly
 // rejects skins/morphs. PreserveGltf retains node/skin/morph authoring payload

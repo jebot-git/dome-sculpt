@@ -12,6 +12,15 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**Scene → VRM first-person and look-at** sets visibility on original
+VRM 1.0 mesh nodes and edits the gaze type, head-local offset and four
+range maps. Apply records one undoable edit for the selected avatar.
+Both VRM export modes carry the accepted fields, including signed
+output scales. Standard VRM remaps flags onto emitted mesh nodes, and
+Editable VRM reopens the exact accepted project subset. In-headset
+authoring and native first-person visibility and gaze preview remain open.
+[VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
+
 The OpenXR Material View palette exposes **Node constraints**. Select
 original source and destination nodes, set the constraint type and axis,
 and adjust weight in coarse or fine steps. Apply uses the same validated

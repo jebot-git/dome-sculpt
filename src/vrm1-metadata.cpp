@@ -222,7 +222,53 @@ void validate_springs(const J &spring, const std::vector<int> &p,
     }
   if (typed_springs) typed_springs->vrm1_source = std::make_shared<const J>(spring);
 }
+void validate_view_fields(const J &vrm, size_t node_count, const auto &has_mesh, bool strict_angles,
+                          const std::function<bool()> &cancelled) {
+  if (vrm.contains("firstPerson"))
+    require(vrm.at("firstPerson").is_object(), "first-person settings must be an object");
+  if (vrm.contains("firstPerson") &&
+      vrm.at("firstPerson").contains("meshAnnotations")) {
+    const auto &a = vrm.at("firstPerson").at("meshAnnotations");
+    require(a.is_array(), "mesh annotations must be an array");
+    for (const auto &annotation : a) {
+      stop(cancelled);
+      auto n = index(annotation.at("node"), node_count);
+      require(has_mesh(n),
+              "first-person annotation has no source mesh");
+      choice(annotation.at("type"),
+             {"auto", "both", "thirdPersonOnly", "firstPersonOnly"});
+    }
+  }
+  if (vrm.contains("lookAt")) {
+    const auto &look = vrm.at("lookAt");
+    require(look.is_object(), "look-at must be an object");
+    if (look.contains("type"))
+      choice(look.at("type"), {"bone", "expression"});
+    if (look.contains("offsetFromHeadBone"))
+      vector(look.at("offsetFromHeadBone"), 3);
+    for (const char *key : vrm1_look_at_ranges)
+      if (look.contains(key)) {
+        const auto &range = look.at(key);
+        require(range.is_object(), "look-at range must be an object");
+        if (range.contains("inputMaxValue"))
+          number(range.at("inputMaxValue"), 0, strict_angles ? 180 : 1e20);
+        if (range.contains("outputScale"))
+          number(range.at("outputScale"));
+      }
+  }
+}
 } // namespace
+
+void validate_vrm1_view(const J &view, std::span<const ImportedNode> nodes,
+                       const std::function<bool()> &cancelled) {
+  require(view.is_object(), "view settings must be an object");
+  for (const auto &field : view.items())
+    require(field.key() == "firstPerson" || field.key() == "lookAt", "unexpected view settings field");
+  size_t visits = 0;
+  scan(view, cancelled, visits);
+  validate_view_fields(view, nodes.size(), [&](size_t n) { return nodes[n].mesh >= 0; }, true, cancelled);
+  stop(cancelled);
+}
 
 J read_vrm1_source_json(std::span<const uint8_t> bytes,
                        const std::function<bool()> &cancelled) {
@@ -263,7 +309,8 @@ void validate_vrm1_metadata(const J &source,
                             const std::function<bool()> &cancelled,
                             bool standard_export,
                             std::vector<ImportedVrmConstraint> *constraints_out,
-                            std::shared_ptr<const ImportedVrmSpringBone> *springs_out) {
+                            std::shared_ptr<const ImportedVrmSpringBone> *springs_out,
+                            std::shared_ptr<const J> *view_out) {
   stop(cancelled);
   const auto &ext = source.at("extensions");
   require(!ext.contains("VRM"), "mixed VRM0/VRM1 versions");
@@ -351,37 +398,8 @@ void validate_vrm1_metadata(const J &source,
   for (const auto &role : human_roles())
     if (role.required)
       require(bones.contains(role.name), "missing required humanoid role");
-  if (vrm.contains("firstPerson") &&
-      vrm.at("firstPerson").contains("meshAnnotations")) {
-    const auto &a = vrm.at("firstPerson").at("meshAnnotations");
-    require(a.is_array(), "mesh annotations must be an array");
-    for (const auto &annotation : a) {
-      auto n = index(annotation.at("node"), nodes.size());
-      require(nodes[n].contains("mesh"),
-              "first-person annotation has no source mesh");
-      choice(annotation.at("type"),
-             {"auto", "both", "thirdPersonOnly", "firstPersonOnly"});
-    }
-  }
-  if (vrm.contains("lookAt")) {
-    const auto &look = vrm.at("lookAt");
-    require(look.is_object(), "look-at must be an object");
-    if (look.contains("type"))
-      choice(look.at("type"), {"bone", "expression"});
-    if (look.contains("offsetFromHeadBone"))
-      vector(look.at("offsetFromHeadBone"), 3);
-    for (const char *key :
-         {"rangeMapHorizontalInner", "rangeMapHorizontalOuter",
-          "rangeMapVerticalDown", "rangeMapVerticalUp"})
-      if (look.contains(key)) {
-        const auto &range = look.at(key);
-        require(range.is_object(), "look-at range must be an object");
-        if (range.contains("inputMaxValue"))
-          number(range.at("inputMaxValue"), 0);
-        if (range.contains("outputScale"))
-          number(range.at("outputScale"), 0);
-      }
-  }
+  validate_view_fields(vrm, nodes.size(), [&](size_t n) { return nodes[n].contains("mesh"); },
+                       standard_export, cancelled);
   if (vrm.contains("expressions")) {
     require(vrm.at("expressions").is_object(), "expressions must be an object");
     for (const char *table : {"preset", "custom"})
@@ -508,6 +526,12 @@ void validate_vrm1_metadata(const J &source,
   stop(cancelled);
   if (constraints_out) *constraints_out = std::move(typed);
   if (springs_out) *springs_out = typed_springs;
+  if (view_out) {
+    auto view = J::object();
+    for (const char *key : vrm1_view_fields)
+      if (vrm.contains(key)) view[key] = vrm.at(key);
+    *view_out = std::make_shared<const J>(std::move(view));
+  }
 }
 J remap_vrm1_metadata(const J &source, const Vrm1IdentityMap &map,
                       const std::function<bool()> &cancelled) {

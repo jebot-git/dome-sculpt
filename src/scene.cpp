@@ -19,6 +19,7 @@
 #include "scene-bake-archive.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
+#include "vrm1-view-edit.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/scene.hpp"
 #include "current-paint-preview.hpp"
@@ -231,6 +232,7 @@ void Scene::validate(bool deep_sources) const {
   }
   detail::validate_vrm1_spring_edits(*this);
   detail::validate_vrm1_constraint_edits(*this);
+  detail::validate_vrm1_view_edits(*this);
   std::set<uint64_t> ids;
   PaintImageArchive source_images;
   CreatorAssetArchive source_models;
@@ -767,10 +769,21 @@ nlohmann::json Scene::encode() const {
     j = {{"format","dome-sculpt"},{"version",42},{"payload",std::move(j)}};
   else if(baked_emission_write.emitted())
     j = {{"format","dome-sculpt"},{"version",41},{"payload",std::move(j)}};
-  return detail::encode_vrm1_constraint_edits(*this, detail::encode_vrm1_spring_edits(*this, std::move(j)));
+  j = detail::encode_vrm1_spring_edits(*this, std::move(j));
+  j = detail::encode_vrm1_constraint_edits(*this, std::move(j));
+  return detail::encode_vrm1_view_edits(*this, std::move(j));
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
+  if (j.is_object() && j.contains("version") && j.at("version") == detail::vrm1_view_scene_version) {
+    if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
+        !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
+        j.at("payload").at("version") >= detail::vrm1_view_scene_version)
+      throw std::invalid_argument("Invalid native VRM view scene envelope");
+    auto scene = decode(j.at("payload"));
+    detail::decode_vrm1_view_edits(scene, j.at("view_edits"));
+    return scene;
+  }
   if (j.is_object() && j.contains("version") && j.at("version") == detail::vrm1_constraint_scene_version) {
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
         !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
