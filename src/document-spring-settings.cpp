@@ -7,6 +7,7 @@
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-settings.hpp"
 #include "vrm1-spring-structure-xr.hpp"
+#include "vrm1-constraint-xr.hpp"
 #include <nlohmann/json.hpp>
 
 namespace dome {
@@ -20,7 +21,7 @@ bool Document::vrm_spring_settings_source_matches_locked() const {
 
 bool Document::vrm_spring_settings_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::SpringSettingsBegin)
-    return state_.can_edit_vrm1_springs && !state_.vrm_spring_settings && !state_.vrm_spring_structure && !stopping_.load() &&
+    return state_.can_edit_vrm1_springs && !state_.vrm_authoring() && !stopping_.load() &&
         !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   if (!vrm_spring_settings_source_matches_locked() || state_.asset_busy) return false;
@@ -41,25 +42,28 @@ bool Document::vrm_spring_settings_command_enabled_locked(SpatialCommand command
   }
 }
 
-void Document::discard_vrm_spring_authoring_locked() {
+void Document::discard_vrm_authoring_locked() {
   state_.vrm_spring_settings.reset();
   state_.vrm_spring_structure.reset();
-  if (vrm_spring_authoring_page(input_.menu_page())) input_.cancel();
+  state_.vrm_constraints.reset();
+  if (vrm_authoring_page(input_.menu_page())) input_.cancel();
   state_.selection_release.fill(true);
   state_.selection_pressed.fill(true);
 }
 
-void Document::apply_vrm_spring_authoring_locked(AssetSource source, const char *label, SceneOperation operation) {
+void Document::apply_vrm_authoring_locked(AssetSource source, const char *label, SceneOperation operation) {
   const auto settings = state_.vrm_spring_settings;
   const auto structure = state_.vrm_spring_structure;
+  const auto constraints = state_.vrm_constraints;
   auto input = input_;
   const auto pressed = state_.selection_pressed, release = state_.selection_release;
-  discard_vrm_spring_authoring_locked();
+  discard_vrm_authoring_locked();
   try { queue_scene_operation_locked(label, std::move(operation), source, {}); }
   catch (...) {
     input_ = std::move(input);
     state_.vrm_spring_settings = settings;
     state_.vrm_spring_structure = structure;
+    state_.vrm_constraints = constraints;
     state_.selection_pressed = pressed;
     state_.selection_release = release;
     throw;
@@ -95,7 +99,7 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
 
   if (command == SpatialCommand::SpringSettingsApply) {
     const auto view = state_.vrm_spring_settings;
-    apply_vrm_spring_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
+    apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
         "Edit VRM springs", [view](Scene &work, const auto &stop) {
           detail::replace_vrm1_springs(work, view->object, view->applied(stop), stop);
         });
@@ -104,7 +108,7 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
 
   Transaction transaction(*this);
   if (command == SpatialCommand::SpringSettingsCancel) {
-    discard_vrm_spring_authoring_locked();
+    discard_vrm_authoring_locked();
   } else {
     auto view = std::make_shared<detail::VrmSpringSettingsView>(*state_.vrm_spring_settings);
     const auto cycle = [](size_t selected, size_t count, bool forward) {
@@ -136,17 +140,19 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
   transaction.commit(false);
 }
 
-bool Document::process_vrm_spring_authoring_spatial_locked(const SpatialFrame &frame) {
-  if (!state_.vrm_spring_settings && !state_.vrm_spring_structure) return false;
-  const auto owner = state_.vrm_spring_settings ? state_.vrm_spring_settings->owner : state_.vrm_spring_structure->owner;
-  const bool matches = state_.vrm_spring_settings ? vrm_spring_settings_source_matches_locked()
-                                                   : vrm_spring_structure_source_matches_locked();
+bool Document::process_vrm_authoring_spatial_locked(const SpatialFrame &frame) {
+  if (!state_.vrm_authoring()) return false;
+  const auto owner = state_.vrm_constraints ? state_.vrm_constraints->owner
+      : state_.vrm_spring_settings ? state_.vrm_spring_settings->owner : state_.vrm_spring_structure->owner;
+  const bool matches = state_.vrm_constraints ? vrm_constraint_source_matches_locked()
+      : state_.vrm_spring_settings ? vrm_spring_settings_source_matches_locked()
+                                  : vrm_spring_structure_source_matches_locked();
   const auto &hand = frame.hands.at(owner - 1);
   if (!matches || !frame.focused || !frame.head_valid ||
       !ob::finite(frame.head) || !std::isfinite(frame.time) || frame.time < 0 ||
       !hand.tracked.valid || !ob::finite(hand.tracked.grip)) {
     Transaction transaction(*this);
-    discard_vrm_spring_authoring_locked();
+    discard_vrm_authoring_locked();
     state_.hands = detail::history_only_hands(state_.hands);
     publish_locked(false, false);
     transaction.commit(false);
@@ -165,7 +171,8 @@ bool Document::process_vrm_spring_authoring_spatial_locked(const SpatialFrame &f
   input_.update(sample);
   state_.hands = frame.hands;
   if (const auto command = input_.take_command()) {
-    if (vrm_spring_structure_command(*command)) vrm_spring_structure_command_locked(*command);
+    if (vrm_constraint_command(*command)) vrm_constraint_command_locked(*command);
+    else if (vrm_spring_structure_command(*command)) vrm_spring_structure_command_locked(*command);
     else vrm_spring_settings_command_locked(*command);
   } else publish_locked(false, false);
   return true;

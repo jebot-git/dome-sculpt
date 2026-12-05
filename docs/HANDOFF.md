@@ -12,14 +12,21 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+The OpenXR Material View palette exposes **Node constraints**. Select
+original source and destination nodes, set the constraint type and axis,
+and adjust weight in coarse or fine steps. Apply uses the same validated
+worker transaction as desktop. Cancel, losing focus, or losing the
+owning controller discards the draft. Native Save writes the accepted
+scene and keeps the draft open. Both VRM export modes carry the accepted
+constraints. Physical headset validation remains open.
+[OpenXR node constraint authoring evidence](validation/vrm1-constraint-xr-20261205.json)
+
 **Scene → VRM node constraints** creates, edits and removes roll, aim and
 rotation constraints on original nodes of the selected VRM 1.0 avatar.
 Choose a destination and source, then set the type, axis and weight. Apply
 validates the dependency graph on the document worker and records one
 undoable edit. Preview and both VRM export modes use the accepted graph.
-Native projects retain spring edits and the original source bytes. OpenXR
-uses the accepted graph for preview. An in-headset constraint editor
-remains open.
+Native projects retain spring edits and the original source bytes.
 [VRM node constraint authoring evidence](validation/vrm1-constraint-edit-20261205.json)
 
 The OpenXR Material View palette exposes **Spring structure** for imported

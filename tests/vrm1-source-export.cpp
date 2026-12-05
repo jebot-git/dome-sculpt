@@ -27,6 +27,7 @@
 #include "source-rest-graph.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-constraint-edit.hpp"
+#include "vrm1-constraint-xr.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
 #include "source-skin-world.hpp"
@@ -765,8 +766,8 @@ void spring_edit(const std::filesystem::path &out) {
         doc.undo() && doc.copy_scene().encode() == state, "Restore original returns to the legacy archive and supports Undo");
 }
 
-struct SpringXrInput {
-  explicit SpringXrInput(Document &target) : doc(target) {
+struct VrmXrInput {
+  explicit VrmXrInput(Document &target) : doc(target) {
     frame.focused = frame.head_valid = true;
     frame.head.position = {0, 1.6f, 0};
     hand().tracked.valid = true;
@@ -781,7 +782,7 @@ struct SpringXrInput {
     hand().joystick = press;
     hand().undo = undo;
     doc.submit(frame);
-    if (!doc.wait_input()) throw std::runtime_error("XR spring input timed out");
+    if (!doc.wait_input()) throw std::runtime_error("XR avatar authoring input timed out");
   }
   void sector(int index, bool undo = false) {
     const auto angle = index * std::numbers::pi_v<float> / 6;
@@ -805,7 +806,7 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
   const auto original = scene.encode();
   const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
   check(instance && doc.frame().state->can_edit_vrm1_springs, "The selected source exposes existing spring settings");
-  SpringXrInput xr(doc);
+  VrmXrInput xr(doc);
   auto &hand = xr.hand();
   auto &frame = xr.frame;
   const auto send = [&] { xr.send(); };
@@ -925,7 +926,7 @@ void spring_xr_structure(const std::filesystem::path &input, const std::filesyst
   const auto instance = detail::vrm1_spring_edit_instance(source, source.active());
   check(instance && doc.frame().state->can_edit_vrm1_spring_structure && !doc.frame().state->can_edit_vrm1_springs,
         "The untouched original enables structure authoring in XR");
-  SpringXrInput xr(doc);
+  VrmXrInput xr(doc);
   const auto sector = [&](int selected, bool undo = false) { xr.sector(selected, undo); };
   const auto view = [&] { return doc.frame().state->vrm_spring_structure; };
   const auto open = [&] {
@@ -1660,6 +1661,155 @@ void constraint_edit(const std::filesystem::path &input, const std::filesystem::
   apply(original);
   check(ready() && doc.copy_scene().encode() == combined_state.at("payload"),
         "Restore original removes only the constraint edit envelope");
+}
+
+void constraint_xr_edit(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  using Kind = ImportedVrmConstraint::Kind;
+  Document doc;
+  doc.open(input);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Open the original avatar for spatial constraint authoring");
+  const auto original = doc.copy_scene();
+  const auto state = original.encode();
+  const auto instance = detail::vrm1_spring_edit_instance(original, original.active());
+  VrmXrInput xr(doc);
+  const auto press = [&](int sector, bool undo = false) { xr.sector(sector, undo); };
+  const auto view = [&] { return doc.frame().state->vrm_constraints; };
+  const auto open = [&] {
+    xr.open_view();
+    check(doc.frame().state->menu_page == 26 && doc.frame().state->menu_enabled[9],
+          "Material View exposes VRM node constraints");
+    press(9);
+    check(view() && view()->page == vrm_constraint_page && doc.frame().state->menu_index == 8 &&
+          !doc.frame().state->menu_enabled[11], "The constraint draft opens with Cancel highlighted and Apply disabled");
+  };
+  const auto node = [&](const char *name) {
+    const auto &nodes = view()->asset->nodes;
+    const auto entry = std::ranges::find(nodes, name, &ImportedNode::name);
+    if (entry == nodes.end()) throw std::logic_error(std::string("Missing fixture node ") + name);
+    return uint32_t(entry - nodes.begin());
+  };
+  const auto pick = [&](uint32_t id) {
+    const auto before = view();
+    const auto found = std::ranges::find(*before->candidates, id);
+    if (found == before->candidates->end()) throw std::logic_error("Fixture node unavailable in picker");
+    const auto index = size_t(found - before->candidates->begin());
+    while (view()->option + 10 <= index) press(3);
+    while (view()->option >= index + 10) press(2);
+    while (view()->option < index) press(1);
+    while (view()->option > index) press(0);
+    press(11);
+  };
+  const auto add = [&] {
+    const auto destination = node("Genuine rigid head accessory");
+    press(2);
+    const auto catalog = view();
+    pick(destination);
+    check(catalog->picker == detail::ConstraintPicker::Destination &&
+          view()->picker == detail::ConstraintPicker::NewSource &&
+          std::ranges::find(*view()->candidates, destination) == view()->candidates->end(),
+          "A stable original destination leads to a source picker that excludes itself");
+    press(8);
+    check(view()->picker == detail::ConstraintPicker::Destination && (*view()->candidates)[view()->option] == destination,
+          "Back from the source picker retains the destination choice without inserting a record");
+    press(11);
+    pick(node("head"));
+    check(view()->current()->destination == destination && view()->current()->kind == Kind::Rotation &&
+          catalog->draft->size() == 3 && view()->draft->size() == 4,
+          "Adding the pair stages one typed record and leaves published drafts immutable");
+  };
+  open();
+  add();
+  const auto staged = view();
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(bytes(input) == bytes(out / "during-draft.dsculpt") && view() == staged,
+        "Save writes the exact accepted project and leaves the constraint draft open");
+  press(8, true);
+  check(!view() && doc.copy_scene().encode() == state, "Cancel consumes the simultaneous physical Undo");
+  open();
+  add();
+  xr.frame.focused = false;
+  xr.send();
+  xr.frame.focused = true;
+  xr.send();
+  check(!view() && doc.copy_scene().encode() == state, "Headset focus loss discards the detached draft");
+  open();
+  xr.hand().tracked.valid = false;
+  xr.send();
+  xr.hand().tracked.valid = true;
+  xr.send();
+  check(!view(), "Loss of the owning controller closes the editor");
+  open();
+  add();
+  const auto head = node("head");
+  press(3);
+  pick(node("Actual constraint aim target"));
+  check(view()->current()->source != head, "An existing constraint can rebind its original source");
+  press(5); press(7); press(1); press(4); press(6); press(4);
+  const auto entry = *view()->current();
+  check(entry.kind == Kind::Aim && entry.axis == -1 && std::abs(entry.weight - .945f) < 1e-6f &&
+        view()->fine, "Axis and coarse/fine weight steps update the chosen typed constraint");
+  press(8); press(11, true);
+  const auto path = out / "xr-constraints.dsculpt";
+  doc.save_async(path).get();
+  const auto accepted = doc.copy_scene();
+  const auto encoded = accepted.encode();
+  check(ready() && !view() && encoded.at("payload") == state && Scene::load(path).encode() == encoded &&
+        accepted.group(instance).vrm1_constraints->constraints.size() == 4,
+        "Apply commits before ordered Save with the original project and original graph intact");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == state &&
+        doc.redo() && ready() && doc.copy_scene().encode() == encoded, "The XR edit is one exact Undo and Redo step");
+  std::vector<uint64_t> ids;
+  for (const auto &part : accepted.preview_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(accepted, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "xr-constraints-editable.vrm" : "xr-constraints.vrm");
+    doc.export_asset(target, format).get();
+    const auto portable = json(target);
+    std::vector<ImportedVrmConstraint> entries;
+    detail::validate_vrm1_metadata(portable, {}, true, &entries);
+    const auto &nodes = portable.at("nodes");
+    check(entries.size() == 4 && std::ranges::any_of(entries, [&](const auto &item) {
+      return nodes.at(item.destination).at("name") == "Genuine rigid head accessory" &&
+          nodes.at(item.source).at("name") == "Actual constraint aim target" &&
+          item.kind == entry.kind && item.axis == entry.axis && item.weight == entry.weight;
+    }), "Both VRM exporters carry the XR-authored constraint and node identities");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(target));
+      check(native && native->encode() == subset, "Editable VRM reopens the exact XR-authored subset");
+    }
+  }
+  open();
+  press(0); press(9);
+  check(view()->draft->size() == 3 && view()->changed(), "Remove stages the selected accepted constraint");
+  press(8);
+  open();
+  press(10); press(11);
+  check(ready() && doc.copy_scene().encode() == state, "Restore original commits the exact imported graph");
+  open();
+  press(0);
+  check(view()->current()->kind == Kind::Rotation, "The existing rotation record can be selected");
+  press(3);
+  pick(node("Actual roll constraint"));
+  press(11);
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == state,
+        "The XR worker rejects a cyclic graph without changing the native project");
+}
+
+void verify_spatial_constraint(const std::filesystem::path &input, const std::filesystem::path &output) {
+  const auto base = Scene::load(input).encode();
+  const auto actual = Scene::load(output);
+  const auto id = detail::vrm1_spring_edit_instance(actual, actual.active());
+  const auto &owner = actual.group(id).vrm1_constraints;
+  check(actual.encode().at("payload") == base && owner && owner->changes.size() == 1,
+        "The OpenXR loader saves one authored constraint over the exact original");
+  const auto &entry = owner->constraints.back();
+  check(owner->constraints.size() == 4 && owner->model->asset->nodes.at(entry.destination).name ==
+        "Genuine rigid head accessory" && entry.source == 0 &&
+        entry.kind == ImportedVrmConstraint::Kind::Rotation && entry.axis == 0 &&
+        std::abs(entry.weight - .945f) < 1e-6f, "The saved constraint matches both controller weight steps and source nodes");
 }
 
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
@@ -3388,6 +3538,15 @@ int main(int argc, char **argv) try {
   if (argc == 4 && std::string_view(argv[1]) == "--constraint-edit") {
     constraint_edit(argv[2], argv[3]);
     std::cout << "PASS native VRM 1.0 constraint authoring\n";
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--constraint-xr-edit") {
+    constraint_xr_edit(argv[2], argv[3]);
+    std::cout << "PASS native OpenXR VRM 1.0 constraint authoring\n";
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-constraint") {
+    verify_spatial_constraint(argv[2], argv[3]);
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

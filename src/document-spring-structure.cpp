@@ -18,7 +18,7 @@ bool Document::vrm_spring_structure_source_matches_locked() const {
 
 bool Document::vrm_spring_structure_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::SpringStructureBegin)
-    return state_.can_edit_vrm1_spring_structure && !state_.vrm_spring_settings && !state_.vrm_spring_structure &&
+    return state_.can_edit_vrm1_spring_structure && !state_.vrm_authoring() &&
         !stopping_.load() && !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   return vrm_spring_structure_source_matches_locked() && !state_.asset_busy && state_.vrm_spring_structure->enabled(command);
@@ -51,7 +51,7 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
   }
   if (command == SpatialCommand::SpringStructureApply) {
     const auto view = state_.vrm_spring_structure;
-    apply_vrm_spring_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
+    apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
         "Edit VRM spring structure", [object = view->object, draft = view->draft](Scene &work, const auto &stop) {
           detail::replace_vrm1_springs(work, object, *draft, stop);
         });
@@ -59,7 +59,7 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
   }
 
   Transaction transaction(*this);
-  if (command == SpatialCommand::SpringStructureCancel) discard_vrm_spring_authoring_locked();
+  if (command == SpatialCommand::SpringStructureCancel) discard_vrm_authoring_locked();
   else {
     auto next = std::make_shared<detail::VrmSpringStructureView>(*state_.vrm_spring_structure);
     next->act(command);

@@ -167,7 +167,7 @@ target_sources(dome-sculpt-core PRIVATE src/mtoon-normal-raster.cpp)
 target_sources(dome-sculpt-core PRIVATE src/scene-bake-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
-target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp)
+target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-constraint-xr.cpp src/document-vrm-constraints.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
 target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
@@ -3622,6 +3622,16 @@ if(BUILD_TESTING)
   add_test(NAME vrm1-constraint-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-edit)
   set_tests_properties(vrm1-constraint-edit PROPERTIES FIXTURES_REQUIRED vrm1-constraint-scene TIMEOUT 90)
+  add_test(NAME vrm1-constraint-xr-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-xr-edit
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-xr-edit)
+  set_tests_properties(vrm1-constraint-xr-edit PROPERTIES FIXTURES_REQUIRED vrm1-constraint-scene TIMEOUT 90)
+  if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
+    add_test(NAME vrm1-constraint-edit-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm1-source-export-test>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-edit-openxr constraint)
+    set_tests_properties(vrm1-constraint-edit-openxr PROPERTIES FIXTURES_REQUIRED vrm1-constraint-scene TIMEOUT 280)
+  endif()
   add_test(NAME vrm1-constraint-projection COMMAND dome-sculpt-vrm1-source-export-test --constraint-projection
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/posed.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-projection)
   set_tests_properties(vrm1-constraint-projection PROPERTIES FIXTURES_REQUIRED vrm1-constraint-scene TIMEOUT 90)

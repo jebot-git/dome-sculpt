@@ -12,9 +12,12 @@ inline constexpr int vrm_spring_structure_page = 35;
 inline constexpr int vrm_spring_picker_page = 36;
 inline constexpr int vrm_spring_joints_page = 37;
 inline constexpr int vrm_spring_members_page = 38;
-inline constexpr int spatial_page_count = vrm_spring_members_page + 1;
-inline bool vrm_spring_authoring_page(int page) {
-  return page >= vrm_spring_settings_page && page <= vrm_spring_members_page;
+inline constexpr int vrm_constraint_page = 39;
+inline constexpr int vrm_constraint_picker_page = 40;
+inline constexpr int vrm_constraint_settings_page = 41;
+inline constexpr int spatial_page_count = vrm_constraint_settings_page + 1;
+inline bool vrm_authoring_page(int page) {
+  return page >= vrm_spring_settings_page && page <= vrm_constraint_settings_page;
 }
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
@@ -120,13 +123,22 @@ enum class SpatialCommand {
   SpringStructureLinks, SpringStructureCancel, SpringStructureRemove, SpringStructureCenter, SpringStructureApply,
   SpringStructureBack, SpringStructurePickPrevious, SpringStructurePickNext, SpringStructurePickEarlier,
   SpringStructurePickLater, SpringStructurePickSelect, SpringStructureJointInsert, SpringStructureJointRemove,
-  SpringStructureMemberToggle
+  SpringStructureMemberToggle,
+  ConstraintBegin, ConstraintPrevious, ConstraintNext, ConstraintAdd, ConstraintSource,
+  ConstraintRoll, ConstraintAim, ConstraintRotation, ConstraintSettings, ConstraintCancel,
+  ConstraintRemove, ConstraintRestore, ConstraintApply, ConstraintBack,
+  ConstraintPickPrevious, ConstraintPickNext, ConstraintPickEarlier, ConstraintPickLater,
+  ConstraintPickSelect, ConstraintPreviousAxis, ConstraintNextAxis,
+  ConstraintDecrease, ConstraintIncrease, ConstraintFine
 };
 inline bool vrm_spring_settings_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;
 }
 inline bool vrm_spring_structure_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringStructureBegin && command <= SpatialCommand::SpringStructureMemberToggle;
+}
+inline bool vrm_constraint_command(SpatialCommand command) {
+  return command >= SpatialCommand::ConstraintBegin && command <= SpatialCommand::ConstraintFine;
 }
 inline bool avatar_attachment_command(SpatialCommand c) {
   return c >= SpatialCommand::AttachBoneBegin && c <= SpatialCommand::AttachBoneApply;

@@ -4513,9 +4513,18 @@ constraints on retained source nodes, including source, axis and weight.
 The worker checks the graph before accepting a single undoable edit.
 Native persistence retains the source and compatible spring edits, and
 both VRM export modes remap the accepted constraints onto emitted source
-nodes. OpenXR constraint controls, authoring new endpoint nodes and broader
-asset and hardware qualification remain open.
+nodes. Authoring new endpoint nodes and broader asset and hardware
+qualification remain open.
 [VRM node constraint authoring evidence](validation/vrm1-constraint-edit-20261205.json)
+
+OpenXR adds and removes constraints using original source and destination
+nodes, edits type, axis and weight, rebinds sources and restores the
+imported graph. Controller drafts are immutable from the renderer, consume
+concurrent history actions and discard on focus or owner tracking loss.
+Save keeps an open draft and serializes the accepted project. Apply yields
+one undoable worker edit and passes the graph to both VRM export modes.
+Physical headset and stylus acceptance remain open.
+[OpenXR node constraint authoring evidence](validation/vrm1-constraint-xr-20261205.json)
 
 Projected Bake uses evaluated constraint geometry for eligible donors,
 recipients and explicit cages. Freehand retopology uses the evaluated

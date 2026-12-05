@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive native spring authoring through the OpenXR loader and synthetic controllers."""
+"""Drive native avatar authoring through the OpenXR loader with synthetic controllers."""
 import json
 from pathlib import Path
 import signal
@@ -17,20 +17,22 @@ def check(value, label):
 
 signal.pthread_sigmask(signal.SIG_SETMASK, [])
 app, runtime, helper, source, output = (Path(arg).resolve() for arg in sys.argv[1:6])
-structure = len(sys.argv) > 6 and sys.argv[6] == 'structure'
-feature = 'structure' if structure else 'settings'
-frames_to_render = '158' if structure else '86'
-edit_frame, closed_frame = ('137', '152') if structure else ('47', '80')
+feature = sys.argv[6] if len(sys.argv) > 6 else 'settings'
+report_key, frames_to_render, edit_frame, closed_frame = {
+    'settings': ('spring_settings', '86', '47', '80'),
+    'structure': ('spring_structure', '158', '137', '152'),
+    'constraint': ('constraint', '112', '83', '106'),
+}[feature]
 for mode in ('cancel', 'apply'):
     directory = output / mode
     directory.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='dome-spring-xr-') as home:
+    with tempfile.TemporaryDirectory(prefix='dome-avatar-xr-') as home:
         manifest = Path(home) / 'runtime.json'
         manifest.write_text(json.dumps({'file_format_version': '1.0.0', 'runtime': {'library_path': str(runtime)}}))
         saved = directory / 'saved.dsculpt'
         report = directory / 'runtime.json'
         env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest),
-               'DOME_XR_FIXTURE_SPRING_' + feature.upper(): mode, 'DOME_XR_FIXTURE_PBR_VIEW': '1',
+               'DOME_XR_FIXTURE_' + report_key.upper(): mode, 'DOME_XR_FIXTURE_PBR_VIEW': '1',
                'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
                'XDG_CONFIG_HOME': home + '/config', 'XDG_STATE_HOME': home + '/state'}
         with (directory / 'application.log').open('w') as stream:
@@ -40,15 +42,15 @@ for mode in ('cancel', 'apply'):
         check(hardware_renderer(state), mode + ' uses hardware OpenGL')
         check(state['acquires'] == state['image_waits'] == state['releases'] > 0,
               mode + ' keeps both swapchains balanced')
-        frames = state[f'spring_{feature}_images']
+        frames = state[f'{report_key}_images']
         for eye in ('0', '1'):
             baseline, opened, edited, closed = (frames[frame][eye] for frame in ('6', '29', edit_frame, closed_frame))
             check(opened['opaque'] > baseline['opaque'] + 1000 and edited['opaque'] > baseline['opaque'] + 1000
                   and opened['hash'] != edited['hash'],
-                  f'{mode} eye {eye} renders the opened and edited spring panel')
+                  f'{mode} eye {eye} renders the opened and edited authoring panel')
             check(baseline == closed, f'{mode} eye {eye} returns to the authored viewport')
         if mode == 'cancel':
             check(saved.read_bytes() == source.read_bytes(), 'Cancel and ordered Save preserve the source exactly')
         else:
-            subprocess.run([str(helper), f'--verify-xr-spring-{feature}', str(source), str(saved)],
+            subprocess.run([str(helper), f'--verify-xr-{report_key.replace("_", "-")}', str(source), str(saved)],
                            env=env, timeout=30, check=True)

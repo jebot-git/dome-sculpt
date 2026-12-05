@@ -29,7 +29,7 @@ void Document::cancel_asset_work_locked(){
 }
 void Document::cancel_background_work_locked(){
   if(state_.expressions)end_expression_preview_locked(false);
-  if(state_.vrm_spring_settings||state_.vrm_spring_structure)discard_vrm_spring_authoring_locked();
+  if(state_.vrm_authoring())discard_vrm_authoring_locked();
   cancel_asset_work_locked();
   for(const auto &work:exports_)if(work && work->cancel())
     state_.message="Cancelling background work...";

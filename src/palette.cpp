@@ -15,6 +15,7 @@
 #include "source-rigid-pose.hpp"
 #include "vrm1-spring-settings.hpp"
 #include "vrm1-spring-structure-xr.hpp"
+#include "vrm1-constraint-xr.hpp"
 namespace dome {
 namespace {
 GLuint shader(GLenum kind, const char *text) {
@@ -479,6 +480,11 @@ void SpatialPalette::raster(const EditorState &s) {
       if (s.menu_page == vrm_spring_members_page && sector == 4 && s.vrm_spring_structure->option_count())
         return s.vrm_spring_structure->member_selected();
     }
+    if (s.vrm_constraints) {
+      if (s.menu_page == vrm_constraint_page && sector >= 4 && sector <= 6)
+        if (const auto *entry = s.vrm_constraints->current()) return int(entry->kind) == sector - 4;
+      if (s.menu_page == vrm_constraint_settings_page && sector == 6) return s.vrm_constraints->fine;
+    }
     if (s.menu_page == 0 && sector < 4)
       return int(s.tool) == sector;
     if (s.menu_page == 1 && current != s.objects.end()) {
@@ -521,7 +527,7 @@ void SpatialPalette::raster(const EditorState &s) {
   const auto &labels = spatial_labels(s.menu_page);
   constexpr float pi = 3.14159265358979323846f;
   for (int i = 0; i < 12; ++i) {
-    if ((s.menu_page == avatar_attachment_page || vrm_spring_authoring_page(s.menu_page)) && !*labels[i]) continue;
+    if ((s.menu_page == avatar_attachment_page || vrm_authoring_page(s.menu_page)) && !*labels[i]) continue;
     float a = i * pi / 6;
     int x = int(320 + 220 * std::cos(a)) * unit_,
         y = int(320 - 220 * std::sin(a)) * unit_;
@@ -584,7 +590,7 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(mx + 2 * unit_, my + 2 * unit_, 4 * unit_, 4 * unit_, label_color);
     }
   }
-  if (!vrm_spring_authoring_page(s.menu_page) && s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
+  if (!vrm_authoring_page(s.menu_page) && s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
     text(320 * unit_, 295 * unit_, "Stick to choose", fg);
     text(320 * unit_, 320 * unit_, "Press to confirm", fg);
   }
@@ -620,6 +626,8 @@ void SpatialPalette::raster(const EditorState &s) {
                                         : "Dome Sculpt";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
     page = "VRM spring structure";
+  if (s.menu_page >= vrm_constraint_page && s.menu_page <= vrm_constraint_settings_page)
+    page = "VRM node constraints";
   text(320 * unit_, 345 * unit_, page, fg);
   if (s.menu_page == vrm_spring_settings_page && s.vrm_spring_settings) {
     const auto &view = *s.vrm_spring_settings;
@@ -630,12 +638,15 @@ void SpatialPalette::raster(const EditorState &s) {
     text(320 * unit_, 320 * unit_, std::to_string(view.target + 1) + " / " + std::to_string(view.catalog->size()) +
         (view.changes.empty() ? "" : "  ·  Draft edited"), fg);
   }
-  if (s.vrm_spring_structure && s.menu_page == s.vrm_spring_structure->page) {
-    const auto lines = s.vrm_spring_structure->display();
+  const auto draw_draft = [&](const std::array<std::string, 3> &lines) {
     text(320 * unit_, 264 * unit_, lines[0], fg, 340 * unit_);
     text(320 * unit_, 294 * unit_, lines[1], accent, 340 * unit_);
     text(320 * unit_, 320 * unit_, lines[2], fg, 340 * unit_);
-  }
+  };
+  if (s.vrm_spring_structure && s.menu_page == s.vrm_spring_structure->page)
+    draw_draft(s.vrm_spring_structure->display());
+  if (s.vrm_constraints && s.menu_page == s.vrm_constraints->page)
+    draw_draft(s.vrm_constraints->display());
   auto active = std::find_if(s.objects.begin(), s.objects.end(),
                              [&](auto &o) { return o.id == s.active_object; });
   if(s.menu_page==31){const auto set=std::find_if(s.texture_sets.begin(),s.texture_sets.end(),[&](const auto&v){return v.id==s.active_texture_set;});text(320*unit_,280*unit_,"Set "+std::to_string(s.active_texture_set)+": "+(set==s.texture_sets.end()?std::string{}:set->name),fg);text(320*unit_,312*unit_,std::to_string(s.texture_faces.size())+" faces / "+(set==s.texture_sets.end()?std::string{}:std::to_string(set->resolution)+" px / ")+(s.texture_face_select?"Picking faces":"Paint selected set"),fg);}
