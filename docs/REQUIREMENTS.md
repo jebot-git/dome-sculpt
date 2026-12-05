@@ -4508,9 +4508,13 @@ thumbnail or import a PNG or JPEG from disk. VRM 1.0 thumbnails must be
 square. Each instance has its own immutable authored metadata and thumbnail
 bytes alongside the original source and opaque fields. The edit participates
 in Undo, native Save, Cold Open, native append, and Standard and Editable
-VRM export. Native XR metadata entry remains open.
+VRM export. The OpenXR Avatar metadata page edits the same fields through a
+ray and joystick keyboard, value selectors and an image path entry. Synthetic
+controller evidence covers Unicode, ownership, cancellation and ordered Save.
+Physical headset and stylus usability remain open.
 [VRM 0.0 metadata evidence](validation/vrm0-meta-edit-20261205.json) · [VRM 1.0 metadata evidence](validation/vrm1-meta-edit-20261205.json)
 [Imported thumbnail evidence](validation/vrm-thumbnail-20261205.json)
+[OpenXR metadata evidence](validation/vrm-metadata-xr-20261205.json)
 
 Standard and Editable VRM 1.0 carry spring chains and node constraints through
 native source-rig rest edits. Consumers initialize segment lengths from the

@@ -32,6 +32,7 @@
 namespace dome {
 namespace detail { struct VrmSpringSettingsView; struct VrmSpringStructureView; struct VrmViewSettingsView; }
 namespace detail { struct VrmConstraintView; }
+namespace detail { struct VrmMetaView; }
 namespace detail {class SculptSceneChunks;}
 class MaterialSurfaceQuery;
 namespace detail {class TextureSetRangeProof;class TextureSetStrokeLease;class KeyMaterialPreview;}
@@ -211,7 +212,10 @@ struct EditorState {
   std::shared_ptr<const detail::VrmSpringStructureView> vrm_spring_structure;
   std::shared_ptr<const detail::VrmConstraintView> vrm_constraints;
   std::shared_ptr<const detail::VrmViewSettingsView> vrm_view_settings;
-  bool vrm_authoring() const { return vrm_spring_settings || vrm_spring_structure || vrm_constraints || vrm_view_settings; }
+  std::shared_ptr<const detail::VrmMetaView> vrm_metadata;
+  bool vrm_authoring() const {
+    return vrm_spring_settings || vrm_spring_structure || vrm_constraints || vrm_view_settings || vrm_metadata;
+  }
   uint64_t view_epoch = 1;
   std::shared_ptr<const RigFitView> rig_fit;
   std::shared_ptr<const VrmExpressionView> expressions;
@@ -556,6 +560,9 @@ private:
   bool vrm_view_source_matches_locked() const;
   bool vrm_view_command_enabled_locked(SpatialCommand) const;
   void vrm_view_command_locked(SpatialCommand, const CanvasTransform *head = nullptr);
+  bool vrm_meta_source_matches_locked() const;
+  bool vrm_meta_command_enabled_locked(SpatialCommand) const;
+  void vrm_meta_command_locked(SpatialCommand, const CanvasTransform *head = nullptr);
   void discard_vrm_authoring_locked();
   void apply_vrm_authoring_locked(AssetSource, const char *label, SceneOperation);
   bool process_vrm_authoring_spatial_locked(const SpatialFrame &);

@@ -21,6 +21,7 @@
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm-meta-edit.hpp"
+#include "vrm-meta-xr-fixture.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-structure.hpp"
 #include "vrm1-spring-structure-xr.hpp"
@@ -2330,6 +2331,7 @@ void metadata_edit(const std::filesystem::path &out) {
   }
   apply(amended);
   check(ready() && doc.copy_scene().encode() == archive, "Selecting an original image replaces the imported thumbnail");
+  vrm_meta_fixture::exercise(doc, out / "original.dsculpt", false, check);
 }
 
 void view_edit(const std::filesystem::path &out) {

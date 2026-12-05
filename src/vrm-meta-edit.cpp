@@ -5,6 +5,7 @@
 #include "dome/scene.hpp"
 #include "native-read-scope.hpp"
 #include "source-rest-graph.hpp"
+#include "vrm-meta-fields.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include <algorithm>
@@ -19,14 +20,6 @@ namespace {
 using J = nlohmann::json;
 using Model = std::shared_ptr<const CreatorSourceModel>;
 constexpr size_t metadata_limit = 16 * 1024 * 1024;
-constexpr std::string_view legacy_editable[] = {"title", "version", "author", "contactInformation", "reference", "texture",
-    "allowedUserName", "violentUssageName", "sexualUssageName", "commercialUssageName", "otherPermissionUrl",
-    "licenseName", "otherLicenseUrl"};
-constexpr std::string_view modern_editable[] = {"name", "version", "authors", "copyrightInformation",
-    "contactInformation", "references", "thirdPartyLicenses", "thumbnailImage", "licenseUrl",
-    "otherLicenseUrl", "avatarPermission", "allowExcessivelyViolentUsage", "allowExcessivelySexualUsage",
-    "commercialUsage", "allowPoliticalOrReligiousUsage", "allowAntisocialOrHateUsage", "creditNotation",
-    "allowRedistribution", "modification"};
 
 void stop(const std::function<bool()> &cancelled) {
   if (cancelled && cancelled()) throw std::runtime_error("VRM metadata edit cancelled");
@@ -78,14 +71,13 @@ std::shared_ptr<const VrmMetaEdit> prepare(const Model &model, const J &value,
   if (!imported_thumbnail && value == base) return {};
   const auto &asset = *model->asset;
   const bool legacy = asset.avatar_version == ImportedAvatarVersion::Vrm0;
-  const auto editable = legacy ? std::span<const std::string_view>(legacy_editable)
-                               : std::span<const std::string_view>(modern_editable);
+  const auto editable = vrm_meta_fields(legacy);
   if (legacy) validate_vrm0_meta(value, asset.textures.size(), cancelled);
   else validate_vrm1_meta(value, asset.images.size(), cancelled);
   for (const auto &[before, after] : {std::pair{&base, &value}, std::pair{&value, &base}}) {
     for (const auto &[key, field] : before->items()) {
       stop(cancelled);
-      if (std::ranges::find(editable, std::string_view(key)) != std::end(editable)) continue;
+      if (std::ranges::find(editable, key, &VrmMetaField::key) != editable.end()) continue;
       if (!after->contains(key) || after->at(key) != field)
         throw std::invalid_argument("Original VRM metadata extensions and unrecognized fields must be retained");
     }

@@ -171,6 +171,7 @@ target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-co
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp
   src/vrm0-view.cpp src/vrm0-curve.cpp src/vrm-meta-edit.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-xr.cpp src/document-vrm-view.cpp)
+target_sources(dome-sculpt-core PRIVATE src/vrm-meta-xr.cpp src/document-vrm-meta.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
 target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
@@ -3683,6 +3684,7 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-edit)
   add_test(NAME vrm1-meta-edit COMMAND dome-sculpt-vrm1-source-export-test --meta-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-meta-edit)
+  set_tests_properties(vrm1-meta-edit PROPERTIES FIXTURES_SETUP vrm1-meta-scene)
   set_tests_properties(vrm1-view-edit PROPERTIES FIXTURES_SETUP vrm1-view-scene)
   add_test(NAME vrm1-view-xr-edit COMMAND dome-sculpt-vrm1-source-export-test --view-xr-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-edit/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-xr-edit)
@@ -3697,6 +3699,11 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-preview)
   set_tests_properties(vrm1-gaze-preview PROPERTIES FIXTURES_SETUP vrm1-gaze-scene)
   if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
+    add_test(NAME vrm1-meta-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm-meta-openxr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-native-authoring-inspect>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-meta-edit/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-meta-openxr)
+    set_tests_properties(vrm1-meta-openxr PROPERTIES FIXTURES_REQUIRED vrm1-meta-scene TIMEOUT 280)
     add_test(NAME vrm1-view-edit-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm1-source-export-test>

@@ -4,6 +4,7 @@
 #include "dome/document.hpp"
 #include "ui-conventions.hpp"
 #include "vrm-meta-edit.hpp"
+#include "vrm-meta-fields.hpp"
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_File_Chooser.H>
@@ -66,25 +67,25 @@ public:
     auto *scroll = new Fl_Scroll(12, 12, width - 24, height - 2 * row - 12);
     scroll->type(Fl_Scroll::VERTICAL_ALWAYS);
     scroll->begin();
-    text(legacy_ ? "title" : "name", legacy_ ? "Title" : "Name", true);
-    text("version", "Version");
-    if (legacy_) {
-      text("author", "Author", true);
-      text("contactInformation", "Contact");
-      text("reference", "Reference", false, 3);
-      text("otherPermissionUrl", "Other permissions URL");
-    } else {
-      text("authors", "Authors", true, 3, true);
-      text("copyrightInformation", "Copyright");
-      text("contactInformation", "Contact");
-      text("references", "References", false, 3, true);
-      text("thirdPartyLicenses", "Third-party licenses", false, 3);
-      text("licenseUrl", "VRM license URL", true);
+    using Kind = detail::VrmMetaKind;
+    for (const auto &field : detail::vrm_meta_fields(legacy_)) {
+      switch (field.kind) {
+      case Kind::Thumbnail: add_thumbnail(); break;
+      case Kind::Flag: choice(field.key, field.label, {false, true}, {"No", "Yes"}); break;
+      case Kind::Choice: {
+        std::vector<J> values;
+        std::vector<const char *> labels;
+        for (const auto &option : field.options) {
+          values.emplace_back(option.value);
+          labels.push_back(option.label);
+        }
+        choice(field.key, field.label, std::move(values), std::move(labels), !field.required);
+        break;
+      }
+      case Kind::Text:
+      case Kind::Lines: text(field.key, field.label, field.required, field.rows, field.kind == Kind::Lines); break;
+      }
     }
-    text("otherLicenseUrl", "Other license URL");
-    add_thumbnail();
-    if (legacy_) add_legacy_usage();
-    else add_modern_usage();
     scroll->end();
     end();
     status_.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
@@ -153,34 +154,7 @@ private:
     thumbnail_->value(pending_index_);
   }
 
-  void add_legacy_usage() {
-    choice("allowedUserName", "Avatar use", {"OnlyAuthor", "ExplicitlyLicensedPerson", "Everyone"},
-           {"Author only", "Separately licensed users", "Everyone"});
-    choice("violentUssageName", "Violent content", {"Disallow", "Allow"}, {"Disallow", "Allow"});
-    choice("sexualUssageName", "Sexual content", {"Disallow", "Allow"}, {"Disallow", "Allow"});
-    choice("commercialUssageName", "Commercial use", {"Disallow", "Allow"}, {"Disallow", "Allow"});
-    choice("licenseName", "License", {"Redistribution_Prohibited", "CC0", "CC_BY", "CC_BY_NC", "CC_BY_SA",
-               "CC_BY_NC_SA", "CC_BY_ND", "CC_BY_NC_ND", "Other"},
-           {"Redistribution prohibited", "CC0", "CC BY", "CC BY-NC", "CC BY-SA", "CC BY-NC-SA",
-               "CC BY-ND", "CC BY-NC-ND", "Other"}, false);
-  }
-
-  void add_modern_usage() {
-    choice("avatarPermission", "Avatar use", {"onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"},
-           {"Author only", "Separately licensed users", "Everyone"});
-    choice("commercialUsage", "Commercial use", {"personalNonProfit", "personalProfit", "corporation"},
-           {"Personal nonprofit", "Personal profit", "Corporations"});
-    choice("creditNotation", "Credit", {"required", "unnecessary"}, {"Required", "Optional"});
-    choice("modification", "Modification", {"prohibited", "allowModification", "allowModificationRedistribution"},
-           {"Prohibited", "Allowed", "Allow redistribution of edits"});
-    flag("allowRedistribution", "Redistribution");
-    flag("allowExcessivelyViolentUsage", "Violent content");
-    flag("allowExcessivelySexualUsage", "Sexual content");
-    flag("allowPoliticalOrReligiousUsage", "Political or religious use");
-    flag("allowAntisocialOrHateUsage", "Antisocial or hate content");
-  }
-
-  void text(const char *key, const char *label, bool required = false, int rows = 1, bool list = false) {
+  void text(const char *key, const char *label, bool required, int rows, bool list) {
     Fl_Input_ *widget = rows == 1
         ? static_cast<Fl_Input_ *>(new Fl_Input(left_, y_, wide_, row_ - 8, label))
         : static_cast<Fl_Input_ *>(new Fl_Multiline_Input(left_, y_, wide_, row_ * rows - 8, label));
@@ -190,15 +164,13 @@ private:
   }
 
   void choice(const char *key, const char *label, std::vector<J> values,
-              std::initializer_list<const char *> options, bool optional = true) {
+              std::vector<const char *> options, bool optional = true) {
     auto *widget = new Fl_Choice(left_, y_, wide_, row_ - 8, label);
     if (optional) widget->add("Default");
     for (const auto *option : options) widget->add(option);
     choices_.push_back({key, widget, std::move(values), optional});
     y_ += row_;
   }
-
-  void flag(const char *key, const char *label) { choice(key, label, {false, true}, {"No", "Yes"}); }
 
   void refresh(bool imported) {
     for (const auto &[key, widget, required, list] : texts_) {

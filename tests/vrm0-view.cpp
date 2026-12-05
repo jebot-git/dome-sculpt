@@ -10,6 +10,7 @@
 #include "vrm0-curve.hpp"
 #include "vrm0-view.hpp"
 #include "vrm-meta-edit.hpp"
+#include "vrm-meta-xr-fixture.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-view-edit.hpp"
 #include "vrm1-view-xr.hpp"
@@ -460,6 +461,7 @@ void author_meta(Source &source, const std::filesystem::path &out) {
       check(native && native->encode() == uploaded_subset, "Editable VRM 0.0 retains the independent thumbnail owner");
     }
   }
+  vrm_meta_fixture::exercise(doc, out / "original.dsculpt", true, check);
 }
 
 void author_creator_meta(const std::filesystem::path &out) {

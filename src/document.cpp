@@ -640,7 +640,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
   if ((state_.vrm_spring_settings && (!spring_idle || !vrm_spring_settings_source_matches_locked())) ||
       (state_.vrm_spring_structure && (!spring_idle || !vrm_spring_structure_source_matches_locked())) ||
       (state_.vrm_constraints && (!spring_idle || !vrm_constraint_source_matches_locked())) ||
-      (state_.vrm_view_settings && (!spring_idle || !vrm_view_source_matches_locked())))
+      (state_.vrm_view_settings && (!spring_idle || !vrm_view_source_matches_locked())) ||
+      (state_.vrm_metadata && (!spring_idle || !vrm_meta_source_matches_locked())))
     discard_vrm_authoring_locked();
   const bool vrm_authoring = state_.vrm_authoring();
   const auto original_avatar = spring_idle && !vrm_authoring && !state_.spring_preview_instance
@@ -1781,6 +1782,10 @@ void Document::process_locked(const SpatialFrame &incoming) {
     }
     if (vrm_view_command(*c)) {
       vrm_view_command_locked(*c, &f.head);
+      return;
+    }
+    if (vrm_meta_command(*c)) {
+      vrm_meta_command_locked(*c, &f.head);
       return;
     }
     if (vrm_spring_settings_command(*c)) {
@@ -3555,6 +3560,7 @@ void Document::control_event_locked(VrControlEvent event) {
 }
 
 bool Document::command_enabled_locked(SpatialCommand command) const {
+  if (vrm_meta_command(command)) return vrm_meta_command_enabled_locked(command);
   if (vrm_view_command(command)) return vrm_view_command_enabled_locked(command);
   if (vrm_spring_settings_command(command)) return vrm_spring_settings_command_enabled_locked(command);
   if (vrm_spring_structure_command(command)) return vrm_spring_structure_command_enabled_locked(command);
@@ -3813,9 +3819,11 @@ void Document::command_locked(SpatialCommand command) {
   if (vrm_spring_structure_command(command)) { vrm_spring_structure_command_locked(command); return; }
   if (vrm_constraint_command(command)) { vrm_constraint_command_locked(command); return; }
   if (vrm_view_command(command)) { vrm_view_command_locked(command); return; }
+  if (vrm_meta_command(command)) { vrm_meta_command_locked(command); return; }
   if (state_.vrm_authoring()) {
     if (command == SpatialCommand::CancelWork) {
-      if (state_.vrm_view_settings) vrm_view_command_locked(SpatialCommand::VrmViewCancel);
+      if (state_.vrm_metadata) vrm_meta_command_locked(SpatialCommand::VrmMetaCancel);
+      else if (state_.vrm_view_settings) vrm_view_command_locked(SpatialCommand::VrmViewCancel);
       else if (state_.vrm_constraints) vrm_constraint_command_locked(SpatialCommand::ConstraintCancel);
       else if (state_.vrm_spring_structure) vrm_spring_structure_command_locked(SpatialCommand::SpringStructureCancel);
       else vrm_spring_settings_command_locked(SpatialCommand::SpringSettingsCancel);

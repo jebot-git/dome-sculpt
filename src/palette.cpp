@@ -17,6 +17,8 @@
 #include "vrm1-spring-structure-xr.hpp"
 #include "vrm1-constraint-xr.hpp"
 #include "vrm1-view-xr.hpp"
+#include "vrm-meta-xr.hpp"
+#include "spatial-text-grid.hpp"
 namespace dome {
 namespace {
 GLuint shader(GLenum kind, const char *text) {
@@ -121,6 +123,25 @@ void SpatialPalette::raster(const EditorState &s) {
     rect(int(left*width_),int(top*height_),int(width*width_),int(height*height_),selected?accent:(s.light?Color{200,209,220,uint8_t(s.opacity)}:Color{55,65,80,uint8_t(s.opacity)}));
     text(int((left+width*.5f)*width_),int((top+height*.5f)*height_)+pixels_/3,label,disabled?Color{140,140,140,255}:fg,int(width*width_)-12*unit_);
   };
+  if (s.menu && s.menu_page == vrm_meta_keyboard_page && s.vrm_metadata) {
+    using namespace detail;
+    const auto &meta = *s.vrm_metadata;
+    const auto title = meta.entering_path ? "PNG or JPEG path" : meta.selected_field().label;
+    text(320 * unit_, 29 * unit_, title, fg);
+    text(320 * unit_, 66 * unit_, meta.keyboard_text(), accent);
+    if (!meta.error.empty()) text(320 * unit_, 106 * unit_, meta.error, fg);
+    else if (meta.entering_scalar) text(320 * unit_, 106 * unit_, "Hexadecimal Unicode code point", fg);
+    for (int key = 0; key < spatial_text_key_count; ++key) {
+      const auto label = meta.keyboard_label(key);
+      if (label.empty()) continue;
+      const auto action = SpatialCommand(int(SpatialCommand::VrmMetaKeyFirst) + key);
+      button(spatial_text_left + (key % spatial_text_columns) * spatial_text_cell_w,
+             spatial_text_top + (key / spatial_text_columns) * spatial_text_cell_h,
+             spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap,
+             label, key == s.menu_index, !meta.enabled(action));
+    }
+    return;
+  }
   if(!s.menu&&s.hierarchy_open){
     button(.02f,.02f,.30f,.08f,s.selection_mode?"Selection ON":"Selection OFF",s.selection_mode,!s.can_select_objects);
     button(.34f,.02f,.48f,.08f,s.selection_focus?"Unselected: ghosts":"All objects solid",s.selection_focus,!s.can_select_objects);
@@ -669,6 +690,7 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
   if (s.menu_page == vrm_additional_view_page) page = "View options";
+  if (s.menu_page == vrm_meta_page) page = "VRM metadata";
   if (vrm_view_page(s.menu_page)) page = "VRM view settings";
   if (s.menu_page == vrm_view_curve_page) page = "Gaze curve keys";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
@@ -696,6 +718,10 @@ void SpatialPalette::raster(const EditorState &s) {
     draw_draft(s.vrm_constraints->display());
   if (s.vrm_view_settings && s.menu_page == s.vrm_view_settings->page)
     draw_draft(s.vrm_view_settings->display());
+  if (s.vrm_metadata && s.menu_page == vrm_meta_page) {
+    const auto &meta = *s.vrm_metadata;
+    draw_draft({meta.selected_field().label, meta.value_label(), meta.error});
+  }
   auto active = std::find_if(s.objects.begin(), s.objects.end(),
                              [&](auto &o) { return o.id == s.active_object; });
   if(s.menu_page==31){const auto set=std::find_if(s.texture_sets.begin(),s.texture_sets.end(),[&](const auto&v){return v.id==s.active_texture_set;});text(320*unit_,280*unit_,"Set "+std::to_string(s.active_texture_set)+": "+(set==s.texture_sets.end()?std::string{}:set->name),fg);text(320*unit_,312*unit_,std::to_string(s.texture_faces.size())+" faces / "+(set==s.texture_sets.end()?std::string{}:std::to_string(set->resolution)+" px / ")+(s.texture_face_select?"Picking faces":"Paint selected set"),fg);}
@@ -829,6 +855,15 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     for (const auto &line : s.vrm_view_settings->display())
       signature += ":vrm-view:" + std::to_string(line.size()) + ":" + line;
     signature += s.vrm_view_settings->fine ? ":fine" : ":coarse";
+  }
+  if (s.vrm_metadata) {
+    const auto &meta = *s.vrm_metadata;
+    signature += ":vrm-meta:" + std::to_string(meta.field) + ":" + meta.error;
+    if (meta.page == vrm_meta_keyboard_page)
+      signature += ":" + std::to_string(meta.entering_path) + std::to_string(meta.entering_scalar) +
+          std::to_string(meta.keyboard_layout) + ":" + meta.keyboard_text() +
+          ":" + std::to_string(meta.cursor) + ":" + std::to_string(meta.buffer.size());
+    else signature += ":" + meta.value_label();
   }
   signature+=":control-domain:"+std::to_string(s.controls.minimum)+":"+std::to_string(s.controls.maximum)+":"+std::to_string(s.controls.components)+":"+std::to_string(s.controls.logarithmic);
   signature+=":selection:"+std::to_string(s.can_select_objects)+":"+std::to_string(s.selection_mode)+":"+std::to_string(s.selection_focus)+":"+std::to_string(s.menu)+":"+std::to_string(s.hierarchy_open)+":"+std::to_string(s.hierarchy_offset)+":"+std::to_string(s.hierarchy_hover[0])+":"+std::to_string(s.hierarchy_hover[1]);

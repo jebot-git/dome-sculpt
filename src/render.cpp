@@ -1611,7 +1611,9 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
       auto p = h.tracked.grip.position;
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
       line(p, p + axis, {.9f, .75f, .2f});
-      if ((state.controls.parameter != VrParameter::None || (!state.menu&&state.hierarchy_open)) && h.tracked.aimValid) {
+      if ((state.controls.parameter != VrParameter::None ||
+           (state.menu && state.menu_page == vrm_meta_keyboard_page) ||
+           (!state.menu && state.hierarchy_open)) && h.tracked.aimValid) {
         auto from = h.tracked.aim.position;
         const auto &panel=!state.menu&&state.hierarchy_open?state.hierarchy_panel:state.panel;
         auto hit = panel_ray(panel, h.tracked.aim);

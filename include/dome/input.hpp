@@ -21,13 +21,15 @@ inline constexpr int vrm_view_mesh_page = 44;
 inline constexpr int vrm_view_numbers_page = 45;
 inline constexpr int vrm_view_curve_page = 46;
 inline constexpr int vrm_spring_endpoint_page = 47;
-inline constexpr int spatial_page_count = vrm_spring_endpoint_page + 1;
+inline constexpr int vrm_meta_page = 48;
+inline constexpr int vrm_meta_keyboard_page = 49;
+inline constexpr int spatial_page_count = vrm_meta_keyboard_page + 1;
 inline bool vrm_view_page(int page) {
   return page >= vrm_view_settings_page && page <= vrm_view_curve_page;
 }
 inline bool vrm_authoring_page(int page) {
   return (page >= vrm_spring_settings_page && page <= vrm_constraint_settings_page) || vrm_view_page(page) ||
-      page == vrm_spring_endpoint_page;
+      page == vrm_spring_endpoint_page || page == vrm_meta_page || page == vrm_meta_keyboard_page;
 }
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
@@ -149,8 +151,14 @@ enum class SpatialCommand {
   VrmViewInherit, VrmViewAuto, VrmViewBoth, VrmViewThird, VrmViewFirst,
   VrmViewPreviousField, VrmViewNextField, VrmViewDecrease, VrmViewIncrease,
   VrmViewFine, VrmViewDefaultField, VrmViewBack,
-  VrmViewCurve, VrmViewCurveLinear, VrmViewPreviousKey, VrmViewNextKey, VrmViewInsertKey, VrmViewDeleteKey
+  VrmViewCurve, VrmViewCurveLinear, VrmViewPreviousKey, VrmViewNextKey, VrmViewInsertKey, VrmViewDeleteKey,
+  VrmMetaBegin, VrmMetaPrevious, VrmMetaNext, VrmMetaEdit, VrmMetaPreviousValue, VrmMetaNextValue,
+  VrmMetaBrowse, VrmMetaClear, VrmMetaCancel, VrmMetaRestore, VrmMetaSave, VrmMetaApply,
+  VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49
 };
+inline bool vrm_meta_command(SpatialCommand command) {
+  return command >= SpatialCommand::VrmMetaBegin && command <= SpatialCommand::VrmMetaKeyLast;
+}
 inline bool vrm_view_command(SpatialCommand command) {
   return command >= SpatialCommand::VrmViewBegin && command <= SpatialCommand::VrmViewDeleteKey;
 }

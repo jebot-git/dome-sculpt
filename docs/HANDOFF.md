@@ -12,6 +12,19 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+In OpenXR, **Materials → View options → More views → Avatar metadata**
+opens the selected avatar's metadata. Use **Previous field** and **Next
+field** to move between entries. **Edit text** opens a ray and joystick
+keyboard with cursor movement, multiline entry and **U+** hexadecimal Unicode
+input. Use **Previous value** and **Next value** for permissions, licenses,
+and embedded thumbnails. **Image file** accepts an absolute path or a path
+relative to the project directory. Unsaved projects use the home directory.
+The same native worker validates and captures the image. **Save project**
+writes accepted metadata while a draft is open. **Apply** records one undoable
+edit. Cancel, focus loss, tracking loss or a change of selected object
+discards the draft. Physical headset qualification remains open.
+[OpenXR metadata evidence](validation/vrm-metadata-xr-20261205.json)
+
 **Scene → VRM metadata** edits imported VRM 0.0 and 1.0 avatars and native
 VRoid creator avatars. Each form presents its format's identity, credits,
 license, and usage fields. Choose an embedded image or use **Browse** to
@@ -21,8 +34,7 @@ Apply records one undoable edit for the selected avatar instance. Native
 projects retain imported thumbnail bytes independently of the external file.
 Restore Source recovers the original metadata and thumbnail. Standard and
 Editable VRM keep the accepted fields and thumbnail. Editable VRM also
-retains the original source or creator recipe. Metadata authoring is
-available in FLTK.
+retains the original source or creator recipe.
 [VRM 0.0 metadata evidence](validation/vrm0-meta-edit-20261205.json) · [VRM 1.0 metadata evidence](validation/vrm1-meta-edit-20261205.json)
 [Imported thumbnail evidence](validation/vrm-thumbnail-20261205.json)
 

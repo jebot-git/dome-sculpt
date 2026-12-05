@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/input.hpp"
 #include "dome/uv.hpp"
+#include "spatial-text-grid.hpp"
 namespace dome {
 const std::array<const char *, 12> &spatial_labels(int page) {
+  static const std::array<const char *, 12> meta = {
+      "Previous field", "Next field", "Edit text", "Previous value", "Next value", "Image file",
+      "Clear", "", "Cancel", "Restore source", "Save project", "Apply"};
+  if (page == vrm_meta_page) return meta;
   static const std::array<const char *, 12> view_settings = {
       "Mesh visibility", "Head offset", "Horizontal inner", "Horizontal outer",
       "Vertical up", "Vertical down", "Look-at type", "Look-at settings", "Cancel", "Restore original", "Save", "Apply"};
@@ -66,7 +71,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   static const std::array<const char *,12> preview={"Authored","Core PBR","More views","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
   static const std::array<const char *,12> additional_views = {
-      "Look at viewer", "Toon preview", "First-person and look-at", "", "", "", "", "", "Back", "", "", ""};
+      "Look at viewer", "Toon preview", "First-person and look-at", "Avatar metadata", "", "", "", "", "Back", "", "", ""};
   if(page==vrm_additional_view_page)return additional_views;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -222,6 +227,8 @@ std::optional<VrParameter> spatial_parameter(int page, int sector) {
   return {};
 }
 std::optional<SpatialCommand> spatial_action(int page, int index) {
+  if (page == vrm_meta_page && index >= 0 && index < 12 && index != 7)
+    return SpatialCommand(int(SpatialCommand::VrmMetaPrevious) + index - (index > 7));
   if (vrm_view_page(page)) {
     if (index < 0 || index >= 12) return {};
     using C = SpatialCommand;
@@ -265,6 +272,7 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if(index==0)return SpatialCommand::PreviewVrmGaze;
     if(index==1)return SpatialCommand::PreviewToon;
     if(index==2)return SpatialCommand::VrmViewBegin;
+    if(index==3)return SpatialCommand::VrmMetaBegin;
     return {};
   }
   if(page==26){
@@ -752,7 +760,7 @@ void SpatialInput::update(const SpatialSample &s) {
       d.armed = true;
       // Released input may immediately update a retained radial highlight.
       // It still cannot activate a command or a guarded parameter gesture.
-      if(menu_&&parameter_==VrParameter::None&&device_==s.id&&
+      if(menu_&&page_!=vrm_meta_keyboard_page&&parameter_==VrParameter::None&&device_==s.id&&
          s.stick_x*s.stick_x+s.stick_y*s.stick_y>.25f){
         constexpr float pi=3.14159265358979323846f;
         float angle=std::atan2(s.stick_y,s.stick_x);
@@ -780,6 +788,32 @@ void SpatialInput::update(const SpatialSample &s) {
     }
     if (s.trigger || s.joystick_press)
       d.armed = false;
+    d.pressed = s.trigger;
+    return;
+  }
+  if (menu_ && page_ == vrm_meta_keyboard_page) {
+    using namespace detail;
+    static_assert(spatial_text_key_count == int(SpatialCommand::VrmMetaKeyLast) - int(SpatialCommand::VrmMetaKeyFirst) + 1);
+    const auto hit = s.panel_hit ? spatial_text_hit(s.panel_u, s.panel_v) : std::nullopt;
+    const auto axis = std::max(std::abs(s.stick_x), std::abs(s.stick_y));
+    if (axis < .3f) y_latch_ = 0;
+    if (hit) selected_ = *hit;
+    else if (!menu_press && axis > .65f && !y_latch_) {
+      y_latch_ = 1;
+      auto x = selected_ % spatial_text_columns, y = selected_ / spatial_text_columns;
+      if (std::abs(s.stick_x) >= std::abs(s.stick_y)) x += s.stick_x > 0 ? 1 : -1;
+      else y += s.stick_y < 0 ? 1 : -1;
+      selected_ = std::clamp(y, 0, spatial_text_rows - 1) * spatial_text_columns +
+                  std::clamp(x, 0, spatial_text_columns - 1);
+    }
+    if (menu_press || (hit && s.trigger && !d.pressed)) {
+      const auto action = SpatialCommand(int(SpatialCommand::VrmMetaKeyFirst) + selected_);
+      if (!allowed || allowed(action)) {
+        command_ = action;
+        command_device_ = s.id;
+        d.armed = false;
+      }
+    }
     d.pressed = s.trigger;
     return;
   }

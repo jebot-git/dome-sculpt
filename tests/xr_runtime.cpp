@@ -1,4 +1,5 @@
 #include "../include/dome/bake-distance.hpp"
+#include "../src/spatial-text-grid.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A deterministic OpenXR test runtime. It creates real GL swapchain images;
 // poses and actions are synthetic fixtures, never evidence of hardware
@@ -139,9 +140,25 @@ std::string_view vrm_view_settings_mode() {
   const auto *value = getenv("DOME_XR_FIXTURE_VRM_VIEW_SETTINGS");
   return value ? value : "";
 }
+std::string_view vrm_meta_mode() {
+  const auto *value = getenv("DOME_XR_FIXTURE_VRM_METADATA");
+  return value ? value : "";
+}
+int vrm_meta_key() {
+  constexpr std::array keys{46, 31, 13, 41, 47, 5, 6, 9, 7, 49, 49};
+  if (frame < 42 || frame > 82 || (frame - 42) % 4) return -1;
+  return keys.at((frame - 42) / 4);
+}
+int vrm_meta_sector() {
+  constexpr std::array sectors{9, 9, 2, 3, 2};
+  if (frame >= 12 && frame <= 38 && (frame - 12) % 6 <= 2)
+    return sectors.at((frame - 12) / 6);
+  if (frame >= 84 && frame <= 86) return vrm_meta_mode() == "accept" ? 11 : 8;
+  return -1;
+}
 bool vrm_authoring_fixture() {
   return !spring_settings_mode().empty() || !spring_structure_mode().empty() || !constraint_mode().empty() ||
-      !vrm_view_settings_mode().empty() || visibility_fixture() || head_camera_fixture() || gaze_fixture();
+      !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty() || visibility_fixture() || head_camera_fixture() || gaze_fixture();
 }
 constexpr std::array<int, 24> vrm_view_sectors{
     9, 9, 2, 2, 0, 7, 1, 4, 8, 6, 6, 1, 5, 1, 6, 4, 8, 3, 5, 1, 4, 8, 10, 11};
@@ -501,7 +518,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   for (int i = 0; i < 2; ++i) {
     const bool detailed = !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
-        head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty();
+        head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
     p[i].recommendedImageRectWidth = p[i].recommendedImageRectHeight = detailed ? 1024 : 320;
     p[i].maxImageRectWidth = p[i].maxImageRectHeight = 1024;
     p[i].recommendedSwapchainSampleCount = p[i].maxSwapchainSampleCount = 1;
@@ -619,8 +636,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       (legacy_curve_fixture() ? (frame == 47 || frame == 125 || frame == 156) :
        legacy_view_fixture() ? (frame == 36 || frame == 113 || frame == 132) :
        (frame == 36 || frame == 137 || frame == 160)));
+  const bool meta_frame = !vrm_meta_mode().empty() && (frame == 6 || frame == 36 || frame == 40 || frame == 81 || frame == 92);
   if (spring_settings_frame || spring_structure_frame || constraint_frame || visibility_frame ||
-      head_camera_frame || gaze_frame || view_settings_frame) {
+      head_camera_frame || gaze_frame || view_settings_frame || meta_frame) {
     size_t opaque = 0, witness_pixels = 0, witness_x = 0;
     uint64_t hash = 14695981039346656037ull;
     for (size_t pixel = 0; pixel < bytes.size(); pixel += 4) {
@@ -634,7 +652,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         witness_x += (pixel / 4) % s->width;
       }
     }
-    auto &capture = report[view_settings_frame ? "vrm_view_settings_images" : gaze_frame ? "gaze_images"
+    auto &capture = report[meta_frame ? "vrm_metadata_images" : view_settings_frame ? "vrm_view_settings_images" : gaze_frame ? "gaze_images"
         : head_camera_frame ? "head_camera_images" : visibility_frame ? "visibility_images"
         : constraint_frame ? "constraint_images"
         : spring_settings_frame ? "spring_settings_images" : "spring_structure_images"]
@@ -1039,6 +1057,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!affine_weight_mode().empty())focus_at=affine_weight_mode()=="focus"?48:1000;
   if (!attachment_mode().empty()) focus_at = attachment_mode() == "focus" ? 47 : 1000;
   if (vrm_authoring_fixture()) focus_at = 1000;
+  if (vrm_meta_mode() == "focus") focus_at = 66;
   if (focus_frame >= focus_at && !lost) {
     lost = true;
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
@@ -1063,7 +1082,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
     e->referenceSpaceType=XR_REFERENCE_SPACE_TYPE_STAGE;e->changeTime=1000000000+(physical_frame+1)*18000000;
     e->poseValid=XR_TRUE;e->poseInPreviousSpace={{0,0,0,1},{0,0,0}};count("reference_changes");return XR_SUCCESS;
   }
-  if (attachment_mode().empty() && editable_avatar_mode().empty() && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && !pbr_preview_fixture() && !selection_fixture() && !mixed_skin() && (polygon_mode().empty()&&corner_uv_mode().empty()) && bake_policy_mode().empty() && procedural_mode().empty() && resolution_mode().empty() && retopo.empty() && mask_mode().empty() && cut_mode().empty() && frame >= 35 && !reference_event) {
+  if (vrm_meta_mode().empty() && attachment_mode().empty() && editable_avatar_mode().empty() && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && !pbr_preview_fixture() && !selection_fixture() && !mixed_skin() && (polygon_mode().empty()&&corner_uv_mode().empty()) && bake_policy_mode().empty() && procedural_mode().empty() && resolution_mode().empty() && retopo.empty() && mask_mode().empty() && cut_mode().empty() && frame >= 35 && !reference_event) {
     reference_event = true;
     auto e = reinterpret_cast<XrEventDataReferenceSpaceChangePending *>(out);
     e->type = XR_TYPE_EVENT_DATA_REFERENCE_SPACE_CHANGE_PENDING;
@@ -1248,6 +1267,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
     out->changedSinceLastSync = button;
     return XR_SUCCESS;
   }
+  if (!vrm_meta_mode().empty()) {
+    out->currentState = button && (frame == 8 || frame == 86 || (frame >= 14 && frame <= 38 && (frame - 14) % 6 == 0));
+    out->changedSinceLastSync = button;
+    return XR_SUCCESS;
+  }
   if (!spring_structure_mode().empty()) {
     out->currentState = button && spring_structure_click();
     out->changedSinceLastSync = button;
@@ -1387,6 +1411,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
                 (a->name == "tip_force" && ink());
   out->isActive = active;
   out->currentState = 0;
+  if (!vrm_meta_mode().empty() && right(p->subactionPath) && a->name == "paint_pressure" && vrm_meta_key() >= 0)
+    out->currentState = 1;
   if (vrm_authoring_fixture()) return XR_SUCCESS;
   if(!affine_weight_mode().empty()){
     if(right(p->subactionPath)&&a->name=="paint_pressure"&&frame>=46&&frame<=50)out->currentState=.8f;
@@ -1480,6 +1506,7 @@ FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
   auto a = reinterpret_cast<Action *>(p->action);
   if (vrm_authoring_fixture()) {
     const int sector = gaze_fixture() ? gaze_sector() : head_camera_fixture() ? head_camera_sector() : visibility_fixture() ? visibility_sector()
+        : !vrm_meta_mode().empty() ? vrm_meta_sector()
         : !vrm_view_settings_mode().empty() ? vrm_view_settings_sector()
         : !constraint_mode().empty() ? constraint_sector()
         : spring_structure_mode().empty() ? spring_settings_sector() : spring_structure_sector();
@@ -1752,6 +1779,20 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
   auto s = reinterpret_cast<Space *>(handle);
   p->locationFlags = XR_SPACE_LOCATION_POSITION_VALID_BIT |
                      XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+  if (!vrm_meta_mode().empty()) {
+    using namespace dome::detail;
+    p->pose.orientation = {0, 0, 0, 1};
+    p->pose.position = s->action ? XrVector3f{right(s->hand) ? 0.f : -.3f, 1.48f, -.48f}
+                                 : XrVector3f{0, 1.6f, 0};
+    if (s->action && right(s->hand) && s->action->name == "aim_pose") {
+      if (const auto key = vrm_meta_key(); key >= 0) {
+        const auto u = spatial_text_left + (key % spatial_text_columns + .5f) * spatial_text_cell_w;
+        const auto v = spatial_text_top + (key / spatial_text_columns + .5f) * spatial_text_cell_h;
+        p->pose.position = {(u - .5f) * .6f, 1.54f + (.5f - v) * .6f, -.4f};
+      }
+    }
+    return XR_SUCCESS;
+  }
   if(!canonical_conversion_mode().empty()){
     p->pose.orientation={0,0,0,1};p->pose.position=s->action?XrVector3f{right(s->hand)?0.f:-.3f,1.48f,-.48f}:XrVector3f{0,1.6f,0};
     if(s->action&&right(s->hand)&&s->action->name=="aim_pose"&&frame>=38&&frame<=42){

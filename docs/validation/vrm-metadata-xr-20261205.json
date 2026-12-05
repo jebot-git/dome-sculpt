@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "37c090d93ab808f252cbc67f1c90f125986e2be0",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "native": {
+    "release_regressions_passed": 14,
+    "tests": [
+      "vrm0-meta-edit",
+      "vrm1-meta-edit"
+    ],
+    "coverage": "The shared controller menu and two immutable document drafts cover legacy and modern VRM. The keyboard enters Unicode, edits a multiline author list, and moves the cursor across a Unicode scalar. The avatar accepts an embedded thumbnail or captures an external PNG from a project-relative path. Save preserves accepted state during editing. Back, focus loss, tracking loss and a selection change discard the appropriate draft. Apply, Undo, Redo, Cold Open and Restore Source preserve the original source and exact accepted data.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the modern test, metadata editor, controller input and document transaction units. LeakSanitizer suppressed 20,436 bytes across 13 Level Zero adapter allocations."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 12,
+    "coverage": "The canonical desktop metadata form retains field order, chooser cancellation, JPEG import, Undo, Redo, Standard VRM export and Restore Source with the shared field definitions."
+  },
+  "openxr": {
+    "hardware": "Intel Arc A770",
+    "test": "vrm1-meta-openxr",
+    "checks_passed": 13,
+    "frames_per_replay": 100,
+    "acquired_waited_released_each_per_replay": 172,
+    "coverage": "The native OpenXR loader uses synthetic controller tracking, stick, aim and trigger actions. Both eyes render the metadata form and keyboard. Apply saves the Unicode title. Cancel and the OpenXR focus transition preserve the original project.",
+    "physical_headset": false
+  },
+  "interoperability": {
+    "controller_authored_exports_validated": 2,
+    "official_schema_errors_per_export": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": {
+      "vrm0": 20,
+      "vrm1": 7
+    },
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the author names and imported images from both Editable VRMs. The VRM 1.0 fixture retains its original CC0 license URL, which the consumer accepts through its explicit license URL allowlist."
+  },
+  "sha256": {
+    "vrm0_editable": "41dbfeb3aeb786d3cbede3d132f54557b19fd7e9ef156dab521b330d8dabf28b",
+    "vrm1_editable": "372933a8697aa7b27ffadab73a3c49a03959e7651f374e02ebfa32350c4071ef"
+  },
+  "remaining": "Physical headset and stylus usability remain open."
+}

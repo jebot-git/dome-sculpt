@@ -9,6 +9,7 @@
 #include "vrm1-spring-structure-xr.hpp"
 #include "vrm1-constraint-xr.hpp"
 #include "vrm1-view-xr.hpp"
+#include "vrm-meta-xr.hpp"
 #include <nlohmann/json.hpp>
 
 namespace dome {
@@ -48,6 +49,7 @@ void Document::discard_vrm_authoring_locked() {
   state_.vrm_spring_structure.reset();
   state_.vrm_constraints.reset();
   state_.vrm_view_settings.reset();
+  state_.vrm_metadata.reset();
   if (vrm_authoring_page(input_.menu_page())) input_.cancel();
   state_.selection_release.fill(true);
   state_.selection_pressed.fill(true);
@@ -58,6 +60,7 @@ void Document::apply_vrm_authoring_locked(AssetSource source, const char *label,
   const auto structure = state_.vrm_spring_structure;
   const auto constraints = state_.vrm_constraints;
   const auto view = state_.vrm_view_settings;
+  const auto metadata = state_.vrm_metadata;
   auto input = input_;
   const auto pressed = state_.selection_pressed, release = state_.selection_release;
   discard_vrm_authoring_locked();
@@ -68,6 +71,7 @@ void Document::apply_vrm_authoring_locked(AssetSource source, const char *label,
     state_.vrm_spring_structure = structure;
     state_.vrm_constraints = constraints;
     state_.vrm_view_settings = view;
+    state_.vrm_metadata = metadata;
     state_.selection_pressed = pressed;
     state_.selection_release = release;
     throw;
@@ -148,10 +152,12 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
 
 bool Document::process_vrm_authoring_spatial_locked(const SpatialFrame &frame) {
   if (!state_.vrm_authoring()) return false;
-  const auto owner = state_.vrm_view_settings ? state_.vrm_view_settings->owner
+  const auto owner = state_.vrm_metadata ? state_.vrm_metadata->owner
+      : state_.vrm_view_settings ? state_.vrm_view_settings->owner
       : state_.vrm_constraints ? state_.vrm_constraints->owner
       : state_.vrm_spring_settings ? state_.vrm_spring_settings->owner : state_.vrm_spring_structure->owner;
-  const bool matches = state_.vrm_view_settings ? vrm_view_source_matches_locked()
+  const bool matches = state_.vrm_metadata ? vrm_meta_source_matches_locked()
+      : state_.vrm_view_settings ? vrm_view_source_matches_locked()
       : state_.vrm_constraints ? vrm_constraint_source_matches_locked()
       : state_.vrm_spring_settings ? vrm_spring_settings_source_matches_locked()
                                   : vrm_spring_structure_source_matches_locked();
@@ -176,10 +182,17 @@ bool Document::process_vrm_authoring_spatial_locked(const SpatialFrame &frame) {
   sample.trigger = hand.tracked.trigger > .02f;
   sample.joystick_press = hand.joystick;
   sample.kind = hand.kind;
+  if (input_.menu_page() == vrm_meta_keyboard_page && hand.tracked.aimValid)
+    if (const auto hit = panel_ray(state_.panel, hand.tracked.aim)) {
+      sample.panel_hit = true;
+      sample.panel_u = hit->u;
+      sample.panel_v = hit->v;
+    }
   input_.update(sample);
   state_.hands = frame.hands;
   if (const auto command = input_.take_command()) {
-    if (vrm_view_command(*command)) vrm_view_command_locked(*command);
+    if (vrm_meta_command(*command)) vrm_meta_command_locked(*command);
+    else if (vrm_view_command(*command)) vrm_view_command_locked(*command);
     else if (vrm_constraint_command(*command)) vrm_constraint_command_locked(*command);
     else if (vrm_spring_structure_command(*command)) vrm_spring_structure_command_locked(*command);
     else vrm_spring_settings_command_locked(*command);
