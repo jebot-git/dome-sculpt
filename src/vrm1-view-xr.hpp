@@ -10,6 +10,7 @@ namespace dome {
 struct ImportedAsset;
 namespace detail {
 enum class Vrm1FirstPerson;
+class Vrm0CurveEdit;
 
 struct VrmLookAtSettings {
   enum class Type { Default, Bone, Expression };
@@ -37,9 +38,12 @@ struct VrmViewSettingsView {
   bool restored = false, fine = false;
   VrmLookAtSettings original_look, look;
   std::map<uint32_t, Vrm1FirstPerson> visibility_edits;
+  std::array<std::shared_ptr<const Vrm0CurveEdit>,4> curve_edits{};
+  size_t curve_key = 0, curve_field = 0;
 
   const nlohmann::json &base() const;
   bool legacy() const;
+  bool supports_curve() const;
   Vrm1FirstPerson visibility() const;
   void update_base_visibility();
   bool modified() const;
@@ -48,6 +52,9 @@ struct VrmViewSettingsView {
   std::optional<bool> marked(SpatialCommand) const;
   std::array<std::string, 3> display() const;
   nlohmann::json applied(const std::function<bool()> &cancelled) const;
+
+private:
+  void curve_action(SpatialCommand);
 };
 
 VrmLookAtSettings read_vrm_look_at(const nlohmann::json &view, bool legacy = false);

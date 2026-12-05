@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "17870e6df9f40ed8b30499d7e3e0043fe8ad90f3",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "degree_map": "https://github.com/vrm-c/vrm-specification/blob/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.firstperson.degreemap.schema.json",
+    "legacy_curve_evaluation": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM/Runtime/LookAt/CurveMapper.cs"
+  },
+  "native": {
+    "test": "vrm0-curve-edit",
+    "checks_passed": 32,
+    "release_regressions_passed": 36,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the curve fixture, numeric and structural edits, view metadata, spatial input, gaze evaluation and document worker. LeakSanitizer suppressed 1248 bytes across nine Level Zero adapter allocations.",
+    "coverage": "A 16-step analytical sweep verifies value and derivative at a split of a quadratic Hermite segment. Sparse edits retain the exact typed scalars in untouched keys. An 8192-key curve expands with exact unchanged spans and cancellation. The editor distinguishes missing, empty and malformed curves. Coarse and fine controller actions update all four key fields. Save, Cancel, and focus loss leave the original scene exact. Apply creates one undoable edit, and the changed curve drives hardware-skinned gaze at the same viewer target. Both VRM 0.0 export modes carry the keys and opaque metadata. The editable file restores the complete native subset."
+  },
+  "openxr": {
+    "test": "vrm0-curve-edit-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 162,
+    "stereo_submissions_per_replay": 139,
+    "acquired_waited_released_each_per_replay": 278,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays visit the curve page and edit, insert and delete keys. An isolated visible source part keeps the stereo palette comparison independent of overlapping avatar surfaces. Both eyes return to the exact authored viewport. Saving in the draft writes the accepted scene byte for byte. The final project matches the native controller result for each replay.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 10,
+    "coverage": "The published universal menu opens a controller-authored project in the FLTK editor. The curve dialog revises the legacy keys. Ctrl+W discards the staged draft, untouched numeric metadata keeps its precision and universal Undo reproduces the original controller-authored project bytes."
+  },
+  "interop": {
+    "vrm0_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 30,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the Standard and Editable VRM files. The raw outer range keys include time 0.505, value 0.3, incoming tangent 1.1 and outgoing tangent 1.01. Three-vrm warns that it does not evaluate VRM 0.0 nonlinear curves. The native analytical and GPU fixtures cover their evaluation."
+  },
+  "sha256": {
+    "original_draft_save_and_restore": "ffca872d76a280492ccc60959049852d838c92bc5c8ff7debaa9716ef3d934e4",
+    "native_curve_edit": "efe4ac2d43ef7d00b1c83be71d676c55e158d2c1043f2cf46fc45552a2074908",
+    "openxr_original_and_cancelled": "2cdeb9bd3b5d8e26954f741d37b568fc744ae0c42e204adc12671a797059e168",
+    "openxr_applied": "e98170dbc5a09a220363a809cfd575669b1759c5b3bb8bad21a7e74ab6186d9e"
+  },
+  "remaining": "Physical headset and stylus usability, legacy spring authoring, additional material-expression adapters and broader GPU vendor validation."
+}

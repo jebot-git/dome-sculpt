@@ -539,6 +539,8 @@ void SpatialPalette::raster(const EditorState &s) {
   constexpr float pi = 3.14159265358979323846f;
   for (int i = 0; i < 12; ++i) {
     if ((s.menu_page == avatar_attachment_page || vrm_authoring_page(s.menu_page)) && !*labels[i]) continue;
+    if (s.menu_page == vrm_view_numbers_page && (i == 2 || i == 3) &&
+        (!s.vrm_view_settings || !s.vrm_view_settings->supports_curve())) continue;
     float a = i * pi / 6;
     int x = int(320 + 220 * std::cos(a)) * unit_,
         y = int(320 - 220 * std::sin(a)) * unit_;
@@ -641,6 +643,7 @@ void SpatialPalette::raster(const EditorState &s) {
                                         : "Dome Sculpt";
   if (s.menu_page == vrm_additional_view_page) page = "View options";
   if (vrm_view_page(s.menu_page)) page = "VRM view settings";
+  if (s.menu_page == vrm_view_curve_page) page = "Gaze curve keys";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
     page = "VRM spring structure";
   if (s.menu_page >= vrm_constraint_page && s.menu_page <= vrm_constraint_settings_page)

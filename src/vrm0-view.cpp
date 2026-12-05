@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm0-view.hpp"
+#include "vrm0-curve.hpp"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <numbers>
@@ -23,24 +24,20 @@ uint32_t head_node(const SourceRestGraph &graph, const J &avatar) {
 
 double curve_value(const J &curve, double t, const std::function<bool()> &cancelled) {
   if (curve.empty()) return 0;
-  if (curve.size() % 4) throw std::invalid_argument("VRM 0.0 gaze curves require time, value and two tangents per key");
-  struct Key { double time, value, in, out; };
-  std::vector<Key> keys;
-  keys.reserve(curve.size() / 4);
-  for (size_t i = 0; i < curve.size(); i += 4) {
-    if ((i & 1023) == 0 && cancelled && cancelled()) throw std::runtime_error("VRM gaze curve evaluation cancelled");
-    keys.push_back({curve[i].get<double>(), curve[i+1].get<double>(), curve[i+2].get<double>(), curve[i+3].get<double>()});
+  const auto count = vrm0_curve_key_count(&curve);
+  if (!count) throw std::invalid_argument("VRM 0.0 gaze curves require time, value and two tangents per key");
+  std::vector<Vrm0CurveKey> keys;
+  keys.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
+    if ((i & 255) == 0 && cancelled && cancelled()) throw std::runtime_error("VRM gaze curve evaluation cancelled");
+    keys.push_back(vrm0_curve_key(&curve,i));
   }
-  std::stable_sort(keys.begin(), keys.end(), [](const Key &a, const Key &b) { return a.time < b.time; });
-  if (t <= keys.front().time) return keys.front().value;
-  if (t >= keys.back().time) return keys.back().value;
-  const auto next = std::upper_bound(keys.begin(), keys.end(), t, [](double time, const Key &key) { return time < key.time; });
-  const auto &a = *(next - 1), &b = *next;
-  const double width = b.time - a.time;
-  const double s = (t - a.time) / width;
-  const double square = s * s, cube = square * s;
-  return (2*cube - 3*square + 1)*a.value + (cube - 2*square + s)*width*a.out +
-         (-2*cube + 3*square)*b.value + (cube - square)*width*b.in;
+  const auto time = [](const Vrm0CurveKey &key) { return key[0]; };
+  std::ranges::stable_sort(keys,{},time);
+  if (t <= time(keys.front())) return keys.front()[1];
+  if (t >= time(keys.back())) return keys.back()[1];
+  const auto next = std::ranges::upper_bound(keys,t,{},time);
+  return sample_vrm0_curve_segment(*(next - 1),*next,t).value;
 }
 }
 

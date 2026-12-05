@@ -10,11 +10,15 @@ const std::array<const char *, 12> &spatial_labels(int page) {
       "Previous mesh", "Next mesh", "Ten earlier", "Ten later", "Inherit", "Auto",
       "Both", "First person", "Back", "Third person", "Save", "Apply"};
   static const std::array<const char *, 12> view_numbers = {
-      "Previous field", "Next field", "", "", "Decrease", "Increase",
+      "Previous field", "Next field", "Curve keys", "Use linear", "Decrease", "Increase",
       "Fine steps", "Use default", "Back", "", "Save", "Apply"};
+  static const std::array<const char *, 12> view_curve = {
+      "Previous key", "Next key", "Previous field", "Next field", "Decrease", "Increase",
+      "Fine steps", "Insert key", "Back", "Delete key", "Save", "Apply"};
   if (page == vrm_view_settings_page) return view_settings;
   if (page == vrm_view_mesh_page) return view_mesh;
   if (page == vrm_view_numbers_page) return view_numbers;
+  if (page == vrm_view_curve_page) return view_curve;
   static const std::array<const char *, 12> attachment = {
       "Previous avatar", "Next avatar", "Previous bone", "Next bone", "", "",
       "", "", "Cancel", "", "Attach", ""};
@@ -224,11 +228,18 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
         C::VrmViewPreviousMesh, C::VrmViewNextMesh, C::VrmViewEarlierMesh, C::VrmViewLaterMesh,
         C::VrmViewInherit, C::VrmViewAuto, C::VrmViewBoth, C::VrmViewFirst,
         C::VrmViewBack, C::VrmViewThird, C::VrmViewSave, C::VrmViewApply};
+    static const std::array<C, 12> curve = {
+        C::VrmViewPreviousKey, C::VrmViewNextKey, C::VrmViewPreviousField, C::VrmViewNextField,
+        C::VrmViewDecrease, C::VrmViewIncrease, C::VrmViewFine, C::VrmViewInsertKey,
+        C::VrmViewBack, C::VrmViewDeleteKey, C::VrmViewSave, C::VrmViewApply};
     if (page == vrm_view_settings_page) return settings[index];
     if (page == vrm_view_mesh_page) return mesh[index];
+    if (page == vrm_view_curve_page) return curve[index];
     switch (index) {
     case 0: return C::VrmViewPreviousField;
     case 1: return C::VrmViewNextField;
+    case 2: return C::VrmViewCurve;
+    case 3: return C::VrmViewCurveLinear;
     case 4: return C::VrmViewDecrease;
     case 5: return C::VrmViewIncrease;
     case 6: return C::VrmViewFine;

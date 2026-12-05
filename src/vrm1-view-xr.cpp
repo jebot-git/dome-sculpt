@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-view-xr.hpp"
 #include "dome/import.hpp"
+#include "vrm0-curve.hpp"
 #include "vrm0-view.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-view-edit.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace dome::detail {
@@ -16,9 +18,14 @@ constexpr std::array visibility_labels{"Inherit (Auto)", "Auto", "Both", "Third 
 constexpr std::array type_labels{"Default (bone)", "Bone", "Expression"};
 constexpr std::array offset_labels{"X (m)", "Y (m)", "Z (m)"};
 constexpr std::array range_labels{"Horizontal inner", "Horizontal outer", "Vertical up", "Vertical down"};
+constexpr std::array curve_labels{"Time", "Value", "Incoming tangent", "Outgoing tangent"};
 
 bool look_changed(const VrmLookAtSettings &from, const VrmLookAtSettings &to) {
   return from.present != to.present || (to.present && from != to);
+}
+
+bool curves_changed(const VrmViewSettingsView &view) {
+  return std::ranges::any_of(view.curve_edits,[](const auto &edit) { return bool(edit); });
 }
 
 std::optional<Vrm1FirstPerson> policy(C command) {
@@ -61,6 +68,41 @@ void set_optional(J &object, const char *key, std::optional<double> value) {
   if (value) object[key] = *value;
   else object.erase(key);
 }
+
+const J *curve_source(const VrmViewSettingsView &view, size_t range) {
+  const auto &first = view.base().at("firstPerson");
+  const auto map = first.find(vrm0_look_at_ranges[range]);
+  if (map == first.end()) return nullptr;
+  const auto curve = map->find("curve");
+  return curve == map->end() ? nullptr : &*curve;
+}
+
+size_t curve_size(const VrmViewSettingsView &view) {
+  const auto index = size_t(view.range);
+  const auto &edit = view.curve_edits[index];
+  return edit ? edit->size() : vrm0_curve_key_count(curve_source(view,index));
+}
+
+double curve_field_value(const VrmViewSettingsView &view) {
+  const auto range = size_t(view.range);
+  const auto *source = curve_source(view,range);
+  const auto &edit = view.curve_edits[range];
+  const auto key = edit ? edit->key(source,view.curve_key) : vrm0_curve_key(source,view.curve_key);
+  return key[view.curve_field];
+}
+
+double curve_adjusted(const VrmViewSettingsView &view, bool increase) {
+  const auto value = curve_field_value(view);
+  const auto absolute = view.curve_field < 2 ? .05 : .10;
+  const auto factor = view.fine ? .1 : 1.;
+  const auto step = std::max(absolute,std::abs(value) * .01) * factor;
+  return std::clamp(value + (increase ? step : -step),-vrm0_curve_limit,vrm0_curve_limit);
+}
+
+size_t cycle(size_t cursor, size_t count, bool forward, size_t amount = 1) {
+  amount = std::min(amount, count - 1);
+  return (cursor + (forward ? amount : count - amount)) % count;
+}
 }
 
 VrmLookAtSettings read_vrm_look_at(const J &view, bool legacy) {
@@ -90,6 +132,7 @@ VrmLookAtSettings read_vrm_look_at(const J &view, bool legacy) {
 
 const J &VrmViewSettingsView::base() const { return restored ? *asset->vrm_view : *initial; }
 bool VrmViewSettingsView::legacy() const { return asset->avatar_version == ImportedAvatarVersion::Vrm0; }
+bool VrmViewSettingsView::supports_curve() const { return legacy() && range >= 0; }
 
 Vrm1FirstPerson VrmViewSettingsView::visibility() const {
   const auto node = meshes->at(mesh);
@@ -103,7 +146,7 @@ void VrmViewSettingsView::update_base_visibility() {
 
 bool VrmViewSettingsView::modified() const {
   return (restored && initial != asset->vrm_view) ||
-      !visibility_edits.empty() || look_changed(original_look, look);
+      !visibility_edits.empty() || look_changed(original_look, look) || curves_changed(*this);
 }
 
 bool VrmViewSettingsView::enabled(C command) const {
@@ -115,13 +158,28 @@ bool VrmViewSettingsView::enabled(C command) const {
     if (command == C::VrmViewToggle) return !legacy() || !asset->nodes.empty();
     if (command == C::VrmViewRestore)
       return (!restored && initial != asset->vrm_view) ||
-          !visibility_edits.empty() || look_changed(original_look, look);
+          !visibility_edits.empty() || look_changed(original_look, look) || curves_changed(*this);
     return look.present && command >= C::VrmViewOffset && command <= C::VrmViewType;
   }
   if (command == C::VrmViewBack) return true;
   if (page == vrm_view_mesh_page) {
     if (const auto desired = policy(command)) return *desired != visibility();
     return meshes->size() > 1 && command >= C::VrmViewPreviousMesh && command <= C::VrmViewLaterMesh;
+  }
+  if (page == vrm_view_curve_page) {
+    const auto count = curve_size(*this);
+    if (command == C::VrmViewPreviousKey || command == C::VrmViewNextKey) return count > 1;
+    if (command == C::VrmViewInsertKey) return true;
+    if (command == C::VrmViewDeleteKey || command == C::VrmViewPreviousField || command == C::VrmViewNextField) return count != 0;
+    if (command == C::VrmViewDecrease || command == C::VrmViewIncrease)
+      return count && curve_adjusted(*this,command == C::VrmViewIncrease) != curve_field_value(*this);
+    return command == C::VrmViewFine && count;
+  }
+  if (command == C::VrmViewCurve) return supports_curve();
+  if (command == C::VrmViewCurveLinear) {
+    if (!supports_curve()) return false;
+    const auto &edit = curve_edits[size_t(range)];
+    return edit ? !edit->linear() : curve_source(*this,size_t(range)) != nullptr;
   }
   if (command == C::VrmViewDefaultField)
     return range < 0 ? (field == 3 ? look.camera_node.has_value() : look.offset.has_value()) : bool(range_field(*this));
@@ -131,6 +189,10 @@ bool VrmViewSettingsView::enabled(C command) const {
 }
 
 void VrmViewSettingsView::act(C command) {
+  if (page == vrm_view_curve_page) {
+    curve_action(command);
+    return;
+  }
   if (const auto desired = policy(command)) {
     const auto node = meshes->at(mesh);
     if (*desired == base_visibility) visibility_edits.erase(node);
@@ -143,10 +205,6 @@ void VrmViewSettingsView::act(C command) {
     page = vrm_view_numbers_page;
     return;
   }
-  const auto cycle = [](size_t cursor, size_t count, bool forward, size_t amount = 1) {
-    amount = std::min(amount, count - 1);
-    return (cursor + (forward ? amount : count - amount)) % count;
-  };
   switch (command) {
   case C::VrmViewMesh: page = vrm_view_mesh_page; break;
   case C::VrmViewBack: page = vrm_view_settings_page; break;
@@ -184,6 +242,21 @@ void VrmViewSettingsView::act(C command) {
     }
     break;
   case C::VrmViewFine: fine = !fine; break;
+  case C::VrmViewCurve:
+    curve_key = curve_field = 0;
+    page = vrm_view_curve_page;
+    break;
+  case C::VrmViewCurveLinear: {
+    const auto index = size_t(range);
+    const auto *source = curve_source(*this,index);
+    curve_edits[index].reset();
+    if (source) {
+      auto edit = std::make_shared<Vrm0CurveEdit>(source);
+      edit->use_linear();
+      curve_edits[index] = std::move(edit);
+    }
+    break;
+  }
   case C::VrmViewToggle:
     if (legacy()) {
       range = -1;
@@ -195,11 +268,43 @@ void VrmViewSettingsView::act(C command) {
   case C::VrmViewRestore:
     restored = true;
     visibility_edits.clear();
+    curve_edits = {};
     original_look = look = read_vrm_look_at(base(), legacy());
     update_base_visibility();
     break;
   default: break;
   }
+}
+
+void VrmViewSettingsView::curve_action(C command) {
+  switch (command) {
+  case C::VrmViewBack: page = vrm_view_numbers_page; return;
+  case C::VrmViewFine: fine = !fine; return;
+  case C::VrmViewPreviousKey: case C::VrmViewNextKey:
+    curve_key = cycle(curve_key,curve_size(*this),command == C::VrmViewNextKey);
+    return;
+  case C::VrmViewPreviousField: case C::VrmViewNextField:
+    curve_field = cycle(curve_field,curve_labels.size(),command == C::VrmViewNextField);
+    return;
+  default: break;
+  }
+  const auto index = size_t(range);
+  const auto *source = curve_source(*this,index);
+  auto &previous = curve_edits[index];
+  auto edit = previous ? std::make_shared<Vrm0CurveEdit>(*previous) : std::make_shared<Vrm0CurveEdit>(source);
+  switch (command) {
+  case C::VrmViewInsertKey: curve_key = edit->insert(source,curve_key); break;
+  case C::VrmViewDeleteKey:
+    edit->erase(curve_key);
+    curve_key = edit->size() ? std::min(curve_key,edit->size()-1) : 0;
+    break;
+  case C::VrmViewDecrease: case C::VrmViewIncrease:
+    edit->change(source,curve_key,curve_field,curve_adjusted(*this, command == C::VrmViewIncrease));
+    break;
+  default: return;
+  }
+  if (edit->matches_source(source)) previous.reset();
+  else previous = std::move(edit);
 }
 
 std::optional<bool> VrmViewSettingsView::marked(C command) const {
@@ -223,6 +328,22 @@ std::array<std::string, 3> VrmViewSettingsView::display() const {
             visibility_labels.at(size_t(visibility())),
             std::to_string(mesh + 1) + " / " + std::to_string(meshes->size()) + "  ·  " + draft};
   }
+  if (page == vrm_view_curve_page) {
+    const auto index = size_t(range);
+    const auto *source = curve_source(*this,index);
+    const auto &edit = curve_edits[index];
+    const auto count = curve_size(*this);
+    if (!count) {
+      const auto label = !edit && source && !source->empty() ? "Invalid source curve" : "No keys (zero output)";
+      return {range_labels[index],label,"Insert key to edit"};
+    }
+    char value[48];
+    std::snprintf(value,sizeof(value),"%.9g",curve_field_value(*this));
+    const auto linear = edit ? edit->linear() : source == nullptr;
+    return {range_labels[index],std::string(curve_labels[curve_field]) + "  " + value,
+        "Key " + std::to_string(curve_key + 1) + " / " + std::to_string(count) + "  ·  " +
+        (linear ? "Linear default" : draft)};
+  }
   if (range < 0 && field == 3) {
     const auto node = look.camera_node.value_or(-1);
     return {"Head camera", node < 0 ? "Humanoid head" :
@@ -242,7 +363,7 @@ J VrmViewSettingsView::applied(const std::function<bool()> &cancelled) const {
     if (cancelled && cancelled()) throw std::runtime_error("VRM view authoring cancelled");
     set_vrm_view_visibility(result, *asset, node, value);
   }
-  if (!look_changed(original_look, look)) return result;
+  if (!look_changed(original_look, look) && !curves_changed(*this)) return result;
   if (legacy()) {
     auto &first = result.at("firstPerson");
     if (look.type != original_look.type) {
@@ -264,11 +385,16 @@ J VrmViewSettingsView::applied(const std::function<bool()> &cancelled) const {
     }
     for (size_t i = 0; i < look.ranges.size(); ++i) {
       const auto &range = look.ranges[i], &before = original_look.ranges[i];
-      if (range == before) continue;
+      if (range == before && !curve_edits[i]) continue;
       const auto *key = vrm0_look_at_ranges[i];
       auto attributes = first.value(key, J::object());
       if (range.input != before.input) set_optional(attributes, "xRange", range.input);
       if (range.output != before.output) set_optional(attributes, "yRange", range.output);
+      if (curve_edits[i]) {
+        auto curve = curve_edits[i]->encode(curve_source(*this,i),cancelled);
+        if (curve.is_null()) attributes.erase("curve");
+        else attributes["curve"] = std::move(curve);
+      }
       if (attributes.empty()) first.erase(key);
       else first[key] = std::move(attributes);
     }

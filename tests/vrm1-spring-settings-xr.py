@@ -24,8 +24,9 @@ report_key, frames_to_render, opened_frame, edit_frame, closed_frame = {
     'constraint': ('constraint', '112', '29', '83', '106'),
     'view': ('vrm_view_settings', '166', '36', '137', '160'),
     'legacy-view': ('vrm_view_settings', '138', '36', '113', '132'),
+    'legacy-curve': ('vrm_view_settings', '162', '47', '125', '156'),
 }[feature]
-view_authoring = feature in ('view', 'legacy-view')
+view_authoring = feature in ('view', 'legacy-view', 'legacy-curve')
 for mode in ('cancel', 'apply'):
     directory = output / mode
     directory.mkdir(parents=True, exist_ok=True)
@@ -39,8 +40,9 @@ for mode in ('cancel', 'apply'):
             project = directory / 'working.dsculpt'
             project.write_bytes(source.read_bytes())
             original_stamp = project.stat().st_mtime_ns
+        replay_mode = {'legacy-view': 'legacy-', 'legacy-curve': 'legacy-curve-'}.get(feature, '') + mode
         env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest),
-               'DOME_XR_FIXTURE_' + report_key.upper(): ('legacy-' + mode if feature == 'legacy-view' else mode),
+               'DOME_XR_FIXTURE_' + report_key.upper(): replay_mode,
                'DOME_XR_FIXTURE_PBR_VIEW': '1',
                'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
                'XDG_CONFIG_HOME': home + '/config', 'XDG_STATE_HOME': home + '/state'}

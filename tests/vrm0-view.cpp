@@ -5,6 +5,7 @@
 #include "dome/vrm.hpp"
 #include "emission-export.hpp"
 #include "vrm-derivative-fixture.hpp"
+#include "vrm0-curve.hpp"
 #include "vrm0-view.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-view-edit.hpp"
@@ -64,6 +65,46 @@ void ready(Document &doc, const char *description) {
 bool positions_match(const MeshSnapshot &a, const MeshSnapshot &b) {
   return std::ranges::equal(a.mesh.positions,b.mesh.positions,
       [](Vec3 p, Vec3 q) { return p.x == q.x && p.y == q.y && p.z == q.z; });
+}
+
+struct LegacyController {
+  Document &doc;
+  SpatialFrame frame;
+
+  explicit LegacyController(Document &target) : doc(target) {
+    frame.focused = frame.head_valid = true;
+    frame.head.position = {0,1.6f,0};
+    frame.hands[1].tracked.valid = true;
+    frame.hands[1].tracked.grip.position = {0,1.48f,-.5f};
+  }
+  void send(float x = 0, float y = 0, bool clicked = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    auto &hand = frame.hands[1];
+    hand.x = x;
+    hand.y = y;
+    hand.joystick = clicked;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("Legacy view controller timed out");
+  }
+  void press(int sector) {
+    const auto angle = sector * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle),std::sin(angle));
+    send(std::cos(angle),std::sin(angle),true);
+    send();
+  }
+  void begin() {
+    send(); send(0,0,true); send(); press(9); press(9); press(2); press(2);
+    check(doc.frame().state->vrm_view_settings && doc.frame().state->vrm_view_settings->legacy(),
+          "The real shared OpenXR menu opens a controller draft for legacy VRM");
+  }
+};
+
+void save_isolated_replay(Scene scene, uint64_t object, const std::filesystem::path &path) {
+  // Keep the source graph while removing overlaps from the stereo comparison.
+  for (const auto &part : scene.objects())
+    if (part.appearance && part.id != object) scene.object(part.id).visible = false;
+  scene.save(path);
 }
 
 void bone_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
@@ -288,14 +329,7 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
   const auto original_settings = *asset->vrm_view;
   check(instance && original_settings.at("firstPerson") == first,
         "Import retains the authenticated legacy view settings on the source instance");
-  // Keep the source graph for XR picking and metadata. One visible part makes
-  // the stereo palette comparison independent of overlapping avatar surfaces.
-  const auto save_replay = [&](Scene scene, const char *name) {
-    for (const auto &part : scene.objects())
-      if (part.appearance && part.id != object) scene.object(part.id).visible = false;
-    scene.save(out / name);
-  };
-  save_replay(imported.scene.snapshot(),"xr-original.dsculpt");
+  save_isolated_replay(imported.scene.snapshot(),object,out / "xr-original.dsculpt");
   Document doc;
   doc.replace(std::move(imported.scene));
   ready(doc,"Publish the legacy edit fixture");
@@ -304,32 +338,8 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
   check(doc.frame().state->can_edit_vrm_view && !doc.frame().state->can_edit_vrm1_spring_structure,
         "Legacy view authoring has its own capability and does not enable the VRM 1.0 spring editor");
 
-  SpatialFrame frame;
-  frame.focused = frame.head_valid = true;
-  frame.head.position = {0,1.6f,0};
-  auto &hand = frame.hands[1];
-  hand.tracked.valid = true;
-  hand.tracked.grip.position = {0,1.48f,-.5f};
-  const auto send = [&](float x = 0, float y = 0, bool clicked = false) {
-    ++frame.sequence;
-    frame.time += .05;
-    hand.x = x;
-    hand.y = y;
-    hand.joystick = clicked;
-    doc.submit(frame);
-    if (!doc.wait_input()) throw std::runtime_error("Legacy view controller timed out");
-  };
-  const auto press = [&](int sector) {
-    const auto angle = sector * std::numbers::pi_v<float> / 6;
-    send(std::cos(angle),std::sin(angle));
-    send(std::cos(angle),std::sin(angle),true);
-    send();
-  };
-  const auto begin = [&] {
-    send(); send(0,0,true); send(); press(9); press(9); press(2); press(2);
-    check(doc.frame().state->vrm_view_settings && doc.frame().state->vrm_view_settings->legacy(),
-          "The real shared OpenXR menu opens a controller draft for legacy VRM");
-  };
+  LegacyController xr(doc);
+  const auto press = [&](int sector) { xr.press(sector); };
   const auto stage_controller = [&] {
     press(0);
     const auto view = doc.frame().state->vrm_view_settings;
@@ -340,7 +350,7 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
     press(1); press(5); press(8);
     press(3); press(5); press(8);
   };
-  begin(); stage_controller();
+  xr.begin(); stage_controller();
   const auto staged = doc.frame().state->vrm_view_settings;
   const auto staged_settings = staged->applied({});
   const auto &staged_first = staged_settings.at("firstPerson");
@@ -357,10 +367,10 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
   press(8);
   check(!doc.frame().state->vrm_view_settings && !doc.copy_scene().group(instance).vrm_view,
         "Controller Cancel discards the legacy draft");
-  begin(); stage_controller(); press(11);
+  xr.begin(); stage_controller(); press(11);
   doc.save_async(out / "controller-applied.dsculpt").get();
   const auto applied = doc.copy_scene();
-  save_replay(applied.snapshot(),"xr-controller-applied.dsculpt");
+  save_isolated_replay(applied.snapshot(),object,out / "xr-controller-applied.dsculpt");
   check(clean() && applied.group(instance).vrm_view && applied.group(instance).vrm_view->settings == staged_settings &&
         doc.undo() && clean() && !doc.copy_scene().group(instance).vrm_view &&
         doc.redo() && clean() && doc.copy_scene().group(instance).vrm_view->settings == staged_settings,
@@ -432,12 +442,158 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
         bytes(out / "original.dsculpt") == bytes(out / "restored.dsculpt"),
         "Restore original removes the legacy archive envelope and reproduces the original project");
 }
+
+void curve_representation() {
+  using namespace detail;
+  const J raw{0,0,0,0,1,1,2,0};
+  Vrm0CurveEdit draft(&raw);
+  const auto inserted = draft.insert(&raw,0);
+  const auto middle = draft.key(&raw,inserted);
+  auto same_shape = inserted == 1 && middle == Vrm0CurveKey{.5,.25,1,1};
+  for (int i = 0; i <= 16; ++i) {
+    const auto time = double(i)/16;
+    const auto left = time <= .5 ? draft.key(&raw,0) : middle;
+    const auto right = time <= .5 ? middle : draft.key(&raw,2);
+    const auto [value,tangent] = sample_vrm0_curve_segment(left,right,time);
+    same_shape &= std::abs(value-time*time) < 1e-12 && std::abs(tangent-2*time) < 1e-12;
+  }
+  check(same_shape,"Inserting a key splits an existing Hermite segment without changing its values or derivative");
+  draft.erase(inserted);
+  check(draft.matches_source(&raw) && draft.encode(&raw,{}).dump() == raw.dump(),
+        "Deleting the inserted key rejoins the untouched source ranges");
+  draft.change(&raw,1,3,.125);
+  const auto encoded = draft.encode(&raw,{});
+  check(encoded.dump() == "[0,0,0,0,1,1,2,0.125]","Editing one tangent preserves every untouched serialized scalar");
+  draft.use_linear();
+  check(draft.linear() && !draft.matches_source(&raw) && draft.encode(&raw,{}).is_null() &&
+        draft.key(&raw,1) == Vrm0CurveKey{1,1,1,1},"Use linear removes the explicit curve and exposes the default keys");
+  draft.change(&raw,1,1,.75);
+  check(draft.key(&raw,0) == Vrm0CurveKey{0,0,1,1} && draft.key(&raw,1) == Vrm0CurveKey{1,.75,1,1},
+        "Editing the default curve starts from linear even after replacing an authored curve");
+  const J empty = J::array();
+  Vrm0CurveEdit zero(&empty);
+  check(zero.insert(&empty,0) == 0 && zero.key(&empty,0) == Vrm0CurveKey{.5,0,0,0},"The first inserted key keeps an empty curve at zero");
+  zero.erase(0);
+  check(zero.encode(&empty,{}).is_array() && zero.matches_source(&empty),"An empty curve remains distinct from the linear default");
+  const J malformed{0,0,1};
+  Vrm0CurveEdit repair(&malformed);
+  check(!repair.size() && !repair.matches_source(&malformed) && repair.insert(&malformed,0) == 0 &&
+        repair.encode(&malformed,{}).size() == 4,"A malformed legacy range can be repaired from the controller draft");
+
+  auto many = J::array();
+  for (size_t i = 0; i < 8192; ++i) for (const auto field : {i, i*2, size_t(0), size_t(0)}) many.push_back(field);
+  Vrm0CurveEdit sparse(&many);
+  sparse.change(&many,4096,2,.25);
+  auto expected = many;
+  expected[4096*4+2] = .25;
+  bool stopped = false;
+  try { sparse.encode(&many,[]{return true;}); }
+  catch (const std::runtime_error &) { stopped = true; }
+  check(stopped && sparse.encode(&many,{}).dump() == expected.dump(),
+        "Large source curves expand on the worker, with exact unchanged spans and cancellation");
+}
+
+void author_curves(Source &source, const std::filesystem::path &out) {
+  curve_representation();
+  constexpr auto outer = "lookAtHorizontalOuter";
+  auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
+  first[outer]["extras"] = {{"owner", "Original curve author"}};
+  auto imported = source.import(out / "source.vrm");
+  const auto object = imported.objects.front();
+  imported.scene.select(object);
+  const auto instance = detail::vrm_view_edit_instance(imported.scene,imported.scene.active());
+  const auto original_settings = *imported.scene.active().appearance->asset->vrm_view;
+  save_isolated_replay(imported.scene.snapshot(),object,out / "xr-original.dsculpt");
+  const auto rest = detail::source_rest_pose(detail::capture_source_rest_graph(imported.scene,object));
+  const auto direction = xyz(viewer(rest,45,-15));
+  Document doc;
+  doc.replace(std::move(imported.scene));
+  ready(doc,"Publish the legacy curve fixture");
+  const auto clean = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  const auto gaze = [&] {
+    doc.toggle_vrm_gaze(VrmGazeViewer::Desktop,{direction.x,direction.y,direction.z});
+    ready(doc,"Evaluate the accepted gaze curve");
+    const auto result = doc.frame().surface;
+    doc.stop_vrm_gaze();
+    ready(doc,"Return to the authored scene");
+    return result;
+  };
+  const auto original_gaze = gaze();
+  doc.save_async(out / "original.dsculpt").get();
+  LegacyController xr(doc);
+  const auto press = [&](int sector) { xr.press(sector); };
+  const auto stage = [&] {
+    press(3); press(2);
+    const auto base = doc.frame().state->vrm_view_settings;
+    check(base && base->page == vrm_view_curve_page && !base->modified() && base->curve_key == 0,
+          "The controller opens the original curve without changing the draft");
+    press(7); press(3); press(5); press(3); press(5); press(3); press(6); press(5); press(3); press(5);
+    press(1); press(7); press(9);
+    const auto view = doc.frame().state->vrm_view_settings;
+    check(view->curve_edits[1] && !base->curve_edits[1] && view->modified(),
+          "Insertion, editing and deletion publish an independent immutable curve draft");
+  };
+  xr.begin(); stage();
+  const auto pending = doc.frame().state->vrm_view_settings;
+  const auto expected = pending->applied({});
+  const auto &curve = expected.at("firstPerson").at(outer).at("curve");
+  check(curve.size() == 12 && near(curve[4],.505) && near(curve[5],.3) && near(curve[6],1.1) && near(curve[7],1.01) &&
+        curve[0].is_number_integer() && curve[8].is_number_integer(),
+        "All four key components accept coarse and fine controller edits while untouched source keys retain their types");
+  press(10);
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(doc.frame().state->vrm_view_settings == pending && bytes(out / "during-draft.dsculpt") == bytes(out / "original.dsculpt"),
+        "Saving from the curve page leaves the immutable draft open and writes the original project");
+  press(8); press(8); press(8);
+  check(!doc.frame().state->vrm_view_settings && !doc.copy_scene().group(instance).vrm_view,"Backing out and cancelling preserves the original curve");
+  xr.begin(); press(3); press(2); press(7);
+  xr.frame.focused = false; xr.send(); xr.frame.focused = true; xr.send();
+  check(!doc.frame().state->vrm_view_settings && !doc.copy_scene().group(instance).vrm_view,"Headset focus loss discards the curve edit");
+  xr.begin(); stage(); press(8); press(8); press(11);
+  doc.save_async(out / "accepted.dsculpt").get();
+  check(clean(),"The accepted keys reach the worker before ordered Save");
+  const auto applied = doc.copy_scene();
+  const auto archived = Scene::load(out / "accepted.dsculpt");
+  check(applied.group(instance).vrm_view->settings == expected && archived.group(instance).vrm_view->settings == expected,
+        "Cold Open restores the exact authored curve with its source metadata");
+  save_isolated_replay(applied.snapshot(),object,out / "xr-accepted.dsculpt");
+  check(!positions_match(*original_gaze,*gaze()),"The accepted controller curve changes the GPU-skinned gaze at the same viewer target");
+  check(doc.undo() && clean() && !doc.copy_scene().group(instance).vrm_view && doc.redo() && clean() &&
+        doc.copy_scene().group(instance).vrm_view->settings == expected,"The controller curve edit is one exact Undo and Redo step");
+
+  const auto expected_subset = detail::emission_export_subset(applied,imported.objects);
+  for (const auto format : {AssetExportFormat::Avatar,AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto path = out / (editable ? "curve-editable.vrm" : "curve.vrm");
+    doc.export_asset(path,format).get();
+    const auto portable_bytes = bytes(path);
+    const Source portable(portable_bytes);
+    check(portable.json.at("extensions").at("VRM").at("firstPerson").at(outer) == expected.at("firstPerson").at(outer),
+          "VRM export retains the edited range including the keys and opaque metadata");
+    if (editable) {
+      const auto native = extract_native_authoring(portable_bytes);
+      check(native && native->encode() == expected_subset.encode(),"Editable VRM restores the exact curve edit and native mesh subset");
+    }
+  }
+  xr.begin(); press(3); press(3); press(2);
+  const auto linear = doc.frame().state->vrm_view_settings;
+  check(linear->display()[2].find("Linear default") != std::string::npos &&
+        !linear->applied({}).at("firstPerson").at(outer).contains("curve"),"Use linear stages the inherited curve and shows its default keys");
+  press(11);
+  check(clean() && !doc.copy_scene().group(instance).vrm_view->settings.at("firstPerson").at(outer).contains("curve"),
+        "Applying the linear default removes only the curve array");
+  xr.begin(); press(9); press(11);
+  doc.save_async(out / "restored.dsculpt").get();
+  check(clean() && bytes(out / "restored.dsculpt") == bytes(out / "original.dsculpt"),
+        "Controller Restore original writes the exact initial project");
+}
 }
 
 int main(int argc, char **argv) try {
   const bool authoring = argc == 4 && std::string_view(argv[1]) == "--authoring";
-  if (argc != (authoring ? 4 : 3)) throw std::runtime_error("Expected a CC0 VRoid base and an output directory");
-  Source source(bytes(argv[authoring ? 2 : 1]));
+  const bool curves = argc == 4 && std::string_view(argv[1]) == "--curves";
+  if (argc != (authoring || curves ? 4 : 3)) throw std::runtime_error("Expected a CC0 VRoid base and an output directory");
+  Source source(bytes(argv[authoring || curves ? 2 : 1]));
   auto &nodes = source.json.at("nodes");
   const auto duplicate = uint32_t(nodes.size());
   auto clone = nodes.at(face);
@@ -452,6 +608,7 @@ int main(int argc, char **argv) try {
   first["lookAtVerticalUp"] = {{"xRange",30},{"yRange",12}};
   first["lookAtVerticalDown"] = {{"xRange",30},{"yRange",18}};
   if (authoring) author_view(source,argv[3],duplicate);
+  else if (curves) author_curves(source,argv[3]);
   else {
     bone_view(source,argv[2],duplicate);
     blend_view(source,argv[2],duplicate);

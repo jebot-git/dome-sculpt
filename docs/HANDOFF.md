@@ -12,16 +12,26 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+OpenXR now edits VRM 0.0 gaze curve keys. In **Materials → View options →
+More views → First-person and look-at**, open a range and choose
+**Curve keys**. Select a key and edit its time, value or either tangent.
+Insert key uses an interpolated midpoint on an ordinary increasing segment.
+Delete key removes the selected key. **Use linear** on the range page
+removes the explicit curve. Save keeps edits in the controller draft until
+Apply. One Undo restores the previous curve. The accepted keys drive gaze
+preview and travel in Standard and Editable VRM 0.0. Physical headset and
+stylus acceptance remain open.
+[OpenXR legacy gaze curve evidence](validation/vrm0-curve-xr-20261205.json)
+
 **Scene → VRM first-person and look-at** edits imported VRM 0.0 avatars.
 Choose a source mesh policy, the original camera bone, the headset offset,
 the gaze type and the four range maps. Each range can edit its legacy curve
 keys. In OpenXR, **Materials → View options → More views → First-person and
-look-at** edits the same policies, camera, gaze type and range values while
-preserving the curve keys. Apply records one undoable edit. Save during a
+look-at** edits the same policies, camera, gaze type and range values.
+Apply records one undoable edit. Save during a
 controller draft writes the accepted scene. The native project retains the
 original container. Standard VRM 0.0 remaps the accepted camera and mesh IDs.
 Editable VRM 0.0 also carries the exact selected native avatar subset.
-Editing curve keys in OpenXR and physical headset acceptance remain open.
 [Legacy avatar authoring evidence](validation/vrm0-view-edit-20261205.json)
 
 The existing desktop View menu and OpenXR Material View palette now preview
