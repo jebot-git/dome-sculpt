@@ -249,7 +249,7 @@ J encode_vrm_spring_edits(const Scene &scene, J payload, unsigned version) {
 }
 const J &scene_without_vrm_edit_envelopes(const J &scene) {
   const auto &version = scene.at("version");
-  const auto &meta = (version == vrm1_meta_scene_version || version == vrm_meta_scene_version) ? scene.at("payload") : scene;
+  const auto &meta = is_vrm_meta_scene_version(version) ? scene.at("payload") : scene;
   const auto &endpoint = meta.at("version") == vrm_spring_endpoint_scene_version ? meta.at("payload") : meta;
   const auto &legacy = endpoint.at("version") == vrm0_spring_scene_version ? endpoint.at("payload") : endpoint;
   const auto &view = legacy.at("version") == vrm1_view_scene_version ||

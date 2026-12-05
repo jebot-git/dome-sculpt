@@ -425,12 +425,14 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
     overlay_vrm_view(*metadata_overlay, edit);
   }
+  const ImportedImage *imported_thumbnail = nullptr;
   if (instance && instance->vrm_meta) {
     const auto &edit = *instance->vrm_meta;
     require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
             "metadata edits belong to a different source");
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
     metadata_overlay->at("extensions").at("VRMC_vrm")["meta"] = edit.metadata;
+    imported_thumbnail = edit.thumbnail.get();
   }
   if (spring) overlay_vrm_spring_endpoints(*metadata_overlay, *spring);
   const auto &original = metadata_overlay ? *metadata_overlay : authored_file;
@@ -1449,6 +1451,9 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   if (look_at_offset)
     source["extensions"]["VRMC_vrm"]["lookAt"]["offsetFromHeadBone"] = *look_at_offset;
   auto extensions = remap_vrm1_metadata(source, identities, options.cancelled);
+  if (imported_thumbnail)
+    extensions.at("VRMC_vrm").at("meta")["thumbnailImage"] =
+        append_image(imported_thumbnail->bytes, imported_thumbnail->mime_type, imported_thumbnail->name);
   if (model_scale != 1) convert_physics_units(extensions, model_scale, options);
   for (auto &extension : extensions.items())
     j["extensions"][extension.key()] = std::move(extension.value());

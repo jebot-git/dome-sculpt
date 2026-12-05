@@ -2192,9 +2192,10 @@ void metadata_edit(const std::filesystem::path &out) {
       {"creditNotation", "required"}, {"modification", "allowModification"}, {"allowRedistribution", true},
       {"allowExcessivelyViolentUsage", false}, {"allowExcessivelySexualUsage", false},
       {"allowPoliticalOrReligiousUsage", true}, {"allowAntisocialOrHateUsage", false}});
-  const auto apply = [&](J value) {
-    doc.edit_scene("Edit VRM metadata", [object, edit = std::move(value)](Scene &work, const auto &stop) {
-      detail::replace_vrm_meta(work, object, edit, stop);
+  const auto apply = [&](J value, std::filesystem::path thumbnail_file = {}) {
+    doc.edit_scene("Edit VRM metadata", [object, edit = std::move(value), thumbnail_file](Scene &work, const auto &stop) {
+      auto thumbnail = thumbnail_file.empty() ? nullptr : detail::load_vrm_thumbnail(thumbnail_file, stop);
+      detail::replace_vrm_meta(work, object, edit, stop, std::move(thumbnail));
     }, doc.draft_scene().source);
   };
   apply(amended);
@@ -2258,6 +2259,77 @@ void metadata_edit(const std::filesystem::path &out) {
   apply(original_meta);
   check(ready() && doc.copy_scene().encode() == baseline,
         "Restoring original metadata removes the overlay and keeps other avatar edits");
+
+  auto uploaded_meta = amended;
+  uploaded_meta.erase("thumbnailImage");
+  const auto thumbnail_file = out / "external.png";
+  auto png = Image{11, 6, std::vector<uint8_t>(11 * 6 * 4, 195)}.png();
+  const auto write_thumbnail = [&] {
+    std::ofstream output(thumbnail_file, std::ios::binary);
+    output.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
+  };
+  write_thumbnail();
+  apply(uploaded_meta, thumbnail_file);
+  check(doc.wait_asset() && doc.frame().state->error.find("must be square") != std::string::npos &&
+        doc.copy_scene().encode() == baseline, "A rectangular standalone thumbnail leaves VRM 1.0 metadata untouched");
+  png.resize(16);
+  write_thumbnail();
+  apply(uploaded_meta, thumbnail_file);
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == baseline,
+        "A truncated standalone image leaves VRM 1.0 metadata untouched");
+  png = Image{11, 11, std::vector<uint8_t>(11 * 11 * 4, 195)}.png();
+  write_thumbnail();
+  apply(uploaded_meta, thumbnail_file);
+  const auto uploaded_project = out / "thumbnail.dsculpt";
+  doc.save_async(uploaded_project).get();
+  check(ready(), "Import a square PNG through the metadata worker before ordered Save");
+  std::filesystem::remove(thumbnail_file);
+  const auto uploaded = Scene::load(uploaded_project);
+  const auto uploaded_archive = uploaded.encode();
+  check(uploaded_archive.at("version") == detail::vrm_thumbnail_scene_version &&
+        uploaded_archive.at("payload") == baseline && uploaded_archive == doc.copy_scene().encode() &&
+        uploaded.group(instance).vrm_meta->thumbnail->bytes == png &&
+        uploaded.group(instance).vrm_meta->metadata == uploaded_meta,
+        "Cold Open preserves the thumbnail bytes after removal of the external file");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == baseline &&
+        doc.redo() && ready() && doc.copy_scene().encode() == uploaded_archive,
+        "Thumbnail import and field edits share one exact Undo and Redo step");
+  const auto attached = append_native_scene(accepted, uploaded);
+  const auto attached_id = detail::vrm_meta_edit_instance(attached.scene, attached.scene.active());
+  check(attached_id && attached_id != instance && !attached.scene.group(instance).vrm_meta->thumbnail &&
+        attached.scene.group(attached_id).vrm_meta->thumbnail->bytes == png &&
+        Scene::decode(attached.scene.encode()).encode() == attached.scene.encode(),
+        "A mixed metadata archive keeps imported and original thumbnails on their own avatar instances");
+  auto invalid_thumbnail = uploaded_archive;
+  invalid_thumbnail.at("meta_edits").at(0).at("metadata")["thumbnailImage"] = square;
+  refused = false;
+  try { (void)Scene::decode(invalid_thumbnail); } catch (const std::invalid_argument &) { refused = true; }
+  check(refused, "A native thumbnail cannot override an indexed source thumbnail in the same record");
+  const auto uploaded_subset = detail::emission_export_subset(uploaded, ids).encode();
+  for (const auto mode : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = mode == AssetExportFormat::EditableAvatar256;
+    const auto target = out / (editable ? "thumbnail-editable.vrm" : "thumbnail.vrm");
+    doc.export_asset(target, mode).get();
+    const auto exported = json(target);
+    detail::validate_vrm1_metadata(exported, {}, true);
+    auto meta = exported.at("extensions").at("VRMC_vrm").at("meta");
+    const auto &image = exported.at("images").at(meta.at("thumbnailImage").get<size_t>());
+    const auto &buffer = exported.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto packed = bytes(target);
+    const size_t bin = 28 + (uint32_t(packed.at(12)) | uint32_t(packed.at(13)) << 8 |
+                             uint32_t(packed.at(14)) << 16 | uint32_t(packed.at(15)) << 24);
+    const auto pixels = std::span(packed).subspan(bin + buffer.value("byteOffset", size_t(0)),
+                                                 buffer.at("byteLength").get<size_t>());
+    meta.erase("thumbnailImage");
+    check(meta == uploaded_meta && image.at("mimeType") == "image/png" && std::ranges::equal(pixels, png),
+          "VRM 1.0 export uses the exact imported PNG through its emitted image index");
+    if (editable) {
+      const auto native = extract_native_authoring(packed);
+      check(native && native->encode() == uploaded_subset, "Editable VRM 1.0 retains the independent thumbnail owner");
+    }
+  }
+  apply(amended);
+  check(ready() && doc.copy_scene().encode() == archive, "Selecting an original image replaces the imported thumbnail");
 }
 
 void view_edit(const std::filesystem::path &out) {

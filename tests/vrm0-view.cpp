@@ -415,6 +415,51 @@ void author_meta(Source &source, const std::filesystem::path &out) {
   }
   apply(original_meta);
   check(clean() && doc.copy_scene().encode() == baseline, "Restore Source brings back the original thumbnail sentinel and legacy fields");
+
+  const auto thumbnail_file = out / "external.png";
+  const auto imported_png = Image{13, 9, std::vector<uint8_t>(13 * 9 * 4, 183)}.png();
+  {
+    std::ofstream stream(thumbnail_file, std::ios::binary);
+    stream.write(reinterpret_cast<const char *>(imported_png.data()), std::streamsize(imported_png.size()));
+  }
+  auto uploaded_meta = amended;
+  uploaded_meta.erase("texture");
+  doc.edit_scene("Import legacy thumbnail", [=](Scene &work, const auto &stop) {
+    auto thumbnail = detail::load_vrm_thumbnail(thumbnail_file, stop);
+    detail::replace_vrm_meta(work, object, uploaded_meta, stop, std::move(thumbnail));
+  }, doc.draft_scene().source);
+  const auto uploaded_project = out / "thumbnail.dsculpt";
+  doc.save_async(uploaded_project).get();
+  check(clean(), "The legacy worker accepts a rectangular standalone PNG");
+  std::filesystem::remove(thumbnail_file);
+  const auto uploaded = Scene::load(uploaded_project);
+  const auto uploaded_archive = uploaded.encode();
+  check(uploaded_archive.at("version") == detail::vrm_thumbnail_scene_version &&
+        uploaded_archive.at("payload") == baseline && uploaded_archive == doc.copy_scene().encode() &&
+        uploaded.group(instance).vrm_meta->thumbnail->bytes == imported_png,
+        "Legacy Cold Open retains the archived image independent of the disk file");
+  const auto uploaded_subset = detail::emission_export_subset(uploaded, ids).encode();
+  for (const auto mode : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = mode == AssetExportFormat::EditableAvatar256;
+    const auto path = out / (editable ? "thumbnail-editable.vrm" : "thumbnail.vrm");
+    doc.export_asset(path, mode).get();
+    const auto exported = bytes(path);
+    const Source portable(exported);
+    auto emitted_meta = portable.json.at("extensions").at("VRM").at("meta");
+    const auto &t = portable.json.at("textures").at(emitted_meta.at("texture").get<size_t>());
+    const auto &image = portable.json.at("images").at(t.at("source").get<size_t>());
+    const auto &buffer = portable.json.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto &sampler = portable.json.at("samplers").at(t.at("sampler").get<size_t>());
+    const auto pixels = std::span(portable.bin).subspan(buffer.value("byteOffset", size_t(0)), buffer.at("byteLength").get<size_t>());
+    emitted_meta.erase("texture");
+    check(emitted_meta == uploaded_meta && image.at("mimeType") == "image/png" &&
+          sampler.at("wrapS") == 33071 && sampler.at("wrapT") == 33071 && std::ranges::equal(pixels, imported_png),
+          "VRM 0.0 export addresses the exact imported PNG through a clamp-sampled texture");
+    if (editable) {
+      const auto native = extract_native_authoring(exported);
+      check(native && native->encode() == uploaded_subset, "Editable VRM 0.0 retains the independent thumbnail owner");
+    }
+  }
 }
 
 void author_creator_meta(const std::filesystem::path &out) {

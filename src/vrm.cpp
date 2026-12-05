@@ -500,6 +500,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     detail::overlay_vrm_spring_endpoints(original, *spring);
   }
   const auto *instance = creator ? &part->groups.back() : detail::vrm_export_source_instance(*part, *origin);
+  const ImportedImage *imported_thumbnail = nullptr;
   if (instance) {
     if (const auto &edit = instance->vrm_view) {
       if (edit->model->asset != origin->asset || edit->model->original_bytes != origin->original_bytes)
@@ -510,6 +511,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       if (edit->model->asset != origin->asset || edit->model->original_bytes != origin->original_bytes)
         fail("metadata edits belong to a different source");
       original.at("extensions").at("VRM")["meta"] = edit->metadata;
+      imported_thumbnail = edit->thumbnail.get();
     }
   }
   if (original_space) {
@@ -732,18 +734,14 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
                          : source_nodes;
   identities.meshes.resize(asset.meshes.size());
   identities.textures.assign(asset.textures.size(), -1);
-  std::vector<int> original_images;
-  // Keep source encoded image payloads, including thumbnail and extra MToon
-  // maps.
-  for (const auto &image : asset.images) {
+  auto append_image = [&](const ImportedImage &image) {
     if (image.mime_type != "image/png" && image.mime_type != "image/jpeg")
       fail("source image encoding is not core glTF PNG/JPEG");
     if (image.bytes.size() >
         options.max_output_bytes -
             std::min(binary.size(), options.max_output_bytes))
       throw std::length_error("VRM image resource budget exceeded");
-    int view = int(j["bufferViews"].size());
-    original_images.push_back(int(j["images"].size()));
+    int view = int(j["bufferViews"].size()), index = int(j["images"].size());
     j["bufferViews"].push_back({{"buffer", 0},
                                 {"byteOffset", binary.size()},
                                 {"byteLength", image.bytes.size()}});
@@ -754,7 +752,12 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
                            {"mimeType", image.mime_type},
                            {"name", image.name}});
     check_budget();
-  }
+    return index;
+  };
+  std::vector<int> original_images;
+  // Keep source encoded image payloads, including thumbnail and extra MToon maps.
+  for (const auto &image : asset.images)
+    original_images.push_back(append_image(image));
   for (size_t i = 0; i < asset.textures.size(); ++i) {
     const auto &t = asset.textures[i];
     if (t.image < 0 || size_t(t.image) >= original_images.size())
@@ -1218,6 +1221,13 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       extension("KHR_materials_unlit");
   }
   auto vrm = metadata.remap(identities);
+  if (imported_thumbnail) {
+    const auto image = append_image(*imported_thumbnail);
+    const auto sampler = j["samplers"].size();
+    j["samplers"].push_back({{"wrapS", 33071}, {"wrapT", 33071}, {"minFilter", 9729}, {"magFilter", 9729}});
+    vrm.at("meta")["texture"] = j["textures"].size();
+    j["textures"].push_back({{"source", image}, {"sampler", sampler}});
+  }
   if(source_graph&&source_graph->rest_metadata){const auto &transport=*source_graph->rest_metadata;auto &spring=vrm["secondaryAnimation"];for(size_t i=0;i<transport.colliders.size();++i)if(transport.colliders[i])spring["colliderGroups"][i]["node"]=metadata_nodes.at(transport.colliders[i]->source);for(size_t i=0;i<transport.centers.size();++i)if(transport.centers[i])spring["boneGroups"][i]["center"]=metadata_nodes.at(transport.centers[i]->source);}
 
   auto scale_vector = [&](Json &v) {

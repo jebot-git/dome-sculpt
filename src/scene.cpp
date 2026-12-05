@@ -781,7 +781,7 @@ nlohmann::json Scene::encode() const {
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
   if (j.is_object() && j.contains("version") &&
-      (j.at("version") == detail::vrm1_meta_scene_version || j.at("version") == detail::vrm_meta_scene_version)) {
+      detail::is_vrm_meta_scene_version(j.at("version"))) {
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
         !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
         j.at("payload").at("version") >= detail::vrm1_meta_scene_version)
