@@ -13,6 +13,7 @@
 #include "vrm-painted.hpp"
 #include "vrm-source-graph.hpp"
 #include "vrm1-metadata.hpp"
+#include "vrm1-meta-edit.hpp"
 #include "vrm1-authoring.hpp"
 #include "vrm1-normal-export.hpp"
 #include "native-authoring-attach.hpp"
@@ -423,6 +424,13 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
             "first-person and look-at edits belong to a different source");
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
     overlay_vrm_view(*metadata_overlay, edit);
+  }
+  if (instance && instance->vrm1_meta) {
+    const auto &edit = *instance->vrm1_meta;
+    require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
+            "metadata edits belong to a different source");
+    if (!metadata_overlay) metadata_overlay.emplace(authored_file);
+    metadata_overlay->at("extensions").at("VRMC_vrm")["meta"] = edit.metadata;
   }
   if (spring) overlay_vrm_spring_endpoints(*metadata_overlay, *spring);
   const auto &original = metadata_overlay ? *metadata_overlay : authored_file;

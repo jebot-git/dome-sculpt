@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-05",
+  "baseline": "89cd4dbfc6fdb6790cdef90da0ed2a6734604e73",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "reference": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_vrm-1.0/meta.md",
+  "native": {
+    "test": "vrm1-meta-edit",
+    "release_regressions_passed": 18,
+    "coverage": "The file worker accepts edited identity, three kinds of attribution, references, license fields, all usage permissions and a new source thumbnail. Cold Open and one Undo and Redo preserve the original source bytes, opaque fields and prior view edits. Invalid authors, policy enum values, opaque-field replacements, rectangular thumbnails and duplicate archive owners fail without replacing accepted state. Native append keeps metadata separate on avatars with the same original model. Standard VRM retains the edited fields and exact original PNG bytes; Editable VRM also restores the accepted native subset.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the metadata fixture, source import, scene archive, group lifecycle, metadata validation and export units. LeakSanitizer suppressed 1664 bytes across twelve existing Level Zero adapter allocations."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "final_checks_passed": 10,
+    "coverage": "The FLTK editor opens from the universal Scene menu. Ctrl+W abandons its draft. The user can set a name and a named embedded thumbnail, Save, Undo, Redo, export through the universal File menu, and Restore Source while keeping existing view metadata. The final replay uses the UHD 770 compute selector and the nested compositor presents through Arc A770 Vulkan."
+  },
+  "openxr": {
+    "hardware": "Intel UHD 770",
+    "checks_passed": 22,
+    "frames_per_replay": 45,
+    "stereo_submissions_per_replay": 39,
+    "acquired_waited_released_each_per_replay": 78,
+    "coverage": "With the metadata already authored, synthetic OpenXR controllers export Editable VRM, queue ordered Native Save, cancel a replacement after the durable write barrier, and reopen the accepted native subset as an independent recovery project. The accepted Editable VRM matches the file worker output byte for byte.",
+    "physical_headset": false
+  },
+  "interoperability": {
+    "official_schema_checks_per_export": 8,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 7,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the edited Unicode name and ordered authors, usage permissions and multiline notice in both export modes. The headless image receiver reads the selected embedded PNG header and verifies its 8 by 8 dimensions."
+  },
+  "sha256": {
+    "edited_native": "a4b4261e01bce03dc82371bd7d7ee9917cbe88a116bd0d0f9e3dac8d2e73e799",
+    "standard_vrm": "7d389c69baa49c620f9c46e271a75aba6564751b74b43a3fe02bbf0b4790edcb",
+    "editable_vrm": "f2377ae6d95fa04c8ec0edd0dc70a49453b0ad65902cde147d2e7496e721dfdc"
+  },
+  "remaining": "XR metadata entry, VRM 0.0 metadata editing, thumbnail import and physical headset qualification remain open."
+}

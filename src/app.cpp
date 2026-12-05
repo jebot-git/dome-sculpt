@@ -20,6 +20,7 @@
 #include "creator-editor.hpp"
 #include "rig-editor.hpp"
 #include "vrm-spring-editor.hpp"
+#include "vrm-meta-editor.hpp"
 #include "rig-fit-editor.hpp"
 #include "shapekey-editor.hpp"
 #include "vrm-expression-editor.hpp"
@@ -707,6 +708,7 @@ struct App {
     menu.add("&Scene/VRM spring structure...", 0, command, this);
     menu.add("&Scene/VRM node constraints...", 0, command, this);
     menu.add("&Scene/VRM first-person and look-at...", 0, command, this);
+    menu.add("&Scene/VRM metadata...", 0, command, this);
     menu.add("&Scene/Shapekeys/New shapekey...",0,command,this);
     menu.add("&Scene/Shapekeys/Capture shape mix...",0,command,this);
     menu.add("&Scene/Shapekeys/Duplicate shapekey...",0,command,this);
@@ -934,6 +936,7 @@ struct App {
     enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm_spring_structure);
     enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm_constraints);
     enable("&Scene/VRM first-person and look-at...", !modal && s->can_edit_vrm_view);
+    enable("&Scene/VRM metadata...", !modal && s->can_edit_vrm_constraints);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);
     for(const auto *name:{"&Scene/Shapekeys/Duplicate shapekey...","&Scene/Shapekeys/Mirror shapekey...","&Scene/Shapekeys/Rename shapekey..."})enable(name,!modal&&s->can_author_shapes&&s->can_select_shape);
@@ -1451,6 +1454,8 @@ struct App {
       edit_vrm_constraints_dialog(canvas.document);
     } else if (label == "VRM first-person and look-at...") {
       edit_vrm_view_dialog(canvas.document);
+    } else if (label == "VRM metadata...") {
+      edit_vrm1_meta_dialog(canvas.document);
     } else if(label=="Bake surface..."){edit_bake_dialog(canvas.document);
     } else if(label=="Clear baked surface"){canvas.document.clear_bake();
     } else if(label=="Convert to portable normals"){canvas.document.convert_baked_normals();

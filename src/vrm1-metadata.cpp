@@ -75,6 +75,48 @@ void scan(const J &value, const std::function<bool()> &cancelled,
     for (const auto &child : value)
       scan(child, cancelled, visits, depth + 1);
 }
+void validate_meta_fields(const J &meta, size_t image_count, bool standard_export) {
+  require(meta.is_object() && !text(meta.at("name")).empty() &&
+              !text(meta.at("licenseUrl")).empty(),
+          "missing metadata identity/license");
+  require(meta.at("authors").is_array() && !meta.at("authors").empty(),
+          "missing author identities");
+  for (const auto &author : meta.at("authors"))
+    require(!text(author).empty(), "empty author identity");
+  if (meta.contains("thumbnailImage"))
+    index(meta.at("thumbnailImage"), image_count);
+  for (const char *key :
+       {"version", "copyrightInformation", "contactInformation", "thirdPartyLicenses", "otherLicenseUrl"})
+    if (meta.contains(key))
+      text(meta.at(key));
+  if (meta.contains("references")) {
+    require(meta.at("references").is_array(),
+            "metadata references must be an array");
+    if (standard_export)
+      require(!meta.at("references").empty(),
+              "empty optional meta.references is invalid for standard V1 "
+              "export; immutable source retained");
+    for (const auto &reference : meta.at("references"))
+      text(reference);
+  }
+  for (const char *key :
+       {"allowExcessivelyViolentUsage", "allowExcessivelySexualUsage",
+        "allowPoliticalOrReligiousUsage", "allowAntisocialOrHateUsage",
+        "allowRedistribution"})
+    if (meta.contains(key))
+      require(meta.at(key).is_boolean(), "metadata permission must be boolean");
+  if (meta.contains("avatarPermission"))
+    choice(meta.at("avatarPermission"),
+           {"onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"});
+  if (meta.contains("commercialUsage"))
+    choice(meta.at("commercialUsage"),
+           {"personalNonProfit", "personalProfit", "corporation"});
+  if (meta.contains("creditNotation"))
+    choice(meta.at("creditNotation"), {"required", "unnecessary"});
+  if (meta.contains("modification"))
+    choice(meta.at("modification"), {"prohibited", "allowModification",
+                                     "allowModificationRedistribution"});
+}
 std::vector<int> parents(const J &nodes) {
   std::vector<int> p(nodes.size(), -1);
   for (size_t n = 0; n < nodes.size(); ++n)
@@ -259,6 +301,13 @@ void validate_view_fields(const J &vrm, size_t node_count, const auto &has_mesh,
 }
 } // namespace
 
+void validate_vrm1_meta(const J &meta, size_t image_count, const std::function<bool()> &cancelled) {
+  stop(cancelled);
+  size_t visits = 0;
+  scan(meta, cancelled, visits);
+  validate_meta_fields(meta, image_count, false);
+}
+
 void validate_vrm1_view(const J &view, std::span<const ImportedNode> nodes,
                        const std::function<bool()> &cancelled) {
   require(view.is_object(), "view settings must be an object");
@@ -345,47 +394,7 @@ void validate_vrm1_metadata(const J &source,
       at = size_t(p[at]);
     }
   }
-  const auto &meta = vrm.at("meta");
-  require(meta.is_object() && !text(meta.at("name")).empty() &&
-              !text(meta.at("licenseUrl")).empty(),
-          "missing metadata identity/license");
-  require(meta.at("authors").is_array() && !meta.at("authors").empty(),
-          "missing author identities");
-  for (const auto &author : meta.at("authors"))
-    require(!text(author).empty(), "empty author identity");
-  if (meta.contains("thumbnailImage"))
-    index(meta.at("thumbnailImage"), image_count);
-  for (const char *key :
-       {"version", "copyrightInformation", "contactInformation"})
-    if (meta.contains(key))
-      text(meta.at(key));
-  if (meta.contains("references")) {
-    require(meta.at("references").is_array(),
-            "metadata references must be an array");
-    if (standard_export)
-      require(!meta.at("references").empty(),
-              "empty optional meta.references is invalid for standard V1 "
-              "export; immutable source retained");
-    for (const auto &reference : meta.at("references"))
-      text(reference);
-  }
-  for (const char *key :
-       {"allowExcessivelyViolentUsage", "allowExcessivelySexualUsage",
-        "allowPoliticalOrReligiousUsage", "allowAntisocialOrHateUsage",
-        "allowRedistribution"})
-    if (meta.contains(key))
-      require(meta.at(key).is_boolean(), "metadata permission must be boolean");
-  if (meta.contains("avatarPermission"))
-    choice(meta.at("avatarPermission"),
-           {"onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"});
-  if (meta.contains("commercialUsage"))
-    choice(meta.at("commercialUsage"),
-           {"personalNonProfit", "personalProfit", "corporation"});
-  if (meta.contains("creditNotation"))
-    choice(meta.at("creditNotation"), {"required", "unnecessary"});
-  if (meta.contains("modification"))
-    choice(meta.at("modification"), {"prohibited", "allowModification",
-                                     "allowModificationRedistribution"});
+  validate_meta_fields(vrm.at("meta"), image_count, standard_export);
   const auto &bones = vrm.at("humanoid").at("humanBones");
   require(bones.is_object() && bones.size() <= human_roles().size(),
           "invalid humanoid role table");

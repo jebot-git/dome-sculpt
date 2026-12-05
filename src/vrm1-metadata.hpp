@@ -14,6 +14,8 @@ struct ImportedNode;
 namespace dome::detail {
 nlohmann::json read_vrm_source_json(std::span<const uint8_t>, const std::function<bool()> &cancelled);
 inline constexpr const char *vrm1_view_fields[] = {"firstPerson", "lookAt"};
+void validate_vrm1_meta(const nlohmann::json &, size_t image_count,
+                        const std::function<bool()> &cancelled = {});
 inline constexpr std::array<double, 3> vrm1_default_head_offset{0., .06, 0.};
 inline constexpr const char *vrm1_look_at_ranges[] = {"rangeMapHorizontalInner", "rangeMapHorizontalOuter",
     "rangeMapVerticalUp", "rangeMapVerticalDown"};

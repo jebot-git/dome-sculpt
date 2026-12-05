@@ -20,6 +20,7 @@
 #include "source-skin-link.hpp"
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
+#include "vrm1-meta-edit.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-structure.hpp"
 #include "vrm1-spring-structure-xr.hpp"
@@ -2141,6 +2142,122 @@ void verify_spatial_constraint(const std::filesystem::path &input, const std::fi
         "Genuine rigid head accessory" && entry.source == 0 &&
         entry.kind == ImportedVrmConstraint::Kind::Rotation && entry.axis == 0 &&
         std::abs(entry.weight - .945f) < 1e-6f, "The saved constraint matches both controller weight steps and source nodes");
+}
+
+void metadata_edit(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &original_meta = fixture.j.at("extensions").at("VRMC_vrm").at("meta");
+  original_meta["extras"] = {{"owner", "Original 日本語"}, {"opaque", {1, 2, 3}}};
+  const auto add_image = [&](uint32_t width, uint32_t height, const char *name) {
+    const auto png = Image{width, height, std::vector<uint8_t>(size_t(width) * height * 4, 192)}.png();
+    while (fixture.bin.size() % 4) fixture.bin.push_back(0);
+    const auto view = fixture.j.at("bufferViews").size();
+    fixture.j.at("bufferViews").push_back({{"buffer", 0}, {"byteOffset", fixture.bin.size()}, {"byteLength", png.size()}});
+    fixture.bin.insert(fixture.bin.end(), png.begin(), png.end());
+    const auto id = fixture.j.at("images").size();
+    fixture.j.at("images").push_back({{"name", name}, {"mimeType", "image/png"}, {"bufferView", view}});
+    return id;
+  };
+  const auto square = add_image(8, 8, "Publication thumbnail");
+  const auto rectangle = add_image(8, 4, "Rectangular reference");
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import the original editable VRM 1.0 instance");
+  const auto imported = doc.copy_scene();
+  const auto object = imported.active().id;
+  const auto instance = detail::vrm1_spring_edit_instance(imported, imported.active());
+  const auto model = detail::vrm_source_instance_model(imported, instance);
+  check(model && model->asset->vrm1_meta && *model->asset->vrm1_meta == original_meta,
+        "Capture the exact original meta with its source model");
+  auto view = *model->asset->vrm_view;
+  view["lookAt"]["offsetFromHeadBone"] = {.02, .07, .01};
+  doc.edit_scene("View settings", [=](Scene &work, const auto &stop) { detail::replace_vrm_view(work, object, view, stop); });
+  doc.save_async(out / "original.dsculpt").get();
+  check(ready(), "Prepare an existing view edit independently of the metadata editor");
+  const auto before = doc.copy_scene();
+  const auto baseline = before.encode();
+  auto amended = original_meta;
+  amended.update(J{{"name", "Měsíční ateliér 月"}, {"version", "2.1"},
+      {"authors", {"Eva Nováková", "アバター制作"}}, {"copyrightInformation", "Copyright 2026 Atelier"},
+      {"contactInformation", "https://example.org/studio"}, {"references", {"https://example.org/base", "Reference 日本語"}},
+      {"thirdPartyLicenses", "First notice\nSecond notice"}, {"licenseUrl", detail::vrm1_public_license_url},
+      {"otherLicenseUrl", "https://example.org/terms"}, {"thumbnailImage", square},
+      {"avatarPermission", "onlySeparatelyLicensedPerson"}, {"commercialUsage", "personalProfit"},
+      {"creditNotation", "required"}, {"modification", "allowModification"}, {"allowRedistribution", true},
+      {"allowExcessivelyViolentUsage", false}, {"allowExcessivelySexualUsage", false},
+      {"allowPoliticalOrReligiousUsage", true}, {"allowAntisocialOrHateUsage", false}});
+  const auto apply = [&](J value) {
+    doc.edit_scene("Edit VRM metadata", [object, edit = std::move(value)](Scene &work, const auto &stop) {
+      detail::replace_vrm1_meta(work, object, edit, stop);
+    }, doc.draft_scene().source);
+  };
+  apply(amended);
+  const auto native_after = out / "edited.dsculpt";
+  doc.save_async(native_after).get();
+  check(ready(), "One worker transaction accepts metadata before ordered Save");
+  const auto accepted = doc.copy_scene();
+  const auto archive = accepted.encode();
+  check(archive.at("version") == detail::vrm1_meta_scene_version && archive.at("payload") == baseline &&
+        Scene::load(native_after).encode() == archive, "The metadata envelope preserves view settings through cold Open");
+  check(accepted.group(instance).vrm1_meta->metadata == amended && *model->asset->vrm1_meta == original_meta &&
+        *model->original_bytes == bytes(input), "Accepted metadata and immutable source attribution are retained separately");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == baseline &&
+        doc.redo() && ready() && doc.copy_scene().encode() == archive, "The complete set is one exact Undo and Redo step");
+  const J invalid_fields = {{"authors",J::array()}, {"commercialUsage","unknown"},
+      {"extras",J{{"owner","replaced"}}}, {"thumbnailImage",rectangle}};
+  for (const auto &[field,value] : invalid_fields.items()) {
+    auto invalid = amended;
+    invalid[field] = value;
+    apply(std::move(invalid));
+    check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == archive,
+          "Invalid values do not replace accepted metadata or alter history");
+  }
+  auto invalid_archive = archive;
+  invalid_archive.at("meta_edits").push_back(archive.at("meta_edits").at(0));
+  bool refused = false;
+  try { (void)Scene::decode(invalid_archive); } catch (const std::invalid_argument &) { refused = true; }
+  check(refused, "The native reader rejects duplicate metadata ownership");
+  const auto combined = append_native_scene(before, accepted);
+  const auto attached_root = detail::vrm1_spring_edit_instance(combined.scene, combined.scene.active());
+  check(attached_root && attached_root != instance && !combined.scene.group(instance).vrm1_meta &&
+        combined.scene.group(attached_root).vrm1_meta->metadata == amended,
+        "Appended avatars with the same model bytes keep distinct metadata authority");
+
+  std::vector<uint64_t> ids;
+  for (const auto &part : accepted.export_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(accepted, ids).encode();
+  for (const auto mode : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const auto editable = mode == AssetExportFormat::EditableAvatar256;
+    const auto target = out / (editable ? "edited-editable.vrm" : "edited.vrm");
+    doc.export_asset(target, mode).get();
+    const auto exported = json(target);
+    const auto &vrm = exported.at("extensions").at("VRMC_vrm");
+    auto meta = vrm.at("meta");
+    const auto &image = exported.at("images").at(meta.at("thumbnailImage").get<size_t>());
+    const auto &buffer = exported.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto packed = bytes(target);
+    const size_t bin = 28 + (uint32_t(packed.at(12)) | uint32_t(packed.at(13)) << 8 |
+                             uint32_t(packed.at(14)) << 16 | uint32_t(packed.at(15)) << 24);
+    const auto start = bin + buffer.value("byteOffset", size_t(0));
+    const auto image_bytes = std::span(packed).subspan(start, buffer.at("byteLength").get<size_t>());
+    meta["thumbnailImage"] = square;
+    check(meta == amended && vrm.at("lookAt") == view.at("lookAt") &&
+          std::ranges::equal(image_bytes, model->asset->images.at(square).bytes),
+          "Both exports retain authored fields, unknown extras and the exact selected thumbnail bytes");
+    if (editable) {
+      const auto native = extract_native_authoring(packed);
+      check(native && native->encode() == subset, "Editable VRM restores accepted metadata and the original source");
+    }
+  }
+  apply(original_meta);
+  check(ready() && doc.copy_scene().encode() == baseline,
+        "Restoring original metadata removes the overlay and keeps other avatar edits");
 }
 
 void view_edit(const std::filesystem::path &out) {
@@ -4751,6 +4868,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--view-edit") {
     view_edit(argv[2]);
     std::cout << "PASS native VRM 1.0 view authoring\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--meta-edit") {
+    metadata_edit(argv[2]);
+    std::cout << "PASS native VRM 1.0 metadata authoring\n";
     return 0;
   }
   if (argc == 4 && std::string_view(argv[1]) == "--view-xr-edit") {

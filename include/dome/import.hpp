@@ -154,6 +154,7 @@ struct ImportedAsset {
   std::vector<ImportedVrmConstraint> vrm_constraints;
   std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
   std::shared_ptr<const nlohmann::json> vrm_view;
+  std::shared_ptr<const nlohmann::json> vrm1_meta;
 };
 // OBJ concave polygons are ear-clipped. Default static glTF import explicitly
 // rejects skins/morphs. PreserveGltf retains node/skin/morph authoring payload
