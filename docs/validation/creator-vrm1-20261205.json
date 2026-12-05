@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-05",
+  "baseline": "e90e8c962bfc0e2d1f67c5267f40bf7b712a35b3",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "vrm1_format_changes": "https://vrm.dev/en/vrm1/changed/",
+    "vrm1_spring_specification": "https://github.com/vrm-c/vrm-specification/blob/master/specification/VRMC_springBone-1.0/README.md",
+    "mtoon1_migration_reference": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM10/MToon10/Runtime/MToon10Migrator.cs"
+  },
+  "native": {
+    "test": "creator-vrm1-export",
+    "release_regressions_passed": 9,
+    "hardware": [
+      "Intel Arc A770",
+      "Intel UHD 770"
+    ],
+    "coverage": "The CC0 female baseline and reshaped male baseline export Standard and Editable VRM 1.0. The avatar root faces +Z, the thumb roles follow VRM 1.0, and legacy geometry bytes remain exact. The female model retains disjoint spring chains with explicit tips. Both outlines recode the legacy sRGB channel into the linear green channel. Editable files recover the exact native scene, recipe and source. Standard female VRM 1.0 imports as a modern editable avatar. A restricted license is rejected with the existing destination intact.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for both creator fixtures and the creator migration and VRM export units. LeakSanitizer suppressed 1,248 bytes across nine Level Zero adapter allocations. The four outputs match the Arc and UHD Release outputs byte for byte."
+  },
+  "controller": {
+    "hardware": "Intel Arc A770",
+    "coverage": "The native OpenXR loader receives synthetic controller actions for both export variants. The queued files match the desktop document exports byte for byte and both ordered native Saves preserve the project. Each replay renders 55 stereo frames and balances 110 acquisitions, waits and releases.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 8,
+    "coverage": "The universal File menu and FLTK chooser write both VRM 1.0 variants. The output version, avatar name, and editable package marker match the selected command. The source project bytes remain exact."
+  },
+  "interoperability": {
+    "exports_validated": 4,
+    "official_schema_errors_per_export": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 19,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the modern avatar metadata, thumbnails, MToon materials, thumb and expression roles in all four exports. World positions of all 122 female and 106 male original nodes match the legacy positions rotated by 180 degrees."
+  },
+  "sha256": {
+    "female/creator-vrm1.vrm": "12686b1e59416c8cafda599a305ffccd84d611698b4154ee626cb5c5f65f5475",
+    "female/creator-editable-vrm1.vrm": "b909536659d00c53127f47e514e96f6af96c90729ef655d94257017d352264a0",
+    "male/creator-vrm1.vrm": "d717aa832c70e5958d3f69d569dcd97b58bba74c1d785aebd4e3b9b06360bc14",
+    "male/creator-editable-vrm1.vrm": "416084d3baaf39017549df5558f7dcbfda39b8d381307f4bc7b7d5ad8ac01942"
+  },
+  "remaining": "Physical headset qualification and broader legacy material, gaze and publication-policy migration remain open. MToon 1.0 lighting and spring evaluation depend on the receiving VRM 1.0 renderer."
+}

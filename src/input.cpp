@@ -71,7 +71,8 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   static const std::array<const char *,12> preview={"Authored","Core PBR","More views","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
   static const std::array<const char *,12> additional_views = {
-      "Look at viewer", "Toon preview", "First-person and look-at", "Avatar metadata", "", "", "", "", "Back", "", "", ""};
+      "Look at viewer", "Toon preview", "First-person and look-at", "Avatar metadata",
+      "Export VRM 1.0", "Editable VRM 1.0", "", "", "Back", "", "", ""};
   if(page==vrm_additional_view_page)return additional_views;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -273,6 +274,8 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if(index==1)return SpatialCommand::PreviewToon;
     if(index==2)return SpatialCommand::VrmViewBegin;
     if(index==3)return SpatialCommand::VrmMetaBegin;
+    if(index==4)return SpatialCommand::ExportCreatorVrm1;
+    if(index==5)return SpatialCommand::ExportEditableCreatorVrm1;
     return {};
   }
   if(page==26){

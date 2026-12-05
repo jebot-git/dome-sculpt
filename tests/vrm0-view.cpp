@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/creation.hpp"
+#include "dome/import-image.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
@@ -12,11 +13,13 @@
 #include "vrm-meta-edit.hpp"
 #include "vrm-meta-xr-fixture.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-metadata.hpp"
 #include "vrm1-view-edit.hpp"
 #include "vrm1-view-xr.hpp"
 
 #include <iostream>
 #include <numbers>
+#include <set>
 
 namespace {
 using namespace dome;
@@ -464,10 +467,17 @@ void author_meta(Source &source, const std::filesystem::path &out) {
   vrm_meta_fixture::exercise(doc, out / "original.dsculpt", true, check);
 }
 
-void author_creator_meta(const std::filesystem::path &out) {
+void author_creator_meta(const std::filesystem::path &out, std::string_view baseline = "vroid-beta-female",
+                         bool convert = false) {
+  std::filesystem::create_directories(out);
   Scene scene;
   scene.active().visible = false;
-  const auto root = append_humanoid(scene, HumanoidControls{}, "Legacy avatar", {}, 64);
+  auto controls = humanoid_baseline_defaults(baseline);
+  if (baseline == "vroid-beta-male") {
+    controls.anime = .25f;
+    controls.leg_length = .18f;
+  }
+  const auto root = append_humanoid(scene, controls, "Legacy avatar", {}, 64);
   const auto object = scene.active().id;
   const auto model = detail::vrm_meta_source_model(scene, root);
   check(model && detail::vrm_meta_edit_instance(scene, scene.active()) == root,
@@ -498,6 +508,111 @@ void author_creator_meta(const std::filesystem::path &out) {
   for (const auto &part : reopened.export_surfaces()) ids.push_back(part.id);
   check(native && native->encode() == detail::emission_export_subset(reopened, ids).encode(),
         "Editable VRM0 restores the grouped creator recipe and publication metadata");
+
+  if (!convert) return;
+  check(doc.frame().state->can_export_creator_vrm1, "The document admits explicit VRM 1.0 export for a creator avatar");
+  const auto modern_path = out / "creator-vrm1.vrm";
+  doc.export_asset(modern_path, AssetExportFormat::CreatorVrm1).get();
+  const Source modern(bytes(modern_path));
+  detail::validate_vrm1_metadata(modern.json, {}, true);
+  const auto &modern_vrm = modern.json.at("extensions").at("VRMC_vrm");
+  const auto &modern_meta = modern_vrm.at("meta");
+  const auto &bones = modern_vrm.at("humanoid").at("humanBones");
+  const auto scene_root = modern.json.at("scenes").at(0).at("nodes").at(0).get<size_t>();
+  const auto &orientation = modern.json.at("nodes").at(scene_root);
+  check(modern.bin.size() >= portable.bin.size() &&
+        std::ranges::equal(std::span(modern.bin).first(portable.bin.size()), portable.bin) &&
+        orientation.at("rotation") == J::array({0, 1, 0, 0}) &&
+        orientation.at("children") == portable.json.at("scenes").at(0).at("nodes") &&
+        bones.contains("leftThumbMetacarpal") && bones.contains("leftThumbProximal") &&
+        !bones.contains("leftThumbIntermediate"), "VRM 1.0 keeps the geometry bytes and uses a +Z avatar root and modern thumb roles");
+  check(modern_meta.at("name") == edit.at("title") && modern_meta.at("authors") == J::array({edit.at("author")}) &&
+        modern_meta.at("licenseUrl") == detail::vrm1_public_license_url &&
+        modern_meta.at("otherLicenseUrl") == "https://creativecommons.org/publicdomain/zero/1.0/",
+        "VRM 1.0 preserves the creator identity and publishes its CC0 license in the modern metadata");
+  const auto &extensions = modern.json.at("extensions");
+  if (baseline == "vroid-beta-female") {
+    const auto &springs = extensions.at("VRMC_springBone").at("springs");
+    std::set<size_t> simulated;
+    bool disjoint = true;
+    for (const auto &spring : springs) for (const auto &joint : spring.at("joints"))
+      disjoint &= simulated.insert(joint.at("node").get<size_t>()).second;
+    check(disjoint && springs.size() >= 8, "Creator spring migration retains every disjoint chain and its explicit terminal joint");
+  }
+  check(modern_vrm.at("lookAt").at("type") == "bone" &&
+        modern_vrm.at("expressions").at("preset").contains("surprised") &&
+        modern.json.at("materials").at(0).at("extensions").contains("VRMC_materials_mtoon") &&
+        !extensions.contains("VRM"), "Creator VRM 1.0 includes typed MToon, eye ranges and expressions");
+  const auto decoded_texture = [](const Source &file, size_t texture) {
+    const auto &image = file.json.at("images").at(file.json.at("textures").at(texture).at("source").get<size_t>());
+    const auto &range = file.json.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto pixels = std::span(file.bin).subspan(range.value("byteOffset", size_t(0)), range.at("byteLength").get<size_t>());
+    return decode_import_image({"", image.at("mimeType").get<std::string>(), {}, {pixels.begin(), pixels.end()}},
+                               16 * 1024 * 1024);
+  };
+  bool outline_mask_checked = false;
+  const auto &legacy_materials = portable.json.at("extensions").at("VRM").at("materialProperties");
+  for (size_t i = 0; i < legacy_materials.size(); ++i) {
+    const auto texture = legacy_materials[i].at("textureProperties").value("_OutlineWidthTexture", -1);
+    if (texture < 0) continue;
+    const auto &mtoon = modern.json.at("materials").at(i).at("extensions").at("VRMC_materials_mtoon");
+    const auto old_mask = decoded_texture(portable, size_t(texture));
+    const auto new_mask = decoded_texture(modern, mtoon.at("outlineWidthMultiplyTexture").at("index").get<size_t>());
+    bool match = old_mask.width == new_mask.width && old_mask.height == new_mask.height;
+    for (size_t pixel = 0; match && pixel < old_mask.rgba.size(); pixel += 4) {
+      const auto expected = std::lround(255 * mtoon_srgb_to_linear(old_mask.rgba[pixel] / 255.f));
+      match &= new_mask.rgba[pixel + 1] == expected;
+    }
+    check(match, "The MToon outline mask preserves sampled width in its VRM 1.0 linear green channel");
+    outline_mask_checked = true;
+  }
+  check(outline_mask_checked, "The baseline exercises the nonconstant outline mask");
+  const auto modern_editable = out / "creator-editable-vrm1.vrm";
+  doc.export_asset(modern_editable, AssetExportFormat::EditableCreatorVrm1).get();
+  const auto modern_package = bytes(modern_editable);
+  const auto modern_native = extract_native_authoring(modern_package);
+  check(modern_native && modern_native->encode() == native->encode() &&
+        Source(modern_package).json.at("extensions").contains("VRMC_vrm"),
+        "Editable VRM 1.0 restores the exact creator recipe and legacy source bytes");
+
+  if (baseline == "vroid-beta-female") {
+    const auto controller_project = out / "controller.dsculpt";
+    std::filesystem::copy_file(original_path, controller_project, std::filesystem::copy_options::overwrite_existing);
+    doc.open(controller_project);
+    ready(doc, "Open the creator project for the controller export");
+    LegacyController controls(doc);
+    controls.send(); controls.send(0, 0, true); controls.send();
+    controls.press(9); controls.press(9); controls.press(2);
+    check(doc.frame().state->menu_page == vrm_additional_view_page && doc.frame().state->menu_enabled[4],
+          "The controller exposes VRM 1.0 export for the native creator");
+    controls.press(4);
+    doc.save_async(out / "controller-ordered.dsculpt").get();
+    check(bytes(out / "controller-vrm1.vrm") == bytes(modern_path) &&
+          Scene::load(out / "controller-ordered.dsculpt").encode() == reopened.encode(),
+          "The controller uses the same export transaction and preserves the ordered project Save");
+
+    Document imported;
+    imported.import_asset(modern_path, 64);
+    ready(imported, "Import the Standard creator VRM 1.0 as an ordinary editable avatar");
+    const auto imported_scene = imported.copy_scene();
+    const auto id = detail::vrm_meta_edit_instance(imported_scene, imported_scene.active());
+    const auto source = detail::vrm_meta_source_model(imported_scene, id);
+    check(source && source->asset->avatar_version == ImportedAvatarVersion::Vrm1 &&
+          source->asset->vrm_meta && source->asset->vrm_meta->at("name") == edit.at("title"),
+          "Standard VRM 1.0 reopens with its own modern source and publication metadata");
+  }
+
+  auto restricted = edit;
+  restricted["licenseName"] = "Redistribution_Prohibited";
+  detail::replace_vrm_meta(scene, object, restricted);
+  doc.replace(std::move(scene));
+  ready(doc, "Publish the native avatar with an explicitly restricted license");
+  bool refused = false;
+  const auto original_bytes = bytes(modern_path);
+  try { doc.export_asset(modern_path, AssetExportFormat::CreatorVrm1).get(); }
+  catch (const std::invalid_argument &error) { refused = std::string_view(error.what()).find("must be CC0") != std::string_view::npos; }
+  check(refused && bytes(modern_path) == original_bytes,
+        "VRM 1.0 conversion refuses a restricted license and preserves the existing destination");
 }
 
 void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
@@ -778,6 +893,12 @@ void author_curves(Source &source, const std::filesystem::path &out) {
 }
 
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[1]) == "--creator-vrm1") {
+    const std::filesystem::path out = argv[2];
+    author_creator_meta(out / "female", "vroid-beta-female", true);
+    author_creator_meta(out / "male", "vroid-beta-male", true);
+    return 0;
+  }
   const bool authoring = argc == 4 && std::string_view(argv[1]) == "--authoring";
   const bool curves = argc == 4 && std::string_view(argv[1]) == "--curves";
   if (argc == 4 && std::string_view(argv[1]) == "--metadata") {

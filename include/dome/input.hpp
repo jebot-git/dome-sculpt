@@ -154,7 +154,8 @@ enum class SpatialCommand {
   VrmViewCurve, VrmViewCurveLinear, VrmViewPreviousKey, VrmViewNextKey, VrmViewInsertKey, VrmViewDeleteKey,
   VrmMetaBegin, VrmMetaPrevious, VrmMetaNext, VrmMetaEdit, VrmMetaPreviousValue, VrmMetaNextValue,
   VrmMetaBrowse, VrmMetaClear, VrmMetaCancel, VrmMetaRestore, VrmMetaSave, VrmMetaApply,
-  VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49
+  VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49,
+  ExportCreatorVrm1, ExportEditableCreatorVrm1
 };
 inline bool vrm_meta_command(SpatialCommand command) {
   return command >= SpatialCommand::VrmMetaBegin && command <= SpatialCommand::VrmMetaKeyLast;

@@ -221,6 +221,7 @@ VrmExportReport export_vrm_authoring(const NativeAuthoringExport &owner,
  const auto original=std::ranges::find_if(capture->originals(),[](const auto &part){return bool(part.appearance);});
  if(original!=capture->originals().end()&&original->appearance->asset->avatar_version==ImportedAvatarVersion::Vrm0)
   return detail::export_vrm0_authoring(*capture,path,options);
+ if(options.creator_vrm1)throw std::invalid_argument("Creator VRM 1.0 conversion requires a native VRoid avatar");
  auto compiled=detail::compile_vrm1_authoring(std::move(capture),policy,options.max_output_bytes,options.cancelled);
  return detail::export_vrm1_authoring(*compiled,path,options);
 }

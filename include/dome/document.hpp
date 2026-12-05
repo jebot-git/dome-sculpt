@@ -148,6 +148,7 @@ struct EditorState {
   size_t weight_samples = 0;
   bool can_voxel_remesh = false;
   bool can_export_avatar = false, can_export_editable_avatar = false;
+  bool can_export_creator_vrm1 = false;
   bool can_attach_avatar_accessory = false;
   std::shared_ptr<const detail::AvatarAttachmentView> avatar_attachment;
   float voxel_size_mm = 30;
@@ -304,7 +305,7 @@ struct SceneDraft {
   AssetSource source;
 };
 enum class AssetExportFormat { Glb, Avatar, EditableGlb256, EditableGlb512, EditableGlb1024,
-  EditableAvatar256, EditableAvatar512, EditableAvatar1024 };
+  EditableAvatar256, EditableAvatar512, EditableAvatar1024, CreatorVrm1, EditableCreatorVrm1 };
 struct EditorSnapshot {
   std::shared_ptr<const EditorState> state;
   std::shared_ptr<const MeshSnapshot> surface;

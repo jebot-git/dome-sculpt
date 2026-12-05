@@ -140,6 +140,16 @@ uint64_t avatar_group(const Scene &scene, uint64_t object) {
   }
   return active.group;
 }
+bool creator_vrm1_export(AssetExportFormat format) {
+  return format == AssetExportFormat::CreatorVrm1 || format == AssetExportFormat::EditableCreatorVrm1;
+}
+bool editable_avatar_export(AssetExportFormat format) {
+  return format == AssetExportFormat::EditableAvatar256 || format == AssetExportFormat::EditableAvatar512 ||
+      format == AssetExportFormat::EditableAvatar1024 || format == AssetExportFormat::EditableCreatorVrm1;
+}
+bool avatar_export(AssetExportFormat format) {
+  return format == AssetExportFormat::Avatar || creator_vrm1_export(format) || editable_avatar_export(format);
+}
 bool in_group(const Scene &scene, const SculptObject &object, uint64_t group) {
   auto path = scene.group_path(object.group);
   return group && std::any_of(path.begin(), path.end(), [group](const auto &g) { return g.id == group; });
@@ -820,6 +830,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
   auto avatar = avatar_group(scene_, active.id);
   state_.can_export_avatar = avatar && std::any_of(scene_.objects().begin(), scene_.objects().end(),
       [&](const auto &o) { return retained_avatar(o) && in_group(scene_, o, avatar); });
+  state_.can_export_creator_vrm1 = state_.can_export_avatar && active.visible && bool(scene_.group(avatar).humanoid);
   state_.can_export_editable_avatar = state_.can_export_avatar && active.visible &&
       (detail::editable_avatar_source(active) || ((detail::native_texture_set_accessory(active) ||
           (active.deformation && !active.deformation->source_skin_joints.empty())) &&
@@ -2594,10 +2605,9 @@ std::future<void> Document::save_async(const std::filesystem::path &path) {
 
 std::future<void> Document::export_asset(const std::filesystem::path &path,
                                        AssetExportFormat format) {
-  if (path.empty() || (format != AssetExportFormat::Glb && format != AssetExportFormat::Avatar &&
+  if (path.empty() || (!avatar_export(format) && format != AssetExportFormat::Glb &&
       format != AssetExportFormat::EditableGlb256 && format != AssetExportFormat::EditableGlb512 &&
-      format != AssetExportFormat::EditableGlb1024 && format != AssetExportFormat::EditableAvatar256 &&
-      format != AssetExportFormat::EditableAvatar512 && format != AssetExportFormat::EditableAvatar1024))
+      format != AssetExportFormat::EditableGlb1024))
     throw std::invalid_argument("Choose an export filename and supported format");
   auto completion = std::make_shared<std::promise<void>>();
   auto result = completion->get_future();
@@ -2605,9 +2615,10 @@ std::future<void> Document::export_asset(const std::filesystem::path &path,
   finish_locked();
   if (state_.asset_busy || state_.recovery_busy)
     throw std::logic_error("Wait for pending authoring work before exporting");
-  if ((format == AssetExportFormat::Avatar || format == AssetExportFormat::EditableAvatar256 ||
-       format == AssetExportFormat::EditableAvatar512 || format == AssetExportFormat::EditableAvatar1024) && !state_.can_export_avatar)
+  if (avatar_export(format) && !state_.can_export_avatar)
     throw std::logic_error("Select a source avatar group to export");
+  if (creator_vrm1_export(format) && !state_.can_export_creator_vrm1)
+    throw std::logic_error("Select a native VRoid creator avatar for VRM 1.0 conversion");
   FileJob job{scene_.snapshot(), path, state_.revision, state_.generation, content_, true};
   job.object = scene_.active().id; job.export_format = format; job.completion = completion;
   queue_export_locked(std::move(job));
@@ -2648,9 +2659,12 @@ void Document::file_locked(bool export_mesh, AssetExportFormat format) {
     dir /= "dome-sculpt";
     path = dir / ("Recovery-" + std::to_string(getpid()) + ".dsculpt");
   }
-  if (export_mesh)
-    path.replace_extension((format == AssetExportFormat::Avatar || format == AssetExportFormat::EditableAvatar256 ||
-      format == AssetExportFormat::EditableAvatar512 || format == AssetExportFormat::EditableAvatar1024) ? ".vrm" : ".glb");
+  if (export_mesh) {
+    if (creator_vrm1_export(format)) {
+      path.replace_extension();
+      path += format == AssetExportFormat::EditableCreatorVrm1 ? "-editable-vrm1.vrm" : "-vrm1.vrm";
+    } else path.replace_extension(avatar_export(format) ? ".vrm" : ".glb");
+  }
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
     job.asset_capture=std::move(token);job.generation=state_.generation;
@@ -3590,6 +3604,8 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if(state_.expressions&&!preview_command(command)&&command!=SpatialCommand::CancelWork&&command!=SpatialCommand::Center)return false;
   if(editable_avatar_export_command(command))return
       state_.can_export_editable_avatar&&command_enabled_locked(SpatialCommand::ExportAvatar);
+  if (command == SpatialCommand::ExportCreatorVrm1 || command == SpatialCommand::ExportEditableCreatorVrm1)
+    return state_.can_export_creator_vrm1 && command_enabled_locked(SpatialCommand::ExportAvatar);
   if(command>=SpatialCommand::EmissionRelative&&command<=SpatialCommand::EmissionBlack)return !control_before_&&!action_active_locked()&&!state_.asset_busy&&!state_.recovery_busy&&object_editable_locked(scene_.active().id);
   if(editable_export_command(command))return command_enabled_locked(SpatialCommand::Export);
   if(rig_fit_command(command))return rig_fit_command_enabled_locked(command);
@@ -3879,6 +3895,12 @@ void Document::command_locked(SpatialCommand command) {
     if(!command_enabled_locked(command))return;
     file_locked(true,command==SpatialCommand::ExportEditableAvatar256?AssetExportFormat::EditableAvatar256:
         command==SpatialCommand::ExportEditableAvatar512?AssetExportFormat::EditableAvatar512:AssetExportFormat::EditableAvatar1024);
+    return;
+  }
+  if (command == SpatialCommand::ExportCreatorVrm1 || command == SpatialCommand::ExportEditableCreatorVrm1) {
+    if (command_enabled_locked(command))
+      file_locked(true, command == SpatialCommand::ExportCreatorVrm1 ? AssetExportFormat::CreatorVrm1
+                                                                    : AssetExportFormat::EditableCreatorVrm1);
     return;
   }
   if(command>=SpatialCommand::EmissionRelative&&command<=SpatialCommand::EmissionBlack){
@@ -4581,9 +4603,7 @@ void Document::file_loop() {
         auto work=job->export_work;
         auto cancelled=[work]{return work && work->cancelled();};
         auto before_commit=[work]{if(work)work->begin_commit();};
-        if (job->export_format == AssetExportFormat::EditableAvatar256 ||
-            job->export_format == AssetExportFormat::EditableAvatar512 ||
-            job->export_format == AssetExportFormat::EditableAvatar1024) {
+        if (editable_avatar_export(job->export_format)) {
           auto group=avatar_group(job->scene,job->object);
           if(!group)throw std::runtime_error("Select a grouped avatar to export");
           NativeAuthoringExport owner;
@@ -4593,12 +4613,13 @@ void Document::file_loop() {
           for(const auto &object:job->scene.objects())
             if(object.visible&&in_group(job->scene,object,group))owner.objects.push_back(object.id);
           VrmExportOptions options;options.cancelled=cancelled;options.before_commit=before_commit;
+          options.creator_vrm1 = creator_vrm1_export(job->export_format);
           options.paint_resolution=job->export_format==AssetExportFormat::EditableAvatar256?256:
-              job->export_format==AssetExportFormat::EditableAvatar512?512:1024;
+              job->export_format==AssetExportFormat::EditableAvatar1024?1024:512;
           auto report=export_vrm_authoring(owner,job->path,options);
           for(size_t i=0;i<std::min<size_t>(8,report.diagnostics.size());++i)
             export_diagnostics+=" | "+report.diagnostics[i].substr(0,200);
-        } else if (job->export_format == AssetExportFormat::Avatar) {
+        } else if (avatar_export(job->export_format)) {
           auto group = avatar_group(job->scene, job->object);
           if (!group) throw std::runtime_error("Select a grouped avatar to export");
           for (const auto &object : job->scene.objects())
@@ -4612,6 +4633,7 @@ void Document::file_loop() {
           auto native_owner=physical?std::make_shared<const Scene>(std::move(subject)):nullptr;
           auto surfaces=physical?emission_export_surfaces(*native_owner,cancelled):job->scene.export_surfaces(cancelled);
           VrmExportOptions options;options.cancelled=cancelled;options.before_commit=before_commit;
+          options.creator_vrm1 = creator_vrm1_export(job->export_format);
           if(physical){auto emission=std::make_shared<NativeEmissionExport>();emission->scene=std::move(native_owner);emission->scope=NativeEmissionExport::Scope::ExportedObjects;emission->allow_measured_core_fallback=true;options.emission=std::move(emission);}
           auto report = export_vrm(surfaces, job->path,options);
           for (size_t i = 0; i < std::min<size_t>(8, report.diagnostics.size()); ++i)

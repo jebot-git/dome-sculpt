@@ -22,6 +22,7 @@
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-view-edit.hpp"
 #include "creator-vrm.hpp"
+#include "creator-vrm1.hpp"
 #include <bit>
 #include <set>
 namespace dome {
@@ -472,6 +473,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
   const auto &asset = *origin->asset;
   auto original = original_json(*origin);
   if(original.contains("extensions")&&original.at("extensions").contains("VRMC_vrm")) {
+    if (options.creator_vrm1) fail("creator conversion requires a native VRoid avatar");
     if (authoring) fail("Editable VRM 0.0 requires original legacy metadata");
     return detail::export_vrm1(input_objects,original,path,options,physical?&*physical:nullptr);
   }
@@ -492,6 +494,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     creator=std::make_unique<detail::CreatorVrmAuthority>(objects,*origin,options.cancelled);
     original["extensions"]["VRM"]=creator->refit(original.at("extensions").at("VRM"),asset,options.cancelled);
   }
+  if (options.creator_vrm1 && !creator) fail("creator conversion requires a native VRoid avatar");
   const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
   if (const auto spring = detail::vrm_export_spring_edit(*part, *origin)) {
     original["extensions"]["VRM"]["secondaryAnimation"] = *spring->springs->source;
@@ -1320,14 +1323,6 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     j["images"]=std::move(images);
   }
   j["buffers"] = {{{"byteLength", binary.size()}}};
-  if (authoring) {
-    detail::attach_native_authoring(document,*authoring,options.max_output_bytes,options.cancelled);
-    report.diagnostics.push_back("Editable VRM 0.0 includes the exact native avatar project");
-  }
-  uint64_t output_size = 28 + ((uint64_t(j.dump().size()) + 3) & ~uint64_t(3)) +
-                         ((uint64_t(binary.size()) + 3) & ~uint64_t(3));
-  if (output_size > options.max_output_bytes)
-    throw std::length_error("VRM metadata output budget exceeded");
   stop(options);
   report.diagnostics.push_back(creator ?
       "Verified CC0 creator genesis and current rig; first-person points refitted through the actual shape, collider and spring tail spheres conservatively enclosed; dynamic physics remains consumer-dependent" :
@@ -1345,6 +1340,18 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
         "Changed morph normals recomputed from edited geometry; exact original "
         "NORMAL deltas remain in the native source archive");
   if(physical){detail::finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);Vrm0Metadata::parse(j.at("extensions").at("VRM"),j.at("nodes").size(),j.at("meshes").size(),j.at("textures").size(),j.at("materials").size());for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
+  if (options.creator_vrm1) {
+    detail::convert_creator_vrm1(document, options.max_output_bytes, options.cancelled);
+    report.diagnostics.push_back("VRM 1.0 uses MToon 1.0 lighting and spring evaluation for the native VRoid avatar");
+  }
+  if (authoring) {
+    detail::attach_native_authoring(document,*authoring,options.max_output_bytes,options.cancelled);
+    report.diagnostics.push_back("Editable VRM includes the exact native avatar project");
+  }
+  const uint64_t output_size = 28 + ((uint64_t(j.dump().size()) + 3) & ~uint64_t(3)) +
+                               ((uint64_t(binary.size()) + 3) & ~uint64_t(3));
+  if (output_size > options.max_output_bytes)
+    throw std::length_error("VRM metadata output budget exceeded");
   detail::write_glb(std::move(document), path,options.cancelled,options.before_commit);
   return report;
 }

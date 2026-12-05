@@ -31,6 +31,8 @@ struct VrmExportOptions {
   // Optional immutable exact HDR/native package owner. Standard-view loss must
   // be explicitly accepted; unhandled typed/animated routes refuse precisely.
   std::shared_ptr<const NativeEmissionExport> emission;
+  // Explicit conversion of the authenticated CC0 VRoid creator recipe.
+  bool creator_vrm1 = false;
 };
 struct VrmExportReport {
   size_t meshes = 0, joints = 0, normal_targets_recomputed = 0;

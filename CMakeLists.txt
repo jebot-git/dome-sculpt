@@ -165,7 +165,7 @@ target_sources(dome-sculpt-core PRIVATE src/key-mirror-refinement.cpp)
 target_sources(dome-sculpt-core PRIVATE src/shapekey-refinement.cpp src/refined-bake.cpp)
 target_sources(dome-sculpt-core PRIVATE src/mtoon-normal-raster.cpp)
 target_sources(dome-sculpt-core PRIVATE src/scene-bake-archive.cpp)
-target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp)
+target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp src/creator-vrm1.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-constraint-xr.cpp src/document-vrm-constraints.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp
@@ -3671,6 +3671,9 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit)
   add_test(NAME vrm0-meta-edit COMMAND dome-sculpt-vrm0-view-test --metadata
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-meta-edit)
+  add_test(NAME creator-vrm1-export COMMAND dome-sculpt-vrm0-view-test --creator-vrm1
+    ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm1-export)
+  set_tests_properties(creator-vrm1-export PROPERTIES TIMEOUT 240)
   set_tests_properties(vrm0-view-edit PROPERTIES FIXTURES_SETUP vrm0-authoring-scene TIMEOUT 180)
   add_test(NAME vrm0-curve-edit COMMAND dome-sculpt-vrm0-view-test --curves
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-curve-edit)

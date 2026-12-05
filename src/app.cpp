@@ -628,6 +628,8 @@ struct App {
     menu.add("&File/Export editable project (.glb)...", 0, command, this);
     menu.add("&File/Export editable avatar (.vrm)...", 0, command, this);
     menu.add("&File/Export selected avatar (.vrm)...", 0, command, this);
+    menu.add("&File/Export creator as VRM 1.0...", 0, command, this);
+    menu.add("&File/Export editable creator as VRM 1.0...", 0, command, this);
     menu.add("&File/Recovery/Refresh recovery", 0, command, this);
     menu.add("&File/Recovery/Recover project...", 0, command, this);
     menu.add("&File/Close &Window", FL_CTRL + 'w', command, this);
@@ -919,6 +921,8 @@ struct App {
            modal ? (input ? input->can_redo() : s->uv && s->uv->can_redo)
                  : s->can_redo);
     enable("&File/Export selected avatar (.vrm)...", !modal && !s->asset_busy && s->can_export_avatar);
+    enable("&File/Export creator as VRM 1.0...", !modal && !s->asset_busy && s->can_export_creator_vrm1);
+    enable("&File/Export editable creator as VRM 1.0...", !modal && !s->asset_busy && s->can_export_creator_vrm1);
     enable("&Scene/Delete object",
            !modal && !s->asset_busy && s->objects.size() > 1);
     enable("&Scene/Next object", !modal && s->objects.size() > 1);
@@ -1645,6 +1649,12 @@ struct App {
     } else if (label == "Export selected avatar (.vrm)...") {
       auto chosen = fl_file_chooser("Export selected avatar", "*.vrm", "Avatar.vrm");
       if (chosen) canvas.document.export_asset(chosen, AssetExportFormat::Avatar);
+    } else if (label == "Export creator as VRM 1.0..." || label == "Export editable creator as VRM 1.0...") {
+      const bool editable = label == "Export editable creator as VRM 1.0...";
+      auto chosen = fl_file_chooser("Export native creator as VRM 1.0", "*.vrm",
+                                    editable ? "Avatar-editable-vrm1.vrm" : "Avatar-vrm1.vrm");
+      if (chosen) canvas.document.export_asset(chosen, editable ? AssetExportFormat::EditableCreatorVrm1
+                                                                : AssetExportFormat::CreatorVrm1);
     } else if (label == "Start or stop XR") {
       toggle_xr();
     } else if (label == "Authored material") {
