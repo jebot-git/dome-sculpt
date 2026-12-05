@@ -224,6 +224,29 @@ void validate_springs(const J &spring, const std::vector<int> &p,
 }
 } // namespace
 
+J read_vrm1_source_json(std::span<const uint8_t> bytes,
+                       const std::function<bool()> &cancelled) {
+  const auto word = [&](size_t at) {
+    return uint32_t(bytes[at]) | (uint32_t(bytes[at+1]) << 8) |
+        (uint32_t(bytes[at+2]) << 16) | (uint32_t(bytes[at+3]) << 24);
+  };
+  stop(cancelled);
+  if (bytes.size() < 28 || word(0) != 0x46546c67 || word(4) != 2 ||
+      word(8) != bytes.size() || word(16) != 0x4e4f534a)
+    throw std::invalid_argument("VRM1 original source is not a captured GLB");
+  const size_t count = word(12);
+  if (count > 16 * 1024 * 1024 || count > bytes.size() - 20)
+    throw std::length_error("VRM1 original JSON exceeds bounded source metadata");
+  size_t visits = 0;
+  return J::parse(bytes.begin() + 20, bytes.begin() + 20 + count,
+      [&](int depth, J::parse_event_t, const J &) {
+        if (depth > 128 || ++visits > 1024 * 1024)
+          throw std::length_error("VRM1 source metadata depth/count exceeded");
+        if ((visits & 4095) == 0) stop(cancelled);
+        return true;
+      });
+}
+
 std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(const J &spring,
     std::span<const ImportedNode> nodes, const std::function<bool()> &cancelled) {
   stop(cancelled);

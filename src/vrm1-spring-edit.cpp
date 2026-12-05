@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-spring-edit.hpp"
+#include "vrm1-constraint-edit.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm-spring-data.hpp"
@@ -11,8 +12,9 @@ namespace {
 using J = nlohmann::json;
 constexpr size_t metadata_limit = 16 * 1024 * 1024;
 using Model = std::shared_ptr<const CreatorSourceModel>;
+}
 
-Model instance_model(const Scene &scene, uint64_t instance) {
+Model vrm1_source_instance_model(const Scene &scene, uint64_t instance) {
   Model model;
   for (const auto &group : scene.groups()) {
     const auto &node = group.source_placement;
@@ -30,12 +32,13 @@ Model instance_model(const Scene &scene, uint64_t instance) {
     });
     if (!genuine) continue;
     if (model && model != node->model)
-      throw std::invalid_argument("VRM spring edit has ambiguous source membership");
+      throw std::invalid_argument("VRM edit has ambiguous source membership");
     model = node->model;
   }
   return model;
 }
 
+namespace {
 std::shared_ptr<const Vrm1SpringEdit> prepare(const Model &model, const J &extension,
                                              const std::function<bool()> &cancelled) {
   if (!model || model->asset->avatar_version != ImportedAvatarVersion::Vrm1)
@@ -84,7 +87,7 @@ void replace_vrm1_springs(Scene &scene, uint64_t object_id, const J &extension,
                           const std::function<bool()> &cancelled) {
   const auto id = vrm1_spring_edit_instance(scene, scene.object(object_id));
   if (!id) throw std::invalid_argument("Select an editable original VRM 1.0 mesh");
-  const auto model = instance_model(scene, id);
+  const auto model = vrm1_source_instance_model(scene, id);
   auto edit = prepare(model, extension, cancelled);
   size_t bytes = edit ? edit->metadata_bytes : 0;
   for (const auto &group : scene.groups())
@@ -101,7 +104,7 @@ void validate_vrm1_spring_edits(const Scene &scene) {
   size_t bytes = 0;
   for (const auto &group : scene.groups())
     if (const auto &edit = group.vrm1_springs) {
-      if (edit->model != instance_model(scene, group.id) || !edit->springs || !edit->springs->vrm1_source)
+      if (edit->model != vrm1_source_instance_model(scene, group.id) || !edit->springs || !edit->springs->vrm1_source)
         throw std::invalid_argument("VRM spring edit lost its original instance authority");
       if (edit->metadata_bytes > metadata_limit - bytes)
         throw std::length_error("VRM spring edits exceed the scene metadata budget");
@@ -111,7 +114,7 @@ void validate_vrm1_spring_edits(const Scene &scene) {
 
 void prune_vrm1_spring_edits(Scene &scene) {
   for (const auto &group : scene.groups())
-    if (group.vrm1_springs && !instance_model(scene, group.id))
+    if (group.vrm1_springs && !vrm1_source_instance_model(scene, group.id))
       scene.group(group.id).vrm1_springs.reset();
 }
 
@@ -126,8 +129,9 @@ J encode_vrm1_spring_edits(const Scene &scene, J payload) {
   return {{"format", "dome-sculpt"}, {"version", vrm1_spring_scene_version},
           {"spring_edits", std::move(records)}, {"payload", std::move(payload)}};
 }
-const J &scene_without_vrm1_spring_envelope(const J &scene) {
-  return scene.at("version") == vrm1_spring_scene_version ? scene.at("payload") : scene;
+const J &scene_without_vrm1_edit_envelope(const J &scene) {
+  const auto &owning = scene.at("version") == vrm1_constraint_scene_version ? scene.at("payload") : scene;
+  return owning.at("version") == vrm1_spring_scene_version ? owning.at("payload") : owning;
 }
 
 void decode_vrm1_spring_edits(Scene &scene, const J &records) {
@@ -143,7 +147,7 @@ void decode_vrm1_spring_edits(Scene &scene, const J &records) {
     const auto id = record.at("group").get<uint64_t>();
     if (!seen.insert(id).second) throw std::invalid_argument("Duplicate native spring edit");
     const auto &extension = record.at("extension");
-    auto edit = prepare(instance_model(scene, id), extension, [] {
+    auto edit = prepare(vrm1_source_instance_model(scene, id), extension, [] {
       NativeReadScope::check();
       return false;
     });
@@ -155,7 +159,7 @@ void decode_vrm1_spring_edits(Scene &scene, const J &records) {
   }
 }
 
-std::shared_ptr<const ImportedVrmSpringBone> vrm1_export_spring_edit(
+const SceneGroup *vrm1_export_source_instance(
     const ObjectSurface &part, const CreatorAppearance &appearance) {
   for (auto at = part.groups.rbegin(); at != part.groups.rend(); ++at) {
     const auto &node = at->source_placement;
@@ -163,10 +167,18 @@ std::shared_ptr<const ImportedVrmSpringBone> vrm1_export_spring_edit(
         node->model->asset != appearance.asset || node->model->original_bytes != appearance.original_bytes)
       continue;
     const auto group = std::ranges::find(part.groups, node->source_instance, &SceneGroup::id);
-    if (group != part.groups.end() && group->vrm1_springs)
-      return effective_vrm_springs(*group, node->model);
-    break;
+    return group != part.groups.end() ? &*group : nullptr;
   }
-  return {};
+  return nullptr;
+}
+
+std::shared_ptr<const ImportedVrmSpringBone> vrm1_export_spring_edit(
+    const ObjectSurface &part, const CreatorAppearance &appearance) {
+  const auto *group = vrm1_export_source_instance(part, appearance);
+  if (!group || !group->vrm1_springs) return {};
+  const auto &edit = *group->vrm1_springs;
+  if (edit.model->asset != appearance.asset || edit.model->original_bytes != appearance.original_bytes)
+    throw std::invalid_argument("VRM spring edit belongs to a different source instance");
+  return edit.springs;
 }
 }

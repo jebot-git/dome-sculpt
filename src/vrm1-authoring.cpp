@@ -13,12 +13,10 @@
 namespace dome::detail {
 namespace {
 using J=nlohmann::json;
-uint32_t word(std::span<const uint8_t> bytes,size_t at){if(at>bytes.size()||bytes.size()-at<4)throw std::invalid_argument("VRM1 original GLB is truncated");return uint32_t(bytes[at])|(uint32_t(bytes[at+1])<<8)|(uint32_t(bytes[at+2])<<16)|(uint32_t(bytes[at+3])<<24);}
 J original_json(const ObjectSurface &surface,const std::function<bool()> &cancel){
  if(!surface.appearance||!surface.appearance->original_bytes)throw std::invalid_argument("VRM1 authoring requires immutable original metadata");
- const auto &bytes=*surface.appearance->original_bytes;if(bytes.size()<28||word(bytes,0)!=0x46546c67||word(bytes,4)!=2||word(bytes,8)!=bytes.size()||word(bytes,16)!=0x4e4f534a)throw std::invalid_argument("VRM1 original source is not a captured GLB");
- const size_t count=word(bytes,12);if(count>16*1024*1024||count>bytes.size()-20)throw std::length_error("VRM1 original JSON exceeds bounded source metadata");
- size_t visits=0;auto json=J::parse(bytes.begin()+20,bytes.begin()+20+count,[&](int depth,J::parse_event_t,const J&){if(depth>128||++visits>1024*1024)throw std::length_error("VRM1 source metadata depth/count exceeded");if((visits&4095)==0&&cancel&&cancel())throw std::runtime_error("VRM1 source metadata cancelled");return true;});validate_vrm1_metadata(json,cancel,true);return json;
+ auto json=read_vrm1_source_json(*surface.appearance->original_bytes,cancel);
+ validate_vrm1_metadata(json,cancel,true);return json;
 }
 void expressions(const J &original,int material,const std::set<std::string> &properties){
  const auto &vrm=original.at("extensions").at("VRMC_vrm");if(!vrm.contains("expressions"))return;

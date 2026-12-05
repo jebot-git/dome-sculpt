@@ -26,6 +26,7 @@
 #include "vrm1-spring-settings.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-constraint-edit.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
 #include "source-skin-world.hpp"
@@ -1541,6 +1542,124 @@ void constraint_preview(const std::filesystem::path &out) {
   document.replace(std::move(local));
   check(ready() && document.copy_scene().encode() == locally_authored,
         "An existing locally posed project retains a live constraint viewport");
+}
+
+void constraint_edit(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  using Kind = ImportedVrmConstraint::Kind;
+  Document doc;
+  doc.replace(Scene::load(input));
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Open the original VRM 1.0 constraint project");
+  const auto initial = doc.draft_scene();
+  const auto object = initial.source.object;
+  const auto instance = detail::vrm1_spring_edit_instance(initial.scene, initial.scene.active());
+  const auto model = detail::vrm1_source_instance_model(initial.scene, instance);
+  check(model && model->asset->vrm_constraints.size() == 3, "The selected avatar has three original constraints");
+  const auto base = initial.scene.encode();
+  const auto before_mesh = doc.frame().surface;
+  const auto &original = model->asset->vrm_constraints;
+  const auto accessory = std::ranges::find(model->asset->nodes, "Genuine rigid head accessory", &ImportedNode::name);
+  check(accessory != model->asset->nodes.end(), "A rigid source destination is available for a new constraint");
+  auto requested = original;
+  auto &aim = *std::ranges::find(requested, Kind::Aim, &ImportedVrmConstraint::kind);
+  aim.axis = -aim.axis;
+  aim.weight = .25f;
+  const auto &rotation = *std::ranges::find(requested, Kind::Rotation, &ImportedVrmConstraint::kind);
+  requested.push_back({uint32_t(accessory - model->asset->nodes.begin()), rotation.source, Kind::Rotation, 0, .5f});
+  std::ranges::sort(requested, {}, &ImportedVrmConstraint::destination);
+  const auto apply = [&](std::vector<ImportedVrmConstraint> entries, AssetSource source = {}) {
+    doc.edit_scene("Edit VRM node constraints", [object, entries = std::move(entries)](Scene &scene, const auto &stop) {
+      detail::replace_vrm1_constraints(scene, object, entries, stop);
+    }, source);
+  };
+  apply(requested, initial.source);
+  const auto path = out / "authored.dsculpt";
+  doc.save_async(path).get();
+  check(ready(), "The constraint worker publishes before ordered Save");
+  const auto authored = doc.copy_scene();
+  const auto saved = authored.encode();
+  const auto &owner = authored.group(instance).vrm1_constraints;
+  check(owner && owner->model == model && owner->changes.size() == 2 &&
+        std::ranges::equal(owner->constraints, requested, detail::same_vrm1_constraint) &&
+        saved.at("payload") == base && Scene::load(path).encode() == saved,
+        "Only the effective constraints change and the native project reopens exactly");
+  check(!std::ranges::equal(before_mesh->mesh.positions, doc.frame().surface->mesh.positions,
+            [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }),
+        "Edited aim and rigid attachment reach the published preview");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == base &&
+        doc.redo() && ready() && doc.copy_scene().encode() == saved,
+        "One Undo and Redo move between exact accepted constraints");
+  bool stale = false;
+  try { apply({}, initial.source); }
+  catch (const std::logic_error &) { stale = true; }
+  auto cycle = requested;
+  cycle.front().source = cycle.back().destination;
+  cycle.back().source = cycle.front().destination;
+  apply(std::move(cycle));
+  check(stale && doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == saved,
+        "Stale and cyclic changes are refused without losing the accepted project");
+
+  auto combined = authored.snapshot();
+  const auto collider_node = requested.back().source;
+  detail::replace_vrm1_springs(combined, object, {{"specVersion", "1.0"},
+      {"colliders", {detail::vrm_spring_new_collider(collider_node)}}});
+  const auto combined_state = combined.encode();
+  check(combined_state.at("payload").at("spring_edits").size() == 1 &&
+        Scene::decode(combined_state).encode() == combined_state,
+        "Constraint and spring edits coexist in exact nested native archives");
+  auto duplicate = combined_state;
+  duplicate.at("constraint_edits").push_back(duplicate.at("constraint_edits").front());
+  bool rejected = false;
+  try { Scene::decode(duplicate); }
+  catch (const std::invalid_argument &) { rejected = true; }
+  check(rejected, "A native archive cannot assign multiple edits to the same instance");
+  const auto appended = append_native_scene(initial.scene, combined);
+  const auto appended_instance = detail::vrm1_spring_edit_instance(appended.scene, appended.scene.active());
+  check(appended_instance && appended_instance != instance && !appended.scene.group(instance).vrm1_constraints &&
+        appended.scene.group(appended_instance).vrm1_constraints &&
+        Scene::decode(appended.scene.encode()).encode() == appended.scene.encode(),
+        "Native append keeps constraints confined to the remapped avatar instance");
+
+  doc.replace(std::move(combined));
+  check(ready(), "Reopen the combined spring and constraint project");
+  std::vector<uint64_t> exported_ids;
+  for (const auto &part : doc.copy_scene().preview_surfaces()) exported_ids.push_back(part.id);
+  const auto exported = detail::emission_export_subset(doc.copy_scene(), exported_ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "authored-editable.vrm" : "authored.vrm");
+    doc.export_asset(target, format).get();
+    const auto emitted = json(target);
+    std::vector<ImportedVrmConstraint> compiled;
+    detail::validate_vrm1_metadata(emitted, {}, true, &compiled);
+    const auto &nodes = emitted.at("nodes");
+    check(compiled.size() == requested.size() && emitted.at("extensions").contains("VRMC_springBone") &&
+        std::ranges::all_of(requested, [&](const auto &request) {
+          return std::ranges::any_of(compiled, [&](const auto &entry) {
+            return nodes.at(entry.destination).at("name") == model->asset->nodes.at(request.destination).name &&
+                nodes.at(entry.source).at("name") == model->asset->nodes.at(request.source).name &&
+                request.kind == entry.kind && request.axis == entry.axis && request.weight == entry.weight;
+          });
+        }), "VRM export remaps authored constraints onto original destination and source nodes");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(target));
+      check(native && native->encode() == exported, "Editable VRM reopens the exact spring and constraint subset");
+    }
+  }
+  apply({});
+  check(ready() && !detail::vrm1_constraint_preview(doc.copy_scene(), {}),
+        "Removing all constraints disables their viewport effects");
+  const auto deleted_path = out / "removed.vrm";
+  doc.export_asset(deleted_path, AssetExportFormat::Avatar).get();
+  const auto deleted = json(deleted_path);
+  const auto &used = deleted.at("extensionsUsed");
+  check(std::ranges::find(used, "VRMC_node_constraint") == used.end() &&
+        deleted.at("extensions").contains("VRMC_springBone"),
+        "Removing all constraints clears the portable declaration and keeps authored springs");
+  apply(original);
+  check(ready() && doc.copy_scene().encode() == combined_state.at("payload"),
+        "Restore original removes only the constraint edit envelope");
 }
 
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
@@ -3264,6 +3383,11 @@ int main(int argc, char **argv) try {
   if (argc == 4 && std::string_view(argv[1]) == "--constraint-projection") {
     constraint_projection(argv[2], argv[3]);
     std::cout << "PASS Bake and retopology of native VRM 1.0 constrained geometry\n";
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--constraint-edit") {
+    constraint_edit(argv[2], argv[3]);
+    std::cout << "PASS native VRM 1.0 constraint authoring\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

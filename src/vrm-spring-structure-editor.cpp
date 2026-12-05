@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm-spring-editor.hpp"
+#include "vrm-node-picker.hpp"
 #include "appearance.h"
 #include "dome/import.hpp"
 #include "ui-conventions.hpp"
@@ -248,11 +249,7 @@ private:
     return window.run();
   }
   std::optional<size_t> pick_node(const char *title, const auto &eligible, bool world = false) {
-    std::vector<Option> options;
-    if (world) options.push_back({asset_.nodes.size(), "World space"});
-    for (size_t i = 0; i < asset_.nodes.size(); ++i)
-      if (eligible(i)) options.push_back({i, vrm_spring_node_label(asset_, i)});
-    return pick(title, std::move(options));
+    return pick_vrm_source_node(title, std::min(w() - 24, 680), row_, asset_, eligible, world);
   }
   void add_record() {
     Json entry;
@@ -382,6 +379,17 @@ private:
   Fl_Box info_, error_;
   Fl_Button cancel_, apply_;
 };
+}
+
+std::optional<size_t> pick_vrm_source_node(const char *title, int width, int row,
+    const ImportedAsset &asset, const std::function<bool(size_t)> &eligible, bool world) {
+  std::vector<Option> options;
+  if (world) options.push_back({asset.nodes.size(), "World space"});
+  for (size_t i = 0; i < asset.nodes.size(); ++i)
+    if (eligible(i)) options.push_back({i, vrm_spring_node_label(asset, i)});
+  if (options.empty()) return {};
+  Picker window(title, width, row, std::move(options));
+  return window.run();
 }
 
 std::optional<Json> vrm_spring_structure_dialog(const Json &original, const ImportedAsset &asset) {

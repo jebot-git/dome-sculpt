@@ -4505,8 +4505,17 @@ The native VRM 1.0 viewport evaluates imported roll, aim and rotation
 constraints from the authenticated source instance. GPU skinning, picking,
 texture paint and weight brushes use the resulting pose. The editable pose
 and immutable original graph keep their authority through Save, Open and
-Undo. Constraint authoring remains open.
+Undo.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
+
+Desktop VRM 1.0 authoring creates, edits and removes roll, aim and rotation
+constraints on retained source nodes, including source, axis and weight.
+The worker checks the graph before accepting a single undoable edit.
+Native persistence retains the source and compatible spring edits, and
+both VRM export modes remap the accepted constraints onto emitted source
+nodes. OpenXR constraint controls, authoring new endpoint nodes and broader
+asset and hardware qualification remain open.
+[VRM node constraint authoring evidence](validation/vrm1-constraint-edit-20261205.json)
 
 Projected Bake uses evaluated constraint geometry for eligible donors,
 recipients and explicit cages. Freehand retopology uses the evaluated

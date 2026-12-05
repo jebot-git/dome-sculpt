@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-05",
+  "baseline": "a0a9ead839ad6895d83ddcb6d52df706034931da",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_node_constraint-1.0/README.md",
+  "native": {
+    "test": "vrm1-constraint-edit",
+    "checks_per_run": 18,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "release_regressions_passed": 14,
+    "coverage": "Change an original aim and add a rigid rotation constraint. Verify altered preview, ordered Save, cold Open, exact Undo and Redo, stale and cyclic edit refusal, archive ownership and native append isolation. Combined archives retain spring and constraint edits. Removing all constraints clears the portable declaration and keeps authored springs. Restore original removes only the constraint edit envelope.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on Arc A770 for the fixture, constraint authority and playback, metadata, source and group archives, native append and VRM authoring and export. All four outputs matched both Release GPU runs. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Seven checks cover the actual FLTK window, rendered avatar, universal Scene menu, searchable source and destination picker, Ctrl+W cancellation, ordered Save, exact universal Undo and clean close.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "result": "Both modes load four constraints with the expected source and weight for each destination. Turning the source head evaluates the edited aim and added rigid rotation. The removal export loads zero constraints."
+  },
+  "sha256": {
+    "authored.dsculpt": "140cc47af763557d6f26c534db1a2b7dbce3e7573ea4381ce380db220c67f9f1",
+    "authored.vrm": "a7af7b64c41328c004fc554e4081c337676a9708076da969470fc9239bfffb46",
+    "authored-editable.vrm": "7869079d1f0bba8b337cc62ada674c9c800f0a026b996a357e5a16c636d283ed",
+    "removed.vrm": "200670ee4accac8790f30410c93b60f39a02426070e5121e1fcbfc0038e04031"
+  },
+  "remaining": "In-headset authoring, new endpoint nodes, separate rest-skeleton editing, broader production assets and physical headset and accelerator coverage."
+}

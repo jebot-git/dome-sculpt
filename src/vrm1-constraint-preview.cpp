@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-constraint-edit.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "creator-spring-preview.hpp"
 #include "import-skin.hpp"
@@ -70,16 +71,17 @@ RigMatrix constrained_local(const RigMatrix &current, const JointTransform &trs,
 }
 } // namespace
 
-SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, SourceRestPose pose,
+static SourceRestPose evaluate_constraints(const SourceRestGraph &graph, SourceRestPose pose,
+    std::span<const ImportedVrmConstraint> entries,
     const std::function<bool()> &cancelled) {
   const auto &asset = *graph.model->asset;
   const auto count = asset.nodes.size();
-  if (asset.vrm_constraints.empty()) return pose;
+  if (entries.empty()) return pose;
   if (pose.local.size() != count || pose.world.size() != count || graph.parents.size() != count ||
       graph.rest_local.size() != count)
     throw std::invalid_argument("VRM constraints require complete original node poses");
   std::vector<const ImportedVrmConstraint *> constraints(count);
-  for (const auto &entry : asset.vrm_constraints) constraints.at(entry.destination) = &entry;
+  for (const auto &entry : entries) constraints.at(entry.destination) = &entry;
   enum class State : uint8_t { Pending, Visiting, Unchanged, Changed };
   std::vector<State> local_state(count), world_state(count);
   const AffineTransform identity;
@@ -158,6 +160,11 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, Sourc
   return pose;
 }
 
+SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, SourceRestPose pose,
+    const std::function<bool()> &cancelled) {
+  return evaluate_constraints(graph, std::move(pose), graph.model->asset->vrm_constraints, cancelled);
+}
+
 static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     const std::function<bool()> &cancelled, std::span<const uint64_t> objects,
     VrmSpringScenePreview *springs, double seconds, uint64_t spring_instance) {
@@ -167,6 +174,11 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     bool linked_skin;
   };
   std::map<uint64_t, std::vector<Member>> instances;
+  const auto constraints = [&](const SourceNodePlacement &source) -> std::span<const ImportedVrmConstraint> {
+    const auto group = std::ranges::find(scene.groups(), source.source_instance, &SceneGroup::id);
+    if (group == scene.groups().end()) return source.model->asset->vrm_constraints;
+    return effective_vrm1_constraints(*group, source.model);
+  };
   const auto spring_settings = [&](uint64_t id, const std::shared_ptr<const CreatorSourceModel> &model) {
     if (!springs || (spring_instance && id != spring_instance))
       return std::shared_ptr<const ImportedVrmSpringBone>{};
@@ -183,7 +195,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       const auto path = scene.group_path(object.group);
       source = linked ? source_skin_link(path, *object.deformation) : source_accessory_attachment(path);
     }
-    if (source && (!source->model->asset->vrm_constraints.empty() ||
+    if (source && (!constraints(*source).empty() ||
                    spring_settings(source->source_instance, source->model)))
       instances[source->source_instance].push_back({object.id, std::move(source), linked});
   }
@@ -213,7 +225,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       }
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
-    auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, cancelled);
+    auto evaluated = evaluate_constraints(graph, authored, constraints(*members.front().source), cancelled);
     AffineTransform placement;
     for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
     if (const auto spring = spring_settings(instance, model))

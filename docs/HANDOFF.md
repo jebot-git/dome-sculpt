@@ -12,6 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**Scene → VRM node constraints** creates, edits and removes roll, aim and
+rotation constraints on original nodes of the selected VRM 1.0 avatar.
+Choose a destination and source, then set the type, axis and weight. Apply
+validates the dependency graph on the document worker and records one
+undoable edit. Preview and both VRM export modes use the accepted graph.
+Native projects retain spring edits and the original source bytes. OpenXR
+uses the accepted graph for preview. An in-headset constraint editor
+remains open.
+[VRM node constraint authoring evidence](validation/vrm1-constraint-edit-20261205.json)
+
 The OpenXR Material View palette exposes **Spring structure** for imported
 VRM 1.0 avatars, including avatars without an original spring extension.
 Pick source nodes to build a chain, insert or remove joints, choose its
@@ -81,7 +91,7 @@ uses the detached result for GPU skinning, rigid descendants, normals and
 picking. Texture painting and skin weighting use the same evaluated contact
 geometry. Ordered Save and Undo keep the authored transforms, original
 bytes and paint exact. Three-vrm independently matches the driven node
-matrices. Constraint authoring remains open.
+matrices.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
 
 Bake donors, recipients and explicit cages now use the displayed VRM 1.0

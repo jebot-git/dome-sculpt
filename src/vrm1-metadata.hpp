@@ -11,6 +11,7 @@ struct ImportedVrmSpringBone;
 struct ImportedNode;
 }
 namespace dome::detail {
+nlohmann::json read_vrm1_source_json(std::span<const uint8_t>, const std::function<bool()> &cancelled);
 std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(
     const nlohmann::json &, std::span<const ImportedNode>,
     const std::function<bool()> &cancelled = {});

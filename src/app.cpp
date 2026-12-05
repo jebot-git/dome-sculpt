@@ -674,6 +674,7 @@ struct App {
     menu.add("&Scene/Rig and shapekeys...", 0, command, this);
     menu.add("&Scene/VRM spring settings...", 0, command, this);
     menu.add("&Scene/VRM spring structure...", 0, command, this);
+    menu.add("&Scene/VRM node constraints...", 0, command, this);
     menu.add("&Scene/Shapekeys/New shapekey...",0,command,this);
     menu.add("&Scene/Shapekeys/Capture shape mix...",0,command,this);
     menu.add("&Scene/Shapekeys/Duplicate shapekey...",0,command,this);
@@ -899,6 +900,7 @@ struct App {
            active->editable);
     enable("&Scene/VRM spring settings...", !modal && s->can_edit_vrm1_springs);
     enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm1_spring_structure);
+    enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm1_spring_structure);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);
     for(const auto *name:{"&Scene/Shapekeys/Duplicate shapekey...","&Scene/Shapekeys/Mirror shapekey...","&Scene/Shapekeys/Rename shapekey..."})enable(name,!modal&&s->can_author_shapes&&s->can_select_shape);
@@ -1388,6 +1390,8 @@ struct App {
       edit_vrm_springs_dialog(canvas.document);
     } else if (label == "VRM spring structure...") {
       edit_vrm_spring_structure_dialog(canvas.document);
+    } else if (label == "VRM node constraints...") {
+      edit_vrm_constraints_dialog(canvas.document);
     } else if(label=="Bake surface..."){edit_bake_dialog(canvas.document);
     } else if(label=="Clear baked surface"){canvas.document.clear_bake();
     } else if(label=="Convert to portable normals"){canvas.document.convert_baked_normals();
@@ -1759,7 +1763,7 @@ int main(int argc, char **argv) try {
       return result;
     };
     auto objects = nlohmann::json::array();
-    const auto &base = detail::scene_without_vrm1_spring_envelope(encoded);
+    const auto &base = detail::scene_without_vrm1_edit_envelope(encoded);
     const auto &payload = base.contains("payload") ? base.at("payload") : base;
     for (auto value : payload.at("objects")) {
       bool visible = value.at("visible");
