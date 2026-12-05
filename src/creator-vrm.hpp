@@ -4,6 +4,9 @@
 #include "vroid-shape-export.hpp"
 #include <nlohmann/json.hpp>
 namespace dome::detail {
+nlohmann::json refit_creator_vrm_metadata(const creator_detail::CreatorShapeExport &,
+    std::span<const uint32_t> joint_nodes, const nlohmann::json &source, const ImportedAsset &,
+    const std::function<bool()> &cancelled);
 class CreatorVrmAuthority {
   creator_detail::CreatorShapeExport shape_;
   std::vector<uint32_t> nodes_;

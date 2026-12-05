@@ -161,14 +161,19 @@ nlohmann::json CreatorVrmAuthority::refit(const nlohmann::json &source,
   if (nonlinear_physics_placement_ &&
       has_spring_geometry(source.at("secondaryAnimation")))
     fail("nonlinear creator spring refitting requires positive similarity placement");
+  return refit_creator_vrm_metadata(shape_, nodes_, source, asset, cancel);
+}
+nlohmann::json refit_creator_vrm_metadata(const creator_detail::CreatorShapeExport &shape,
+    std::span<const uint32_t> joints, const nlohmann::json &source, const ImportedAsset &asset,
+    const std::function<bool()> &cancel) {
   auto result=source;
   std::map<uint32_t,Vec3> current;
   // Native source basis is the creator's proper Y half-turn. Export restores
   // glTF axes; VRM0 bone-local offsets use Unity's left-handed Z convention.
-  for(auto n:nodes_)current[n]=Vec3{-point(position(asset,n)).x,point(position(asset,n)).y,-point(position(asset,n)).z};
+  for(auto n:joints){const auto p=shape.point(position(asset,n));current[n]={-p.x,p.y,-p.z};}
   auto local=[&](size_t n,Vec3 offset){
     if(!current.contains(uint32_t(n)))fail("metadata node is outside the exact creator rig");
-    auto original=position(asset,n)+unity(offset);auto p=point(original);p={-p.x,p.y,-p.z};
+    auto original=position(asset,n)+unity(offset);auto p=shape.point(original);p={-p.x,p.y,-p.z};
     return unity(p-current.at(uint32_t(n)));
   };
   auto &first=result["firstPerson"];
@@ -182,7 +187,7 @@ nlohmann::json CreatorVrmAuthority::refit(const nlohmann::json &source,
     for(auto &c:g["colliders"]) {
       auto offset=c.contains("offset")?vector(c["offset"]):Vec3{};
       c["offset"]=vector(local(n,offset));
-      c["radius"]=shape_.sphere_radius(position(asset,n)+unity(offset),c.value("radius",0.f),cancel);
+      c["radius"]=shape.sphere_radius(position(asset,n)+unity(offset),c.value("radius",0.f),cancel);
     }
   }
   if(spring.contains("boneGroups"))for(auto &g:spring["boneGroups"])if(g.contains("hitRadius")) {
@@ -207,10 +212,10 @@ nlohmann::json CreatorVrmAuthority::refit(const nlohmann::json &source,
         center=position(asset,node.children.front());actual_tail=current.at(node.children.front());
         for(auto child:node.children)pending.push_back(child);
       }
-      auto mapped=point(center);mapped={-mapped.x,mapped.y,-mapped.z};
+      auto mapped=shape.point(center);mapped={-mapped.x,mapped.y,-mapped.z};
       // Leaves use a fixed consumer 7cm continuation, so include that explicit
       // center displacement instead of pretending the nonlinear tail is kept.
-      adapted=std::max(adapted,shape_.sphere_radius(center,radius,cancel)+length(mapped-actual_tail));
+      adapted=std::max(adapted,shape.sphere_radius(center,radius,cancel)+length(mapped-actual_tail));
     }
     g["hitRadius"]=adapted;
   }

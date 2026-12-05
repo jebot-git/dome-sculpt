@@ -3,13 +3,14 @@
 #include "source-rest-graph.hpp"
 
 namespace dome::detail {
+struct CreatorSpringPlan;
 // A worker-owned simulation for one original source instance. Its Verlet
 // history never enters the authored scene, undo journal or file archives.
 class VrmSpringPreview {
 public:
   SourceRestPose step(const SourceRestGraph &, SourceRestPose input,
       const AffineTransform &instance_world, double seconds,
-      const std::function<bool()> &cancelled = {});
+      const std::function<bool()> &cancelled = {}, const ImportedVrmSpringBone *refitted = nullptr);
 private:
   struct Tail {
     AffineVector previous, current;
@@ -22,7 +23,11 @@ private:
   std::vector<Tail> tails_;
 };
 
-using VrmSpringScenePreview = std::map<uint64_t, VrmSpringPreview>;
+struct VrmSpringScenePreview {
+  std::map<uint64_t, VrmSpringPreview> solvers;
+  std::map<uint64_t, std::shared_ptr<const CreatorSpringPlan>> creators;
+  void clear() { solvers.clear(); creators.clear(); }
+};
 std::optional<Scene> vrm_spring_preview(const Scene &, VrmSpringScenePreview &, double seconds,
     const std::function<bool()> &cancelled = {}, uint64_t instance = 0);
 uint64_t vrm_spring_instance(const Scene &, const SculptObject &);

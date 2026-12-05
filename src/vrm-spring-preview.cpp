@@ -64,8 +64,9 @@ AffineVector collide(AffineVector candidate, const ImportedVrmSpringCollider &co
 }
 
 SourceRestPose VrmSpringPreview::step(const SourceRestGraph &graph, SourceRestPose pose,
-    const AffineTransform &placement, double seconds, const std::function<bool()> &cancelled) {
-  const auto &spring = graph.model->asset->vrm_spring_bone;
+    const AffineTransform &placement, double seconds, const std::function<bool()> &cancelled,
+    const ImportedVrmSpringBone *refitted) {
+  const auto *spring = refitted ? refitted : graph.model->asset->vrm_spring_bone.get();
   if (!spring) return pose;
   if (!std::isfinite(seconds) || seconds < 0)
     throw std::invalid_argument("VRM spring preview needs a finite nonnegative step");

@@ -996,7 +996,10 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   if (o.mode == ImportMode::PreserveGltf)
     metadata(d, out, b, o, legacy_hint);
   if (legacy_springs) {
-    vrm_spring_bone = detail::compile_vrm0_springs(*legacy_springs, out, o);
+    bool overlapping_groups = false;
+    vrm_spring_bone = detail::compile_vrm0_springs(*legacy_springs, out.nodes, o, &overlapping_groups);
+    if (overlapping_groups)
+      out.warnings.push_back("Overlapping VRM0 spring groups preview using the first group for each joint");
     if (vrm_spring_bone) out.avatar_version = ImportedAvatarVersion::Vrm0;
   }
   if (vrm_spring_bone) b.take(vrm_spring_bone->storage_bytes());

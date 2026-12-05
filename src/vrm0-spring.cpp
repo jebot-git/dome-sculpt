@@ -11,7 +11,9 @@ Vec3 components(const nlohmann::json &value) {
 }
 
 std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
-    const nlohmann::json &spring, ImportedAsset &asset, const ImportLimits &limits) {
+    const nlohmann::json &spring, std::span<const ImportedNode> nodes, const ImportLimits &limits,
+    bool *overlapping_groups) {
+  if (overlapping_groups) *overlapping_groups = false;
   if (!spring.contains("boneGroups") || spring["boneGroups"].empty()) return {};
   auto result = std::make_shared<ImportedVrmSpringBone>();
   size_t work = 0;
@@ -37,7 +39,7 @@ std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
       result->collider_groups.push_back(std::move(members));
     }
   }
-  std::vector<int> owners(asset.nodes.size(), -1);
+  std::vector<int> owners(nodes.size(), -1);
   std::vector<uint32_t> pending;
   bool overlaps = false;
   const auto &groups = spring.at("boneGroups");
@@ -69,7 +71,7 @@ std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
         continue;
       }
       owner = int(group_id);
-      const auto &children = asset.nodes.at(node).children;
+      const auto &children = nodes[node].children;
       props.node = node;
       chain.segments.push_back({props, children.empty() ? std::nullopt : std::optional(children.front())});
       pending.insert(pending.end(), children.rbegin(), children.rend());
@@ -78,8 +80,7 @@ std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
   }
   if (limits.cancelled && limits.cancelled())
     throw std::runtime_error("VRM0 spring metadata compilation cancelled");
-  if (overlaps)
-    asset.warnings.push_back("Overlapping VRM0 spring groups preview using the first group for each joint");
+  if (overlapping_groups) *overlapping_groups = overlaps;
   return result->chains.empty() ? nullptr : result;
 }
 }

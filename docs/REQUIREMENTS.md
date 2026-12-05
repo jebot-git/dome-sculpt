@@ -4531,10 +4531,19 @@ through the mesh worker. The same preview also plays imported VRM 0.0
 bone groups with the original first child, implicit branch traversal,
 virtual leaf tails, and center-relative or world-space history. It keeps
 the native project and Standard VRM export exact during playback. Collider
-and chain authoring, live rig editing during playback, directly reshaped
-creator rigs and wider device qualification remain open.
+and chain authoring, live rig editing during playback and wider device
+qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 [Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
+
+The VRoid creator uses its saved shaped skeleton and the same collider
+refit in native playback and Standard VRM export. Hardware skinning
+displays the solved pose from the shared desktop and XR command. Generated
+grooms can select the avatar's preview. Embedded source data and the
+authored pose survive Save and reopening. Physics reauthoring after
+separate rest-skeleton edits and scale behavior across legacy consumers
+remain open.
+[Shaped VRoid spring playback evidence](validation/creator-spring-preview-20261205.json)
 
 1. Integrate the existing import/retopology/rig/deformation kernels into complete
    desktop/XR workflows and continue remeshing/baking, masks/symmetry/resolution,

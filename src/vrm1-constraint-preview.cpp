@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-constraint-preview.hpp"
+#include "creator-spring-preview.hpp"
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
@@ -209,7 +210,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     AffineTransform placement;
     for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
     if (springs && (!spring_instance || instance == spring_instance) && model->asset->vrm_spring_bone)
-      evaluated = (*springs)[instance].step(graph, std::move(evaluated), placement, seconds, cancelled);
+      evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds, cancelled);
     for (const auto &member : members) {
       stop(cancelled);
       if (!requested(member)) continue;
@@ -260,14 +261,16 @@ std::optional<Scene> vrm_spring_preview(const Scene &scene, VrmSpringScenePrevie
     double seconds, const std::function<bool()> &cancelled, uint64_t instance) {
   auto working = states;
   auto preview = avatar_pose_preview(scene, cancelled, {}, &working, seconds, instance);
+  preview_creator_springs(scene, preview, working, instance, seconds, cancelled);
   stop(cancelled);
-  states.swap(working);
+  std::swap(states, working);
   return preview;
 }
 
 uint64_t vrm_spring_instance(const Scene &scene, const SculptObject &object) {
   const auto identity = source_rest_identity(scene, object);
-  if (!identity || !object.visible) return 0;
+  if (!object.visible) return 0;
+  if (!identity) return creator_spring_instance(scene, object);
   const auto &spring = identity->model->asset->vrm_spring_bone;
   if (!spring || std::ranges::none_of(spring->chains, [](const auto &chain) {return !chain.segments.empty();}))
     return 0;

@@ -22,9 +22,20 @@ center-relative history and sphere or capsule contacts. The detached GPU
 skin and rigid attachments move together. Save preserves the authored
 project during playback, and stopping restores the authored view and
 editing. Spring and collider authoring, playback on directly reshaped
-creator rigs, and broader avatar and headset qualification remain open.
+creator rigs with separately edited rest skeletons, and broader avatar
+and headset qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 [Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
+
+Avatars made with the VRoid creator can play springs directly after
+reshaping. The mesh worker uses the same collider refit as Standard VRM
+export, verifies the saved licensed rig and keeps the refit for the
+preview session. The source group is accessible from a skinned part or
+generated groom. The native project saves exactly and restores the
+authored pose when playback stops. Three-vrm matches the unit-scale
+export. Its scaled comparison explicitly applies the native uniform
+scale to legacy collider radii and forces.
+[Shaped VRoid spring playback evidence](validation/creator-spring-preview-20261205.json)
 
 Native VRM 1.0 preview now evaluates imported roll, aim and rotation
 constraints in original-node dependency order. The shared mesh worker

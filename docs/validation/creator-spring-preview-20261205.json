@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-05",
+  "baseline": "04d30f0ad14a0dc1b60e32bf28257835021f64f0",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "scope": "Native spring playback on a directly created, nonlinearly reshaped VRoid avatar. The worker verifies the saved licensed rig, uses the same legacy collider refit as Standard VRM export, shares its pose across the authored avatar parts, and accepts generated groom selection. The refit and simulation history are owned by the preview session.",
+  "fixture": "The bundled CC0 VRoid female creator base uses Anime proportions, height 1.74 m, altered waist and legs, and generated groom. A portable-basis leg movement drives contacts on the skirt at group scales of 1 and 0.83, both with rotation and translation.",
+  "native": {
+    "test": "creator-spring-preview",
+    "reported_checks": 11,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 14,
+    "coverage": "Direct creator and groom preview admission, 31 changed frames per case, real skinned viewport motion, byte-exact Save during playback, stop and reopening from embedded licensed source.",
+    "scoped_host_sanitizers": "ASan and UBSan cover the fixture, source-metadata compilation, shared refit, creator preview, dispatcher and solver on Arc A770. The five output files match both Release GPU runs byte for byte. LeakSanitizer suppressed 832 bytes across six Level Zero adapter allocations."
+  },
+  "independent_consumer": {
+    "script": "tests/vrm0-spring-runtime.mjs --creator",
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "method": "The independent viewer loads the actual exported Standard VRM and compares 16 world matrices after each of 32 identical leg poses. On the 0.83 instance the verifier applies the native uniform factor to the consumer's world-space legacy collider and hit radii, stiffness and gravity power. Three-vrm already scales the node offsets and lengths. The unit-instance comparison uses the unmodified consumer.",
+    "maximum_world_matrix_component_errors": {
+      "unit_instance": 5.971493643452952e-7,
+      "scaled_instance_with_consumer_adjustment": 5.553214684206331e-7
+    }
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Eight real FLTK universal-menu checks on Arc A770. Frame All displays 2212 coloured avatar pixels. Playback changes 456 viewport pixels. Stopping restores the authored view and Save during playback preserves exact project bytes.",
+    "synthetic_openxr_arc": "A 74-frame session exercises both spring toggles with a fixed synthetic view and time for the initial collider refit. Both eye captures show motion during playback, with 825 and 888 changed pixels, then match the authored captures exactly. All 126 acquisitions, waits and releases balance. Ordered Save preserves the native project bytes.",
+    "physical_headset": false
+  },
+  "sha256": {
+    "shaped-unit.vrm": "f9ad3397b4ecaa1dacdd4a727c827307aafb2d8d7b8b9ea974c0cc3077ca68c8",
+    "shaped.vrm": "c39dd082ed343fd3ff0d181326aa32e6b76e17a4a35c794efa78e1504311f940",
+    "during.dsculpt": "450c0cddfcce27d8182b6083c674577b7b9a0c4277016da02ae3276802b3906d",
+    "shaped.dsculpt": "450c0cddfcce27d8182b6083c674577b7b9a0c4277016da02ae3276802b3906d",
+    "creator-motion.json": "8f2850b702fa88f58dcd4c81e81fe740bf576931af1a26c3cb52464a17466745"
+  },
+  "remaining": "Spring and collider authoring, reauthoring after arbitrary rest-rig edits, consistent scaled VRM0 behavior across consumers, physical headset acceptance and CUDA and ROCm runtime validation."
+}
