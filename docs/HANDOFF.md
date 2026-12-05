@@ -12,6 +12,17 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+Standard and Editable VRM 1.0 now export fitted source rigs with springs
+and node constraints. Export uses the fitted neutral graph and its local
+collider offsets, spring centers and authored endpoints. Changed physics
+frames retain the signed translation, rotation and scale used in native
+preview. The emitted graph is checked for valid spring ancestry and
+constraint dependencies. If an independent pose is active on the fitted
+physics rig, use **Reset pose before Apply** in **Scene → Rig and shapekeys**
+or **Reset pose** on the XR rig palette before exporting. Physics frames that
+require shear and fitted changes to the look-at head axes remain open.
+[Fitted VRM 1.0 physics evidence](validation/vrm1-physics-rest-20261205.json)
+
 VRM 0.0 bone groups can author explicit endpoints on their original leaves.
 In desktop **Scene → VRM spring structure**, choose a bone group and open
 **Endpoints**. In OpenXR, choose **Spring structure → Edit roots → Endpoints**.

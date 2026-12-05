@@ -3,6 +3,7 @@
 #include "dome/source-placement.hpp"
 #include "gltf-document.hpp"
 #include "vrm-rest-metadata.hpp"
+#include <map>
 namespace dome::detail {
 struct VrmSourceGraph {
   std::shared_ptr<const CreatorSourceModel> model;
@@ -13,6 +14,7 @@ struct VrmSourceGraph {
   // provenance; edited native slots must never overwrite them in place.
   std::vector<int> parents;
   std::vector<ImportedMatrix> rest_local,rest_world;
+  std::map<size_t, JointTransform> physics_rest_trs;
   bool fitted_rest=false;
   std::optional<VrmRestMetadata> rest_metadata;
   std::vector<nlohmann::json> original_nodes;

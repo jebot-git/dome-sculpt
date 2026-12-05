@@ -3588,6 +3588,7 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-vrm1-source-export-test PRIVATE dome-sculpt-core)
   add_test(NAME vrm1-source-export COMMAND dome-sculpt-vrm1-source-export-test --selftest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-source-export)
   add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
+  add_test(NAME vrm1-physics-rest COMMAND dome-sculpt-vrm1-source-export-test --physics-rest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-rest)
   add_test(NAME vrm1-spring-preview COMMAND dome-sculpt-vrm1-source-export-test --spring-preview ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-preview)
   add_test(NAME vrm1-spring-edit COMMAND dome-sculpt-vrm1-source-export-test --spring-edit ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-edit)
   add_test(NAME vrm1-spring-endpoint COMMAND dome-sculpt-vrm1-source-export-test --spring-endpoint

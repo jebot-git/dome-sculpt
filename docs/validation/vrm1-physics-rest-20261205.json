@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-05",
+  "baseline": "396b3f9c1f1e08bd74a791eded17596422ab4f81",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "spring_initialization": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_springBone-1.0/README.md#initialization",
+    "constraint_rest_rotations": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_node_constraint-1.0/README.md#rotation-constraint",
+    "look_at_origin": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_vrm-1.0/lookAt.md#lookat-space-offsetfromheadbone"
+  },
+  "native": {
+    "tests": ["vrm1-physics-rest", "native-scene-append-vrm", "vrm1-physics-scale", "vrm-rest-source-export"],
+    "release_regressions_passed": 41,
+    "final_gaze_default_regressions_passed": 7,
+    "coverage": "A real weighted source receives a rest rotation, spring reparent and terminal translation with a separately rotated capsule attachment. The fitted transforms, joint hierarchy, capsule coordinates, authored endpoint, spring settings, constraint parameters and evaluated mesh corners survive Standard and Editable VRM. Scene Undo and independent Cold Open preserve the original source and accepted fitted project. Rejections for a separately posed physics frame and broken spring ancestry preserve an existing export. A second original-model instance stays isolated after a linked rest edit on the first. The fitted camera carries the native gaze offset when the original file omits it.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the export fixture, source-graph emitters, typed metadata, preview adapter, and spring and scene authoring units linked against the Release support library. LeakSanitizer suppressed 1664 bytes across twelve existing Level Zero adapter allocations."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 6,
+    "coverage": "The private nested Wayland compositor displayed the fitted model and routed the universal Export selected avatar command to its FLTK chooser. The Standard VRM matched the native worker artifact byte for byte. Ordered Save preserved the fitted project, and the window closed cleanly."
+  },
+  "openxr": {
+    "hardware": "Intel UHD 770",
+    "checks_passed": 22,
+    "frames_per_replay": 45,
+    "stereo_submissions_per_replay": 39,
+    "acquired_waited_released_each_per_replay": 78,
+    "coverage": "Synthetic OpenXR controller replays select Editable VRM 256, verify export then ordered Save, cancel a replacement after the temporary file reaches the durable write barrier, and reopen the accepted package into a new native recovery project. The accepted Editable VRM matched the native worker artifact byte for byte.",
+    "physical_headset": false
+  },
+  "interoperability": {
+    "official_schema_checks_per_export": 8,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 7,
+    "gltf_warning_codes": ["MULTIPLE_EXTENSIONS", "NODE_SKINNED_MESH_NON_ROOT", "NODE_SKINNED_MESH_LOCAL_TRANSFORMS"],
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load two simulated joints and three constraints in both files. The fitted first segment measures 0.09988994 m. A 30-degree source rotation produces the expected 21-degree driven rotation. Gravity drives both joints while the first segment retains its fitted length. The capsule and center are attached to the intended nodes."
+  },
+  "sha256": {
+    "fitted_native": "277cd1d12804ee86b332e3180cf28078ae0d31f42ef80d0b4f7dd1ac1fbf09d0",
+    "standard_vrm": "50633c745dec21bcbf49de512294791dfcdc6f01c52ea9a1c9841671de2efd59",
+    "editable_vrm": "04dfcaa7a355f59921874b59b07038f5fec5db298e7e83c5f17fed64a0a1d34a"
+  },
+  "remaining": "Independent pose or shear in fitted physics frames, head-axis changes on fitted look-at avatars, broader production assets, physical headset and stylus usability, and positive AMD and NVIDIA runtime tests remain open."
+}

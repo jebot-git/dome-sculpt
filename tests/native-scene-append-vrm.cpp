@@ -741,8 +741,8 @@ int original_vrm1_fixture_main(int argc, char **argv) try {
 }
 
 // Append integration uses the same independent cgltf/IBM/corner oracle above.
-// Physics-bearing V1 retains its existing posed/REST export refusals; a distinct
-// explicitly unconstrained V1 source exercises the supported authoring route.
+// Exercise linked REST fitting with and without VRM1 physics on two instances
+// of the same original native source owners.
 #include "dome/native-scene-append.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/rig-rest.hpp"
@@ -779,7 +779,7 @@ int main(int argc,char **argv)try{
   for(const auto &surface:dome::detail::emission_export_subset(second.scene,two_targets).preview_surfaces()){auto mesh=surface.preview_mesh();const auto world=surface.world_matrix();for(const auto &v:mesh.positions)world_before[surface.id].push_back(world.point({v.x,v.y,v.z}));}
   check(dome::author_rig_rest(second.scene,two,std::span<const dome::RigRestJointEdit>(&rest,1),rest_options),"Actual original-node REST fitting succeeds after same-model native append");for(size_t n=0;n<one_targets.size();++n)check(second.scene.object(one_targets[n]).deformation==first_poses[n],"Linked REST fitting retains the other imported rig exactly");
   for(const auto &surface:dome::detail::emission_export_subset(second.scene,two_targets).preview_surfaces()){auto mesh=surface.preview_mesh();const auto world=surface.world_matrix();const auto &before=world_before.at(surface.id);check(before.size()==mesh.positions.size(),"REST fitting retains every original native vertex");for(size_t v=0;v<before.size();++v){const auto &p=mesh.positions[v];const auto after=world.point({p.x,p.y,p.z});double error=0;for(size_t k=0;k<3;++k)error+=(after[k]-before[v][k])*(after[k]-before[v][k]);if(error>4e-12)throw std::runtime_error("Fitted native world corners changed before independent export");}check(true,"Fitted native world vertices match the independently retained pre-fit geometry within two micrometres");}
-  if(physics)check(refuses_export([&]{emit(second.scene,out/"unsupported-rest.vrm");},"exact typed runtime adapter"),"Existing spring/constraint REST export guard is not bypassed by a package");else emit(second.scene,out/"fitted.vrm",true);
+  emit(second.scene,out/"fitted.vrm",true);
   dome::restore_rig_source(second.scene,two,rest_options);check(second.scene.encode()==exact,"First-source Restore keeps the exact appended pose, paint and placement");emit(second.scene,out/"restored.vrm");second.scene.save(out/"instances.dsculpt");auto reopened=dome::Scene::load(out/"instances.dsculpt");check(reopened.encode()==second.scene.encode(),"Same-owner source roots and retained placements restart exactly");emit(reopened,out/"reopened.vrm");
  }
  std::cout<<"Native append source VRM: "<<checks<<" checks\n";return 0;

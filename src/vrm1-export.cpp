@@ -2,6 +2,8 @@
 #include "vrm-spring-data.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
+#include "vrm1-constraint-preview.hpp"
+#include "affine-matrix.hpp"
 #include "vrm1-view-edit.hpp"
 #include "emission-export.hpp"
 #include "vrm1-export.hpp"
@@ -51,6 +53,71 @@ double physics_model_scale(std::span<const SceneGroup> prefix) {
               "native physics placement must have uniform positive scale without shear");
     }
   return std::abs(scale - 1) < 1e-6 ? 1 : scale;
+}
+
+void prepare_physics_rest(VrmSourceGraph &graph, const VrmExportOptions &options) {
+  const auto &instance = graph.prefix.back();
+  const auto &asset = *graph.model->asset;
+  const auto springs = effective_vrm_springs(instance, graph.model);
+  const auto constraints = effective_vrm1_constraints(instance, graph.model);
+  std::vector<bool> visited(graph.parents.size());
+  auto visit = [&](size_t node) {
+    for (int id = int(node); id >= 0 && !visited.at(size_t(id));
+         id = graph.parents.at(size_t(id))) {
+      stop(options);
+      visited[size_t(id)] = true;
+      const auto &local = graph.rest_local.at(size_t(id));
+      require(graph.current_local.at(size_t(id)) == local,
+              "fitted spring/constraint nodes must be in their rest pose. Use Reset Pose before export");
+      if (local == asset.nodes.at(size_t(id)).local) continue;
+      // These frames are also runtime pivots. A factored affine transform
+      // would insert a parent and change the coordinate space of the pivot.
+      require(gltf_trs_matrix(local), "fitted spring/constraint frames must be glTF TRS");
+      auto reference = vrm1_node_reference(asset.nodes.at(size_t(id)), local);
+      reference.rotation = reference.rotation.unit();
+      const auto reconstructed = reference.rotation.matrix();
+      const float scales[]{reference.scale.x, reference.scale.y, reference.scale.z};
+      for (size_t column = 0; column < 3; ++column)
+        for (size_t row = 0; row < 3; ++row)
+          require(std::abs(local[column * 4 + row] - reconstructed[column * 4 + row] * scales[column]) <=
+                      2e-6f * std::abs(scales[column]),
+                  "fitted spring/constraint TRS cannot reproduce the native rest frame");
+      graph.physics_rest_trs.emplace(size_t(id), reference);
+    }
+  };
+  for (const auto &constraint : constraints) {
+    visit(constraint.destination);
+    visit(constraint.source);
+  }
+  if (!springs) return;
+  for (const auto &collider : springs->colliders) visit(collider.node);
+  std::vector<AffineVector> endpoints;
+  if (instance.vrm_springs) {
+    for (const auto &[parent, translation] : instance.vrm_springs->endpoints) {
+      visit(parent);
+      endpoints.push_back(AffineTransform(graph.rest_world.at(parent)).point(
+          {translation[0], translation[1], translation[2]}));
+    }
+  }
+  for (const auto &chain : springs->chains) {
+    if (chain.center) visit(*chain.center);
+    for (const auto &segment : chain.segments) {
+      stop(options);
+      visit(segment.head.node);
+      const auto tail = segment.tail.value();
+      AffineVector tail_position;
+      if (tail < graph.parents.size()) {
+        visit(tail);
+        tail_position = AffineTransform(graph.rest_world.at(tail)).point({});
+      } else {
+        tail_position = endpoints.at(tail - graph.parents.size());
+      }
+      const auto head_position = AffineTransform(graph.rest_world.at(segment.head.node)).point({});
+      require(std::hypot(tail_position[0] - head_position[0], tail_position[1] - head_position[1],
+                         tail_position[2] - head_position[2]) > 0,
+              "fitted spring segment has zero rest length");
+    }
+  }
 }
 
 void convert_physics_units(J &extensions, double scale, const VrmExportOptions &options) {
@@ -573,9 +640,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
                    node.at("extensions").contains("VRMC_node_constraint");
   const bool physics = constraints || original.at("extensions").contains("VRMC_springBone");
   const double model_scale = physics ? physics_model_scale(graph.prefix) : 1;
-  if (graph.fitted_rest && physics)
-    throw std::invalid_argument("VRM1 export: spring/constraint REST changes "
-                                "require an exact typed runtime adapter");
+  if (graph.fitted_rest && physics) prepare_physics_rest(graph, options);
   if (constraints)
     for (size_t n = 0; n < graph.current_local.size(); ++n)
       require(graph.current_local[n] == graph.rest_local[n],
@@ -1347,7 +1412,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
                 "look-at REST axis changes need a version-specific range/frame "
                 "adapter");
     auto &look = source["extensions"]["VRMC_vrm"]["lookAt"];
-    auto offset = look.value("offsetFromHeadBone", std::array<double, 3>{});
+    auto offset = look.value("offsetFromHeadBone", vrm1_default_head_offset);
     auto mapped =
         (AffineTransform(now).inverse() * AffineTransform(old)).point(offset);
     look["offsetFromHeadBone"] = mapped;
@@ -1473,7 +1538,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     j["extensionsRequired"] = original.at("extensionsRequired");
   if (original.contains("extras"))
     j["extras"] = original.at("extras");
-  if (model_scale != 1) validate_vrm1_metadata(j, options.cancelled, true);
+  if ((graph.fitted_rest && physics) || model_scale != 1)
+    validate_vrm1_metadata(j, options.cancelled, true);
   report.meshes = objects.size();
   report.joints = joints.size();
   report.materials = j["materials"].size();

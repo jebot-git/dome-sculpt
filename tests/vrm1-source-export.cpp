@@ -338,17 +338,20 @@ void independent(const Scene &scene, const std::filesystem::path &output,
       check(before && a.source_joint_nodes.size() == node.skin->joints_count,
             "Skin/joint correspondence uses authenticated original node IDs, "
             "not names");
+      const auto fitted_binds = surface.rig_source ? surface.deformation->skeleton->inverse_bind() :
+          std::vector<RigMatrix>{};
       for (size_t j = 0; j < a.source_joint_nodes.size(); ++j) {
         std::array<float, 16> wanted{1, 0, 0, 0, 0, 1, 0, 0,
                                      0, 0, 1, 0, 0, 0, 0, 1},
             actual{};
-        for (size_t old = 0; old < before->joints_count; ++old)
-          if (before->joints[old] ==
-                  original->nodes + a.source_joint_nodes[j] &&
-              before->inverse_bind_matrices)
-            check(cgltf_accessor_read_float(before->inverse_bind_matrices, old,
-                                            wanted.data(), 16),
-                  "Original authored IBM accessor independently decodes");
+        if (!fitted_binds.empty()) {
+          wanted = fitted_binds.at(j);
+        } else {
+          for (size_t old = 0; old < before->joints_count; ++old)
+            if (before->joints[old] == original->nodes + a.source_joint_nodes[j] && before->inverse_bind_matrices)
+              check(cgltf_accessor_read_float(before->inverse_bind_matrices, old, wanted.data(), 16),
+                    "Original authored IBM accessor independently decodes");
+        }
         check(cgltf_accessor_read_float(node.skin->inverse_bind_matrices, j,
                                         actual.data(), 16),
               "Current bone-aligned IBM accessor independently decodes");
@@ -360,7 +363,7 @@ void independent(const Scene &scene, const std::filesystem::path &output,
                            return std::bit_cast<uint32_t>(x) ==
                                   std::bit_cast<uint32_t>(y);
                          }),
-              "Each original skin retains its own inverse binds in the emitted model units");
+              "Each skin retains its current inverse binds in the emitted model units");
       }
     }
     for (size_t c = 0; c < count; ++c) {
@@ -1507,6 +1510,169 @@ void physics_scale_export(const std::filesystem::path &out) {
     refused = std::string_view(error.what()).find("uniform positive scale") != std::string_view::npos;
   }
   check(refused && bytes(output) == previous, "Nonuniform placement preserves the previous portable file");
+}
+
+void physics_rest_export(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  fixture.j.at("extensions").at("VRMC_vrm").at("lookAt").erase("offsetFromHeadBone");
+  auto &spring = fixture.j.at("extensions").at("VRMC_springBone");
+  auto &chain = spring.at("springs").at(0);
+  auto &joints = chain.at("joints");
+  const auto root = joints.at(0).at("node").get<uint32_t>();
+  const auto terminal = joints.at(1).at("node").get<uint32_t>();
+  const auto center = chain.at("center").get<uint32_t>();
+  for (auto &skin : fixture.j.at("skins")) skin.at("joints").at(0) = terminal;
+  const auto &nodes = fixture.j.at("nodes");
+  const auto named = [](const J &table, std::string_view name) {
+    const auto found = std::ranges::find_if(table, [name](const J &node) { return node.value("name", "") == name; });
+    if (found == table.end()) throw std::runtime_error("Missing named physics fixture node");
+    return size_t(found - table.begin());
+  };
+  const auto driven = named(nodes, "Actual rotation constraint");
+  const auto new_parent = named(nodes, "Original unweighted hair joint 0");
+  const J capsule = {{"offset", {.08, .02, .09}}, {"tail", {.08, .13, .09}}, {"radius", .023}};
+  spring.at("colliders").push_back({{"node", new_parent}, {"shape", {{"capsule", capsule}}}});
+  spring.at("colliderGroups").at(0).at("colliders").push_back(1);
+  joints.at(0)["gravityPower"] = .65;
+  joints.at(1)["gravityPower"] = .48;
+  fixture.j["nodes"][driven]["extensions"]["VRMC_node_constraint"]["constraint"]["rotation"]["source"] = root;
+  fixture.j["nodes"][root]["extras"] = {{"artist", "swing pivot"}};
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Document imports the weighted physics rest fixture");
+  const auto baseline = doc.copy_scene();
+  const auto receiver = std::ranges::find_if(baseline.objects(), [](const auto &part) {
+    return part.appearance && part.deformation && part.deformation->skin;
+  });
+  if (receiver == baseline.objects().end()) throw std::runtime_error("Missing physics rest skin");
+  const auto object = receiver->id;
+  const auto instance = detail::vrm1_spring_edit_instance(baseline, *receiver);
+  const auto slot = [&](size_t source) {
+    const auto &ids = receiver->appearance->source_joint_nodes;
+    const auto found = std::ranges::find(ids, source);
+    if (found == ids.end()) throw std::runtime_error("Missing native rest joint slot");
+    return uint32_t(found - ids.begin());
+  };
+  doc.select_object(object);
+  check(ready() && instance, "The weighted physics source can be selected");
+  const std::array<float, 3> offset{.025f, .061f, -.012f};
+  doc.edit_scene("Add spring endpoint", [=](Scene &work, const auto &cancelled) {
+    detail::replace_vrm_spring_structure(work, object, spring, {{terminal, offset}}, cancelled);
+  });
+  check(ready(), "Native worker attaches an endpoint to the weighted terminal joint");
+  const auto before = doc.copy_scene();
+  const auto original = detail::capture_source_rest_graph(before, object);
+  const auto terminal_world = (before.world_matrix(object) *
+      AffineTransform(receiver->deformation->skeleton->world().at(slot(terminal)))).point({});
+  const std::array edits{
+      RigRestJointEdit{.joint = slot(new_parent), .world_rotation_delta = Quat{.98f, 0, .2f, 0}.unit()},
+      RigRestJointEdit{.joint = slot(root), .parent = int(slot(new_parent)),
+          .world_rotation_delta = Quat{.96f, 0, 0, .28f}},
+      RigRestJointEdit{.joint = slot(terminal), .world_position =
+          Vec3{float(terminal_world[0] + .013), float(terminal_world[1] + .057), float(terminal_world[2] - .02)}}};
+  doc.edit_scene("Fit spring rest", [=](Scene &work, const auto &cancelled) {
+    if (!author_rig_rest(work, object, edits, {}, cancelled)) throw std::runtime_error("Missing rest edit");
+  });
+  const auto native_path = out / "fitted.dsculpt";
+  doc.save_async(native_path).get();
+  check(ready(), "Native rest edit, reparent and ordered Save finish");
+  const auto fitted = doc.copy_scene();
+  const auto rest = detail::capture_source_rest_graph(fitted, object);
+  check(rest.parents.at(root) == int(new_parent) && rest.rest_world.at(root) != original.rest_world.at(root) &&
+        rest.rest_world.at(terminal) != original.rest_world.at(terminal) &&
+        fitted.group(instance).vrm_springs->endpoints.at(terminal) == offset &&
+        Scene::load(native_path).encode() == fitted.encode(), "Reopening preserves the edited joint, parent and endpoint");
+  const auto close = [](const auto &a, const auto &b) {
+    return std::ranges::equal(a, b, [](double x, double y) { return std::abs(x - y) < 2e-6; });
+  };
+  const auto near_distance = [](const AffineVector &a, const AffineVector &b) {
+    return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  };
+  const auto spring_head = AffineTransform(rest.rest_world.at(root));
+  const auto spring_tail = AffineTransform(rest.rest_world.at(terminal));
+  const auto capsule_frame = AffineTransform(rest.rest_world.at(new_parent));
+  const auto length = near_distance(spring_head.point({}), spring_tail.point({}));
+  check(length > .09, "The fitted first segment takes its length from the new rest graph");
+  std::vector<uint64_t> surfaces;
+  for (const auto &part : fitted.preview_surfaces()) surfaces.push_back(part.id);
+  const auto subset = detail::emission_export_subset(fitted, surfaces).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto output = out / (editable ? "fitted-editable.vrm" : "fitted.vrm");
+    doc.export_asset(output, format).get();
+    independent(fitted, output);
+    const auto exported = json(output);
+    const auto &table = exported.at("nodes");
+    const auto &look = exported.at("extensions").at("VRMC_vrm").at("lookAt");
+    check(close(look.at("offsetFromHeadBone").get<AffineVector>(), detail::vrm1_default_head_offset),
+          "A fitted avatar retains the native gaze origin when the source omits an explicit offset");
+    const auto &settings = exported.at("extensions").at("VRMC_springBone");
+    const auto &link = settings.at("springs").at(0);
+    const auto &emitted = link.at("joints");
+    const auto head_id = emitted.at(0).at("node").get<size_t>();
+    const auto tail_id = emitted.at(1).at("node").get<size_t>();
+    const auto endpoint_id = emitted.at(2).at("node").get<size_t>();
+    const auto parent_id = named(table, "Original unweighted hair joint 0");
+    const auto &collider = settings.at("colliders").at(1);
+    const auto &attachment = table.at(head_id);
+    const auto &constraint = table.at(named(table, "Actual rotation constraint")).at("extensions")
+        .at("VRMC_node_constraint").at("constraint").at("rotation");
+    const auto &expected_constraint = nodes.at(driven).at("extensions").at("VRMC_node_constraint")
+        .at("constraint").at("rotation");
+    check(attachment.contains("rotation") && !attachment.contains("matrix") &&
+          attachment.at("extras") == nodes.at(root).at("extras") && constraint.at("source") == head_id &&
+          constraint.at("weight") == expected_constraint.at("weight") && link.at("center") == named(table, nodes.at(center).at("name").get<std::string>()) &&
+          collider.at("node") == parent_id && collider.at("shape").at("capsule") == capsule &&
+          emitted.at(1).at("gravityPower") == joints.at(1).at("gravityPower") && table.at(endpoint_id).at("translation") == offset,
+          "Portable TRS preserves extension sources, local collider geometry and endpoint settings");
+    cgltf_options parse{};
+    cgltf_data *raw = nullptr;
+    check(cgltf_parse_file(&parse, output.c_str(), &raw) == cgltf_result_success, "Read portable physics transforms");
+    std::unique_ptr<cgltf_data, decltype(&cgltf_free)> portable(raw, cgltf_free);
+    const auto world = [&](size_t id) {
+      RigMatrix matrix;
+      cgltf_node_transform_world(&raw->nodes[id], matrix.data());
+      return AffineTransform(matrix);
+    };
+    const auto point = capsule.at("tail").get<AffineVector>();
+    check(raw->nodes[head_id].parent == &raw->nodes[parent_id] &&
+          raw->nodes[endpoint_id].parent == &raw->nodes[tail_id] &&
+          close(world(head_id).matrix(), spring_head.matrix()) && close(world(tail_id).matrix(), spring_tail.matrix()) &&
+          close(world(endpoint_id).point({}), spring_tail.point({offset[0], offset[1], offset[2]})) &&
+          close(world(parent_id).point(point), capsule_frame.point(point)), "Independent glTF traversal matches the fitted native physics frames");
+    if (editable) {
+      const auto restored = extract_native_authoring(bytes(output));
+      check(restored && restored->encode() == subset, "Editable VRM restores the exact accepted project subset");
+    }
+  }
+  const auto output = out / "fitted.vrm";
+  const auto previous = bytes(output);
+  const auto refuse = [&](const Scene &scene, std::string_view message) {
+    try { export_vrm(scene.export_surfaces(), output); }
+    catch (const std::invalid_argument &error) {
+      check(std::string_view(error.what()).find(message) != std::string_view::npos && bytes(output) == previous,
+            "Unsupported fitted physics leaves the existing file intact");
+      return;
+    }
+    throw std::runtime_error("Unsupported fitted physics exported unexpectedly");
+  };
+  auto posed = fitted.snapshot();
+  RigEdit pose;
+  pose.joint = JointAdjustment{slot(root), {0, 0, 15}, {}};
+  edit_rig(posed, object, pose);
+  refuse(posed, "Reset Pose");
+  auto invalid = fitted.snapshot();
+  const RigRestJointEdit outside{.joint = slot(terminal), .parent = int(slot(center))};
+  check(author_rig_rest(invalid, object, {&outside, 1}), "Native rig authoring can remove an authored joint from its spring branch");
+  refuse(invalid, "spring order must follow genuine source ancestry");
+  check(doc.copy_scene().encode() == fitted.encode() && doc.undo() && ready() && doc.copy_scene().encode() == before.encode(),
+        "Both exports preserve accepted document state and one Undo restores the previous graph");
 }
 
 void constraint_preview(const std::filesystem::path &out) {
@@ -4490,6 +4656,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--physics-rest") {
+    physics_rest_export(argv[2]);
+    std::cout << "PASS fitted VRM 1.0 physics export\n";
     return 0;
   }
   if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-spring-structure") {

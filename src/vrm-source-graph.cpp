@@ -470,9 +470,19 @@ std::vector<int> emit_vrm_source_graph(
         node.erase(key);
       nodes[source] = attach(parent, std::move(node));
     } else {
-      nodes[source] =
-          matrix(parent, AffineTransform(graph.current_local[source]),
-                 asset.nodes[source].name);
+      if (const auto rest = graph.physics_rest_trs.find(source);
+          rest != graph.physics_rest_trs.end()) {
+        const auto &translation = rest->second.translation;
+        const auto &rotation = rest->second.rotation;
+        const auto &scale = rest->second.scale;
+        nodes[source] = attach(parent, {{"name", asset.nodes[source].name},
+            {"translation", {translation.x, translation.y, translation.z}},
+            {"rotation", {rotation.x, rotation.y, rotation.z, rotation.w}},
+            {"scale", {scale.x, scale.y, scale.z}}});
+      } else {
+        nodes[source] = matrix(parent, AffineTransform(graph.current_local[source]),
+                               asset.nodes[source].name);
+      }
       const auto &raw = graph.original_nodes.at(source);
       if (raw.contains("extras"))
         j["nodes"][nodes[source]]["extras"] = raw.at("extras");
