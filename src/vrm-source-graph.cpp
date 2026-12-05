@@ -5,6 +5,7 @@
 #include "import-skin.hpp"
 #include "source-morph.hpp"
 #include "source-rest-graph.hpp"
+#include "vrm1-spring-edit.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "dome/polygon-scene.hpp"
@@ -186,8 +187,10 @@ VrmSourceGraph vrm_source_graph(const std::vector<ObjectSurface> &objects,
       if(fitted){require(fitted->model==graph.model&&fitted->instance==graph.instance,"fitted normalized source owner differs");graph.parents=fitted->parents;graph.rest_local=fitted->rest_local;graph.rest_world=fitted->rest_world;graph.current_local=source_rest_pose(*fitted,cancelled).local;for(size_t n=0;n<a.asset->nodes.size();++n)graph.fitted_rest|=graph.parents[n]!=a.asset->nodes[n].parent||graph.rest_local[n]!=a.asset->nodes[n].local;}
 
       current.resize(a.asset->nodes.size());
+      const auto &spring = root->vrm_springs;
+      const auto endpoint_count = version1 && spring ? spring->endpoints.size() : 0;
       require(original.at("nodes").is_array() &&
-                  original.at("nodes").size() == a.asset->nodes.size(),
+                  original.at("nodes").size() == a.asset->nodes.size() + endpoint_count,
               "original node JSON/table identity changed");
       graph.original_nodes = original.at("nodes").get<std::vector<Json>>();
       graph.names.resize(a.asset->nodes.size());
@@ -499,6 +502,13 @@ std::vector<int> emit_vrm_source_graph(
     else j["nodes"][nodes[parent]]["children"]=std::move(children);
   }
   for(auto node:nodes)remap_source_node_extras(j["nodes"][node],nodes,cancelled);
+  if (const auto &spring = graph.prefix.back().vrm_springs; spring && !spring->endpoints.empty()) {
+    for (const auto &[parent, translation] : spring->endpoints) {
+      const auto &endpoint = graph.original_nodes.at(nodes.size());
+      require(endpoint.at("translation") == translation, "spring endpoint changed during portable transport");
+      nodes.push_back(attach(nodes.at(parent), endpoint));
+    }
+  }
   for(const auto &object:objects)if(object.appearance&&object.deformation&&object.deformation->skin){
     const auto &lengths=object.deformation->skeleton->bones;
     const auto &sources=object.appearance->source_joint_nodes;

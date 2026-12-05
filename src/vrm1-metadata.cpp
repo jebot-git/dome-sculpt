@@ -293,12 +293,14 @@ J read_vrm_source_json(std::span<const uint8_t> bytes,
       });
 }
 
-std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(const J &spring,
-    std::span<const ImportedNode> nodes, const std::function<bool()> &cancelled) {
+std::shared_ptr<ImportedVrmSpringBone> compile_vrm1_springs(const J &spring,
+    std::span<const ImportedNode> nodes, const std::function<bool()> &cancelled,
+    std::span<const int> endpoint_parents) {
   stop(cancelled);
   std::vector<int> hierarchy;
-  hierarchy.reserve(nodes.size());
+  hierarchy.reserve(nodes.size() + endpoint_parents.size());
   for (const auto &node : nodes) hierarchy.push_back(node.parent);
+  hierarchy.insert(hierarchy.end(), endpoint_parents.begin(), endpoint_parents.end());
   size_t visits = 0;
   auto output = std::make_shared<ImportedVrmSpringBone>();
   validate_springs(spring, hierarchy, cancelled, visits, output.get());

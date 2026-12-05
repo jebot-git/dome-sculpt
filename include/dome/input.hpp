@@ -20,12 +20,14 @@ inline constexpr int vrm_view_settings_page = 43;
 inline constexpr int vrm_view_mesh_page = 44;
 inline constexpr int vrm_view_numbers_page = 45;
 inline constexpr int vrm_view_curve_page = 46;
-inline constexpr int spatial_page_count = vrm_view_curve_page + 1;
+inline constexpr int vrm_spring_endpoint_page = 47;
+inline constexpr int spatial_page_count = vrm_spring_endpoint_page + 1;
 inline bool vrm_view_page(int page) {
   return page >= vrm_view_settings_page && page <= vrm_view_curve_page;
 }
 inline bool vrm_authoring_page(int page) {
-  return (page >= vrm_spring_settings_page && page <= vrm_constraint_settings_page) || vrm_view_page(page);
+  return (page >= vrm_spring_settings_page && page <= vrm_constraint_settings_page) || vrm_view_page(page) ||
+      page == vrm_spring_endpoint_page;
 }
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
@@ -132,7 +134,8 @@ enum class SpatialCommand {
   SpringStructureLinks, SpringStructureCancel, SpringStructureRemove, SpringStructureCenter, SpringStructureApply,
   SpringStructureBack, SpringStructurePickPrevious, SpringStructurePickNext, SpringStructurePickEarlier,
   SpringStructurePickLater, SpringStructurePickSelect, SpringStructureJointInsert, SpringStructureJointRemove,
-  SpringStructureMemberToggle,
+  SpringStructureMemberToggle, SpringEndpointOpen, SpringEndpointPrevious, SpringEndpointNext,
+  SpringEndpointDecrease, SpringEndpointIncrease, SpringEndpointFine, SpringEndpointRemove, SpringEndpointSet,
   ConstraintBegin, ConstraintPrevious, ConstraintNext, ConstraintAdd, ConstraintSource,
   ConstraintRoll, ConstraintAim, ConstraintRotation, ConstraintSettings, ConstraintCancel,
   ConstraintRemove, ConstraintRestore, ConstraintApply, ConstraintBack,
@@ -155,7 +158,7 @@ inline bool vrm_spring_settings_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;
 }
 inline bool vrm_spring_structure_command(SpatialCommand command) {
-  return command >= SpatialCommand::SpringStructureBegin && command <= SpatialCommand::SpringStructureMemberToggle;
+  return command >= SpatialCommand::SpringStructureBegin && command <= SpatialCommand::SpringEndpointSet;
 }
 inline bool vrm_constraint_command(SpatialCommand command) {
   return command >= SpatialCommand::ConstraintBegin && command <= SpatialCommand::ConstraintFine;

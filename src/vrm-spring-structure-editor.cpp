@@ -10,7 +10,9 @@
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Input.H>
+#include <FL/Fl_Float_Input.H>
 #include <algorithm>
+#include <charconv>
 #include <nlohmann/json.hpp>
 #include <string_view>
 #include <utility>
@@ -94,10 +96,81 @@ private:
   std::optional<size_t> selected_;
 };
 
+class EndpointDialog : public DomeDialog {
+public:
+  EndpointDialog(int width, int row, const std::string &parent, std::array<float, 3> offset, bool exists)
+      : DomeDialog(width, row * 5 + 12, "Spring endpoint"), parent_(16, 8, width - 32, row),
+        error_(16, row * 3, width - 32, row - 6),
+        remove_(16, row * 4 + 4, (width - 56) / 3, row - 4, "&Remove"),
+        cancel_(28 + (width - 56) / 3, row * 4 + 4, (width - 56) / 3, row - 4, "Cancel"),
+        apply_(width - 16 - (width - 56) / 3, row * 4 + 4, (width - 56) / 3, row - 4, "&Set") {
+    parent_.copy_label(parent.c_str());
+    parent_.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+    error_.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    constexpr std::array labels{"Local X (m)", "Local Y (m)", "Local Z (m)"};
+    const int column_width = (width - 56) / 3;
+    for (size_t i = 0; i < inputs_.size(); ++i) {
+      auto input = std::make_unique<Fl_Float_Input>(16 + int(i) * (column_width + 12), row * 2,
+          column_width, std::max(16, row - dx::size - 5), labels[i]);
+      input->align(FL_ALIGN_TOP_LEFT);
+      char buffer[32];
+      const auto end = std::to_chars(buffer, std::end(buffer), offset[i]).ptr;
+      input->value(buffer, int(end - buffer));
+      inputs_[i] = std::move(input);
+    }
+    if (!exists) remove_.deactivate();
+    remove_.callback([](Fl_Widget *, void *data) {
+      auto &self = *static_cast<EndpointDialog *>(data);
+      self.accepted = true;
+      self.hide();
+    }, this);
+    cancel_.callback([](Fl_Widget *, void *data) { static_cast<EndpointDialog *>(data)->hide(); }, this);
+    apply_.callback([](Fl_Widget *, void *data) { static_cast<EndpointDialog *>(data)->apply(); }, this);
+    end();
+    set_modal();
+  }
+  void run() {
+    dx::style(this);
+    show();
+    cancel_.take_focus();
+    while (shown()) Fl::wait();
+  }
+  bool accepted = false;
+  std::optional<std::array<float, 3>> offset;
+
+private:
+  void apply() {
+    std::array<float, 3> value{};
+    for (size_t i = 0; i < value.size(); ++i) {
+      const auto &input = *inputs_[i];
+      std::string_view text(input.value(), input.size());
+      if (text.starts_with('+')) text.remove_prefix(1);
+      const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value[i]);
+      if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size()) {
+        error_.label("Enter a number for each local offset.");
+        redraw();
+        return;
+      }
+    }
+    if (!valid_vrm_spring_endpoint(value)) {
+      error_.label("Enter a nonzero offset of at most 1,000 metres.");
+      redraw();
+      return;
+    }
+    offset = value;
+    accepted = true;
+    hide();
+  }
+  Fl_Box parent_, error_;
+  Fl_Button remove_, cancel_, apply_;
+  std::array<std::unique_ptr<Fl_Float_Input>, 3> inputs_;
+};
+
 class StructureDialog : public DomeDialog {
 public:
-  StructureDialog(int width, int row, const Json &original, const ImportedAsset &asset)
-      : DomeDialog(width, row * 12 + 12, "VRM spring structure"), draft_(original), asset_(asset), row_(row),
+  StructureDialog(int width, int row, const Json &original, const ImportedAsset &asset, const VrmSpringEndpoints &endpoints)
+      : DomeDialog(width, row * 12 + 12, "VRM spring structure"), draft_(original), endpoints_(endpoints),
+        asset_(asset), row_(row),
         legacy_(asset.avatar_version == ImportedAvatarVersion::Vrm0),
         split_(width / 3), detail_x_(split_ + 26), detail_w_(width - detail_x_ - 16),
         type_(16, row, split_ - 16, std::max(16, row - dx::size - 5), "&Record type"),
@@ -110,6 +183,7 @@ public:
         remove_joint_(detail_x_ + detail_w_ / 4, row * 7, detail_w_ / 4 - 8, row - 6, "Remove"),
         links_(detail_x_ + detail_w_ / 2 + 4, row * 2, detail_w_ / 2 - 4, row * 6 - 8, "Collider groups"),
         bind_(detail_x_, row * 8, detail_w_, row - 6),
+        endpoint_(detail_x_, row * 9, detail_w_, row - 6),
         info_(detail_x_, row * 2, detail_w_, row * 3),
         error_(16, row * 10, width - 32, row),
         cancel_(width - 318, row * 11 + 4, 144, row - 4, "Cancel"),
@@ -139,6 +213,7 @@ public:
     bind_callback<&StructureDialog::sync_joint_button>(joints_);
     bind_callback<&StructureDialog::change_links>(links_);
     bind_callback<&StructureDialog::change_binding>(bind_);
+    bind_callback<&StructureDialog::edit_endpoint>(endpoint_);
     bind_callback<&StructureDialog::cancel>(cancel_);
     bind_callback<&StructureDialog::apply>(apply_);
     end();
@@ -146,12 +221,13 @@ public:
     refresh_records();
   }
 
-  std::optional<Json> run() {
+  std::optional<Json> run(VrmSpringEndpoints &endpoints) {
     dx::style(this);
     show();
     cancel_.take_focus();
     while (shown()) Fl::wait();
     if (!accepted_) return {};
+    endpoints = std::move(endpoints_);
     return std::move(draft_);
   }
 
@@ -191,7 +267,7 @@ private:
     show_record();
   }
   void show_record() {
-    for (Fl_Widget *widget : std::initializer_list<Fl_Widget *>{&name_, &joints_, &add_joint_, &remove_joint_, &links_, &bind_, &info_})
+    for (Fl_Widget *widget : std::initializer_list<Fl_Widget *>{&name_, &joints_, &add_joint_, &remove_joint_, &links_, &bind_, &endpoint_, &info_})
       widget->hide();
     message("");
     if (records_.value() <= 0) {
@@ -227,6 +303,11 @@ private:
       bind_.copy_label((center >= 0 ? "C&enter · " + vrm_spring_node_label(asset_, size_t(center))
                                     : std::string("C&enter · World space")).c_str());
       bind_.show();
+      if (!legacy_) {
+        const auto terminal = entry.at("joints").back().at("node").get<uint32_t>();
+        endpoint_.label(endpoints_.contains(terminal) ? "Edit end&point..." : "Add end&point...");
+        endpoint_.show();
+      }
     }
     show_links();
   }
@@ -316,6 +397,7 @@ private:
   void remove_record() {
     const auto index = selected();
     erase_vrm_spring_record(draft_, kind_, index, legacy_);
+    prune_vrm_spring_endpoints(endpoints_, draft_);
     refresh_records(index);
   }
   void rename() {
@@ -357,6 +439,7 @@ private:
     if (!node) return;
     const auto slot = *vrm_spring_joint_slot(asset_.nodes, entry, *node);
     joints.insert(joints.begin() + std::ptrdiff_t(slot), Json{{"node", *node}});
+    prune_vrm_spring_endpoints(endpoints_, draft_);
     show_record();
     joints_.value(int(slot + 1));
     sync_joint_button();
@@ -366,10 +449,24 @@ private:
       auto &joints = record().at(children_key());
       const int previous = joints_.value();
       joints.erase(joints.begin() + (previous - 1));
+      prune_vrm_spring_endpoints(endpoints_, draft_);
       show_record();
       joints_.value(std::min(previous, int(joints.size())));
       sync_joint_button();
     }
+  }
+  void edit_endpoint() {
+    const auto &chain = record();
+    const auto parent = chain.at("joints").back().at("node").get<uint32_t>();
+    const auto found = endpoints_.find(parent);
+    const bool exists = found != endpoints_.end();
+    EndpointDialog dialog(std::min(w() - 24, 550), row_, vrm_spring_node_label(asset_, parent),
+                          exists ? found->second : default_vrm_spring_endpoint(asset_, chain), exists);
+    dialog.run();
+    if (!dialog.accepted) return;
+    if (dialog.offset) endpoints_[parent] = *dialog.offset;
+    else endpoints_.erase(parent);
+    show_record();
   }
   void change_binding() {
     auto &entry = record();
@@ -416,6 +513,7 @@ private:
   }
 
   Json draft_;
+  VrmSpringEndpoints endpoints_;
   const ImportedAsset &asset_;
   int row_;
   bool legacy_;
@@ -429,7 +527,7 @@ private:
   Fl_Hold_Browser joints_;
   Fl_Button add_joint_, remove_joint_;
   Fl_Check_Browser links_;
-  Fl_Button bind_;
+  Fl_Button bind_, endpoint_;
   Fl_Box info_, error_;
   Fl_Button cancel_, apply_;
 };
@@ -446,11 +544,12 @@ std::optional<size_t> pick_vrm_source_node(const char *title, int width, int row
   return window.run();
 }
 
-std::optional<Json> vrm_spring_structure_dialog(const Json &original, const ImportedAsset &asset) {
+std::optional<Json> vrm_spring_structure_dialog(const Json &original, const ImportedAsset &asset,
+                                                VrmSpringEndpoints &endpoints) {
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(34, dx::size + 16), std::max(26, (height - 72) / 14));
-  StructureDialog dialog(std::min(std::max(780, dx::size * 42), width - 24), row, original, asset);
-  return dialog.run();
+  StructureDialog dialog(std::min(std::max(780, dx::size * 42), width - 24), row, original, asset, endpoints);
+  return dialog.run(endpoints);
 }
 }

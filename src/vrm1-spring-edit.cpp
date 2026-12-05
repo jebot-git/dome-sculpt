@@ -6,6 +6,7 @@
 #include "vrm0-spring.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm-spring-data.hpp"
+#include "vrm1-spring-structure.hpp"
 #include "native-read-scope.hpp"
 #include <set>
 
@@ -13,6 +14,7 @@ namespace dome::detail {
 namespace {
 using J = nlohmann::json;
 constexpr size_t metadata_limit = 16 * 1024 * 1024;
+constexpr size_t endpoint_limit = 256;
 using Model = std::shared_ptr<const CreatorSourceModel>;
 }
 
@@ -41,7 +43,57 @@ Model vrm_source_instance_model(const Scene &scene, uint64_t instance) {
 }
 
 namespace {
+J encode_endpoints(const VrmSpringEndpoints &endpoints) {
+  J records = J::array();
+  for (const auto &[parent, translation] : endpoints)
+    records.push_back({{"parent", parent}, {"translation", translation}});
+  return records;
+}
+
+VrmSpringEndpoints decode_endpoints(const J &records) {
+  if (!records.is_array() || records.empty() || records.size() > endpoint_limit)
+    throw std::invalid_argument("Invalid spring endpoint table size");
+  VrmSpringEndpoints endpoints;
+  for (const auto &record : records) {
+    if (!record.is_object() || record.size() != 2 || !record.at("parent").is_number_unsigned() ||
+        record.at("parent").get<uint64_t>() > UINT32_MAX || !record.at("translation").is_array() ||
+        record.at("translation").size() != 3 ||
+        !std::ranges::all_of(record.at("translation"), [](const auto &axis) { return axis.is_number(); }))
+      throw std::invalid_argument("Invalid spring endpoint record");
+    const auto offset = record.at("translation").get<std::array<float, 3>>();
+    if (!valid_vrm_spring_endpoint(offset) || !endpoints.emplace(record.at("parent").get<uint32_t>(), offset).second)
+      throw std::invalid_argument("Invalid or duplicate spring endpoint");
+  }
+  return endpoints;
+}
+
+void add_endpoints(J &spring, size_t count, const VrmSpringEndpoints &endpoints, const auto &append_node) {
+  if (endpoints.size() > endpoint_limit || count > 100000 || endpoints.size() > 100000 - count)
+    throw std::length_error("VRM spring endpoint count exceeds the source node budget");
+  auto &chains = spring.at("springs");
+  if (!chains.is_array() || chains.size() > count)
+    throw std::invalid_argument("Spring endpoints need an original joint chain");
+  std::map<uint32_t, J *> terminals;
+  for (auto &chain : chains) {
+    auto &joints = chain.at("joints");
+    if (!joints.is_array() || joints.empty())
+      throw std::invalid_argument("Spring endpoints need an original terminal joint");
+    const auto node = joints.back().at("node").get<uint32_t>();
+    if (endpoints.contains(node) && !terminals.emplace(node, &joints).second)
+      throw std::invalid_argument("A spring endpoint must belong to one terminal joint");
+  }
+  size_t id = count;
+  for (const auto &[parent, translation] : endpoints) {
+    const auto at = terminals.find(parent);
+    if (parent >= count || at == terminals.end() || !valid_vrm_spring_endpoint(translation))
+      throw std::invalid_argument("A spring endpoint requires a terminal joint and a nonzero finite offset");
+    append_node(id, parent, translation);
+    at->second->push_back({{"node", id++}});
+  }
+}
+
 std::shared_ptr<const VrmSpringEdit> prepare(const Model &model, const J &extension,
+                                             const VrmSpringEndpoints &endpoints,
                                              const std::function<bool()> &cancelled) {
   if (!model || model->asset->avatar_version == ImportedAvatarVersion::None)
     throw std::invalid_argument("VRM spring edit requires an original VRM instance");
@@ -49,20 +101,37 @@ std::shared_ptr<const VrmSpringEdit> prepare(const Model &model, const J &extens
   if (extension.is_null()) return {};
   const auto original = model->asset->vrm_spring_bone;
   const bool legacy = model->asset->avatar_version == ImportedAvatarVersion::Vrm0;
-  if (original && original->source && extension == *original->source) return {};
+  if (legacy && !endpoints.empty()) throw std::invalid_argument("Authored endpoints require a VRM 1.0 spring chain");
+  if (endpoints.empty() && original && original->source && extension == *original->source) return {};
   if (legacy && !original && extension.is_object() && extension.empty()) return {};
-  if (!legacy && !original && extension.is_object() && extension.size() == 1 &&
+  if (!legacy && !original && endpoints.empty() && extension.is_object() && extension.size() == 1 &&
       extension.contains("specVersion") && extension.at("specVersion") == "1.0") return {};
   if (legacy)
     validate_vrm0_spring_metadata(extension, model->asset->nodes.size(), cancelled);
-  const auto modern = legacy ? nullptr : compile_vrm1_springs(extension, model->asset->nodes, cancelled);
-  const auto bytes = extension.dump().size();
+  std::shared_ptr<const ImportedVrmSpringBone> compiled;
+  if (!endpoints.empty()) {
+    const auto &nodes = model->asset->nodes;
+    // The authored table must independently resolve against the original
+    // source. Only the derived terminal references use the added node IDs.
+    const auto source = compile_vrm1_springs(extension, nodes, cancelled)->source;
+    std::vector<int> endpoint_parents;
+    endpoint_parents.reserve(endpoints.size());
+    auto expanded = extension;
+    add_endpoints(expanded, nodes.size(), endpoints, [&](size_t, uint32_t parent, const auto &) {
+      if (cancelled && cancelled()) throw std::runtime_error("VRM spring edit cancelled");
+      endpoint_parents.push_back(int(parent));
+    });
+    auto modern = compile_vrm1_springs(expanded, nodes, cancelled, endpoint_parents);
+    modern->source = source;
+    compiled = std::move(modern);
+  } else if (!legacy) compiled = compile_vrm1_springs(extension, model->asset->nodes, cancelled);
+  const auto bytes = extension.dump().size() + (endpoints.empty() ? 0 : encode_endpoints(endpoints).dump().size());
   if (bytes > metadata_limit)
     throw std::length_error("VRM spring edit exceeds the source metadata size limit");
   ImportLimits limits;
   limits.cancelled = cancelled;
-  const auto compiled = legacy ? compile_vrm0_springs(extension, model->asset->nodes, limits) : modern;
-  return std::make_shared<const VrmSpringEdit>(VrmSpringEdit{model, compiled, bytes});
+  if (legacy) compiled = compile_vrm0_springs(extension, model->asset->nodes, limits);
+  return std::make_shared<const VrmSpringEdit>(VrmSpringEdit{model, compiled, bytes, endpoints});
 }
 
 uint64_t spring_edit_instance(const Scene &scene, const SculptObject &object, bool allow_legacy) {
@@ -123,8 +192,17 @@ void replace_vrm_springs(Scene &scene, uint64_t object_id, const J &extension,
                           const std::function<bool()> &cancelled) {
   const auto id = vrm_spring_edit_instance(scene, scene.object(object_id));
   if (!id) throw std::invalid_argument("Select an editable original VRM mesh");
+  const auto &edit = scene.group(id).vrm_springs;
+  replace_vrm_spring_structure(scene, object_id, extension,
+      (edit && !extension.is_null()) ? edit->endpoints : VrmSpringEndpoints{}, cancelled);
+}
+
+void replace_vrm_spring_structure(Scene &scene, uint64_t object_id, const J &extension,
+    const VrmSpringEndpoints &endpoints, const std::function<bool()> &cancelled) {
+  const auto id = vrm_spring_edit_instance(scene, scene.object(object_id));
+  if (!id) throw std::invalid_argument("Select an editable original VRM mesh");
   const auto model = vrm_source_instance_model(scene, id);
-  auto edit = prepare(model, extension, cancelled);
+  auto edit = prepare(model, extension, endpoints, cancelled);
   size_t bytes = edit ? edit->metadata_bytes : 0;
   for (const auto &group : scene.groups())
     if (group.id != id && group.vrm_springs) count_edit(bytes, *group.vrm_springs);
@@ -151,16 +229,19 @@ void prune_vrm_spring_edits(Scene &scene) {
 J encode_vrm_spring_edits(const Scene &scene, J payload, unsigned version) {
   J records = J::array();
   for (const auto &group : scene.groups())
-    if (const auto &edit = group.vrm_springs; edit && edit->model->asset->avatar_version == avatar_version(version)) {
+    if (const auto &edit = group.vrm_springs; edit && edit->model->asset->avatar_version == avatar_version(version) &&
+        (version == vrm_spring_endpoint_scene_version) == !edit->endpoints.empty()) {
       const auto &extension = *edit->springs->source;
       records.push_back({{"group", group.id}, {"extension", extension}});
+      if (!edit->endpoints.empty()) records.back()["endpoints"] = encode_endpoints(edit->endpoints);
     }
   if (records.empty()) return payload;
   return {{"format", "dome-sculpt"}, {"version", version},
           {"spring_edits", std::move(records)}, {"payload", std::move(payload)}};
 }
 const J &scene_without_vrm_edit_envelopes(const J &scene) {
-  const auto &legacy = scene.at("version") == vrm0_spring_scene_version ? scene.at("payload") : scene;
+  const auto &endpoint = scene.at("version") == vrm_spring_endpoint_scene_version ? scene.at("payload") : scene;
+  const auto &legacy = endpoint.at("version") == vrm0_spring_scene_version ? endpoint.at("payload") : endpoint;
   const auto &view = legacy.at("version") == vrm1_view_scene_version ||
       legacy.at("version") == vrm_view_scene_version ? legacy.at("payload") : legacy;
   const auto &constraints = view.at("version") == vrm1_constraint_scene_version ? view.at("payload") : view;
@@ -174,9 +255,10 @@ void decode_vrm_spring_edits(Scene &scene, const J &records, unsigned version) {
   for (const auto &group : scene.groups())
     if (group.vrm_springs) count_edit(bytes, *group.vrm_springs);
   std::set<uint64_t> seen;
+  const bool endpoint = version == vrm_spring_endpoint_scene_version;
   for (const auto &record : records) {
     NativeReadScope::check();
-    if (!record.is_object() || record.size() != 2 || !record.at("group").is_number_unsigned() ||
+    if (!record.is_object() || record.size() != (endpoint ? 3u : 2u) || !record.at("group").is_number_unsigned() ||
         !record.at("extension").is_object())
       throw std::invalid_argument("Invalid native spring edit");
     const auto id = record.at("group").get<uint64_t>();
@@ -184,7 +266,8 @@ void decode_vrm_spring_edits(Scene &scene, const J &records, unsigned version) {
     const auto model = vrm_source_instance_model(scene, id);
     if (!model || model->asset->avatar_version != avatar_version(version) || scene.group(id).vrm_springs)
       throw std::invalid_argument("Native spring edit does not match its original VRM version and instance");
-    auto edit = prepare(model, record.at("extension"), [] {
+    const auto endpoints = endpoint ? decode_endpoints(record.at("endpoints")) : VrmSpringEndpoints{};
+    auto edit = prepare(model, record.at("extension"), endpoints, [] {
       NativeReadScope::check();
       return false;
     });
@@ -207,13 +290,24 @@ const SceneGroup *vrm_export_source_instance(
   return nullptr;
 }
 
-std::shared_ptr<const ImportedVrmSpringBone> vrm_export_spring_edit(
+const VrmSpringEdit *vrm_export_spring_edit(
     const ObjectSurface &part, const CreatorAppearance &appearance) {
   const auto *group = vrm_export_source_instance(part, appearance);
   if (!group || !group->vrm_springs) return {};
   const auto &edit = *group->vrm_springs;
   if (edit.model->asset != appearance.asset || edit.model->original_bytes != appearance.original_bytes)
     throw std::invalid_argument("VRM spring edit belongs to a different source instance");
-  return edit.springs;
+  return &edit;
+}
+
+void overlay_vrm_spring_endpoints(J &document, const VrmSpringEdit &edit) {
+  if (edit.endpoints.empty()) return;
+  auto &nodes = document.at("nodes");
+  add_endpoints(document.at("extensions").at("VRMC_springBone"), nodes.size(), edit.endpoints,
+      [&](size_t id, uint32_t parent, const auto &translation) {
+        nodes.at(parent)["children"].push_back(id);
+        nodes.push_back({{"name", vrm_spring_endpoint_name(*edit.model->asset, parent)},
+                         {"translation", translation}});
+      });
 }
 }

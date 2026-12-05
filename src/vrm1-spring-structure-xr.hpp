@@ -24,14 +24,19 @@ struct VrmSpringStructureView {
   size_t pending_head = 0;
   std::shared_ptr<const std::vector<size_t>> candidates;
   std::string notice;
+  VrmSpringEndpoints original_endpoints, endpoints;
+  std::array<float, 3> endpoint_offset{};
+  size_t endpoint_axis = 0;
+  bool endpoint_fine = false;
 
-  bool changed() const { return draft != original; }
+  bool changed() const { return draft != original || endpoints != original_endpoints; }
   bool legacy() const;
   size_t record_count() const;
   size_t record_index() const { return records[static_cast<size_t>(kind)]; }
   const nlohmann::json &record() const;
   size_t option_count() const;
   bool member_selected() const;
+  bool has_endpoint() const;
   bool enabled(SpatialCommand) const;
   void act(SpatialCommand);
   std::array<std::string, 3> display() const;
@@ -40,6 +45,7 @@ private:
   VrmSpringRecord member_kind() const;
   const char *member_key() const;
   const char *children_key() const;
+  uint32_t terminal() const;
   void open_picker(SpringPicker, int parent);
   void accept_picker();
   void replace(nlohmann::json);

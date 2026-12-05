@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "vrm1-spring-edit.hpp"
 
 namespace dome {
 struct ImportedAsset;
@@ -35,7 +36,8 @@ struct SpringTarget {
   bool collider() const { return !chain; }
   bool shape_editable() const { return collider() && !legacy; }
 };
-std::vector<SpringTarget> vrm_spring_targets(const nlohmann::json &, const ImportedAsset &);
+std::vector<SpringTarget> vrm_spring_targets(const nlohmann::json &, const ImportedAsset &,
+                                            const VrmSpringEndpoints & = {});
 std::span<const SpringField> vrm_spring_fields(const SpringTarget &, bool capsule);
 const nlohmann::json &vrm_spring_entry(const nlohmann::json &, const SpringTarget &);
 nlohmann::json &vrm_spring_entry(nlohmann::json &, const SpringTarget &);

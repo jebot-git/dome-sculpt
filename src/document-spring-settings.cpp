@@ -82,9 +82,11 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
     const auto source = detail::source_rest_identity(scene_, object);
     if (!id || !source) return;
     const auto settings = detail::effective_vrm_springs(scene_.group(id), source->model);
+    const auto &edit = scene_.group(id).vrm_springs;
     if (!settings || !settings->source) return;
     const auto catalog = std::make_shared<const std::vector<detail::SpringTarget>>(
-        detail::vrm_spring_targets(*settings->source, *source->model->asset));
+        detail::vrm_spring_targets(*settings->source, *source->model->asset,
+            edit ? edit->endpoints : VrmSpringEndpoints{}));
     const auto owner = input_.command_device();
     if (catalog->empty() || owner < 1 || owner > state_.hands.size()) return;
     auto view = std::make_shared<const detail::VrmSpringSettingsView>(detail::VrmSpringSettingsView{

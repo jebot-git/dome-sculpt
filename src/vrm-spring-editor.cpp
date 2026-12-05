@@ -21,9 +21,10 @@ namespace {
 using Json = nlohmann::json;
 class SpringDialog : public DomeDialog {
 public:
-  SpringDialog(int width, int row, Json extension, const ImportedAsset &asset, bool edited)
+  SpringDialog(int width, int row, Json extension, const ImportedAsset &asset, bool edited,
+               const VrmSpringEndpoints &endpoints)
       : DomeDialog(width, row * 9 + 12, "VRM spring settings"), draft(std::move(extension)),
-        targets_(detail::vrm_spring_targets(draft, asset)), target_(16, row, width - 32,
+        targets_(detail::vrm_spring_targets(draft, asset, endpoints)), target_(16, row, width - 32,
             std::max(16, row - dx::size - 7), asset.avatar_version == ImportedAvatarVersion::Vrm0
                 ? "Bone group or sphere" : "Joint or collider"),
         shape_(16, row * 2, width - 32, target_.h(), "Collider shape"),
@@ -180,6 +181,7 @@ struct SpringEditSource {
   std::shared_ptr<const ImportedAsset> asset;
   Json metadata;
   bool edited;
+  VrmSpringEndpoints endpoints;
 };
 
 SpringEditSource spring_edit_source(Document &doc) {
@@ -192,7 +194,7 @@ SpringEditSource spring_edit_source(Document &doc) {
   const auto settings = detail::effective_vrm_springs(group, source->model);
   return {draft.source, source->model->asset,
           settings && settings->source ? *settings->source : detail::empty_vrm_spring_structure(*source->model->asset),
-          bool(group.vrm_springs)};
+          bool(group.vrm_springs), group.vrm_springs ? group.vrm_springs->endpoints : VrmSpringEndpoints{}};
 }
 
 void apply_spring_edit(Document &doc, const SpringEditSource &source, const char *label, Json settings) {
@@ -211,7 +213,7 @@ void edit_vrm_springs_dialog(Document &doc) {
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(40, dx::size * 2 + 12), std::max(28, (height - 36) / 9));
   SpringDialog dialog(std::min(std::max(590, dx::size * 35), width - 24), row,
-                      source.metadata, *source.asset, source.edited);
+                      source.metadata, *source.asset, source.edited, source.endpoints);
   dialog.run();
   if (dialog.accepted)
     apply_spring_edit(doc, source, dialog.draft.is_null() ? "Restore VRM springs" : "Edit VRM springs",
@@ -222,7 +224,12 @@ void edit_vrm_spring_structure_dialog(Document &doc) {
   if (!doc.frame().state->can_edit_vrm_spring_structure)
     throw std::logic_error("Select an editable VRM avatar and stop spring preview");
   const auto source = spring_edit_source(doc);
-  if (auto work = detail::vrm_spring_structure_dialog(source.metadata, *source.asset))
-    apply_spring_edit(doc, source, "Edit VRM spring structure", std::move(*work));
+  auto endpoints = source.endpoints;
+  if (auto work = detail::vrm_spring_structure_dialog(source.metadata, *source.asset, endpoints);
+      work && (*work != source.metadata || endpoints != source.endpoints))
+    doc.edit_scene("Edit VRM spring structure",
+        [object = source.expected.object, settings = std::move(*work), endpoints = std::move(endpoints)]
+        (Scene &scene, const auto &stop) { detail::replace_vrm_spring_structure(scene, object, settings, endpoints, stop); },
+        source.expected);
 }
 }

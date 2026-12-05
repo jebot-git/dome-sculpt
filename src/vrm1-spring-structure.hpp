@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <vector>
+#include "vrm1-spring-edit.hpp"
 
 namespace dome {
 struct ImportedNode;
@@ -36,5 +37,9 @@ std::vector<uint8_t> vrm0_spring_root_candidates(const nlohmann::json &, std::sp
 nlohmann::json vrm0_spring_new_sphere();
 std::string vrm0_spring_sphere_label(const nlohmann::json &, size_t index);
 void set_vrm0_spring_center(nlohmann::json &, size_t node, size_t world);
+bool valid_vrm_spring_endpoint(const std::array<float, 3> &);
+std::array<float, 3> default_vrm_spring_endpoint(const ImportedAsset &, const nlohmann::json &chain);
+void prune_vrm_spring_endpoints(VrmSpringEndpoints &, const nlohmann::json &extension);
+std::string vrm_spring_endpoint_name(const ImportedAsset &, uint32_t parent);
 }
 }

@@ -19,9 +19,9 @@ inline constexpr const char *vrm1_look_at_ranges[] = {"rangeMapHorizontalInner",
     "rangeMapVerticalUp", "rangeMapVerticalDown"};
 void validate_vrm1_view(const nlohmann::json &, std::span<const ImportedNode>,
                         const std::function<bool()> &cancelled = {});
-std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(
+std::shared_ptr<ImportedVrmSpringBone> compile_vrm1_springs(
     const nlohmann::json &, std::span<const ImportedNode>,
-    const std::function<bool()> &cancelled = {});
+    const std::function<bool()> &cancelled = {}, std::span<const int> endpoint_parents = {});
 // Each source mesh NODE can emit multiple primitive leaves. VRM1 expression
 // and first-person binds address nodes, unlike VRM0's mesh identities.
 struct Vrm1SurfaceIdentity {

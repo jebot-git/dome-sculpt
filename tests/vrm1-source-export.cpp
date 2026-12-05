@@ -800,6 +800,168 @@ struct VrmXrInput {
   SpatialFrame frame;
 };
 
+void spring_endpoint(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &extension = fixture.j.at("extensions").at("VRMC_springBone");
+  auto &chain = extension.at("springs").at(0);
+  auto &joints = chain.at("joints");
+  const auto terminal = joints.back().at("node").get<uint32_t>();
+  const auto original_nodes = fixture.j.at("nodes").size();
+  for (auto &skin : fixture.j.at("skins")) skin.at("joints").at(0) = terminal;
+  chain.erase("colliderGroups");
+  joints.front()["gravityPower"] = 0;
+  joints.back()["gravityPower"] = .57;
+  joints.back()["gravityDir"] = {1, 0, 0};
+  joints.back()["extras"] = {{"artist", "tail parameters"}};
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import the weighted terminal-joint fixture");
+  const auto imported = doc.copy_scene();
+  const auto rig = std::ranges::find_if(imported.objects(), [](const auto &part) {
+    return part.appearance && part.deformation && part.deformation->skin;
+  });
+  if (rig == imported.objects().end()) throw std::runtime_error("Missing weighted fixture part");
+  doc.select_object(rig->id);
+  check(ready(), "Select the weighted source surface");
+  const auto scene = doc.copy_scene();
+  const auto object = scene.active().id;
+  const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
+  const auto &asset = *scene.active().appearance->asset;
+  const auto base = scene.encode();
+  const auto xr_input = out / "xr-original.dsculpt";
+  doc.save_async(xr_input).get();
+  check(instance && doc.frame().state->can_edit_vrm_spring_structure && asset.nodes.size() == original_nodes,
+        "The original source keeps its own node table");
+  VrmXrInput xr(doc);
+  const auto view = [&] { return doc.frame().state->vrm_spring_structure; };
+  const auto open = [&] { xr.open_view(); xr.sector(7); xr.sector(6); xr.sector(6); };
+  const auto stage = [&] {
+    check(view() && view()->page == vrm_spring_endpoint_page && doc.frame().state->menu_index == 8,
+          "The terminal endpoint editor opens with Back selected");
+    xr.sector(5); xr.sector(1); xr.sector(6); xr.sector(5);
+  };
+  open(); stage();
+  const auto offset = view()->endpoint_offset;
+  check(std::abs(offset[0] - .01f) < 1e-8f && std::abs(offset[1] - .071f) < 1e-7f &&
+        offset[2] == 0 && !view()->changed(), "Coarse and fine adjustments stage a parent-local offset");
+  xr.sector(8); xr.sector(8); xr.sector(8);
+  check(!view() && doc.copy_scene().encode() == base, "Backing out discards an unaccepted endpoint");
+  open(); stage();
+  xr.sector(11); xr.sector(8);
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(view()->endpoints.at(terminal) == offset && bytes(out / "during-draft.dsculpt") == bytes(xr_input),
+        "Save while the endpoint is staged leaves the accepted project exact");
+  xr.sector(11);
+  const auto accepted_path = out / "xr-accepted.dsculpt";
+  doc.save_async(accepted_path).get();
+  check(ready(), "Endpoint and spring graph publish in one worker transaction");
+  const auto authored = doc.copy_scene();
+  const auto accepted = authored.encode();
+  const auto reopened = Scene::load(accepted_path);
+  const auto &owner = *reopened.group(instance).vrm_springs;
+  check(accepted.at("version") == detail::vrm_spring_endpoint_scene_version &&
+        accepted.at("payload") == base && reopened.encode() == accepted &&
+        owner.endpoints.at(terminal) == offset && *owner.springs->source == extension &&
+        *owner.model->original_bytes == bytes(input),
+        "Cold Open preserves endpoint ownership, original node IDs, settings and source bytes");
+  const auto &segments = owner.springs->chains.front().segments;
+  check(segments.size() == 2 && segments.back().head.node == terminal &&
+        segments.back().tail == original_nodes, "The original terminal joint acquires a genuine final segment");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == base &&
+        doc.redo() && ready() && doc.copy_scene().encode() == accepted,
+        "One Undo and Redo move between exact accepted projects");
+  auto malformed = accepted;
+  malformed["spring_edits"][0]["endpoints"][0]["translation"] = {0, 0, 0};
+  bool rejected = false;
+  try { Scene::decode(malformed); }
+  catch (const std::invalid_argument &) { rejected = true; }
+  check(rejected, "Zero-length native endpoints are rejected");
+  malformed = accepted;
+  malformed["spring_edits"][0]["extension"]["springs"][0]["joints"][0]["node"] = original_nodes;
+  rejected = false;
+  try { Scene::decode(malformed); }
+  catch (const std::invalid_argument &) { rejected = true; }
+  check(rejected, "Original joint records cannot impersonate an authored endpoint ID");
+
+  const auto pose = [&](const Scene &input_scene) {
+    detail::VrmSpringScenePreview playback;
+    const auto frame = detail::vrm_spring_preview(input_scene, playback, 1. / 72, {}, instance);
+    const auto &d = (frame ? *frame : input_scene).object(object).deformation;
+    return d->skeleton->local_matrices(d->pose);
+  };
+  const auto &ids = reopened.object(object).appearance->source_joint_nodes;
+  const auto found = std::ranges::find(ids, terminal);
+  check(found != ids.end() && pose(scene).at(found - ids.begin()) != pose(reopened).at(found - ids.begin()),
+        "The endpoint drives the originally weighted terminal bone in detached preview");
+  const auto baseline = doc.frame().surface;
+  doc.toggle_vrm_springs();
+  check(ready() && doc.frame().state->spring_preview_instance == instance &&
+        !std::ranges::equal(baseline->mesh.positions, doc.frame().surface->mesh.positions,
+            [](Vec3 before, Vec3 after) { return length(before - after) < 1e-6f; }),
+        "The endpoint publishes visible motion through the hardware-skinned mesh worker");
+  doc.toggle_vrm_springs();
+  check(ready() && doc.copy_scene().encode() == accepted, "Stopping playback restores the accepted authoring scene");
+
+  xr.open_view(); xr.sector(6); xr.sector(1);
+  const auto settings_view = doc.frame().state->vrm_spring_settings;
+  check(settings_view && settings_view->selection().chain == 0 && settings_view->selection().index == 1,
+        "Spring settings expose the newly simulated original joint");
+  xr.sector(5); xr.sector(11);
+  check(ready(), "The settings worker retains the authored endpoint while changing its joint parameters");
+  const auto tuned = doc.copy_scene();
+  check(tuned.group(instance).vrm_springs->endpoints == owner.endpoints &&
+        tuned.group(instance).vrm_springs->springs->chains.front().segments.back().head.hit_radius == .005f,
+        "The new terminal segment uses its edited hit radius");
+  std::vector<uint64_t> surfaces;
+  for (const auto &part : tuned.preview_surfaces()) surfaces.push_back(part.id);
+  const auto subset = detail::emission_export_subset(tuned, surfaces).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto path = out / (editable ? "endpoint-editable.vrm" : "endpoint.vrm");
+    doc.export_asset(path, format).get();
+    const auto exported = json(path);
+    detail::validate_vrm1_metadata(exported, {}, true);
+    const auto &portable = exported.at("extensions").at("VRMC_springBone").at("springs").at(0).at("joints");
+    const auto child = portable.back().at("node");
+    const auto &nodes = exported.at("nodes");
+    const auto &parent = nodes.at(portable.at(1).at("node").get<size_t>());
+    check(portable.size() == 3 && parent.at("name") == "Actual spring tail" &&
+          parent.at("children") == J::array({child}) &&
+          nodes.at(child.get<size_t>()).at("translation") == offset &&
+          !nodes.at(child.get<size_t>()).contains("mesh") &&
+          portable.at(1).at("extras") == joints.back().at("extras"),
+          "Portable VRM emits the authored endpoint as an unskinned child and retains joint metadata");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(path));
+      check(native && native->encode() == subset, "Editable VRM restores the accepted endpoint subset");
+    }
+  }
+  auto scaled = tuned.snapshot();
+  scaled.group(instance).transform.scale = 1.5f;
+  doc.replace(std::move(scaled));
+  check(ready(), "Publish a uniformly enlarged avatar for export");
+  const auto scaled_path = out / "endpoint-scaled.vrm";
+  doc.export_asset(scaled_path, AssetExportFormat::Avatar).get();
+  const auto portable = json(scaled_path);
+  const auto &scaled_joints = portable.at("extensions").at("VRMC_springBone").at("springs").at(0).at("joints");
+  const auto scaled_offset = portable.at("nodes").at(scaled_joints.back().at("node").get<size_t>())
+      .at("translation").get<std::array<float, 3>>();
+  check(std::abs(scaled_offset[0] - offset[0] * 1.5f) < 1e-8f &&
+        std::abs(scaled_offset[1] - offset[1] * 1.5f) < 1e-8f && scaled_offset[2] == 0,
+        "Changing portable model units scales the authored endpoint translation");
+  doc.replace(tuned.snapshot());
+  check(ready(), "Return to the authored scene before removing the endpoint");
+  open(); xr.sector(9); xr.sector(8); xr.sector(11);
+  check(ready() && doc.copy_scene().group(instance).vrm_springs->endpoints.empty(),
+        "Removing an endpoint keeps the accepted spring settings");
+}
+
 void spring_xr_settings(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   Document doc;
@@ -4356,6 +4518,10 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--spring-edit") {
     spring_edit(argv[2]);
     std::cout << "PASS native VRM 1.0 spring settings\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--spring-endpoint") {
+    spring_endpoint(argv[2]);
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--spring-preview") {

@@ -290,9 +290,10 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   const auto &origin = *source_part->appearance;
   const auto &asset = *origin.asset;
   std::optional<J> metadata_overlay;
-  if (const auto edit = vrm_export_spring_edit(*source_part, origin)) {
+  const auto spring = vrm_export_spring_edit(*source_part, origin);
+  if (spring) {
     metadata_overlay.emplace(authored_file);
-    metadata_overlay->at("extensions")["VRMC_springBone"] = *edit->source;
+    metadata_overlay->at("extensions")["VRMC_springBone"] = *spring->springs->source;
     auto &extensions = (*metadata_overlay)["extensionsUsed"];
     if (std::ranges::find(extensions, "VRMC_springBone") == extensions.end())
       extensions.push_back("VRMC_springBone");
@@ -312,6 +313,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
     overlay_vrm_view(*metadata_overlay, edit);
   }
+  if (spring) overlay_vrm_spring_endpoints(*metadata_overlay, *spring);
   const auto &original = metadata_overlay ? *metadata_overlay : authored_file;
   validate_vrm1_metadata(original, options.cancelled, true);
   std::optional<EmissionExportPrepared> editable_bakes;

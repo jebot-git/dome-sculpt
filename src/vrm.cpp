@@ -482,7 +482,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
   }
   const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
   if (const auto spring = detail::vrm_export_spring_edit(*part, *origin))
-    original["extensions"]["VRM"]["secondaryAnimation"] = *spring->source;
+    original["extensions"]["VRM"]["secondaryAnimation"] = *spring->springs->source;
   if (const auto *instance = detail::vrm_export_source_instance(*part, *origin); instance && instance->vrm_view) {
     const auto &edit = *instance->vrm_view;
     if (edit.model->asset != origin->asset || edit.model->original_bytes != origin->original_bytes)

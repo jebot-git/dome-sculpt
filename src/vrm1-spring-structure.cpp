@@ -4,6 +4,7 @@
 #include "affine-matrix.hpp"
 #include <algorithm>
 #include <charconv>
+#include <cmath>
 #include <nlohmann/json.hpp>
 #include <ranges>
 #include <stdexcept>
@@ -242,5 +243,38 @@ std::string vrm0_spring_sphere_label(const Json &sphere, size_t index) {
 void set_vrm0_spring_center(Json &group, size_t node, size_t world) {
   if (node != world) group["center"] = node;
   else if (group.contains("center") && group.at("center") != -1) group["center"] = -1;
+}
+
+bool valid_vrm_spring_endpoint(const std::array<float, 3> &value) {
+  const auto length = std::hypot(value[0], value[1], value[2]);
+  return std::isfinite(length) && length >= .000001f && length <= 1000.f;
+}
+
+std::array<float, 3> default_vrm_spring_endpoint(const ImportedAsset &asset, const Json &chain) {
+  const auto &joints = chain.at("joints");
+  const auto &previous = asset.nodes.at(joints[joints.size() - 2].at("node").get<size_t>()).world;
+  const auto &terminal = asset.nodes.at(joints.back().at("node").get<size_t>()).world;
+  const auto direction = AffineTransform(terminal).inverse().direction({
+      terminal[12] - previous[12], terminal[13] - previous[13], terminal[14] - previous[14]});
+  const auto length = std::hypot(direction[0], direction[1], direction[2]);
+  if (length <= 1e-10) return {0, .07f, 0};
+  return {float(direction[0] * .07 / length), float(direction[1] * .07 / length),
+          float(direction[2] * .07 / length)};
+}
+
+void prune_vrm_spring_endpoints(VrmSpringEndpoints &endpoints, const Json &extension) {
+  if (endpoints.empty()) return;
+  const auto &chains = vrm_spring_records(extension, VrmSpringRecord::Chain);
+  VrmSpringEndpoints retained;
+  for (const auto &chain : chains) {
+    const auto node = chain.at("joints").back().at("node").get<uint32_t>();
+    if (const auto at = endpoints.find(node); at != endpoints.end())
+      retained.insert(*at);
+  }
+  endpoints = std::move(retained);
+}
+
+std::string vrm_spring_endpoint_name(const ImportedAsset &asset, uint32_t parent) {
+  return vrm_spring_node_label(asset, parent) + " spring endpoint";
 }
 }

@@ -2,6 +2,7 @@
 #include "vrm1-spring-structure-xr.hpp"
 #include "dome/import.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <nlohmann/json.hpp>
 #include <numeric>
 
@@ -43,6 +44,12 @@ bool VrmSpringStructureView::legacy() const { return asset->avatar_version == Im
 size_t VrmSpringStructureView::record_count() const { return vrm_spring_records(*draft, kind, legacy()).size(); }
 const Json &VrmSpringStructureView::record() const {
   return vrm_spring_records(*draft, kind, legacy()).at(record_index());
+}
+uint32_t VrmSpringStructureView::terminal() const {
+  return record().at("joints").back().at("node").get<uint32_t>();
+}
+bool VrmSpringStructureView::has_endpoint() const {
+  return !legacy() && kind == Kind::Chain && record_count() && endpoints.contains(terminal());
 }
 Kind VrmSpringStructureView::member_kind() const { return kind == Kind::Chain ? Kind::Group : Kind::Collider; }
 const char *VrmSpringStructureView::member_key() const { return kind == Kind::Chain ? "colliderGroups" : "colliders"; }
@@ -87,6 +94,14 @@ bool VrmSpringStructureView::enabled(Op command) const {
   case Op::SpringStructurePickSelect: return page == vrm_spring_picker_page && option_count() > 0;
   case Op::SpringStructureJointInsert: return page == vrm_spring_joints_page;
   case Op::SpringStructureJointRemove: return page == vrm_spring_joints_page && option_count() > (legacy() ? 0u : 2u);
+  case Op::SpringEndpointOpen: return page == vrm_spring_joints_page && !legacy() && kind == Kind::Chain;
+  case Op::SpringEndpointPrevious:
+  case Op::SpringEndpointNext:
+  case Op::SpringEndpointFine: return page == vrm_spring_endpoint_page;
+  case Op::SpringEndpointDecrease: return page == vrm_spring_endpoint_page && endpoint_offset[endpoint_axis] > -1000;
+  case Op::SpringEndpointIncrease: return page == vrm_spring_endpoint_page && endpoint_offset[endpoint_axis] < 1000;
+  case Op::SpringEndpointRemove: return page == vrm_spring_endpoint_page && has_endpoint();
+  case Op::SpringEndpointSet: return page == vrm_spring_endpoint_page && valid_vrm_spring_endpoint(endpoint_offset);
   case Op::SpringStructureMemberToggle:
     return page == vrm_spring_members_page && option_count() > 0 &&
         (kind == Kind::Chain || !member_selected() ||
@@ -171,6 +186,7 @@ void VrmSpringStructureView::open_picker(SpringPicker mode, int parent) {
 }
 
 void VrmSpringStructureView::replace(Json result) {
+  prune_vrm_spring_endpoints(endpoints, result);
   draft = result == *original ? original : std::make_shared<const Json>(std::move(result));
 }
 void VrmSpringStructureView::accept_picker() {
@@ -268,7 +284,8 @@ void VrmSpringStructureView::act(Op command) {
     open_picker(kind == Kind::Chain ? SpringPicker::Center : SpringPicker::Attachment, page);
     break;
   case Op::SpringStructureBack:
-    if (page == vrm_spring_picker_page && picker == SpringPicker::Tail) open_picker(SpringPicker::Head, picker_parent);
+    if (page == vrm_spring_endpoint_page) page = vrm_spring_joints_page;
+    else if (page == vrm_spring_picker_page && picker == SpringPicker::Tail) open_picker(SpringPicker::Head, picker_parent);
     else {
       page = page == vrm_spring_picker_page ? picker_parent : vrm_spring_structure_page;
       option = 0;
@@ -282,6 +299,34 @@ void VrmSpringStructureView::act(Op command) {
   case Op::SpringStructurePickEarlier: option -= std::min(option, size_t(10)); break;
   case Op::SpringStructurePickLater: option = std::min(option + 10, option_count() - 1); break;
   case Op::SpringStructurePickSelect: accept_picker(); break;
+  case Op::SpringEndpointOpen: {
+    const auto at = endpoints.find(terminal());
+    endpoint_offset = at == endpoints.end() ? default_vrm_spring_endpoint(*asset, record()) : at->second;
+    endpoint_axis = 0;
+    endpoint_fine = false;
+    page = vrm_spring_endpoint_page;
+    break;
+  }
+  case Op::SpringEndpointPrevious:
+  case Op::SpringEndpointNext:
+    endpoint_axis = cycle(endpoint_axis, endpoint_offset.size(), command == Op::SpringEndpointNext);
+    break;
+  case Op::SpringEndpointDecrease:
+  case Op::SpringEndpointIncrease: {
+    const auto step = endpoint_fine ? .001f : .01f;
+    auto &value = endpoint_offset[endpoint_axis];
+    value = std::clamp(value + (command == Op::SpringEndpointIncrease ? step : -step), -1000.f, 1000.f);
+    break;
+  }
+  case Op::SpringEndpointFine: endpoint_fine = !endpoint_fine; break;
+  case Op::SpringEndpointRemove:
+    endpoints.erase(terminal());
+    page = vrm_spring_joints_page;
+    break;
+  case Op::SpringEndpointSet:
+    endpoints[terminal()] = endpoint_offset;
+    page = vrm_spring_joints_page;
+    break;
   case Op::SpringStructureJointInsert:
     if (legacy() && kind == Kind::Group) {
       auto result = *draft;
@@ -329,6 +374,11 @@ void VrmSpringStructureView::act(Op command) {
 }
 
 std::array<std::string, 3> VrmSpringStructureView::display() const {
+  if (page == vrm_spring_endpoint_page) {
+    char value[48];
+    std::snprintf(value, sizeof(value), "Local %c  %.7g m", "XYZ"[endpoint_axis], endpoint_offset[endpoint_axis]);
+    return {"Spring endpoint", vrm_spring_node_label(*asset, terminal()), value};
+  }
   if (page == vrm_spring_picker_page) {
     const auto count = option_count();
     std::string name = "No eligible choices";

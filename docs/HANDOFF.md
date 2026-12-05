@@ -12,6 +12,17 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+VRM 1.0 spring chains can add an authored endpoint beyond the original
+terminal joint. In desktop **Scene → VRM spring structure**, choose a
+chain and open **Add endpoint**. In OpenXR, choose **Spring structure →
+Edit joints → Add endpoint**. Adjust the parent-local X, Y and Z offset,
+which starts at 7 cm along the terminal segment's direction, then apply
+the structure draft. The previous terminal joint now has
+editable spring parameters. The endpoint follows the authored rig in
+preview and is emitted as a child node in Standard and Editable VRM.
+Removing it leaves the original rig and joint settings intact.
+[VRM spring endpoint evidence](validation/vrm1-spring-endpoint-20261205.json)
+
 **Scene → VRM spring structure** and the OpenXR **Materials → View options →
 Spring structure** palette now author VRM 0.0 bone groups and collider groups.
 Choose original nodes as bone roots, centers and collider attachments. A root

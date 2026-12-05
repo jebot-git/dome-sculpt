@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-05",
+  "baseline": "c074233602e00370b558c27bc101a6bc607bbf34",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "reference": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_springBone-1.0/README.md",
+  "native": {
+    "test": "vrm1-spring-endpoint",
+    "checks_passed": 27,
+    "release_regressions_passed": 42,
+    "release_matrix": "39 cases passed in the full selection. Import options, emission controls, and editable OpenXR export passed on rerun after replacing their assumption that the view curve page was last with checks of its existing action and rejection of out-of-range pages.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, structural editor, document worker, endpoint compilation, native archive reader, solver pose assembly and portable source graph. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations.",
+    "coverage": "The original terminal joint carries actual skin weights. The endpoint extends the typed spring chain and drives a changed terminal rotation and visible GPU-skinned motion. Ordered Save, reopen, Undo, Redo and removal preserve source bytes. The archive rejects zero-length endpoints and raw original joint records that attempt to reference an added endpoint ID. Spring settings expose the formerly terminal joint and retain its authored endpoint."
+  },
+  "openxr": {
+    "test": "vrm1-spring-endpoint-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 92,
+    "stereo_submissions_per_replay": 79,
+    "acquired_waited_released_each_per_replay": 158,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays enter the endpoint palette and use coarse and fine axis adjustments. The stereo viewport returns to its authored pixels. Accepted and cancelled project bytes match the corresponding native controller results.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 8,
+    "coverage": "The FLTK endpoint dialog enters a parent-local numeric offset from the universal structure menu. Ctrl+W abandons a staged endpoint. Save persists the accepted offset, removal restores the original project bytes, universal Undo brings the authored endpoint back, and the View menu starts spring playback."
+  },
+  "interop": {
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 7,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 drive both original joints with the new child node in Standard, Editable and uniformly scaled Standard VRM. The scaled export increases endpoint translation and collision radius by 1.5. Editable VRM restores the accepted native subset."
+  },
+  "sha256": {
+    "original_draft_save_and_cancel": "2056ed1fac0c2d5b58725058b28ee65ea55003e6e150db391bf29c43f13c201d",
+    "openxr_accepted": "b774722890033f54183a12064b307dc2574b2e89cece334e57b12bd87f4087dd",
+    "standard_vrm": "34633932fdc1f3257e170cff1c4b356f5b902e5373fb0b0293f6f326b233f520",
+    "editable_vrm": "69daab5a708afd1560cae4157ecfa9f4d77be16f7aa973cd1ceee1170250931c",
+    "scaled_standard_vrm": "4c4a154f199138d51e5b99bd2f76b660ba4c28bc8bb1e3ad78898b116584e316"
+  },
+  "remaining": "Explicit legacy VRM endpoints, general source-node creation, nonuniform physics placement, broader production assets, physical headset and stylus usability, and positive AMD and NVIDIA runtime tests."
+}

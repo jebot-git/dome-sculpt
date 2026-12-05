@@ -3590,6 +3590,9 @@ if(BUILD_TESTING)
   add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
   add_test(NAME vrm1-spring-preview COMMAND dome-sculpt-vrm1-source-export-test --spring-preview ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-preview)
   add_test(NAME vrm1-spring-edit COMMAND dome-sculpt-vrm1-source-export-test --spring-edit ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-edit)
+  add_test(NAME vrm1-spring-endpoint COMMAND dome-sculpt-vrm1-source-export-test --spring-endpoint
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-endpoint)
+  set_tests_properties(vrm1-spring-endpoint PROPERTIES FIXTURES_SETUP vrm1-spring-endpoint-scene TIMEOUT 150)
   set_tests_properties(vrm1-spring-edit PROPERTIES FIXTURES_SETUP vrm1-spring-edit-scene)
   add_test(NAME vrm1-spring-xr-settings COMMAND dome-sculpt-vrm1-source-export-test --spring-xr-settings
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-edit/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-xr-settings)
@@ -3600,6 +3603,12 @@ if(BUILD_TESTING)
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm1-source-export-test>
       ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-edit/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-settings-openxr)
     set_tests_properties(vrm1-spring-settings-openxr PROPERTIES FIXTURES_REQUIRED vrm1-spring-edit-scene TIMEOUT 280)
+    add_test(NAME vrm1-spring-endpoint-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm1-source-export-test>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-endpoint/xr-original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-endpoint-openxr
+      endpoint ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-endpoint/xr-accepted.dsculpt)
+    set_tests_properties(vrm1-spring-endpoint-openxr PROPERTIES FIXTURES_REQUIRED vrm1-spring-endpoint-scene TIMEOUT 280)
   endif()
   add_test(NAME vrm1-spring-structure COMMAND dome-sculpt-vrm1-source-export-test --spring-structure ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-structure)
   set_tests_properties(vrm1-spring-structure PROPERTIES FIXTURES_SETUP vrm1-spring-structure-scene)

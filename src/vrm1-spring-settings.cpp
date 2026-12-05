@@ -77,7 +77,8 @@ void legacy_spring_targets(std::vector<SpringTarget> &out, const Json &extension
 }
 }
 
-std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const ImportedAsset &asset) {
+std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const ImportedAsset &asset,
+                                            const VrmSpringEndpoints &endpoints) {
   std::vector<SpringTarget> out;
   const bool legacy = asset.avatar_version == ImportedAvatarVersion::Vrm0;
   if (legacy) legacy_spring_targets(out, extension, asset);
@@ -89,7 +90,9 @@ std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const Import
       auto name = label != chain.end() && label->is_string() ? label->get<std::string>() : std::string{};
       if (name.empty()) name = "Spring " + std::to_string(i + 1);
       const auto &joints = chain.at("joints");
-      for (size_t j = 0; j + 1 < joints.size(); ++j)
+      const auto terminal = joints.back().at("node").get<uint32_t>();
+      const auto count = joints.size() - (endpoints.contains(terminal) ? 0 : 1);
+      for (size_t j = 0; j < count; ++j)
         out.push_back({i, j, name + " · " + node_label(asset, joints[j].at("node").get<size_t>())});
     }
   }

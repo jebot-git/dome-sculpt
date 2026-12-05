@@ -772,7 +772,8 @@ nlohmann::json Scene::encode() const {
   j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm1_spring_scene_version);
   j = detail::encode_vrm1_constraint_edits(*this, std::move(j));
   j = detail::encode_vrm_view_edits(*this, std::move(j));
-  return detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm0_spring_scene_version);
+  j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm0_spring_scene_version);
+  return detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm_spring_endpoint_scene_version);
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
@@ -796,7 +797,8 @@ Scene Scene::decode(const nlohmann::json &j) {
     return scene;
   }
   if (j.is_object() && j.contains("version") &&
-      (j.at("version") == detail::vrm1_spring_scene_version || j.at("version") == detail::vrm0_spring_scene_version)) {
+      (j.at("version") == detail::vrm1_spring_scene_version || j.at("version") == detail::vrm0_spring_scene_version ||
+       j.at("version") == detail::vrm_spring_endpoint_scene_version)) {
     const auto version = j.at("version").get<unsigned>();
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
         !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||

@@ -4642,10 +4642,18 @@ Desktop structure authoring builds VRM 1.0 chains from original node paths,
 supports individual joint insertion and removal, and assigns the evaluation
 center, collider attachments, groups and memberships. Authored groups leave no
 dangling reference after deleting a collider or group. New graphs save and
-export on avatars with no original spring extension. Creating new endpoint
-nodes and cross-runtime behavior for cyclic collider
-dependencies remain open.
+export on avatars with no original spring extension. Cross-runtime behavior
+for cyclic collider dependencies remains open.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
+
+Desktop and OpenXR VRM 1.0 structure authoring add, move and remove an
+endpoint in the original terminal joint's local frame. The native archive
+retains the endpoint and the original source container. The detached solver
+uses the extended chain, and spring settings include the newly simulated
+joint. Both portable exports emit the endpoint as a meshless child and
+apply the avatar's uniform model-unit scale to its translation. Legacy
+explicit endpoints and physical headset qualification remain open.
+[VRM spring endpoint evidence](validation/vrm1-spring-endpoint-20261205.json)
 
 OpenXR Spring structure uses the same source-node and geometry checks as
 desktop. It creates chains, colliders and groups, edits joints and memberships,

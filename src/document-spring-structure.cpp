@@ -35,10 +35,13 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
     const auto springs = detail::effective_vrm_springs(scene_.group(instance), source->model);
     const auto original = springs && springs->source ? springs->source
         : std::make_shared<const nlohmann::json>(detail::empty_vrm_spring_structure(*source->model->asset));
+    const auto &edit = scene_.group(instance).vrm_springs;
+    const auto endpoints = edit ? edit->endpoints : VrmSpringEndpoints{};
     const auto view = std::make_shared<const detail::VrmSpringStructureView>(detail::VrmSpringStructureView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
         .edit_authority = state_.edit_authority, .owner = owner, .asset = source->model->asset,
-        .original = original, .draft = original, .candidates = {}, .notice = {}});
+        .original = original, .draft = original, .candidates = {}, .notice = {},
+        .original_endpoints = endpoints, .endpoints = endpoints});
     Transaction transaction(*this);
     state_.vrm_spring_structure = view;
     input_.retain_page(view->page, owner, 8);
@@ -52,8 +55,8 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
   if (command == SpatialCommand::SpringStructureApply) {
     const auto view = state_.vrm_spring_structure;
     apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
-        "Edit VRM spring structure", [object = view->object, draft = view->draft](Scene &work, const auto &stop) {
-          detail::replace_vrm_springs(work, object, *draft, stop);
+        "Edit VRM spring structure", [view](Scene &work, const auto &stop) {
+          detail::replace_vrm_spring_structure(work, view->object, *view->draft, view->endpoints, stop);
         });
     return;
   }

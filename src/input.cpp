@@ -36,8 +36,12 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   if (page == vrm_spring_picker_page) return spring_picker;
   static const std::array<const char *, 12> spring_joints = {
       "Previous joint", "Next joint", "Skip back 10", "Skip ahead 10", "Insert joint", "Remove joint",
-      "", "", "Back", "", "", ""};
+      "Endpoint", "", "Back", "", "", ""};
   if (page == vrm_spring_joints_page) return spring_joints;
+  static const std::array<const char *, 12> spring_endpoint = {
+      "Previous axis", "Next axis", "", "", "Decrease", "Increase", "Fine steps", "",
+      "Back", "Remove", "", "Set endpoint"};
+  if (page == vrm_spring_endpoint_page) return spring_endpoint;
   static const std::array<const char *, 12> spring_members = {
       "Previous", "Next", "Skip back 10", "Skip ahead 10", "Toggle link", "", "", "", "Back", "", "", ""};
   if (page == vrm_spring_members_page) return spring_members;
@@ -294,6 +298,19 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
   }
   if (page == vrm_spring_structure_page)
     return SpatialCommand(int(SpatialCommand::SpringStructurePrevious) + index);
+  if (page == vrm_spring_endpoint_page) {
+    switch (index) {
+    case 0: return SpatialCommand::SpringEndpointPrevious;
+    case 1: return SpatialCommand::SpringEndpointNext;
+    case 4: return SpatialCommand::SpringEndpointDecrease;
+    case 5: return SpatialCommand::SpringEndpointIncrease;
+    case 6: return SpatialCommand::SpringEndpointFine;
+    case 8: return SpatialCommand::SpringStructureBack;
+    case 9: return SpatialCommand::SpringEndpointRemove;
+    case 11: return SpatialCommand::SpringEndpointSet;
+    default: return {};
+    }
+  }
   if (page == vrm_constraint_page)
     return SpatialCommand(int(SpatialCommand::ConstraintPrevious) + index);
   if (page == vrm_constraint_picker_page) {
@@ -317,6 +334,7 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if (page == vrm_spring_picker_page && index == 11) return SpatialCommand::SpringStructurePickSelect;
     if (page == vrm_spring_joints_page && index == 4) return SpatialCommand::SpringStructureJointInsert;
     if (page == vrm_spring_joints_page && index == 5) return SpatialCommand::SpringStructureJointRemove;
+    if (page == vrm_spring_joints_page && index == 6) return SpatialCommand::SpringEndpointOpen;
     if (page == vrm_spring_members_page && index == 4) return SpatialCommand::SpringStructureMemberToggle;
     return {};
   }

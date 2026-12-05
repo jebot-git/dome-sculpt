@@ -237,9 +237,29 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
     auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, constraints(*members.front().source), cancelled);
     const auto placement = vrm_model_placement(scene, instance);
-    if (const auto spring = spring_settings(instance, model))
+    if (const auto spring = spring_settings(instance, model)) {
+      const auto count = graph.parents.size();
+      const auto &edit = scene.group(instance).vrm_springs;
+      if (edit) for (const auto &[parent, translation] : edit->endpoints) {
+        stop(cancelled);
+        auto local = AffineTransform{}.float_matrix();
+        std::ranges::copy(translation, local.begin() + 12);
+        graph.parents.push_back(int(parent));
+        graph.rest_local.push_back(local);
+        graph.rest_world.push_back((AffineTransform(graph.rest_world.at(parent)) * AffineTransform(local)).float_matrix());
+        evaluated.local.push_back(local);
+        evaluated.world.push_back((AffineTransform(evaluated.world.at(parent)) * AffineTransform(local)).float_matrix());
+      }
       evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds,
                                                    cancelled, spring.get());
+      if (graph.parents.size() != count) {
+        graph.parents.resize(count);
+        graph.rest_local.resize(count);
+        graph.rest_world.resize(count);
+        evaluated.local.resize(count);
+        evaluated.world.resize(count);
+      }
+    }
     if (instance == gaze_instance) {
       auto original = read_vrm_source_json(*model->original_bytes, cancelled);
       const auto target = placement.inverse().point({gaze_target.x, gaze_target.y, gaze_target.z});
