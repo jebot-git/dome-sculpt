@@ -104,7 +104,138 @@ int mapped(const J &value, const std::vector<int> &ids) {
   require(ids[id] >= 0, "source identity has no emitted witness");
   return ids[id];
 }
+void validate_springs(const J &spring, const std::vector<int> &p,
+    const std::function<bool()> &cancelled, size_t &visits, ImportedVrmSpringBone *typed_springs) {
+  version(spring);
+  scan(spring, cancelled, visits);
+  const auto empty = J::array();
+  const auto &colliders = spring.contains("colliders") ? spring.at("colliders") : empty;
+  const auto &groups = spring.contains("colliderGroups") ? spring.at("colliderGroups") : empty;
+  const auto &springs = spring.contains("springs") ? spring.at("springs") : empty;
+  require(colliders.is_array() && groups.is_array() && springs.is_array(),
+          "spring tables must be arrays");
+  for (const auto &c : colliders) {
+    const auto node = uint32_t(index(c.at("node"), p.size()));
+    const auto &shape = c.at("shape");
+    require(shape.is_object() &&
+                (shape.contains("sphere") != shape.contains("capsule")),
+            "collider needs exactly sphere or capsule");
+    const auto &value = shape.at(shape.contains("sphere") ? "sphere" : "capsule");
+    ImportedVrmSpringCollider collider{node, spring_vector(value.at("offset")), {},
+                                      float(number(value.at("radius"), 0))};
+    if (shape.contains("capsule"))
+      collider.tail = spring_vector(value.at("tail"));
+    if (typed_springs) typed_springs->colliders.push_back(collider);
+  }
+  for (const auto &group : groups) {
+    require(group.at("colliders").is_array() &&
+                !group.at("colliders").empty(),
+            "collider group must be nonempty");
+    std::vector<uint32_t> members;
+    for (const auto &collider : group.at("colliders")) {
+      const auto id = index(collider, colliders.size());
+      if (typed_springs) members.push_back(uint32_t(id));
+    }
+    if (typed_springs) typed_springs->collider_groups.push_back(std::move(members));
+  }
+  for (const auto &s : springs) {
+    stop(cancelled);
+    const auto &chain = s.at("joints");
+    require(chain.is_array() && !chain.empty(),
+            "spring chain must be nonempty");
+    std::optional<size_t> previous;
+    ImportedVrmSpringChain spring_chain;
+    std::optional<ImportedVrmSpringJoint> previous_props;
+    for (const auto &joint : chain) {
+      auto n = index(joint.at("node"), p.size());
+      if (previous)
+        require(n != *previous && ancestor(p, *previous, n),
+                "spring order must follow genuine source ancestry");
+      previous = n;
+      ImportedVrmSpringJoint props{uint32_t(n)};
+      if (joint.contains("hitRadius")) props.hit_radius = float(number(joint.at("hitRadius"), 0));
+      if (joint.contains("stiffness")) props.stiffness = float(number(joint.at("stiffness"), 0));
+      if (joint.contains("gravityPower")) props.gravity_power = float(number(joint.at("gravityPower"), 0));
+      if (joint.contains("dragForce"))
+        props.drag = float(number(joint.at("dragForce"), 0, 1));
+      if (joint.contains("gravityDir"))
+        props.gravity = spring_vector(joint.at("gravityDir"));
+      if (typed_springs) {
+        if (previous_props) spring_chain.segments.push_back({*previous_props, props.node});
+        previous_props = props;
+      }
+    }
+    if (s.contains("center")) {
+      const auto center = index(s.at("center"), p.size());
+      require(ancestor(p, center, index(chain[0].at("node"), p.size())),
+              "spring center is not a first-joint ancestor");
+      spring_chain.center = uint32_t(center);
+    }
+    if (s.contains("colliderGroups")) {
+      require(s.at("colliderGroups").is_array(),
+              "spring collider groups must be an array");
+      for (const auto &group : s.at("colliderGroups")) {
+        const auto id = index(group, groups.size());
+        if (typed_springs) spring_chain.collider_groups.push_back(uint32_t(id));
+      }
+    }
+    if (typed_springs) typed_springs->chains.push_back(std::move(spring_chain));
+  }
+  std::vector<int> owners(p.size(), -1);
+  size_t work = 0;
+  auto tick = [&] {
+    if (++work > 64000000)
+      throw std::length_error("VRM1 spring ownership work bound exceeded");
+    if ((work & 1023) == 0)
+      stop(cancelled);
+  };
+  for (size_t chain = 0; chain < springs.size(); ++chain) {
+    std::optional<size_t> previous;
+    for (const auto &joint : springs[chain].at("joints")) {
+      auto node = index(joint.at("node"), p.size());
+      for (;;) {
+        tick();
+        require(
+            owners[node] < 0 || owners[node] == int(chain),
+            "overlapping spring chains include the same or skipped joint");
+        owners[node] = int(chain);
+        if (!previous || node == *previous)
+          break;
+        require(p[node] >= 0,
+                "spring path no longer reaches its previous joint");
+        node = size_t(p[node]);
+      }
+      previous = index(joint.at("node"), p.size());
+    }
+  }
+  for (size_t chain = 0; chain < springs.size(); ++chain)
+    if (springs[chain].contains("center")) {
+      auto node = index(springs[chain].at("center"), p.size());
+      for (;;) {
+        tick();
+        require(owners[node] < 0 || owners[node] == int(chain),
+                "spring center depends on a different spring chain");
+        if (p[node] < 0)
+          break;
+        node = size_t(p[node]);
+      }
+    }
+  if (typed_springs) typed_springs->vrm1_source = std::make_shared<const J>(spring);
+}
 } // namespace
+
+std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(const J &spring,
+    std::span<const ImportedNode> nodes, const std::function<bool()> &cancelled) {
+  stop(cancelled);
+  std::vector<int> hierarchy;
+  hierarchy.reserve(nodes.size());
+  for (const auto &node : nodes) hierarchy.push_back(node.parent);
+  size_t visits = 0;
+  auto output = std::make_shared<ImportedVrmSpringBone>();
+  validate_springs(spring, hierarchy, cancelled, visits, output.get());
+  stop(cancelled);
+  return output;
+}
 void validate_vrm1_metadata(const J &source,
                             const std::function<bool()> &cancelled,
                             bool standard_export,
@@ -280,126 +411,11 @@ void validate_vrm1_metadata(const J &source,
         }
       }
   }
-  const auto typed_springs = springs_out && ext.contains("VRMC_springBone")
-      ? std::make_shared<ImportedVrmSpringBone>() : nullptr;
+  std::shared_ptr<const ImportedVrmSpringBone> typed_springs;
   if (ext.contains("VRMC_springBone")) {
-    const auto &spring = ext.at("VRMC_springBone");
-    version(spring);
-    scan(spring, cancelled, visits);
-    const auto colliders = spring.value("colliders", J::array()),
-               groups = spring.value("colliderGroups", J::array()),
-               springs = spring.value("springs", J::array());
-    require(colliders.is_array() && groups.is_array() && springs.is_array(),
-            "spring tables must be arrays");
-    for (const auto &c : colliders) {
-      const auto node = uint32_t(index(c.at("node"), nodes.size()));
-      const auto &shape = c.at("shape");
-      require(shape.is_object() &&
-                  (shape.contains("sphere") != shape.contains("capsule")),
-              "collider needs exactly sphere or capsule");
-      const auto &value = shape.at(shape.contains("sphere") ? "sphere" : "capsule");
-      ImportedVrmSpringCollider collider{node, spring_vector(value.at("offset")), {},
-                                        float(number(value.at("radius"), 0))};
-      if (shape.contains("capsule"))
-        collider.tail = spring_vector(value.at("tail"));
-      if (typed_springs) typed_springs->colliders.push_back(collider);
-    }
-    for (const auto &group : groups) {
-      require(group.at("colliders").is_array() &&
-                  !group.at("colliders").empty(),
-              "collider group must be nonempty");
-      std::vector<uint32_t> members;
-      for (const auto &collider : group.at("colliders")) {
-        const auto id = index(collider, colliders.size());
-        if (typed_springs) members.push_back(uint32_t(id));
-      }
-      if (typed_springs) typed_springs->collider_groups.push_back(std::move(members));
-    }
-    for (const auto &s : springs) {
-      stop(cancelled);
-      const auto &chain = s.at("joints");
-      require(chain.is_array() && !chain.empty(),
-              "spring chain must be nonempty");
-      std::optional<size_t> previous;
-      ImportedVrmSpringChain spring_chain;
-      std::optional<ImportedVrmSpringJoint> previous_props;
-      for (const auto &joint : chain) {
-        auto n = index(joint.at("node"), nodes.size());
-        if (previous)
-          require(n != *previous && ancestor(p, *previous, n),
-                  "spring order must follow genuine source ancestry");
-        previous = n;
-        ImportedVrmSpringJoint props{uint32_t(n)};
-        if (joint.contains("hitRadius")) props.hit_radius = float(number(joint.at("hitRadius"), 0));
-        if (joint.contains("stiffness")) props.stiffness = float(number(joint.at("stiffness"), 0));
-        if (joint.contains("gravityPower")) props.gravity_power = float(number(joint.at("gravityPower"), 0));
-        if (joint.contains("dragForce"))
-          props.drag = float(number(joint.at("dragForce"), 0, 1));
-        if (joint.contains("gravityDir"))
-          props.gravity = spring_vector(joint.at("gravityDir"));
-        if (typed_springs) {
-          if (previous_props) spring_chain.segments.push_back({*previous_props, props.node});
-          previous_props = props;
-        }
-      }
-      if (s.contains("center")) {
-        const auto center = index(s.at("center"), nodes.size());
-        require(ancestor(p, center, index(chain[0].at("node"), nodes.size())),
-                "spring center is not a first-joint ancestor");
-        spring_chain.center = uint32_t(center);
-      }
-      if (s.contains("colliderGroups")) {
-        require(s.at("colliderGroups").is_array(),
-                "spring collider groups must be an array");
-        for (const auto &group : s.at("colliderGroups")) {
-          const auto id = index(group, groups.size());
-          if (typed_springs) spring_chain.collider_groups.push_back(uint32_t(id));
-        }
-      }
-      if (typed_springs) typed_springs->chains.push_back(std::move(spring_chain));
-    }
-  }
-  if (ext.contains("VRMC_springBone")) {
-    const auto springs = ext.at("VRMC_springBone").value("springs", J::array());
-    std::vector<int> owners(nodes.size(), -1);
-    size_t work = 0;
-    auto tick = [&] {
-      if (++work > 64000000)
-        throw std::length_error("VRM1 spring ownership work bound exceeded");
-      if ((work & 1023) == 0)
-        stop(cancelled);
-    };
-    for (size_t chain = 0; chain < springs.size(); ++chain) {
-      std::optional<size_t> previous;
-      for (const auto &joint : springs[chain].at("joints")) {
-        auto node = index(joint.at("node"), nodes.size());
-        for (;;) {
-          tick();
-          require(
-              owners[node] < 0 || owners[node] == int(chain),
-              "overlapping spring chains include the same or skipped joint");
-          owners[node] = int(chain);
-          if (!previous || node == *previous)
-            break;
-          require(p[node] >= 0,
-                  "spring path no longer reaches its previous joint");
-          node = size_t(p[node]);
-        }
-        previous = index(joint.at("node"), nodes.size());
-      }
-    }
-    for (size_t chain = 0; chain < springs.size(); ++chain)
-      if (springs[chain].contains("center")) {
-        auto node = index(springs[chain].at("center"), nodes.size());
-        for (;;) {
-          tick();
-          require(owners[node] < 0 || owners[node] == int(chain),
-                  "spring center depends on a different spring chain");
-          if (p[node] < 0)
-            break;
-          node = size_t(p[node]);
-        }
-      }
+    auto output = springs_out ? std::make_shared<ImportedVrmSpringBone>() : nullptr;
+    validate_springs(ext.at("VRMC_springBone"), p, cancelled, visits, output.get());
+    typed_springs = std::move(output);
   }
   std::vector<uint8_t> aim(nodes.size());
   std::vector<int> constraints(nodes.size(), -1);

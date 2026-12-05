@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-05",
+  "baseline": "246261d49c1c3fb62e0a3db3c755e2eba6d939ad",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "scope": "The desktop VRM 1.0 editor tunes existing spring joint parameters and sphere or capsule geometry. Each edit belongs to one source avatar instance. Native Save and Editable VRM retain the original captured source and the edited settings. The shared detached preview and Standard VRM use the accepted settings.",
+  "fixture": "A weighted imported VRM 1.0 avatar with two skins, a rigid attachment, original MToon and UV1 textures, a retained collider group, and an original sphere. The edit changes drag, gravity and hit radius and converts the sphere to a capsule.",
+  "native": {
+    "test": "vrm1-spring-edit",
+    "checks_per_run": 21,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 11,
+    "coverage": "Ordered Save and native reopen, exact source bytes, separate model instances after append, orphan settings removal, detached hardware skin playback, stale and invalid edit refusal, cancellation, Undo, Redo and restoring the original. Both VRM containers retain the edited physics. Editable VRM reopens the exact exported avatar subset.",
+    "scoped_host_sanitizers": "ASan and UBSan pass on Arc A770 for the fixture, archive, spring metadata and pose, exporter and group removal. Six files match both Release GPU runs byte for byte. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Ten checks drive the FLTK universal menu and modal keyboard controls, including Ctrl+W cancellation, editing drag, sphere-to-capsule conversion, ordered Save, playback, and two exact Undo steps.",
+    "synthetic_openxr_arc": "A 74-frame session toggles playback on the authored project using the controller palette. Playback changes 5097 left-eye and 5960 right-eye pixels. Stopping restores both original eye images exactly. All 126 acquisitions, waits and releases balance, and Save preserves the edited project byte for byte.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "script": "tests/vrm1-spring-edit-runtime.mjs",
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "method": "Load the source and both exported VRMs through VRMLoaderPlugin. Verify that the consumer reads the edited capsule, hit radius, drag and gravity. Both exports produce identical tail trajectories over 32 updates and displace the tail by 0.010517933209988624 metres."
+  },
+  "sha256": {
+    "source.vrm": "f278200e922f32bbdb87bdec92c5ffd22b678f70bdeef41bb75065dd42e9fa18",
+    "original.dsculpt": "48afe7b9284d369f4f5eb6680ba431d370cde7408a808e141b255845bea62809",
+    "edited.dsculpt": "ec7c09b7d614700dc628655c76c158998db3c8e43ee628000488d0b21950554a",
+    "during.dsculpt": "ec7c09b7d614700dc628655c76c158998db3c8e43ee628000488d0b21950554a",
+    "edited.vrm": "733e0b50ea066aa220a48f1ce48e4efbb358a639ebf792e5b485f05f8842bbd9",
+    "edited-editable.vrm": "d19b0313e5c72a6c78dea956f31e77c9a8ac4d5c48ef0ba69a5a5df112ff6dc6"
+  },
+  "remaining": "Native chain and group construction, collider attachment edits, legacy and XR authoring, physical XR acceptance and AMD and NVIDIA runtime tests remain open. Project Info can read the new archive envelope. The diagnostic's pre-existing UV1 paint composition error also occurs on the original project's active imported mesh."
+}

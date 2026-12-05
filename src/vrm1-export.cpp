@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "vrm-spring-data.hpp"
+#include "vrm1-spring-edit.hpp"
 #include "emission-export.hpp"
 #include "vrm1-export.hpp"
 #include "dome/material-bindings.hpp"
@@ -274,18 +276,27 @@ Vrm1SourceEmission Vrm1SourceEmission::authenticate(const SculptObject &owner,co
 }
 
 static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &objects,
-                            const J &original,
+                            const J &authored_file,
                             const std::filesystem::path &path,
                             const VrmExportOptions &options,EmissionExportPrepared *physical,
                             const Vrm1AuthoringCompilation *authoring) {
   stop(options);
-  validate_vrm1_metadata(original, options.cancelled, true);
   const auto source_part = std::ranges::find_if(objects,
       [](const auto &object) { return bool(object.appearance); });
   require(source_part != objects.end() && source_part->appearance->asset,
           "missing immutable original source");
   const auto &origin = *source_part->appearance;
   const auto &asset = *origin.asset;
+  std::optional<J> spring_overlay;
+  if (const auto edit = vrm1_export_spring_edit(*source_part, origin)) {
+    spring_overlay.emplace(authored_file);
+    spring_overlay->at("extensions")["VRMC_springBone"] = *edit->vrm1_source;
+    auto &extensions = (*spring_overlay)["extensionsUsed"];
+    if (std::ranges::find(extensions, "VRMC_springBone") == extensions.end())
+      extensions.push_back("VRMC_springBone");
+  }
+  const auto &original = spring_overlay ? *spring_overlay : authored_file;
+  validate_vrm1_metadata(original, options.cancelled, true);
   std::optional<EmissionExportPrepared> editable_bakes;
   if(authoring&&authoring->baked_sources())editable_bakes=*authoring->baked_sources();
   auto *bakes=physical?physical:editable_bakes?&*editable_bakes:nullptr;

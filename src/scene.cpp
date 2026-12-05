@@ -17,6 +17,7 @@
 #include "native-scene-geometry-intern.hpp"
 #include "scene-paint-raster.hpp"
 #include "scene-bake-archive.hpp"
+#include "vrm1-spring-edit.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/scene.hpp"
 #include "current-paint-preview.hpp"
@@ -227,6 +228,7 @@ void Scene::validate(bool deep_sources) const {
     if(affine){AffineTransform world;for(const auto &parent:path)world=world*group_local_matrix(parent);}
     else {CanvasTransform world{};for(const auto &parent:path)world=ob::compose(world,parent.transform);validate_transform(world);}
   }
+  detail::validate_vrm1_spring_edits(*this);
   std::set<uint64_t> ids;
   PaintImageArchive source_images;
   CreatorAssetArchive source_models;
@@ -756,17 +758,26 @@ nlohmann::json Scene::encode() const {
   j["source_models"] = source_models.encode();
   baked_emission_write.publish(*this);
   if(!shared_bakes.empty())
-    return {{"format","dome-sculpt"},{"version",detail::shared_bake_scene_version},
+    j = {{"format","dome-sculpt"},{"version",detail::shared_bake_scene_version},
       {"source_bake",baked_emission_write.source_bake_emitted()},
       {"shared_bakes",shared_bakes.take()},{"payload",std::move(j)}};
-  if(baked_emission_write.source_bake_emitted())
-    return {{"format","dome-sculpt"},{"version",42},{"payload",std::move(j)}};
-  if(baked_emission_write.emitted())
-    return {{"format","dome-sculpt"},{"version",41},{"payload",std::move(j)}};
-  return j;
+  else if(baked_emission_write.source_bake_emitted())
+    j = {{"format","dome-sculpt"},{"version",42},{"payload",std::move(j)}};
+  else if(baked_emission_write.emitted())
+    j = {{"format","dome-sculpt"},{"version",41},{"payload",std::move(j)}};
+  return detail::encode_vrm1_spring_edits(*this, std::move(j));
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
+  if (j.is_object() && j.contains("version") && j.at("version") == detail::vrm1_spring_scene_version) {
+    if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
+        !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
+        j.at("payload").at("version") >= detail::vrm1_spring_scene_version)
+      throw std::invalid_argument("Invalid native spring scene envelope");
+    auto scene = decode(j.at("payload"));
+    detail::decode_vrm1_spring_edits(scene, j.at("spring_edits"));
+    return scene;
+  }
   if(j.is_object()&&j.contains("version")&&
       (j.at("version")==41||j.at("version")==42||j.at("version")==detail::shared_bake_scene_version)){
     const bool shared=j.at("version")==detail::shared_bake_scene_version;

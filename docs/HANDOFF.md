@@ -12,6 +12,17 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+The desktop universal menu exposes **Scene → VRM spring settings** for an
+editable imported VRM 1.0 avatar. Adjust spring hit radius, stiffness, drag and
+gravity, and change collider offsets, radius, capsule tail or shape. Apply
+records one undoable edit for that avatar instance. Restore original recovers
+the imported settings. The native project retains the original source bytes
+and publishes the accepted settings to detached desktop and XR playback and
+both VRM export modes. Editable VRM recovers the exact exported avatar subset.
+Chain and collider-group construction, native XR spring authoring, VRM 0.0
+editing, and broader headset and accelerator checks remain open.
+[VRM spring editor evidence](validation/vrm1-spring-edit-20261205.json)
+
 The desktop View menu and XR Material View palette can play and stop
 imported VRM 0.0 and 1.0 springs for the selected avatar. Legacy bone groups
 follow the original child order and traverse every branch. Terminal joints
@@ -21,9 +32,8 @@ the original constraint pose before stepping spring chains with world or
 center-relative history and sphere or capsule contacts. The detached GPU
 skin and rigid attachments move together. Save preserves the authored
 project during playback, and stopping restores the authored view and
-editing. Spring and collider authoring, playback on directly reshaped
-creator rigs with separately edited rest skeletons, and broader avatar
-and headset qualification remain open.
+editing. Playback on creator rigs with separately edited rest skeletons and
+broader avatar and headset qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 [Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
 

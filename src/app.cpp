@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "vrm1-spring-edit.hpp"
 #include "appearance.h"
 #include "desktop-menu.h"
 #include "dome/document.hpp"
@@ -18,6 +19,7 @@
 #include "object-editor.hpp"
 #include "creator-editor.hpp"
 #include "rig-editor.hpp"
+#include "vrm-spring-editor.hpp"
 #include "rig-fit-editor.hpp"
 #include "shapekey-editor.hpp"
 #include "vrm-expression-editor.hpp"
@@ -670,6 +672,7 @@ struct App {
     menu.add("&Scene/Bind or transfer skin...", 0, command, this);
     menu.add("&Scene/Attach accessory to avatar bone...", 0, command, this);
     menu.add("&Scene/Rig and shapekeys...", 0, command, this);
+    menu.add("&Scene/VRM spring settings...", 0, command, this);
     menu.add("&Scene/Shapekeys/New shapekey...",0,command,this);
     menu.add("&Scene/Shapekeys/Capture shape mix...",0,command,this);
     menu.add("&Scene/Shapekeys/Duplicate shapekey...",0,command,this);
@@ -893,6 +896,7 @@ struct App {
     enable("&Scene/Rig and shapekeys...", !modal && !s->asset_busy &&
            s->mesh_active && bool(s->deformation) && active != s->objects.end() &&
            active->editable);
+    enable("&Scene/VRM spring settings...", !modal && s->can_edit_vrm1_springs);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);
     for(const auto *name:{"&Scene/Shapekeys/Duplicate shapekey...","&Scene/Shapekeys/Mirror shapekey...","&Scene/Shapekeys/Rename shapekey..."})enable(name,!modal&&s->can_author_shapes&&s->can_select_shape);
@@ -1378,6 +1382,8 @@ struct App {
       attach_avatar_accessory_dialog(canvas.document);
     } else if (label == "Rig and shapekeys...") {
       edit_rig_dialog(canvas.document);
+    } else if (label == "VRM spring settings...") {
+      edit_vrm_springs_dialog(canvas.document);
     } else if(label=="Bake surface..."){edit_bake_dialog(canvas.document);
     } else if(label=="Clear baked surface"){canvas.document.clear_bake();
     } else if(label=="Convert to portable normals"){canvas.document.convert_baked_normals();
@@ -1749,7 +1755,8 @@ int main(int argc, char **argv) try {
       return result;
     };
     auto objects = nlohmann::json::array();
-    const auto &payload = encoded.contains("payload") ? encoded.at("payload") : encoded;
+    const auto &base = detail::scene_without_vrm1_spring_envelope(encoded);
+    const auto &payload = base.contains("payload") ? base.at("payload") : base;
     for (auto value : payload.at("objects")) {
       bool visible = value.at("visible");
       value.erase("visible");

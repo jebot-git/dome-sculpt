@@ -3,6 +3,7 @@
 #include "dome/scene.hpp"
 #include "dome/humanoid-creator.hpp"
 #include "dome/source-placement.hpp"
+#include "vrm1-spring-edit.hpp"
 #include <set>
 namespace dome {
 SceneGroup &Scene::group(uint64_t id) {
@@ -117,6 +118,7 @@ void Scene::erase_group(uint64_t id, bool erase_objects) {
     }
   }
   std::erase_if(groups_, [&](auto &g) { return removed.contains(g.id); });
+  detail::prune_vrm1_spring_edits(*this);
   }catch(...){*this=std::move(before);throw;}
 }
 } // namespace dome

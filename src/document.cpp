@@ -41,6 +41,7 @@
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-spring-edit.hpp"
 #include "vrm-spring-preview.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
@@ -638,6 +639,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.spring_preview_instance = 0;
     ++state_.view_epoch;
   }
+  state_.can_edit_vrm1_springs = spring_idle && !state_.spring_preview_instance &&
+      object_editable_locked(active.id) && detail::can_edit_vrm1_springs(scene_, active);
   if(state_.expressions&&!expression_source_matches_locked()){
     if(state_.view_epoch==UINT64_MAX)throw std::overflow_error("Expression view identity exhausted");
     state_.expressions.reset();++state_.view_epoch;

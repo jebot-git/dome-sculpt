@@ -4530,11 +4530,18 @@ universal-menu and spatial-palette controls preview the selected avatar
 through the mesh worker. The same preview also plays imported VRM 0.0
 bone groups with the original first child, implicit branch traversal,
 virtual leaf tails, and center-relative or world-space history. It keeps
-the native project and Standard VRM export exact during playback. Collider
-and chain authoring, live rig editing during playback and wider device
-qualification remain open.
+the native project and Standard VRM export exact during playback. Live rig
+editing during playback and wider device qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 [Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
+
+The desktop VRM 1.0 spring editor changes existing joint parameters and sphere
+or capsule geometry. Ordered Save, reopen, Undo and Restore original preserve
+the original instance, skin, mesh and paint. Both export modes remap the edited
+records into the portable graph, and Editable VRM retains the original source
+and exact authored subset. Chain and group construction, collider attachment
+changes, legacy authoring and native XR authoring remain open.
+[VRM spring editor evidence](validation/vrm1-spring-edit-20261205.json)
 
 The VRoid creator uses its saved shaped skeleton and the same collider
 refit in native playback and Standard VRM export. Hardware skinning

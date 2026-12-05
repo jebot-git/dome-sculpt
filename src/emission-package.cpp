@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "vrm1-spring-edit.hpp"
 #include "emission-package.hpp"
 #include "scene-bake-archive.hpp"
 #include "emission-export.hpp"
@@ -796,8 +797,9 @@ std::optional<Scene> extract_native_emission(std::span<const uint8_t> bytes,cons
    const auto png=fallback2_png(j,binary,entry,d,image_limits,resource.size());validate_fallback2_metrics(j,entry,image,png,limits.cancelled);}
  }
  stop(limits.cancelled);std::vector<uint8_t> expanded;if(compressed){expanded=native_deflate(native,false,decoded_bytes,limits.cancelled);native=expanded;}cbor_preflight(native,limits.cancelled);const auto value=Json::from_cbor(native.begin(),native.end(),true,true);detail::NativeReadScope native_read(limits.cancelled);auto result=Scene::decode(value);for(auto id:owners)result.object(id);
+ const auto &owning = detail::scene_without_vrm1_spring_envelope(value);
  for(auto id:resolved_owners){const auto &object=result.object(id);
-  if((value.at("version")!=41&&value.at("version")!=42&&value.at("version")!=detail::shared_bake_scene_version)||!object.mesh_active||!object.painted||!object.painted->baked()||!object.painted->baked()->emission_field)
+  if((owning.at("version")!=41&&owning.at("version")!=42&&owning.at("version")!=detail::shared_bake_scene_version)||!object.mesh_active||!object.painted||!object.painted->baked()||!object.painted->baked()->emission_field)
    throw std::invalid_argument("Resolved fallback2 requires its actual Scene41 current FLOAT field owner");
  }
  if(!streaming)for(const auto &entry:images)if(resolved_owners.contains(entry.at("object").get<uint64_t>())&&!entry.contains("domain")){

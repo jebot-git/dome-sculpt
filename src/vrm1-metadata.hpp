@@ -3,12 +3,17 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <span>
 #include <nlohmann/json.hpp>
 namespace dome {
 struct ImportedVrmConstraint;
 struct ImportedVrmSpringBone;
+struct ImportedNode;
 }
 namespace dome::detail {
+std::shared_ptr<const ImportedVrmSpringBone> compile_vrm1_springs(
+    const nlohmann::json &, std::span<const ImportedNode>,
+    const std::function<bool()> &cancelled = {});
 // Each source mesh NODE can emit multiple primitive leaves. VRM1 expression
 // and first-person binds address nodes, unlike VRM0's mesh identities.
 struct Vrm1SurfaceIdentity {

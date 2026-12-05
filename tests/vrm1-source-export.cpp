@@ -20,6 +20,7 @@
 #include "source-skin-link.hpp"
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
+#include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
@@ -606,6 +607,157 @@ void spring_preview(const std::filesystem::path &out) {
         results["capsule"].front() != results["sphere"].front(), "Both collider shapes change the preview trajectory");
   check(results["world"] != results["free"], "The optional center changes the inertia under model translation");
   std::ofstream(out / "spring-motion.json") << results.dump(2) << '\n';
+}
+
+void spring_edit(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &extension = fixture.j.at("extensions").at("VRMC_springBone");
+  auto &source_joint = extension.at("springs").at(0).at("joints").at(0);
+  const auto root = source_joint.at("node");
+  source_joint.erase("stiffness");
+  extension["extras"] = {{"authoredHint", "Keep original metadata"}};
+  for (auto &skin : fixture.j.at("skins")) skin.at("joints").at(0) = root;
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() &&
+        doc.frame().state->can_edit_vrm1_springs, "The imported VRM enables the spring editor");
+  const auto imported = doc.copy_scene();
+  const auto rig = std::ranges::find_if(imported.objects(), [](const SculptObject &part) {
+    return part.deformation && part.deformation->skin && part.deformation->skeleton;
+  });
+  check(rig != imported.objects().end(), "The spring fixture has an actual skinned object");
+  doc.select_object(rig->id);
+  check(doc.wait_mesh(), "The spring fixture selects its weighted mesh");
+  const auto draft = doc.draft_scene();
+  const auto object = draft.source.object;
+  const auto instance = detail::vrm1_spring_edit_instance(draft.scene, draft.scene.active());
+  const auto original = draft.scene.encode();
+  const auto original_file = out / "original.dsculpt";
+  doc.save_async(original_file).get();
+  check(instance != 0 && !draft.scene.group(instance).vrm1_springs &&
+        Scene::load(original_file).encode() == original, "Exportable original settings need no authoring envelope");
+  auto edited = extension;
+  auto &chain = edited.at("springs").at(0);
+  auto &joint = chain.at("joints").at(0);
+  joint["gravityPower"] = .27;
+  joint["gravityDir"] = {1, 0, 0};
+  joint["dragForce"] = .71;
+  joint["hitRadius"] = .008;
+  edited.at("colliders").at(0).at("shape") = {{"capsule",
+      {{"offset", {-.11, .13, 0}}, {"tail", {-.11, .20, 0}}, {"radius", .024}}}};
+  auto apply = [&](const J &patch, const AssetSource &source) {
+    doc.edit_scene("Edit VRM springs", [object, patch](Scene &work, const auto &stop) {
+      detail::replace_vrm1_springs(work, object, patch, stop);
+    }, source);
+  };
+  apply(edited, draft.source);
+  const auto output = out / "edited.dsculpt";
+  doc.save_async(output).get();
+  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+        "The background spring edit publishes before the queued Save");
+  const auto authored = doc.copy_scene();
+  const auto state = authored.encode();
+  const auto &owner = authored.group(instance).vrm1_springs;
+  check(owner && owner->springs->vrm1_source && *owner->springs->vrm1_source == edited &&
+        *owner->model->asset->vrm_spring_bone->vrm1_source == extension &&
+        *owner->model->original_bytes == bytes(input), "Authored settings retain original source bytes and exact source metadata");
+  check(state.at("payload") == original && Scene::load(output).encode() == state,
+        "The native project changes only its VRM spring settings and reopens exactly");
+  const auto reopened = Scene::load(output);
+  auto broken = state;
+  broken.at("spring_edits").push_back(state.at("spring_edits").at(0));
+  bool duplicate = false;
+  try { Scene::decode(broken); }
+  catch (const std::invalid_argument &) { duplicate = true; }
+  check(duplicate, "Native loading rejects duplicate spring instance ownership");
+  auto appended = append_native_scene(draft.scene, reopened);
+  const auto appended_id = appended.scene.active().id;
+  const auto appended_root = detail::vrm1_spring_edit_instance(appended.scene, appended.scene.active());
+  check(appended_id != object && appended_root && appended_root != instance &&
+        !appended.scene.group(instance).vrm1_springs &&
+        *appended.scene.group(appended_root).vrm1_springs->springs->vrm1_source == edited &&
+        Scene::decode(appended.scene.encode()).encode() == appended.scene.encode(),
+        "Appending a native scene isolates per-instance edits and retains both namespaces");
+  auto removed = authored;
+  std::vector<uint64_t> children;
+  for (const auto &group : removed.groups())
+    if (group.parent == instance) children.push_back(group.id);
+  for (const auto id : children) removed.erase_group(id);
+  check(!children.empty() && !removed.group(instance).vrm1_springs, "Removing the last original child clears the orphan settings");
+  removed.validate();
+
+  detail::VrmSpringScenePreview old_preview, new_preview, open_preview;
+  const auto old_pose = detail::vrm_spring_preview(draft.scene, old_preview, 1. / 72);
+  const auto new_pose = detail::vrm_spring_preview(authored, new_preview, 1. / 72);
+  const auto open_pose = detail::vrm_spring_preview(reopened, open_preview, 1. / 72);
+  const auto world = [](const Scene &scene, uint64_t id) {
+    const auto &deformation = *scene.object(id).deformation;
+    return deformation.skeleton->world(deformation.pose);
+  };
+  check(new_pose && open_pose && world(*new_pose, object) != world(old_pose ? *old_pose : draft.scene, object) &&
+        world(*new_pose, object) == world(*open_pose, object),
+        "The edited forces reach the original skin and reopen with the same first frame");
+  const auto rest = doc.frame().surface;
+  doc.toggle_vrm_springs();
+  check(doc.wait_mesh() && doc.frame().state->spring_preview_instance &&
+        !doc.frame().state->can_edit_vrm1_springs &&
+        !std::ranges::equal(doc.frame().surface->mesh.positions, rest->mesh.positions,
+            [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }),
+        "Shared playback uses the edited GPU skin and temporarily disables the editor");
+  doc.save_async(out / "during.dsculpt").get();
+  doc.toggle_vrm_springs();
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_springs &&
+        bytes(out / "during.dsculpt") == bytes(output), "Preview preserves the edited project byte for byte");
+
+  std::vector<uint64_t> exported_ids;
+  for (const auto &part : authored.preview_surfaces()) exported_ids.push_back(part.id);
+  const auto exported = detail::emission_export_subset(authored, exported_ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "edited-editable.vrm" : "edited.vrm");
+    doc.export_asset(target, format).get();
+    const auto emitted = json(target);
+    detail::validate_vrm1_metadata(emitted, {}, true);
+    const auto &spring = emitted.at("extensions").at("VRMC_springBone");
+    const auto &capsule = spring.at("colliders").at(0).at("shape").at("capsule");
+    const auto &output_joint = spring.at("springs").at(0).at("joints").at(0);
+    const auto matches = [](const J &a, const J &b, const char *key) {
+      return std::abs(a.at(key).get<double>() - b.at(key).get<double>()) < 1e-7;
+    };
+    check(matches(output_joint, joint, "gravityPower") && matches(output_joint, joint, "dragForce") &&
+          matches(output_joint, joint, "hitRadius") && output_joint.at("gravityDir") == joint.at("gravityDir") &&
+          matches(capsule, edited.at("colliders").at(0).at("shape").at("capsule"), "radius") &&
+          capsule.at("tail") == edited.at("colliders").at(0).at("shape").at("capsule").at("tail") &&
+          spring.at("extras") == edited.at("extras"), "Portable VRM carries the edited capsule, forces and retained extras");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(target));
+      check(native && native->encode() == exported, "Editable VRM restores the exact authored avatar subset");
+    }
+  }
+  bool stale = false;
+  try { apply(edited, draft.source); }
+  catch (const std::logic_error &) { stale = true; }
+  check(stale && doc.copy_scene().encode() == state, "A stale editor cannot replace newer authored settings");
+  check(doc.undo() && doc.copy_scene().encode() == original && doc.redo() && doc.copy_scene().encode() == state,
+        "The edit is one exact Undo and Redo step");
+  auto invalid = edited;
+  invalid.at("springs").at(0).at("joints").at(0)["dragForce"] = 1.25;
+  apply(invalid, doc.draft_scene().source);
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == state,
+        "An invalid worker edit leaves the accepted settings intact");
+  auto cancelled = doc.copy_scene();
+  bool stopped = false;
+  try { detail::replace_vrm1_springs(cancelled, object, invalid, [] { return true; }); }
+  catch (const std::runtime_error &) { stopped = true; }
+  check(stopped && cancelled.encode() == state, "Cancellation never publishes partial settings");
+  apply(nullptr, doc.draft_scene().source);
+  check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == original &&
+        doc.undo() && doc.copy_scene().encode() == state, "Restore original returns to the legacy archive and supports Undo");
 }
 
 void physics_scale_export(const std::filesystem::path &out) {
@@ -2656,6 +2808,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--spring-edit") {
+    spring_edit(argv[2]);
+    std::cout << "PASS native VRM 1.0 spring settings\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--spring-preview") {

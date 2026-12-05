@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-spring-edit.hpp"
 #include "creator-spring-preview.hpp"
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
@@ -166,6 +167,13 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     bool linked_skin;
   };
   std::map<uint64_t, std::vector<Member>> instances;
+  const auto spring_settings = [&](uint64_t id, const std::shared_ptr<const CreatorSourceModel> &model) {
+    if (!springs || (spring_instance && id != spring_instance))
+      return std::shared_ptr<const ImportedVrmSpringBone>{};
+    const auto group = std::ranges::find(scene.groups(), id, &SceneGroup::id);
+    return group == scene.groups().end() ? std::shared_ptr<const ImportedVrmSpringBone>{}
+                                         : effective_vrm_springs(*group, model);
+  };
   for (const auto &object : scene.objects()) {
     stop(cancelled);
     if (!object.mesh_active || !object.group) continue;
@@ -176,8 +184,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       source = linked ? source_skin_link(path, *object.deformation) : source_accessory_attachment(path);
     }
     if (source && (!source->model->asset->vrm_constraints.empty() ||
-                   (springs && (!spring_instance || source->source_instance == spring_instance) &&
-                    source->model->asset->vrm_spring_bone)))
+                   spring_settings(source->source_instance, source->model)))
       instances[source->source_instance].push_back({object.id, std::move(source), linked});
   }
 
@@ -209,8 +216,9 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, cancelled);
     AffineTransform placement;
     for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
-    if (springs && (!spring_instance || instance == spring_instance) && model->asset->vrm_spring_bone)
-      evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds, cancelled);
+    if (const auto spring = spring_settings(instance, model))
+      evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds,
+                                                   cancelled, spring.get());
     for (const auto &member : members) {
       stop(cancelled);
       if (!requested(member)) continue;
@@ -271,7 +279,9 @@ uint64_t vrm_spring_instance(const Scene &scene, const SculptObject &object) {
   const auto identity = source_rest_identity(scene, object);
   if (!object.visible) return 0;
   if (!identity) return creator_spring_instance(scene, object);
-  const auto &spring = identity->model->asset->vrm_spring_bone;
+  const auto group = std::ranges::find(scene.groups(), identity->source_instance, &SceneGroup::id);
+  if (group == scene.groups().end()) return 0;
+  const auto spring = effective_vrm_springs(*group, identity->model);
   if (!spring || std::ranges::none_of(spring->chains, [](const auto &chain) {return !chain.segments.empty();}))
     return 0;
   return identity->source_instance;

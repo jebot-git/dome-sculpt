@@ -74,6 +74,7 @@ std::shared_ptr<const SourcePlacementCapsule> capture_source_placement(const Sce
   const auto &o=scene.object(id);auto path=scene.group_path(o.group);
   if(!has_affine_placement(o,path))return {};
   auto result=std::make_shared<SourcePlacementCapsule>();
+  for (auto &group : path) group.vrm1_springs.reset();
   result->object_transform=o.transform;result->object_edit=o.affine_edit;result->groups=std::move(path);
   result->validate();return result;
 }

@@ -2,7 +2,9 @@
 #pragma once
 #include "dome/math.hpp"
 #include <optional>
+#include <memory>
 #include <vector>
+#include <nlohmann/json_fwd.hpp>
 
 namespace dome {
 struct ImportedVrmSpringCollider {
@@ -34,6 +36,7 @@ struct ImportedVrmSpringBone {
   std::vector<ImportedVrmSpringCollider> colliders;
   std::vector<std::vector<uint32_t>> collider_groups;
   std::vector<ImportedVrmSpringChain> chains;
+  std::shared_ptr<const nlohmann::json> vrm1_source;
   size_t storage_bytes() const;
 };
 }
