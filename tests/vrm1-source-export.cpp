@@ -634,7 +634,7 @@ void spring_edit(const std::filesystem::path &out) {
   settings.paint_resolution = 64;
   doc.import_asset(input, settings);
   check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() &&
-        doc.frame().state->can_edit_vrm1_springs, "The imported VRM enables the spring editor");
+        doc.frame().state->can_edit_vrm_spring_settings, "The imported VRM enables the spring editor");
   const auto imported = doc.copy_scene();
   const auto rig = std::ranges::find_if(imported.objects(), [](const SculptObject &part) {
     return part.deformation && part.deformation->skin && part.deformation->skeleton;
@@ -648,7 +648,7 @@ void spring_edit(const std::filesystem::path &out) {
   const auto original = draft.scene.encode();
   const auto original_file = out / "original.dsculpt";
   doc.save_async(original_file).get();
-  check(instance != 0 && !draft.scene.group(instance).vrm1_springs &&
+  check(instance != 0 && !draft.scene.group(instance).vrm_springs &&
         Scene::load(original_file).encode() == original, "Exportable original settings need no authoring envelope");
   auto edited = extension;
   auto &chain = edited.at("springs").at(0);
@@ -661,7 +661,7 @@ void spring_edit(const std::filesystem::path &out) {
       {{"offset", {-.11, .13, 0}}, {"tail", {-.11, .20, 0}}, {"radius", .024}}}};
   auto apply = [&](const J &patch, const AssetSource &source) {
     doc.edit_scene("Edit VRM springs", [object, patch](Scene &work, const auto &stop) {
-      detail::replace_vrm1_springs(work, object, patch, stop);
+      detail::replace_vrm_springs(work, object, patch, stop);
     }, source);
   };
   apply(edited, draft.source);
@@ -671,9 +671,9 @@ void spring_edit(const std::filesystem::path &out) {
         "The background spring edit publishes before the queued Save");
   const auto authored = doc.copy_scene();
   const auto state = authored.encode();
-  const auto &owner = authored.group(instance).vrm1_springs;
-  check(owner && owner->springs->vrm1_source && *owner->springs->vrm1_source == edited &&
-        *owner->model->asset->vrm_spring_bone->vrm1_source == extension &&
+  const auto &owner = authored.group(instance).vrm_springs;
+  check(owner && owner->springs->source && *owner->springs->source == edited &&
+        *owner->model->asset->vrm_spring_bone->source == extension &&
         *owner->model->original_bytes == bytes(input), "Authored settings retain original source bytes and exact source metadata");
   check(state.at("payload") == original && Scene::load(output).encode() == state,
         "The native project changes only its VRM spring settings and reopens exactly");
@@ -688,8 +688,8 @@ void spring_edit(const std::filesystem::path &out) {
   const auto appended_id = appended.scene.active().id;
   const auto appended_root = detail::vrm1_spring_edit_instance(appended.scene, appended.scene.active());
   check(appended_id != object && appended_root && appended_root != instance &&
-        !appended.scene.group(instance).vrm1_springs &&
-        *appended.scene.group(appended_root).vrm1_springs->springs->vrm1_source == edited &&
+        !appended.scene.group(instance).vrm_springs &&
+        *appended.scene.group(appended_root).vrm_springs->springs->source == edited &&
         Scene::decode(appended.scene.encode()).encode() == appended.scene.encode(),
         "Appending a native scene isolates per-instance edits and retains both namespaces");
   auto removed = authored;
@@ -697,7 +697,7 @@ void spring_edit(const std::filesystem::path &out) {
   for (const auto &group : removed.groups())
     if (group.parent == instance) children.push_back(group.id);
   for (const auto id : children) removed.erase_group(id);
-  check(!children.empty() && !removed.group(instance).vrm1_springs, "Removing the last original child clears the orphan settings");
+  check(!children.empty() && !removed.group(instance).vrm_springs, "Removing the last original child clears the orphan settings");
   removed.validate();
 
   detail::VrmSpringScenePreview old_preview, new_preview, open_preview;
@@ -714,13 +714,13 @@ void spring_edit(const std::filesystem::path &out) {
   const auto rest = doc.frame().surface;
   doc.toggle_vrm_springs();
   check(doc.wait_mesh() && doc.frame().state->spring_preview_instance &&
-        !doc.frame().state->can_edit_vrm1_springs &&
+        !doc.frame().state->can_edit_vrm_spring_settings &&
         !std::ranges::equal(doc.frame().surface->mesh.positions, rest->mesh.positions,
             [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }),
         "Shared playback uses the edited GPU skin and temporarily disables the editor");
   doc.save_async(out / "during.dsculpt").get();
   doc.toggle_vrm_springs();
-  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_springs &&
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm_spring_settings &&
         bytes(out / "during.dsculpt") == bytes(output), "Preview preserves the edited project byte for byte");
 
   std::vector<uint64_t> exported_ids;
@@ -761,7 +761,7 @@ void spring_edit(const std::filesystem::path &out) {
         "An invalid worker edit leaves the accepted settings intact");
   auto cancelled = doc.copy_scene();
   bool stopped = false;
-  try { detail::replace_vrm1_springs(cancelled, object, invalid, [] { return true; }); }
+  try { detail::replace_vrm_springs(cancelled, object, invalid, [] { return true; }); }
   catch (const std::runtime_error &) { stopped = true; }
   check(stopped && cancelled.encode() == state, "Cancellation never publishes partial settings");
   apply(nullptr, doc.draft_scene().source);
@@ -808,7 +808,7 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
   const auto scene = doc.copy_scene();
   const auto original = scene.encode();
   const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
-  check(instance && doc.frame().state->can_edit_vrm1_springs, "The selected source exposes existing spring settings");
+  check(instance && doc.frame().state->can_edit_vrm_spring_settings, "The selected source exposes existing spring settings");
   VrmXrInput xr(doc);
   auto &hand = xr.hand();
   auto &frame = xr.frame;
@@ -891,7 +891,7 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
         "Apply queues one native asset edit ahead of ordered Save and leaves the controller panel");
   const auto current = doc.copy_scene();
   const auto encoded = current.encode();
-  const auto &metadata = *current.group(instance).vrm1_springs->springs->vrm1_source;
+  const auto &metadata = *current.group(instance).vrm_springs->springs->source;
   const auto &joint = metadata.at("springs").at(0).at("joints").at(0);
   const auto &shape = metadata.at("colliders").at(0).at("shape");
   check(encoded.at("payload") == original && Scene::load(accepted).encode() == encoded &&
@@ -927,7 +927,7 @@ void spring_xr_structure(const std::filesystem::path &input, const std::filesyst
   const auto original = doc.copy_scene().encode();
   const auto source = doc.copy_scene();
   const auto instance = detail::vrm1_spring_edit_instance(source, source.active());
-  check(instance && doc.frame().state->can_edit_vrm1_spring_structure && !doc.frame().state->can_edit_vrm1_springs,
+  check(instance && doc.frame().state->can_edit_vrm1_spring_structure && !doc.frame().state->can_edit_vrm_spring_settings,
         "The untouched original enables structure authoring in XR");
   VrmXrInput xr(doc);
   const auto sector = [&](int selected, bool undo = false) { xr.sector(selected, undo); };
@@ -1020,12 +1020,12 @@ void spring_xr_structure(const std::filesystem::path &input, const std::filesyst
   const bool ready = doc.wait_asset() && doc.wait_mesh();
   if (!doc.frame().state->error.empty()) std::cerr << doc.frame().state->error << '\n';
   check(ready && doc.frame().state->error.empty() && !view() &&
-        doc.frame().state->can_preview_springs && doc.frame().state->can_edit_vrm1_springs,
+        doc.frame().state->can_preview_springs && doc.frame().state->can_edit_vrm_spring_settings,
         "Apply publishes one worker edit before Save and opens the result to playback and tuning");
   const auto authored = doc.copy_scene();
-  const auto &owner = authored.group(instance).vrm1_springs;
+  const auto &owner = authored.group(instance).vrm_springs;
   const auto encoded = authored.encode();
-  check(owner && *owner->springs->vrm1_source == staged && encoded.at("payload") == original &&
+  check(owner && *owner->springs->source == staged && encoded.at("payload") == original &&
         Scene::load(path).encode() == encoded, "The authored graph reopens exactly over the original native model");
   check(doc.undo() && doc.copy_scene().encode() == original && doc.redo() && doc.copy_scene().encode() == encoded,
         "One Undo and Redo move between the exact original and headset-authored projects");
@@ -1131,7 +1131,7 @@ void spring_structure(const std::filesystem::path &out) {
   check(rig != imported.objects().end(), "The source fixture supplies an original weighted target");
   doc.select_object(rig->id);
   check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_spring_structure &&
-        !doc.frame().state->can_edit_vrm1_springs && !doc.frame().state->can_preview_springs,
+        !doc.frame().state->can_edit_vrm_spring_settings && !doc.frame().state->can_preview_springs,
         "The untouched avatar enables structure authoring and has no simulation");
   const auto draft = doc.draft_scene();
   const auto object = draft.source.object;
@@ -1175,20 +1175,20 @@ void spring_structure(const std::filesystem::path &out) {
 
   auto apply = [&](const J &settings) {
     doc.edit_scene("Build spring structure", [object, settings](Scene &work, const auto &stop) {
-      detail::replace_vrm1_springs(work, object, settings, stop);
+      detail::replace_vrm_springs(work, object, settings, stop);
     }, doc.draft_scene().source);
   };
   apply(extension);
   const auto edited_file = out / "authored.dsculpt";
   doc.save_async(edited_file).get();
   check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() &&
-        doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_edit_vrm1_springs &&
+        doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_edit_vrm_spring_settings &&
         doc.frame().state->can_preview_springs, "The accepted graph publishes before Save and enables playback and tuning");
   const auto authored = doc.copy_scene();
   const auto encoded = authored.encode();
-  const auto &edit = authored.group(instance).vrm1_springs;
+  const auto &edit = authored.group(instance).vrm_springs;
   check(encoded.at("payload") == original && Scene::load(edited_file).encode() == encoded &&
-        edit && *edit->springs->vrm1_source == extension && *edit->model->original_bytes == bytes(input),
+        edit && *edit->springs->source == extension && *edit->model->original_bytes == bytes(input),
         "A new spring graph preserves the original source and authored scene through reopen");
   const auto rest = doc.frame().surface;
   doc.toggle_vrm_springs();
@@ -1606,7 +1606,7 @@ void constraint_edit(const std::filesystem::path &input, const std::filesystem::
 
   auto combined = authored.snapshot();
   const auto collider_node = requested.back().source;
-  detail::replace_vrm1_springs(combined, object, {{"specVersion", "1.0"},
+  detail::replace_vrm_springs(combined, object, {{"specVersion", "1.0"},
       {"colliders", {detail::vrm_spring_new_collider(collider_node)}}});
   const auto combined_state = combined.encode();
   check(combined_state.at("payload").at("spring_edits").size() == 1 &&
@@ -1893,9 +1893,9 @@ void view_edit(const std::filesystem::path &out) {
         "A first-person annotation cannot target a source node with no mesh");
 
   auto triple = edited.snapshot();
-  auto springs = *model->asset->vrm_spring_bone->vrm1_source;
+  auto springs = *model->asset->vrm_spring_bone->source;
   springs.at("springs").at(0).at("joints").at(0)["dragForce"] = .125;
-  detail::replace_vrm1_springs(triple, object, springs);
+  detail::replace_vrm_springs(triple, object, springs);
   auto constraints = model->asset->vrm_constraints;
   constraints.front().weight = .125;
   detail::replace_vrm1_constraints(triple, object, constraints);

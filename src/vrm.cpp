@@ -15,6 +15,7 @@
 #include "vrm-source-graph.hpp"
 #include "vrm1-export.hpp"
 #include "vrm0-spring.hpp"
+#include "vrm-spring-data.hpp"
 #include "vrm0-export.hpp"
 #include "vrm0-view.hpp"
 #include "vrm1-spring-edit.hpp"
@@ -83,19 +84,22 @@ void numeric_fields(const Json &j, std::initializer_list<const char *> fields,
     if (j.contains(f))
       numeric(j.at(f), f, low, high);
 }
-void scan(const Json &j, size_t depth = 0, size_t *visits = nullptr) {
+void scan(const Json &j, size_t depth = 0, size_t *visits = nullptr,
+          const std::function<bool()> &cancelled = {}) {
   size_t local = 0;
   if (!visits)
     visits = &local;
   if (depth > 64 || ++*visits > 1'000'000)
     fail("metadata resource bound exceeded");
+  if ((*visits & 4095) == 1 && cancelled && cancelled())
+    throw std::runtime_error("VRM0 spring metadata validation cancelled");
   if (j.is_number_float())
     numeric(j, "metadata number");
   if (j.is_string())
     text(j, "metadata string");
   if (j.is_structured())
     for (auto &v : j)
-      scan(v, depth + 1, visits);
+      scan(v, depth + 1, visits, cancelled);
 }
 int mapped(const Json &v, const std::vector<int> &map, const char *field,
            bool sentinel = false) {
@@ -138,9 +142,10 @@ Json original_json(const CreatorAppearance &a) {
   return result;
 }
 } // namespace
-void detail::validate_vrm0_spring_metadata(const Json &spring, size_t nodes) {
+void detail::validate_vrm0_spring_metadata(const Json &spring, size_t nodes,
+                                           const std::function<bool()> &cancelled) {
   object(spring, "secondaryAnimation");
-  scan(spring);
+  scan(spring, 0, nullptr, cancelled);
   size_t colliders = 0;
   if (spring.contains("colliderGroups")) {
     array(spring.at("colliderGroups"), "colliderGroups");
@@ -476,6 +481,8 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     original["extensions"]["VRM"]=creator->refit(original.at("extensions").at("VRM"),asset,options.cancelled);
   }
   const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
+  if (const auto spring = detail::vrm_export_spring_edit(*part, *origin))
+    original["extensions"]["VRM"]["secondaryAnimation"] = *spring->source;
   if (const auto *instance = detail::vrm_export_source_instance(*part, *origin); instance && instance->vrm_view) {
     const auto &edit = *instance->vrm_view;
     if (edit.model->asset != origin->asset || edit.model->original_bytes != origin->original_bytes)

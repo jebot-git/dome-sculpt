@@ -230,7 +230,7 @@ void Scene::validate(bool deep_sources) const {
     if(affine){AffineTransform world;for(const auto &parent:path)world=world*group_local_matrix(parent);}
     else {CanvasTransform world{};for(const auto &parent:path)world=ob::compose(world,parent.transform);validate_transform(world);}
   }
-  detail::validate_vrm1_spring_edits(*this);
+  detail::validate_vrm_spring_edits(*this);
   detail::validate_vrm1_constraint_edits(*this);
   detail::validate_vrm_view_edits(*this);
   std::set<uint64_t> ids;
@@ -769,9 +769,10 @@ nlohmann::json Scene::encode() const {
     j = {{"format","dome-sculpt"},{"version",42},{"payload",std::move(j)}};
   else if(baked_emission_write.emitted())
     j = {{"format","dome-sculpt"},{"version",41},{"payload",std::move(j)}};
-  j = detail::encode_vrm1_spring_edits(*this, std::move(j));
+  j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm1_spring_scene_version);
   j = detail::encode_vrm1_constraint_edits(*this, std::move(j));
-  return detail::encode_vrm_view_edits(*this, std::move(j));
+  j = detail::encode_vrm_view_edits(*this, std::move(j));
+  return detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm0_spring_scene_version);
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
@@ -794,13 +795,15 @@ Scene Scene::decode(const nlohmann::json &j) {
     detail::decode_vrm1_constraint_edits(scene, j.at("constraint_edits"));
     return scene;
   }
-  if (j.is_object() && j.contains("version") && j.at("version") == detail::vrm1_spring_scene_version) {
+  if (j.is_object() && j.contains("version") &&
+      (j.at("version") == detail::vrm1_spring_scene_version || j.at("version") == detail::vrm0_spring_scene_version)) {
+    const auto version = j.at("version").get<unsigned>();
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
         !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
-        j.at("payload").at("version") >= detail::vrm1_spring_scene_version)
+        j.at("payload").at("version") >= version)
       throw std::invalid_argument("Invalid native spring scene envelope");
     auto scene = decode(j.at("payload"));
-    detail::decode_vrm1_spring_edits(scene, j.at("spring_edits"));
+    detail::decode_vrm_spring_edits(scene, j.at("spring_edits"), version);
     return scene;
   }
   if(j.is_object()&&j.contains("version")&&

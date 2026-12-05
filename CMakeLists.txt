@@ -3618,6 +3618,17 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-vrm0-spring-preview-test PRIVATE dome-sculpt-core)
   add_test(NAME vrm0-spring-preview COMMAND dome-sculpt-vrm0-spring-preview-test
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-spring-preview)
+  add_test(NAME vrm0-spring-edit COMMAND dome-sculpt-vrm0-spring-preview-test --edit
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-spring-edit)
+  set_tests_properties(vrm0-spring-edit PROPERTIES FIXTURES_SETUP vrm0-spring-edit-scene TIMEOUT 150)
+  if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
+    add_test(NAME vrm0-spring-edit-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm0-spring-preview-test>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm0-spring-edit/xr-original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm0-spring-edit-openxr
+      legacy-spring ${CMAKE_CURRENT_BINARY_DIR}/vrm0-spring-edit/xr-accepted.dsculpt)
+    set_tests_properties(vrm0-spring-edit-openxr PROPERTIES FIXTURES_REQUIRED vrm0-spring-edit-scene TIMEOUT 280)
+  endif()
   add_test(NAME creator-spring-preview COMMAND dome-sculpt-vrm0-spring-preview-test --creator
     ${CMAKE_CURRENT_BINARY_DIR}/creator-spring-preview)
   add_executable(dome-sculpt-vrm0-view-test tests/vrm0-view.cpp)

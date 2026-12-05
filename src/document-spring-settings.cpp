@@ -22,7 +22,7 @@ bool Document::vrm_spring_settings_source_matches_locked() const {
 
 bool Document::vrm_spring_settings_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::SpringSettingsBegin)
-    return state_.can_edit_vrm1_springs && !state_.vrm_authoring() && !stopping_.load() &&
+    return state_.can_edit_vrm_spring_settings && !state_.vrm_authoring() && !stopping_.load() &&
         !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   if (!vrm_spring_settings_source_matches_locked() || state_.asset_busy) return false;
@@ -35,7 +35,7 @@ bool Document::vrm_spring_settings_command_enabled_locked(SpatialCommand command
   case SpatialCommand::SpringDecrease: return view.value(view.field) > view.fields()[view.field].minimum;
   case SpatialCommand::SpringIncrease: return view.value(view.field) < view.fields()[view.field].maximum;
   case SpatialCommand::SpringFine: return true;
-  case SpatialCommand::SpringShape: return view.selection().collider();
+  case SpatialCommand::SpringShape: return view.selection().shape_editable();
   case SpatialCommand::SpringRevertTarget: return view.changes.contains(view.target);
   case SpatialCommand::SpringSettingsCancel: return true;
   case SpatialCommand::SpringSettingsApply: return !view.changes.empty();
@@ -78,18 +78,18 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
   if (!vrm_spring_settings_command_enabled_locked(command)) return;
   if (command == SpatialCommand::SpringSettingsBegin) {
     const auto &object = scene_.active();
-    const auto id = detail::vrm1_spring_edit_instance(scene_, object);
+    const auto id = detail::vrm_spring_settings_instance(scene_, object);
     const auto source = detail::source_rest_identity(scene_, object);
     if (!id || !source) return;
     const auto settings = detail::effective_vrm_springs(scene_.group(id), source->model);
-    if (!settings || !settings->vrm1_source) return;
+    if (!settings || !settings->source) return;
     const auto catalog = std::make_shared<const std::vector<detail::SpringTarget>>(
-        detail::vrm_spring_targets(*settings->vrm1_source, *source->model->asset));
+        detail::vrm_spring_targets(*settings->source, *source->model->asset));
     const auto owner = input_.command_device();
     if (catalog->empty() || owner < 1 || owner > state_.hands.size()) return;
     auto view = std::make_shared<const detail::VrmSpringSettingsView>(detail::VrmSpringSettingsView{
         state_.generation, state_.revision, object.id, state_.edit_authority, owner,
-        settings->vrm1_source, catalog, 0, 0, false, {}});
+        settings->source, catalog, 0, 0, false, {}});
     Transaction transaction(*this);
     state_.vrm_spring_settings = std::move(view);
     input_.retain_page(vrm_spring_settings_page, owner, 8);
@@ -105,7 +105,7 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
     const auto view = state_.vrm_spring_settings;
     apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
         "Edit VRM springs", [view](Scene &work, const auto &stop) {
-          detail::replace_vrm1_springs(work, view->object, view->applied(stop), stop);
+          detail::replace_vrm_springs(work, view->object, view->applied(stop), stop);
         });
     return;
   }

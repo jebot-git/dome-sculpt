@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-05",
+  "baseline": "5fd469e4eead5d446e70884a5e24142c581bce0c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "bone_groups": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.secondaryanimation.spring.schema.json",
+    "sphere_colliders": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.secondaryanimation.collidergroup.schema.json"
+  },
+  "native": {
+    "test": "vrm0-spring-edit",
+    "checks_passed": 25,
+    "release_regressions_passed": 38,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, source import, scene archive, document controller, metadata validation and authoring, solver, pose preview, and VRM 0.0 export. LeakSanitizer suppressed 1248 bytes across nine Level Zero adapter allocations.",
+    "coverage": "The original VRoid derivative uses a partially specified gravity vector and custom metadata on its vector and collider. Thumbstick edits change group stiffness and one sphere offset. Save during the draft, Cancel and focus loss leave the original exact. Reopen, Undo, Redo and Restore preserve the original source bytes. The accepted settings alter the evaluated pose and coexist with legacy camera settings. The reader rejects a spring record tagged for the wrong VRM version."
+  },
+  "openxr": {
+    "test": "vrm0-spring-edit-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 86,
+    "stereo_submissions_per_replay": 74,
+    "acquired_waited_released_each_per_replay": 148,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays enter and edit the spring settings palette through the OpenXR loader. Both stereo views return to the exact authored viewport. Final project bytes match the corresponding native controller computation.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 10,
+    "coverage": "The published universal menus open the native FLTK editor and start spring preview. Ctrl+W abandons a draft. FLTK edits group stiffness and the first sphere offset through the source chooser. Save retains the exact original gravity and collider metadata. Undo restores the previous edited project byte for byte, and Restore original returns to the pre-edit bytes."
+  },
+  "interop": {
+    "vrm0_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 20,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load Standard and Editable VRM. Both evaluate 16 spring joints, read stiffness 0.33563400819251, and place the first collider at local Z -0.003 m. Editable VRM preserves the exact native avatar subset."
+  },
+  "sha256": {
+    "original_draft_save_and_restore": "6556d906bf0035adf1aa12896dd3e693c20620d2b6d04480a2f2cd6e7b8f998a",
+    "accepted_native": "4c0e65766d14b1f2e83bfeaeace5d52489c18d2a9128b39adb1a0c4d463f6c9e",
+    "openxr_original_and_cancelled": "928bf1e6fbfe86b5ad98702fe54cf2935c481b2b4b76a70a515ea9069e551923",
+    "openxr_accepted": "fd3fc446b1d89b5316cb85e6519c237f3b11a7ce8dd4dccaf9ede0b9b5dd65f1",
+    "standard_vrm": "e10bb1c5925343904cc976f1c59ca857691578466475aaae3e338a60629f24ce",
+    "editable_vrm": "0b4831fbb63f7cbf2e14c02f072398318eb5ff2bb729bbbf7264b9038bb16025"
+  },
+  "remaining": "Legacy spring structure authoring, broader source assets, physical headset and stylus usability, and positive AMD and NVIDIA runtime tests."
+}

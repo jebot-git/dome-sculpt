@@ -27,7 +27,8 @@ uint64_t creator_group(const Scene &scene, const SculptObject &object) {
 }
 
 bool has_springs(const CreatorAppearance *source) {
-  return source && source->asset && source->original_bytes && source->vrm_json && source->asset->vrm_spring_bone;
+  return source && source->asset && source->original_bytes && source->vrm_json &&
+      source->asset->vrm_spring_bone && !source->asset->vrm_spring_bone->chains.empty();
 }
 
 std::vector<uint8_t> skin_support(const DeformationState &d, const std::function<bool()> &cancelled) {
@@ -107,13 +108,13 @@ std::shared_ptr<const CreatorSpringPlan> prepare(const SceneGroup &group,
 
   const auto &asset = *appearance.asset;
   const auto source = nlohmann::json::parse(*appearance.vrm_json);
-  const auto refit = refit_creator_vrm_metadata(shape, plan->joints, source, asset, cancelled);
-  const auto &legacy = refit.at("secondaryAnimation");
-  validate_vrm0_spring_metadata(legacy, asset.nodes.size());
+  auto refit = refit_creator_vrm_metadata(shape, plan->joints, source, asset, cancelled);
+  auto &legacy = refit.at("secondaryAnimation");
+  validate_vrm0_spring_metadata(legacy, asset.nodes.size(), cancelled);
   ImportLimits limits;
   limits.cancelled = cancelled;
-  plan->springs = compile_vrm0_springs(legacy, asset.nodes, limits);
-  if (!plan->springs) throw std::invalid_argument("The creator rig has no spring groups");
+  plan->springs = compile_vrm0_springs(std::move(legacy), asset.nodes, limits);
+  if (plan->springs->chains.empty()) throw std::invalid_argument("The creator rig has no spring groups");
 
   auto &graph = plan->graph;
   graph.model = std::make_shared<const CreatorSourceModel>(appearance);

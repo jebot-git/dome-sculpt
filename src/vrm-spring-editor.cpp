@@ -22,7 +22,9 @@ class SpringDialog : public DomeDialog {
 public:
   SpringDialog(int width, int row, Json extension, const ImportedAsset &asset, bool edited)
       : DomeDialog(width, row * 9 + 12, "VRM spring settings"), draft(std::move(extension)),
-        targets_(detail::vrm_spring_targets(draft, asset)), target_(16, row, width - 32, std::max(16, row - dx::size - 7), "Joint or collider"),
+        targets_(detail::vrm_spring_targets(draft, asset)), target_(16, row, width - 32,
+            std::max(16, row - dx::size - 7), asset.avatar_version == ImportedAvatarVersion::Vrm0
+                ? "Bone group or sphere" : "Joint or collider"),
         shape_(16, row * 2, width - 32, target_.h(), "Collider shape"),
         error_(16, row * 7 + 4, width - 32, row - 6),
         restore_(16, row * 8 + 4, (width - 56) / 3, row - 4, "Restore original"),
@@ -66,7 +68,7 @@ public:
       apply_.deactivate();
       shape_.hide();
       for (auto &input : inputs_) input->hide();
-      error_.label("This avatar has no spring joints or colliders to tune.");
+      error_.label("This avatar has no spring settings to edit.");
     } else {
       target_.value(0);
       load();
@@ -84,17 +86,17 @@ public:
 private:
   Json &entry() { return detail::vrm_spring_entry(draft, targets_.at(active_)); }
   const char *shape_key() const { return detail::vrm_collider_shape_key(capsule_); }
-  bool collider() const { return targets_[active_].collider(); }
+  bool shape_editable() const { return targets_[active_].shape_editable(); }
 
   void load() {
     auto &data = entry();
-    capsule_ = collider() && data.contains("capsule");
-    if (collider()) {
+    capsule_ = shape_editable() && data.contains("capsule");
+    if (shape_editable()) {
       shape_.show();
       shape_.value(capsule_ ? 1 : 0);
     } else shape_.hide();
-    const auto &values = collider() ? data.at(shape_key()) : data;
-    const auto fields = detail::vrm_spring_fields(collider(), capsule_);
+    const auto &values = shape_editable() ? data.at(shape_key()) : data;
+    const auto fields = detail::vrm_spring_fields(targets_[active_], capsule_);
     for (size_t i = 0; i < inputs_.size(); ++i) {
       auto &input = *inputs_[i];
       if (i >= fields.size()) {
@@ -116,7 +118,7 @@ private:
   }
 
   bool store() {
-    const auto fields = detail::vrm_spring_fields(collider(), capsule_);
+    const auto fields = detail::vrm_spring_fields(targets_[active_], capsule_);
     std::array<double, 7> values{};
     for (size_t i = 0; i < fields.size(); ++i) {
       const auto &field = fields[i];
@@ -133,7 +135,7 @@ private:
         return false;
       }
     }
-    auto &data = collider() ? entry().at(shape_key()) : entry();
+    auto &data = shape_editable() ? entry().at(shape_key()) : entry();
     for (size_t i = 0; i < fields.size(); ++i) {
       if (inputs_[i]->value() != displayed_[i]) detail::set_vrm_spring_field(data, fields[i], values[i]);
     }
@@ -179,31 +181,32 @@ struct SpringEditSource {
   bool edited;
 };
 
-SpringEditSource spring_edit_source(Document &doc) {
+SpringEditSource spring_edit_source(Document &doc, bool structure) {
   const auto draft = doc.draft_scene();
   const auto &object = draft.scene.active();
-  const auto id = detail::vrm1_spring_edit_instance(draft.scene, object);
+  const auto id = structure ? detail::vrm1_spring_edit_instance(draft.scene, object)
+                            : detail::vrm_spring_settings_instance(draft.scene, object);
   const auto source = detail::source_rest_identity(draft.scene, object);
   if (!id || !source) throw std::logic_error("The selected VRM source changed");
   const auto &group = draft.scene.group(id);
   const auto settings = detail::effective_vrm_springs(group, source->model);
   return {draft.source, source->model->asset,
-          settings && settings->vrm1_source ? *settings->vrm1_source : Json{{"specVersion", "1.0"}},
-          bool(group.vrm1_springs)};
+          settings && settings->source ? *settings->source : Json{{"specVersion", "1.0"}},
+          bool(group.vrm_springs)};
 }
 
 void apply_spring_edit(Document &doc, const SpringEditSource &source, const char *label, Json settings) {
   if (source.metadata == settings) return;
   doc.edit_scene(label, [object = source.expected.object, settings = std::move(settings)](Scene &scene, const auto &stop) {
-    detail::replace_vrm1_springs(scene, object, settings, stop);
+    detail::replace_vrm_springs(scene, object, settings, stop);
   }, source.expected);
 }
 }
 
 void edit_vrm_springs_dialog(Document &doc) {
-  if (!doc.frame().state->can_edit_vrm1_springs)
-    throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
-  const auto source = spring_edit_source(doc);
+  if (!doc.frame().state->can_edit_vrm_spring_settings)
+    throw std::logic_error("Select an editable VRM avatar and stop spring preview");
+  const auto source = spring_edit_source(doc, false);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(40, dx::size * 2 + 12), std::max(28, (height - 36) / 9));
@@ -218,7 +221,7 @@ void edit_vrm_springs_dialog(Document &doc) {
 void edit_vrm_spring_structure_dialog(Document &doc) {
   if (!doc.frame().state->can_edit_vrm1_spring_structure)
     throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
-  const auto source = spring_edit_source(doc);
+  const auto source = spring_edit_source(doc, true);
   if (auto work = detail::vrm_spring_structure_dialog(source.metadata, *source.asset))
     apply_spring_edit(doc, source, "Edit VRM spring structure", std::move(*work));
 }

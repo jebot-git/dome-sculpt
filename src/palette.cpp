@@ -539,6 +539,8 @@ void SpatialPalette::raster(const EditorState &s) {
   constexpr float pi = 3.14159265358979323846f;
   for (int i = 0; i < 12; ++i) {
     if ((s.menu_page == avatar_attachment_page || vrm_authoring_page(s.menu_page)) && !*labels[i]) continue;
+    if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings &&
+        s.vrm_spring_settings->selection().legacy) continue;
     if (s.menu_page == vrm_view_numbers_page && (i == 2 || i == 3) &&
         (!s.vrm_view_settings || !s.vrm_view_settings->supports_curve())) continue;
     float a = i * pi / 6;
@@ -553,7 +555,7 @@ void SpatialPalette::raster(const EditorState &s) {
       for (int c = 0; c < 3; ++c)
         label_color[c] = uint8_t((int(fg[c]) + bg[c]) / 2);
     std::string label = s.menu_page==11 && i==0 && s.can_attach_avatar_accessory ? "Attach to bone" : s.menu_page==14&&i==7&&detail::skin_binds_selection(s.skin_options.mode)&&s.selected_objects.size()>1 ? "Bind selected" : s.menu_page==27?rig_fit_tool_label(s.rig_fit.get(),i):s.menu_page==25?projection_tool_label(s.projection.get(),i):s.menu_page==19&&i==0 ? (s.polygon?"Resume editing":s.polygon_has_source?"Edit / original":s.polygon_requires_conversion?"Convert / source":"Start editing") : s.menu_page == 15 && i == 0 && s.sculpt_settings.mask_edit ? "Resume mask" : labels[i];
-    if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().collider())
+    if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().shape_editable())
       label = s.vrm_spring_settings->capsule() ? "Use sphere" : "Use capsule";
     if (s.menu_page == vrm_view_settings_page && s.vrm_view_settings && s.vrm_view_settings->legacy()) {
       if (i == 1) label = "Camera offset";

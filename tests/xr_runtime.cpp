@@ -165,14 +165,17 @@ int vrm_view_settings_sector() {
       legacy_view_fixture() ? legacy_view_sectors.at(index) : vrm_view_sectors.at(index);
 }
 constexpr std::array<int, 11> spring_settings_sectors{9, 9, 6, 3, 3, 5, 6, 5, 1, 7, 11};
+constexpr std::array<int, 11> legacy_spring_settings_sectors{9, 9, 6, 3, 5, 1, 1, 2, 2, 5, 11};
 bool spring_settings_click() {
-  const int last = spring_settings_mode() == "cancel" ? 50 : 74;
+  const int last = spring_settings_mode().ends_with("cancel") ? 50 : 74;
   return frame == 8 || (frame >= 14 && frame <= last && (frame - 14) % 6 == 0);
 }
 int spring_settings_sector() {
   if (frame < 12 || frame > 74 || (frame - 12) % 6 > 2) return -1;
-  if (spring_settings_mode() == "cancel" && frame >= 48) return frame <= 50 ? 8 : -1;
-  return spring_settings_sectors.at((frame - 12) / 6);
+  if (spring_settings_mode().ends_with("cancel") && frame >= 48) return frame <= 50 ? 8 : -1;
+  const auto &sectors = spring_settings_mode().starts_with("legacy-")
+      ? legacy_spring_settings_sectors : spring_settings_sectors;
+  return sectors.at((frame - 12) / 6);
 }
 // Navigate a real source fixture. The head picker starts at its first
 // eligible node, so skip ten and advance twice to select the spring root.

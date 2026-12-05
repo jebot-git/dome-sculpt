@@ -20,6 +20,7 @@ app, runtime, helper, source, output = (Path(arg).resolve() for arg in sys.argv[
 feature = sys.argv[6] if len(sys.argv) > 6 else 'settings'
 report_key, frames_to_render, opened_frame, edit_frame, closed_frame = {
     'settings': ('spring_settings', '86', '29', '47', '80'),
+    'legacy-spring': ('spring_settings', '86', '29', '47', '80'),
     'structure': ('spring_structure', '158', '29', '137', '152'),
     'constraint': ('constraint', '112', '29', '83', '106'),
     'view': ('vrm_view_settings', '166', '36', '137', '160'),
@@ -40,7 +41,8 @@ for mode in ('cancel', 'apply'):
             project = directory / 'working.dsculpt'
             project.write_bytes(source.read_bytes())
             original_stamp = project.stat().st_mtime_ns
-        replay_mode = {'legacy-view': 'legacy-', 'legacy-curve': 'legacy-curve-'}.get(feature, '') + mode
+        prefix = {'legacy-spring': 'legacy-', 'legacy-view': 'legacy-', 'legacy-curve': 'legacy-curve-'}.get(feature, '')
+        replay_mode = prefix + mode
         env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest),
                'DOME_XR_FIXTURE_' + report_key.upper(): replay_mode,
                'DOME_XR_FIXTURE_PBR_VIEW': '1',
@@ -63,6 +65,7 @@ for mode in ('cancel', 'apply'):
         if view_authoring:
             check(project.stat().st_mtime_ns != original_stamp and project.read_bytes() == source.read_bytes(),
                   'The draft Save action writes the unchanged accepted project')
+        if view_authoring or feature == 'legacy-spring':
             expected = source if mode == 'cancel' else Path(sys.argv[7]).resolve()
             check(saved.read_bytes() == expected.read_bytes(), mode + ' matches the native controller result byte for byte')
         elif mode == 'cancel':

@@ -33,7 +33,7 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
     const auto owner = input_.command_device();
     if (!instance || !source || owner < 1 || owner > state_.hands.size()) return;
     const auto springs = detail::effective_vrm_springs(scene_.group(instance), source->model);
-    const auto original = springs && springs->vrm1_source ? springs->vrm1_source
+    const auto original = springs && springs->source ? springs->source
         : std::make_shared<const nlohmann::json>(nlohmann::json{{"specVersion", "1.0"}});
     const auto view = std::make_shared<const detail::VrmSpringStructureView>(detail::VrmSpringStructureView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
@@ -53,7 +53,7 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
     const auto view = state_.vrm_spring_structure;
     apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
         "Edit VRM spring structure", [object = view->object, draft = view->draft](Scene &work, const auto &stop) {
-          detail::replace_vrm1_springs(work, object, *draft, stop);
+          detail::replace_vrm_springs(work, object, *draft, stop);
         });
     return;
   }

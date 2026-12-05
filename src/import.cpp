@@ -997,7 +997,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
           // Old creator archives can preserve an incomplete VRM0 extension.
           // Authorize playback independently from unrelated avatar fields.
           try {
-            detail::validate_vrm0_spring_metadata(vrm.at("secondaryAnimation"), d.nodes_count);
+            detail::validate_vrm0_spring_metadata(vrm.at("secondaryAnimation"), d.nodes_count, o.cancelled);
             legacy_springs = std::move(vrm.at("secondaryAnimation"));
           } catch (const std::invalid_argument &) {
             out.warnings.push_back("Stored VRM0 spring metadata is invalid for native playback");
@@ -1014,7 +1014,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
     metadata(d, out, b, o, legacy_hint);
   if (legacy_springs) {
     bool overlapping_groups = false;
-    vrm_spring_bone = detail::compile_vrm0_springs(*legacy_springs, out.nodes, o, &overlapping_groups);
+    vrm_spring_bone = detail::compile_vrm0_springs(std::move(*legacy_springs), out.nodes, o, &overlapping_groups);
     if (overlapping_groups)
       out.warnings.push_back("Overlapping VRM0 spring groups preview using the first group for each joint");
     if (vrm_spring_bone) out.avatar_version = ImportedAvatarVersion::Vrm0;

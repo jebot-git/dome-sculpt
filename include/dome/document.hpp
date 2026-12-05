@@ -202,7 +202,7 @@ struct EditorState {
   std::optional<VrmGazePreview> vrm_gaze;
   bool can_preview_vrm_gaze = false;
   bool avatar_read_only() const { return spring_preview_instance || vrm_visibility_instance || vrm_gaze; }
-  bool can_edit_vrm1_springs = false;
+  bool can_edit_vrm_spring_settings = false;
   bool can_edit_vrm1_spring_structure = false;
   bool can_edit_vrm_view = false;
   uint64_t spring_preview_instance = 0;

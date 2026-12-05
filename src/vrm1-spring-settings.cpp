@@ -23,17 +23,65 @@ constexpr std::array<SpringField, 7> collider_fields{{
     {"Tail Y (m)", "tail", .005, 0, -1e20, 1e20, 1},
     {"Tail Z (m)", "tail", .005, 0, -1e20, 1e20, 2},
 }};
+constexpr std::array<SpringField, 7> legacy_group_fields{{
+    {"Hit radius (m)", "hitRadius", .005, 0, 0}, {"Stiffness", "stiffiness", .1, 1, 0},
+    {"Drag", "dragForce", .05, .4, 0, 1}, {"Gravity power", "gravityPower", .05, 0, 0},
+    {"Gravity X", "gravityDir", .1, 0, -1e20, 1e20, 0, true},
+    {"Gravity Y", "gravityDir", .1, -1, -1e20, 1e20, 1, true},
+    {"Gravity Z", "gravityDir", .1, 0, -1e20, 1e20, 2, true},
+}};
+// Present offsets in the editor's coordinate system and keep the original Unity Z in the file.
+constexpr std::array<SpringField, 4> legacy_collider_fields{{
+    {"Offset X (m)", "offset", .005, 0, -1e20, 1e20, 0, true},
+    {"Offset Y (m)", "offset", .005, 0, -1e20, 1e20, 1, true},
+    {"Offset Z (m)", "offset", .005, 0, -1e20, 1e20, 2, true, -1},
+    {"Radius (m)", "radius", .005, 0, 0},
+}};
+constexpr std::array component_keys{"x", "y", "z"};
 constexpr double capsule_tail_length = .07;
 
 std::string node_label(const ImportedAsset &asset, size_t index) {
   const auto &name = asset.nodes.at(index).name;
   return name.empty() ? "Node " + std::to_string(index) : name + " [" + std::to_string(index) + "]";
 }
+
+template<class Value>
+Value &spring_entry(Value &extension, const SpringTarget &target) {
+  if (target.legacy) {
+    if (target.chain) return extension.at("boneGroups").at(*target.chain);
+    return extension.at("colliderGroups").at(target.collider_group).at("colliders").at(target.index);
+  }
+  if (target.chain) return extension.at("springs").at(*target.chain).at("joints").at(target.index);
+  return extension.at("colliders").at(target.index).at("shape");
+}
+
+void legacy_spring_targets(std::vector<SpringTarget> &out, const Json &extension,
+                           const ImportedAsset &asset) {
+  if (const auto groups = extension.find("boneGroups"); groups != extension.end()) {
+    for (size_t i = 0; i < groups->size(); ++i) {
+      const auto comment = groups->at(i).value("comment", std::string{});
+      auto name = "Bone group " + std::to_string(i + 1);
+      if (!comment.empty()) name += " · " + comment;
+      out.push_back({i, 0, std::move(name), true});
+    }
+  }
+  if (const auto groups = extension.find("colliderGroups"); groups != extension.end()) {
+    for (size_t i = 0; i < groups->size(); ++i) {
+      const auto &group = groups->at(i);
+      const auto node = node_label(asset, group.at("node").get<size_t>());
+      for (size_t j = 0; j < group.at("colliders").size(); ++j)
+        out.push_back({{}, j, "Sphere " + std::to_string(i + 1) + "." + std::to_string(j + 1) +
+            " · " + node, true, i});
+    }
+  }
+}
 }
 
 std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const ImportedAsset &asset) {
   std::vector<SpringTarget> out;
-  if (extension.contains("springs")) {
+  const bool legacy = asset.avatar_version == ImportedAvatarVersion::Vrm0;
+  if (legacy) legacy_spring_targets(out, extension, asset);
+  if (!legacy && extension.contains("springs")) {
     const auto &chains = extension.at("springs");
     for (size_t i = 0; i < chains.size(); ++i) {
       const auto &chain = chains.at(i);
@@ -45,7 +93,7 @@ std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const Import
         out.push_back({i, j, name + " · " + node_label(asset, joints[j].at("node").get<size_t>())});
     }
   }
-  if (extension.contains("colliders")) {
+  if (!legacy && extension.contains("colliders")) {
     const auto &colliders = extension.at("colliders");
     for (size_t i = 0; i < colliders.size(); ++i)
       out.push_back({{}, i, "Collider " + std::to_string(i + 1) + " · " +
@@ -57,23 +105,27 @@ std::vector<SpringTarget> vrm_spring_targets(const Json &extension, const Import
   return out;
 }
 
-std::span<const SpringField> vrm_spring_fields(bool collider, bool capsule) {
-  if (collider) return std::span(collider_fields).first(capsule ? collider_fields.size() : 4);
+std::span<const SpringField> vrm_spring_fields(const SpringTarget &target, bool capsule) {
+  if (target.legacy) {
+    if (target.collider()) return legacy_collider_fields;
+    return legacy_group_fields;
+  }
+  if (target.collider()) return std::span(collider_fields).first(capsule ? collider_fields.size() : 4);
   return joint_fields;
 }
 const Json &vrm_spring_entry(const Json &extension, const SpringTarget &target) {
-  if (target.chain) return extension.at("springs").at(*target.chain).at("joints").at(target.index);
-  return extension.at("colliders").at(target.index).at("shape");
+  return spring_entry(extension, target);
 }
 Json &vrm_spring_entry(Json &extension, const SpringTarget &target) {
-  if (target.chain) return extension.at("springs").at(*target.chain).at("joints").at(target.index);
-  return extension.at("colliders").at(target.index).at("shape");
+  return spring_entry(extension, target);
 }
 const char *vrm_collider_shape_key(bool capsule) { return capsule ? "capsule" : "sphere"; }
 
 double vrm_spring_field_value(const Json &data, const SpringField &field) {
   const auto found = data.find(field.key);
   if (found == data.end()) return field.fallback;
+  if (field.named_components)
+    return field.sign * found->value(component_keys.at(field.component), 0.);
   return (field.component < 0 ? *found : found->at(field.component)).get<double>();
 }
 void set_vrm_spring_field(Json &data, const SpringField &field, double value) {
@@ -81,6 +133,13 @@ void set_vrm_spring_field(Json &data, const SpringField &field, double value) {
     throw std::invalid_argument(std::string("Invalid value for ") + field.label);
   if (value == vrm_spring_field_value(data, field)) return;
   if (field.component < 0) data[field.key] = value;
+  else if (field.named_components) {
+    if (!data.contains(field.key)) {
+      data[field.key] = Json::object();
+      if (std::string_view(field.key) == "gravityDir") data[field.key]["y"] = -1;
+    }
+    data[field.key][component_keys.at(field.component)] = field.sign * value;
+  }
   else {
     if (!data.contains(field.key)) data[field.key] = Json::array({0, -1, 0});
     data[field.key][field.component] = value;
@@ -105,15 +164,15 @@ bool SpringTargetEdit::empty() const {
 bool VrmSpringSettingsView::capsule() const {
   const auto edit = changes.find(target);
   if (edit != changes.end() && edit->second.capsule) return *edit->second.capsule;
-  return selection().collider() && vrm_spring_entry(*original, selection()).contains("capsule");
+  return selection().shape_editable() && vrm_spring_entry(*original, selection()).contains("capsule");
 }
 std::span<const SpringField> VrmSpringSettingsView::fields() const {
-  return vrm_spring_fields(selection().collider(), capsule());
+  return vrm_spring_fields(selection(), capsule());
 }
 double VrmSpringSettingsView::default_value(size_t index) const {
   const auto &entry = vrm_spring_entry(*original, selection());
   const auto &field_info = fields()[index];
-  if (!selection().collider()) return vrm_spring_field_value(entry, field_info);
+  if (!selection().shape_editable()) return vrm_spring_field_value(entry, field_info);
   if (index >= 4 && !entry.contains("capsule"))
     return value(index - 4) + (index == 5 ? capsule_tail_length : 0.);
   return vrm_spring_field_value(entry.at(vrm_collider_shape_key(entry.contains("capsule"))), field_info);
@@ -136,7 +195,7 @@ void VrmSpringSettingsView::adjust(bool increase) {
   if (edit.empty()) changes.erase(target);
 }
 void VrmSpringSettingsView::toggle_shape() {
-  if (!selection().collider()) return;
+  if (!selection().shape_editable()) return;
   const bool next = !capsule();
   const bool source_capsule = vrm_spring_entry(*original, selection()).contains("capsule");
   auto &edit = changes[target];
@@ -153,9 +212,10 @@ Json VrmSpringSettingsView::applied(const std::function<bool()> &cancelled) cons
     if (cancelled && cancelled()) throw std::runtime_error("VRM spring edit cancelled");
     const auto &target = catalog->at(index);
     auto &entry = vrm_spring_entry(result, target);
-    if (!target.collider()) {
-      for (size_t i = 0; i < edit.values.size(); ++i)
-        if (edit.values[i]) set_vrm_spring_field(entry, joint_fields[i], *edit.values[i]);
+    if (!target.shape_editable()) {
+      const auto fields = vrm_spring_fields(target, false);
+      for (size_t i = 0; i < fields.size(); ++i)
+        if (edit.values[i]) set_vrm_spring_field(entry, fields[i], *edit.values[i]);
       continue;
     }
     auto &current = entry.at(vrm_collider_shape_key(entry.contains("capsule")));

@@ -2,11 +2,18 @@
 #include "dome/document.hpp"
 #include "dome/creation.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/native-authoring.hpp"
 #include "dome/rig-edit.hpp"
+#include "dome/vrm.hpp"
+#include "emission-package.hpp"
 #include "vrm-derivative-fixture.hpp"
 #include "vrm-spring-data.hpp"
 #include "vrm-spring-preview.hpp"
+#include "vrm1-spring-edit.hpp"
+#include "vrm1-spring-settings.hpp"
+#include "vrm1-view-edit.hpp"
 #include <iostream>
+#include <numbers>
 #include <thread>
 
 namespace {
@@ -23,6 +30,190 @@ std::vector<uint8_t> bytes(const std::filesystem::path &path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) throw std::runtime_error("Can't read VRM0 spring fixture");
   return {std::istreambuf_iterator<char>(input), {}};
+}
+
+void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::path &out) {
+  vrm_derivative_fixture::Source source(original);
+  auto &spring = source.json.at("extensions").at("VRM").at("secondaryAnimation");
+  auto &first_group = spring.at("boneGroups").at(0);
+  first_group["stiffiness"] = .23563400819251;
+  first_group["gravityPower"] = .62;
+  first_group["gravityDir"] = {{"y", -.66}, {"z", .27}, {"extras", {{"artist", "gravity"}}}};
+  auto &first_sphere = spring.at("colliderGroups").at(0).at("colliders").at(0);
+  first_sphere.at("offset")["z"] = .008;
+  first_sphere["extras"] = {{"artist", "collider"}};
+  spring["extras"] = {{"artist", "spring physics"}};
+  const auto input = out / "source.vrm";
+  auto imported = source.import(input);
+  const auto object = imported.objects.front();
+  imported.scene.select(object);
+  const auto instance = vrm_derivative_fixture::root(imported);
+  const auto save_isolated = [&](Scene scene, const char *path) {
+    for (const auto id : imported.objects)
+      if (id != object) scene.object(id).visible = false;
+    scene.save(out / path);
+  };
+  save_isolated(imported.scene.snapshot(), "xr-original.dsculpt");
+  Document doc;
+  doc.replace(std::move(imported.scene));
+  const auto ready = [&] {
+    return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty();
+  };
+  check(ready() && doc.frame().state->can_edit_vrm_spring_settings &&
+        !doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_preview_springs,
+        "Imported legacy groups enable settings and preview");
+  const auto authored = doc.copy_scene();
+  const auto before = authored.encode();
+  doc.save_async(out / "original.dsculpt").get();
+
+  const auto &asset = *authored.object(object).appearance->asset;
+  const auto catalog = detail::vrm_spring_targets(spring, asset);
+  check(catalog.size() >= 3 && catalog[0].chain == 0 && catalog[1].chain == 1 &&
+        catalog[2].collider() && !catalog[2].shape_editable(),
+        "The original source order exposes two bone groups and individual spheres");
+  auto defaults = Json::object();
+  const auto fields = detail::vrm_spring_fields(catalog[0], false);
+  check(detail::vrm_spring_field_value(defaults, fields[2]) == .4 &&
+        detail::vrm_spring_field_value(defaults, fields[5]) == -1,
+        "Legacy drag and absent gravity use the solver defaults");
+  detail::set_vrm_spring_field(defaults, fields[4], .27);
+  check(defaults.at("gravityDir") == Json{{"x", .27}, {"y", -1}},
+        "Entering one component of an absent gravity vector preserves its default Y");
+  auto partial = first_group;
+  detail::set_vrm_spring_field(partial, fields[4], .25);
+  check(partial.at("gravityDir").at("extras") == first_group.at("gravityDir").at("extras") &&
+        detail::vrm_spring_field_value(first_group, fields[4]) == 0 &&
+        partial.at("gravityDir").at("z") == first_group.at("gravityDir").at("z"),
+        "Editing a named component preserves other axes and source extensions");
+
+  SpatialFrame frame;
+  frame.focused = frame.head_valid = true;
+  frame.head.position = {0, 1.6f, 0};
+  auto &hand = frame.hands[1];
+  hand.tracked.valid = true;
+  hand.tracked.grip.position = {0, 1.48f, -.5f};
+  const auto send = [&](float x = 0, float y = 0, bool clicked = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    hand.x = x;
+    hand.y = y;
+    hand.joystick = clicked;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("Legacy spring controller input timed out");
+  };
+  const auto sector = [&](int index) {
+    const auto angle = index * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle), std::sin(angle));
+    send(std::cos(angle), std::sin(angle), true);
+    send();
+  };
+  const auto stage = [&] {
+    send(); send(0, 0, true); send(); sector(9); sector(9); sector(6);
+    check(doc.frame().state->vrm_spring_settings && doc.frame().state->menu_index == 8,
+          "The OpenXR spring settings page opens with Cancel selected");
+    for (const auto index : {3, 5, 1, 1, 2, 2, 5}) sector(index);
+    const auto view = doc.frame().state->vrm_spring_settings;
+    check(view && view->selection().legacy && view->selection().collider() && view->field == 2 &&
+          !doc.frame().state->menu_enabled[7] && view->changes.size() == 2,
+          "Controller changes stage group stiffness and sphere offset with shape switching unavailable");
+  };
+  stage();
+  const auto during = out / "during-draft.dsculpt";
+  doc.save_async(during).get();
+  check(bytes(during) == bytes(out / "original.dsculpt"), "Save during the draft preserves the original project");
+  sector(8);
+  check(doc.copy_scene().encode() == before && !doc.frame().state->vrm_spring_settings,
+        "Cancel closes the draft and keeps the original scene exact");
+  stage();
+  frame.focused = false;
+  send();
+  check(doc.copy_scene().encode() == before && !doc.frame().state->vrm_spring_settings,
+        "Focus loss discards the legacy draft");
+  frame.focused = true;
+  stage();
+  const auto accepted = doc.frame().state->vrm_spring_settings->applied({});
+  sector(11);
+  const auto project = out / "accepted.dsculpt";
+  doc.save_async(project).get();
+  check(ready(), "The asset worker publishes legacy settings before ordered Save");
+  const auto authored_edit = doc.copy_scene();
+  const auto encoded = authored_edit.encode();
+  const auto reopened = Scene::load(project);
+  const auto &edit = *reopened.group(instance).vrm_springs;
+  const auto expected_stiffness = first_group.at("stiffiness").get<double>() + .1;
+  auto expected = spring;
+  expected["boneGroups"][0]["stiffiness"] = expected_stiffness;
+  expected["colliderGroups"][0]["colliders"][0]["offset"]["z"] = -(-.008 + .005);
+  check(accepted == expected && *edit.springs->source == expected && reopened.encode() == encoded &&
+        encoded.at("version") == detail::vrm0_spring_scene_version && encoded.at("payload") == before &&
+        *edit.model->original_bytes == bytes(input),
+        "Cold Open preserves exact untouched metadata and the original source container");
+  check(edit.springs->chains.front().segments.front().head.stiffness == float(expected_stiffness) &&
+        std::abs(edit.springs->colliders.front().offset.z - (-.003f)) < 1e-8f,
+        "The preview compiler consumes authored stiffness and converts the edited Unity offset");
+  save_isolated(reopened.snapshot(), "xr-accepted.dsculpt");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == before &&
+        doc.redo() && ready() && doc.copy_scene().encode() == encoded,
+        "One Undo and Redo move between exact accepted projects");
+
+  auto nested = reopened.snapshot();
+  auto camera = *asset.vrm_view;
+  camera.at("firstPerson")["firstPersonBoneOffset"]["y"] = .031;
+  detail::replace_vrm_view(nested, object, camera);
+  const auto both = nested.encode();
+  check(both.at("payload").at("version") == detail::vrm_view_scene_version &&
+        Scene::decode(both).encode() == both &&
+        detail::scene_without_vrm_edit_envelopes(both) == before,
+        "Legacy spring and camera edits compose around the same original native payload");
+  auto wrong_version = encoded;
+  wrong_version["version"] = detail::vrm1_spring_scene_version;
+  bool rejected = false;
+  try { Scene::decode(wrong_version); }
+  catch (const std::invalid_argument &) { rejected = true; }
+  check(rejected, "A native spring record must match the imported VRM version");
+
+  const auto live = [&](const Scene &scene) {
+    detail::VrmSpringScenePreview playback;
+    std::optional<Scene> value;
+    for (int i = 0; i < 10; ++i)
+      value = detail::vrm_spring_preview(scene, playback, dt, {}, instance);
+    if (!value) throw std::runtime_error("Legacy spring preview did not publish");
+    std::vector<std::vector<RigMatrix>> poses;
+    for (const auto id : imported.objects) {
+      const auto &deformation = value->object(id).deformation;
+      if (deformation && deformation->skeleton)
+        poses.push_back(deformation->skeleton->local_matrices(deformation->pose));
+    }
+    return poses;
+  };
+  check(live(authored) != live(reopened), "The shared pose preview evaluates the accepted legacy spring settings");
+
+  const auto subset = detail::emission_export_subset(reopened, imported.objects).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto path = out / (editable ? "edited-editable.vrm" : "edited-standard.vrm");
+    doc.export_asset(path, format).get();
+    const auto result = bytes(path);
+    const vrm_derivative_fixture::Source portable(result);
+    const auto &j = portable.json;
+    const auto &vrm = j.at("extensions").at("VRM");
+    Vrm0Metadata::parse(vrm, j.at("nodes").size(), j.at("meshes").size(),
+                       j.at("textures").size(), j.at("materials").size());
+    const auto &values = vrm.at("secondaryAnimation");
+    const auto &exported_sphere = values.at("colliderGroups").at(0).at("colliders").at(0);
+    check(values.at("boneGroups").at(0).at("stiffiness") == expected_stiffness &&
+          std::abs(exported_sphere.at("offset").at("z").get<double>() - .003) < 1e-8 &&
+          exported_sphere.at("extras") == first_sphere.at("extras") && values.at("extras") == spring.at("extras"),
+          "Portable VRM carries legacy group and sphere settings and opaque metadata");
+    if (editable) {
+      const auto native = extract_native_authoring(result);
+      check(native && native->encode() == subset, "Editable VRM restores the accepted native avatar subset");
+    }
+  }
+  doc.edit_scene("Restore VRM springs", [object](Scene &work, const auto &stop) {
+    detail::replace_vrm_springs(work, object, nullptr, stop);
+  });
+  check(ready() && doc.copy_scene().encode() == before, "Restore original retires the legacy authoring record");
 }
 
 Json exercise(const std::vector<uint8_t> &original, const std::filesystem::path &out,
@@ -265,6 +456,10 @@ void exercise_creator(const std::filesystem::path &out) {
 }
 
 int main(int argc, char **argv) try {
+  if (argc == 4 && std::string_view(argv[1]) == "--edit") {
+    exercise_edit(bytes(argv[2]), argv[3]);
+    return 0;
+  }
   if (argc != 3) return 2;
   const std::filesystem::path out(argv[2]);
   if (std::string_view(argv[1]) == "--creator") {

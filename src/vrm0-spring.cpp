@@ -11,10 +11,9 @@ Vec3 components(const nlohmann::json &value) {
 }
 
 std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
-    const nlohmann::json &spring, std::span<const ImportedNode> nodes, const ImportLimits &limits,
+    nlohmann::json spring, std::span<const ImportedNode> nodes, const ImportLimits &limits,
     bool *overlapping_groups) {
   if (overlapping_groups) *overlapping_groups = false;
-  if (!spring.contains("boneGroups") || spring["boneGroups"].empty()) return {};
   auto result = std::make_shared<ImportedVrmSpringBone>();
   size_t work = 0;
   const auto tick = [&] {
@@ -42,10 +41,11 @@ std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
   std::vector<int> owners(nodes.size(), -1);
   std::vector<uint32_t> pending;
   bool overlaps = false;
-  const auto &groups = spring.at("boneGroups");
-  for (size_t group_id = 0; group_id < groups.size(); ++group_id) {
+  const auto found_groups = spring.find("boneGroups");
+  const size_t group_count = found_groups == spring.end() ? 0 : found_groups->size();
+  for (size_t group_id = 0; group_id < group_count; ++group_id) {
     tick();
-    const auto &record = groups[group_id];
+    const auto &record = found_groups->at(group_id);
     if (!record.contains("bones") || record["bones"].empty()) continue;
     ImportedVrmSpringChain chain;
     const int center = record.value("center", -1);
@@ -81,6 +81,7 @@ std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
   if (limits.cancelled && limits.cancelled())
     throw std::runtime_error("VRM0 spring metadata compilation cancelled");
   if (overlapping_groups) *overlapping_groups = overlaps;
-  return result->chains.empty() ? nullptr : result;
+  result->source = std::make_shared<const nlohmann::json>(std::move(spring));
+  return result;
 }
 }

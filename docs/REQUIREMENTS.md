@@ -4614,6 +4614,14 @@ editing during playback and wider device qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 [Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
 
+Desktop and OpenXR spring settings edit existing VRM 0.0 bone-group stiffness,
+drag, gravity and hit radius, and individual sphere offsets and radii. The
+instance keeps its original source bytes and untouched metadata. One Undo
+restores the previous settings. Ordered Save, reopen, detached playback and both
+VRM export modes use the accepted values. Legacy structure authoring and physical
+headset tests remain open.
+[Legacy spring authoring evidence](validation/vrm0-spring-edit-20261205.json)
+
 The desktop VRM 1.0 spring editor changes existing joint parameters and sphere
 or capsule geometry. Ordered Save, reopen, Undo and Restore original preserve
 the original instance, skin, mesh and paint. Both export modes remap the edited
@@ -4625,7 +4633,7 @@ Desktop structure authoring builds VRM 1.0 chains from original node paths,
 supports individual joint insertion and removal, and assigns the evaluation
 center, collider attachments, groups and memberships. Authored groups leave no
 dangling reference after deleting a collider or group. New graphs save and
-export on avatars with no original spring extension. Legacy authoring,
+export on avatars with no original spring extension. Legacy structure authoring,
 creating new endpoint nodes, and cross-runtime behavior for cyclic collider
 dependencies remain open.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)

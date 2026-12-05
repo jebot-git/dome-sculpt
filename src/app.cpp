@@ -930,7 +930,7 @@ struct App {
     enable("&Scene/Rig and shapekeys...", !modal && !s->asset_busy &&
            s->mesh_active && bool(s->deformation) && active != s->objects.end() &&
            active->editable);
-    enable("&Scene/VRM spring settings...", !modal && s->can_edit_vrm1_springs);
+    enable("&Scene/VRM spring settings...", !modal && s->can_edit_vrm_spring_settings);
     enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm1_spring_structure);
     enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm1_spring_structure);
     enable("&Scene/VRM first-person and look-at...", !modal && s->can_edit_vrm_view);
@@ -1831,7 +1831,7 @@ int main(int argc, char **argv) try {
       return result;
     };
     auto objects = nlohmann::json::array();
-    const auto &base = detail::scene_without_vrm1_edit_envelope(encoded);
+    const auto &base = detail::scene_without_vrm_edit_envelopes(encoded);
     const auto &payload = base.contains("payload") ? base.at("payload") : base;
     for (auto value : payload.at("objects")) {
       bool visible = value.at("visible");

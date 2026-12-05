@@ -220,7 +220,7 @@ void validate_springs(const J &spring, const std::vector<int> &p,
         node = size_t(p[node]);
       }
     }
-  if (typed_springs) typed_springs->vrm1_source = std::make_shared<const J>(spring);
+  if (typed_springs) typed_springs->source = std::make_shared<const J>(spring);
 }
 void validate_view_fields(const J &vrm, size_t node_count, const auto &has_mesh, bool strict_angles,
                           const std::function<bool()> &cancelled) {

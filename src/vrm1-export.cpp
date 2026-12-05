@@ -290,9 +290,9 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
   const auto &origin = *source_part->appearance;
   const auto &asset = *origin.asset;
   std::optional<J> metadata_overlay;
-  if (const auto edit = vrm1_export_spring_edit(*source_part, origin)) {
+  if (const auto edit = vrm_export_spring_edit(*source_part, origin)) {
     metadata_overlay.emplace(authored_file);
-    metadata_overlay->at("extensions")["VRMC_springBone"] = *edit->vrm1_source;
+    metadata_overlay->at("extensions")["VRMC_springBone"] = *edit->source;
     auto &extensions = (*metadata_overlay)["extensionsUsed"];
     if (std::ranges::find(extensions, "VRMC_springBone") == extensions.end())
       extensions.push_back("VRMC_springBone");

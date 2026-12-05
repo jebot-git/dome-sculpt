@@ -23,15 +23,20 @@ struct SpringField {
   double minimum = -1e20;
   double maximum = 1e20;
   int component = -1;
+  bool named_components = false;
+  double sign = 1;
 };
 struct SpringTarget {
   std::optional<size_t> chain;
   size_t index;
   std::string label;
+  bool legacy = false;
+  size_t collider_group = 0;
   bool collider() const { return !chain; }
+  bool shape_editable() const { return collider() && !legacy; }
 };
 std::vector<SpringTarget> vrm_spring_targets(const nlohmann::json &, const ImportedAsset &);
-std::span<const SpringField> vrm_spring_fields(bool collider, bool capsule);
+std::span<const SpringField> vrm_spring_fields(const SpringTarget &, bool capsule);
 const nlohmann::json &vrm_spring_entry(const nlohmann::json &, const SpringTarget &);
 nlohmann::json &vrm_spring_entry(nlohmann::json &, const SpringTarget &);
 const char *vrm_collider_shape_key(bool capsule);
