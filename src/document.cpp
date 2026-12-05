@@ -41,6 +41,7 @@
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-spring-preview.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -626,6 +627,17 @@ void Document::publish_locked(bool force,bool checkpoint) {
     last_paint_ = paint_revision;
     ++state_.revision;
   }
+  const bool spring_idle = !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
+      !state_.weights.enabled && !state_.polygon && !state_.cut && !state_.retopology && !uv_ &&
+      !state_.expressions && !state_.rig_fit && !state_.avatar_attachment && !import_view_ &&
+      !state_.object_grabbing && !control_before_ && (!state_.projection || !state_.projection->placing);
+  const auto spring_instance = spring_idle ? detail::vrm1_spring_instance(scene_, active) : 0;
+  state_.can_preview_springs = bool(spring_instance);
+  if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
+    if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
+    state_.spring_preview_instance = 0;
+    ++state_.view_epoch;
+  }
   if(state_.expressions&&!expression_source_matches_locked()){
     if(state_.view_epoch==UINT64_MAX)throw std::overflow_error("Expression view identity exhausted");
     state_.expressions.reset();++state_.view_epoch;
@@ -851,7 +863,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.menu_enabled[i] = parameter ? parameter_enabled_locked(*parameter)
                              : command ? command_enabled_locked(*command)
                                        : true;
-    if(state_.menu_page==26&&i>3&&i!=8)state_.menu_enabled[i]=false;
+    if(state_.menu_page==26&&i>=4&&i!=5&&i!=8)state_.menu_enabled[i]=false;
     if (state_.menu_page == 11 && i == 0 && state_.can_attach_avatar_accessory)
       state_.menu_enabled[i] = avatar_attachment_command_enabled_locked(SpatialCommand::AttachBoneBegin);
     if (state_.menu_page == avatar_attachment_page && !command)
@@ -873,6 +885,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     mesh_job->pbr_view=state_.pbr_view;
     mesh_job->view_epoch=state_.view_epoch;
     mesh_job->expressions=state_.expressions;
+    mesh_job->spring_preview_instance=state_.spring_preview_instance;
     if(state_.retopology&&active.retopology){
       mesh_job->scene.object(active.id).visible=false;
       mesh_job->scene.object(active.retopology->source).visible=true;
@@ -1822,6 +1835,11 @@ void Document::input_loop() {
     input_changed_.notify_all();
   }
 }
+void Document::toggle_vrm_springs() {
+  std::lock_guard lock(model_mutex_);
+  command_locked(SpatialCommand::PreviewVrmSprings);
+}
+
 void Document::mesh_loop() {
   // Verified numerical bounds can follow immutable owners through history.
   // Weak references let discarded geometry and images retire normally.
@@ -1861,22 +1879,48 @@ void Document::mesh_loop() {
   const auto weight_ended=[&]{
     return weight_preview&&weight_stamp.gesture!=weight_epoch_.load();
   };
+  detail::Vrm1SpringScenePreview springs;
+  std::optional<MeshJob> spring_frame;
+  std::chrono::steady_clock::time_point next_spring_frame;
+  constexpr auto spring_interval = std::chrono::duration<double>(1. / 30.);
   while (!stopping_) {
-    std::optional<MeshJob> job;
+    std::optional<MeshJob> queued;
+    bool playback_due = false;
     {
       std::unique_lock lock(mesh_mutex_);
-      mesh_changed_.wait(
-          lock, [&] { return stopping_ || pending_mesh_.has_value() || weight_ended(); });
+      auto ready = [&] { return stopping_ || pending_mesh_.has_value() || weight_ended(); };
+      if (spring_frame) mesh_changed_.wait_until(lock, next_spring_frame, ready);
+      else mesh_changed_.wait(lock, ready);
       if (stopping_)
         break;
-      job = std::move(pending_mesh_);
-      pending_mesh_.reset();
+      if (pending_mesh_) {
+        queued = std::move(pending_mesh_);
+        pending_mesh_.reset();
+      } else if (spring_frame && std::chrono::steady_clock::now() >= next_spring_frame) {
+        playback_due = true;
+      }
     }
+    if (queued) {
+      if (queued->spring_preview_instance) {
+        if (!spring_frame || spring_frame->generation != queued->generation ||
+            spring_frame->view_epoch != queued->view_epoch) springs.clear();
+        spring_frame = std::move(queued);
+        queued.reset();
+        playback_due = true;
+      } else {
+        springs.clear();
+        spring_frame.reset();
+      }
+    }
+    auto *job = playback_due ? &*spring_frame : queued ? &*queued : nullptr;
     if(weight_ended()||!job||!job->weight_gesture){
       weight_preview.reset();
       weight_stamp={};
     }
     if(!job)continue;
+    if (job->spring_preview_instance)
+      next_spring_frame = std::chrono::steady_clock::now() +
+          std::chrono::duration_cast<std::chrono::steady_clock::duration>(spring_interval);
     auto cancelled = [&] {
       auto state = published_.load();
       return stopping_.load() || state->generation != job->generation || state->revision != job->revision || state->pbr_view!=job->pbr_view || state->view_epoch!=job->view_epoch ||
@@ -1920,7 +1964,10 @@ void Document::mesh_loop() {
         std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[&](const auto &o){return o.visible&&job->scene.has_affine_placement(o.id);});
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
-      const auto constraint_preview = detail::vrm1_constraint_preview(job->scene, cancelled);
+      const auto constraint_preview = job->spring_preview_instance
+          ? detail::vrm1_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
+                                      job->spring_preview_instance)
+          : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
       auto sculpt_preview=detail::SculptSceneChunks::capture(render_scene,
           {job->generation,job->revision,job->view_epoch,job->sculpt_mask_view,wants_query},
@@ -2253,6 +2300,8 @@ void Document::mesh_loop() {
       if (!cancelled()) {
         std::lock_guard lock(model_mutex_);
         if (cancelled()) continue;
+        if (job->spring_preview_instance)
+          command_locked(SpatialCommand::PreviewVrmSprings);
         if(job->expressions&&state_.expressions&&state_.expressions->request==job->expressions->request){
           auto failed=expression_result?expression_result:std::make_shared<VrmExpressionView>(*state_.expressions);
           failed->selected=state_.expressions->selected;failed->ready=false;failed->error=e.what();state_.expressions=std::move(failed);
@@ -3340,6 +3389,11 @@ void Document::control_event_locked(VrControlEvent event) {
 }
 
 bool Document::command_enabled_locked(SpatialCommand command) const {
+  if (command == SpatialCommand::PreviewVrmSprings)
+    return state_.spring_preview_instance || (state_.can_preview_springs && !navigation_.grabbing());
+  if (state_.spring_preview_instance && command != SpatialCommand::CancelWork &&
+      command != SpatialCommand::Center && command != SpatialCommand::Save && !preview_command(command))
+    return false;
   if (avatar_attachment_command(command)) return avatar_attachment_command_enabled_locked(command);
   if (state_.avatar_attachment && (command == SpatialCommand::Undo || command == SpatialCommand::Redo)) return false;
   if(command==SpatialCommand::BlurColorLayer){
@@ -3362,7 +3416,7 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if(preview_command(command))return !action_active_locked()&&!state_.object_grabbing&&!navigation_.grabbing()&&!control_before_&&(!state_.projection||!state_.projection->placing)&&(!state_.rig_fit||!state_.rig_fit->placing);
   if(command==SpatialCommand::Save&&state_.asset_busy)return state_.can_save_after_asset;
   if(command==SpatialCommand::CancelWork)
-    return bool(state_.expressions) || (state_.asset_busy && asset_status().cancellable) ||
+    return state_.spring_preview_instance || bool(state_.expressions) || (state_.asset_busy && asset_status().cancellable) ||
       (projection_load_&&!projection_load_->done.load()&&!projection_load_->cancelled.load()) ||
       std::any_of(exports_.begin(),exports_.end(),[](const auto &work){return work && work->cancellable();});
   if(command==SpatialCommand::SelectionMode||command==SpatialCommand::SelectionFocus)return selection_ready_locked();
@@ -3576,6 +3630,22 @@ void Document::sculpt_command(SpatialCommand command) {
   if(published_.load()==publication)publish_locked();
 }
 void Document::command_locked(SpatialCommand command) {
+  if (command == SpatialCommand::PreviewVrmSprings ||
+      (state_.spring_preview_instance && command == SpatialCommand::CancelWork)) {
+    if (!command_enabled_locked(command)) return;
+    Transaction transaction(*this);
+    if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
+    state_.spring_preview_instance = state_.spring_preview_instance
+        ? 0 : detail::vrm1_spring_instance(scene_, scene_.active());
+    state_.selection_release.fill(true);
+    ++state_.view_epoch;
+    state_.error.clear();
+    state_.message = state_.spring_preview_instance ? "VRM spring preview" : "VRM spring preview stopped";
+    publish_locked(false, false);
+    transaction.commit(false);
+    return;
+  }
+  if (state_.spring_preview_instance && !command_enabled_locked(command)) return;
   if(command==SpatialCommand::BlurColorLayer){if(command_enabled_locked(command)){PaintBlurOptions options;options.strength=state_.paint.flow;queue_blur_color_locked(options);}return;}
   if(texture_set_command(command)){texture_set_command_locked(command);return;}
   if(expression_command(command)){expression_command_locked(command);return;}

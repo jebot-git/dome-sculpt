@@ -187,6 +187,8 @@ struct EditorState {
   // Ephemeral preview policy. Authored materials remain the default.
   bool pbr_view = false;
   bool can_preview = true;
+  bool can_preview_springs = false;
+  uint64_t spring_preview_instance = 0;
   uint64_t view_epoch = 1;
   std::shared_ptr<const RigFitView> rig_fit;
   std::shared_ptr<const VrmExpressionView> expressions;
@@ -341,6 +343,7 @@ public:
                   int opacity);
   void shading(bool toon);
   void authored_shading();
+  void toggle_vrm_springs();
   bool can_preview_expressions() const;
   void begin_expression_preview();
   void configure_expression_preview(size_t entry,float weight,uint64_t session,AssetSource expected={});
@@ -792,6 +795,7 @@ private:
     bool pbr_view = false;
     uint64_t view_epoch = 0;
     std::shared_ptr<const VrmExpressionView> expressions;
+    uint64_t spring_preview_instance = 0;
   };
   mutable std::mutex mesh_mutex_;
   mutable std::condition_variable mesh_changed_;

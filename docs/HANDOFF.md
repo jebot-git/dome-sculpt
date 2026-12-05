@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-12-04
+# Dome Sculpt current handoff — 2026-12-05
 
 The full production goal remains open. The Nov18
 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -10,7 +10,17 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Current stage — November 27–December 4
+## Current stage — November 27–December 5
+
+The desktop View menu and XR Material View palette can play and stop
+imported VRM 1.0 springs for the selected avatar. The mesh worker resolves
+the original constraint pose before stepping spring chains with world or
+center-relative history and sphere or capsule contacts. The detached GPU
+skin and rigid attachments move together. Save preserves the authored
+project during playback, and stopping restores the authored view and
+editing. Spring and collider authoring, VRM 0.0 native playback and broader
+avatar and headset qualification remain open.
+[Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 
 Native VRM 1.0 preview now evaluates imported roll, aim and rotation
 constraints in original-node dependency order. The shared mesh worker
@@ -18,7 +28,7 @@ uses the detached result for GPU skinning, rigid descendants, normals and
 picking. Texture painting and skin weighting use the same evaluated contact
 geometry. Ordered Save and Undo keep the authored transforms, original
 bytes and paint exact. Three-vrm independently matches the driven node
-matrices. Native spring simulation and constraint authoring remain open.
+matrices. Constraint authoring remains open.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
 
 Bake donors, recipients and explicit cages now use the displayed VRM 1.0
@@ -37,8 +47,7 @@ look-at offset use those units. Draft and saved projects retain their original
 authoring data, and Editable VRM reopens that data exactly. Three-vrm
 reproduces spring, collider and all three constraint behaviors at both
 tested sizes. Nested DomeD and synthetic OpenXR export the same files as
-the Document worker. Reflected or nonuniform physics placement and native
-spring simulation remain open.
+the Document worker. Reflected and nonuniform physics placement remain open.
 [VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
 
 Dome Sculpt now requires hardware OpenGL and an available GPU for the

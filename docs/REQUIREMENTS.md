@@ -4505,7 +4505,7 @@ The native VRM 1.0 viewport evaluates imported roll, aim and rotation
 constraints from the authenticated source instance. GPU skinning, picking,
 texture paint and weight brushes use the resulting pose. The editable pose
 and immutable original graph keep their authority through Save, Open and
-Undo. Constraint and spring authoring and native spring simulation remain open.
+Undo. Constraint authoring remains open.
 [Native VRM node constraint evidence](validation/vrm1-constraint-preview-20261204.json)
 
 Projected Bake uses evaluated constraint geometry for eligible donors,
@@ -4520,9 +4520,17 @@ Standard and Editable VRM 1.0 now carry spring bones and node constraints
 through positive uniform avatar resizing. The detached exporter changes
 portable model units and retains the original authoring state. Independent
 geometry, spring and collider playback, schema validation and both frontend
-export paths pass. Native spring preview, reauthoring after rest
-changes, and reflected or nonuniform physics placement remain open.
+export paths pass. Reauthoring after rest changes and reflected or
+nonuniform physics placement remain open.
 [VRM physics scale evidence](validation/vrm1-physics-scale-20261204.json)
+
+Native VRM 1.0 spring playback resolves imported joints, center frames,
+sphere and capsule colliders alongside original node constraints. DomeD
+universal-menu and spatial-palette controls preview the selected avatar
+through the mesh worker. The preview keeps the original project and
+export state exact. Collider and chain authoring, live rig editing during
+playback, native VRM 0.0 simulation and wider device qualification remain open.
+[Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
 
 1. Integrate the existing import/retopology/rig/deformation kernels into complete
    desktop/XR workflows and continue remeshing/baking, masks/symmetry/resolution,

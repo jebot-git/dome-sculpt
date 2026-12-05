@@ -3,6 +3,7 @@
 #include "mesh.hpp"
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 namespace dome {
@@ -103,6 +104,7 @@ struct ImportedAnimationDiagnostic {
   std::string name;
   size_t channels = 0, samplers = 0;
 };
+struct ImportedVrmSpringBone;
 struct ImportedVrmConstraint {
   enum class Kind : uint8_t { Roll, Aim, Rotation };
   uint32_t destination, source;
@@ -149,6 +151,7 @@ struct ImportedAsset {
   // Replayed from immutable bytes; extensions_used remains the authored list.
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
   std::vector<ImportedVrmConstraint> vrm_constraints;
+  std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
 };
 // OBJ concave polygons are ear-clipped. Default static glTF import explicitly
 // rejects skins/morphs. PreserveGltf retains node/skin/morph authoring payload

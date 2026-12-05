@@ -21,6 +21,8 @@
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-spring-preview.hpp"
+#include "vrm1-spring-data.hpp"
 #include "source-skin-world.hpp"
 #include "native-paint-sampling.hpp"
 #include <fstream>
@@ -413,6 +415,195 @@ void independent(const Scene &scene, const std::filesystem::path &output,
   check(emitted["extensions"]["VRMC_vrm"]["specVersion"] == "1.0" &&
             !emitted["extensions"].contains("VRM"),
         "Output preserves actual VRM1 version without legacy relabel");
+}
+
+void spring_preview(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  constexpr double step = 1. / 72;
+  constexpr size_t frames = 48;
+  J results = J::object();
+  for (const std::string mode : {"free", "sphere", "capsule", "skip", "world"}) {
+    auto fixture = metadata_source();
+    auto &nodes = fixture.j.at("nodes");
+    const auto find_node = [&](const char *name) {
+      const auto found = std::ranges::find_if(nodes, [&](const J &node) { return node.value("name", "") == name; });
+      if (found == nodes.end()) throw std::logic_error(std::string("Missing fixture node ") + name);
+      return uint32_t(found - nodes.begin());
+    };
+    const auto head = uint32_t(fixture.j.at("extensions").at("VRMC_vrm").at("humanoid")
+        .at("humanBones").at("head").at("node"));
+    const auto root = find_node("Actual spring root");
+    const auto tail = find_node("Actual spring tail");
+    const auto accessory = find_node("Genuine rigid head accessory");
+    std::erase(nodes[head].at("children").get_ref<J::array_t &>(), J(accessory));
+    if (mode == "skip") {
+      nodes[root]["children"] = {nodes.size(), accessory};
+      nodes.push_back({{"name", "Unsimulated intermediate"}, {"translation", {0, .014, 0}},
+                       {"children", {tail}}});
+      nodes[tail]["translation"] = {0, .026, 0};
+    } else {
+      nodes[root]["children"].push_back(accessory);
+    }
+    const auto bind = fixture.values({1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                      1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}, 16, "MAT4");
+    for (auto &skin : fixture.j.at("skins")) {
+      skin["joints"] = {head, root};
+      skin["inverseBindMatrices"] = bind;
+    }
+    const auto joint_accessor = fixture.j.at("meshes").at(0).at("primitives").at(0).at("attributes").at("JOINTS_0").get<size_t>();
+    const auto joint_buffer = fixture.j.at("accessors").at(joint_accessor).at("bufferView").get<size_t>();
+    const auto joint_offset = fixture.j.at("bufferViews").at(joint_buffer).at("byteOffset").get<size_t>();
+    for (size_t v = 0; v < 4; ++v) fixture.bin.at(joint_offset + 8*v) = 1;
+    auto &spring = fixture.j.at("extensions").at("VRMC_springBone");
+    auto &chain = spring.at("springs").at(0);
+    chain.at("joints") = {{{"node",root}, {"gravityPower",.23}, {"gravityDir",{1,0,0}},
+                           {"dragForce",.5}, {"hitRadius",.003}},
+                          {{"node",tail}}};
+    if (mode == "sphere" || mode == "capsule") {
+      J shape = {{"offset", {.012, .07, .003}}, {"radius", .009}};
+      if (mode == "capsule") shape["tail"] = {.012, .07, -.011};
+      spring.at("colliders").at(0).at("shape") = {{mode, std::move(shape)}};
+    } else {
+      chain.erase("colliderGroups");
+    }
+    if (mode == "world") chain.erase("center");
+    const auto input = out / (mode + ".vrm");
+    fixture.save(input);
+
+    Document doc;
+    ImportSettings settings;
+    settings.paint_resolution = 64;
+    doc.import_asset(input, settings);
+    check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+          (mode + " spring metadata imports through Document").c_str());
+    const auto authored = doc.copy_scene();
+    const auto untouched = authored.encode();
+    const auto rig = std::ranges::find_if(authored.objects(), [](const SculptObject &o) {
+      return o.appearance && o.deformation && o.deformation->skin;
+    });
+    check(rig != authored.objects().end(), "Original weighted spring palette is present");
+    const auto graph = detail::capture_source_rest_graph(authored, rig->id);
+    const auto &typed = *graph.model->asset->vrm_spring_bone;
+    const auto &joint = typed.chains.at(0).joints.at(0);
+    check(joint.stiffness == 1 && joint.drag == .5f && typed.chains[0].joints[1].drag == .5f &&
+          joint.node == root && typed.chains[0].center.has_value() == (mode != "world"),
+          "Spring settings use the VRM 1.0 schema defaults and original node IDs");
+    const auto initial = detail::source_rest_pose(graph);
+    const auto node_origin = [](const detail::SourceRestPose &p, size_t n) {
+      const auto &row = p.world.at(n);
+      return Vec3{row[12], row[13], row[14]};
+    };
+    detail::Vrm1SpringPreview solver, scaled, clean;
+    const auto scale = AffineTransform(std::array<double,16>{1.75,0,0,0, 0,1.75,0,0, 0,0,1.75,0, .24,-.19,.31,1});
+    double length_error = 0, scale_error = 0;
+    J motion = J::array();
+    for (size_t i = 0; i < frames; ++i) {
+      auto pose = initial;
+      const auto constraints = detail::evaluate_vrm1_constraint_pose(graph, pose, {});
+      AffineTransform placement;
+      if (i > 0) {
+        const auto x = .02 * std::sin(i*.18);
+        placement = AffineTransform(std::array<double,16>{1,0,0,0, 0,1,0,0, 0,0,1,0, x,0,0,1});
+      }
+      if (i == 9) {
+        bool stopped = false;
+        size_t calls = 0;
+        try { solver.step(graph, constraints, placement, step, [&]{ return ++calls > 2; }); }
+        catch (const std::runtime_error &) { stopped = true; }
+        check(stopped, "Cancelling spring evaluation after starting does not publish history");
+      }
+      const auto evaluated = solver.step(graph, constraints, placement, step);
+      const auto comparison = clean.step(graph, constraints, placement, step);
+      if (i == 9) check(evaluated.local == comparison.local && evaluated.world == comparison.world,
+                        "A cancelled step retries bit for bit");
+      const auto uniform = scaled.step(graph, constraints, scale*placement, step);
+      const auto pos = node_origin(evaluated, tail);
+      const auto rest = node_origin(evaluated, root);
+      length_error = std::max(length_error, double(std::abs(length(pos-rest)-.04f)));
+      scale_error = std::max(scale_error, double(length(pos-node_origin(uniform,tail))));
+      motion.push_back({pos.x + placement.matrix()[12], pos.y, pos.z});
+    }
+    check(length_error < 2e-6 && scale_error < 2e-6, "Spring length and positive uniform scale are preserved");
+    check(motion.front() != motion.back(), "The original tail follows its simulated trajectory");
+    if (mode == "free") {
+      detail::Vrm1SpringScenePreview playback;
+      const auto frame = detail::vrm1_spring_preview(authored, playback, step);
+      check(frame && frame->object(rig->id).deformation != rig->deformation,
+            "The spring rotation reaches the detached original skin palette");
+      const auto rigid = std::ranges::find_if(authored.objects(), [&](const SculptObject &o) {
+        const auto identity = detail::source_rig_instance(authored, o);
+        return identity && identity->source_node == accessory;
+      });
+      check(rigid != authored.objects().end() && frame->world_matrix(rigid->id).matrix() != authored.world_matrix(rigid->id).matrix(),
+            "The same spring pose moves the captured rigid attachment");
+      doc.select_object(rig->id);
+      check(doc.wait_mesh() && doc.frame().state->can_preview_springs,
+            "The selected avatar enables the shared VRM spring preview command");
+      const auto baseline = doc.frame();
+      const auto selected_scene = doc.copy_scene().encode();
+      doc.toggle_vrm_springs();
+      check(doc.wait_mesh() && doc.frame().state->spring_preview_instance && !doc.object_editable(rig->id),
+            "Play publishes a detached GPU surface while preserving authored edit ownership");
+      const auto first = doc.frame().surface;
+      const auto differs = [](const Mesh &a, const Mesh &b) {
+        return !std::ranges::equal(a.positions, b.positions, [](Vec3 x, Vec3 y) { return length(x-y) < 1e-6f; });
+      };
+      const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+      while (!differs(first->mesh, doc.frame().surface->mesh) && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      check(differs(baseline.surface->mesh, first->mesh) && differs(first->mesh, doc.frame().surface->mesh),
+            "The mesh worker publishes multiple different hardware-skinned preview frames");
+      const auto saved = out / "rest.dsculpt";
+      doc.save_async(saved).get();
+      const auto reopened = Scene::load(saved);
+      check(reopened.encode() == selected_scene && authored.encode() == untouched,
+            "Spring tail history leaves the authored source and ordered Save exact");
+      doc.toggle_vrm_springs();
+      check(doc.wait_mesh() && !doc.frame().state->spring_preview_instance && doc.object_editable(rig->id) &&
+            !differs(baseline.surface->mesh, doc.frame().surface->mesh) && doc.copy_scene().encode() == selected_scene,
+            "Stop restores the authored view and edit ownership without a history entry");
+      detail::Vrm1SpringScenePreview fresh;
+      const auto replay = detail::vrm1_spring_preview(reopened, fresh, step);
+      check(replay && frame->world_matrix(rigid->id).matrix() == replay->world_matrix(rigid->id).matrix(),
+            "Reopening rederives spring settings and gives a fresh identical preview");
+      SpatialFrame input;
+      input.focused = input.head_valid = true;
+      input.head.position = {0, 1.6f, 0};
+      auto &hand = input.hands[1];
+      hand.tracked.valid = true;
+      hand.tracked.grip.position = {0, 1.48f, -.5f};
+      const auto send = [&](float x = 0, float y = 0, bool press = false) {
+        ++input.sequence;
+        input.time += .05;
+        hand.x = x;
+        hand.y = y;
+        hand.joystick = press;
+        doc.submit(input);
+        if (!doc.wait_input()) throw std::runtime_error("Spring controller endpoint timeout");
+      };
+      const auto sector = [&](int index) {
+        const auto angle = index * std::numbers::pi_v<float> / 6;
+        send(std::cos(angle), std::sin(angle));
+        send(std::cos(angle), std::sin(angle), true);
+        send();
+      };
+      send(); send(0, 0, true); send(); sector(9); sector(9);
+      check(doc.frame().state->menu_page == 26 && doc.frame().state->menu_enabled[5],
+            "The controller Material View offers VRM spring playback");
+      sector(5);
+      check(doc.wait_mesh() && doc.frame().state->spring_preview_instance,
+            "The spatial palette starts the same native playback");
+      send(0, 0, true); send(); sector(9); sector(9);
+      sector(5);
+      check(doc.wait_mesh() && !doc.frame().state->spring_preview_instance,
+            "The same spatial toggle restores the authored view");
+    }
+    results[mode] = motion;
+  }
+  check(results["sphere"].front() != results["free"].front() &&
+        results["capsule"].front() != results["sphere"].front(), "Both collider shapes change the preview trajectory");
+  check(results["world"] != results["free"], "The optional center changes the inertia under model translation");
+  std::ofstream(out / "spring-motion.json") << results.dump(2) << '\n';
 }
 
 void physics_scale_export(const std::filesystem::path &out) {
@@ -2463,6 +2654,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--spring-preview") {
+    spring_preview(argv[2]);
+    std::cout << "PASS native VRM 1.0 spring preview\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--linked-retopology") {

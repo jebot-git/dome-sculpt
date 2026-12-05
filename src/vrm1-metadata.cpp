@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-metadata.hpp"
 #include "vrm1-prepared-uv.hpp"
+#include "vrm1-spring-data.hpp"
 #include "dome/avatar.hpp"
 #include "dome/import.hpp"
 #include <algorithm>
@@ -41,6 +42,10 @@ void vector(const J &v, size_t size) {
   require(v.is_array() && v.size() == size, "numeric vector dimension differs");
   for (const auto &x : v)
     number(x);
+}
+Vec3 spring_vector(const J &v) {
+  vector(v, 3);
+  return {v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
 }
 const std::string &text(const J &v) {
   require(v.is_string(), "string field required");
@@ -103,7 +108,8 @@ int mapped(const J &value, const std::vector<int> &ids) {
 void validate_vrm1_metadata(const J &source,
                             const std::function<bool()> &cancelled,
                             bool standard_export,
-                            std::vector<ImportedVrmConstraint> *constraints_out) {
+                            std::vector<ImportedVrmConstraint> *constraints_out,
+                            std::shared_ptr<const ImportedVrmSpringBone> *springs_out) {
   stop(cancelled);
   const auto &ext = source.at("extensions");
   require(!ext.contains("VRM"), "mixed VRM0/VRM1 versions");
@@ -274,6 +280,8 @@ void validate_vrm1_metadata(const J &source,
         }
       }
   }
+  const auto typed_springs = springs_out && ext.contains("VRMC_springBone")
+      ? std::make_shared<ImportedVrmSpringBone>() : nullptr;
   if (ext.contains("VRMC_springBone")) {
     const auto &spring = ext.at("VRMC_springBone");
     version(spring);
@@ -284,23 +292,28 @@ void validate_vrm1_metadata(const J &source,
     require(colliders.is_array() && groups.is_array() && springs.is_array(),
             "spring tables must be arrays");
     for (const auto &c : colliders) {
-      index(c.at("node"), nodes.size());
+      const auto node = uint32_t(index(c.at("node"), nodes.size()));
       const auto &shape = c.at("shape");
       require(shape.is_object() &&
                   (shape.contains("sphere") != shape.contains("capsule")),
               "collider needs exactly sphere or capsule");
-      auto &value = shape.at(shape.contains("sphere") ? "sphere" : "capsule");
-      vector(value.at("offset"), 3);
-      number(value.at("radius"), 0);
+      const auto &value = shape.at(shape.contains("sphere") ? "sphere" : "capsule");
+      ImportedVrmSpringCollider collider{node, spring_vector(value.at("offset")), {},
+                                        float(number(value.at("radius"), 0))};
       if (shape.contains("capsule"))
-        vector(value.at("tail"), 3);
+        collider.tail = spring_vector(value.at("tail"));
+      if (typed_springs) typed_springs->colliders.push_back(collider);
     }
     for (const auto &group : groups) {
       require(group.at("colliders").is_array() &&
                   !group.at("colliders").empty(),
               "collider group must be nonempty");
-      for (const auto &collider : group.at("colliders"))
-        index(collider, colliders.size());
+      std::vector<uint32_t> members;
+      for (const auto &collider : group.at("colliders")) {
+        const auto id = index(collider, colliders.size());
+        if (typed_springs) members.push_back(uint32_t(id));
+      }
+      if (typed_springs) typed_springs->collider_groups.push_back(std::move(members));
     }
     for (const auto &s : springs) {
       stop(cancelled);
@@ -308,30 +321,38 @@ void validate_vrm1_metadata(const J &source,
       require(chain.is_array() && !chain.empty(),
               "spring chain must be nonempty");
       std::optional<size_t> previous;
+      ImportedVrmSpringChain spring_chain;
       for (const auto &joint : chain) {
         auto n = index(joint.at("node"), nodes.size());
         if (previous)
           require(n != *previous && ancestor(p, *previous, n),
                   "spring order must follow genuine source ancestry");
         previous = n;
-        for (const char *field : {"hitRadius", "stiffness", "gravityPower"})
-          if (joint.contains(field))
-            number(joint.at(field), 0);
+        ImportedVrmSpringJoint props{uint32_t(n)};
+        if (joint.contains("hitRadius")) props.hit_radius = float(number(joint.at("hitRadius"), 0));
+        if (joint.contains("stiffness")) props.stiffness = float(number(joint.at("stiffness"), 0));
+        if (joint.contains("gravityPower")) props.gravity_power = float(number(joint.at("gravityPower"), 0));
         if (joint.contains("dragForce"))
-          number(joint.at("dragForce"), 0, 1);
+          props.drag = float(number(joint.at("dragForce"), 0, 1));
         if (joint.contains("gravityDir"))
-          vector(joint.at("gravityDir"), 3);
+          props.gravity = spring_vector(joint.at("gravityDir"));
+        if (typed_springs) spring_chain.joints.push_back(props);
       }
-      if (s.contains("center"))
-        require(ancestor(p, index(s.at("center"), nodes.size()),
-                         index(chain[0].at("node"), nodes.size())),
+      if (s.contains("center")) {
+        const auto center = index(s.at("center"), nodes.size());
+        require(ancestor(p, center, index(chain[0].at("node"), nodes.size())),
                 "spring center is not a first-joint ancestor");
+        spring_chain.center = uint32_t(center);
+      }
       if (s.contains("colliderGroups")) {
         require(s.at("colliderGroups").is_array(),
                 "spring collider groups must be an array");
-        for (const auto &group : s.at("colliderGroups"))
-          index(group, groups.size());
+        for (const auto &group : s.at("colliderGroups")) {
+          const auto id = index(group, groups.size());
+          if (typed_springs) spring_chain.collider_groups.push_back(uint32_t(id));
+        }
       }
+      if (typed_springs) typed_springs->chains.push_back(std::move(spring_chain));
     }
   }
   if (ext.contains("VRMC_springBone")) {
@@ -443,6 +464,7 @@ void validate_vrm1_metadata(const J &source,
     visit(visit, n, 0);
   stop(cancelled);
   if (constraints_out) *constraints_out = std::move(typed);
+  if (springs_out) *springs_out = typed_springs;
 }
 J remap_vrm1_metadata(const J &source, const Vrm1IdentityMap &map,
                       const std::function<bool()> &cancelled) {

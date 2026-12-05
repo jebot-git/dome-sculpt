@@ -3,6 +3,8 @@
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
+#include "vrm1-spring-data.hpp"
+#include "vrm1-spring-preview.hpp"
 #include <cmath>
 
 namespace dome::detail {
@@ -154,8 +156,9 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, Sourc
   return pose;
 }
 
-std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
-    const std::function<bool()> &cancelled, std::span<const uint64_t> objects) {
+static std::optional<Scene> avatar_pose_preview(const Scene &scene,
+    const std::function<bool()> &cancelled, std::span<const uint64_t> objects,
+    Vrm1SpringScenePreview *springs, double seconds, uint64_t spring_instance) {
   struct Member {
     uint64_t object;
     std::shared_ptr<const SourceNodePlacement> source;
@@ -171,7 +174,9 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
       const auto path = scene.group_path(object.group);
       source = linked ? source_skin_link(path, *object.deformation) : source_accessory_attachment(path);
     }
-    if (source && !source->model->asset->vrm_constraints.empty())
+    if (source && (!source->model->asset->vrm_constraints.empty() ||
+                   (springs && (!spring_instance || source->source_instance == spring_instance) &&
+                    source->model->asset->vrm_spring_bone)))
       instances[source->source_instance].push_back({object.id, std::move(source), linked});
   }
 
@@ -200,7 +205,11 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
       }
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
-    const auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, cancelled);
+    auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, cancelled);
+    AffineTransform placement;
+    for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
+    if (springs && (!spring_instance || instance == spring_instance) && model->asset->vrm_spring_bone)
+      evaluated = (*springs)[instance].step(graph, std::move(evaluated), placement, seconds, cancelled);
     for (const auto &member : members) {
       stop(cancelled);
       if (!requested(member)) continue;
@@ -230,8 +239,6 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
         const auto node = source->source_node;
         if (authored.world.at(node) == evaluated.world.at(node)) continue;
         const auto parent = scene.parent_matrix(object_id);
-        AffineTransform placement;
-        for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
         const auto delta = placement * AffineTransform(evaluated.world[node]) *
             AffineTransform(authored.world[node]).inverse() * placement.inverse();
         const auto existing = object.affine_edit ? object.affine_edit->matrix() : AffineTransform{};
@@ -242,5 +249,28 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
     }
   }
   return preview;
+}
+
+std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
+    const std::function<bool()> &cancelled, std::span<const uint64_t> objects) {
+  return avatar_pose_preview(scene, cancelled, objects, nullptr, 0, 0);
+}
+
+std::optional<Scene> vrm1_spring_preview(const Scene &scene, Vrm1SpringScenePreview &states,
+    double seconds, const std::function<bool()> &cancelled, uint64_t instance) {
+  auto working = states;
+  auto preview = avatar_pose_preview(scene, cancelled, {}, &working, seconds, instance);
+  stop(cancelled);
+  states.swap(working);
+  return preview;
+}
+
+uint64_t vrm1_spring_instance(const Scene &scene, const SculptObject &object) {
+  const auto identity = source_rest_identity(scene, object);
+  if (!identity || !object.visible) return 0;
+  const auto &spring = identity->model->asset->vrm_spring_bone;
+  if (!spring || std::ranges::none_of(spring->chains, [](const auto &chain) {return chain.joints.size() > 1;}))
+    return 0;
+  return identity->source_instance;
 }
 } // namespace dome::detail

@@ -262,6 +262,11 @@ struct Canvas : Fl_Gl_Window {
         document.cancel_spatial_menu();
         return 1;
       }
+      if (event == FL_KEYDOWN && Fl::event_key() == FL_Escape && document.frame().state->spring_preview_instance) {
+        document.toggle_vrm_springs();
+        invalidate();
+        return 1;
+      }
       if(event==FL_KEYDOWN&&Fl::event_key()==FL_Escape&&document.frame().state->polygon){
         if(polygon_drag){polygon_at(Fl::event_x(),Fl::event_y(),PolygonAction::CancelDrag);polygon_drag=false;suppress_drag=true;}
         else document.end_polygon(false);invalidate();return 1;
@@ -614,6 +619,7 @@ struct App {
              FL_MENU_RADIO | FL_MENU_VALUE);
     menu.add("&View/Shading/&PBR", 0, command, this, FL_MENU_RADIO);
     menu.add("&View/Shading/&Toon preview", 0, command, this, FL_MENU_RADIO);
+    menu.add("&View/Preview VRM springs", 0, command, this, FL_MENU_TOGGLE);
     menu.add("&View/Expressions/Start preview",0,command,this);
     menu.add("&View/Expressions/Choose expression...",0,command,this);
     menu.add("&View/Expressions/Weight...",0,command,this);
@@ -971,6 +977,8 @@ struct App {
     checked("&View/Shading/&Authored material", !s->toon&&!s->pbr_view);
     checked("&View/Shading/&PBR", s->pbr_view);
     checked("&View/Shading/&Toon preview", s->toon);
+    enable("&View/Preview VRM springs", !modal && (s->can_preview_springs || s->spring_preview_instance));
+    checked("&View/Preview VRM springs", bool(s->spring_preview_instance));
     const auto expressions=s->expressions;
     enable("&View/Expressions/Start preview",!modal&&!expressions&&canvas.document.can_preview_expressions());
     for(auto path:{"&View/Expressions/Choose expression...","&View/Expressions/Weight...","&View/Expressions/Weight -","&View/Expressions/Weight +","&View/Expressions/Reset weights"})enable(path,!modal&&expressions&&!expressions->entries.empty());
@@ -1075,6 +1083,15 @@ struct App {
       enable("&View/Expressions/Apply static pose",!modal&&expressions->ready&&expressions->error.empty());
       enable("&View/Expressions/Cancel preview",!modal);enable("&File/Cancel background work",!modal);enable("&File/Close &Window",true);
     }
+    if (s->spring_preview_instance) {
+      for (int i = 0; i < menu.size(); ++i)
+        if (menu.menu()[i].label() && !(modes[i] & FL_SUBMENU)) modes[i] |= FL_MENU_INACTIVE;
+      for (auto path : views) enable(path, !modal);
+      for (auto path : {"&File/&Save", "&File/Save &As...", "&File/Close &Window",
+                        "&File/Cancel background work", "&View/Preview VRM springs",
+                        "&View/Shading/&Authored material", "&View/Shading/&PBR", "&View/Shading/&Toon preview"})
+        enable(path, !modal);
+    }
     for (int i = 0; i < menu.size(); ++i)
       if (menu.mode(i) != modes[i])
         menu.mode(i, modes[i]);
@@ -1100,7 +1117,10 @@ struct App {
            << info->sculpt_layers.size() << " layers, "
            << int(info->sculpt_layer_opacity * 100) << "%)"
            << (info->sculpt_editable ? "" : " [read only]");
-    if (info->mesh_active) {
+    if (info->spring_preview_instance) {
+      text.str("");
+      text << "VRM spring preview | Escape to stop";
+    } else if (info->mesh_active) {
       text.str("");
       const char *channels[] = {"Color", "Metallic", "Roughness", "Emission",
                                 "Mask"};
@@ -1557,6 +1577,9 @@ struct App {
       canvas.redraw();
     } else if (label == "Toon preview") {
       canvas.document.shading(true);
+      canvas.redraw();
+    } else if (label == "Preview VRM springs") {
+      canvas.document.toggle_vrm_springs();
       canvas.redraw();
     } else if(label=="3D mouse navigation") {
       auto settings=spacenav.settings();settings.enabled=!settings.enabled;

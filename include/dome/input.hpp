@@ -92,7 +92,7 @@ enum class SpatialCommand {
   SelectionMode, ObjectHierarchy, SelectionFocus, ImportTextureAtlas,
   ProjectionBrowse, ProjectionPrevious, ProjectionNext, ProjectionOpen, ProjectionParent,
   ProjectionToggle, ProjectionUsage, ProjectionPlace, ProjectionDecrease, ProjectionIncrease,
-  PreviewAuthored=1024, PreviewPbr, PreviewToon,
+  PreviewAuthored=1024, PreviewPbr, PreviewToon, PreviewVrmSprings,
   RigFitBegin=2048, RigFitPrevious, RigFitNext, RigFitPlace, RigFitRemove,
   RigFitXDown, RigFitXUp, RigFitYDown, RigFitYUp, RigFitZDown, RigFitZUp,
   RigFitApply, RigFitCancel, RigFitOptions,

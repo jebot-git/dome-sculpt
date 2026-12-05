@@ -4,6 +4,7 @@
 #include "dome/vrm.hpp"
 #include "import-texture-transform.hpp"
 #include "vrm1-metadata.hpp"
+#include "vrm1-spring-data.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 #include <cctype>
@@ -764,6 +765,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   auto &d = *data;
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
   std::vector<ImportedVrmConstraint> vrm_constraints;
+  std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
   if (d.extensions_required_count) {
     if (!o.allow_vrm_metadata || o.mode != ImportMode::PreserveGltf)
       throw std::runtime_error(
@@ -795,7 +797,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
       throw std::invalid_argument(
           "Required VRM metadata requires exact VRM1.0 source authority");
     bool typed = false;
-    detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints);
+    detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone);
     avatar_version = ImportedAvatarVersion::Vrm1;
     if (source.contains("materials"))
       for (const auto &material : source.at("materials")) {
@@ -849,7 +851,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
           return true;
         });
     if (source.at("extensions").contains("VRMC_vrm")) {
-      detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints);
+      detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone);
       avatar_version = ImportedAvatarVersion::Vrm1;
     } else if (source.at("extensions").contains("VRM")) {
       Vrm0Metadata::parse(source.at("extensions").at("VRM"), d.nodes_count,
@@ -947,6 +949,8 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   out.avatar_version=avatar_version;
   b.take(vrm_constraints.capacity() * sizeof(ImportedVrmConstraint));
   out.vrm_constraints = std::move(vrm_constraints);
+  if (vrm_spring_bone) b.take(vrm_spring_bone->storage_bytes());
+  out.vrm_spring_bone = std::move(vrm_spring_bone);
   bool legacy_hint = false;
   if (o.allow_legacy_vrm_skin_hint) {
     if (o.mode != ImportMode::PreserveGltf)

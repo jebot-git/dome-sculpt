@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-05",
+  "baseline": "cedce3ca56f0aedc0fa032f28fc83180c66ec9d4",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_springBone-1.0",
+  "scope": "Native playback of imported VRM 1.0 spring metadata. The test imports actual weighted joints and a rigid mesh descendant. It samples free, sphere, capsule, skipped-joint and world-space paths. The selected source instance plays at up to 30 worker updates per second in the shared GPU-skinned viewport. Its motion history is separate from edit authority and archives.",
+  "native": {
+    "test": "vrm1-spring-preview",
+    "reported_checks": 49,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 16,
+    "coverage": "Original-node registration, schema defaults, fixed bone length under translation and positive uniform scale, cancellation and bit-exact retry, GPU skin and rigid descendant motion, desktop and spatial command owners, ordered Save, reopening and exact view restoration.",
+    "scoped_host_sanitizers": "ASan and UBSan instrument the fixture, Document mesh worker, importing and metadata units, constraint dispatcher and spring solver on Arc A770. All seven files match both Release GPU runs byte for byte. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations.",
+    "regression_exception": "The standalone pbr-preview test reaches the existing Standard GLB rejection of independent refined MToon and PBR roles. Substituting the baseline Document translation unit at cedce3ca reproduced the same error on Arc A770. The separate public avatar PBR and synthetic PBR OpenXR tests pass."
+  },
+  "independent_consumer": {
+    "script": "tests/vrm1-spring-runtime.mjs",
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "method": "Load each independent GLB with VRMLoaderPlugin, use a headless image stub and compare 48 simulated tail positions at 72 steps per second while applying the same model translation. The C++ fixture separately checks the actual original hierarchy when a spring skips an intermediate node.",
+    "maximum_tail_error_m": {
+      "free": 2.0635316083323406e-8,
+      "sphere": 2.4897969800142906e-8,
+      "capsule": 9.518091970876517e-9,
+      "world": 2.081961228418819e-8
+    }
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Eight checks drive the real exported FLTK menu under nested DomeD on Arc A770. Frame All displays 34199 coloured viewport pixels. Starting the spring changes 7670 viewport pixels. Menu Save during playback preserves exact file bytes. Stopping clears the check and restores the authored view.",
+    "synthetic_openxr_arc": "The loader drives the View palette spring sector twice. Actual GPU eye captures change 440 and 464 pixels during playback and return to the exact original images. The 42-frame session balances 70 acquires, waits and releases and saves the authored file byte for byte.",
+    "physical_headset": false
+  },
+  "sha256": {
+    "capsule.vrm": "327c12ce87f28208e6b414d4808f8c1d30b3dac294e8c0c1e4f759608a0da154",
+    "free.vrm": "74e85b4000ed065f9e90fafbdd0b8a80a9557864bd385f3112438f81af5069aa",
+    "skip.vrm": "ee72c4c4a48c07aaf48c0b526fa9081fd1277530fb560bb91217248b8ab9da3c",
+    "sphere.vrm": "6d98a4ada69fb53c092e19c5d8d059e410e587be5c01c6e6561e87b90c24473a",
+    "world.vrm": "2aa753237968b42619f7f9ce1aacb4c1b2e0c2d938fa54a4483dd7bfeb234113",
+    "rest.dsculpt": "5d547f10458808a648f58877e1b30c88d4e55acdc959ab0e0a7e0bcfc3c583db",
+    "spring-motion.json": "3a1ebc71216b8ead7323b994d7578d8773e5a0e4f51ccb9a55d715c7615bfe0b"
+  },
+  "remaining": "Spring and collider authoring, VRM 0.0 native playback, live rig editing during physics playback, reflected and nonuniform instance placement, broader fixtures for large or cross-branch colliding rigs, CUDA and ROCm runtime validation and physical headset acceptance."
+}
