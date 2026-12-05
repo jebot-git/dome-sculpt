@@ -4,6 +4,7 @@
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "affine-matrix.hpp"
+#include "vrm1-look-at.hpp"
 #include "vrm1-view-edit.hpp"
 #include "emission-export.hpp"
 #include "vrm1-export.hpp"
@@ -55,9 +56,26 @@ double physics_model_scale(std::span<const SceneGroup> prefix) {
   return std::abs(scale - 1) < 1e-6 ? 1 : scale;
 }
 
+void prepare_runtime_transform(VrmSourceGraph &graph, size_t node) {
+  const auto &original = graph.model->asset->nodes.at(node);
+  const auto &local = graph.current_local.at(node);
+  if (local == original.local || graph.runtime_trs.contains(node)) return;
+  // Keep the pivot on the original node and match the signed axes used by native preview.
+  require(gltf_trs_matrix(local), "fitted VRM runtime frames must be glTF TRS");
+  auto reference = vrm1_node_reference(original, local);
+  reference.rotation = reference.rotation.unit();
+  const auto reconstructed = reference.rotation.matrix();
+  const float scales[]{reference.scale.x, reference.scale.y, reference.scale.z};
+  for (size_t column = 0; column < 3; ++column)
+    for (size_t row = 0; row < 3; ++row)
+      require(std::abs(local[column * 4 + row] - reconstructed[column * 4 + row] * scales[column]) <=
+                  2e-6f * std::abs(scales[column]),
+              "fitted VRM runtime TRS cannot reproduce the native frame");
+  graph.runtime_trs.emplace(node, reference);
+}
+
 void prepare_physics_rest(VrmSourceGraph &graph, const VrmExportOptions &options) {
   const auto &instance = graph.prefix.back();
-  const auto &asset = *graph.model->asset;
   const auto springs = effective_vrm_springs(instance, graph.model);
   const auto constraints = effective_vrm1_constraints(instance, graph.model);
   std::vector<bool> visited(graph.parents.size());
@@ -66,23 +84,9 @@ void prepare_physics_rest(VrmSourceGraph &graph, const VrmExportOptions &options
          id = graph.parents.at(size_t(id))) {
       stop(options);
       visited[size_t(id)] = true;
-      const auto &local = graph.rest_local.at(size_t(id));
-      require(graph.current_local.at(size_t(id)) == local,
+      require(graph.current_local.at(size_t(id)) == graph.rest_local.at(size_t(id)),
               "fitted spring/constraint nodes must be in their rest pose. Use Reset Pose before export");
-      if (local == asset.nodes.at(size_t(id)).local) continue;
-      // These frames are also runtime pivots. A factored affine transform
-      // would insert a parent and change the coordinate space of the pivot.
-      require(gltf_trs_matrix(local), "fitted spring/constraint frames must be glTF TRS");
-      auto reference = vrm1_node_reference(asset.nodes.at(size_t(id)), local);
-      reference.rotation = reference.rotation.unit();
-      const auto reconstructed = reference.rotation.matrix();
-      const float scales[]{reference.scale.x, reference.scale.y, reference.scale.z};
-      for (size_t column = 0; column < 3; ++column)
-        for (size_t row = 0; row < 3; ++row)
-          require(std::abs(local[column * 4 + row] - reconstructed[column * 4 + row] * scales[column]) <=
-                      2e-6f * std::abs(scales[column]),
-                  "fitted spring/constraint TRS cannot reproduce the native rest frame");
-      graph.physics_rest_trs.emplace(size_t(id), reference);
+      prepare_runtime_transform(graph, size_t(id));
     }
   };
   for (const auto &constraint : constraints) {
@@ -118,6 +122,46 @@ void prepare_physics_rest(VrmSourceGraph &graph, const VrmExportOptions &options
               "fitted spring segment has zero rest length");
     }
   }
+}
+
+std::optional<AffineVector> prepare_look_at_rest(VrmSourceGraph &graph, const J &source,
+                                               const VrmExportOptions &options) {
+  if (!source.contains("lookAt")) return {};
+  const auto &old_bones = source.at("humanoid").at("humanBones");
+  const auto &bones = graph.humanoid.at("humanBones");
+  if (!graph.fitted_rest && bones == old_bones) return {};
+  const auto &look = source.at("lookAt");
+  const auto &nodes = graph.model->asset->nodes;
+  const auto old_head = old_bones.at("head").at("node").get<size_t>();
+  const auto head = bones.at("head").at("node").get<size_t>();
+  const auto same_axes = [](const RigMatrix &a, const RigMatrix &b) {
+    return std::equal(a.begin(), a.begin() + 12, b.begin());
+  };
+  bool fitted_axes = old_head != head;
+  std::vector<bool> visited(nodes.size());
+  std::vector<size_t> ancestry;
+  for (const char *role : {"head", "leftEye", "rightEye"}) {
+    if (!bones.contains(role) || (std::string_view(role) != "head" && look.value("type", "bone") == "expression")) continue;
+    const auto node = bones.at(role).at("node").get<int>();
+    fitted_axes |= !old_bones.contains(role) || old_bones.at(role).at("node") != node;
+    for (int id = node; id >= 0 && !visited.at(size_t(id)); id = graph.parents.at(size_t(id))) {
+      stop(options);
+      visited[size_t(id)] = true;
+      ancestry.push_back(size_t(id));
+      fitted_axes |= graph.parents.at(size_t(id)) != nodes.at(size_t(id)).parent ||
+                     !same_axes(graph.rest_local.at(size_t(id)), nodes.at(size_t(id)).local);
+    }
+  }
+  if (fitted_axes) {
+    for (const auto node : ancestry) {
+      stop(options);
+      // VRM readers measure rotations relative to the exported neutral axes.
+      require(same_axes(graph.current_local.at(node), graph.rest_local.at(node)),
+              "fitted look-at axes have a separate pose. Use Reset Pose before export");
+      prepare_runtime_transform(graph, node);
+    }
+  }
+  return vrm1_look_at_offset(nodes.at(old_head).world, graph.rest_world.at(head), look);
 }
 
 void convert_physics_units(J &extensions, double scale, const VrmExportOptions &options) {
@@ -646,6 +690,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
       require(graph.current_local[n] == graph.rest_local[n],
               "posed constraint sources require native constraint evaluation "
               "before source-retaining export");
+  const auto look_at_offset = prepare_look_at_rest(graph, original.at("extensions").at("VRMC_vrm"), options);
   // VRM1 uses native glTF axes. Original is the older VRM0 basis conversion,
   // not a version-neutral switch for all VRM formats.
   auto document = authoring ? make_vrm1_authoring_gltf(*authoring, bakes, retained_emission,options.cancelled) :
@@ -1393,30 +1438,8 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     }
   auto source = original;
   source["extensions"]["VRMC_vrm"]["humanoid"] = graph.humanoid;
-  if (graph.fitted_rest &&
-      source["extensions"]["VRMC_vrm"].contains("lookAt")) {
-    auto old_head = original.at("extensions")
-                        .at("VRMC_vrm")
-                        .at("humanoid")
-                        .at("humanBones")
-                        .at("head")
-                        .at("node")
-                        .get<size_t>();
-    auto head =
-        graph.humanoid.at("humanBones").at("head").at("node").get<size_t>();
-    const auto &old = asset.nodes.at(old_head).world;
-    const auto &now = graph.rest_world.at(head);
-    for (size_t column = 0; column < 3; ++column)
-      for (size_t row = 0; row < 3; ++row)
-        require(old[column * 4 + row] == now[column * 4 + row],
-                "look-at REST axis changes need a version-specific range/frame "
-                "adapter");
-    auto &look = source["extensions"]["VRMC_vrm"]["lookAt"];
-    auto offset = look.value("offsetFromHeadBone", vrm1_default_head_offset);
-    auto mapped =
-        (AffineTransform(now).inverse() * AffineTransform(old)).point(offset);
-    look["offsetFromHeadBone"] = mapped;
-  }
+  if (look_at_offset)
+    source["extensions"]["VRMC_vrm"]["lookAt"]["offsetFromHeadBone"] = *look_at_offset;
   auto extensions = remap_vrm1_metadata(source, identities, options.cancelled);
   if (model_scale != 1) convert_physics_units(extensions, model_scale, options);
   for (auto &extension : extensions.items())
@@ -1538,7 +1561,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     j["extensionsRequired"] = original.at("extensionsRequired");
   if (original.contains("extras"))
     j["extras"] = original.at("extras");
-  if ((graph.fitted_rest && physics) || model_scale != 1)
+  if (look_at_offset || (graph.fitted_rest && physics) || model_scale != 1)
     validate_vrm1_metadata(j, options.cancelled, true);
   report.meshes = objects.size();
   report.joints = joints.size();

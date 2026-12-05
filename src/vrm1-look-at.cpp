@@ -100,9 +100,17 @@ VrmLookAtFrame vrm_look_at_frame(const SourceRestGraph &graph, const SourceRestP
   return {AffineTransform(pose.world.at(head)).point(offset), (current * rest.inverse() * facing).unit()};
 }
 
+AffineVector vrm1_look_at_offset(const RigMatrix &original_head, const RigMatrix &fitted_head, const J &look) {
+  const auto offset = look.value("offsetFromHeadBone", vrm1_default_head_offset);
+  if (original_head == fitted_head) return offset;
+  return AffineTransform(fitted_head).inverse().point(AffineTransform(original_head).point(offset));
+}
+
 VrmLookAtFrame vrm1_look_at_frame(const SourceRestGraph &graph, const SourceRestPose &pose,
-                                uint32_t head, const J &look) {
-  return vrm_look_at_frame(graph, pose, head, look.value("offsetFromHeadBone", vrm1_default_head_offset), VrmForward::PositiveZ);
+                                uint32_t original_head, uint32_t head, const J &look) {
+  const auto offset = vrm1_look_at_offset(graph.model->asset->nodes.at(original_head).world,
+                                         graph.rest_world.at(head), look);
+  return vrm_look_at_frame(graph, pose, head, offset, VrmForward::PositiveZ);
 }
 
 VrmGazeAngles vrm_gaze_angles(const VrmLookAtFrame &frame, AffineVector target) {
@@ -119,7 +127,7 @@ Vrm1ExpressionWeights evaluate_vrm1_look_at(const SourceRestGraph &graph, Source
     const J &avatar, const J &look, AffineVector target, const std::function<bool()> &cancelled) {
   const auto &bones = avatar.at("humanoid").at("humanBones");
   const auto head = vrm1_humanoid_node(graph, bones, "head").value();
-  const auto frame = vrm1_look_at_frame(graph, pose, head, look);
+  const auto frame = vrm1_look_at_frame(graph, pose, bones.at("head").at("node").get<uint32_t>(), head, look);
   const auto [yaw, pitch] = vrm_gaze_angles(frame, target);
   const char *vertical = pitch < 0 ? "rangeMapVerticalUp" : "rangeMapVerticalDown";
   Vrm1ExpressionWeights weights;

@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "13b4633ede773fb649cf9ced60a78d08137c5fdd",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "reference": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_vrm-1.0/lookAt.md#lookat-space-offsetfromheadbone",
+  "native": {
+    "test": "vrm1-gaze-preview",
+    "release_regressions_passed": 20,
+    "coverage": "Native worker fittings translate and rotate a weighted head and rotate a weighted eye. The mounted camera retains the original optical center and neutral +Z direction, and the gaze evaluator preserves distinct inner and outer eye rotations and expression weights. Cold Open and Undo preserve the original source, accepted fit and view metadata. Standard and Editable VRM match the fitted native skin and retain the original ranges. A separately rotated fitted eye leaves an existing portable file intact.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fitted fixture, gaze evaluation, mounted camera, source rest graph, fit planning and export units. LeakSanitizer suppressed 1664 bytes across twelve existing Level Zero adapter allocations."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 6,
+    "coverage": "The private nested compositor shows the fitted expression avatar and routes the universal Export selected avatar command to its FLTK chooser. The Standard VRM matches the native worker artifact byte for byte and ordered Save preserves the native project."
+  },
+  "openxr": {
+    "hardware": "Intel UHD 770",
+    "checks_passed": 22,
+    "frames_per_replay": 45,
+    "stereo_submissions_per_replay": 39,
+    "acquired_waited_released_each_per_replay": 78,
+    "coverage": "Synthetic OpenXR controller replays of the fitted bone avatar select Editable VRM 256, verify export then ordered Save, cancel after the durable write barrier, and reopen the accepted native authoring subset into a recovery project. The accepted Editable VRM is byte-identical to the native worker output.",
+    "physical_headset": false
+  },
+  "interoperability": {
+    "official_schema_checks_per_bone_export": 5,
+    "official_schema_checks_per_expression_export": 8,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 7,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the bone and expression variants in both export modes. All four recover the same optical center within one micrometre per coordinate. A 30-degree target produces approximately 60 and 13.333 degrees of eye yaw in the bone variant and an expression weight of 0.8 in the expression variant."
+  },
+  "sha256": {
+    "bone_native": "7559ccf41ca8e84b7892812dcd50788de7fdc09db82316da741b2f41a1aecd43",
+    "bone_standard_vrm": "4084f912ff1e301a67f82ea0da0b409a4e0aa2b451f5d176f4a729ea7ef68b6b",
+    "bone_editable_vrm": "19b13421f4d76c519ab7b67eca14a2e4a683c7a808a3f54113614959e0f8ef2f",
+    "expression_native": "3c7f18db5329b2bb372f3098a13d2c6efb1e5529d62145e9caa73fa7252bd6af",
+    "expression_standard_vrm": "5a3d13866e6a186b1a06881659ed72b9ac8dbb9ea2d9247eabca700f59b1c28c",
+    "expression_editable_vrm": "0bc49a13921081b856e7a416be483e14c833063d02e53521c809106ff92de618"
+  },
+  "remaining": "Portable gaze of independently rotated fitted poses and gaze frames that need shear remain open, along with broader production avatar and physical headset qualification."
+}

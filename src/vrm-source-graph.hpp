@@ -14,7 +14,7 @@ struct VrmSourceGraph {
   // provenance; edited native slots must never overwrite them in place.
   std::vector<int> parents;
   std::vector<ImportedMatrix> rest_local,rest_world;
-  std::map<size_t, JointTransform> physics_rest_trs;
+  std::map<size_t, JointTransform> runtime_trs;
   bool fitted_rest=false;
   std::optional<VrmRestMetadata> rest_metadata;
   std::vector<nlohmann::json> original_nodes;

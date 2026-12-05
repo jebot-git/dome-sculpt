@@ -4506,9 +4506,16 @@ native source-rig rest edits. Consumers initialize segment lengths from the
 exported fitted transforms and hierarchy. Local collider geometry, spring
 centers, explicit endpoints and constraint parameters stay attached to their
 source nodes. Portable export requires the fitted neutral physics frames and
-valid ancestry. Sheared physics frames and fitted look-at head-axis changes
-remain outside the supported export path.
+valid ancestry. Sheared physics frames remain outside the supported export
+path.
 [Fitted VRM 1.0 physics evidence](validation/vrm1-physics-rest-20261205.json)
+
+Native gaze preview and the mounted head camera now share the VRM 1.0
+optical center with Standard and Editable export after head and eye rest
+rotations. Look-at space is rebased to the fitted head. The portable files
+retain the bone or expression ranges, and Editable VRM retains the original
+authored view settings. Export needs neutral rotation axes for fitted gaze
+chains. [Fitted gaze evidence](validation/vrm1-gaze-rest-20261205.json)
 
 The OpenXR legacy gaze editor can select, insert and delete individual keys
 in each of the four range curves, adjust time, value and both tangents with

@@ -470,8 +470,7 @@ std::vector<int> emit_vrm_source_graph(
         node.erase(key);
       nodes[source] = attach(parent, std::move(node));
     } else {
-      if (const auto rest = graph.physics_rest_trs.find(source);
-          rest != graph.physics_rest_trs.end()) {
+      if (const auto rest = graph.runtime_trs.find(source); rest != graph.runtime_trs.end()) {
         const auto &translation = rest->second.translation;
         const auto &rotation = rest->second.rotation;
         const auto &scale = rest->second.scale;

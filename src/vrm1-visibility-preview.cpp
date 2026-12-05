@@ -121,7 +121,8 @@ VrmVisibilityPreview::VrmVisibilityPreview(const Scene &scene, uint64_t instance
         source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView),
         effective_vrm1_constraints(scene.group(instance), model), cancelled);
     const auto frame = legacy ? vrm0_head_camera_frame(graph, pose, avatar)
-        : vrm1_look_at_frame(graph, pose, head, view.value("lookAt", J::object()));
+        : vrm1_look_at_frame(graph, pose, avatar.at("humanoid").at("humanBones").at("head").at("node").get<uint32_t>(),
+                             head, view.value("lookAt", J::object()));
     camera_ = camera_pose(vrm_model_placement(scene, instance), frame);
   }
   if (!automatic) return;

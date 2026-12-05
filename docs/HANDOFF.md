@@ -12,6 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+VRM 1.0 gaze preview, the mounted head camera, and both export modes now
+share the same gaze origin after head and eye rest edits. The view offset
+stays authored in the original head frame. Preview and export convert it to
+the fitted head frame, so the optical center stays in place and the neutral
+gaze faces model +Z. Portable export retains the edited head and eye
+transforms, bone ranges, expression ranges, and original view settings in
+the editable project. If fitted gaze axes have a separate rotation pose,
+reset that pose before exporting.
+[Fitted gaze evidence](validation/vrm1-gaze-rest-20261205.json)
+
 Standard and Editable VRM 1.0 now export fitted source rigs with springs
 and node constraints. Export uses the fitted neutral graph and its local
 collider offsets, spring centers and authored endpoints. Changed physics
@@ -20,7 +30,7 @@ preview. The emitted graph is checked for valid spring ancestry and
 constraint dependencies. If an independent pose is active on the fitted
 physics rig, use **Reset pose before Apply** in **Scene → Rig and shapekeys**
 or **Reset pose** on the XR rig palette before exporting. Physics frames that
-require shear and fitted changes to the look-at head axes remain open.
+require shear remain open.
 [Fitted VRM 1.0 physics evidence](validation/vrm1-physics-rest-20261205.json)
 
 VRM 0.0 bone groups can author explicit endpoints on their original leaves.

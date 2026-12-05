@@ -2677,6 +2677,120 @@ void head_camera(const std::filesystem::path &out) {
   std::ofstream(out / "rest-camera.json") << J{{"position", {p.x,p.y,p.z}}, {"forward", {f.x,f.y,f.z}}};
 }
 
+void fitted_gaze_export(Document &doc, const J &original_avatar, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  const auto initial = doc.copy_scene();
+  const auto skin = std::ranges::find_if(initial.objects(), [](const SculptObject &o) {
+    return o.appearance && o.deformation && o.deformation->skin;
+  });
+  if (skin == initial.objects().end()) throw std::runtime_error("Missing fitted gaze source skin");
+  const auto rig = skin->id;
+  doc.select_object(rig);
+  check(ready(), "Select the fitted gaze source skin");
+  const auto before = doc.copy_scene();
+  const auto &bones = original_avatar.at("humanoid").at("humanBones");
+  const auto &look = original_avatar.at("lookAt");
+  const bool bone = look.at("type") == "bone";
+  const auto node = [&](const char *role) { return bones.at(role).at("node").get<uint32_t>(); };
+  const auto slot = [&](uint32_t source) {
+    const auto &nodes = skin->appearance->source_joint_nodes;
+    const auto it = std::ranges::find(nodes, source);
+    if (it == nodes.end()) throw std::runtime_error("Missing fitted gaze joint");
+    return uint32_t(it - nodes.begin());
+  };
+  const auto head = node("head");
+  const auto old_graph = detail::capture_source_rest_graph(before, rig);
+  const auto old_offset = look.at("offsetFromHeadBone").get<AffineVector>();
+  const auto original_origin = AffineTransform(old_graph.rest_world.at(head)).point(old_offset);
+  const auto head_point = (before.world_matrix(rig) *
+      AffineTransform(skin->deformation->skeleton->world().at(slot(head)))).point({});
+  std::vector<RigRestJointEdit> fit{{.joint = slot(head),
+      .world_position = Vec3{float(head_point[0] + .033), float(head_point[1] - .027), float(head_point[2] + .041)},
+      .world_rotation_delta = Quat{.9f, .15f, -.3f, .2f}.unit()}};
+  if (bone) fit.push_back({.joint = slot(node("leftEye")), .world_rotation_delta = Quat{.98f, 0, .2f, 0}.unit()});
+  doc.edit_scene("Fit gaze reference", [rig, fit](Scene &work, const auto &cancelled) {
+    if (!author_rig_rest(work, rig, fit, {}, cancelled)) throw std::runtime_error("Gaze rest fit made no edit");
+  }, doc.draft_scene().source);
+  const auto native_path = out / "fitted.dsculpt";
+  doc.save_async(native_path).get();
+  check(ready(), "Fit gaze position and axes through the native worker and ordered Save");
+  const auto fitted = doc.copy_scene();
+  const auto graph = detail::capture_source_rest_graph(fitted, rig);
+  const auto rest = AffineTransform(graph.rest_world.at(head));
+  const auto neutral = detail::source_rest_pose(graph);
+  check(graph.rest_world.at(head) != old_graph.rest_world.at(head) && neutral.local == graph.rest_local &&
+        Scene::load(native_path).encode() == fitted.encode(), "The fitted neutral source and original view data survive Cold Open");
+  const auto close = [](const auto &a, const auto &b) {
+    return std::ranges::equal(a,b,[](double x, double y) { return std::abs(x-y) < 2e-6; });
+  };
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  check(ready() && doc.frame().head_camera(), "Mount the native camera on the fitted head");
+  const auto camera = *doc.frame().head_camera();
+  const auto forward = ob::rotate(camera.orientation,{0,0,-1});
+  check(close(AffineVector{camera.position.x,camera.position.y,camera.position.z}, original_origin) &&
+        close(AffineVector{forward.x,forward.y,forward.z}, AffineVector{0,0,1}),
+        "The fitted camera keeps its optical center and neutral model-forward axis");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  check(ready(), "Return to the fitted authoring view");
+  const auto target = AffineVector{original_origin[0] + .5, original_origin[1], original_origin[2] + std::sqrt(.75)};
+  auto visible = neutral;
+  const auto weights = detail::evaluate_vrm1_look_at(graph, visible, original_avatar, look, target, {});
+  if (bone) {
+    const auto yaw = [&](const char *role) {
+      const auto eye = node(role);
+      const auto delta = (AffineTransform(visible.world[eye]) * AffineTransform(neutral.world[eye]).inverse()).matrix();
+      return std::atan2(delta[8],delta[10])*180/std::numbers::pi;
+    };
+    check(std::abs(yaw("leftEye")-60) < .001 && std::abs(yaw("rightEye")-40./3) < .001,
+          "A fitted head and eye retain their asymmetric gaze ranges in native preview");
+  } else {
+    check(std::abs(weights.preset.at("lookLeft")-.8f) < 1e-6f,
+          "The fitted gaze origin drives the same directional morph weight");
+  }
+  std::vector<uint64_t> ids;
+  for (const auto &part : fitted.export_surfaces()) ids.push_back(part.id);
+  const auto native_subset = detail::emission_export_subset(fitted, ids).encode();
+  for (const auto mode : {AssetExportFormat::Avatar,AssetExportFormat::EditableAvatar256}) {
+    const bool editable = mode == AssetExportFormat::EditableAvatar256;
+    const auto file = out / (editable ? "fitted-editable.vrm" : "fitted.vrm");
+    doc.export_asset(file, mode).get();
+    independent(fitted, file);
+    const auto emitted = json(file);
+    const auto &avatar = emitted.at("extensions").at("VRMC_vrm");
+    const auto &new_look = avatar.at("lookAt");
+    const auto new_head = avatar.at("humanoid").at("humanBones").at("head").at("node").get<size_t>();
+    const auto offset = new_look.at("offsetFromHeadBone").get<AffineVector>();
+    auto other_settings = new_look;
+    other_settings["offsetFromHeadBone"] = old_offset;
+    check(emitted.at("nodes").at(new_head).contains("rotation") && other_settings == look &&
+          !close(offset,old_offset) && close(rest.point(offset),original_origin),
+          "Portable TRS and head-local offset preserve the optical center and exact gaze settings");
+    if (editable) {
+      const auto recovered = extract_native_authoring(bytes(file));
+      check(recovered && recovered->encode() == native_subset,
+            "Editable VRM maintains the original head metadata and fitted native project");
+    }
+  }
+  std::ofstream(out / "origin.json") << J{{"world",original_origin},{"mode",look.at("type")}}.dump();
+  if (bone) {
+    auto separate_pose = fitted.snapshot();
+    RigEdit edit;
+    edit.joint = JointAdjustment{slot(node("leftEye")),{0,11,0},{}};
+    edit_rig(separate_pose,rig,edit);
+    const auto file = out / "fitted.vrm";
+    const auto saved = bytes(file);
+    bool refused = false;
+    try { export_vrm(separate_pose.export_surfaces(),file); }
+    catch (const std::invalid_argument &error) {
+      refused = std::string_view(error.what()).find("fitted look-at axes have a separate pose") != std::string_view::npos;
+    }
+    check(refused && bytes(file) == saved, "A separately posed fitted eye preserves the existing portable file");
+  }
+  check(doc.copy_scene().encode() == fitted.encode() && doc.undo() && ready() && doc.copy_scene().encode() == before.encode(),
+        "Preview and both exports preserve the fitted project and Undo restores the original rig");
+}
+
 void gaze_preview(const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   check(spatial_action(vrm_additional_view_page,0) == SpatialCommand::PreviewVrmGaze &&
@@ -2732,7 +2846,7 @@ void gaze_preview(const std::filesystem::path &out) {
   check(ready(), "Select the original avatar as the gaze owner");
   const auto graph = detail::capture_source_rest_graph(original, rig);
   const auto authored = detail::source_rest_pose(graph);
-  const auto frame = detail::vrm1_look_at_frame(graph, authored, head, look);
+  const auto frame = detail::vrm1_look_at_frame(graph, authored, head, head, look);
   const auto target = [&](double yaw, double pitch) {
     const double y = yaw * std::numbers::pi / 180;
     const double p = pitch * std::numbers::pi / 180;
@@ -2849,6 +2963,7 @@ void gaze_preview(const std::filesystem::path &out) {
   check(unrelated != posed->objects().end() && unrelated->deformation->morph_weights ==
         expression_scene.object(unrelated->id).deformation->morph_weights,
         "The gaze expression evaluator leaves unrelated morph weights alone");
+  fitted_gaze_export(expression, avatar, out / "fitted-expression");
 
   look["type"] = "bone";
   look["rangeMapHorizontalOuter"]["outputScale"] = 60;
@@ -2864,6 +2979,13 @@ void gaze_preview(const std::filesystem::path &out) {
   const auto joint_start = fixture.j.at("bufferViews").at(joint_view).at("byteOffset").get<size_t>();
   fixture.bin.at(joint_start) = 1;
   fixture.bin.at(joint_start + 8) = 2;
+  for (auto &source_node : fixture.j.at("nodes")) {
+    if (!source_node.contains("extensions")) continue;
+    source_node.at("extensions").erase("VRMC_node_constraint");
+    if (source_node.at("extensions").empty()) source_node.erase("extensions");
+  }
+  auto &tags = fixture.j.at("extensionsUsed");
+  tags.erase(std::ranges::find(tags,"VRMC_node_constraint"));
   const auto skin_path = out / "skinned.vrm";
   fixture.save(skin_path);
   Document skinned;
@@ -2884,6 +3006,9 @@ void gaze_preview(const std::filesystem::path &out) {
   };
   check(length(find_skin(*canvas) - find_skin(*skinned.frame().surface)) > .01f,
         "The hardware skin path moves vertices carrying original eye influences");
+  skinned.stop_vrm_gaze();
+  check(ready_skin(), "Stop skin gaze before fitting the authoring rig");
+  fitted_gaze_export(skinned, avatar, out / "fitted-bone");
 }
 
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
