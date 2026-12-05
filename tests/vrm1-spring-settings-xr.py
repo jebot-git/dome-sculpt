@@ -16,7 +16,11 @@ def check(value, label):
 
 
 signal.pthread_sigmask(signal.SIG_SETMASK, [])
-app, runtime, helper, source, output = (Path(arg).resolve() for arg in sys.argv[1:])
+app, runtime, helper, source, output = (Path(arg).resolve() for arg in sys.argv[1:6])
+structure = len(sys.argv) > 6 and sys.argv[6] == 'structure'
+feature = 'structure' if structure else 'settings'
+frames_to_render = '158' if structure else '86'
+edit_frame, closed_frame = ('137', '152') if structure else ('47', '80')
 for mode in ('cancel', 'apply'):
     directory = output / mode
     directory.mkdir(parents=True, exist_ok=True)
@@ -26,19 +30,19 @@ for mode in ('cancel', 'apply'):
         saved = directory / 'saved.dsculpt'
         report = directory / 'runtime.json'
         env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest),
-               'DOME_XR_FIXTURE_SPRING_SETTINGS': mode, 'DOME_XR_FIXTURE_PBR_VIEW': '1',
+               'DOME_XR_FIXTURE_SPRING_' + feature.upper(): mode, 'DOME_XR_FIXTURE_PBR_VIEW': '1',
                'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
                'XDG_CONFIG_HOME': home + '/config', 'XDG_STATE_HOME': home + '/state'}
         with (directory / 'application.log').open('w') as stream:
-            subprocess.run([str(app), '--xr', '--open', str(source), '--frames', '86', '--save', str(saved)],
+            subprocess.run([str(app), '--xr', '--open', str(source), '--frames', frames_to_render, '--save', str(saved)],
                            env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
         state = json.loads(report.read_text())
         check(hardware_renderer(state), mode + ' uses hardware OpenGL')
         check(state['acquires'] == state['image_waits'] == state['releases'] > 0,
               mode + ' keeps both swapchains balanced')
-        frames = state['spring_settings_images']
+        frames = state[f'spring_{feature}_images']
         for eye in ('0', '1'):
-            baseline, opened, edited, closed = (frames[frame][eye] for frame in ('6', '29', '47', '80'))
+            baseline, opened, edited, closed = (frames[frame][eye] for frame in ('6', '29', edit_frame, closed_frame))
             check(opened['opaque'] > baseline['opaque'] + 1000 and edited['opaque'] > baseline['opaque'] + 1000
                   and opened['hash'] != edited['hash'],
                   f'{mode} eye {eye} renders the opened and edited spring panel')
@@ -46,5 +50,5 @@ for mode in ('cancel', 'apply'):
         if mode == 'cancel':
             check(saved.read_bytes() == source.read_bytes(), 'Cancel and ordered Save preserve the source exactly')
         else:
-            subprocess.run([str(helper), '--verify-xr-spring-settings', str(source), str(saved)],
+            subprocess.run([str(helper), f'--verify-xr-spring-{feature}', str(source), str(saved)],
                            env=env, timeout=30, check=True)

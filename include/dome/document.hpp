@@ -30,7 +30,7 @@
 #include <span>
 #include <thread>
 namespace dome {
-namespace detail { struct VrmSpringSettingsView; }
+namespace detail { struct VrmSpringSettingsView; struct VrmSpringStructureView; }
 namespace detail {class SculptSceneChunks;}
 class MaterialSurfaceQuery;
 namespace detail {class TextureSetRangeProof;class TextureSetStrokeLease;class KeyMaterialPreview;}
@@ -193,6 +193,7 @@ struct EditorState {
   bool can_edit_vrm1_spring_structure = false;
   uint64_t spring_preview_instance = 0;
   std::shared_ptr<const detail::VrmSpringSettingsView> vrm_spring_settings;
+  std::shared_ptr<const detail::VrmSpringStructureView> vrm_spring_structure;
   uint64_t view_epoch = 1;
   std::shared_ptr<const RigFitView> rig_fit;
   std::shared_ptr<const VrmExpressionView> expressions;
@@ -510,8 +511,12 @@ private:
   bool vrm_spring_settings_source_matches_locked() const;
   bool vrm_spring_settings_command_enabled_locked(SpatialCommand) const;
   void vrm_spring_settings_command_locked(SpatialCommand, const CanvasTransform *head = nullptr);
-  void discard_vrm_spring_settings_locked();
-  bool process_vrm_spring_settings_spatial_locked(const SpatialFrame &);
+  bool vrm_spring_structure_source_matches_locked() const;
+  bool vrm_spring_structure_command_enabled_locked(SpatialCommand) const;
+  void vrm_spring_structure_command_locked(SpatialCommand, const CanvasTransform *head = nullptr);
+  void discard_vrm_spring_authoring_locked();
+  void apply_vrm_spring_authoring_locked(AssetSource, const char *label, SceneOperation);
+  bool process_vrm_spring_authoring_spatial_locked(const SpatialFrame &);
   EditorState state_;
   bool desktop_ = false, anchored_ = false;
   uint64_t last_volume_ = 0, last_paint_ = 0, content_ = 1, saved_content_ = 1,

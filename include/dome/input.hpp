@@ -8,7 +8,14 @@ namespace dome {
 // Shared page registry:18 procedural,19/22 polygon,20 holding,21/23 import.
 inline constexpr int avatar_attachment_page = 33;
 inline constexpr int vrm_spring_settings_page = 34;
-inline constexpr int spatial_page_count = vrm_spring_settings_page + 1;
+inline constexpr int vrm_spring_structure_page = 35;
+inline constexpr int vrm_spring_picker_page = 36;
+inline constexpr int vrm_spring_joints_page = 37;
+inline constexpr int vrm_spring_members_page = 38;
+inline constexpr int spatial_page_count = vrm_spring_members_page + 1;
+inline bool vrm_spring_authoring_page(int page) {
+  return page >= vrm_spring_settings_page && page <= vrm_spring_members_page;
+}
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
 enum class SpatialCommand {
@@ -107,10 +114,19 @@ enum class SpatialCommand {
   AttachBoneBegin, AttachPreviousAvatar, AttachNextAvatar, AttachPreviousBone,
   AttachNextBone, AttachBoneCancel, AttachBoneApply,
   SpringSettingsBegin, SpringPreviousTarget, SpringNextTarget, SpringPreviousField, SpringNextField,
-  SpringDecrease, SpringIncrease, SpringFine, SpringShape, SpringRevertTarget, SpringSettingsCancel, SpringSettingsApply
+  SpringDecrease, SpringIncrease, SpringFine, SpringShape, SpringRevertTarget, SpringSettingsCancel, SpringSettingsApply,
+  SpringStructureBegin, SpringStructurePrevious, SpringStructureNext, SpringStructureChains,
+  SpringStructureColliders, SpringStructureGroups, SpringStructureAdd, SpringStructureEdit,
+  SpringStructureLinks, SpringStructureCancel, SpringStructureRemove, SpringStructureCenter, SpringStructureApply,
+  SpringStructureBack, SpringStructurePickPrevious, SpringStructurePickNext, SpringStructurePickEarlier,
+  SpringStructurePickLater, SpringStructurePickSelect, SpringStructureJointInsert, SpringStructureJointRemove,
+  SpringStructureMemberToggle
 };
 inline bool vrm_spring_settings_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;
+}
+inline bool vrm_spring_structure_command(SpatialCommand command) {
+  return command >= SpatialCommand::SpringStructureBegin && command <= SpatialCommand::SpringStructureMemberToggle;
 }
 inline bool avatar_attachment_command(SpatialCommand c) {
   return c >= SpatialCommand::AttachBoneBegin && c <= SpatialCommand::AttachBoneApply;

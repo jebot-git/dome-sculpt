@@ -14,6 +14,7 @@
 #include "emission-control-scale.hpp"
 #include "source-rigid-pose.hpp"
 #include "vrm1-spring-settings.hpp"
+#include "vrm1-spring-structure-xr.hpp"
 namespace dome {
 namespace {
 GLuint shader(GLenum kind, const char *text) {
@@ -472,6 +473,12 @@ void SpatialPalette::raster(const EditorState &s) {
     if(s.menu_page==26){if(sector==0)return !s.pbr_view&&!s.toon;if(sector==1)return s.pbr_view;if(sector==2)return s.toon;if(sector==5)return bool(s.spring_preview_instance);}
     if (s.menu_page == vrm_spring_settings_page && sector == 6 && s.vrm_spring_settings)
       return s.vrm_spring_settings->fine;
+    if (s.vrm_spring_structure) {
+      if (s.menu_page == vrm_spring_structure_page && sector >= 2 && sector <= 4)
+        return int(s.vrm_spring_structure->kind) == sector - 2;
+      if (s.menu_page == vrm_spring_members_page && sector == 4 && s.vrm_spring_structure->option_count())
+        return s.vrm_spring_structure->member_selected();
+    }
     if (s.menu_page == 0 && sector < 4)
       return int(s.tool) == sector;
     if (s.menu_page == 1 && current != s.objects.end()) {
@@ -514,7 +521,7 @@ void SpatialPalette::raster(const EditorState &s) {
   const auto &labels = spatial_labels(s.menu_page);
   constexpr float pi = 3.14159265358979323846f;
   for (int i = 0; i < 12; ++i) {
-    if ((s.menu_page == avatar_attachment_page || s.menu_page == vrm_spring_settings_page) && !*labels[i]) continue;
+    if ((s.menu_page == avatar_attachment_page || vrm_spring_authoring_page(s.menu_page)) && !*labels[i]) continue;
     float a = i * pi / 6;
     int x = int(320 + 220 * std::cos(a)) * unit_,
         y = int(320 - 220 * std::sin(a)) * unit_;
@@ -529,6 +536,16 @@ void SpatialPalette::raster(const EditorState &s) {
     std::string label = s.menu_page==11 && i==0 && s.can_attach_avatar_accessory ? "Attach to bone" : s.menu_page==14&&i==7&&detail::skin_binds_selection(s.skin_options.mode)&&s.selected_objects.size()>1 ? "Bind selected" : s.menu_page==27?rig_fit_tool_label(s.rig_fit.get(),i):s.menu_page==25?projection_tool_label(s.projection.get(),i):s.menu_page==19&&i==0 ? (s.polygon?"Resume editing":s.polygon_has_source?"Edit / original":s.polygon_requires_conversion?"Convert / source":"Start editing") : s.menu_page == 15 && i == 0 && s.sculpt_settings.mask_edit ? "Resume mask" : labels[i];
     if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().collider())
       label = s.vrm_spring_settings->capsule() ? "Use sphere" : "Use capsule";
+    if (s.menu_page == vrm_spring_structure_page && s.vrm_spring_structure) {
+      const auto kind = s.vrm_spring_structure->kind;
+      if (i == 5) label = kind == detail::VrmSpringRecord::Chain ? "Add chain"
+          : kind == detail::VrmSpringRecord::Collider ? "Add collider" : "Add group";
+      if (i == 6) label = kind == detail::VrmSpringRecord::Chain ? "Edit joints"
+          : kind == detail::VrmSpringRecord::Collider ? "Set attachment" : "Group members";
+      if ((i == 7 || i == 10) && kind != detail::VrmSpringRecord::Chain) continue;
+    }
+    if (i == 4 && s.menu_page == vrm_spring_members_page && s.vrm_spring_structure && s.vrm_spring_structure->option_count())
+      label = s.vrm_spring_structure->member_selected() ? "Unlink" : "Link";
     if (s.menu_page == 16 && s.retopology) {
       const auto &patch = *s.retopology;
       if (i == 0) label = "Resume patch";
@@ -567,7 +584,7 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(mx + 2 * unit_, my + 2 * unit_, 4 * unit_, 4 * unit_, label_color);
     }
   }
-  if (s.menu_page != vrm_spring_settings_page && s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
+  if (!vrm_spring_authoring_page(s.menu_page) && s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
     text(320 * unit_, 295 * unit_, "Stick to choose", fg);
     text(320 * unit_, 320 * unit_, "Press to confirm", fg);
   }
@@ -601,6 +618,8 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 3 ? "Painting"
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
+  if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
+    page = "VRM spring structure";
   text(320 * unit_, 345 * unit_, page, fg);
   if (s.menu_page == vrm_spring_settings_page && s.vrm_spring_settings) {
     const auto &view = *s.vrm_spring_settings;
@@ -610,6 +629,12 @@ void SpatialPalette::raster(const EditorState &s) {
     text(320 * unit_, 294 * unit_, std::string(view.fields()[view.field].label) + "  " + value, accent, 340 * unit_);
     text(320 * unit_, 320 * unit_, std::to_string(view.target + 1) + " / " + std::to_string(view.catalog->size()) +
         (view.changes.empty() ? "" : "  ·  Draft edited"), fg);
+  }
+  if (s.vrm_spring_structure && s.menu_page == s.vrm_spring_structure->page) {
+    const auto lines = s.vrm_spring_structure->display();
+    text(320 * unit_, 264 * unit_, lines[0], fg, 340 * unit_);
+    text(320 * unit_, 294 * unit_, lines[1], accent, 340 * unit_);
+    text(320 * unit_, 320 * unit_, lines[2], fg, 340 * unit_);
   }
   auto active = std::find_if(s.objects.begin(), s.objects.end(),
                              [&](auto &o) { return o.id == s.active_object; });

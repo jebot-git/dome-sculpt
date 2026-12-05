@@ -22,6 +22,7 @@
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-structure.hpp"
+#include "vrm1-spring-structure-xr.hpp"
 #include "vrm1-spring-settings.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm1-constraint-preview.hpp"
@@ -763,6 +764,37 @@ void spring_edit(const std::filesystem::path &out) {
         doc.undo() && doc.copy_scene().encode() == state, "Restore original returns to the legacy archive and supports Undo");
 }
 
+struct SpringXrInput {
+  explicit SpringXrInput(Document &target) : doc(target) {
+    frame.focused = frame.head_valid = true;
+    frame.head.position = {0, 1.6f, 0};
+    hand().tracked.valid = true;
+    hand().tracked.grip.position = {0, 1.48f, -.5f};
+  }
+  SpatialHand &hand() { return frame.hands[1]; }
+  void send(float x = 0, float y = 0, bool press = false, bool undo = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    hand().x = x;
+    hand().y = y;
+    hand().joystick = press;
+    hand().undo = undo;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("XR spring input timed out");
+  }
+  void sector(int index, bool undo = false) {
+    const auto angle = index * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle), std::sin(angle));
+    send(std::cos(angle), std::sin(angle), true, undo);
+    send();
+  }
+  void open_view() {
+    send(); send(0, 0, true); send(); sector(9); sector(9);
+  }
+  Document &doc;
+  SpatialFrame frame;
+};
+
 void spring_xr_settings(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   Document doc;
@@ -772,30 +804,13 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
   const auto original = scene.encode();
   const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
   check(instance && doc.frame().state->can_edit_vrm1_springs, "The selected source exposes existing spring settings");
-  SpatialFrame frame;
-  frame.focused = frame.head_valid = true;
-  frame.head.position = {0, 1.6f, 0};
-  auto &hand = frame.hands[1];
-  hand.tracked.valid = true;
-  hand.tracked.grip.position = {0, 1.48f, -.5f};
-  const auto send = [&](float x = 0, float y = 0, bool press = false, bool undo = false) {
-    ++frame.sequence;
-    frame.time += .05;
-    hand.x = x;
-    hand.y = y;
-    hand.joystick = press;
-    hand.undo = undo;
-    doc.submit(frame);
-    if (!doc.wait_input()) throw std::runtime_error("XR spring settings input timed out");
-  };
-  const auto sector = [&](int index, bool undo = false) {
-    const auto angle = index * std::numbers::pi_v<float> / 6;
-    send(std::cos(angle), std::sin(angle));
-    send(std::cos(angle), std::sin(angle), true, undo);
-    send();
-  };
+  SpringXrInput xr(doc);
+  auto &hand = xr.hand();
+  auto &frame = xr.frame;
+  const auto send = [&] { xr.send(); };
+  const auto sector = [&](int index, bool undo = false) { xr.sector(index, undo); };
   const auto open = [&] {
-    send(); send(0, 0, true); send(); sector(9); sector(9);
+    xr.open_view();
     check(doc.frame().state->menu_page == 26 && doc.frame().state->menu_enabled[6],
           "The Material View palette enables the spatial spring settings");
     sector(6);
@@ -812,7 +827,8 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
         baseline_view->field == 0 && baseline_view->changes.empty() && doc.copy_scene().encode() == original,
         "Thumbstick adjustment publishes a new immutable view and leaves the authored scene exact");
   doc.save_async(out / "during-draft.dsculpt").get();
-  check(bytes(input) == bytes(out / "during-draft.dsculpt"), "Save during unaccepted XR editing keeps the original bytes");
+  check(bytes(input) == bytes(out / "during-draft.dsculpt") && doc.frame().state->vrm_spring_settings == adjusted,
+        "Save during unaccepted XR editing keeps the original bytes and the live draft");
   sector(8, true);
   check(!doc.frame().state->vrm_spring_settings && !doc.frame().state->menu && doc.copy_scene().encode() == original,
         "Cancel consumes simultaneous physical Undo and discards the whole draft");
@@ -896,6 +912,170 @@ void spring_xr_settings(const std::filesystem::path &input, const std::filesyste
       check(native && native->encode() == exported, "Editable VRM restores the exact XR-authored avatar subset");
     }
   }
+}
+
+void spring_xr_structure(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  Document doc;
+  doc.open(input);
+  check(doc.wait_mesh() && doc.frame().state->error.empty(), "Open the source avatar without authored spring bones");
+  const auto original = doc.copy_scene().encode();
+  const auto source = doc.copy_scene();
+  const auto instance = detail::vrm1_spring_edit_instance(source, source.active());
+  check(instance && doc.frame().state->can_edit_vrm1_spring_structure && !doc.frame().state->can_edit_vrm1_springs,
+        "The untouched original enables structure authoring in XR");
+  SpringXrInput xr(doc);
+  const auto sector = [&](int selected, bool undo = false) { xr.sector(selected, undo); };
+  const auto view = [&] { return doc.frame().state->vrm_spring_structure; };
+  const auto open = [&] {
+    xr.open_view();
+    check(doc.frame().state->menu_page == 26 && doc.frame().state->menu_enabled[7],
+          "The Material View palette exposes spring structure");
+    sector(7);
+    check(view() && view()->page == vrm_spring_structure_page && doc.frame().state->menu_index == 8 &&
+          !doc.frame().state->menu_enabled[11], "Structure opens with Cancel highlighted and Apply disabled");
+  };
+  const auto find_node = [&](const char *name) {
+    const auto &nodes = view()->asset->nodes;
+    auto found = std::ranges::find(nodes, name, &ImportedNode::name);
+    if (found == nodes.end()) throw std::invalid_argument("Missing original structure test node");
+    return size_t(found - nodes.begin());
+  };
+  const auto select = [&](size_t id) {
+    const auto before = view();
+    const auto &ids = *before->candidates;
+    const auto found = std::ranges::find(ids, id);
+    if (found == ids.end()) throw std::invalid_argument("Source choice is outside the actual controller catalog");
+    const size_t wanted = found - ids.begin();
+    while (view()->option + 10 <= wanted) sector(3);
+    while (view()->option >= wanted + 10) sector(2);
+    while (view()->option < wanted) sector(1);
+    while (view()->option > wanted) sector(0);
+    sector(11);
+  };
+  using Record = detail::VrmSpringRecord;
+  open();
+  const auto head = find_node("Actual spring root"), tail = find_node("Actual spring tail");
+  const auto middle = find_node("Actual spring intermediate"), center = find_node("head");
+  const auto &nodes = view()->asset->nodes;
+  const auto expected_path = detail::vrm_spring_joint_path(nodes, head, tail);
+  auto build_chain = [&] { sector(5); select(head); select(tail); };
+  const auto unchanged = view();
+  build_chain();
+  check(view()->changed() && !unchanged->changed() && view()->record().at("joints") == expected_path &&
+        doc.copy_scene().encode() == original, "The controller builds the original joint path in a detached immutable draft");
+  sector(8, true);
+  check(!view() && doc.copy_scene().encode() == original, "Cancel consumes simultaneous Undo and preserves the exact source");
+  open();
+  build_chain();
+  xr.frame.focused = false;
+  xr.send();
+  check(!view() && doc.copy_scene().encode() == original, "Focus loss discards a staged structure");
+  xr.frame.focused = true;
+  xr.send();
+  open();
+  build_chain();
+  sector(6); sector(1); sector(5);
+  check(view()->page == vrm_spring_joints_page && view()->record().at("joints").size() == 2,
+        "The joint page removes an intermediate while keeping both endpoints");
+  sector(4); select(middle);
+  check(view()->option == 1 && view()->record().at("joints") == expected_path,
+        "A subsequent insertion restores the same original node and order");
+  sector(8); sector(10); select(center);
+  check(view()->record().at("center") == center, "The picker binds the original ancestor as the spring center");
+
+  sector(3); sector(5); select(middle);
+  sector(6); select(center);
+  check(view()->record().at("node") == center && view()->record().at("shape").contains("sphere"),
+        "Create and reattach a collider while preserving its original shape settings");
+  sector(4); sector(5); select(0);
+  sector(6);
+  check(view()->member_selected() && !doc.frame().state->menu_enabled[4],
+        "The group member page keeps the last required collider");
+  auto duplicate = *view();
+  auto duplicated_links = *duplicate.draft;
+  duplicated_links.at("colliderGroups").at(0).at("colliders").push_back(0);
+  duplicate.draft = std::make_shared<const J>(std::move(duplicated_links));
+  check(!duplicate.enabled(SpatialCommand::SpringStructureMemberToggle),
+        "A repeated source link still counts as a single required collider");
+  sector(8); sector(3); sector(5); select(tail);
+  sector(4); sector(6); sector(1); sector(4);
+  check(view()->record().at("colliders") == J::array({0, 1}), "The controller adds a second collider to the group");
+  sector(4); sector(8);
+  check(view()->record().at("colliders") == J::array({0}), "The controller unlinks one collider without changing the other");
+  sector(2); sector(7); sector(4); sector(8);
+  check(view()->record().at("colliderGroups") == J::array({0}), "The new chain links to the staged collider group");
+  const auto staged = *view()->draft;
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(bytes(input) == bytes(out / "during-draft.dsculpt") && view() && *view()->draft == staged,
+        "Saving during XR authoring preserves the exact original project and live structure draft");
+  sector(11, true);
+  const auto path = out / "xr-structure.dsculpt";
+  doc.save_async(path).get();
+  const bool ready = doc.wait_asset() && doc.wait_mesh();
+  if (!doc.frame().state->error.empty()) std::cerr << doc.frame().state->error << '\n';
+  check(ready && doc.frame().state->error.empty() && !view() &&
+        doc.frame().state->can_preview_springs && doc.frame().state->can_edit_vrm1_springs,
+        "Apply publishes one worker edit before Save and opens the result to playback and tuning");
+  const auto authored = doc.copy_scene();
+  const auto &owner = authored.group(instance).vrm1_springs;
+  const auto encoded = authored.encode();
+  check(owner && *owner->springs->vrm1_source == staged && encoded.at("payload") == original &&
+        Scene::load(path).encode() == encoded, "The authored graph reopens exactly over the original native model");
+  check(doc.undo() && doc.copy_scene().encode() == original && doc.redo() && doc.copy_scene().encode() == encoded,
+        "One Undo and Redo move between the exact original and headset-authored projects");
+
+  open();
+  sector(3); sector(9); sector(2);
+  check(view()->changed() && !view()->record().contains("colliderGroups") &&
+        detail::vrm_spring_records(*view()->draft, Record::Group).empty(),
+        "Deleting the only linked collider clears the empty group and the chain reference");
+  sector(8);
+  check(!view() && doc.copy_scene().encode() == encoded, "Cancelling deletion preserves the already-authored graph");
+
+  std::vector<uint64_t> ids;
+  for (const auto &part : authored.preview_surfaces()) ids.push_back(part.id);
+  const auto exact = detail::emission_export_subset(authored, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto output = out / (editable ? "xr-structure-editable.vrm" : "xr-structure.vrm");
+    doc.export_asset(output, format).get();
+    const auto emitted = json(output);
+    detail::validate_vrm1_metadata(emitted, {}, true);
+    const auto &spring = emitted.at("extensions").at("VRMC_springBone");
+    const auto &chain = spring.at("springs").at(0);
+    check(chain.at("center") == spring.at("colliders").at(0).at("node") &&
+          chain.at("joints").size() == 3 && chain.at("colliderGroups") == J::array({0}),
+          "Portable output keeps the XR-authored joint path, center and collider association");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(output));
+      check(native && native->encode() == exact, "Editable VRM restores the exact XR-authored avatar subset");
+    }
+  }
+}
+
+void verify_spatial_spring_structure(const std::filesystem::path &input, const std::filesystem::path &output) {
+  const auto original = Scene::load(input);
+  const auto actual = Scene::load(output).encode();
+  const auto &records = actual.at("spring_edits");
+  check(actual.at("payload") == original.encode() && records.size() == 1,
+        "The actual OpenXR transaction preserves all original authoring data under one spring edit");
+  const auto source = detail::source_rest_identity(original, original.active());
+  const auto &extension = records.at(0).at("extension");
+  const auto &chains = extension.at("springs");
+  const auto &colliders = extension.at("colliders");
+  const auto &groups = extension.at("colliderGroups");
+  check(chains.size() == 1 && colliders.size() == 1 && groups.size() == 1,
+        "The headset builds one original-node chain, collider and group in the selected instance");
+  const auto &chain = chains.at(0);
+  const auto &joints = chain.at("joints");
+  const auto &nodes = source->model->asset->nodes;
+  check(joints.size() == 3 && nodes.at(joints.at(0).at("node").get<size_t>()).name == "Actual spring root" &&
+        nodes.at(joints.at(1).at("node").get<size_t>()).name == "Actual spring intermediate" &&
+        nodes.at(joints.at(2).at("node").get<size_t>()).name == "Actual spring tail" &&
+        chain.at("center") == 0 && colliders.at(0).at("node") == 0 &&
+        groups.at(0).at("colliders") == J::array({0}) && chain.at("colliderGroups") == J::array({0}),
+        "The saved graph keeps the selected source joints, center, attachment, and group membership");
 }
 
 void verify_spatial_spring_settings(const std::filesystem::path &input, const std::filesystem::path &output) {
@@ -3096,8 +3276,17 @@ int main(int argc, char **argv) try {
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
     return 0;
   }
+  if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-spring-structure") {
+    verify_spatial_spring_structure(argv[2], argv[3]);
+    return 0;
+  }
   if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-spring-settings") {
     verify_spatial_spring_settings(argv[2], argv[3]);
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--spring-xr-structure") {
+    spring_xr_structure(argv[2], argv[3]);
+    std::cout << "PASS native XR VRM 1.0 spring structure\n";
     return 0;
   }
   if (argc == 4 && std::string_view(argv[1]) == "--spring-xr-settings") {

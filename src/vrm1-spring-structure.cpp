@@ -9,6 +9,12 @@ namespace dome::detail {
 namespace {
 using Json = nlohmann::json;
 
+std::string plain_label(std::string text) {
+  for (auto &ch : text)
+    if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
+  return text;
+}
+
 // A deleted record maps to nullopt. Preserve order and every surviving reference.
 void remap_links(Json &record, const char *key, std::span<const std::optional<size_t>> ids) {
   auto links = record.find(key);
@@ -58,6 +64,26 @@ const Json &vrm_spring_records(const Json &extension, VrmSpringRecord type) {
   return found == extension.end() ? empty : *found;
 }
 
+std::string vrm_spring_node_label(const ImportedAsset &asset, size_t node) {
+  const auto &name = asset.nodes.at(node).name;
+  return name.empty() ? "Node " + std::to_string(node) : plain_label(name) + " [" + std::to_string(node) + "]";
+}
+std::string vrm_spring_record_name(const Json &record) {
+  const auto name = record.find("name");
+  return name != record.end() && name->is_string() ? name->get<std::string>() : std::string{};
+}
+std::string vrm_spring_record_label(const Json &extension, const ImportedAsset &asset, VrmSpringRecord kind, size_t index) {
+  const auto &entry = vrm_spring_records(extension, kind).at(index);
+  if (kind == VrmSpringRecord::Collider)
+    return "Collider " + std::to_string(index + 1) + " · " + vrm_spring_node_label(asset, entry.at("node").get<size_t>());
+  const auto name = plain_label(vrm_spring_record_name(entry));
+  if (name.empty()) return std::string(kind == VrmSpringRecord::Chain ? "Chain " : "Group ") + std::to_string(index + 1);
+  return name + " [" + std::to_string(index + 1) + "]";
+}
+Json vrm_spring_new_collider(size_t node) {
+  return {{"node", node}, {"shape", {{"sphere", {{"offset", {0, 0, 0}}, {"radius", .025}}}}}};
+}
+
 bool vrm_spring_ancestor(std::span<const ImportedNode> nodes, size_t ancestor, size_t node) {
   if (ancestor >= nodes.size() || node >= nodes.size()) return false;
   for (size_t depth = 0; depth <= 256; ++depth) {
@@ -67,6 +93,46 @@ bool vrm_spring_ancestor(std::span<const ImportedNode> nodes, size_t ancestor, s
     if (node >= nodes.size()) return false;
   }
   return false;
+}
+
+std::vector<uint8_t> vrm_spring_occupied(const Json &extension, std::span<const ImportedNode> nodes,
+                                        std::optional<size_t> omit, bool reserve_centers) {
+  std::vector<uint8_t> used(nodes.size());
+  const auto &chains = vrm_spring_records(extension, VrmSpringRecord::Chain);
+  for (size_t c = 0; c < chains.size(); ++c) {
+    if (omit == c) continue;
+    const auto &chain = chains.at(c);
+    const auto &joints = chain.at("joints");
+    const auto head = joints.front().at("node").get<size_t>();
+    auto node = joints.back().at("node").get<size_t>();
+    if (!vrm_spring_ancestor(nodes, head, node)) throw std::invalid_argument("Spring nodes must share one source path");
+    for (;; node = size_t(nodes[node].parent)) {
+      used[node] = true;
+      if (node == head) break;
+    }
+    if (reserve_centers && chain.contains("center")) {
+      for (auto center = chain.at("center").get<int>(); center >= 0; center = nodes[size_t(center)].parent)
+        used.at(size_t(center)) = true;
+    }
+  }
+  return used;
+}
+
+bool vrm_spring_path_free(std::span<const ImportedNode> nodes, std::span<const uint8_t> occupied,
+                          size_t head, size_t tail) {
+  if (occupied.size() != nodes.size() || !vrm_spring_ancestor(nodes, head, tail)) return false;
+  for (size_t node = tail;; node = size_t(nodes[node].parent)) {
+    if (occupied[node]) return false;
+    if (node == head) return true;
+  }
+}
+
+bool vrm_spring_center_allowed(std::span<const ImportedNode> nodes, std::span<const uint8_t> occupied,
+                               size_t head, size_t center) {
+  if (occupied.size() != nodes.size() || !vrm_spring_ancestor(nodes, center, head)) return false;
+  for (auto node = int(center); node >= 0; node = nodes[size_t(node)].parent)
+    if (occupied[size_t(node)]) return false;
+  return true;
 }
 
 Json vrm_spring_joint_path(std::span<const ImportedNode> nodes, size_t head, size_t tail) {

@@ -12,13 +12,23 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+The OpenXR Material View palette exposes **Spring structure** for imported
+VRM 1.0 avatars, including avatars without an original spring extension.
+Pick source nodes to build a chain, insert or remove joints, choose its
+center, reattach colliders, and edit collider groups and chain links.
+Save writes the accepted scene while keeping the draft open. Apply
+records a single undoable edit and carries the graph into both VRM export
+modes. XR creates default names and retains imported names. The desktop
+editor can rename records. Physical headset validation remains open.
+[XR spring structure evidence](validation/vrm1-spring-structure-xr-20261205.json)
+
 The OpenXR Material View palette exposes **Spring settings**. Use the
 thumbstick to choose a joint or collider, step through its parameters,
 change the collider shape, and adjust values in coarse or fine steps.
 Apply publishes a single ordered edit through the same worker as the
 desktop editor. Cancel, losing headset focus or controller tracking, and
 changing the source selection discard the draft. The authored project stays
-exact until Apply. Spring structure editing remains available on desktop.
+exact until Apply.
 [XR spring settings evidence](validation/vrm1-spring-settings-xr-20261205.json)
 
 **Scene → VRM spring structure** builds physics on an imported VRM 1.0
@@ -28,7 +38,7 @@ and choose a center or world space. Add colliders to named source nodes,
 assemble collider groups, and link them to chains. Removing a collider
 keeps surviving bindings and clears groups left empty. Apply uses one
 undoable native edit and carries the accepted graph into both VRM export
-modes. Legacy authoring and XR structure editing remain open.
+modes. Legacy VRM spring authoring remains open.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
 
 The desktop universal menu exposes **Scene → VRM spring settings** for an

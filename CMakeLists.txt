@@ -166,7 +166,7 @@ target_sources(dome-sculpt-core PRIVATE src/shapekey-refinement.cpp src/refined-
 target_sources(dome-sculpt-core PRIVATE src/mtoon-normal-raster.cpp)
 target_sources(dome-sculpt-core PRIVATE src/scene-bake-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp)
-target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp)
+target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
 target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
@@ -3598,6 +3598,17 @@ if(BUILD_TESTING)
     set_tests_properties(vrm1-spring-settings-openxr PROPERTIES FIXTURES_REQUIRED vrm1-spring-edit-scene TIMEOUT 280)
   endif()
   add_test(NAME vrm1-spring-structure COMMAND dome-sculpt-vrm1-source-export-test --spring-structure ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-structure)
+  set_tests_properties(vrm1-spring-structure PROPERTIES FIXTURES_SETUP vrm1-spring-structure-scene)
+  add_test(NAME vrm1-spring-xr-structure COMMAND dome-sculpt-vrm1-source-export-test --spring-xr-structure
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-structure/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-xr-structure)
+  set_tests_properties(vrm1-spring-xr-structure PROPERTIES FIXTURES_REQUIRED vrm1-spring-structure-scene)
+  if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
+    add_test(NAME vrm1-spring-structure-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm1-source-export-test>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-structure/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-structure-openxr structure)
+    set_tests_properties(vrm1-spring-structure-openxr PROPERTIES FIXTURES_REQUIRED vrm1-spring-structure-scene TIMEOUT 280)
+  endif()
   add_executable(dome-sculpt-vrm0-spring-preview-test tests/vrm0-spring-preview.cpp)
   target_include_directories(dome-sculpt-vrm0-spring-preview-test PRIVATE src)
   target_link_libraries(dome-sculpt-vrm0-spring-preview-test PRIVATE dome-sculpt-core)

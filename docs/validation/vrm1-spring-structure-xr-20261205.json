@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-05",
+  "baseline": "7668c945a5739bbc6e67a2185b712e9a0535f281",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "native": {
+    "test": "vrm1-spring-xr-structure",
+    "checks_per_run": 31,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Build an ordered original-node path on a source avatar without a spring extension. Set center and collider attachments, create and link a group, protect an imported repeated group link, and remove a collider without dangling links. Save during the draft preserves both accepted project bytes and the draft. Apply precedes ordered Save. Cancel and Undo leave the authored graph exact.",
+    "regressions": "Sixteen targeted Release tests passed before the repeated-link guard. After the guard, an optimized rebuild passed all four focused CTest entries, including the native draft, desktop fixture, GPU-only admission and the real OpenXR loader.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on Arc A770 for the fixture, structure draft and document transactions, spatial input, spring metadata and pose, archive and export code. All four outputs matched both Release GPU runs. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "openxr_test": "vrm1-spring-structure-openxr",
+    "synthetic_openxr_arc": "Apply and Cancel ran 158 frames each through the real OpenXR loader. All 272 swapchain acquisitions, waits and releases balanced in each session. Apply saved the original source path with a center, collider and group. Cancel saved the exact original project.",
+    "nested_dome_d_wayland_arc": "Ten checks verified that the shared desktop editor still builds, plays and undoes the same structure.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "result": "VRMLoaderPlugin loaded both VRM exports, reproduced the two segments along the original root, intermediate and tail nodes, and evaluated the sphere bound to the selected head center."
+  },
+  "sha256": {
+    "during-draft.dsculpt": "ee4a01a24af83e0daeac565d8349f5d0ade15379c79c75598d0ca3bb690af827",
+    "xr-structure.dsculpt": "59272d36a7ddd6d8edc714806b73fcb6cff4b4f3e34d157539608e301a8d1bc6",
+    "xr-structure.vrm": "5428dc1e14c04d46404bb89bfd91c83408e30298a0da57a353668a8348cae41a",
+    "xr-structure-editable.vrm": "7fe28eee7527510e4e670d6991d0a1366ec3e149ae6b4c7367ea274cc9f78d2c"
+  },
+  "remaining": "XR record renaming, new endpoint nodes, VRM 0.0 authoring, physical headset and stylus acceptance, and positive AMD and NVIDIA runtime tests remain open."
+}

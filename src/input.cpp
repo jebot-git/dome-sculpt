@@ -11,6 +11,20 @@ const std::array<const char *, 12> &spatial_labels(int page) {
       "Previous target", "Next target", "Previous setting", "Next setting",
       "Decrease", "Increase", "Fine steps", "Collider shape", "Cancel", "Revert target", "", "Apply"};
   if (page == vrm_spring_settings_page) return spring_settings;
+  static const std::array<const char *, 12> spring_structure = {
+      "Previous record", "Next record", "Chains", "Colliders", "Groups", "Add", "Edit", "Groups used",
+      "Cancel", "Remove record", "Set center", "Apply"};
+  if (page == vrm_spring_structure_page) return spring_structure;
+  static const std::array<const char *, 12> spring_picker = {
+      "Previous", "Next", "Skip back 10", "Skip ahead 10", "", "", "", "", "Back", "", "", "Select"};
+  if (page == vrm_spring_picker_page) return spring_picker;
+  static const std::array<const char *, 12> spring_joints = {
+      "Previous joint", "Next joint", "Skip back 10", "Skip ahead 10", "Insert joint", "Remove joint",
+      "", "", "Back", "", "", ""};
+  if (page == vrm_spring_joints_page) return spring_joints;
+  static const std::array<const char *, 12> spring_members = {
+      "Previous", "Next", "Skip back 10", "Skip ahead 10", "Toggle link", "", "", "", "Back", "", "", ""};
+  if (page == vrm_spring_members_page) return spring_members;
   static const std::array<const char*,12> filters={"Brush controls","Blur color layer","","","","","Cancel work","Save","Back","Undo","Redo",""};
   if(page==32)return filters;
   static const std::array<const char*,12> emission={"Brush RGB","Brush units","Material radiance","Source factors","Relative / normalize","Physical brush","Brush black","Paint emission","Back","Undo","Redo","Close"};
@@ -21,7 +35,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   if(page==28)return exporting;
   static const std::array<const char*,12> expressions={"Previous expression","Next expression","Weight -","Weight +","Reset weights","Apply static pose","Cancel preview","Authored","Back","Core PBR","",""};
   if(page==29)return expressions;
-  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Use MToon 1.0 on set","VRM springs","Spring settings","","Back","","",""};
+  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Use MToon 1.0 on set","VRM springs","Spring settings","Spring structure","Back","","",""};
   if(page==26)return preview;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -192,6 +206,7 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if(index==4)return SpatialCommand::TextureMToon;
     if(index==5)return SpatialCommand::PreviewVrmSprings;
     if(index==6)return SpatialCommand::SpringSettingsBegin;
+    if(index==7)return SpatialCommand::SpringStructureBegin;
     return {};
   }
   if (index < 0 || index >= 12 || page < 0 || page >= spatial_page_count || page == 5 ||
@@ -208,6 +223,17 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if (index == 8) return SpatialCommand::SpringSettingsCancel;
     if (index == 9) return SpatialCommand::SpringRevertTarget;
     if (index == 11) return SpatialCommand::SpringSettingsApply;
+    return {};
+  }
+  if (page == vrm_spring_structure_page)
+    return SpatialCommand(int(SpatialCommand::SpringStructurePrevious) + index);
+  if (page == vrm_spring_picker_page || page == vrm_spring_joints_page || page == vrm_spring_members_page) {
+    if (index >= 0 && index < 4) return SpatialCommand(int(SpatialCommand::SpringStructurePickPrevious) + index);
+    if (index == 8) return SpatialCommand::SpringStructureBack;
+    if (page == vrm_spring_picker_page && index == 11) return SpatialCommand::SpringStructurePickSelect;
+    if (page == vrm_spring_joints_page && index == 4) return SpatialCommand::SpringStructureJointInsert;
+    if (page == vrm_spring_joints_page && index == 5) return SpatialCommand::SpringStructureJointRemove;
+    if (page == vrm_spring_members_page && index == 4) return SpatialCommand::SpringStructureMemberToggle;
     return {};
   }
   if(page==28){
@@ -823,7 +849,7 @@ void SpatialInput::update(const SpatialSample &s) {
       component_ = y_latch_ = 0;
       page_ = 5;
       controls_.push_back({VrControlEventType::Begin, parameter_});
-    } else if (page_ != 0 && page_ != 27 && page_ != avatar_attachment_page && page_ != vrm_spring_settings_page && selected_ == 8) {
+    } else if (page_ != 0 && page_ != 27 && page_ != avatar_attachment_page && !vrm_spring_authoring_page(page_) && selected_ == 8) {
       const bool export_back=page_==28||page_==30;
       page_ = page_==32 ? 6 : page_==31 ? 2 : page_==30 ? 6 : page_==29 ? 26 : page_==26 ? 2 : page_==25 ? 3 : page_==24 ? 10 : page_==22 ? 19 : page_==19 ? 10 : page_==23 ? 21 : (page_ == 16 || page_ == 17 || page_==20 || page_==21) ? 10 : (page_ == 18 || page_ == 15) ? 7 : page_ == 14 ? 13 : page_ == 13 ? 11
               : page_ == 12 ? 10
@@ -862,7 +888,7 @@ void SpatialInput::update(const SpatialSample &s) {
       const bool resume_mask = page_ == 15 && command_ && *command_ == SpatialCommand::SculptMaskResume;
       const bool resume_polygon=(page_==19||page_==22)&&command_&&
         (*command_==SpatialCommand::PolygonBegin||*command_==SpatialCommand::PolygonMoveMode||*command_==SpatialCommand::PolygonApply||*command_==SpatialCommand::PolygonCancel);
-      if((page_!=19 && page_!=22 && page_!=12 && page_!=14 && page_!=15 && page_!=16 && page_!=18 && page_!=20 && page_!=21 && page_!=23 && page_!=25 && page_!=27 && page_!=29 && page_!=30 && page_!=avatar_attachment_page && page_!=vrm_spring_settings_page) || resume_retopology || resume_mask || resume_polygon){menu_ = false;device_ = 0;}
+      if((page_!=19 && page_!=22 && page_!=12 && page_!=14 && page_!=15 && page_!=16 && page_!=18 && page_!=20 && page_!=21 && page_!=23 && page_!=25 && page_!=27 && page_!=29 && page_!=30 && page_!=avatar_attachment_page && !vrm_spring_authoring_page(page_)) || resume_retopology || resume_mask || resume_polygon){menu_ = false;device_ = 0;}
       d.armed = false;
     }
     d.pressed = s.trigger;

@@ -633,16 +633,18 @@ void Document::publish_locked(bool force,bool checkpoint) {
       !state_.expressions && !state_.rig_fit && !state_.avatar_attachment && !import_view_ &&
       !state_.object_grabbing && !control_before_ && (!state_.projection || !state_.projection->placing);
   const auto spring_instance = spring_idle ? detail::vrm_spring_instance(scene_, active) : 0;
-  if (state_.vrm_spring_settings && (!spring_idle || !vrm_spring_settings_source_matches_locked()))
-    discard_vrm_spring_settings_locked();
-  state_.can_preview_springs = bool(spring_instance) && !state_.vrm_spring_settings;
+  if ((state_.vrm_spring_settings && (!spring_idle || !vrm_spring_settings_source_matches_locked())) ||
+      (state_.vrm_spring_structure && (!spring_idle || !vrm_spring_structure_source_matches_locked())))
+    discard_vrm_spring_authoring_locked();
+  const bool spring_authoring = state_.vrm_spring_settings || state_.vrm_spring_structure;
+  state_.can_preview_springs = bool(spring_instance) && !spring_authoring;
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
     state_.spring_preview_instance = 0;
     ++state_.view_epoch;
   }
   const bool spring_editable = spring_idle && !state_.spring_preview_instance &&
-      !state_.vrm_spring_settings && object_editable_locked(active.id);
+      !spring_authoring && object_editable_locked(active.id);
   state_.can_edit_vrm1_spring_structure = spring_editable && detail::vrm1_spring_edit_instance(scene_, active);
   state_.can_edit_vrm1_springs = state_.can_edit_vrm1_spring_structure && detail::can_edit_vrm1_springs(scene_, active);
   if(state_.expressions&&!expression_source_matches_locked()){
@@ -870,10 +872,10 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.menu_enabled[i] = parameter ? parameter_enabled_locked(*parameter)
                              : command ? command_enabled_locked(*command)
                                        : true;
-    if(state_.menu_page==26&&i>=4&&i!=5&&i!=6&&i!=8)state_.menu_enabled[i]=false;
+    if(state_.menu_page==26&&i>=4&&i!=5&&i!=6&&i!=7&&i!=8)state_.menu_enabled[i]=false;
     if (state_.menu_page == 11 && i == 0 && state_.can_attach_avatar_accessory)
       state_.menu_enabled[i] = avatar_attachment_command_enabled_locked(SpatialCommand::AttachBoneBegin);
-    if ((state_.menu_page == avatar_attachment_page || state_.menu_page == vrm_spring_settings_page) && !command)
+    if ((state_.menu_page == avatar_attachment_page || vrm_spring_authoring_page(state_.menu_page)) && !command)
       state_.menu_enabled[i] = false;
 
   }
@@ -1579,7 +1581,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
     else f.hands[i].tracked.trigger=0;
   }
   if (process_avatar_attachment_spatial_locked(f)) return;
-  if (process_vrm_spring_settings_spatial_locked(f)) return;
+  if (process_vrm_spring_authoring_spatial_locked(f)) return;
   if(process_rig_fit_spatial_locked(f)){return;}
   if(process_projection_spatial_locked(f)){return;}
   if(native_stroke_&&native_stroke_->spatial_owner){if(native_stroke_->space==NativeStrokeSpace::Ray)process_shape_spatial_locked(f);else process_affine_paint_spatial_locked(f);return;}
@@ -1735,6 +1737,10 @@ void Document::process_locked(const SpatialFrame &incoming) {
     state_.hands=f.hands;
     if (avatar_attachment_command(*c)) {
       avatar_attachment_command_locked(*c);
+      return;
+    }
+    if (vrm_spring_structure_command(*c)) {
+      vrm_spring_structure_command_locked(*c, &f.head);
       return;
     }
     if (vrm_spring_settings_command(*c)) {
@@ -2409,7 +2415,9 @@ std::future<void> Document::save_async(const std::filesystem::path &path) {
       catch(...){files_.pop_back();throw;}
       file_changed_.notify_one();return result;
     }
-    if(!state_.polygon)finish_locked();
+    // Saving captures the accepted scene. The controller's spring draft
+    // remains live and can still be applied or cancelled after this save.
+    if (!state_.polygon && !state_.vrm_spring_settings && !state_.vrm_spring_structure) finish_locked();
     if (state_.asset_busy || state_.recovery_busy)
       throw std::logic_error("Wait for pending authoring work before saving");
     if(last_volume_!=volume().revision()||last_paint_!=(scene_.active().mesh_active?scene_.active().painted->revision():0))publish_locked();
@@ -3402,7 +3410,8 @@ void Document::control_event_locked(VrControlEvent event) {
 
 bool Document::command_enabled_locked(SpatialCommand command) const {
   if (vrm_spring_settings_command(command)) return vrm_spring_settings_command_enabled_locked(command);
-  if (state_.vrm_spring_settings) return command == SpatialCommand::CancelWork;
+  if (vrm_spring_structure_command(command)) return vrm_spring_structure_command_enabled_locked(command);
+  if (state_.vrm_spring_structure || state_.vrm_spring_settings) return command == SpatialCommand::CancelWork;
   if (command == SpatialCommand::PreviewVrmSprings)
     return state_.spring_preview_instance || (state_.can_preview_springs && !navigation_.grabbing());
   if (state_.spring_preview_instance && command != SpatialCommand::CancelWork &&
@@ -3645,8 +3654,12 @@ void Document::sculpt_command(SpatialCommand command) {
 }
 void Document::command_locked(SpatialCommand command) {
   if (vrm_spring_settings_command(command)) { vrm_spring_settings_command_locked(command); return; }
-  if (state_.vrm_spring_settings) {
-    if (command == SpatialCommand::CancelWork) vrm_spring_settings_command_locked(SpatialCommand::SpringSettingsCancel);
+  if (vrm_spring_structure_command(command)) { vrm_spring_structure_command_locked(command); return; }
+  if (state_.vrm_spring_structure || state_.vrm_spring_settings) {
+    if (command == SpatialCommand::CancelWork) {
+      if (state_.vrm_spring_structure) vrm_spring_structure_command_locked(SpatialCommand::SpringStructureCancel);
+      else vrm_spring_settings_command_locked(SpatialCommand::SpringSettingsCancel);
+    }
     return;
   }
   if (command == SpatialCommand::PreviewVrmSprings ||

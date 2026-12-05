@@ -19,19 +19,6 @@ namespace {
 using Json = nlohmann::json;
 using Kind = VrmSpringRecord;
 
-std::string plain_label(std::string text) {
-  for (auto &character : text)
-    if (character == '\n' || character == '\r' || character == '\t') character = ' ';
-  return text;
-}
-std::string node_label(const ImportedAsset &asset, size_t index) {
-  const auto &name = asset.nodes.at(index).name;
-  return name.empty() ? "Node " + std::to_string(index) : plain_label(name) + " [" + std::to_string(index) + "]";
-}
-std::string name_of(const Json &record) {
-  const auto name = record.find("name");
-  return name != record.end() && name->is_string() ? name->get<std::string>() : std::string{};
-}
 std::string searchable(std::string name) {
   for (auto &character : name)
     if (character >= 'A' && character <= 'Z') character = char(character - 'A' + 'a');
@@ -186,12 +173,7 @@ private:
   }
 
   std::string label(Kind kind, size_t index) const {
-    const auto &entry = records(kind).at(index);
-    if (kind == Kind::Collider)
-      return "Collider " + std::to_string(index + 1) + " · " + node_label(asset_, entry.at("node").get<size_t>());
-    const auto name = plain_label(name_of(entry));
-    if (name.empty()) return std::string(kind == Kind::Chain ? "Chain " : "Group ") + std::to_string(index + 1);
-    return name + " [" + std::to_string(index + 1) + "]";
+    return vrm_spring_record_label(draft_, asset_, kind, index);
   }
   void refresh_records(size_t select = 0) {
     records_.clear();
@@ -217,7 +199,7 @@ private:
     remove_.activate();
     auto &entry = record();
     if (kind_ == Kind::Collider) {
-      bind_.copy_label(("A&ttachment · " + node_label(asset_, entry.at("node").get<size_t>())).c_str());
+      bind_.copy_label(("A&ttachment · " + vrm_spring_node_label(asset_, entry.at("node").get<size_t>())).c_str());
       bind_.show();
       info_.label("Edit the collider shape and dimensions in Scene → VRM spring settings.");
       info_.show();
@@ -225,17 +207,17 @@ private:
       return;
     }
     remove_.tooltip(nullptr);
-    name_.value(name_of(entry).c_str());
+    name_.value(vrm_spring_record_name(entry).c_str());
     name_.show();
     if (kind_ == Kind::Chain) {
       joints_.clear();
-      for (const auto &joint : entry.at("joints")) joints_.add(node_label(asset_, joint.at("node").get<size_t>()).c_str());
+      for (const auto &joint : entry.at("joints")) joints_.add(vrm_spring_node_label(asset_, joint.at("node").get<size_t>()).c_str());
       joints_.value(1);
       joints_.show();
       add_joint_.show();
       remove_joint_.show();
       sync_joint_button();
-      bind_.copy_label((entry.contains("center") ? "C&enter · " + node_label(asset_, entry.at("center").get<size_t>())
+      bind_.copy_label((entry.contains("center") ? "C&enter · " + vrm_spring_node_label(asset_, entry.at("center").get<size_t>())
                                                   : std::string("C&enter · World space")).c_str());
       bind_.show();
     }
@@ -269,50 +251,24 @@ private:
     std::vector<Option> options;
     if (world) options.push_back({asset_.nodes.size(), "World space"});
     for (size_t i = 0; i < asset_.nodes.size(); ++i)
-      if (eligible(i)) options.push_back({i, node_label(asset_, i)});
+      if (eligible(i)) options.push_back({i, vrm_spring_node_label(asset_, i)});
     return pick(title, std::move(options));
   }
-  std::vector<bool> used_nodes(std::optional<size_t> omit = {}, bool reserve_centers = false) const {
-    std::vector<bool> used(asset_.nodes.size());
-    const auto &chains = records(Kind::Chain);
-    for (size_t c = 0; c < chains.size(); ++c) {
-      if (omit == c) continue;
-      const auto &joints = chains.at(c).at("joints");
-      const auto head = joints.front().at("node").get<size_t>();
-      for (size_t node = joints.back().at("node").get<size_t>();; node = size_t(asset_.nodes.at(node).parent)) {
-        used.at(node) = true;
-        if (node == head) break;
-      }
-      if (reserve_centers && chains.at(c).contains("center")) {
-        for (auto node = chains.at(c).at("center").get<int>(); node >= 0; node = asset_.nodes.at(node).parent)
-          used.at(node) = true;
-      }
-    }
-    return used;
-  }
-  bool free_path(const std::vector<bool> &used, size_t head, size_t tail) const {
-    if (!vrm_spring_ancestor(asset_.nodes, head, tail)) return false;
-    for (size_t node = tail;; node = size_t(asset_.nodes[node].parent)) {
-      if (used[node]) return false;
-      if (node == head) return true;
-    }
-  }
-
   void add_record() {
     Json entry;
     if (kind_ == Kind::Chain) {
-      const auto used = used_nodes({}, true);
+      const auto used = vrm_spring_occupied(draft_, asset_.nodes, {}, true);
       const auto head = pick_node("Choose spring head", [&](size_t i) {
         return !used[i] && std::ranges::any_of(asset_.nodes[i].children, [&](auto child) { return !used[child]; });
       });
       if (!head) return;
-      const auto tail = pick_node("Choose spring tail", [&](size_t i) { return i != *head && free_path(used, *head, i); });
+      const auto tail = pick_node("Choose spring tail", [&](size_t i) { return i != *head && vrm_spring_path_free(asset_.nodes, used, *head, i); });
       if (!tail) return;
       entry = {{"joints", vrm_spring_joint_path(asset_.nodes, *head, *tail)}};
     } else if (kind_ == Kind::Collider) {
       const auto node = pick_node("Choose collider attachment", [](size_t) { return true; });
       if (!node) return;
-      entry = {{"node", *node}, {"shape", {{"sphere", {{"offset", {0, 0, 0}}, {"radius", .025}}}}}};
+      entry = vrm_spring_new_collider(*node);
     } else {
       std::vector<Option> colliders;
       for (size_t i = 0; i < records(Kind::Collider).size(); ++i) colliders.push_back({i, label(Kind::Collider, i)});
@@ -345,13 +301,13 @@ private:
     auto &joints = entry.at("joints");
     const auto head = joints.front().at("node").get<size_t>();
     const auto tail = joints.back().at("node").get<size_t>();
-    const auto used = used_nodes(selected(), true);
+    const auto used = vrm_spring_occupied(draft_, asset_.nodes, selected(), true);
     const auto node = pick_node("Insert a spring joint", [&](size_t i) {
       const auto slot = vrm_spring_joint_slot(asset_.nodes, entry, i);
       if (!slot) return false;
       const auto new_head = *slot == 0 ? i : head;
       const auto new_tail = *slot == joints.size() ? i : tail;
-      return free_path(used, new_head, new_tail);
+      return vrm_spring_path_free(asset_.nodes, used, new_head, new_tail);
     });
     if (!node) return;
     const auto slot = *vrm_spring_joint_slot(asset_.nodes, entry, *node);
@@ -374,12 +330,9 @@ private:
     auto &entry = record();
     if (kind_ == Kind::Chain) {
       const auto head = entry.at("joints").front().at("node").get<size_t>();
-      const auto used = used_nodes(selected());
+      const auto used = vrm_spring_occupied(draft_, asset_.nodes, selected());
       const auto node = pick_node("Choose the spring center", [&](size_t i) {
-        if (!vrm_spring_ancestor(asset_.nodes, i, head)) return false;
-        for (auto node = int(i); node >= 0; node = asset_.nodes[node].parent)
-          if (used[node]) return false;
-        return true;
+        return vrm_spring_center_allowed(asset_.nodes, used, head, i);
       }, true);
       if (!node) return;
       if (*node == asset_.nodes.size()) entry.erase("center");
