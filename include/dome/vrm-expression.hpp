@@ -48,4 +48,6 @@ std::vector<Vrm1ExpressionDescription> describe_vrm1_expressions(const Scene &,u
 // Use Document::edit_scene for native worker, oneUndo and orderedSave semantics.
 Scene bake_vrm1_expression_pose(const Scene &,uint64_t object,
     const Vrm1ExpressionWeights &,const std::function<bool()> &cancelled={});
+Scene preview_vrm1_gaze_expressions(const Scene &, uint64_t object,
+    const Vrm1ExpressionWeights &, const std::function<bool()> &cancelled);
 }

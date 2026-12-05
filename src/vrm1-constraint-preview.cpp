@@ -2,6 +2,9 @@
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-spring-edit.hpp"
+#include "vrm1-look-at.hpp"
+#include "vrm1-metadata.hpp"
+#include "vrm1-view-edit.hpp"
 #include "creator-spring-preview.hpp"
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
@@ -170,7 +173,8 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, Sourc
 
 static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     const std::function<bool()> &cancelled, std::span<const uint64_t> objects,
-    VrmSpringScenePreview *springs, double seconds, uint64_t spring_instance) {
+    VrmSpringScenePreview *springs, double seconds, uint64_t spring_instance,
+    uint64_t gaze_instance = 0, Vec3 gaze_target = {}) {
   struct Member {
     uint64_t object;
     std::shared_ptr<const SourceNodePlacement> source;
@@ -198,12 +202,14 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       const auto path = scene.group_path(object.group);
       source = linked ? source_skin_link(path, *object.deformation) : source_accessory_attachment(path);
     }
-    if (source && (!constraints(*source).empty() ||
+    if (source && (source->source_instance == gaze_instance || !constraints(*source).empty() ||
                    spring_settings(source->source_instance, source->model)))
       instances[source->source_instance].push_back({object.id, std::move(source), linked});
   }
 
   std::optional<Scene> preview;
+  uint64_t expression_object = 0;
+  Vrm1ExpressionWeights gaze_weights;
   const auto requested = [&](const Member &member) {
     return objects.empty() ? scene.object(member.object).visible :
         std::ranges::find(objects, member.object) != objects.end();
@@ -229,11 +235,27 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
     auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, constraints(*members.front().source), cancelled);
-    AffineTransform placement;
-    for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
+    const auto placement = vrm1_model_placement(scene, instance);
     if (const auto spring = spring_settings(instance, model))
       evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds,
                                                    cancelled, spring.get());
+    if (instance == gaze_instance) {
+      const auto original = read_vrm1_source_json(*model->original_bytes, cancelled);
+      const auto &avatar = original.at("extensions").at("VRMC_vrm");
+      const auto &view = effective_vrm1_view(scene.group(instance), model);
+      if (!view.contains("lookAt")) throw std::invalid_argument("This VRM avatar has no look-at settings");
+      const auto &look = view.at("lookAt");
+      const auto target = placement.inverse().point({gaze_target.x, gaze_target.y, gaze_target.z});
+      gaze_weights = evaluate_vrm1_look_at(graph, evaluated, avatar, look, target, cancelled);
+      if (look.value("type", "bone") == "expression") {
+        const auto owner = std::ranges::find_if(members, [&](const Member &member) {
+          return scene.object(member.object).appearance &&
+              source_rest_identity(scene, scene.object(member.object));
+        });
+        if (owner == members.end()) throw std::invalid_argument("Gaze expressions need a live original avatar surface");
+        expression_object = owner->object;
+      }
+    }
     for (const auto &member : members) {
       stop(cancelled);
       if (!requested(member)) continue;
@@ -272,12 +294,19 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       }
     }
   }
+  if (expression_object)
+    return preview_vrm1_gaze_expressions(preview ? *preview : scene, expression_object, gaze_weights, cancelled);
   return preview;
 }
 
 std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
     const std::function<bool()> &cancelled, std::span<const uint64_t> objects) {
   return avatar_pose_preview(scene, cancelled, objects, nullptr, 0, 0);
+}
+
+std::optional<Scene> vrm1_gaze_preview(const Scene &scene, uint64_t instance, Vec3 target,
+    const std::function<bool()> &cancelled) {
+  return avatar_pose_preview(scene, cancelled, {}, nullptr, 0, 0, instance, target);
 }
 
 std::optional<Scene> vrm_spring_preview(const Scene &scene, VrmSpringScenePreview &states,

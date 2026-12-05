@@ -13,4 +13,6 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &, SourceRest
 // or guides. Otherwise the view evaluates the visible meshes.
 std::optional<Scene> vrm1_constraint_preview(const Scene &,
     const std::function<bool()> &cancelled, std::span<const uint64_t> objects = {});
+std::optional<Scene> vrm1_gaze_preview(const Scene &, uint64_t instance, Vec3 target,
+    const std::function<bool()> &cancelled);
 }

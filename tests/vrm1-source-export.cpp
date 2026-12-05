@@ -29,6 +29,7 @@
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-constraint-xr.hpp"
 #include "vrm1-view-edit.hpp"
+#include "vrm1-look-at.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
 #include "source-skin-world.hpp"
@@ -2210,6 +2211,215 @@ void head_camera(const std::filesystem::path &out) {
   std::ofstream(out / "rest-camera.json") << J{{"position", {p.x,p.y,p.z}}, {"forward", {f.x,f.y,f.z}}};
 }
 
+void gaze_preview(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  check(spatial_action(vrm_additional_view_page,0) == SpatialCommand::PreviewVrmGaze &&
+        spatial_action(vrm_additional_view_page,1) == SpatialCommand::PreviewToon &&
+        !spatial_action(spatial_page_count,0), "Gaze and Toon use distinct actions in the extended view menu");
+  auto fixture = metadata_source();
+  auto &avatar = fixture.j.at("extensions").at("VRMC_vrm");
+  auto &bones = avatar.at("humanoid").at("humanBones");
+  const auto head = bones.at("head").at("node").get<uint32_t>();
+  const auto eye_mesh = fixture.j.at("meshes").size();
+  const auto eye_material = fixture.j.at("materials").size();
+  const auto positions = fixture.values({-.035f,-.025f,.3f, .035f,-.025f,.3f, .035f,.025f,.3f, -.035f,.025f,.3f},
+                                        3, "VEC3");
+  fixture.j["accessors"][positions]["min"] = {-.035f,-.025f,.3f};
+  fixture.j["accessors"][positions]["max"] = {.035f,.025f,.3f};
+  const auto indices = fixture.j.at("meshes").at(0).at("primitives").at(0).at("indices");
+  fixture.j["extensionsUsed"].push_back("KHR_materials_unlit");
+  fixture.j["materials"].push_back({{"pbrMetallicRoughness", {{"baseColorFactor", {1,0,1,1}}}},
+                                     {"doubleSided", true}, {"extensions", {{"KHR_materials_unlit", J::object()}}}});
+  fixture.j["meshes"].push_back({{"primitives", {{{"attributes", {{"POSITION", positions}}},
+                                                   {"indices", indices}, {"material", eye_material}}}}});
+  const auto left = fixture.j.at("nodes").size();
+  for (const auto [role, x] : {std::pair{"leftEye", .10f}, std::pair{"rightEye", -.10f}}) {
+    const auto node = fixture.j.at("nodes").size();
+    fixture.j["nodes"][head]["children"].push_back(node);
+    fixture.j["nodes"].push_back({{"name", role}, {"translation", {x,.04f,.04f}}, {"mesh", eye_mesh}});
+    bones[role] = {{"node", node}};
+  }
+  const auto right = left + 1;
+  const auto rotation = std::numbers::pi / 12;
+  fixture.j.at("nodes").at(head)["rotation"] = {0, std::sin(rotation), 0, std::cos(rotation)};
+  auto &look = avatar.at("lookAt");
+  look = {{"type","bone"}, {"offsetFromHeadBone", {.02,.06,-.03}},
+          {"rangeMapHorizontalInner", {{"inputMaxValue",45},{"outputScale",20}}},
+          {"rangeMapHorizontalOuter", {{"inputMaxValue",30},{"outputScale",60}}},
+          {"rangeMapVerticalUp", {{"inputMaxValue",30},{"outputScale",12}}},
+          {"rangeMapVerticalDown", {{"inputMaxValue",20},{"outputScale",24}}}};
+  const auto path = out / "bone.vrm";
+  fixture.save(path);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(path, settings);
+  auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import the source avatar with two original eye attachments");
+  auto original = doc.copy_scene();
+  const auto skin = std::ranges::find_if(original.objects(), [](const SculptObject &o) {
+    return o.deformation && o.deformation->skin;
+  });
+  check(skin != original.objects().end(), "The gaze fixture supplies an original skin");
+  const auto rig = skin->id;
+  doc.select_object(rig);
+  check(ready(), "Select the original avatar as the gaze owner");
+  const auto graph = detail::capture_source_rest_graph(original, rig);
+  const auto authored = detail::source_rest_pose(graph);
+  const auto frame = detail::vrm1_look_at_frame(graph, authored, head, look);
+  const auto target = [&](double yaw, double pitch) {
+    const double y = yaw * std::numbers::pi / 180;
+    const double p = pitch * std::numbers::pi / 180;
+    return AffineVector{frame.origin[0]+std::cos(p)*std::sin(y), frame.origin[1]-std::sin(p),
+                        frame.origin[2]+std::cos(p)*std::cos(y)};
+  };
+  const auto angles = [](const RigMatrix &matrix) {
+    const double degrees = 180.0 / std::numbers::pi;
+    return AffineVector{std::atan2(double(matrix[8]), double(matrix[10]))*degrees,
+                         std::atan2(-double(matrix[9]), std::hypot(double(matrix[8]),double(matrix[10])))*degrees,0};
+  };
+  const auto near = [](double a, double b) { return std::abs(a-b) < .001; };
+  const auto solves = [&] (double yaw, double pitch, double want_left, double want_right, double want_pitch,
+                           const J &ranges) {
+    auto solved = authored;
+    detail::evaluate_vrm1_look_at(graph, solved, avatar, ranges, target(yaw,pitch), {});
+    const auto measured = [&](size_t eye) {
+      return angles((AffineTransform(solved.world[eye]) * AffineTransform(authored.world[eye]).inverse()).float_matrix());
+    };
+    const auto l = measured(left), r = measured(right);
+    return near(l[0], want_left) && near(r[0], want_right) &&
+           near(l[1], want_pitch) && near(r[1], want_pitch);
+  };
+  check(solves(30,-15,60,40./3,-6,look) && solves(-30,10,-40./3,-60,12,look),
+        "Left and right apply different inner and outer maps and choose the correct vertical map");
+  auto zero = look;
+  zero["rangeMapHorizontalOuter"] = {{"inputMaxValue",0},{"outputScale",-22}};
+  check(solves(1,0,-22,20./45,0,zero) && solves(0,0,0,0,0,zero),
+        "Zero input limits saturate nonzero angles and signed output inverts motion");
+
+  const auto original_path = out / "original.dsculpt";
+  doc.save_async(original_path).get();
+  const auto baseline = doc.frame();
+  const auto to_viewer = [](AffineVector p) { return ob::Vec3{float(p[0]),float(p[1]),float(p[2])}; };
+  auto viewport = doc.copy_scene();
+  const auto instance = detail::vrm1_spring_edit_instance(viewport, viewport.object(rig));
+  viewport.group(instance).transform.position = {-.26f,-.21f,-.08f};
+  viewport.save(out / "viewport.dsculpt");
+  Document reopened;
+  reopened.open(out / "viewport.dsculpt");
+  check(reopened.wait_mesh(), "A cold Open restores the gaze test avatar");
+  const auto rest_view = reopened.frame().surface;
+  reopened.toggle_vrm_gaze(VrmGazeViewer::Desktop, {0,.12f,.85f});
+  check(reopened.wait_mesh() && reopened.frame().state->error.empty() && reopened.frame().state->vrm_gaze,
+        "The reopened avatar accepts the compositor viewer");
+  const auto eye_point = [&](const MeshSnapshot &surface) {
+    const auto at = std::ranges::find_if(surface.ranges, [left](const SurfaceRange &range) {
+      return range.appearance && range.appearance->source_node == int(left);
+    });
+    if (at == surface.ranges.end()) throw std::runtime_error("Missing optical witness in the viewport");
+    return surface.mesh.positions.at(surface.mesh.indices.at(at->first));
+  };
+  const auto before_eye = eye_point(*rest_view);
+  const auto after_eye = eye_point(*reopened.frame().surface);
+  check(length(after_eye - before_eye) > .005f, "The cold-open preview moves the visible original eye attachment");
+  doc.toggle_vrm_gaze(VrmGazeViewer::Desktop, to_viewer(target(30,-15)));
+  check(ready() && doc.frame().state->vrm_gaze && !doc.frame().surface->picking &&
+        !doc.object_editable(rig) && !doc.undo(), "The shared worker publishes a read-only gaze preview");
+  const auto left_view = doc.frame().surface;
+  doc.update_vrm_gaze(VrmGazeViewer::Headset, to_viewer(target(-30,10)));
+  check(doc.frame().surface == left_view, "The inactive frontend cannot move the gaze target");
+  doc.update_vrm_gaze(VrmGazeViewer::Desktop, to_viewer(target(-30,10)));
+  check(ready() && doc.frame().surface != left_view && doc.frame().surface->geometry_identity != left_view->geometry_identity,
+        "Changing the viewer produces newly evaluated eye attachment geometry");
+  doc.save_async(out / "viewer.dsculpt").get();
+  check(bytes(original_path) == bytes(out / "viewer.dsculpt"), "Saving during gaze writes only the authored scene");
+  doc.stop_vrm_gaze();
+  check(ready() && !doc.frame().state->vrm_gaze && doc.object_editable(rig) &&
+        doc.frame().surface->mesh.positions.size() == baseline.surface->mesh.positions.size(),
+        "Closing gaze restores the authored view and editing");
+  const auto positions_match = [](const auto &a, const auto &b) {
+    return std::ranges::equal(a,b,[](Vec3 p, Vec3 q) { return p.x==q.x && p.y==q.y && p.z==q.z; });
+  };
+  check(positions_match(doc.frame().surface->mesh.positions, baseline.surface->mesh.positions),
+        "Gaze cancellation restores the exact authored vertex positions");
+  VrmXrInput xr(doc);
+  xr.open_view(); xr.sector(2); xr.sector(0);
+  check(ready() && doc.frame().state->vrm_gaze && doc.frame().state->vrm_gaze->viewer == VrmGazeViewer::Headset,
+        "The XR menu starts gaze with a tracked viewer");
+  xr.frame.head.position.x += .3f;
+  const auto before_motion = doc.frame().state->vrm_gaze->target;
+  xr.send();
+  check(ready() && doc.frame().state->vrm_gaze->target.x > before_motion.x + .29f,
+        "The controller workflow follows headset motion in scene space");
+  doc.finish_spatial();
+  check(ready() && !doc.frame().state->vrm_gaze, "Ending XR retires its gaze and restores authoring");
+
+  look["type"] = "expression";
+  look["rangeMapHorizontalOuter"] = {{"inputMaxValue",30},{"outputScale",.8}};
+  look["rangeMapVerticalUp"] = {{"inputMaxValue",30},{"outputScale",.5}};
+  auto &presets = avatar["expressions"]["preset"];
+  presets["lookLeft"] = {{"morphTargetBinds", {{{"node",2},{"index",0},{"weight",.75}}}}};
+  presets["lookUp"] = {{"morphTargetBinds", {{{"node",2},{"index",0},{"weight",.4}}}}};
+  const auto expression_path = out / "expression.vrm";
+  fixture.save(expression_path);
+  Document expression;
+  expression.import_asset(expression_path, settings);
+  check(expression.wait_asset() && expression.wait_mesh() && expression.frame().state->error.empty(),
+        "Import an avatar with real directional gaze expression binds");
+  const auto expression_scene = expression.copy_scene();
+  const auto expression_instance = detail::vrm1_spring_edit_instance(expression_scene, expression_scene.active());
+  const auto expression_target = target(30,-15);
+  const auto posed = detail::vrm1_gaze_preview(expression_scene, expression_instance,
+      {float(expression_target[0]), float(expression_target[1]), float(expression_target[2])}, {});
+  check(bool(posed), "Expression gaze draws from the authenticated source instance");
+  const auto surface = std::ranges::find_if(posed->objects(), [](const SculptObject &object) {
+    return object.appearance && object.appearance->source_node == 2;
+  });
+  check(surface != posed->objects().end() && surface->deformation && near(surface->deformation->morph_weights.at(0), .7),
+        "Horizontal and vertical gaze expression weights compose on the original morph target");
+  const auto unrelated = std::ranges::find_if(posed->objects(), [](const SculptObject &object) {
+    return object.appearance && object.appearance->source_node == 1;
+  });
+  check(unrelated != posed->objects().end() && unrelated->deformation->morph_weights ==
+        expression_scene.object(unrelated->id).deformation->morph_weights,
+        "The gaze expression evaluator leaves unrelated morph weights alone");
+
+  look["type"] = "bone";
+  look["rangeMapHorizontalOuter"]["outputScale"] = 60;
+  const auto bind = fixture.values({1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+                                    1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1}, 16, "MAT4");
+  for (auto &source_skin : fixture.j.at("skins")) {
+    source_skin["joints"] = {head, left, right};
+    source_skin["inverseBindMatrices"] = bind;
+  }
+  const auto joint_index = fixture.j.at("meshes").at(0).at("primitives").at(0).at("attributes").at("JOINTS_0").get<size_t>();
+  const auto joint_view = fixture.j.at("accessors").at(joint_index).at("bufferView").get<size_t>();
+  const auto joint_start = fixture.j.at("bufferViews").at(joint_view).at("byteOffset").get<size_t>();
+  fixture.bin.at(joint_start) = 1;
+  fixture.bin.at(joint_start + 8) = 2;
+  const auto skin_path = out / "skinned.vrm";
+  fixture.save(skin_path);
+  Document skinned;
+  skinned.import_asset(skin_path, settings);
+  check(skinned.wait_asset() && skinned.wait_mesh() && skinned.frame().state->error.empty(),
+        "Import a source mesh with vertices directly influenced by both eye bones");
+  const auto canvas = skinned.frame().surface;
+  skinned.toggle_vrm_gaze(VrmGazeViewer::Desktop, to_viewer(target(30,0)));
+  const auto ready_skin = [&] { return skinned.wait_mesh() && skinned.frame().state->error.empty(); };
+  check(ready_skin() && skinned.frame().state->vrm_gaze, "The gaze preview applies to the actual imported skin");
+  const auto find_skin = [](const MeshSnapshot &snapshot) {
+    const auto at = std::ranges::find_if(snapshot.ranges, [](const SurfaceRange &range) {
+      return range.appearance && range.appearance->source_node == 1;
+    });
+    if (at == snapshot.ranges.end()) throw std::runtime_error("Missing weighted eye mesh range");
+    const auto vertex = std::next(snapshot.mesh.indices.begin(), at->first);
+    return snapshot.mesh.positions.at(*vertex);
+  };
+  check(length(find_skin(*canvas) - find_skin(*skinned.frame().surface)) > .01f,
+        "The hardware skin path moves vertices carrying original eye influences");
+}
+
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   auto scene = Scene::load(input);
@@ -3960,6 +4170,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--head-camera") {
     head_camera(argv[2]);
     std::cout << "PASS native VRM 1.0 head camera\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--gaze-preview") {
+    gaze_preview(argv[2]);
+    std::cout << "PASS native VRM 1.0 gaze preview\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

@@ -87,6 +87,12 @@ struct AssetWork {
 };
 struct AssetStatus { bool cancellable=false, cancelling=false; float progress=0; };
 struct TextureSetInfo {uint32_t id=0;std::string name;uint32_t resolution=0;size_t triangles=0;};
+enum class VrmGazeViewer { Desktop, Headset };
+struct VrmGazePreview {
+  uint64_t instance;
+  VrmGazeViewer viewer;
+  ob::Vec3 target;
+};
 struct EditorState {
   uint64_t revision = 1, generation = 1, input_epoch = 1;
   bool dirty = false, stroking = false, menu = false;
@@ -193,7 +199,9 @@ struct EditorState {
   bool can_preview_vrm_visibility = false;
   VrmVisibilityMode vrm_visibility = VrmVisibilityMode::Authored;
   uint64_t vrm_visibility_instance = 0;
-  bool avatar_read_only() const { return spring_preview_instance || vrm_visibility_instance; }
+  std::optional<VrmGazePreview> vrm_gaze;
+  bool can_preview_vrm_gaze = false;
+  bool avatar_read_only() const { return spring_preview_instance || vrm_visibility_instance || vrm_gaze; }
   bool can_edit_vrm1_springs = false;
   bool can_edit_vrm1_spring_structure = false;
   uint64_t spring_preview_instance = 0;
@@ -233,6 +241,9 @@ struct SurfaceRange {
   // Preview-only ordered spans in the existing immutable element buffer.
   // Null draws the complete authenticated range. An empty list draws none.
   std::shared_ptr<const std::vector<DrawSpan>> visible_spans{};
+  // Live display motion is relative to this authored frame when the worker
+  // has already packed positions in a detached avatar pose.
+  std::optional<AffineTransform> authored_affine_world{};
 };
 struct SculptMeshingStats {
   size_t objects_reused=0,local_updates=0,full_rebuilds=0,history_fallbacks=0,capacity_fallbacks=0;
@@ -368,6 +379,9 @@ public:
   void authored_shading();
   void toggle_vrm_springs();
   void toggle_vrm_visibility(VrmVisibilityMode);
+  void toggle_vrm_gaze(VrmGazeViewer, ob::Vec3 target);
+  void update_vrm_gaze(VrmGazeViewer, ob::Vec3 target);
+  void stop_vrm_gaze();
   bool can_preview_expressions() const;
   void begin_expression_preview();
   void configure_expression_preview(size_t entry,float weight,uint64_t session,AssetSource expected={});
@@ -816,6 +830,9 @@ private:
   void configure_expression_preview_locked(size_t,float,uint64_t,AssetSource);
   void end_expression_preview_locked(bool,uint64_t=0,AssetSource={});
   void expression_command_locked(SpatialCommand);
+  void toggle_vrm_gaze_locked(VrmGazeViewer, ob::Vec3 target);
+  bool update_vrm_gaze_locked(VrmGazeViewer, ob::Vec3 target);
+  void clear_vrm_gaze_locked();
   struct MeshJob {
     uint64_t revision, generation;
     Scene scene;
@@ -834,6 +851,7 @@ private:
     uint64_t spring_preview_instance = 0;
     VrmVisibilityMode vrm_visibility = VrmVisibilityMode::Authored;
     uint64_t vrm_visibility_instance = 0;
+    std::optional<VrmGazePreview> vrm_gaze;
   };
   mutable std::mutex mesh_mutex_;
   mutable std::condition_variable mesh_changed_;

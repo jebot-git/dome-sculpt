@@ -43,8 +43,11 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   if(page==28)return exporting;
   static const std::array<const char*,12> expressions={"Previous expression","Next expression","Weight -","Weight +","Reset weights","Apply static pose","Cancel preview","Authored","Back","Core PBR","",""};
   if(page==29)return expressions;
-  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
+  static const std::array<const char *,12> preview={"Authored","Core PBR","More views","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
+  static const std::array<const char *,12> additional_views = {
+      "Look at viewer", "Toon preview", "", "", "", "", "", "", "Back", "", "", ""};
+  if(page==vrm_additional_view_page)return additional_views;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
       "Save", "Export options", "Objects", "Materials", "Brush size", "Selection"};
@@ -206,11 +209,15 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     switch(index){case 0:return SpatialCommand::ExpressionPrevious;case 1:return SpatialCommand::ExpressionNext;case 2:return SpatialCommand::ExpressionDecrease;case 3:return SpatialCommand::ExpressionIncrease;case 4:return SpatialCommand::ExpressionReset;case 5:return SpatialCommand::ExpressionApply;case 6:return SpatialCommand::ExpressionCancel;case 7:return SpatialCommand::PreviewAuthored;case 9:return SpatialCommand::PreviewPbr;default:return {};}
   }
   if(page==2&&index==9)return {};
+  if(page==vrm_additional_view_page){
+    if(index==0)return SpatialCommand::PreviewVrmGaze;
+    if(index==1)return SpatialCommand::PreviewToon;
+    return {};
+  }
   if(page==26){
     if(index==3)return SpatialCommand::ExpressionBegin;
     if(index==0)return SpatialCommand::PreviewAuthored;
     if(index==1)return SpatialCommand::PreviewPbr;
-    if(index==2)return SpatialCommand::PreviewToon;
     if(index==4)return SpatialCommand::PreviewVrmHeadCamera;
     if(index==5)return SpatialCommand::PreviewVrmSprings;
     if(index==6)return SpatialCommand::SpringSettingsBegin;
@@ -811,6 +818,12 @@ void SpatialInput::update(const SpatialSample &s) {
       page_ = selected_ == 10 ? 1 : 2;
       selected_ = 0;
     } else if(page_==2&&selected_==9){page_=26;selected_=0;d.armed=false;
+    } else if (page_ == 26 && selected_ == 2) {
+      page_ = vrm_additional_view_page;
+      selected_ = 0;
+    } else if (page_ == vrm_additional_view_page && selected_ == 8) {
+      page_ = 26;
+      selected_ = 2;
     } else if (page_ == 2 && selected_ == 3) {
       page_ = 3;
       selected_ = 0;

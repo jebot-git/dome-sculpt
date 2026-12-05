@@ -266,7 +266,9 @@ struct Canvas : Fl_Gl_Window {
         return 1;
       }
       if (event == FL_KEYDOWN && Fl::event_key() == FL_Escape && document.frame().state->avatar_read_only()) {
-        if (document.frame().state->vrm_visibility_instance) document.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+        const auto state = document.frame().state;
+        if (state->vrm_gaze) document.stop_vrm_gaze();
+        else if (state->vrm_visibility_instance) document.toggle_vrm_visibility(VrmVisibilityMode::Authored);
         else document.toggle_vrm_springs();
         invalidate();
         return 1;
@@ -409,6 +411,12 @@ struct Canvas : Fl_Gl_Window {
     }
     return Fl_Gl_Window::handle(event);
   }
+  CanvasTransform orbit_model() const {
+    return {{pan.x, pan.y, pan.z}, {rotation.x, rotation.y, rotation.z, rotation.w}, 1};
+  }
+  ob::Vec3 gaze_target() const {
+    return ob::transform(ob::inverse(orbit_model()), {0, 0, distance});
+  }
   void draw() override {
     if (!renderer || !context_valid())
       detail::require_hardware_opengl();
@@ -421,9 +429,7 @@ struct Canvas : Fl_Gl_Window {
     }
     if (!renderer){renderer = std::make_unique<SurfaceRenderer>();renderer->set_deferred_resolve(true);}
     if(!polygons)polygons=std::make_unique<PolygonRenderer>();
-    CanvasTransform model{{pan.x, pan.y, pan.z},
-                          {rotation.x, rotation.y, rotation.z, rotation.w},
-                          1};
+    auto model = orbit_model();
     ob::Vec3 eye{0, 0, distance};
     ob::Quat orientation{};
     const auto f = document.frame();
@@ -527,6 +533,10 @@ struct App {
   static void tick(void *data) {
     auto &a = *static_cast<App *>(data);
     auto f = a.canvas.document.frame();
+    if (f.state->vrm_gaze && f.state->vrm_gaze->viewer == VrmGazeViewer::Desktop) {
+      try { a.canvas.document.update_vrm_gaze(VrmGazeViewer::Desktop, a.canvas.gaze_target()); }
+      catch (const std::exception &e) { a.canvas.document.stop_vrm_gaze(); fl_alert("%s", e.what()); }
+    }
     const unsigned preview_flags=(f.state->retopology?1u:0u)|(f.state->cut?2u:0u)|
         ((f.state->polygon||f.state->polygon_handoff)?4u:0u)|(f.state->object_grabbing?8u:0u);
     if (f.surface != a.canvas.shown_mesh || preview_flags || preview_flags!=a.canvas.shown_preview_flags || a.seen_object_authority!=f.state->edit_authority)
@@ -642,6 +652,7 @@ struct App {
     menu.add("&View/VRM first-person visibility", 0, command, this, FL_MENU_TOGGLE);
     menu.add("&View/VRM third-person visibility", 0, command, this, FL_MENU_TOGGLE);
     menu.add("&View/VRM head camera", 0, command, this, FL_MENU_TOGGLE);
+    menu.add("&View/VRM look at viewer", 0, command, this, FL_MENU_TOGGLE);
     menu.add("&View/Expressions/Start preview",0,command,this);
     menu.add("&View/Expressions/Choose expression...",0,command,this);
     menu.add("&View/Expressions/Weight...",0,command,this);
@@ -1012,9 +1023,11 @@ struct App {
     enable("&View/VRM first-person visibility", !modal && s->can_preview_vrm_visibility);
     enable("&View/VRM third-person visibility", !modal && s->can_preview_vrm_visibility);
     enable("&View/VRM head camera", !modal && s->can_preview_vrm_visibility);
+    enable("&View/VRM look at viewer", !modal && s->can_preview_vrm_gaze);
     checked("&View/VRM first-person visibility", s->vrm_visibility == VrmVisibilityMode::FirstPerson);
     checked("&View/VRM third-person visibility", s->vrm_visibility == VrmVisibilityMode::ThirdPerson);
     checked("&View/VRM head camera", s->vrm_visibility == VrmVisibilityMode::HeadCamera);
+    checked("&View/VRM look at viewer", bool(s->vrm_gaze));
     const auto expressions=s->expressions;
     enable("&View/Expressions/Start preview",!modal&&!expressions&&canvas.document.can_preview_expressions());
     for(auto path:{"&View/Expressions/Choose expression...","&View/Expressions/Weight...","&View/Expressions/Weight -","&View/Expressions/Weight +","&View/Expressions/Reset weights"})enable(path,!modal&&expressions&&!expressions->entries.empty());
@@ -1131,6 +1144,7 @@ struct App {
       enable("&View/VRM first-person visibility", !modal && s->can_preview_vrm_visibility);
       enable("&View/VRM third-person visibility", !modal && s->can_preview_vrm_visibility);
       enable("&View/VRM head camera", !modal && s->can_preview_vrm_visibility);
+      enable("&View/VRM look at viewer", !modal && bool(s->vrm_gaze));
       if (s->vrm_visibility == VrmVisibilityMode::HeadCamera)
         for (auto path : {"&View/Frame &all", "&View/Frame &selection", "&View/Reset &trackball"})
           enable(path, false);
@@ -1160,7 +1174,10 @@ struct App {
            << info->sculpt_layers.size() << " layers, "
            << int(info->sculpt_layer_opacity * 100) << "%)"
            << (info->sculpt_editable ? "" : " [read only]");
-    if (info->vrm_visibility_instance) {
+    if (info->vrm_gaze) {
+      text.str("");
+      text << "VRM look at viewer | Escape to stop";
+    } else if (info->vrm_visibility_instance) {
       text.str("");
       text << (info->vrm_visibility == VrmVisibilityMode::HeadCamera ? "VRM head camera"
                 : info->vrm_visibility == VrmVisibilityMode::FirstPerson ? "VRM first-person visibility"
@@ -1643,6 +1660,8 @@ struct App {
     } else if (label == "VRM head camera") {
       canvas.document.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
       canvas.redraw();
+    } else if (label == "VRM look at viewer") {
+      canvas.document.toggle_vrm_gaze(VrmGazeViewer::Desktop, canvas.gaze_target());
     } else if(label=="3D mouse navigation") {
       auto settings=spacenav.settings();settings.enabled=!settings.enabled;
       spacenav.settings(settings,desktop::spacenav_now());

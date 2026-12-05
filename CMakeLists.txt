@@ -168,7 +168,7 @@ target_sources(dome-sculpt-core PRIVATE src/scene-bake-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-constraint-xr.cpp src/document-vrm-constraints.cpp)
-target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp)
+target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
 target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
@@ -3631,6 +3631,9 @@ if(BUILD_TESTING)
   add_test(NAME vrm1-head-camera COMMAND dome-sculpt-vrm1-source-export-test --head-camera
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera)
   set_tests_properties(vrm1-head-camera PROPERTIES FIXTURES_SETUP vrm1-head-scene)
+  add_test(NAME vrm1-gaze-preview COMMAND dome-sculpt-vrm1-source-export-test --gaze-preview
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-preview)
+  set_tests_properties(vrm1-gaze-preview PROPERTIES FIXTURES_SETUP vrm1-gaze-scene)
   if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
     add_test(NAME vrm1-visibility-preview-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-visibility-xr.py $<TARGET_FILE:dome-sculpt>
@@ -3642,6 +3645,11 @@ if(BUILD_TESTING)
       $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera/original.dsculpt
       ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera-openxr)
     set_tests_properties(vrm1-head-camera-openxr PROPERTIES FIXTURES_REQUIRED vrm1-head-scene TIMEOUT 120)
+    add_test(NAME vrm1-gaze-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-gaze-xr.py $<TARGET_FILE:dome-sculpt>
+      $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-preview/viewport.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-openxr)
+    set_tests_properties(vrm1-gaze-openxr PROPERTIES FIXTURES_REQUIRED vrm1-gaze-scene TIMEOUT 120)
   endif()
   add_test(NAME vrm1-constraint-xr-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-xr-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-xr-edit)

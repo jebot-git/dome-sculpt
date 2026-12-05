@@ -4514,8 +4514,14 @@ keeping the authored mesh and material streams intact. Save and stopping
 the preview restore the exact authoring project. The VRM 1.0 head camera
 uses the accepted head-local offset in the evaluated source pose. Native
 OpenXR applies the first-person policy and keeps compositor eye poses and
-room-scale tracking live. Gaze preview, OpenXR metadata editing, VRM 0.0
-camera and authoring, and physical-headset acceptance remain open.
+room-scale tracking live. The desktop and OpenXR gaze preview follows the
+viewer in the evaluated head frame. It applies the accepted signed bone
+ranges independently to each eye and composes directional expressions
+through the existing source-expression adapter. Unrelated morph weights
+and ordered native Save stay exact. OpenXR metadata editing, broader
+material-expression support, VRM 0.0 gaze and camera authoring, and
+physical-headset acceptance remain open.
+[VRM gaze preview evidence](validation/vrm1-gaze-preview-20261205.json)
 [VRM head camera evidence](validation/vrm1-head-camera-20261205.json)
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
 [VRM visibility preview evidence](validation/vrm1-visibility-preview-20261205.json)

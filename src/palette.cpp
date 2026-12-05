@@ -471,7 +471,11 @@ void SpatialPalette::raster(const EditorState &s) {
       if (sector == 9) return s.weights.linked;
     }
     if(s.menu_page==0&&sector==11)return s.selection_mode;
-    if(s.menu_page==26){if(sector==0)return !s.pbr_view&&!s.toon;if(sector==1)return s.pbr_view;if(sector==2)return s.toon;if(sector==5)return bool(s.spring_preview_instance);
+    if(s.menu_page==vrm_additional_view_page){
+      if(sector==0)return bool(s.vrm_gaze);
+      if(sector==1)return s.toon;
+    }
+    if(s.menu_page==26){if(sector==0)return !s.pbr_view&&!s.toon;if(sector==1)return s.pbr_view;if(sector==5)return bool(s.spring_preview_instance);
       if(sector==4)return s.vrm_visibility==VrmVisibilityMode::HeadCamera;
       if(sector==10)return s.vrm_visibility==VrmVisibilityMode::FirstPerson;
       if(sector==11)return s.vrm_visibility==VrmVisibilityMode::ThirdPerson;
@@ -628,6 +632,7 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 3 ? "Painting"
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
+  if (s.menu_page == vrm_additional_view_page) page = "View options";
   if (s.menu_page >= vrm_spring_structure_page && s.menu_page <= vrm_spring_members_page)
     page = "VRM spring structure";
   if (s.menu_page >= vrm_constraint_page && s.menu_page <= vrm_constraint_settings_page)

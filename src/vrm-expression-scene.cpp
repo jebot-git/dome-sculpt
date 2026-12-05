@@ -64,10 +64,19 @@ std::vector<Vrm1ExpressionDescription> describe_vrm1_expressions(const Scene &sc
  }
  stop();return result;
 }
-Scene bake_vrm1_expression_pose(const Scene &baseline,uint64_t object,
- const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled){
+static Scene expression_pose(const Scene &baseline,uint64_t object,
+ const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled,bool gaze_only){
  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Static VRM1 expression authoring cancelled");};stop();
- baseline.validate();const auto owner=placement(baseline,baseline.object(object));const auto json=original(*owner->model,cancelled);
+ baseline.validate();const auto owner=placement(baseline,baseline.object(object));auto json=original(*owner->model,cancelled);
+ if(gaze_only){
+  auto &avatar=json.at("extensions").at("VRMC_vrm");
+  const auto presets=avatar.value("expressions",J::object()).value("preset",J::object());
+  J gaze=J::object();
+  for(const char *name:{"lookLeft","lookRight","lookUp","lookDown"})
+   if(presets.contains(name))gaze[name]=presets.at(name);
+  if(gaze.empty())throw std::invalid_argument("This VRM avatar has no gaze expression presets");
+  avatar["expressions"]={{"preset",std::move(gaze)}};
+ }
  const auto evaluated=evaluate_vrm1_expressions(json,weights,cancelled);Scene result=baseline.snapshot();
  std::set<uint32_t> driven_nodes;
  for(const auto &entry:baseline.objects()){
@@ -79,7 +88,7 @@ Scene bake_vrm1_expression_pose(const Scene &baseline,uint64_t object,
   const auto authenticated=placement(baseline,entry);(void)authenticated;
   auto &current=result.object(entry.id);const auto &a=*entry.appearance;
   if(!entry.mesh_active||!entry.painted||source_is_dormant(entry))throw std::invalid_argument("Static VRM1 expression needs live source geometry");
-  if(entry.locked)throw std::invalid_argument("Static VRM1 expression cannot edit a locked linked source part");
+  if(entry.locked&&!gaze_only)throw std::invalid_argument("Static VRM1 expression cannot edit a locked linked source part");
   driven_nodes.insert(uint32_t(a.source_node));std::set<uint32_t> seen;
   if(entry.deformation&&entry.deformation->morphs){
    auto deformation=std::make_shared<DeformationState>(*entry.deformation);const size_t n=deformation->morphs->targets.size();
@@ -146,5 +155,13 @@ Scene bake_vrm1_expression_pose(const Scene &baseline,uint64_t object,
  }
  for(const auto &[id,weight]:evaluated.morphs)if(weight!=0&&!driven_nodes.contains(id.first))throw std::invalid_argument("Static VRM1 expression target node is absent from its authenticated live instance");
  stop();result.validate();stop();return result;
+}
+Scene bake_vrm1_expression_pose(const Scene &baseline,uint64_t object,
+ const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled){
+ return expression_pose(baseline,object,weights,cancelled,false);
+}
+Scene preview_vrm1_gaze_expressions(const Scene &baseline,uint64_t object,
+ const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled){
+ return expression_pose(baseline,object,weights,cancelled,true);
 }
 }

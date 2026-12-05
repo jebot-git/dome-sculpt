@@ -640,8 +640,11 @@ void Document::publish_locked(bool force,bool checkpoint) {
       (state_.vrm_constraints && (!spring_idle || !vrm_constraint_source_matches_locked())))
     discard_vrm_authoring_locked();
   const bool vrm_authoring = state_.vrm_authoring();
-  const auto visibility_instance = spring_idle && !vrm_authoring && !state_.spring_preview_instance
+  const auto original_avatar = spring_idle && !vrm_authoring && !state_.spring_preview_instance
       ? detail::vrm1_visibility_instance(scene_, active) : 0;
+  if (state_.vrm_gaze && (changed || state_.vrm_gaze->instance != original_avatar))
+    clear_vrm_gaze_locked();
+  const auto visibility_instance = state_.vrm_gaze ? 0 : original_avatar;
   state_.can_preview_vrm_visibility = visibility_instance != 0;
   if (state_.vrm_visibility_instance && (changed || state_.vrm_visibility_instance != visibility_instance)) {
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM visibility preview identity exhausted");
@@ -649,7 +652,9 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.vrm_visibility = VrmVisibilityMode::Authored;
     ++state_.view_epoch;
   }
-  state_.can_preview_springs = bool(spring_instance) && !vrm_authoring && !state_.vrm_visibility_instance;
+  state_.can_preview_vrm_gaze = original_avatar && !state_.vrm_visibility_instance;
+  state_.can_preview_springs = bool(spring_instance) && !vrm_authoring &&
+      !state_.vrm_visibility_instance && !state_.vrm_gaze;
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
     state_.spring_preview_instance = 0;
@@ -888,6 +893,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
       state_.menu_enabled[i] = avatar_attachment_command_enabled_locked(SpatialCommand::AttachBoneBegin);
     if ((state_.menu_page == avatar_attachment_page || vrm_authoring_page(state_.menu_page)) && !command)
       state_.menu_enabled[i] = false;
+    if (state_.menu_page == vrm_additional_view_page && i != 8 && !command)
+      state_.menu_enabled[i] = false;
 
   }
   bool weight_preview = weight_stroking_ && !weight_samples_.empty() &&
@@ -908,6 +915,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     mesh_job->spring_preview_instance=state_.spring_preview_instance;
     mesh_job->vrm_visibility = state_.vrm_visibility;
     mesh_job->vrm_visibility_instance = state_.vrm_visibility_instance;
+    mesh_job->vrm_gaze = state_.vrm_gaze;
     if(state_.retopology&&active.retopology){
       mesh_job->scene.object(active.id).visible=false;
       mesh_job->scene.object(active.retopology->source).visible=true;
@@ -1562,6 +1570,8 @@ void Document::finish_spatial() {
   if (!wait_input())
     throw std::runtime_error("Spatial edit worker did not finish");
   std::lock_guard lock(model_mutex_);
+  const bool end_gaze = state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset;
+  if (end_gaze) clear_vrm_gaze_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   if (!desktop_) {
     if(state_.expressions)end_expression_preview_locked(false);
@@ -1579,7 +1589,7 @@ void Document::finish_spatial() {
     if (accepted_uv) input_.take_controls();
     navigation_.reset();
     publish_locked();
-  }
+  } else if (end_gaze) publish_locked(false, false);
   admission.commit();
 }
 void Document::process_locked(const SpatialFrame &incoming) {
@@ -1766,6 +1776,10 @@ void Document::process_locked(const SpatialFrame &incoming) {
       vrm_spring_settings_command_locked(*c, &f.head);
       return;
     }
+    if (*c == SpatialCommand::PreviewVrmGaze) {
+      toggle_vrm_gaze_locked(VrmGazeViewer::Headset, ob::transform(ob::inverse(state_.canvas), f.head.position));
+      return;
+    }
     // Mask page commands already end their gesture on menu entry. Retain the
     // live page so toggles and Fill can be followed by Resume without losing it.
     if (!state_.retopology && !state_.cut && !sculpt_mask_command(*c) && !import_command(*c) && !projection_command(*c) && !preview_command(*c) && !rig_fit_command(*c) && !expression_command(*c) &&
@@ -1814,6 +1828,8 @@ void Document::process_locked(const SpatialFrame &incoming) {
   }
   if(!state_.selection_mode&&state_.shape_sculpt)process_shape_spatial_locked(f);
   state_.hands = f.hands;
+  if (state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset)
+    update_vrm_gaze_locked(VrmGazeViewer::Headset, ob::transform(ob::inverse(state_.canvas), f.head.position));
   // Detached import/image admission already published the current hands/menu. A second
   // fallible publication must not report failure after accepting its file job.
   // Independent history buttons in this same frame still need normal handling.
@@ -1885,6 +1901,71 @@ void Document::toggle_vrm_visibility(VrmVisibilityMode mode) {
   command_locked(mode == VrmVisibilityMode::HeadCamera ? SpatialCommand::PreviewVrmHeadCamera
       : mode == VrmVisibilityMode::FirstPerson ? SpatialCommand::PreviewVrmFirstPerson
                                                : SpatialCommand::PreviewVrmThirdPerson);
+}
+
+void Document::clear_vrm_gaze_locked() {
+  if (!state_.vrm_gaze) return;
+  if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM gaze preview identity exhausted");
+  state_.vrm_gaze.reset();
+  ++state_.view_epoch;
+}
+
+void Document::toggle_vrm_gaze_locked(VrmGazeViewer viewer, ob::Vec3 target) {
+  if (!command_enabled_locked(SpatialCommand::PreviewVrmGaze)) return;
+  Transaction transaction(*this);
+  if (state_.vrm_gaze) {
+    clear_vrm_gaze_locked();
+    state_.message = "VRM gaze preview stopped";
+  } else {
+    if (!ob::finite(target)) return;
+    if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM gaze preview identity exhausted");
+    const auto instance = detail::vrm1_visibility_instance(scene_, scene_.active());
+    state_.vrm_gaze = VrmGazePreview{instance, viewer, target};
+    ++state_.view_epoch;
+    state_.selection_pressed.fill(true);
+    state_.selection_release.fill(true);
+    state_.message = "VRM look at viewer";
+  }
+  state_.error.clear();
+  publish_locked(false, false);
+  transaction.commit(false);
+}
+
+void Document::toggle_vrm_gaze(VrmGazeViewer viewer, ob::Vec3 target) {
+  std::lock_guard lock(model_mutex_);
+  toggle_vrm_gaze_locked(viewer, target);
+}
+
+void Document::stop_vrm_gaze() {
+  std::lock_guard lock(model_mutex_);
+  if (state_.vrm_gaze) toggle_vrm_gaze_locked(state_.vrm_gaze->viewer, {});
+}
+
+bool Document::update_vrm_gaze_locked(VrmGazeViewer viewer, ob::Vec3 target) {
+  auto &gaze = state_.vrm_gaze;
+  if (!gaze || gaze->viewer != viewer || !ob::finite(target)) return false;
+  const auto delta = gaze->target - target;
+  // Keep the worker's current sample alive even when input is faster than
+  // meshing. The next update uses the latest tracked point.
+  if (ob::dot(delta, delta) < .0025f * .0025f || mesh_.load()->view_epoch != state_.view_epoch) return false;
+  if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM gaze preview identity exhausted");
+  gaze->target = target;
+  ++state_.view_epoch;
+  return true;
+}
+
+void Document::update_vrm_gaze(VrmGazeViewer viewer, ob::Vec3 target) {
+  std::lock_guard lock(model_mutex_);
+  if (!state_.vrm_gaze || state_.vrm_gaze->viewer != viewer) return;
+  const auto previous = *state_.vrm_gaze;
+  const auto epoch = state_.view_epoch;
+  if (!update_vrm_gaze_locked(viewer, target)) return;
+  try { publish_locked(false, false); }
+  catch (...) {
+    state_.vrm_gaze = previous;
+    state_.view_epoch = epoch;
+    throw;
+  }
 }
 
 void Document::mesh_loop() {
@@ -2014,7 +2095,9 @@ void Document::mesh_loop() {
       const auto constraint_preview = job->spring_preview_instance
           ? detail::vrm_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
                                       job->spring_preview_instance)
-          : detail::vrm1_constraint_preview(job->scene, cancelled);
+          : job->vrm_gaze ? detail::vrm1_gaze_preview(job->scene, job->vrm_gaze->instance,
+                                                    vec(job->vrm_gaze->target), cancelled)
+                          : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
       std::optional<detail::Vrm1VisibilityPreview> avatar_visibility;
       if (job->vrm_visibility_instance)
@@ -2335,11 +2418,18 @@ void Document::mesh_loop() {
           avatar_visibility->apply(*snapshot, first_range, render_scene, o.id, packed_start, vertices, cancelled);
         }
       }
+      if (constraint_preview) {
+        for (auto &range : snapshot->ranges) {
+          if (!range.affine_world) continue;
+          auto authored = job->scene.world_matrix(range.object);
+          if (authored.matrix() != range.affine_world->matrix()) range.authored_affine_world = std::move(authored);
+        }
+      }
       for(auto it=frame_layouts.begin();it!=frame_layouts.end();)if(!frame_objects.contains(it->first) || it->second.mesh.expired() || (it->second.frames.expired()&&it->second.paint.expired())){frame_layout_bytes-=it->second.bytes;it=frame_layouts.erase(it);}else ++it;
       for(auto it=texture_layouts.begin();it!=texture_layouts.end();)if(!texture_objects.contains(it->first)){texture_layout_bytes-=it->second->owned_bytes();it=texture_layouts.erase(it);}else ++it;
       snapshot->normal_frame_layout_builds=frame_layout_builds;
       const bool has_polygon_colors=std::any_of(objects.begin(),objects.end(),[](const ObjectSurface &o){return bool(o.polygon_colors);});
-      if (!avatar_visibility && (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query)) {
+      if (!avatar_visibility && !job->vrm_gaze && (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query)) {
         // The actual typed owner retains separate packed and chunk triangle
         // spaces, with one total query budget. No whole sculpt flatten occurs.
         if(!snapshot->mesh.indices.empty()||!snapshot->sculpt_chunks->objects().empty())
@@ -2364,6 +2454,7 @@ void Document::mesh_loop() {
         if (cancelled()) continue;
         if (job->spring_preview_instance)
           command_locked(SpatialCommand::PreviewVrmSprings);
+        if (job->vrm_gaze) clear_vrm_gaze_locked();
         if(job->expressions&&state_.expressions&&state_.expressions->request==job->expressions->request){
           auto failed=expression_result?expression_result:std::make_shared<VrmExpressionView>(*state_.expressions);
           failed->selected=state_.expressions->selected;failed->ready=false;failed->error=e.what();state_.expressions=std::move(failed);
@@ -3457,6 +3548,8 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if (vrm_spring_structure_command(command)) return vrm_spring_structure_command_enabled_locked(command);
   if (vrm_constraint_command(command)) return vrm_constraint_command_enabled_locked(command);
   if (state_.vrm_authoring()) return command == SpatialCommand::CancelWork;
+  if (command == SpatialCommand::PreviewVrmGaze)
+    return state_.vrm_gaze || (state_.can_preview_vrm_gaze && !navigation_.grabbing());
   if (vrm_visibility_command(command))
     return state_.vrm_visibility_instance || (state_.can_preview_vrm_visibility && !navigation_.grabbing());
   if (command == SpatialCommand::PreviewVrmSprings)
@@ -3700,6 +3793,10 @@ void Document::sculpt_command(SpatialCommand command) {
   if(published_.load()==publication)publish_locked();
 }
 void Document::command_locked(SpatialCommand command) {
+  if (state_.vrm_gaze && command == SpatialCommand::CancelWork) {
+    toggle_vrm_gaze_locked(state_.vrm_gaze->viewer, {});
+    return;
+  }
   if (vrm_spring_settings_command(command)) { vrm_spring_settings_command_locked(command); return; }
   if (vrm_spring_structure_command(command)) { vrm_spring_structure_command_locked(command); return; }
   if (vrm_constraint_command(command)) { vrm_constraint_command_locked(command); return; }

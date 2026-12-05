@@ -12,6 +12,18 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**View → VRM look at viewer** previews gaze on an imported VRM 1.0 avatar.
+In OpenXR, use **Materials → View options → More views → Look at viewer**.
+The same submenu contains **Toon preview**. The target follows the desktop
+viewport camera or the tracked headset. The worker applies the accepted
+inner, outer, up and down ranges in the evaluated head frame and drives
+either the original eye bones or the directional expression presets.
+The view is read-only. Save preserves the authored project and stopping
+restores the original pose. The renderer retains evaluated rigid placements
+and applies live object motion relative to each authored frame. Broader
+material-expression coverage and physical-headset qualification remain open.
+[VRM gaze preview evidence](validation/vrm1-gaze-preview-20261205.json)
+
 **View → VRM head camera** and OpenXR **Materials → View options → Head camera**
 mount the view on the selected VRM 1.0 avatar. The camera uses the
 accepted head-local offset, current pose and node constraints. First-person
@@ -20,7 +32,7 @@ and keeps its stereo poses and movement in tracking space. Close the preview
 with Escape or select Head camera again. Save preserves the authored project.
 The OpenXR **Use MToon 1.0 on set** action is now under
 **Materials → Paint tools → Controls → Filters** and checks the active set.
-Gaze playback, VRM 0.0 head preview and physical-headset checks remain open.
+VRM 0.0 head preview and physical-headset checks remain open.
 [VRM head camera evidence](validation/vrm1-head-camera-20261205.json)
 
 The desktop View menu and OpenXR Material View palette preview VRM 1.0
@@ -39,7 +51,7 @@ range maps. Apply records one undoable edit for the selected avatar.
 Both VRM export modes carry the accepted fields, including signed
 output scales. Standard VRM remaps flags onto emitted mesh nodes, and
 Editable VRM reopens the exact accepted project subset. In-headset
-authoring and native gaze preview remain open.
+metadata authoring remains open.
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
 
 The OpenXR Material View palette exposes **Node constraints**. Select

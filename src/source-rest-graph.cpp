@@ -127,11 +127,14 @@ SourceRestPose source_rest_pose(const SourceRestGraph &graph,const std::function
    result.local.at(node)=edited->local;
   }else throw std::invalid_argument("Source skins have distinct current pose views; resolve that authority explicitly before a shared evaluation");
  }
+ evaluate_source_pose_world(graph,result,cancelled);return result;
+}
+void evaluate_source_pose_world(const SourceRestGraph &graph,SourceRestPose &result,const std::function<bool()> &cancelled){
  result.world.resize(result.local.size());std::vector<uint8_t> state(result.local.size());
  auto visit=[&](auto &&self,size_t node,size_t depth)->void{stop(cancelled);require(depth<=256,"Source pose ancestry exceeds256 levels");if(state[node]==2)return;require(state[node]==0,"Cyclic source current pose graph");state[node]=1;const auto parent=graph.parents.at(node);require(parent>=-1&&parent<int(result.local.size()),"Source current pose parent is out of range");if(parent>=0)self(self,size_t(parent),depth+1);
   if(result.local[node]==graph.rest_local[node]&&(parent<0||result.world[size_t(parent)]==graph.rest_world[size_t(parent)]))result.world[node]=graph.rest_world[node];
   else result.world[node]=parent<0?result.local[node]:(AffineTransform(result.world[size_t(parent)])*AffineTransform(result.local[node])).float_matrix();state[node]=2;};
- for(size_t node=0;node<result.local.size();++node)visit(visit,node,1);return result;
+ for(size_t node=0;node<result.local.size();++node)visit(visit,node,1);
 }
 std::vector<SceneGroup> source_rest_groups(const SourceRestGraph &graph,const SourceRestPose &pose,std::vector<SceneGroup> groups,const std::function<bool()> &cancelled){
  require(graph.model&&pose.local.size()==graph.model->asset->nodes.size(),"Missing complete source attachment frame");

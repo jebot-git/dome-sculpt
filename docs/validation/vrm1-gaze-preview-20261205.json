@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-05",
+  "baseline": "3dc1ad53726bd9ff3218abb3ecaa0c8db7e4730d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/lookAt.md",
+  "native": {
+    "test": "vrm1-gaze-preview",
+    "coverage": "Rotated head bind, asymmetric and signed maps, zero limits, rigid eye attachments after cold Open, vertices weighted to original eye bones, composed gaze morphs, unrelated authored morph preservation, shared controller entry, tracked viewer ownership, exact Save and cancellation.",
+    "authored_and_saved_sha256": "5d3c727b031c13e7815cba864a3146c1ccd3d26732d08348f8101d1a2829af0a",
+    "arc_release_checks_passed": 26,
+    "uhd_legacy_and_creator_spring_checks_passed": 2,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the gaze fixture, document worker, source rig and constraint evaluation, view metadata and expression scene. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "openxr": {
+    "test": "vrm1-gaze-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames": 94,
+    "stereo_submissions": 81,
+    "acquired_waited_released_each": 162,
+    "eye_resolution": [1024, 1024],
+    "stationary_viewer_gaze_shift_pixels": [23.180, 23.085],
+    "coverage": "The spatial palette starts and stops gaze. Both captures show moved eye geometry while the viewer is stationary. Translating the tracked head by 24 cm updates the preview, returning restores its pixels, and stopping restores the prior authored pixels.",
+    "authored_and_saved_sha256": "0027c3635996c0ace6437437118b64b13ebb1f57d5919e0988fc83668135b9b2",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "compositor_renderer": "Vulkan on Intel Arc A770",
+    "checks_passed": 7,
+    "coverage": "The FLTK client published its universal View menu. The checked gaze mode changed the rendered original eye attachments. The menu disabled editing. Save preserved native project bytes, Escape restored the authored viewport exactly, and the window closed cleanly.",
+    "authored_and_restored_viewport_png_sha256": "4cbd0234813b55d6ed4c9f1441754e4c0c285acd204792aaf50a8dd3312592ab"
+  },
+  "independent_consumer": {
+    "three": "0.180.0",
+    "three_vrm": "3.6.1",
+    "horizontal_input_degrees": 30,
+    "eye_yaw_degrees": [60, 13.3333333333],
+    "expression_weights": {"lookLeft": 0.8, "lookUp": 0.25}
+  },
+  "remaining": "Physical headset validation, composite dependencies that drive other constraint nodes from gazing eyes, broader prepared and Core PBR material-expression evaluation, wider GPU-vendor coverage and VRM 0.0 gaze."
+}

@@ -15,7 +15,8 @@ inline constexpr int vrm_spring_members_page = 38;
 inline constexpr int vrm_constraint_page = 39;
 inline constexpr int vrm_constraint_picker_page = 40;
 inline constexpr int vrm_constraint_settings_page = 41;
-inline constexpr int spatial_page_count = vrm_constraint_settings_page + 1;
+inline constexpr int vrm_additional_view_page = 42;
+inline constexpr int spatial_page_count = vrm_additional_view_page + 1;
 inline bool vrm_authoring_page(int page) {
   return page >= vrm_spring_settings_page && page <= vrm_constraint_settings_page;
 }
@@ -131,7 +132,7 @@ enum class SpatialCommand {
   ConstraintPickPrevious, ConstraintPickNext, ConstraintPickEarlier, ConstraintPickLater,
   ConstraintPickSelect, ConstraintPreviousAxis, ConstraintNextAxis,
   ConstraintDecrease, ConstraintIncrease, ConstraintFine,
-  PreviewVrmFirstPerson, PreviewVrmThirdPerson, PreviewVrmHeadCamera
+  PreviewVrmFirstPerson, PreviewVrmThirdPerson, PreviewVrmHeadCamera, PreviewVrmGaze
 };
 inline bool vrm_spring_settings_command(SpatialCommand command) {
   return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;

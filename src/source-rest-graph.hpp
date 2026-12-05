@@ -50,6 +50,7 @@ struct SourceRestPose {
 enum class SourcePosePolicy { Shared, PreviewOneEditedView };
 SourceRestPose source_rest_pose(const SourceRestGraph &,
  const std::function<bool()> &cancelled={}, SourcePosePolicy = SourcePosePolicy::Shared);
+void evaluate_source_pose_world(const SourceRestGraph &, SourceRestPose &, const std::function<bool()> &cancelled);
 std::vector<SceneGroup> source_rest_groups(const SourceRestGraph &,
  const SourceRestPose &,std::vector<SceneGroup>,
  const std::function<bool()> &cancelled={});
