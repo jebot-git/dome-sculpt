@@ -12,14 +12,23 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**Scene → VRM spring structure** and the OpenXR **Materials → View options →
+Spring structure** palette now author VRM 0.0 bone groups and collider groups.
+Choose original nodes as bone roots, centers and collider attachments. A root
+includes its descendants in their original child order. Add or remove roots,
+spheres, groups and links. Deleting a collider group remaps surviving links.
+The same document transaction supplies Undo, detached preview, native Save,
+and both VRM export modes. Edit bone-group comments in the desktop editor.
+[Legacy spring structure evidence](validation/vrm0-spring-structure-20261205.json)
+
 **Scene → VRM spring settings** and the OpenXR **Materials → View options →
 Spring settings** palette edit imported VRM 0.0 bone groups and sphere colliders.
 Select a group to adjust stiffness, drag, gravity or hit radius. Select a sphere
 to adjust its local offset and radius. Apply records one undoable edit for the
 selected instance. Playback and both VRM export modes use the accepted settings.
 Native Save and Editable VRM preserve the authored values and the original source
-container. Legacy spring structure editing and physical headset acceptance remain
-open. [Legacy spring authoring evidence](validation/vrm0-spring-edit-20261205.json)
+container. Physical headset acceptance remains open.
+[Legacy spring authoring evidence](validation/vrm0-spring-edit-20261205.json)
 
 OpenXR now edits VRM 0.0 gaze curve keys. In **Materials → View options →
 More views → First-person and look-at**, open a range and choose
@@ -148,7 +157,7 @@ and choose a center or world space. Add colliders to named source nodes,
 assemble collider groups, and link them to chains. Removing a collider
 keeps surviving bindings and clears groups left empty. Apply uses one
 undoable native edit and carries the accepted graph into both VRM export
-modes. Legacy VRM spring structure authoring remains open.
+modes.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
 
 The desktop universal menu exposes **Scene → VRM spring settings** for an

@@ -98,6 +98,7 @@ class StructureDialog : public DomeDialog {
 public:
   StructureDialog(int width, int row, const Json &original, const ImportedAsset &asset)
       : DomeDialog(width, row * 12 + 12, "VRM spring structure"), draft_(original), asset_(asset), row_(row),
+        legacy_(asset.avatar_version == ImportedAvatarVersion::Vrm0),
         split_(width / 3), detail_x_(split_ + 26), detail_w_(width - detail_x_ - 16),
         type_(16, row, split_ - 16, std::max(16, row - dx::size - 5), "&Record type"),
         records_(16, row * 2, split_ - 16, row * 7 - 8),
@@ -114,8 +115,8 @@ public:
         cancel_(width - 318, row * 11 + 4, 144, row - 4, "Cancel"),
         apply_(width - 160, row * 11 + 4, 144, row - 4, "Apply") {
     type_.align(FL_ALIGN_TOP_LEFT);
-    type_.add("Chains");
-    type_.add("Colliders");
+    type_.add(legacy_ ? "Bone groups" : "Chains");
+    if (!legacy_) type_.add("Colliders");
     type_.add("Collider groups");
     type_.value(0);
     name_.align(FL_ALIGN_TOP_LEFT);
@@ -162,14 +163,18 @@ private:
       catch (const std::exception &error) { self.message(error.what()); }
     }, this);
   }
-  const Json &records(Kind kind) const { return vrm_spring_records(draft_, kind); }
+  const Json &records(Kind kind) const { return vrm_spring_records(draft_, kind, legacy_); }
   size_t selected() const { return size_t(records_.value() - 1); }
-  Json &record() { return draft_.at(vrm_spring_table(kind_)).at(selected()); }
+  Json &record() { return draft_.at(vrm_spring_table(kind_, legacy_)).at(selected()); }
+  const char *children_key() const {
+    if (!legacy_) return "joints";
+    return kind_ == Kind::Chain ? "bones" : "colliders";
+  }
   void message(const char *text) { error_.copy_label(text); redraw(); }
   void cancel() { hide(); }
   void apply() { accepted_ = true; hide(); }
   void choose_type() {
-    kind_ = static_cast<Kind>(type_.value());
+    kind_ = legacy_ && type_.value() == 1 ? Kind::Group : static_cast<Kind>(type_.value());
     refresh_records();
   }
 
@@ -182,7 +187,7 @@ private:
     for (size_t i = 0; i < count; ++i) records_.add(label(kind_, i).c_str());
     if (count) records_.value(int(std::min(count - 1, select) + 1));
     add_.activate();
-    if (kind_ == Kind::Group && records(Kind::Collider).empty()) add_.deactivate();
+    if (!legacy_ && kind_ == Kind::Group && records(Kind::Collider).empty()) add_.deactivate();
     show_record();
   }
   void show_record() {
@@ -191,7 +196,7 @@ private:
     message("");
     if (records_.value() <= 0) {
       remove_.deactivate();
-      if (kind_ == Kind::Group && records(Kind::Collider).empty()) {
+      if (!legacy_ && kind_ == Kind::Group && records(Kind::Collider).empty()) {
         info_.label("Add a collider before creating a collider group.");
         info_.show();
       }
@@ -199,30 +204,49 @@ private:
     }
     remove_.activate();
     auto &entry = record();
-    if (kind_ == Kind::Collider) {
+    if (kind_ == Kind::Collider || (legacy_ && kind_ == Kind::Group)) {
       bind_.copy_label(("A&ttachment · " + vrm_spring_node_label(asset_, entry.at("node").get<size_t>())).c_str());
       bind_.show();
-      info_.label("Edit the collider shape and dimensions in Scene → VRM spring settings.");
-      info_.show();
-      remove_.tooltip("Remove the collider and any groups that then have no members");
+      if (legacy_) {
+        remove_.tooltip("Remove this collider group and its links");
+        show_children();
+      } else {
+        info_.label("Edit the collider shape and dimensions in Scene → VRM spring settings.");
+        info_.show();
+        remove_.tooltip("Remove the collider and any groups that then have no members");
+      }
       return;
     }
     remove_.tooltip(nullptr);
-    name_.value(vrm_spring_record_name(entry).c_str());
+    name_.label(legacy_ ? "Comment" : "Name");
+    name_.value(vrm_spring_record_name(entry, legacy_).c_str());
     name_.show();
     if (kind_ == Kind::Chain) {
-      joints_.clear();
-      for (const auto &joint : entry.at("joints")) joints_.add(vrm_spring_node_label(asset_, joint.at("node").get<size_t>()).c_str());
-      joints_.value(1);
-      joints_.show();
-      add_joint_.show();
-      remove_joint_.show();
-      sync_joint_button();
-      bind_.copy_label((entry.contains("center") ? "C&enter · " + vrm_spring_node_label(asset_, entry.at("center").get<size_t>())
-                                                  : std::string("C&enter · World space")).c_str());
+      show_children();
+      const auto center = entry.value("center", -1);
+      bind_.copy_label((center >= 0 ? "C&enter · " + vrm_spring_node_label(asset_, size_t(center))
+                                    : std::string("C&enter · World space")).c_str());
       bind_.show();
     }
     show_links();
+  }
+  void show_children() {
+    const bool spheres = legacy_ && kind_ == Kind::Group;
+    joints_.label(spheres ? "Spheres" : legacy_ ? "Bone roots" : "Joints");
+    add_joint_.label(spheres ? "&Insert sphere" : "&Insert...");
+    joints_.clear();
+    size_t index = 0;
+    for (const auto &child : vrm_spring_items(record(), children_key())) {
+      const auto name = spheres ? vrm0_spring_sphere_label(child, index) :
+          vrm_spring_node_label(asset_, legacy_ ? child.get<size_t>() : child.at("node").get<size_t>());
+      joints_.add(name.c_str());
+      ++index;
+    }
+    if (index) joints_.value(1);
+    joints_.show();
+    add_joint_.show();
+    remove_joint_.show();
+    sync_joint_button();
   }
   void show_links() {
     const bool chain = kind_ == Kind::Chain;
@@ -251,9 +275,20 @@ private:
   std::optional<size_t> pick_node(const char *title, const auto &eligible, bool world = false) {
     return pick_vrm_source_node(title, std::min(w() - 24, 680), row_, asset_, eligible, world);
   }
+  std::optional<size_t> pick_legacy_root() {
+    const auto available = vrm0_spring_root_candidates(draft_, asset_.nodes);
+    const auto root = pick_node("Choose a bone root", [&](size_t i) { return available[i]; });
+    if (!root && std::ranges::none_of(available, [](auto eligible) { return eligible; }))
+      message("There are no unassigned bone branches.");
+    return root;
+  }
   void add_record() {
     Json entry;
-    if (kind_ == Kind::Chain) {
+    if (legacy_ && kind_ == Kind::Chain) {
+      const auto root = pick_legacy_root();
+      if (!root) return;
+      entry = {{"bones", {*root}}};
+    } else if (kind_ == Kind::Chain) {
       const auto used = vrm_spring_occupied(draft_, asset_.nodes, {}, true);
       const auto head = pick_node("Choose spring head", [&](size_t i) {
         return !used[i] && std::ranges::any_of(asset_.nodes[i].children, [&](auto child) { return !used[child]; });
@@ -262,10 +297,11 @@ private:
       const auto tail = pick_node("Choose spring tail", [&](size_t i) { return i != *head && vrm_spring_path_free(asset_.nodes, used, *head, i); });
       if (!tail) return;
       entry = {{"joints", vrm_spring_joint_path(asset_.nodes, *head, *tail)}};
-    } else if (kind_ == Kind::Collider) {
+    } else if (kind_ == Kind::Collider || legacy_) {
       const auto node = pick_node("Choose collider attachment", [](size_t) { return true; });
       if (!node) return;
-      entry = vrm_spring_new_collider(*node);
+      if (legacy_) entry = {{"node", *node}, {"colliders", {vrm0_spring_new_sphere()}}};
+      else entry = vrm_spring_new_collider(*node);
     } else {
       std::vector<Option> colliders;
       for (size_t i = 0; i < records(Kind::Collider).size(); ++i) colliders.push_back({i, label(Kind::Collider, i)});
@@ -274,27 +310,39 @@ private:
       entry = {{"colliders", {*index}}};
     }
     const auto index = records(kind_).size();
-    draft_[vrm_spring_table(kind_)].push_back(std::move(entry));
+    draft_[vrm_spring_table(kind_, legacy_)].push_back(std::move(entry));
     refresh_records(index);
   }
   void remove_record() {
     const auto index = selected();
-    erase_vrm_spring_record(draft_, kind_, index);
+    erase_vrm_spring_record(draft_, kind_, index, legacy_);
     refresh_records(index);
   }
   void rename() {
     auto &entry = record();
     const std::string_view value(name_.value(), name_.size());
-    if (value.empty()) entry.erase("name");
-    else entry["name"] = value;
+    const auto key = legacy_ ? "comment" : "name";
+    if (value.empty()) entry.erase(key);
+    else entry[key] = value;
     records_.text(records_.value(), label(kind_, selected()).c_str());
   }
   void sync_joint_button() {
-    if (joints_.value() > 0 && record().at("joints").size() > 2) remove_joint_.activate();
+    if (joints_.value() > 0 && vrm_spring_items(record(), children_key()).size() > (legacy_ ? 0u : 2u)) remove_joint_.activate();
     else remove_joint_.deactivate();
   }
   void insert_joint() {
     auto &entry = record();
+    if (legacy_) {
+      if (kind_ == Kind::Chain) {
+        const auto root = pick_legacy_root();
+        if (!root) return;
+        entry["bones"].push_back(*root);
+      } else entry.at("colliders").push_back(vrm0_spring_new_sphere());
+      show_record();
+      joints_.value(int(vrm_spring_items(entry, children_key()).size()));
+      sync_joint_button();
+      return;
+    }
     auto &joints = entry.at("joints");
     const auto head = joints.front().at("node").get<size_t>();
     const auto tail = joints.back().at("node").get<size_t>();
@@ -314,8 +362,8 @@ private:
     sync_joint_button();
   }
   void remove_joint() {
-    auto &joints = record().at("joints");
-    if (joints_.value() > 0 && joints.size() > 2) {
+    if (joints_.value() > 0 && vrm_spring_items(record(), children_key()).size() > (legacy_ ? 0u : 2u)) {
+      auto &joints = record().at(children_key());
       const int previous = joints_.value();
       joints.erase(joints.begin() + (previous - 1));
       show_record();
@@ -325,7 +373,11 @@ private:
   }
   void change_binding() {
     auto &entry = record();
-    if (kind_ == Kind::Chain) {
+    if (legacy_ && kind_ == Kind::Chain) {
+      const auto node = pick_node("Choose the spring center", [](size_t) { return true; }, true);
+      if (!node) return;
+      set_vrm0_spring_center(entry, *node, asset_.nodes.size());
+    } else if (kind_ == Kind::Chain) {
       const auto head = entry.at("joints").front().at("node").get<size_t>();
       const auto used = vrm_spring_occupied(draft_, asset_.nodes, selected());
       const auto node = pick_node("Choose the spring center", [&](size_t i) {
@@ -365,7 +417,9 @@ private:
 
   Json draft_;
   const ImportedAsset &asset_;
-  int row_, split_, detail_x_, detail_w_;
+  int row_;
+  bool legacy_;
+  int split_, detail_x_, detail_w_;
   Kind kind_ = Kind::Chain;
   bool accepted_ = false;
   Fl_Choice type_;

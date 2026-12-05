@@ -6,7 +6,7 @@
 #include <memory>
 
 namespace dome::detail {
-enum class SpringPicker { Head, Tail, NewCollider, Attachment, FirstMember, Center, Joint };
+enum class SpringPicker { Head, Tail, NewCollider, Attachment, FirstMember, Center, Joint, LegacyRoot };
 
 // Immutable publication. Moving through records or source nodes shares the
 // current extension. Only a staged structural edit makes a new copy.
@@ -26,6 +26,7 @@ struct VrmSpringStructureView {
   std::string notice;
 
   bool changed() const { return draft != original; }
+  bool legacy() const;
   size_t record_count() const;
   size_t record_index() const { return records[static_cast<size_t>(kind)]; }
   const nlohmann::json &record() const;
@@ -38,6 +39,7 @@ struct VrmSpringStructureView {
 private:
   VrmSpringRecord member_kind() const;
   const char *member_key() const;
+  const char *children_key() const;
   void open_picker(SpringPicker, int parent);
   void accept_picker();
   void replace(nlohmann::json);

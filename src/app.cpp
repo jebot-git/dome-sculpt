@@ -931,8 +931,8 @@ struct App {
            s->mesh_active && bool(s->deformation) && active != s->objects.end() &&
            active->editable);
     enable("&Scene/VRM spring settings...", !modal && s->can_edit_vrm_spring_settings);
-    enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm1_spring_structure);
-    enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm1_spring_structure);
+    enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm_spring_structure);
+    enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm_constraints);
     enable("&Scene/VRM first-person and look-at...", !modal && s->can_edit_vrm_view);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);

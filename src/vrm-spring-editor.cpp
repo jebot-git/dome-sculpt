@@ -8,6 +8,7 @@
 #include "vrm-spring-data.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-settings.hpp"
+#include "vrm1-spring-structure.hpp"
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Float_Input.H>
@@ -181,17 +182,16 @@ struct SpringEditSource {
   bool edited;
 };
 
-SpringEditSource spring_edit_source(Document &doc, bool structure) {
+SpringEditSource spring_edit_source(Document &doc) {
   const auto draft = doc.draft_scene();
   const auto &object = draft.scene.active();
-  const auto id = structure ? detail::vrm1_spring_edit_instance(draft.scene, object)
-                            : detail::vrm_spring_settings_instance(draft.scene, object);
+  const auto id = detail::vrm_spring_edit_instance(draft.scene, object);
   const auto source = detail::source_rest_identity(draft.scene, object);
   if (!id || !source) throw std::logic_error("The selected VRM source changed");
   const auto &group = draft.scene.group(id);
   const auto settings = detail::effective_vrm_springs(group, source->model);
   return {draft.source, source->model->asset,
-          settings && settings->source ? *settings->source : Json{{"specVersion", "1.0"}},
+          settings && settings->source ? *settings->source : detail::empty_vrm_spring_structure(*source->model->asset),
           bool(group.vrm_springs)};
 }
 
@@ -206,7 +206,7 @@ void apply_spring_edit(Document &doc, const SpringEditSource &source, const char
 void edit_vrm_springs_dialog(Document &doc) {
   if (!doc.frame().state->can_edit_vrm_spring_settings)
     throw std::logic_error("Select an editable VRM avatar and stop spring preview");
-  const auto source = spring_edit_source(doc, false);
+  const auto source = spring_edit_source(doc);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(40, dx::size * 2 + 12), std::max(28, (height - 36) / 9));
@@ -219,9 +219,9 @@ void edit_vrm_springs_dialog(Document &doc) {
 }
 
 void edit_vrm_spring_structure_dialog(Document &doc) {
-  if (!doc.frame().state->can_edit_vrm1_spring_structure)
-    throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
-  const auto source = spring_edit_source(doc, true);
+  if (!doc.frame().state->can_edit_vrm_spring_structure)
+    throw std::logic_error("Select an editable VRM avatar and stop spring preview");
+  const auto source = spring_edit_source(doc);
   if (auto work = detail::vrm_spring_structure_dialog(source.metadata, *source.asset))
     apply_spring_edit(doc, source, "Edit VRM spring structure", std::move(*work));
 }

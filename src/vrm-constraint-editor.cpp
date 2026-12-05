@@ -215,7 +215,7 @@ private:
 }
 
 void edit_vrm_constraints_dialog(Document &document) {
-  if (!document.frame().state->can_edit_vrm1_spring_structure)
+  if (!document.frame().state->can_edit_vrm_constraints)
     throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
   const auto draft = document.draft_scene();
   const auto &active = draft.scene.active();

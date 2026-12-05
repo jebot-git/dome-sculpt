@@ -11,6 +11,7 @@
 #include "vrm-spring-preview.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-settings.hpp"
+#include "vrm1-spring-structure-xr.hpp"
 #include "vrm1-view-edit.hpp"
 #include <iostream>
 #include <numbers>
@@ -31,6 +32,36 @@ std::vector<uint8_t> bytes(const std::filesystem::path &path) {
   if (!input) throw std::runtime_error("Can't read VRM0 spring fixture");
   return {std::istreambuf_iterator<char>(input), {}};
 }
+
+struct SpringController {
+  Document &doc;
+  SpatialFrame frame;
+  explicit SpringController(Document &document) : doc(document) {
+    frame.focused = frame.head_valid = true;
+    frame.head.position = {0, 1.6f, 0};
+    frame.hands[1].tracked.valid = true;
+    frame.hands[1].tracked.grip.position = {0, 1.48f, -.5f};
+  }
+  void send(float x = 0, float y = 0, bool clicked = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    auto &hand = frame.hands[1];
+    hand.x = x;
+    hand.y = y;
+    hand.joystick = clicked;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("Legacy spring controller input timed out");
+  }
+  void sector(int index) {
+    const auto angle = index * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle), std::sin(angle));
+    send(std::cos(angle), std::sin(angle), true);
+    send();
+  }
+  void open(int index) {
+    send(); send(0, 0, true); send(); sector(9); sector(9); sector(index);
+  }
+};
 
 void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::path &out) {
   vrm_derivative_fixture::Source source(original);
@@ -59,8 +90,8 @@ void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::
   const auto ready = [&] {
     return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty();
   };
-  check(ready() && doc.frame().state->can_edit_vrm_spring_settings &&
-        !doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_preview_springs,
+  check(ready() && doc.frame().state->can_edit_vrm_spring_settings && doc.frame().state->can_edit_vrm_spring_structure &&
+        !doc.frame().state->can_edit_vrm_constraints && doc.frame().state->can_preview_springs,
         "Imported legacy groups enable settings and preview");
   const auto authored = doc.copy_scene();
   const auto before = authored.encode();
@@ -86,29 +117,10 @@ void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::
         partial.at("gravityDir").at("z") == first_group.at("gravityDir").at("z"),
         "Editing a named component preserves other axes and source extensions");
 
-  SpatialFrame frame;
-  frame.focused = frame.head_valid = true;
-  frame.head.position = {0, 1.6f, 0};
-  auto &hand = frame.hands[1];
-  hand.tracked.valid = true;
-  hand.tracked.grip.position = {0, 1.48f, -.5f};
-  const auto send = [&](float x = 0, float y = 0, bool clicked = false) {
-    ++frame.sequence;
-    frame.time += .05;
-    hand.x = x;
-    hand.y = y;
-    hand.joystick = clicked;
-    doc.submit(frame);
-    if (!doc.wait_input()) throw std::runtime_error("Legacy spring controller input timed out");
-  };
-  const auto sector = [&](int index) {
-    const auto angle = index * std::numbers::pi_v<float> / 6;
-    send(std::cos(angle), std::sin(angle));
-    send(std::cos(angle), std::sin(angle), true);
-    send();
-  };
+  SpringController xr(doc);
+  const auto sector = [&](int index) { xr.sector(index); };
   const auto stage = [&] {
-    send(); send(0, 0, true); send(); sector(9); sector(9); sector(6);
+    xr.open(6);
     check(doc.frame().state->vrm_spring_settings && doc.frame().state->menu_index == 8,
           "The OpenXR spring settings page opens with Cancel selected");
     for (const auto index : {3, 5, 1, 1, 2, 2, 5}) sector(index);
@@ -125,11 +137,11 @@ void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::
   check(doc.copy_scene().encode() == before && !doc.frame().state->vrm_spring_settings,
         "Cancel closes the draft and keeps the original scene exact");
   stage();
-  frame.focused = false;
-  send();
+  xr.frame.focused = false;
+  xr.send();
   check(doc.copy_scene().encode() == before && !doc.frame().state->vrm_spring_settings,
         "Focus loss discards the legacy draft");
-  frame.focused = true;
+  xr.frame.focused = true;
   stage();
   const auto accepted = doc.frame().state->vrm_spring_settings->applied({});
   sector(11);
@@ -214,6 +226,154 @@ void exercise_edit(const std::vector<uint8_t> &original, const std::filesystem::
     detail::replace_vrm_springs(work, object, nullptr, stop);
   });
   check(ready() && doc.copy_scene().encode() == before, "Restore original retires the legacy authoring record");
+}
+
+void exercise_structure(const std::vector<uint8_t> &original, const std::filesystem::path &out) {
+  using Kind = detail::VrmSpringRecord;
+  vrm_derivative_fixture::Source source(original);
+  auto &spring = source.json.at("extensions").at("VRM").at("secondaryAnimation");
+  spring["boneGroups"][0]["colliderGroups"] = {0, 1};
+  spring["boneGroups"][1]["colliderGroups"] = {1, 2};
+  spring["colliderGroups"].push_back({{"node", 12}, {"colliders", {detail::vrm0_spring_new_sphere()}},
+                                     {"extras", {{"artist", "original head spheres"}}}});
+  const auto sphere_count = spring.at("colliderGroups").at(0).at("colliders").size();
+  auto &nodes = source.json.at("nodes");
+  const auto root = nodes.size(), child = root + 1, alternate = root + 2;
+  nodes.at(2).at("children").push_back(root);
+  nodes.at(2).at("children").push_back(alternate);
+  nodes.push_back({{"name", "Legacy editable root"}, {"translation", {.02, .10, .03}}, {"children", {child}}});
+  nodes.push_back({{"name", "Legacy editable tip"}, {"translation", {0, -.05, 0}}});
+  nodes.push_back({{"name", "Legacy alternate root"}, {"translation", {-.03, .14, .06}}});
+  const auto source_path = out / "source.vrm";
+  auto imported = source.import(source_path);
+  const auto object = imported.objects.front();
+  const auto instance = vrm_derivative_fixture::root(imported);
+  imported.scene.select(object);
+  const auto before = imported.scene.encode();
+  imported.scene.save(out / "original.dsculpt");
+  const auto isolate = [&](Scene scene, const char *path) {
+    for (const auto id : imported.objects)
+      if (id != object) scene.object(id).visible = false;
+    scene.save(out / path);
+  };
+  isolate(imported.scene.snapshot(), "xr-original.dsculpt");
+  Document doc;
+  doc.replace(std::move(imported.scene));
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready() && doc.frame().state->can_edit_vrm_spring_structure && !doc.frame().state->can_edit_vrm_constraints,
+        "Legacy structure uses the shared editor and retains legacy node authority");
+  const auto asset = doc.copy_scene().object(object).appearance->asset;
+  const auto candidates = detail::vrm0_spring_root_candidates(spring, asset->nodes);
+  check(candidates.at(root) && candidates.at(child) && candidates.at(alternate) &&
+        !candidates.at(7) && !candidates.at(8) && !candidates.at(6) && !candidates.at(0),
+        "A new root cannot overlap a legacy branch or add a mesh to recursive playback");
+  const auto view = [&] { return doc.frame().state->vrm_spring_structure; };
+  SpringController xr(doc);
+  const auto press = [&](int sector) { xr.sector(sector); };
+  const auto open = [&] {
+    xr.open(7);
+    check(view() && view()->legacy() && doc.frame().state->menu_index == 8 &&
+          !doc.frame().state->menu_enabled[3], "OpenXR opens the legacy structure draft with Cancel selected");
+  };
+
+  const auto stage = [&] {
+    for (const auto sector : {4, 6, 4, 5, 4, 8, 1, 9, 2, 7, 1, 4, 8}) press(sector);
+    check(view() && view()->kind == Kind::Chain && view()->changed(),
+          "Controller changes stage sphere creation, group deletion and collider linking");
+  };
+  open(); stage();
+  auto expected = spring;
+  expected["colliderGroups"][0]["colliders"].push_back(detail::vrm0_spring_new_sphere());
+  expected["colliderGroups"].erase(expected["colliderGroups"].begin() + 1);
+  expected["boneGroups"][1]["colliderGroups"] = {1};
+  check(*view()->draft == expected &&
+        expected["colliderGroups"][0]["colliders"].size() == sphere_count + 1,
+        "Removing a group compacts links while preserving surviving sphere records and metadata");
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(bytes(out / "during-draft.dsculpt") == bytes(out / "original.dsculpt"),
+        "Save during the unaccepted structure draft preserves the original");
+  press(8);
+  check(!view() && doc.copy_scene().encode() == before, "Cancel discards the structural draft");
+  open(); stage();
+  press(11);
+  doc.save_async(out / "controller-accepted.dsculpt").get();
+  check(ready(), "The structure worker publishes before ordered Save");
+  auto accepted = Scene::load(out / "controller-accepted.dsculpt");
+  const auto controller = accepted.encode();
+  check(*accepted.group(instance).vrm_springs->springs->source == expected && doc.copy_scene().encode() == controller,
+        "Cold Open restores the exact controller-authored spring graph");
+  isolate(accepted.snapshot(), "xr-accepted.dsculpt");
+
+  const auto choose = [&](size_t id) {
+    const auto picker = view();
+    const auto found = std::ranges::find(*picker->candidates, id);
+    if (found == picker->candidates->end()) throw std::runtime_error("Missing native node choice");
+    const auto target = size_t(found - picker->candidates->begin());
+    while (view()->option > target) press(view()->option - target >= 10 ? 2 : 0);
+    while (view()->option < target) press(target - view()->option >= 10 ? 3 : 1);
+    press(11);
+  };
+  open();
+  press(5); choose(root);
+  check(view()->kind == Kind::Chain && view()->record_index() == 2 &&
+        view()->record().at("bones") == Json::array({root}), "A single root creates one legacy bone group");
+  press(6); press(4);
+  check(std::ranges::find(*view()->candidates, child) == view()->candidates->end(),
+        "A root already covers its descendants during insertion");
+  choose(alternate);
+  press(5);
+  check(view()->option_count() == 1, "Removing a selected root retains the other roots");
+  press(4); choose(alternate);
+  press(8); press(10); choose(12);
+  press(4); press(5); choose(12);
+  press(10); choose(2);
+  press(6); press(5);
+  check(view()->option_count() == 0 && view()->changed(),
+        "A collider group retains its attachment when its last sphere is removed");
+  press(4); press(8);
+  press(2); press(7); press(0); press(4); press(8);
+  const auto graph = *view()->draft;
+  check(graph["boneGroups"][2]["bones"] == Json::array({root, alternate}) &&
+        graph["boneGroups"][2]["center"] == 12 && graph["boneGroups"][2]["colliderGroups"] == Json::array({2}) &&
+        graph["colliderGroups"][2]["node"] == 2 && graph["colliderGroups"][2]["colliders"].size() == 1,
+        "The draft carries new roots, a node center, an attached collider group and a group link");
+  press(11);
+  doc.save_async(out / "accepted.dsculpt").get();
+  check(ready() && doc.frame().state->can_preview_springs &&
+        doc.frame().state->can_edit_vrm_spring_settings, "The new topology is available to preview and settings");
+  const auto reopened = Scene::load(out / "accepted.dsculpt");
+  const auto &edit = *reopened.group(instance).vrm_springs;
+  check(*edit.springs->source == graph && *edit.model->original_bytes == bytes(source_path) &&
+        edit.springs->chains.size() == 3 && edit.springs->chains.back().segments.size() == 3 &&
+        edit.springs->chains.back().segments.front().tail == child,
+        "Reopen compiles newly assigned roots, implicit children and virtual leaves");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == controller &&
+        doc.redo() && ready() && doc.copy_scene().encode() == reopened.encode(),
+        "One Undo and Redo move between exact accepted structures");
+  const auto subset = detail::emission_export_subset(reopened, imported.objects).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto path = out / (editable ? "structure-editable.vrm" : "structure.vrm");
+    doc.export_asset(path, format).get();
+    const auto result = bytes(path);
+    const auto portable = vrm_derivative_fixture::Source(result).json;
+    const auto &vrm = portable.at("extensions").at("VRM");
+    Vrm0Metadata::parse(vrm, portable.at("nodes").size(), portable.at("meshes").size(),
+                       portable.at("textures").size(), portable.at("materials").size());
+    const auto &springs = vrm.at("secondaryAnimation");
+    const auto &added = springs.at("boneGroups").at(2);
+    const auto &portable_nodes = portable.at("nodes");
+    check(portable_nodes.at(added.at("bones").at(0).get<size_t>()).at("name") == "Legacy editable root" &&
+          portable_nodes.at(added.at("bones").at(1).get<size_t>()).at("name") == "Legacy alternate root" &&
+          portable_nodes.at(added.at("center").get<size_t>()).at("name") == "J_Bip_C_Head" &&
+          added.at("colliderGroups") == Json::array({2}) &&
+          portable_nodes.at(springs.at("colliderGroups").at(2).at("node").get<size_t>()).at("name") == "Root",
+          "Both portable graphs remap new bone, center and collider attachments to emitted node IDs");
+    if (editable) {
+      const auto native = extract_native_authoring(result);
+      check(native && native->encode() == subset, "Editable VRM restores the accepted structure");
+    }
+  }
 }
 
 Json exercise(const std::vector<uint8_t> &original, const std::filesystem::path &out,
@@ -458,6 +618,10 @@ void exercise_creator(const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   if (argc == 4 && std::string_view(argv[1]) == "--edit") {
     exercise_edit(bytes(argv[2]), argv[3]);
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--structure") {
+    exercise_structure(bytes(argv[2]), argv[3]);
     return 0;
   }
   if (argc != 3) return 2;

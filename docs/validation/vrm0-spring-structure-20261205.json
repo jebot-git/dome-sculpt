@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-05",
+  "baseline": "12d81158ef7bfb0d7cbe1a995918a96a0efa4c74",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "secondary_animation": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.secondaryanimation.schema.json",
+    "bone_groups": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.secondaryanimation.spring.schema.json"
+  },
+  "native": {
+    "test": "vrm0-spring-structure",
+    "checks_passed": 23,
+    "release_regressions_passed": 40,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, structural editor, source-node candidate and link remapping code, document worker, spring compiler and rest metadata transport. LeakSanitizer suppressed 57848 bytes across 12 Level Zero adapter allocations.",
+    "coverage": "The original VRoid derivative has two dormant source branches and three collider groups. The controller adds and removes spheres, compacts collider-group links, and creates a bone group with two roots, a node center and a link to a new collider group. Selection rejects both ancestors and descendants of an existing spring root. Cancel and Save during the draft preserve the original bytes. Cold Open retains the exact original container, Undo and Redo move between exact accepted drafts, and compilation includes implicit descendants."
+  },
+  "openxr": {
+    "test": "vrm0-spring-structure-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 122,
+    "stereo_submissions_per_replay": 105,
+    "acquired_waited_released_each_per_replay": 210,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays add a sphere, remove a collider group, and edit links using the real OpenXR loader. Both stereo views return to the exact authored viewport. Final project bytes match the corresponding native controller results.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 10,
+    "coverage": "The universal menu opens the FLTK structure editor. Ctrl+W abandons a staged root. The node picker adds two roots and assigns a center. The checkbox links a collider group. FLTK adds two spheres to a new group and reattaches it to an original source node. The View menu starts spring playback, and one Undo returns the original project bytes."
+  },
+  "interop": {
+    "vrm0_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 20,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load and update both exports with 19 joints. The added roots resolve to the original branches, the center resolves to the head, and the linked sphere group uses the source root as its attachment. Editable VRM restores the accepted native subset."
+  },
+  "sha256": {
+    "original_and_draft_save": "d4f7f66d932ffbe7e1a56f1a6ee9ea52822e7d869ab333b589b83a4cc3fb9dbc",
+    "accepted_native": "f4caca25122829ef4562c4d67e4b6d1d57a4d48a8aa7838f19a61fe6c66f5161",
+    "openxr_original_and_cancelled": "0af6bf449b85c675aaf1e53df87906046cceb45b45726e90b4b532f84834fa98",
+    "openxr_accepted": "aa8faa016e1796821f7659031aa8f7a9bd3a58bdef9911ff878a917cf9abeedd",
+    "standard_vrm": "95d3783b2f755dcda9b9bd553e4622e0660cecb2c94b0e1dfc0ec4b88037cca9",
+    "editable_vrm": "9b227b88262a65c22a8751cd63b22a63eb2520665849bb7d31fc7e3bdc36ee7b"
+  },
+  "remaining": "New endpoint nodes, XR bone-group comment authoring, changed spring rest hierarchies, broader production assets, physical headset and stylus usability, and positive AMD and NVIDIA runtime tests."
+}

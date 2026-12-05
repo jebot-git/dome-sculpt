@@ -4618,9 +4618,18 @@ Desktop and OpenXR spring settings edit existing VRM 0.0 bone-group stiffness,
 drag, gravity and hit radius, and individual sphere offsets and radii. The
 instance keeps its original source bytes and untouched metadata. One Undo
 restores the previous settings. Ordered Save, reopen, detached playback and both
-VRM export modes use the accepted values. Legacy structure authoring and physical
-headset tests remain open.
+VRM export modes use the accepted values. Physical headset tests remain open.
 [Legacy spring authoring evidence](validation/vrm0-spring-edit-20261205.json)
+
+Desktop and OpenXR structure authoring create and edit VRM 0.0 bone groups
+and collider groups using original node IDs. The editor can add and remove
+roots and spheres, set the center and attachment, and link or remove groups.
+New roots keep the original recursive child order and avoid overlaps with
+existing branches. Collider-group deletion remaps surviving IDs. Native Save,
+Undo, playback and both VRM export modes carry the accepted graph. Desktop
+authoring also edits bone-group comments. New source nodes, nonuniform
+physics placement and physical device validation remain open.
+[Legacy spring structure evidence](validation/vrm0-spring-structure-20261205.json)
 
 The desktop VRM 1.0 spring editor changes existing joint parameters and sphere
 or capsule geometry. Ordered Save, reopen, Undo and Restore original preserve
@@ -4633,8 +4642,8 @@ Desktop structure authoring builds VRM 1.0 chains from original node paths,
 supports individual joint insertion and removal, and assigns the evaluation
 center, collider attachments, groups and memberships. Authored groups leave no
 dangling reference after deleting a collider or group. New graphs save and
-export on avatars with no original spring extension. Legacy structure authoring,
-creating new endpoint nodes, and cross-runtime behavior for cyclic collider
+export on avatars with no original spring extension. Creating new endpoint
+nodes and cross-runtime behavior for cyclic collider
 dependencies remain open.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
 

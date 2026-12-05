@@ -18,7 +18,7 @@ bool Document::vrm_spring_structure_source_matches_locked() const {
 
 bool Document::vrm_spring_structure_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::SpringStructureBegin)
-    return state_.can_edit_vrm1_spring_structure && !state_.vrm_authoring() &&
+    return state_.can_edit_vrm_spring_structure && !state_.vrm_authoring() &&
         !stopping_.load() && !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   return vrm_spring_structure_source_matches_locked() && !state_.asset_busy && state_.vrm_spring_structure->enabled(command);
@@ -28,13 +28,13 @@ void Document::vrm_spring_structure_command_locked(SpatialCommand command, const
   if (!vrm_spring_structure_command_enabled_locked(command)) return;
   if (command == SpatialCommand::SpringStructureBegin) {
     const auto &object = scene_.active();
-    const auto instance = detail::vrm1_spring_edit_instance(scene_, object);
+    const auto instance = detail::vrm_spring_edit_instance(scene_, object);
     const auto source = detail::source_rest_identity(scene_, object);
     const auto owner = input_.command_device();
     if (!instance || !source || owner < 1 || owner > state_.hands.size()) return;
     const auto springs = detail::effective_vrm_springs(scene_.group(instance), source->model);
     const auto original = springs && springs->source ? springs->source
-        : std::make_shared<const nlohmann::json>(nlohmann::json{{"specVersion", "1.0"}});
+        : std::make_shared<const nlohmann::json>(detail::empty_vrm_spring_structure(*source->model->asset));
     const auto view = std::make_shared<const detail::VrmSpringStructureView>(detail::VrmSpringStructureView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
         .edit_authority = state_.edit_authority, .owner = owner, .asset = source->model->asset,

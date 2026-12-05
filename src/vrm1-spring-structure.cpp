@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-spring-structure.hpp"
 #include "dome/import.hpp"
+#include "affine-matrix.hpp"
 #include <algorithm>
+#include <charconv>
 #include <nlohmann/json.hpp>
+#include <ranges>
 #include <stdexcept>
 
 namespace dome::detail {
@@ -25,6 +28,7 @@ void remap_links(Json &record, const char *key, std::span<const std::optional<si
     if (index >= ids.size()) throw std::invalid_argument("Spring reference is outside its table");
     if (ids[index]) mapped.push_back(*ids[index]);
   }
+  if (mapped == *links) return;
   if (mapped.empty()) record.erase(links);
   else *links = std::move(mapped);
 }
@@ -37,8 +41,9 @@ std::vector<std::optional<size_t>> surviving_indices(const Json &records, const 
   return ids;
 }
 
-void compact(Json &extension, VrmSpringRecord type, std::span<const std::optional<size_t>> ids) {
-  const auto key = vrm_spring_table(type);
+void compact(Json &extension, VrmSpringRecord type, std::span<const std::optional<size_t>> ids,
+             bool legacy = false) {
+  const auto key = vrm_spring_table(type, legacy);
   auto records = extension.find(key);
   if (records == extension.end()) return;
   Json remaining = Json::array();
@@ -49,34 +54,47 @@ void compact(Json &extension, VrmSpringRecord type, std::span<const std::optiona
 }
 }
 
-const char *vrm_spring_table(VrmSpringRecord type) {
+Json empty_vrm_spring_structure(const ImportedAsset &asset) {
+  if (asset.avatar_version == ImportedAvatarVersion::Vrm0) return Json::object();
+  return {{"specVersion", "1.0"}};
+}
+
+const char *vrm_spring_table(VrmSpringRecord type, bool legacy) {
   switch (type) {
-  case VrmSpringRecord::Chain: return "springs";
+  case VrmSpringRecord::Chain: return legacy ? "boneGroups" : "springs";
   case VrmSpringRecord::Collider: return "colliders";
   case VrmSpringRecord::Group: return "colliderGroups";
   }
   throw std::invalid_argument("Unknown VRM spring table");
 }
 
-const Json &vrm_spring_records(const Json &extension, VrmSpringRecord type) {
+const Json &vrm_spring_items(const Json &entry, const char *key) {
   static const Json empty = Json::array();
-  const auto found = extension.find(vrm_spring_table(type));
-  return found == extension.end() ? empty : *found;
+  const auto found = entry.find(key);
+  return found == entry.end() ? empty : *found;
+}
+
+const Json &vrm_spring_records(const Json &extension, VrmSpringRecord type, bool legacy) {
+  return vrm_spring_items(extension, vrm_spring_table(type, legacy));
 }
 
 std::string vrm_spring_node_label(const ImportedAsset &asset, size_t node) {
   const auto &name = asset.nodes.at(node).name;
   return name.empty() ? "Node " + std::to_string(node) : plain_label(name) + " [" + std::to_string(node) + "]";
 }
-std::string vrm_spring_record_name(const Json &record) {
-  const auto name = record.find("name");
+std::string vrm_spring_record_name(const Json &record, bool legacy) {
+  const auto name = record.find(legacy ? "comment" : "name");
   return name != record.end() && name->is_string() ? name->get<std::string>() : std::string{};
 }
 std::string vrm_spring_record_label(const Json &extension, const ImportedAsset &asset, VrmSpringRecord kind, size_t index) {
-  const auto &entry = vrm_spring_records(extension, kind).at(index);
+  const bool legacy = asset.avatar_version == ImportedAvatarVersion::Vrm0;
+  const auto &entry = vrm_spring_records(extension, kind, legacy).at(index);
   if (kind == VrmSpringRecord::Collider)
     return "Collider " + std::to_string(index + 1) + " · " + vrm_spring_node_label(asset, entry.at("node").get<size_t>());
-  const auto name = plain_label(vrm_spring_record_name(entry));
+  if (legacy && kind == VrmSpringRecord::Group)
+    return "Group " + std::to_string(index + 1) + " · " + vrm_spring_node_label(asset, entry.at("node").get<size_t>());
+  const auto name = plain_label(vrm_spring_record_name(entry, legacy));
+  if (legacy && name.empty()) return "Bone group " + std::to_string(index + 1);
   if (name.empty()) return std::string(kind == VrmSpringRecord::Chain ? "Chain " : "Group ") + std::to_string(index + 1);
   return name + " [" + std::to_string(index + 1) + "]";
 }
@@ -164,11 +182,11 @@ std::optional<size_t> vrm_spring_joint_slot(std::span<const ImportedNode> nodes,
   return joints.size();
 }
 
-void erase_vrm_spring_record(Json &extension, VrmSpringRecord type, size_t index) {
-  const auto &records = vrm_spring_records(extension, type);
+void erase_vrm_spring_record(Json &extension, VrmSpringRecord type, size_t index, bool legacy) {
+  const auto &records = vrm_spring_records(extension, type, legacy);
   if (index >= records.size()) throw std::out_of_range("Unknown VRM spring record");
   const auto ids = surviving_indices(records, [index](size_t i, const Json &) { return i != index; });
-  compact(extension, type, ids);
+  compact(extension, type, ids, legacy);
   if (type == VrmSpringRecord::Chain) return;
 
   auto groups = extension.find("colliderGroups");
@@ -179,8 +197,50 @@ void erase_vrm_spring_record(Json &extension, VrmSpringRecord type, size_t index
     group_ids = surviving_indices(*groups, [](size_t, const Json &group) { return group.contains("colliders"); });
     compact(extension, VrmSpringRecord::Group, group_ids);
   }
-  auto chains = extension.find("springs");
+  auto chains = extension.find(vrm_spring_table(VrmSpringRecord::Chain, legacy));
   if (chains != extension.end())
     for (auto &chain : *chains) remap_links(chain, "colliderGroups", group_ids);
+}
+
+std::vector<uint8_t> vrm0_spring_root_candidates(const Json &extension,
+                                                std::span<const ImportedNode> nodes) {
+  std::vector<uint8_t> occupied(nodes.size()), blocked_subtree(nodes.size());
+  for (const auto &group : vrm_spring_records(extension, VrmSpringRecord::Chain, true))
+    for (const auto &root : vrm_spring_items(group, "bones"))
+      occupied.at(root.get<size_t>()) = true;
+
+  // A legacy root owns every descendant. Preserve imported overlap ordering
+  // while preventing new roots from entering or encompassing an existing branch.
+  std::vector<size_t> order;
+  order.reserve(nodes.size());
+  for (size_t i = 0; i < nodes.size(); ++i)
+    if (nodes[i].parent < 0) order.push_back(i);
+  for (size_t i = 0; i < order.size(); ++i) {
+    const auto id = order[i];
+    order.insert(order.end(), nodes[id].children.begin(), nodes[id].children.end());
+    blocked_subtree[id] = occupied[id] || nodes[id].mesh >= 0 || !gltf_trs_matrix(nodes[id].local);
+    if (nodes[id].parent >= 0) occupied[id] |= occupied[size_t(nodes[id].parent)];
+  }
+  for (const auto id : std::views::reverse(order))
+    if (nodes[id].parent >= 0) blocked_subtree[size_t(nodes[id].parent)] |= blocked_subtree[id];
+  for (size_t i = 0; i < nodes.size(); ++i)
+    occupied[i] = !occupied[i] && !blocked_subtree[i];
+  return occupied;
+}
+
+Json vrm0_spring_new_sphere() {
+  return {{"offset", {{"x", 0}, {"y", 0}, {"z", 0}}}, {"radius", .025}};
+}
+
+std::string vrm0_spring_sphere_label(const Json &sphere, size_t index) {
+  char radius[32];
+  const auto end = std::to_chars(radius, std::end(radius), sphere.value("radius", 0.),
+                                 std::chars_format::general, 5).ptr;
+  return "Sphere " + std::to_string(index + 1) + " · " + std::string(radius, end) + " m";
+}
+
+void set_vrm0_spring_center(Json &group, size_t node, size_t world) {
+  if (node != world) group["center"] = node;
+  else if (group.contains("center") && group.at("center") != -1) group["center"] = -1;
 }
 }

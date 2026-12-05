@@ -927,7 +927,7 @@ void spring_xr_structure(const std::filesystem::path &input, const std::filesyst
   const auto original = doc.copy_scene().encode();
   const auto source = doc.copy_scene();
   const auto instance = detail::vrm1_spring_edit_instance(source, source.active());
-  check(instance && doc.frame().state->can_edit_vrm1_spring_structure && !doc.frame().state->can_edit_vrm_spring_settings,
+  check(instance && doc.frame().state->can_edit_vrm_spring_structure && !doc.frame().state->can_edit_vrm_spring_settings,
         "The untouched original enables structure authoring in XR");
   VrmXrInput xr(doc);
   const auto sector = [&](int selected, bool undo = false) { xr.sector(selected, undo); };
@@ -1130,7 +1130,7 @@ void spring_structure(const std::filesystem::path &out) {
   });
   check(rig != imported.objects().end(), "The source fixture supplies an original weighted target");
   doc.select_object(rig->id);
-  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_spring_structure &&
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm_spring_structure &&
         !doc.frame().state->can_edit_vrm_spring_settings && !doc.frame().state->can_preview_springs,
         "The untouched avatar enables structure authoring and has no simulation");
   const auto draft = doc.draft_scene();
@@ -1182,7 +1182,7 @@ void spring_structure(const std::filesystem::path &out) {
   const auto edited_file = out / "authored.dsculpt";
   doc.save_async(edited_file).get();
   check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() &&
-        doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_edit_vrm_spring_settings &&
+        doc.frame().state->can_edit_vrm_spring_structure && doc.frame().state->can_edit_vrm_spring_settings &&
         doc.frame().state->can_preview_springs, "The accepted graph publishes before Save and enables playback and tuning");
   const auto authored = doc.copy_scene();
   const auto encoded = authored.encode();
@@ -1192,12 +1192,12 @@ void spring_structure(const std::filesystem::path &out) {
         "A new spring graph preserves the original source and authored scene through reopen");
   const auto rest = doc.frame().surface;
   doc.toggle_vrm_springs();
-  check(doc.wait_mesh() && doc.frame().state->spring_preview_instance && !doc.frame().state->can_edit_vrm1_spring_structure &&
+  check(doc.wait_mesh() && doc.frame().state->spring_preview_instance && !doc.frame().state->can_edit_vrm_spring_structure &&
         !std::ranges::equal(doc.frame().surface->mesh.positions, rest->mesh.positions,
                             [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }),
         "A newly authored chain drives the original mesh on the selected GPU");
   doc.toggle_vrm_springs();
-  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_spring_structure, "Stopping preview restores structure editing");
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm_spring_structure, "Stopping preview restores structure editing");
 
   std::vector<uint64_t> ids;
   for (const auto &part : authored.preview_surfaces()) ids.push_back(part.id);

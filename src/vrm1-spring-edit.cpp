@@ -50,6 +50,7 @@ std::shared_ptr<const VrmSpringEdit> prepare(const Model &model, const J &extens
   const auto original = model->asset->vrm_spring_bone;
   const bool legacy = model->asset->avatar_version == ImportedAvatarVersion::Vrm0;
   if (original && original->source && extension == *original->source) return {};
+  if (legacy && !original && extension.is_object() && extension.empty()) return {};
   if (!legacy && !original && extension.is_object() && extension.size() == 1 &&
       extension.contains("specVersion") && extension.at("specVersion") == "1.0") return {};
   if (legacy)
@@ -91,7 +92,7 @@ uint64_t vrm1_spring_edit_instance(const Scene &scene, const SculptObject &objec
   return spring_edit_instance(scene, object, false);
 }
 
-uint64_t vrm_spring_settings_instance(const Scene &scene, const SculptObject &object) {
+uint64_t vrm_spring_edit_instance(const Scene &scene, const SculptObject &object) {
   return spring_edit_instance(scene, object, true);
 }
 
@@ -104,7 +105,7 @@ std::shared_ptr<const ImportedVrmSpringBone> effective_vrm_springs(const SceneGr
 }
 
 bool can_edit_vrm_spring_settings(const Scene &scene, const SculptObject &object) {
-  const auto id = vrm_spring_settings_instance(scene, object);
+  const auto id = vrm_spring_edit_instance(scene, object);
   if (!id) return false;
   const auto source = source_rest_identity(scene, object);
   const auto &group = scene.group(id);
@@ -120,7 +121,7 @@ bool can_edit_vrm_spring_settings(const Scene &scene, const SculptObject &object
 
 void replace_vrm_springs(Scene &scene, uint64_t object_id, const J &extension,
                           const std::function<bool()> &cancelled) {
-  const auto id = vrm_spring_settings_instance(scene, scene.object(object_id));
+  const auto id = vrm_spring_edit_instance(scene, scene.object(object_id));
   if (!id) throw std::invalid_argument("Select an editable original VRM mesh");
   const auto model = vrm_source_instance_model(scene, id);
   auto edit = prepare(model, extension, cancelled);

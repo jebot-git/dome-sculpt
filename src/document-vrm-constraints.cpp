@@ -18,7 +18,7 @@ bool Document::vrm_constraint_source_matches_locked() const {
 
 bool Document::vrm_constraint_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::ConstraintBegin)
-    return state_.can_edit_vrm1_spring_structure && !state_.vrm_authoring() && !stopping_.load() &&
+    return state_.can_edit_vrm_constraints && !state_.vrm_authoring() && !stopping_.load() &&
         !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   return vrm_constraint_source_matches_locked() && !state_.asset_busy && state_.vrm_constraints->enabled(command);

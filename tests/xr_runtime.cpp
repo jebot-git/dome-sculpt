@@ -181,13 +181,19 @@ int spring_settings_sector() {
 // eligible node, so skip ten and advance twice to select the spring root.
 constexpr std::array<int, 23> spring_structure_sectors{
     9, 9, 7, 5, 3, 1, 1, 11, 11, 10, 1, 11, 3, 5, 11, 4, 5, 11, 2, 7, 4, 8, 11};
+constexpr std::array<int, 17> legacy_structure_sectors{
+    9, 9, 7, 4, 6, 4, 5, 4, 8, 1, 9, 2, 7, 1, 4, 8, 11};
+bool legacy_structure_fixture() { return spring_structure_mode().starts_with("legacy-"); }
+int spring_structure_last_click() { return legacy_structure_fixture() ? 110 : 146; }
 bool spring_structure_click() {
-  return frame == 8 || (frame >= 14 && frame <= 146 && (frame - 14) % 6 == 0);
+  return frame == 8 || (frame >= 14 && frame <= spring_structure_last_click() && (frame - 14) % 6 == 0);
 }
 int spring_structure_sector() {
-  if (frame < 12 || frame > 146 || (frame - 12) % 6 > 2) return -1;
-  if (spring_structure_mode() == "cancel" && frame >= 144) return 8;
-  return spring_structure_sectors.at((frame - 12) / 6);
+  const auto last = spring_structure_last_click();
+  if (frame < 12 || frame > last || (frame - 12) % 6 > 2) return -1;
+  if (spring_structure_mode().ends_with("cancel") && frame >= last - 2) return 8;
+  const auto index = (frame - 12) / 6;
+  return legacy_structure_fixture() ? legacy_structure_sectors.at(index) : spring_structure_sectors.at(index);
 }
 constexpr std::array<int, 14> constraint_sectors{9, 9, 9, 2, 3, 3, 11, 11, 7, 4, 6, 4, 8, 11};
 bool constraint_click() {
@@ -590,7 +596,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return int(std::lround(encoded * 255));
   };
   const bool spring_settings_frame = !spring_settings_mode().empty() && (frame == 6 || frame == 29 || frame == 47 || frame == 80);
-  const bool spring_structure_frame = !spring_structure_mode().empty() && (frame == 6 || frame == 29 || frame == 137 || frame == 152);
+  const bool spring_structure_frame = !spring_structure_mode().empty() && (frame == 6 || frame == 29 ||
+      (legacy_structure_fixture() ? (frame == 101 || frame == 116) : (frame == 137 || frame == 152)));
   const bool constraint_frame = !constraint_mode().empty() && (frame == 6 || frame == 29 || frame == 83 || frame == 106);
   const bool visibility_frame = visibility_fixture() && (frame == 6 || frame == 30 || frame == 54 || frame == 82);
   const bool head_camera_frame = head_camera_fixture() &&

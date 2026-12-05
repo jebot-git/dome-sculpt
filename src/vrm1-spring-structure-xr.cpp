@@ -24,6 +24,7 @@ const char *picker_label(SpringPicker picker) {
   case SpringPicker::FirstMember: return "Choose the first collider";
   case SpringPicker::Center: return "Choose spring center";
   case SpringPicker::Joint: return "Insert a joint";
+  case SpringPicker::LegacyRoot: return "Choose a bone root";
   }
   return "Choose source node";
 }
@@ -33,20 +34,25 @@ std::string ordinal(size_t index, size_t count) {
 size_t cycle(size_t index, size_t count, bool next) {
   return (index + (next ? 1 : count - 1)) % count;
 }
-void append(Json &extension, Kind kind, Json entry) {
-  extension[vrm_spring_table(kind)].push_back(std::move(entry));
+void append(Json &extension, Kind kind, Json entry, bool legacy) {
+  extension[vrm_spring_table(kind, legacy)].push_back(std::move(entry));
 }
 }
 
-size_t VrmSpringStructureView::record_count() const { return vrm_spring_records(*draft, kind).size(); }
+bool VrmSpringStructureView::legacy() const { return asset->avatar_version == ImportedAvatarVersion::Vrm0; }
+size_t VrmSpringStructureView::record_count() const { return vrm_spring_records(*draft, kind, legacy()).size(); }
 const Json &VrmSpringStructureView::record() const {
-  return vrm_spring_records(*draft, kind).at(record_index());
+  return vrm_spring_records(*draft, kind, legacy()).at(record_index());
 }
 Kind VrmSpringStructureView::member_kind() const { return kind == Kind::Chain ? Kind::Group : Kind::Collider; }
 const char *VrmSpringStructureView::member_key() const { return kind == Kind::Chain ? "colliderGroups" : "colliders"; }
+const char *VrmSpringStructureView::children_key() const {
+  if (!legacy()) return "joints";
+  return kind == Kind::Chain ? "bones" : "colliders";
+}
 size_t VrmSpringStructureView::option_count() const {
   if (page == vrm_spring_picker_page) return candidates ? candidates->size() : 0;
-  if (page == vrm_spring_joints_page) return record().at("joints").size();
+  if (page == vrm_spring_joints_page) return vrm_spring_items(record(), children_key()).size();
   if (page == vrm_spring_members_page) return vrm_spring_records(*draft, member_kind()).size();
   return 0;
 }
@@ -60,13 +66,13 @@ bool VrmSpringStructureView::enabled(Op command) const {
     case Op::SpringStructurePrevious:
     case Op::SpringStructureNext: return record_count() > 1;
     case Op::SpringStructureChains: return kind != Kind::Chain;
-    case Op::SpringStructureColliders: return kind != Kind::Collider;
+    case Op::SpringStructureColliders: return !legacy() && kind != Kind::Collider;
     case Op::SpringStructureGroups: return kind != Kind::Group;
-    case Op::SpringStructureAdd: return kind != Kind::Group || !vrm_spring_records(*draft, Kind::Collider).empty();
+    case Op::SpringStructureAdd: return legacy() || kind != Kind::Group || !vrm_spring_records(*draft, Kind::Collider).empty();
     case Op::SpringStructureEdit:
     case Op::SpringStructureRemove: return record_count() > 0;
-    case Op::SpringStructureLinks:
-    case Op::SpringStructureCenter: return kind == Kind::Chain && record_count() > 0;
+    case Op::SpringStructureLinks: return kind == Kind::Chain && record_count() > 0;
+    case Op::SpringStructureCenter: return (kind == Kind::Chain || legacy()) && record_count() > 0;
     case Op::SpringStructureCancel: return true;
     case Op::SpringStructureApply: return changed();
     default: return false;
@@ -80,7 +86,7 @@ bool VrmSpringStructureView::enabled(Op command) const {
   case Op::SpringStructurePickLater: return option + 1 < option_count();
   case Op::SpringStructurePickSelect: return page == vrm_spring_picker_page && option_count() > 0;
   case Op::SpringStructureJointInsert: return page == vrm_spring_joints_page;
-  case Op::SpringStructureJointRemove: return page == vrm_spring_joints_page && option_count() > 2;
+  case Op::SpringStructureJointRemove: return page == vrm_spring_joints_page && option_count() > (legacy() ? 0u : 2u);
   case Op::SpringStructureMemberToggle:
     return page == vrm_spring_members_page && option_count() > 0 &&
         (kind == Kind::Chain || !member_selected() ||
@@ -98,7 +104,13 @@ void VrmSpringStructureView::open_picker(SpringPicker mode, int parent) {
   };
   size_t preferred = nodes.size();
   switch (mode) {
+  case SpringPicker::LegacyRoot:
   case SpringPicker::Head: {
+    if (legacy()) {
+      const auto available = vrm0_spring_root_candidates(*draft, nodes);
+      collect_nodes([&](size_t node) { return available[node]; });
+      break;
+    }
     const auto occupied = vrm_spring_occupied(*draft, nodes, {}, true);
     collect_nodes([&](size_t node) {
       return !occupied[node] && std::ranges::any_of(nodes[node].children, [&](auto child) { return !occupied.at(child); });
@@ -124,10 +136,15 @@ void VrmSpringStructureView::open_picker(SpringPicker mode, int parent) {
     std::iota(ids->begin(), ids->end(), size_t{});
     break;
   case SpringPicker::Center: {
+    ids->push_back(nodes.size()); // World space.
+    const auto center = record().value("center", -1);
+    if (center >= 0) preferred = size_t(center);
+    if (legacy()) {
+      collect_nodes([](size_t) { return true; });
+      break;
+    }
     const auto occupied = vrm_spring_occupied(*draft, nodes, record_index());
     const auto head = record().at("joints").front().at("node").get<size_t>();
-    preferred = record().value("center", nodes.size());
-    ids->push_back(nodes.size()); // World space.
     collect_nodes([&](size_t node) { return vrm_spring_center_allowed(nodes, occupied, head, node); });
     break;
   }
@@ -158,7 +175,7 @@ void VrmSpringStructureView::replace(Json result) {
 }
 void VrmSpringStructureView::accept_picker() {
   const auto chosen = candidates->at(option);
-  if (picker == SpringPicker::Head) {
+  if (picker == SpringPicker::Head && !legacy()) {
     pending_head = chosen;
     open_picker(SpringPicker::Tail, vrm_spring_structure_page);
     return;
@@ -166,30 +183,37 @@ void VrmSpringStructureView::accept_picker() {
   auto result = *draft;
   size_t selected = record_index();
   size_t joint = 0;
+  const auto table = vrm_spring_table(kind, legacy());
   switch (picker) {
+  case SpringPicker::Head:
+    selected = record_count();
+    append(result, Kind::Chain, {{"bones", {chosen}}}, true);
+    break;
   case SpringPicker::Tail:
     selected = record_count();
-    append(result, Kind::Chain, {{"joints", vrm_spring_joint_path(asset->nodes, pending_head, chosen)}});
+    append(result, Kind::Chain, {{"joints", vrm_spring_joint_path(asset->nodes, pending_head, chosen)}}, false);
     break;
   case SpringPicker::NewCollider:
     selected = record_count();
-    append(result, Kind::Collider, vrm_spring_new_collider(chosen));
+    if (legacy()) append(result, Kind::Group, {{"node", chosen}, {"colliders", {vrm0_spring_new_sphere()}}}, true);
+    else append(result, Kind::Collider, vrm_spring_new_collider(chosen), false);
     break;
   case SpringPicker::FirstMember:
     selected = record_count();
-    append(result, Kind::Group, {{"colliders", {chosen}}});
+    append(result, Kind::Group, {{"colliders", {chosen}}}, false);
     break;
   case SpringPicker::Attachment:
-    result.at("colliders").at(selected)["node"] = chosen;
+    result.at(table).at(selected)["node"] = chosen;
     break;
   case SpringPicker::Center: {
-    auto &chain = result.at("springs").at(selected);
-    if (chosen == asset->nodes.size()) chain.erase("center");
+    auto &chain = result.at(table).at(selected);
+    if (legacy()) set_vrm0_spring_center(chain, chosen, asset->nodes.size());
+    else if (chosen == asset->nodes.size()) chain.erase("center");
     else chain["center"] = chosen;
     break;
   }
   case SpringPicker::Joint: {
-    auto &chain = result.at("springs").at(selected);
+    auto &chain = result.at(table).at(selected);
     const auto slot = vrm_spring_joint_slot(asset->nodes, chain, chosen);
     if (!slot) throw std::invalid_argument("The source joint can no longer be inserted");
     auto &joints = chain.at("joints");
@@ -197,7 +221,12 @@ void VrmSpringStructureView::accept_picker() {
     joint = *slot;
     break;
   }
-  case SpringPicker::Head: break;
+  case SpringPicker::LegacyRoot: {
+    auto &roots = result.at(table).at(selected)["bones"];
+    joint = roots.size();
+    roots.push_back(chosen);
+    break;
+  }
   }
   replace(std::move(result));
   records[static_cast<size_t>(kind)] = selected;
@@ -221,13 +250,13 @@ void VrmSpringStructureView::act(Op command) {
     kind = Kind(int(command) - int(Op::SpringStructureChains));
     break;
   case Op::SpringStructureAdd:
-    open_picker(kind == Kind::Chain ? SpringPicker::Head : kind == Kind::Collider ? SpringPicker::NewCollider
-                                                                                 : SpringPicker::FirstMember, page);
+    open_picker(kind == Kind::Chain ? SpringPicker::Head :
+                (kind == Kind::Collider || legacy()) ? SpringPicker::NewCollider : SpringPicker::FirstMember, page);
     break;
   case Op::SpringStructureEdit:
     if (kind == Kind::Collider) open_picker(SpringPicker::Attachment, page);
     else {
-      page = kind == Kind::Chain ? vrm_spring_joints_page : vrm_spring_members_page;
+      page = kind == Kind::Chain || legacy() ? vrm_spring_joints_page : vrm_spring_members_page;
       option = 0;
     }
     break;
@@ -235,7 +264,9 @@ void VrmSpringStructureView::act(Op command) {
     page = vrm_spring_members_page;
     option = 0;
     break;
-  case Op::SpringStructureCenter: open_picker(SpringPicker::Center, page); break;
+  case Op::SpringStructureCenter:
+    open_picker(kind == Kind::Chain ? SpringPicker::Center : SpringPicker::Attachment, page);
+    break;
   case Op::SpringStructureBack:
     if (page == vrm_spring_picker_page && picker == SpringPicker::Tail) open_picker(SpringPicker::Head, picker_parent);
     else {
@@ -251,31 +282,39 @@ void VrmSpringStructureView::act(Op command) {
   case Op::SpringStructurePickEarlier: option -= std::min(option, size_t(10)); break;
   case Op::SpringStructurePickLater: option = std::min(option + 10, option_count() - 1); break;
   case Op::SpringStructurePickSelect: accept_picker(); break;
-  case Op::SpringStructureJointInsert: open_picker(SpringPicker::Joint, page); break;
+  case Op::SpringStructureJointInsert:
+    if (legacy() && kind == Kind::Group) {
+      auto result = *draft;
+      auto &colliders = result.at("colliderGroups").at(selected).at("colliders");
+      option = colliders.size();
+      colliders.push_back(vrm0_spring_new_sphere());
+      replace(std::move(result));
+    } else open_picker(legacy() ? SpringPicker::LegacyRoot : SpringPicker::Joint, page);
+    break;
   case Op::SpringStructureJointRemove: {
     auto result = *draft;
-    auto &joints = result.at("springs").at(selected).at("joints");
+    auto &joints = result.at(vrm_spring_table(kind, legacy())).at(selected).at(children_key());
     joints.erase(joints.begin() + std::ptrdiff_t(option));
-    option = std::min(option, joints.size() - 1);
+    option = joints.empty() ? 0 : std::min(option, joints.size() - 1);
     replace(std::move(result));
     break;
   }
   case Op::SpringStructureRemove: {
     auto result = *draft;
     const auto previous_groups = vrm_spring_records(result, Kind::Group).size();
-    erase_vrm_spring_record(result, kind, selected);
+    erase_vrm_spring_record(result, kind, selected, legacy());
     if (kind == Kind::Collider && vrm_spring_records(result, Kind::Group).size() < previous_groups)
       notice = "Removed groups left without colliders";
     replace(std::move(result));
     for (size_t i = 0; i < records.size(); ++i) {
-      const auto count = vrm_spring_records(*draft, Kind(i)).size();
+      const auto count = vrm_spring_records(*draft, Kind(i), legacy()).size();
       records[i] = count ? std::min(records[i], count - 1) : 0;
     }
     break;
   }
   case Op::SpringStructureMemberToggle: {
     auto result = *draft;
-    auto &entry = result.at(vrm_spring_table(kind)).at(selected);
+    auto &entry = result.at(vrm_spring_table(kind, legacy())).at(selected);
     auto &links = entry[member_key()];
     if (member_selected()) {
       const auto end = std::remove(links.begin(), links.end(), Json(option));
@@ -298,10 +337,19 @@ std::array<std::string, 3> VrmSpringStructureView::display() const {
       if (picker == SpringPicker::FirstMember) name = vrm_spring_record_label(*draft, *asset, Kind::Collider, id);
       else name = id == asset->nodes.size() ? "World space" : vrm_spring_node_label(*asset, id);
     }
-    return {picker_label(picker), std::move(name), count ? ordinal(option, count) : std::string{}};
+    return {legacy() && picker == SpringPicker::Head ? "Choose a bone root" : picker_label(picker),
+        std::move(name), count ? ordinal(option, count) : std::string{}};
   }
   if (page == vrm_spring_joints_page) {
-    const auto &joints = record().at("joints");
+    const auto &joints = vrm_spring_items(record(), children_key());
+    if (legacy()) {
+      const auto title = vrm_spring_record_label(*draft, *asset, kind, record_index());
+      const bool roots = kind == Kind::Chain;
+      if (joints.empty()) return {title, roots ? "Add a root" : "Add a sphere", ""};
+      const auto &child = joints.at(option);
+      return {title, roots ? vrm_spring_node_label(*asset, child.get<size_t>()) : vrm0_spring_sphere_label(child, option),
+          (roots ? "Root · " : "Sphere · ") + ordinal(option, joints.size())};
+    }
     return {vrm_spring_record_label(*draft, *asset, kind, record_index()),
         vrm_spring_node_label(*asset, joints.at(option).at("node")), "Joint " + ordinal(option, joints.size())};
   }
@@ -314,7 +362,8 @@ std::array<std::string, 3> VrmSpringStructureView::display() const {
   const auto count = record_count();
   std::string details = changed() ? "Draft edited" : "";
   if (!notice.empty()) details = notice;
-  return {std::string(kind_label(kind)) + " · " + ordinal(record_index(), count),
+  const auto title = legacy() && kind == Kind::Chain ? "Bone groups" : kind_label(kind);
+  return {std::string(title) + " · " + ordinal(record_index(), count),
       count ? vrm_spring_record_label(*draft, *asset, kind, record_index()) : "Add a record to start",
       std::move(details)};
 }

@@ -78,7 +78,7 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
   if (!vrm_spring_settings_command_enabled_locked(command)) return;
   if (command == SpatialCommand::SpringSettingsBegin) {
     const auto &object = scene_.active();
-    const auto id = detail::vrm_spring_settings_instance(scene_, object);
+    const auto id = detail::vrm_spring_edit_instance(scene_, object);
     const auto source = detail::source_rest_identity(scene_, object);
     if (!id || !source) return;
     const auto settings = detail::effective_vrm_springs(scene_.group(id), source->model);

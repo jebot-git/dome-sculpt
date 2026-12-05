@@ -335,8 +335,8 @@ void author_view(Source &source, const std::filesystem::path &out, uint32_t dupl
   ready(doc,"Publish the legacy edit fixture");
   const auto clean = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
   doc.save_async(out / "original.dsculpt").get();
-  check(doc.frame().state->can_edit_vrm_view && !doc.frame().state->can_edit_vrm1_spring_structure,
-        "Legacy view authoring has its own capability and does not enable the VRM 1.0 spring editor");
+  check(doc.frame().state->can_edit_vrm_view && !doc.frame().state->can_edit_vrm_constraints,
+        "Legacy view authoring is available independently of native VRM 1.0 constraints");
 
   LegacyController xr(doc);
   const auto press = [&](int sector) { xr.press(sector); };

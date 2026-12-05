@@ -541,6 +541,8 @@ void SpatialPalette::raster(const EditorState &s) {
     if ((s.menu_page == avatar_attachment_page || vrm_authoring_page(s.menu_page)) && !*labels[i]) continue;
     if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings &&
         s.vrm_spring_settings->selection().legacy) continue;
+    if (s.menu_page == vrm_spring_structure_page && i == 3 && s.vrm_spring_structure &&
+        s.vrm_spring_structure->legacy()) continue;
     if (s.menu_page == vrm_view_numbers_page && (i == 2 || i == 3) &&
         (!s.vrm_view_settings || !s.vrm_view_settings->supports_curve())) continue;
     float a = i * pi / 6;
@@ -563,11 +565,27 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if (s.menu_page == vrm_spring_structure_page && s.vrm_spring_structure) {
       const auto kind = s.vrm_spring_structure->kind;
-      if (i == 5) label = kind == detail::VrmSpringRecord::Chain ? "Add chain"
+      const bool legacy = s.vrm_spring_structure->legacy();
+      const bool chain = kind == detail::VrmSpringRecord::Chain;
+      if (legacy && i == 2) label = "Bone groups";
+      if (legacy && i == 4) label = "Collider groups";
+      if (i == 5) label = chain ? (legacy ? "Add bone group" : "Add chain")
           : kind == detail::VrmSpringRecord::Collider ? "Add collider" : "Add group";
-      if (i == 6) label = kind == detail::VrmSpringRecord::Chain ? "Edit joints"
-          : kind == detail::VrmSpringRecord::Collider ? "Set attachment" : "Group members";
-      if ((i == 7 || i == 10) && kind != detail::VrmSpringRecord::Chain) continue;
+      if (i == 6) label = chain ? (legacy ? "Edit roots" : "Edit joints")
+          : kind == detail::VrmSpringRecord::Collider ? "Set attachment" : legacy ? "Edit spheres" : "Group members";
+      if (i == 7 && !chain) continue;
+      if (i == 10 && !chain) {
+        if (!legacy) continue;
+        label = "Set attachment";
+      }
+    }
+    if (s.menu_page == vrm_spring_joints_page && s.vrm_spring_structure &&
+        s.vrm_spring_structure->legacy()) {
+      const bool roots = s.vrm_spring_structure->kind == detail::VrmSpringRecord::Chain;
+      if (i == 0) label = roots ? "Previous root" : "Previous sphere";
+      if (i == 1) label = roots ? "Next root" : "Next sphere";
+      if (i == 4) label = roots ? "Add root" : "Add sphere";
+      if (i == 5) label = roots ? "Remove root" : "Remove sphere";
     }
     if (i == 4 && s.menu_page == vrm_spring_members_page && s.vrm_spring_structure && s.vrm_spring_structure->option_count())
       label = s.vrm_spring_structure->member_selected() ? "Unlink" : "Link";
