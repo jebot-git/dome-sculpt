@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/source-placement.hpp"
-#include <map>
+#include "vrm-spring-data.hpp"
 #include <nlohmann/json_fwd.hpp>
 
 namespace dome {
 struct ObjectSurface;
-using VrmSpringEndpoints = std::map<uint32_t, std::array<float, 3>>;
 struct VrmSpringEdit {
   std::shared_ptr<const CreatorSourceModel> model;
   std::shared_ptr<const ImportedVrmSpringBone> springs;

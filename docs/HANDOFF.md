@@ -12,6 +12,15 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+VRM 0.0 bone groups can author explicit endpoints on their original leaves.
+In desktop **Scene → VRM spring structure**, choose a bone group and open
+**Endpoints**. In OpenXR, choose **Spring structure → Edit roots → Endpoints**.
+Choose a leaf, adjust its parent-local offset, and apply the structure draft.
+The offset starts at the legacy seven-centimetre tip. Each leaf in a group
+can have its own endpoint. Both VRM exports emit it as a meshless child and
+preserve the existing bone roots and sibling order. Removing it restores
+that leaf's implicit tip. [Legacy endpoint evidence](validation/vrm0-spring-endpoint-20261205.json)
+
 VRM 1.0 spring chains can add an authored endpoint beyond the original
 terminal joint. In desktop **Scene → VRM spring structure**, choose a
 chain and open **Add endpoint**. In OpenXR, choose **Spring structure →

@@ -188,7 +188,7 @@ VrmSourceGraph vrm_source_graph(const std::vector<ObjectSurface> &objects,
 
       current.resize(a.asset->nodes.size());
       const auto &spring = root->vrm_springs;
-      const auto endpoint_count = version1 && spring ? spring->endpoints.size() : 0;
+      const auto endpoint_count = spring ? spring->endpoints.size() : 0;
       require(original.at("nodes").is_array() &&
                   original.at("nodes").size() == a.asset->nodes.size() + endpoint_count,
               "original node JSON/table identity changed");

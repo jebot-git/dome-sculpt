@@ -67,9 +67,12 @@ VrmSpringEndpoints decode_endpoints(const J &records) {
   return endpoints;
 }
 
-void add_endpoints(J &spring, size_t count, const VrmSpringEndpoints &endpoints, const auto &append_node) {
+void check_endpoint_count(size_t count, const VrmSpringEndpoints &endpoints) {
   if (endpoints.size() > endpoint_limit || count > 100000 || endpoints.size() > 100000 - count)
     throw std::length_error("VRM spring endpoint count exceeds the source node budget");
+}
+
+void add_endpoints(J &spring, size_t count, const VrmSpringEndpoints &endpoints, const auto &append_node) {
   auto &chains = spring.at("springs");
   if (!chains.is_array() || chains.size() > count)
     throw std::invalid_argument("Spring endpoints need an original joint chain");
@@ -101,15 +104,15 @@ std::shared_ptr<const VrmSpringEdit> prepare(const Model &model, const J &extens
   if (extension.is_null()) return {};
   const auto original = model->asset->vrm_spring_bone;
   const bool legacy = model->asset->avatar_version == ImportedAvatarVersion::Vrm0;
-  if (legacy && !endpoints.empty()) throw std::invalid_argument("Authored endpoints require a VRM 1.0 spring chain");
+  if (!endpoints.empty()) check_endpoint_count(model->asset->nodes.size(), endpoints);
   if (endpoints.empty() && original && original->source && extension == *original->source) return {};
-  if (legacy && !original && extension.is_object() && extension.empty()) return {};
+  if (legacy && !original && endpoints.empty() && extension.is_object() && extension.empty()) return {};
   if (!legacy && !original && endpoints.empty() && extension.is_object() && extension.size() == 1 &&
       extension.contains("specVersion") && extension.at("specVersion") == "1.0") return {};
   if (legacy)
     validate_vrm0_spring_metadata(extension, model->asset->nodes.size(), cancelled);
   std::shared_ptr<const ImportedVrmSpringBone> compiled;
-  if (!endpoints.empty()) {
+  if (!legacy && !endpoints.empty()) {
     const auto &nodes = model->asset->nodes;
     // The authored table must independently resolve against the original
     // source. Only the derived terminal references use the added node IDs.
@@ -130,7 +133,7 @@ std::shared_ptr<const VrmSpringEdit> prepare(const Model &model, const J &extens
     throw std::length_error("VRM spring edit exceeds the source metadata size limit");
   ImportLimits limits;
   limits.cancelled = cancelled;
-  if (legacy) compiled = compile_vrm0_springs(extension, model->asset->nodes, limits);
+  if (legacy) compiled = compile_vrm0_springs(extension, model->asset->nodes, limits, nullptr, endpoints);
   return std::make_shared<const VrmSpringEdit>(VrmSpringEdit{model, compiled, bytes, endpoints});
 }
 
@@ -228,13 +231,17 @@ void prune_vrm_spring_edits(Scene &scene) {
 
 J encode_vrm_spring_edits(const Scene &scene, J payload, unsigned version) {
   J records = J::array();
-  for (const auto &group : scene.groups())
-    if (const auto &edit = group.vrm_springs; edit && edit->model->asset->avatar_version == avatar_version(version) &&
-        (version == vrm_spring_endpoint_scene_version) == !edit->endpoints.empty()) {
-      const auto &extension = *edit->springs->source;
-      records.push_back({{"group", group.id}, {"extension", extension}});
-      if (!edit->endpoints.empty()) records.back()["endpoints"] = encode_endpoints(edit->endpoints);
-    }
+  const bool endpoint = version == vrm_spring_endpoint_scene_version;
+  for (const auto &group : scene.groups()) {
+    const auto &edit = group.vrm_springs;
+    if (!edit) continue;
+    const bool has_endpoints = !edit->endpoints.empty();
+    if (endpoint != has_endpoints ||
+        (!endpoint && edit->model->asset->avatar_version != avatar_version(version))) continue;
+    const auto &extension = *edit->springs->source;
+    records.push_back({{"group", group.id}, {"extension", extension}});
+    if (endpoint) records.back()["endpoints"] = encode_endpoints(edit->endpoints);
+  }
   if (records.empty()) return payload;
   return {{"format", "dome-sculpt"}, {"version", version},
           {"spring_edits", std::move(records)}, {"payload", std::move(payload)}};
@@ -264,7 +271,8 @@ void decode_vrm_spring_edits(Scene &scene, const J &records, unsigned version) {
     const auto id = record.at("group").get<uint64_t>();
     if (!seen.insert(id).second) throw std::invalid_argument("Duplicate native spring edit");
     const auto model = vrm_source_instance_model(scene, id);
-    if (!model || model->asset->avatar_version != avatar_version(version) || scene.group(id).vrm_springs)
+    if (!model || (!endpoint && model->asset->avatar_version != avatar_version(version)) ||
+        scene.group(id).vrm_springs)
       throw std::invalid_argument("Native spring edit does not match its original VRM version and instance");
     const auto endpoints = endpoint ? decode_endpoints(record.at("endpoints")) : VrmSpringEndpoints{};
     auto edit = prepare(model, record.at("extension"), endpoints, [] {
@@ -303,11 +311,13 @@ const VrmSpringEdit *vrm_export_spring_edit(
 void overlay_vrm_spring_endpoints(J &document, const VrmSpringEdit &edit) {
   if (edit.endpoints.empty()) return;
   auto &nodes = document.at("nodes");
-  add_endpoints(document.at("extensions").at("VRMC_springBone"), nodes.size(), edit.endpoints,
-      [&](size_t id, uint32_t parent, const auto &translation) {
-        nodes.at(parent)["children"].push_back(id);
-        nodes.push_back({{"name", vrm_spring_endpoint_name(*edit.model->asset, parent)},
-                         {"translation", translation}});
-      });
+  const auto append_node = [&](size_t id, uint32_t parent, const auto &translation) {
+    nodes.at(parent)["children"].push_back(id);
+    nodes.push_back({{"name", vrm_spring_endpoint_name(*edit.model->asset, parent)},
+                     {"translation", translation}});
+  };
+  if (edit.model->asset->avatar_version == ImportedAvatarVersion::Vrm0) {
+    for (const auto &[parent, translation] : edit.endpoints) append_node(nodes.size(), parent, translation);
+  } else add_endpoints(document.at("extensions").at("VRMC_springBone"), nodes.size(), edit.endpoints, append_node);
 }
 }

@@ -4651,9 +4651,19 @@ endpoint in the original terminal joint's local frame. The native archive
 retains the endpoint and the original source container. The detached solver
 uses the extended chain, and spring settings include the newly simulated
 joint. Both portable exports emit the endpoint as a meshless child and
-apply the avatar's uniform model-unit scale to its translation. Legacy
-explicit endpoints and physical headset qualification remain open.
+apply the avatar's uniform model-unit scale to its translation. Physical
+headset qualification remains open.
 [VRM spring endpoint evidence](validation/vrm1-spring-endpoint-20261205.json)
+
+Desktop and OpenXR VRM 0.0 structure authoring also extend existing
+terminal leaves. The source-order traversal presents leaves under their
+first owning group. The edited leaf follows the new child in preview and
+both exports. The original bone roots, first-child choices of other joints
+and implicit tips elsewhere in the group retain their provenance. Removing
+a root retires its obsolete endpoint records. Native Save, reopen and Undo
+retain the accepted endpoint per source instance. General-purpose source-node
+authoring and physical device validation remain open.
+[Legacy endpoint evidence](validation/vrm0-spring-endpoint-20261205.json)
 
 OpenXR Spring structure uses the same source-node and geometry checks as
 desktop. It creates chains, colliders and groups, edits joints and memberships,

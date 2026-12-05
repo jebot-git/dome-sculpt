@@ -481,8 +481,12 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     original["extensions"]["VRM"]=creator->refit(original.at("extensions").at("VRM"),asset,options.cancelled);
   }
   const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
-  if (const auto spring = detail::vrm_export_spring_edit(*part, *origin))
+  if (const auto spring = detail::vrm_export_spring_edit(*part, *origin)) {
     original["extensions"]["VRM"]["secondaryAnimation"] = *spring->springs->source;
+    if (!spring->endpoints.empty() && !original_space)
+      fail("legacy spring endpoints need the original-node avatar export path");
+    detail::overlay_vrm_spring_endpoints(original, *spring);
+  }
   if (const auto *instance = detail::vrm_export_source_instance(*part, *origin); instance && instance->vrm_view) {
     const auto &edit = *instance->vrm_view;
     if (edit.model->asset != origin->asset || edit.model->original_bytes != origin->original_bytes)

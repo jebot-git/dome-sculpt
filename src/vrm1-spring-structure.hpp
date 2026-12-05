@@ -39,7 +39,8 @@ std::string vrm0_spring_sphere_label(const nlohmann::json &, size_t index);
 void set_vrm0_spring_center(nlohmann::json &, size_t node, size_t world);
 bool valid_vrm_spring_endpoint(const std::array<float, 3> &);
 std::array<float, 3> default_vrm_spring_endpoint(const ImportedAsset &, const nlohmann::json &chain);
-void prune_vrm_spring_endpoints(VrmSpringEndpoints &, const nlohmann::json &extension);
+std::array<float, 3> default_vrm0_spring_endpoint(const ImportedAsset &, uint32_t leaf);
+void prune_vrm_spring_endpoints(VrmSpringEndpoints &, const nlohmann::json &extension, const ImportedAsset &);
 std::string vrm_spring_endpoint_name(const ImportedAsset &, uint32_t parent);
 }
 }

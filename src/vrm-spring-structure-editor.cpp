@@ -4,6 +4,7 @@
 #include "appearance.h"
 #include "dome/import.hpp"
 #include "ui-conventions.hpp"
+#include "vrm0-spring.hpp"
 #include "vrm1-spring-structure.hpp"
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Check_Browser.H>
@@ -303,7 +304,10 @@ private:
       bind_.copy_label((center >= 0 ? "C&enter · " + vrm_spring_node_label(asset_, size_t(center))
                                     : std::string("C&enter · World space")).c_str());
       bind_.show();
-      if (!legacy_) {
+      if (legacy_) {
+        endpoint_.label("End&points...");
+        if (!vrm_spring_items(entry, "bones").empty()) endpoint_.show();
+      } else {
         const auto terminal = entry.at("joints").back().at("node").get<uint32_t>();
         endpoint_.label(endpoints_.contains(terminal) ? "Edit end&point..." : "Add end&point...");
         endpoint_.show();
@@ -397,7 +401,7 @@ private:
   void remove_record() {
     const auto index = selected();
     erase_vrm_spring_record(draft_, kind_, index, legacy_);
-    prune_vrm_spring_endpoints(endpoints_, draft_);
+    prune_vrm_spring_endpoints(endpoints_, draft_, asset_);
     refresh_records(index);
   }
   void rename() {
@@ -439,7 +443,7 @@ private:
     if (!node) return;
     const auto slot = *vrm_spring_joint_slot(asset_.nodes, entry, *node);
     joints.insert(joints.begin() + std::ptrdiff_t(slot), Json{{"node", *node}});
-    prune_vrm_spring_endpoints(endpoints_, draft_);
+    prune_vrm_spring_endpoints(endpoints_, draft_, asset_);
     show_record();
     joints_.value(int(slot + 1));
     sync_joint_button();
@@ -449,7 +453,7 @@ private:
       auto &joints = record().at(children_key());
       const int previous = joints_.value();
       joints.erase(joints.begin() + (previous - 1));
-      prune_vrm_spring_endpoints(endpoints_, draft_);
+      prune_vrm_spring_endpoints(endpoints_, draft_, asset_);
       show_record();
       joints_.value(std::min(previous, int(joints.size())));
       sync_joint_button();
@@ -457,11 +461,24 @@ private:
   }
   void edit_endpoint() {
     const auto &chain = record();
-    const auto parent = chain.at("joints").back().at("node").get<uint32_t>();
+    uint32_t parent;
+    if (legacy_) {
+      const auto owners = vrm0_spring_leaf_owners(draft_, asset_.nodes);
+      const auto group = int(selected());
+      if (std::ranges::find(owners, group) == owners.end()) {
+        message("This group has no terminal nodes of its own.");
+        return;
+      }
+      const auto leaf = pick_node("Choose a spring leaf", [&](size_t i) { return owners[i] == group; });
+      if (!leaf) return;
+      parent = uint32_t(*leaf);
+    } else parent = chain.at("joints").back().at("node").get<uint32_t>();
     const auto found = endpoints_.find(parent);
     const bool exists = found != endpoints_.end();
+    const auto offset = exists ? found->second :
+        legacy_ ? default_vrm0_spring_endpoint(asset_, parent) : default_vrm_spring_endpoint(asset_, chain);
     EndpointDialog dialog(std::min(w() - 24, 550), row_, vrm_spring_node_label(asset_, parent),
-                          exists ? found->second : default_vrm_spring_endpoint(asset_, chain), exists);
+                          offset, exists);
     dialog.run();
     if (!dialog.accepted) return;
     if (dialog.offset) endpoints_[parent] = *dialog.offset;

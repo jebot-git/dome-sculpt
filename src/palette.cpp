@@ -546,7 +546,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (s.menu_page == vrm_spring_structure_page && i == 3 && s.vrm_spring_structure &&
         s.vrm_spring_structure->legacy()) continue;
     if (s.menu_page == vrm_spring_joints_page && i == 6 && s.vrm_spring_structure &&
-        s.vrm_spring_structure->legacy()) continue;
+        s.vrm_spring_structure->kind != detail::VrmSpringRecord::Chain) continue;
     if (s.menu_page == vrm_view_numbers_page && (i == 2 || i == 3) &&
         (!s.vrm_view_settings || !s.vrm_view_settings->supports_curve())) continue;
     float a = i * pi / 6;
@@ -592,7 +592,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (i == 5) label = roots ? "Remove root" : "Remove sphere";
     }
     if (s.menu_page == vrm_spring_joints_page && i == 6 && s.vrm_spring_structure)
-      label = s.vrm_spring_structure->has_endpoint() ? "Edit endpoint" : "Add endpoint";
+      label = s.vrm_spring_structure->legacy() ? "Endpoints" :
+          s.vrm_spring_structure->has_endpoint() ? "Edit endpoint" : "Add endpoint";
     if (i == 4 && s.menu_page == vrm_spring_members_page && s.vrm_spring_structure && s.vrm_spring_structure->option_count())
       label = s.vrm_spring_structure->member_selected() ? "Unlink" : "Link";
     if (s.menu_page == 16 && s.retopology) {

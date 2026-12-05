@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "45048dd63db9a70edd25cf3e4e15879dc0e521f8",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "reference": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_springBone-1.0/README.md",
+  "native": {
+    "test": "vrm0-spring-endpoint",
+    "checks_passed": 29,
+    "release_regressions_passed": 44,
+    "release_matrix": "43 cases passed in the full selection. Legacy endpoint OpenXR passed on rerun after moving the edited and closed image checks onto rendered frames and isolating the palette fixture from the visible body.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, structural editor, document worker, endpoint compilation, simulated pose assembly and legacy portable source graph. LeakSanitizer suppressed 1248 bytes across nine Level Zero adapter allocations.",
+    "coverage": "The original VRoid body has skin weights on the edited leaf, plus an appended sibling on its parent's source branch. Candidate selection shares the first-group ownership rule. The default matches the implicit legacy tip in the original source frame. Ordered Save and Cold Open preserve original source bytes. Acceptance preserves the exact rest positions and indices. The preview uses the accepted tip and visibly changes the skinned mesh. The native reader rejects a branch parent or a leaf outside the simulation. Two source leaves can own separate endpoints and removing a root retires only its former branch's endpoints."
+  },
+  "openxr": {
+    "test": "vrm0-spring-endpoint-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 104,
+    "stereo_submissions_per_replay": 90,
+    "acquired_waited_released_each_per_replay": 180,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays choose an original leaf and edit its offset with coarse and fine controller steps. The synthetic fixture keeps its selected source outside the view to isolate palette pixels. The stereo viewport returns to its authored pixels and accepted and cancelled project bytes match the native controller results. Native tests verify the visible rest mesh and playback separately.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 8,
+    "coverage": "The FLTK pane opens through the universal spring-structure menu and selects an original leaf through the source-node picker. Ctrl+W abandons a staged endpoint. Save persists the accepted local offset, removal restores the original project bytes, universal Undo brings the authored endpoint back, and the View menu starts spring playback."
+  },
+  "interop": {
+    "official_vrm0_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 20,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load and simulate 18 joints from each export. The original first child remains the first spring tail. The runtime treats the newly emitted meshless child as the edited leaf's tail. Editable VRM restores the accepted native subset."
+  },
+  "sha256": {
+    "original_and_draft_save": "7b59d5d00f6183f2515d124956d4026ef0b05dc7846c794a7d6b7ddf504d7fe2",
+    "accepted_native": "057a4cb69860da563dccc792c39b2181ee2e70c2f7e493e6eb234ac25d4c3c0c",
+    "openxr_original_and_cancelled": "3b0319cbfd7bc559d8ccd1623a560a0f444168396914b4d9b18f3373dc8fff1b",
+    "openxr_accepted": "b29518b213a9799a5a8e5a79808a7afb5ed200ec422413a25bfa34361592d550",
+    "standard_vrm": "2ff976c56e98313f0f14ab7f33b2749093ab7848aca436c605a1f77bf7d137e9",
+    "editable_vrm": "f763aba7cbdc8e232073859f415e386580a9ecabfa605fff827bdc9e45363ec5"
+  },
+  "remaining": "General-purpose source-node creation, advanced spring rest hierarchy changes, broader production assets, physical headset and stylus usability, and positive AMD and NVIDIA runtime tests."
+}

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/math.hpp"
+#include <array>
 #include <optional>
 #include <memory>
+#include <map>
 #include <vector>
 #include <nlohmann/json_fwd.hpp>
 
 namespace dome {
+using VrmSpringEndpoints = std::map<uint32_t, std::array<float, 3>>;
 struct ImportedVrmSpringCollider {
   uint32_t node;
   Vec3 offset;

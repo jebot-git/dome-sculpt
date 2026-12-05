@@ -2,6 +2,7 @@
 #include "vrm1-spring-structure.hpp"
 #include "dome/import.hpp"
 #include "affine-matrix.hpp"
+#include "vrm0-spring.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -262,8 +263,29 @@ std::array<float, 3> default_vrm_spring_endpoint(const ImportedAsset &asset, con
           float(direction[2] * .07 / length)};
 }
 
-void prune_vrm_spring_endpoints(VrmSpringEndpoints &endpoints, const Json &extension) {
+std::array<float, 3> default_vrm0_spring_endpoint(const ImportedAsset &asset, uint32_t leaf) {
+  const auto &node = asset.nodes.at(leaf);
+  const auto world = AffineTransform(node.world);
+  const auto tip = world.point({});
+  const auto previous = node.parent < 0 ? AffineVector{} :
+      AffineTransform(asset.nodes.at(size_t(node.parent)).world).point({});
+  AffineVector direction{tip[0] - previous[0], tip[1] - previous[1], tip[2] - previous[2]};
+  const auto length = std::hypot(direction[0], direction[1], direction[2]);
+  if (length <= 1e-10) return {0, .07f, 0};
+  for (auto &axis : direction) axis *= .07 / length;
+  const auto local = world.inverse().direction(direction);
+  return {float(local[0]), float(local[1]), float(local[2])};
+}
+
+void prune_vrm_spring_endpoints(VrmSpringEndpoints &endpoints, const Json &extension, const ImportedAsset &asset) {
   if (endpoints.empty()) return;
+  if (asset.avatar_version == ImportedAvatarVersion::Vrm0) {
+    const auto owners = vrm0_spring_leaf_owners(extension, asset.nodes);
+    std::erase_if(endpoints, [&](const auto &entry) {
+      return entry.first >= owners.size() || owners[entry.first] < 0;
+    });
+    return;
+  }
   const auto &chains = vrm_spring_records(extension, VrmSpringRecord::Chain);
   VrmSpringEndpoints retained;
   for (const auto &chain : chains) {

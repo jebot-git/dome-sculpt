@@ -9,6 +9,7 @@
 #include "vrm-derivative-fixture.hpp"
 #include "vrm-spring-data.hpp"
 #include "vrm-spring-preview.hpp"
+#include "vrm0-spring.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-settings.hpp"
 #include "vrm1-spring-structure-xr.hpp"
@@ -376,6 +377,189 @@ void exercise_structure(const std::vector<uint8_t> &original, const std::filesys
   }
 }
 
+void exercise_endpoint(const std::vector<uint8_t> &original, const std::filesystem::path &out) {
+  vrm_derivative_fixture::Source source(original);
+  auto &spring = source.json.at("extensions").at("VRM").at("secondaryAnimation");
+  auto &group = spring.at("boneGroups").at(0);
+  group["gravityPower"] = .57;
+  group["gravityDir"] = {{"x", .31}, {"y", -.2}, {"z", .14}};
+  group["extras"] = {{"artist", "original leaf group"}};
+  const auto left = group.at("bones").at(0).get<uint32_t>();
+  const auto right = group.at("bones").at(1).get<uint32_t>();
+  auto &nodes = source.json.at("nodes");
+  const auto leaf = nodes.at(left).at("children").at(0).get<uint32_t>();
+  const auto other_leaf = nodes.at(right).at("children").at(0).get<uint32_t>();
+  const auto sibling = nodes.size();
+  nodes.at(left).at("children").push_back(sibling);
+  nodes.push_back({{"name", "Legacy ordered sibling"}, {"translation", {.023, -.07, .034}}});
+  const auto input = out / "source.vrm";
+  auto imported = source.import(input);
+  const auto body = std::ranges::find_if(imported.objects, [&](uint64_t id) {
+    const auto &part = imported.scene.object(id);
+    return part.appearance && part.appearance->source_node == 1;
+  });
+  if (body == imported.objects.end()) throw std::runtime_error("Missing weighted legacy body");
+  const auto object = *body;
+  imported.scene.select(object);
+  const auto instance = vrm_derivative_fixture::root(imported);
+  const auto before = imported.scene.encode();
+  const auto asset = imported.scene.object(object).appearance->asset;
+  const auto isolate = [&](Scene scene, const char *path) {
+    for (const auto id : imported.objects)
+      if (id != object) scene.object(id).visible = false;
+    // Keep an editable source selected and isolate the stereo palette from
+    // production avatar fragments. The full body is verified separately.
+    scene.group(instance).transform.position.x = 5.f;
+    scene.save(out / path);
+  };
+  isolate(imported.scene.snapshot(), "xr-original.dsculpt");
+  Document doc;
+  doc.replace(std::move(imported.scene));
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready() && doc.frame().state->can_edit_vrm_spring_structure && doc.frame().state->can_preview_springs,
+        "The original weighted VRoid body enables legacy spring authoring");
+  doc.save_async(out / "original.dsculpt").get();
+  const auto original_scene = doc.copy_scene();
+  const auto original_surface = doc.frame().surface;
+  auto overlapping = spring;
+  overlapping["boneGroups"][1]["bones"].push_back(leaf);
+  const auto owners = detail::vrm0_spring_leaf_owners(overlapping, asset->nodes);
+  check(owners.at(leaf) == 0 && owners.at(other_leaf) == 0 && owners.at(sibling) == 0 && owners.at(left) == -1,
+        "Only simulated source leaves are eligible and an overlap keeps the first owning group");
+
+  SpringController xr(doc);
+  const auto view = [&] { return doc.frame().state->vrm_spring_structure; };
+  const auto press = [&](int sector) { xr.sector(sector); };
+  const auto open = [&] {
+    xr.open(7); press(6); press(6);
+    check(view() && view()->picker == detail::SpringPicker::LegacyLeaf &&
+          *view()->candidates == std::vector<size_t>{leaf, other_leaf, sibling},
+          "The controller leaf picker exposes the selected group's original terminal nodes");
+    press(11);
+    check(view()->page == vrm_spring_endpoint_page && view()->endpoint_parent == leaf &&
+          doc.frame().state->menu_index == 8, "The selected source leaf opens a Cancel-default endpoint editor");
+  };
+  open();
+  const auto suggested = detail::default_vrm0_spring_endpoint(*asset, leaf);
+  const auto world = AffineTransform(asset->nodes.at(leaf).world).direction(
+      {suggested[0], suggested[1], suggested[2]});
+  check(view()->endpoint_offset == suggested &&
+        std::abs(std::hypot(world[0], world[1], world[2]) - .07) < 1e-8,
+        "The default offset reproduces the legacy seven-centimetre direction in parent-local coordinates");
+  const auto stage = [&] { for (const auto sector : {5, 5, 0, 6, 4}) press(sector); };
+  stage();
+  auto expected = suggested;
+  expected[0] += .01f; expected[0] += .01f; expected[2] -= .001f;
+  check(view()->endpoint_offset == expected && !view()->changed(),
+        "Coarse and fine adjustments stage a parent-local value");
+  press(8); press(8); press(8);
+  check(!view() && doc.copy_scene().encode() == before, "Backing out preserves the original scene exactly");
+  open(); stage(); press(11); press(8);
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(view()->endpoints.at(leaf) == expected &&
+        bytes(out / "during-draft.dsculpt") == bytes(out / "original.dsculpt"),
+        "An ordered Save during the structural draft writes the accepted scene");
+  press(11);
+  const auto path = out / "accepted.dsculpt";
+  doc.save_async(path).get();
+  check(ready(), "The worker publishes the endpoint before ordered Save");
+  const auto accepted_surface = doc.frame().surface;
+  check(original_surface->mesh.indices == accepted_surface->mesh.indices &&
+        std::ranges::equal(original_surface->mesh.positions, accepted_surface->mesh.positions,
+            [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; }),
+        "Authoring an endpoint leaves the complete rest mesh identical");
+  const auto authored = doc.copy_scene();
+  const auto encoded = authored.encode();
+  const auto reopened = Scene::load(path);
+  isolate(reopened.snapshot(), "xr-accepted.dsculpt");
+  const auto &edit = *reopened.group(instance).vrm_springs;
+  check(encoded.at("version") == detail::vrm_spring_endpoint_scene_version && encoded.at("payload") == before &&
+        reopened.encode() == encoded && edit.endpoints.at(leaf) == expected &&
+        *edit.springs->source == spring && *edit.model->original_bytes == bytes(input),
+        "Cold Open preserves the exact legacy metadata, original file, and authored endpoint record");
+  const auto &segments = edit.springs->chains.front().segments;
+  const auto find = [&](uint32_t node) {
+    return std::ranges::find_if(segments, [&](const auto &segment) { return segment.head.node == node; });
+  };
+  const auto original_head = find(left), terminal = find(leaf), implicit = find(sibling), new_leaf = find(uint32_t(nodes.size()));
+  check(original_head != segments.end() && terminal != segments.end() && implicit != segments.end() &&
+        new_leaf != segments.end() && original_head->tail == leaf && terminal->tail == nodes.size() &&
+        !implicit->tail && !new_leaf->tail && terminal < new_leaf && new_leaf < implicit,
+        "Compilation extends the selected leaf and preserves the original sibling and implicit tails");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == before &&
+        doc.redo() && ready() && doc.copy_scene().encode() == encoded,
+        "One Undo and Redo move between exact accepted projects");
+  for (const auto invalid : {left, 13u}) {
+    auto invalid_record = encoded;
+    invalid_record["spring_edits"][0]["endpoints"][0]["parent"] = invalid;
+    bool rejected = false;
+    try { Scene::decode(invalid_record); }
+    catch (const std::invalid_argument &) { rejected = true; }
+    check(rejected, "Archive validation rejects a branch parent or a leaf outside the simulation");
+  }
+  const auto pose = [&](const Scene &scene) {
+    detail::VrmSpringScenePreview playback;
+    const auto frame = detail::vrm_spring_preview(scene, playback, dt, {}, instance);
+    const auto &part = (frame ? *frame : scene).object(object);
+    const auto &d = part.deformation;
+    return d->skeleton->local_matrices(d->pose);
+  };
+  const auto &joints = reopened.object(object).appearance->source_joint_nodes;
+  const auto weighted = std::ranges::find(joints, leaf);
+  check(weighted != joints.end() && pose(reopened).at(weighted - joints.begin()) !=
+        pose(original_scene).at(weighted - joints.begin()),
+        "The newly authored tip changes the original weighted leaf pose");
+  const auto baseline = doc.frame().surface;
+  doc.toggle_vrm_springs();
+  check(ready() && doc.frame().state->spring_preview_instance == instance &&
+        !std::ranges::equal(baseline->mesh.positions, doc.frame().surface->mesh.positions,
+            [](Vec3 before, Vec3 after) { return length(before - after) < 1e-6f; }),
+        "The extended legacy spring changes the hardware-skinned mesh");
+  doc.toggle_vrm_springs();
+  check(ready() && doc.copy_scene().encode() == encoded, "Stopping playback restores the accepted project");
+
+  const auto subset = detail::emission_export_subset(reopened, imported.objects).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto exported = out / (editable ? "endpoint-editable.vrm" : "endpoint.vrm");
+    doc.export_asset(exported, format).get();
+    const auto result = bytes(exported);
+    const auto portable = vrm_derivative_fixture::Source(result).json;
+    const auto &vrm = portable.at("extensions").at("VRM");
+    const auto &emitted = portable.at("nodes");
+    Vrm0Metadata::parse(vrm, emitted.size(), portable.at("meshes").size(),
+                       portable.at("textures").size(), portable.at("materials").size());
+    const auto &bones = vrm.at("secondaryAnimation").at("boneGroups").at(0).at("bones");
+    const auto &roots = emitted.at(bones.at(0).get<size_t>()).at("children");
+    const auto &parent = emitted.at(roots.at(0).get<size_t>());
+    const auto &child = emitted.at(parent.at("children").at(0).get<size_t>());
+    check(bones.size() == group.at("bones").size() && roots.size() == 2 &&
+          parent.at("name") == asset->nodes.at(leaf).name &&
+          emitted.at(roots.at(1).get<size_t>()).at("name") == "Legacy ordered sibling" &&
+          child.at("translation") == expected && !child.contains("mesh") &&
+          vrm.at("secondaryAnimation").at("boneGroups").at(0).at("extras") == group.at("extras"),
+          "Portable VRM emits the authored child and keeps the original bone roots and branch order");
+    if (editable) {
+      const auto native = extract_native_authoring(result);
+      check(native && native->encode() == subset, "Editable VRM restores the accepted native endpoint subset");
+    }
+  }
+  open(); press(9); press(8); press(11);
+  check(ready() && doc.copy_scene().encode() == before, "Removing the endpoint restores the exact implicit-tail project");
+  check(doc.undo() && ready() && doc.copy_scene().encode() == encoded, "Undo restores the authored endpoint exactly");
+
+  doc.edit_scene("Add second endpoint", [object, settings = spring, leaf, other_leaf, expected](Scene &work, const auto &stop) {
+    detail::replace_vrm_spring_structure(work, object, settings,
+        {{leaf, expected}, {other_leaf, {0, -.09f, 0}}}, stop);
+  });
+  check(ready() && doc.copy_scene().group(instance).vrm_springs->endpoints.size() == 2,
+        "Two original leaves can own independent endpoints");
+  xr.open(7); press(6); press(5); press(8); press(11);
+  check(ready() && !doc.copy_scene().group(instance).vrm_springs->endpoints.contains(leaf) &&
+        doc.copy_scene().group(instance).vrm_springs->endpoints.contains(other_leaf),
+        "Removing a root retires only the endpoints in its former branch");
+}
+
 Json exercise(const std::vector<uint8_t> &original, const std::filesystem::path &out,
               bool centered) {
   vrm_derivative_fixture::Source source(original);
@@ -622,6 +806,10 @@ int main(int argc, char **argv) try {
   }
   if (argc == 4 && std::string_view(argv[1]) == "--structure") {
     exercise_structure(bytes(argv[2]), argv[3]);
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--endpoint") {
+    exercise_endpoint(bytes(argv[2]), argv[3]);
     return 0;
   }
   if (argc != 3) return 2;
