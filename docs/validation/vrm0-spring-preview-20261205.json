@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "a745526f74739cb4aea7d21ba07c1f4032f44f6c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "references": {
+    "spec": "https://github.com/vrm-c/vrm-specification/tree/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0",
+    "vroid_source": "assets/humanoid/vroid/SOURCES.json"
+  },
+  "scope": "Native spring playback of imported VRM 0.0 avatars. The importer compiles implicit descendant traversal into the shared spring solver, retaining the original first child, center, legacy sphere groups and virtual leaf tails. If legacy spring groups overlap, the first authored group owns the affected joint in preview. Exact metadata stays in the source bytes.",
+  "fixture": "A derivative of the bundled CC0 VRoid female base adds a second branch tip, directional gravity and a nonzero legacy collider Z offset. Center-relative and world-space variants drive 17 original or added nodes. The same geometry is native and hardware-skinned.",
+  "native": {
+    "test": "vrm0-spring-preview",
+    "reported_checks": 18,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 13,
+    "coverage": "Native playback, original child order, both virtual branch tips, separate local collider and world gravity coordinates, ordered Save, reopening, exact authored view restoration, and byte-identical Standard VRM export before and during playback.",
+    "archive_compatibility": "The creator-archive test opens a partial legacy avatar extension and separately checks valid and invalid secondaryAnimation sections. The exact captured bytes survive both. Invalid legacy spring records remain out of the preview.",
+    "scoped_host_sanitizers": "ASan and UBSan cover the native fixture, original import, legacy metadata validation and compilation, constraint dispatch and spring solver on Arc A770. All six output files match both Release GPU runs byte for byte. LeakSanitizer suppressed 1248 bytes across nine Level Zero adapter allocations."
+  },
+  "independent_consumer": {
+    "script": "tests/vrm0-spring-runtime.mjs",
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "comparison": "17 original-node world matrices over 48 steps for each of three GLBs under the same animated model translation. The third GLB is the Standard VRM saved while native playback was active. Embedded images use a headless stub for the numerical test.",
+    "maximum_world_matrix_component_errors": {
+      "centered": 1.268104714447632e-7,
+      "world": 1.6910564637484526e-7,
+      "export_during_playback": 1.268104714447632e-7
+    }
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Eight checks drive the real FLTK universal menu. Frame All displays 3749 coloured avatar pixels. Playback changes 232 viewport pixels, and stopping restores the authored view. Ordered Save preserves the native file byte for byte.",
+    "synthetic_openxr_arc": "The loader drives the View palette spring sector twice. At the same tracked pose, playback changes 169 and 210 pixels in the two eye captures. Both captures return to the exact original images. The 42-frame session balances all 70 acquires, waits and releases and saves the authored file byte for byte.",
+    "physical_headset": false
+  },
+  "sha256": {
+    "centered.vrm": "9bce292d0b8f63933d4c21e06329b71e6d1f527acf39082041099d5f64c741e5",
+    "export-before.vrm": "735d6c77728207830c0c2a213cc149806b00eab256c739efcf8249ccd36e0e79",
+    "export-during.vrm": "735d6c77728207830c0c2a213cc149806b00eab256c739efcf8249ccd36e0e79",
+    "legacy.dsculpt": "539fba9982eafc61926640c304702d71e411d35018953ec4d984aa2f384eded8",
+    "motion.json": "2b5742d3f0865dba2318887ba88d1c42ce411c77cd28cb7a87ce27d747a619f7",
+    "world.vrm": "0c20796ec86e637c9ef27f5c17e8f95e9a5b9d1148dd77735f8009b5530d3fe7"
+  },
+  "remaining": "Playback on directly reshaped creator rigs, authored collider and chain editing, additional third-party VRM0 assets, CUDA and ROCm runtime validation and physical headset acceptance."
+}

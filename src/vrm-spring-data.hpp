@@ -18,9 +18,15 @@ struct ImportedVrmSpringJoint {
   Vec3 gravity{0, -1, 0};
 };
 
+struct ImportedVrmSpringSegment {
+  ImportedVrmSpringJoint head;
+  // VRM 0.0 leaves use a virtual tail along the last rest segment.
+  std::optional<uint32_t> tail;
+};
+
 struct ImportedVrmSpringChain {
   std::optional<uint32_t> center;
-  std::vector<ImportedVrmSpringJoint> joints;
+  std::vector<ImportedVrmSpringSegment> segments;
   std::vector<uint32_t> collider_groups;
 };
 

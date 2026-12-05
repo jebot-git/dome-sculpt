@@ -13,14 +13,18 @@ Update this current summary at milestones rather than prepending more history.
 ## Current stage — November 27–December 5
 
 The desktop View menu and XR Material View palette can play and stop
-imported VRM 1.0 springs for the selected avatar. The mesh worker resolves
+imported VRM 0.0 and 1.0 springs for the selected avatar. Legacy bone groups
+follow the original child order and traverse every branch. Terminal joints
+use a virtual 7 cm tail and collider offsets use the legacy Z convention.
+The mesh worker resolves
 the original constraint pose before stepping spring chains with world or
 center-relative history and sphere or capsule contacts. The detached GPU
 skin and rigid attachments move together. Save preserves the authored
 project during playback, and stopping restores the authored view and
-editing. Spring and collider authoring, VRM 0.0 native playback and broader
-avatar and headset qualification remain open.
+editing. Spring and collider authoring, playback on directly reshaped
+creator rigs, and broader avatar and headset qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
+[Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
 
 Native VRM 1.0 preview now evaluates imported roll, aim and rotation
 constraints in original-node dependency order. The shared mesh worker

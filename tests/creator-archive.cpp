@@ -116,6 +116,22 @@ int main(int argc,char**argv)try{
   check(rejects([&]{CreatorAssetArchive::decode(saved,dimensions);}),"Reused native PNG image dimensions must match the original encoded source header");
   CreatorAssetArchive content_distinct;PaintImageArchive content_images;content_distinct.add(a,content_images);auto raw_copy=a;raw_copy.original_bytes=std::make_shared<const std::vector<uint8_t>>(*raw);
   content_distinct.add(raw_copy,content_images);check(content_distinct.size()==2&&content_images.size()==1,"Raw source deduplication uses ownership identity without claiming content hashing");
+  auto legacy = f.json;
+  auto &secondary = legacy["extensions"]["VRM"]["secondaryAnimation"];
+  secondary = {{"boneGroups", {{{"bones", {0}}, {"center", -1}}}}};
+  const auto original_bin = 28 + read_word(f.bytes,12);
+  const std::vector<uint8_t> payload(f.bytes.begin()+original_bin,f.bytes.end());
+  for (bool valid : {true,false}) {
+    secondary["boneGroups"][0]["center"] = valid ? -1 : 1000;
+    const auto legacy_bytes = glb(legacy,payload);
+    auto encoded = saved;
+    encoded[0]["original_glb"] = nlohmann::json::binary(legacy_bytes);
+    const auto legacy_archive = CreatorAssetArchive::decode(encoded,restored_images);
+    const auto restored = decode_creator_appearance(record,legacy_archive);
+    check(*restored->original_bytes == legacy_bytes && bool(restored->asset->vrm_spring_bone) == valid,
+          valid ? "An incomplete legacy avatar archive can restore its independently valid spring data"
+                : "An invalid legacy spring can stay archived without entering the preview");
+  }
   auto external=f.json;external["images"][0].erase("bufferView");external["images"][0]["uri"]="/etc/passwd";
   size_t bin_at=20+read_word(f.bytes,12)+8;std::vector<uint8_t> bin(f.bytes.begin()+bin_at,f.bytes.end());auto external_archive=saved;external_archive[0]["original_glb"]=nlohmann::json::binary(glb(external,std::move(bin)));
   check(rejects([&]{CreatorAssetArchive::decode(external_archive,restored_images);}),"Embedded model restoration rejects external file references without a filesystem resolver");

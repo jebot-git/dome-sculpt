@@ -41,7 +41,7 @@
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-constraint-preview.hpp"
-#include "vrm1-spring-preview.hpp"
+#include "vrm-spring-preview.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -631,7 +631,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
       !state_.weights.enabled && !state_.polygon && !state_.cut && !state_.retopology && !uv_ &&
       !state_.expressions && !state_.rig_fit && !state_.avatar_attachment && !import_view_ &&
       !state_.object_grabbing && !control_before_ && (!state_.projection || !state_.projection->placing);
-  const auto spring_instance = spring_idle ? detail::vrm1_spring_instance(scene_, active) : 0;
+  const auto spring_instance = spring_idle ? detail::vrm_spring_instance(scene_, active) : 0;
   state_.can_preview_springs = bool(spring_instance);
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
@@ -1879,7 +1879,7 @@ void Document::mesh_loop() {
   const auto weight_ended=[&]{
     return weight_preview&&weight_stamp.gesture!=weight_epoch_.load();
   };
-  detail::Vrm1SpringScenePreview springs;
+  detail::VrmSpringScenePreview springs;
   std::optional<MeshJob> spring_frame;
   std::chrono::steady_clock::time_point next_spring_frame;
   constexpr auto spring_interval = std::chrono::duration<double>(1. / 30.);
@@ -1965,7 +1965,7 @@ void Document::mesh_loop() {
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
       const auto constraint_preview = job->spring_preview_instance
-          ? detail::vrm1_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
+          ? detail::vrm_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
                                       job->spring_preview_instance)
           : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
@@ -3636,7 +3636,7 @@ void Document::command_locked(SpatialCommand command) {
     Transaction transaction(*this);
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("Spring view identity exhausted");
     state_.spring_preview_instance = state_.spring_preview_instance
-        ? 0 : detail::vrm1_spring_instance(scene_, scene_.active());
+        ? 0 : detail::vrm_spring_instance(scene_, scene_.active());
     state_.selection_release.fill(true);
     ++state_.view_epoch;
     state_.error.clear();

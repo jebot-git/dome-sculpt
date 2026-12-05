@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "dome/import.hpp"
+#include <nlohmann/json_fwd.hpp>
+
+namespace dome::detail {
+void validate_vrm0_spring_metadata(const nlohmann::json &secondary_animation, size_t nodes);
+// The caller authenticates the VRM version, validates the secondaryAnimation
+// JSON and imports the original hierarchy before compiling.
+std::shared_ptr<const ImportedVrmSpringBone> compile_vrm0_springs(
+    const nlohmann::json &secondary_animation, ImportedAsset &, const ImportLimits &);
+}

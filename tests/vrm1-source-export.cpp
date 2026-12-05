@@ -21,8 +21,8 @@
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-constraint-preview.hpp"
-#include "vrm1-spring-preview.hpp"
-#include "vrm1-spring-data.hpp"
+#include "vrm-spring-preview.hpp"
+#include "vrm-spring-data.hpp"
 #include "source-skin-world.hpp"
 #include "native-paint-sampling.hpp"
 #include <fstream>
@@ -484,16 +484,18 @@ void spring_preview(const std::filesystem::path &out) {
     check(rig != authored.objects().end(), "Original weighted spring palette is present");
     const auto graph = detail::capture_source_rest_graph(authored, rig->id);
     const auto &typed = *graph.model->asset->vrm_spring_bone;
-    const auto &joint = typed.chains.at(0).joints.at(0);
-    check(joint.stiffness == 1 && joint.drag == .5f && typed.chains[0].joints[1].drag == .5f &&
-          joint.node == root && typed.chains[0].center.has_value() == (mode != "world"),
+    const auto &chain_data = typed.chains.at(0);
+    const auto &segment = chain_data.segments.at(0);
+    const auto &joint = segment.head;
+    check(joint.stiffness == 1 && joint.drag == .5f && chain_data.segments.size() == 1 &&
+          segment.tail == tail && joint.node == root && chain_data.center.has_value() == (mode != "world"),
           "Spring settings use the VRM 1.0 schema defaults and original node IDs");
     const auto initial = detail::source_rest_pose(graph);
     const auto node_origin = [](const detail::SourceRestPose &p, size_t n) {
       const auto &row = p.world.at(n);
       return Vec3{row[12], row[13], row[14]};
     };
-    detail::Vrm1SpringPreview solver, scaled, clean;
+    detail::VrmSpringPreview solver, scaled, clean;
     const auto scale = AffineTransform(std::array<double,16>{1.75,0,0,0, 0,1.75,0,0, 0,0,1.75,0, .24,-.19,.31,1});
     double length_error = 0, scale_error = 0;
     J motion = J::array();
@@ -526,8 +528,8 @@ void spring_preview(const std::filesystem::path &out) {
     check(length_error < 2e-6 && scale_error < 2e-6, "Spring length and positive uniform scale are preserved");
     check(motion.front() != motion.back(), "The original tail follows its simulated trajectory");
     if (mode == "free") {
-      detail::Vrm1SpringScenePreview playback;
-      const auto frame = detail::vrm1_spring_preview(authored, playback, step);
+      detail::VrmSpringScenePreview playback;
+      const auto frame = detail::vrm_spring_preview(authored, playback, step);
       check(frame && frame->object(rig->id).deformation != rig->deformation,
             "The spring rotation reaches the detached original skin palette");
       const auto rigid = std::ranges::find_if(authored.objects(), [&](const SculptObject &o) {
@@ -562,8 +564,8 @@ void spring_preview(const std::filesystem::path &out) {
       check(doc.wait_mesh() && !doc.frame().state->spring_preview_instance && doc.object_editable(rig->id) &&
             !differs(baseline.surface->mesh, doc.frame().surface->mesh) && doc.copy_scene().encode() == selected_scene,
             "Stop restores the authored view and edit ownership without a history entry");
-      detail::Vrm1SpringScenePreview fresh;
-      const auto replay = detail::vrm1_spring_preview(reopened, fresh, step);
+      detail::VrmSpringScenePreview fresh;
+      const auto replay = detail::vrm_spring_preview(reopened, fresh, step);
       check(replay && frame->world_matrix(rigid->id).matrix() == replay->world_matrix(rigid->id).matrix(),
             "Reopening rederives spring settings and gives a fresh identical preview");
       SpatialFrame input;

@@ -4527,10 +4527,14 @@ nonuniform physics placement remain open.
 Native VRM 1.0 spring playback resolves imported joints, center frames,
 sphere and capsule colliders alongside original node constraints. DomeD
 universal-menu and spatial-palette controls preview the selected avatar
-through the mesh worker. The preview keeps the original project and
-export state exact. Collider and chain authoring, live rig editing during
-playback, native VRM 0.0 simulation and wider device qualification remain open.
+through the mesh worker. The same preview also plays imported VRM 0.0
+bone groups with the original first child, implicit branch traversal,
+virtual leaf tails, and center-relative or world-space history. It keeps
+the native project and Standard VRM export exact during playback. Collider
+and chain authoring, live rig editing during playback, directly reshaped
+creator rigs and wider device qualification remain open.
 [Native VRM spring playback evidence](validation/vrm1-spring-preview-20261205.json)
+[Legacy VRM spring playback evidence](validation/vrm0-spring-preview-20261205.json)
 
 1. Integrate the existing import/retopology/rig/deformation kernels into complete
    desktop/XR workflows and continue remeshing/baking, masks/symmetry/resolution,

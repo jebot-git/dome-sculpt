@@ -12,6 +12,7 @@
 #include "vrm-painted.hpp"
 #include "vrm-source-graph.hpp"
 #include "vrm1-export.hpp"
+#include "vrm0-spring.hpp"
 #include "creator-vrm.hpp"
 #include <bit>
 #include <set>
@@ -131,6 +132,51 @@ Json original_json(const CreatorAppearance &a) {
   return result;
 }
 } // namespace
+void detail::validate_vrm0_spring_metadata(const Json &spring, size_t nodes) {
+  object(spring, "secondaryAnimation");
+  scan(spring);
+  size_t colliders = 0;
+  if (spring.contains("colliderGroups")) {
+    array(spring.at("colliderGroups"), "colliderGroups");
+    colliders = spring.at("colliderGroups").size();
+    for (auto &group : spring.at("colliderGroups")) {
+      object(group, "collider group");
+      index(group.at("node"), nodes, "collider node");
+      array(group.at("colliders"), "colliders");
+      for (auto &c : group.at("colliders")) {
+        object(c, "collider");
+        if (c.contains("offset"))
+          vector(c.at("offset"), "collider offset");
+        if (c.contains("radius"))
+          numeric(c.at("radius"), "collider radius", 0);
+      }
+    }
+  }
+  if (spring.contains("boneGroups")) {
+    array(spring.at("boneGroups"), "boneGroups");
+    for (auto &group : spring.at("boneGroups")) {
+      object(group, "spring group");
+      if (group.contains("comment"))
+        text(group.at("comment"), "spring comment");
+      numeric_fields(group, {"stiffiness", "gravityPower", "hitRadius"}, 0);
+      numeric_fields(group, {"dragForce"}, 0, 1);
+      if (group.contains("gravityDir"))
+        vector(group.at("gravityDir"), "gravityDir");
+      if (group.contains("center"))
+        index(group.at("center"), nodes, "spring center", true);
+      if (group.contains("bones")) {
+        array(group.at("bones"), "spring bones");
+        for (auto &v : group.at("bones"))
+          index(v, nodes, "spring bone");
+      }
+      if (group.contains("colliderGroups")) {
+        array(group.at("colliderGroups"), "spring collider groups");
+        for (auto &v : group.at("colliderGroups"))
+          index(v, colliders, "spring collider group");
+      }
+    }
+  }
+}
 Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
                                  size_t textures, size_t materials) {
   object(j, "extension");
@@ -279,48 +325,7 @@ Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
       }
     }
   }
-  const auto &spring = j.at("secondaryAnimation");
-  size_t colliders = 0;
-  if (spring.contains("colliderGroups")) {
-    array(spring.at("colliderGroups"), "colliderGroups");
-    colliders = spring.at("colliderGroups").size();
-    for (auto &group : spring.at("colliderGroups")) {
-      object(group, "collider group");
-      index(group.at("node"), nodes, "collider node");
-      array(group.at("colliders"), "colliders");
-      for (auto &c : group.at("colliders")) {
-        object(c, "collider");
-        if (c.contains("offset"))
-          vector(c.at("offset"), "collider offset");
-        if (c.contains("radius"))
-          numeric(c.at("radius"), "collider radius", 0);
-      }
-    }
-  }
-  if (spring.contains("boneGroups")) {
-    array(spring.at("boneGroups"), "boneGroups");
-    for (auto &group : spring.at("boneGroups")) {
-      object(group, "spring group");
-      if (group.contains("comment"))
-        text(group.at("comment"), "spring comment");
-      numeric_fields(group, {"stiffiness", "gravityPower", "hitRadius"}, 0);
-      numeric_fields(group, {"dragForce"}, 0, 1);
-      if (group.contains("gravityDir"))
-        vector(group.at("gravityDir"), "gravityDir");
-      if (group.contains("center"))
-        index(group.at("center"), nodes, "spring center", true);
-      if (group.contains("bones")) {
-        array(group.at("bones"), "spring bones");
-        for (auto &v : group.at("bones"))
-          index(v, nodes, "spring bone");
-      }
-      if (group.contains("colliderGroups")) {
-        array(group.at("colliderGroups"), "spring collider groups");
-        for (auto &v : group.at("colliderGroups"))
-          index(v, colliders, "spring collider group");
-      }
-    }
-  }
+  detail::validate_vrm0_spring_metadata(j.at("secondaryAnimation"), nodes);
   array(j.at("materialProperties"), "materialProperties");
   if (j.at("materialProperties").size() != materials)
     fail("MToon property count differs from glTF materials");

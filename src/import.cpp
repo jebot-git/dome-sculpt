@@ -4,7 +4,8 @@
 #include "dome/vrm.hpp"
 #include "import-texture-transform.hpp"
 #include "vrm1-metadata.hpp"
-#include "vrm1-spring-data.hpp"
+#include "vrm-spring-data.hpp"
+#include "vrm0-spring.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 #include <cctype>
@@ -766,6 +767,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
   std::vector<ImportedVrmConstraint> vrm_constraints;
   std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
+  std::optional<nlohmann::json> legacy_springs;
   if (d.extensions_required_count) {
     if (!o.allow_vrm_metadata || o.mode != ImportMode::PreserveGltf)
       throw std::runtime_error(
@@ -829,7 +831,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
             std::string(required));
     }
   }
-  // Optional V1 extensions need the same authentication during immutable
+  // Optional avatar extensions need the same authentication during immutable
   // source/archive replay, not only in the outer authoring importer.
   bool actual_vrm = false;
   for (size_t i = 0; i < d.data_extensions_count; ++i)
@@ -841,7 +843,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
       throw std::length_error("VRM source metadata exceeds JSON bound");
     b.take(d.json_size * 6);
     size_t visits = 0;
-    const auto source = nlohmann::json::parse(
+    auto source = nlohmann::json::parse(
         d.json, d.json + d.json_size,
         [&](int depth, nlohmann::json::parse_event_t, const nlohmann::json &) {
           if (depth > 64 || ++visits > o.max_metadata_visits)
@@ -854,9 +856,11 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
       detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone);
       avatar_version = ImportedAvatarVersion::Vrm1;
     } else if (source.at("extensions").contains("VRM")) {
-      Vrm0Metadata::parse(source.at("extensions").at("VRM"), d.nodes_count,
+      auto &vrm = source.at("extensions").at("VRM");
+      Vrm0Metadata::parse(vrm, d.nodes_count,
                           d.meshes_count, d.textures_count, d.materials_count);
       avatar_version = ImportedAvatarVersion::Vrm0;
+      legacy_springs = std::move(vrm.at("secondaryAnimation"));
     }
   }
   if (d.nodes_count > 100000 || d.meshes_count > 65536 ||
@@ -949,23 +953,41 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   out.avatar_version=avatar_version;
   b.take(vrm_constraints.capacity() * sizeof(ImportedVrmConstraint));
   out.vrm_constraints = std::move(vrm_constraints);
-  if (vrm_spring_bone) b.take(vrm_spring_bone->storage_bytes());
-  out.vrm_spring_bone = std::move(vrm_spring_bone);
   bool legacy_hint = false;
   if (o.allow_legacy_vrm_skin_hint) {
     if (o.mode != ImportMode::PreserveGltf)
       throw std::invalid_argument(
           "Legacy VRM hint compatibility requires preserving import");
-    for (size_t i = 0; i < d.data_extensions_count; i++)
+    legacy_hint = avatar_version == ImportedAvatarVersion::Vrm0;
+    for (size_t i = 0; !legacy_hint && i < d.data_extensions_count; i++)
       if (label(d.data_extensions[i].name, "") == "VRM") {
         std::string_view raw =
             d.data_extensions[i].data ? d.data_extensions[i].data : "";
         if (raw.size() > SIZE_MAX / 6)
           throw std::length_error("VRM metadata resource overflow");
         b.take(raw.size() * 6);
-        auto vrm = nlohmann::json::parse(raw);
+        size_t visits = 0;
+        auto vrm = nlohmann::json::parse(raw, [&](int depth, nlohmann::json::parse_event_t,
+                                                 const nlohmann::json &) {
+          if (depth > 64 || ++visits > o.max_metadata_visits)
+            throw std::length_error("Legacy VRM metadata exceeds visit bounds");
+          if ((visits & 4095) == 0) stop(o);
+          return true;
+        });
         legacy_hint =
             vrm.is_object() && vrm.value("specVersion", std::string{}) == "0.0";
+        if (legacy_hint && vrm.contains("secondaryAnimation")) {
+          // Old creator archives can preserve an incomplete VRM0 extension.
+          // Authorize playback independently from unrelated avatar fields.
+          try {
+            detail::validate_vrm0_spring_metadata(vrm.at("secondaryAnimation"), d.nodes_count);
+            legacy_springs = std::move(vrm.at("secondaryAnimation"));
+          } catch (const std::invalid_argument &) {
+            out.warnings.push_back("Stored VRM0 spring metadata is invalid for native playback");
+          } catch (const nlohmann::json::exception &) {
+            out.warnings.push_back("Stored VRM0 spring metadata is invalid for native playback");
+          }
+        }
       }
     if (!legacy_hint)
       throw std::invalid_argument("Legacy skin hint compatibility requires a "
@@ -973,6 +995,12 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   }
   if (o.mode == ImportMode::PreserveGltf)
     metadata(d, out, b, o, legacy_hint);
+  if (legacy_springs) {
+    vrm_spring_bone = detail::compile_vrm0_springs(*legacy_springs, out, o);
+    if (vrm_spring_bone) out.avatar_version = ImportedAvatarVersion::Vrm0;
+  }
+  if (vrm_spring_bone) b.take(vrm_spring_bone->storage_bytes());
+  out.vrm_spring_bone = std::move(vrm_spring_bone);
   for (size_t i = 0; i < d.animations_count; i++)
     out.omitted_animations.push_back(
         {owned_label(d.animations[i].name, "Animation", b),

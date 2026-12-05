@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-metadata.hpp"
 #include "vrm1-prepared-uv.hpp"
-#include "vrm1-spring-data.hpp"
+#include "vrm-spring-data.hpp"
 #include "dome/avatar.hpp"
 #include "dome/import.hpp"
 #include <algorithm>
@@ -322,6 +322,7 @@ void validate_vrm1_metadata(const J &source,
               "spring chain must be nonempty");
       std::optional<size_t> previous;
       ImportedVrmSpringChain spring_chain;
+      std::optional<ImportedVrmSpringJoint> previous_props;
       for (const auto &joint : chain) {
         auto n = index(joint.at("node"), nodes.size());
         if (previous)
@@ -336,7 +337,10 @@ void validate_vrm1_metadata(const J &source,
           props.drag = float(number(joint.at("dragForce"), 0, 1));
         if (joint.contains("gravityDir"))
           props.gravity = spring_vector(joint.at("gravityDir"));
-        if (typed_springs) spring_chain.joints.push_back(props);
+        if (typed_springs) {
+          if (previous_props) spring_chain.segments.push_back({*previous_props, props.node});
+          previous_props = props;
+        }
       }
       if (s.contains("center")) {
         const auto center = index(s.at("center"), nodes.size());

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "vrm1-spring-preview.hpp"
-#include "vrm1-spring-data.hpp"
+#include "vrm-spring-preview.hpp"
+#include "vrm-spring-data.hpp"
 
 namespace dome {
 size_t ImportedVrmSpringBone::storage_bytes() const {
@@ -9,7 +9,7 @@ size_t ImportedVrmSpringBone::storage_bytes() const {
       + chains.capacity() * sizeof(ImportedVrmSpringChain);
   for (const auto &group : collider_groups) bytes += group.capacity() * sizeof(uint32_t);
   for (const auto &chain : chains)
-    bytes += chain.joints.capacity() * sizeof(ImportedVrmSpringJoint)
+    bytes += chain.segments.capacity() * sizeof(ImportedVrmSpringSegment)
         + chain.collider_groups.capacity() * sizeof(uint32_t);
   return bytes;
 }
@@ -63,7 +63,7 @@ AffineVector collide(AffineVector candidate, const ImportedVrmSpringCollider &co
 }
 }
 
-SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestPose pose,
+SourceRestPose VrmSpringPreview::step(const SourceRestGraph &graph, SourceRestPose pose,
     const AffineTransform &placement, double seconds, const std::function<bool()> &cancelled) {
   const auto &spring = graph.model->asset->vrm_spring_bone;
   if (!spring) return pose;
@@ -88,16 +88,14 @@ SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestP
 
   struct Pair {
     const ImportedVrmSpringChain *chain = nullptr;
-    const ImportedVrmSpringJoint *joint = nullptr;
-    uint32_t tail = 0;
+    const ImportedVrmSpringSegment *segment = nullptr;
   };
   std::vector<Pair> pairs(count);
   for (const auto &chain : spring->chains) {
     tick();
-    for (size_t j = 1; j < chain.joints.size(); ++j) {
+    for (const auto &segment : chain.segments) {
       tick();
-      const auto &head = chain.joints[j-1];
-      pairs.at(head.node) = {&chain, &head, chain.joints[j].node};
+      pairs.at(segment.head.node) = {&chain, &segment};
     }
   }
 
@@ -124,8 +122,8 @@ SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestP
     world[node] = moved[node] ? parent_world * local : placement * AffineTransform(pose.world[node]);
     stage = Stage::Solving;
 
-    const auto &[chain, joint, tail] = pairs[node];
-    if (joint) {
+    const auto &[chain, segment] = pairs[node];
+    if (segment) {
       // Colliders may attach to a branch that depends on this joint. Read
       // that branch before applying the pending rotation to break the cycle.
       auto attachment = [&](auto &&current, size_t id, size_t distance) -> AffineTransform {
@@ -143,8 +141,16 @@ SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestP
       const auto center_inverse = center.inverse();
       // The next listed joint can be a descendant through unsimulated nodes.
       // Measure the whole relative rest path and preserve their local matrices.
-      const auto rest_tail = AffineTransform(graph.rest_world.at(tail)).point({});
-      const auto local_tail = AffineTransform(graph.rest_world[node]).inverse().point(rest_tail);
+      const auto rest_head = AffineTransform(graph.rest_world[node]);
+      AffineVector rest_tail;
+      if (segment->tail) {
+        rest_tail = AffineTransform(graph.rest_world.at(*segment->tail)).point({});
+      } else {
+        const auto origin = rest_head.point({});
+        const auto previous = parent < 0 ? AffineVector{} : AffineTransform(graph.rest_world[size_t(parent)]).point({});
+        rest_tail = origin + direction(origin-previous) * .07;
+      }
+      const auto local_tail = rest_head.inverse().point(rest_tail);
       const auto head_pos = world[node].point({});
       const auto rest_segment = world[node].direction(local_tail);
       const auto bone_length = norm(rest_segment);
@@ -152,11 +158,14 @@ SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestP
         const auto axis = direction(rest_segment);
         auto &history = next[node];
         if (!history.initialized) {
-          const auto initial = placement.point(AffineTransform(pose.world.at(tail)).point({}));
+          const auto initial = segment->tail
+              ? placement.point(AffineTransform(pose.world.at(*segment->tail)).point({}))
+              : placement.point(AffineTransform(pose.world[node]).point(local_tail));
           history = {center_inverse.point(initial), center_inverse.point(initial), true};
         }
-        const auto inertia = center.direction(history.current-history.previous) * (1.0-joint->drag);
-        const auto force = axis * joint->stiffness + vector(joint->gravity) * joint->gravity_power;
+        const auto &joint = segment->head;
+        const auto inertia = center.direction(history.current-history.previous) * (1.0-joint.drag);
+        const auto force = axis * joint.stiffness + vector(joint.gravity) * joint.gravity_power;
         auto endpoint = project_tail(head_pos, center.point(history.current)+inertia+force*(scale*seconds),
                                      axis, bone_length);
         for (const auto group : chain->collider_groups) {
@@ -165,7 +174,7 @@ SourceRestPose Vrm1SpringPreview::step(const SourceRestGraph &graph, SourceRestP
             tick();
             const auto &collider = spring->colliders.at(id);
             const auto contact = collide(endpoint, collider, frame(collider.node),
-                scale * (double(collider.radius) + joint->hit_radius), axis);
+                scale * (double(collider.radius) + joint.hit_radius), axis);
             if (contact != endpoint) endpoint = project_tail(head_pos, contact, axis, bone_length);
           }
         }

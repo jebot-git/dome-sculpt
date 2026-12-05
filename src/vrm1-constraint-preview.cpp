@@ -3,8 +3,8 @@
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
-#include "vrm1-spring-data.hpp"
-#include "vrm1-spring-preview.hpp"
+#include "vrm-spring-data.hpp"
+#include "vrm-spring-preview.hpp"
 #include <cmath>
 
 namespace dome::detail {
@@ -158,7 +158,7 @@ SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, Sourc
 
 static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     const std::function<bool()> &cancelled, std::span<const uint64_t> objects,
-    Vrm1SpringScenePreview *springs, double seconds, uint64_t spring_instance) {
+    VrmSpringScenePreview *springs, double seconds, uint64_t spring_instance) {
   struct Member {
     uint64_t object;
     std::shared_ptr<const SourceNodePlacement> source;
@@ -256,7 +256,7 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
   return avatar_pose_preview(scene, cancelled, objects, nullptr, 0, 0);
 }
 
-std::optional<Scene> vrm1_spring_preview(const Scene &scene, Vrm1SpringScenePreview &states,
+std::optional<Scene> vrm_spring_preview(const Scene &scene, VrmSpringScenePreview &states,
     double seconds, const std::function<bool()> &cancelled, uint64_t instance) {
   auto working = states;
   auto preview = avatar_pose_preview(scene, cancelled, {}, &working, seconds, instance);
@@ -265,11 +265,11 @@ std::optional<Scene> vrm1_spring_preview(const Scene &scene, Vrm1SpringScenePrev
   return preview;
 }
 
-uint64_t vrm1_spring_instance(const Scene &scene, const SculptObject &object) {
+uint64_t vrm_spring_instance(const Scene &scene, const SculptObject &object) {
   const auto identity = source_rest_identity(scene, object);
   if (!identity || !object.visible) return 0;
   const auto &spring = identity->model->asset->vrm_spring_bone;
-  if (!spring || std::ranges::none_of(spring->chains, [](const auto &chain) {return chain.joints.size() > 1;}))
+  if (!spring || std::ranges::none_of(spring->chains, [](const auto &chain) {return !chain.segments.empty();}))
     return 0;
   return identity->source_instance;
 }

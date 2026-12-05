@@ -5,7 +5,7 @@
 namespace dome::detail {
 // A worker-owned simulation for one original source instance. Its Verlet
 // history never enters the authored scene, undo journal or file archives.
-class Vrm1SpringPreview {
+class VrmSpringPreview {
 public:
   SourceRestPose step(const SourceRestGraph &, SourceRestPose input,
       const AffineTransform &instance_world, double seconds,
@@ -22,8 +22,8 @@ private:
   std::vector<Tail> tails_;
 };
 
-using Vrm1SpringScenePreview = std::map<uint64_t, Vrm1SpringPreview>;
-std::optional<Scene> vrm1_spring_preview(const Scene &, Vrm1SpringScenePreview &, double seconds,
+using VrmSpringScenePreview = std::map<uint64_t, VrmSpringPreview>;
+std::optional<Scene> vrm_spring_preview(const Scene &, VrmSpringScenePreview &, double seconds,
     const std::function<bool()> &cancelled = {}, uint64_t instance = 0);
-uint64_t vrm1_spring_instance(const Scene &, const SculptObject &);
+uint64_t vrm_spring_instance(const Scene &, const SculptObject &);
 }
