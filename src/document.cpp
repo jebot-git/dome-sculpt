@@ -639,8 +639,9 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.spring_preview_instance = 0;
     ++state_.view_epoch;
   }
-  state_.can_edit_vrm1_springs = spring_idle && !state_.spring_preview_instance &&
-      object_editable_locked(active.id) && detail::can_edit_vrm1_springs(scene_, active);
+  const bool spring_editable = spring_idle && !state_.spring_preview_instance && object_editable_locked(active.id);
+  state_.can_edit_vrm1_spring_structure = spring_editable && detail::vrm1_spring_edit_instance(scene_, active);
+  state_.can_edit_vrm1_springs = state_.can_edit_vrm1_spring_structure && detail::can_edit_vrm1_springs(scene_, active);
   if(state_.expressions&&!expression_source_matches_locked()){
     if(state_.view_epoch==UINT64_MAX)throw std::overflow_error("Expression view identity exhausted");
     state_.expressions.reset();++state_.view_epoch;

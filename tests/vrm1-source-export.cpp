@@ -21,6 +21,8 @@
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
+#include "vrm1-spring-structure.hpp"
+#include "source-rest-graph.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm-spring-data.hpp"
@@ -758,6 +760,140 @@ void spring_edit(const std::filesystem::path &out) {
   apply(nullptr, doc.draft_scene().source);
   check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == original &&
         doc.undo() && doc.copy_scene().encode() == state, "Restore original returns to the legacy archive and supports Undo");
+}
+
+void spring_structure(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  const auto original_settings = fixture.j.at("extensions").at("VRMC_springBone");
+  const auto &prior_chain = original_settings.at("springs").at(0);
+  const auto head = prior_chain.at("center").get<size_t>();
+  const auto root = prior_chain.at("joints").at(0).at("node").get<size_t>();
+  const auto tail = prior_chain.at("joints").at(1).at("node").get<size_t>();
+  auto &nodes = fixture.j.at("nodes");
+  const auto middle = nodes.size();
+  const auto hair = size_t(std::ranges::find_if(nodes, [](const J &node) {
+    return node.value("name", "") == "Original unweighted hair joint 0";
+  }) - nodes.begin());
+  nodes.at(root).at("children") = {middle};
+  nodes.at(tail)["translation"] = {0, .026, 0};
+  nodes.push_back({{"name", "Actual spring intermediate"}, {"translation", {0, .014, 0}}, {"children", {tail}}});
+  fixture.j.at("extensions").erase("VRMC_springBone");
+  std::erase(fixture.j.at("extensionsUsed").get_ref<J::array_t &>(), J("VRMC_springBone"));
+  for (auto &skin : fixture.j.at("skins")) skin.at("joints").at(0) = root;
+  const auto input = out / "source.vrm";
+  fixture.save(input);
+
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(input, settings);
+  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "Import an avatar without a spring extension");
+  const auto imported = doc.copy_scene();
+  const auto rig = std::ranges::find_if(imported.objects(), [](const SculptObject &part) {
+    return part.deformation && part.deformation->skin;
+  });
+  check(rig != imported.objects().end(), "The source fixture supplies an original weighted target");
+  doc.select_object(rig->id);
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_spring_structure &&
+        !doc.frame().state->can_edit_vrm1_springs && !doc.frame().state->can_preview_springs,
+        "The untouched avatar enables structure authoring and has no simulation");
+  const auto draft = doc.draft_scene();
+  const auto object = draft.source.object;
+  const auto instance = detail::vrm1_spring_edit_instance(draft.scene, draft.scene.active());
+  const auto source = detail::source_rest_identity(draft.scene, draft.scene.active());
+  check(instance && source && !source->model->asset->vrm_spring_bone, "No inferred source spring data substitutes for a new edit");
+  const auto original = draft.scene.encode();
+  doc.save_async(out / "original.dsculpt").get();
+
+  const auto &source_nodes = source->model->asset->nodes;
+  const auto path = detail::vrm_spring_joint_path(source_nodes, root, tail);
+  check(path == J::array({{{"node", root}}, {{"node", middle}}, {{"node", tail}}}),
+        "Head and tail selection follows the genuine original parent chain in order");
+  auto chain = J{{"name", "Native hair chain"}, {"joints", {path.at(0), path.at(2)}}, {"center", head},
+                 {"colliderGroups", {2, 0, 1}}};
+  const auto slot = detail::vrm_spring_joint_slot(source_nodes, chain, middle);
+  check(slot == 1 && !detail::vrm_spring_joint_slot(source_nodes, chain, root) &&
+        !detail::vrm_spring_joint_slot(source_nodes, chain, hair), "Joint insertion preserves ordering and rejects duplicate or branched nodes");
+  chain.at("joints").insert(chain.at("joints").begin() + std::ptrdiff_t(*slot), path.at(1));
+  chain.at("joints").at(0)["gravityPower"] = .19;
+  chain.at("joints").at(0)["gravityDir"] = {1, 0, 0};
+  chain.at("joints").at(1)["extras"] = {{"authoredHint", "Keep this joint"}};
+  auto collider = [](size_t node, double radius) -> J {
+    return {{"node", node}, {"shape", {{"sphere", {{"offset", {-.11, .13, 0}}, {"radius", radius}}}}}};
+  };
+  using Record = detail::VrmSpringRecord;
+  auto extension = J{{"specVersion", "1.0"}, {"colliders", {collider(head, .03), collider(root, .018), collider(tail, .011)}},
+                     {"colliderGroups", {{{"colliders", {0}}}, {{"colliders", {0, 2}}}, {{"name", "Retained group"}, {"colliders", {1}}}}},
+                     {"springs", {chain, {{"joints", detail::vrm_spring_joint_path(source_nodes, hair, hair + 1)}, {"colliderGroups", {1}}}}}};
+  detail::erase_vrm_spring_record(extension, Record::Collider, 0);
+  check(extension.at("colliders").size() == 2 && extension.at("colliderGroups").size() == 2 &&
+        extension.at("colliderGroups").at(0).at("colliders") == J::array({1}) &&
+        extension.at("colliderGroups").at(1).at("colliders") == J::array({0}) &&
+        extension.at("springs").at(0).at("colliderGroups") == J::array({1, 0}) &&
+        extension.at("springs").at(1).at("colliderGroups") == J::array({0}),
+        "Collider deletion removes the empty group and remaps surviving references in order");
+  detail::erase_vrm_spring_record(extension, Record::Group, 0);
+  check(extension.at("colliderGroups").size() == 1 && extension.at("springs").at(0).at("colliderGroups") == J::array({0}) &&
+        !extension.at("springs").at(1).contains("colliderGroups") && extension.at("springs").at(0).at("joints").at(1) == chain.at("joints").at(1),
+        "Deleting a group clears only its bindings and leaves surviving joint data exact");
+
+  auto apply = [&](const J &settings) {
+    doc.edit_scene("Build spring structure", [object, settings](Scene &work, const auto &stop) {
+      detail::replace_vrm1_springs(work, object, settings, stop);
+    }, doc.draft_scene().source);
+  };
+  apply(extension);
+  const auto edited_file = out / "authored.dsculpt";
+  doc.save_async(edited_file).get();
+  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() &&
+        doc.frame().state->can_edit_vrm1_spring_structure && doc.frame().state->can_edit_vrm1_springs &&
+        doc.frame().state->can_preview_springs, "The accepted graph publishes before Save and enables playback and tuning");
+  const auto authored = doc.copy_scene();
+  const auto encoded = authored.encode();
+  const auto &edit = authored.group(instance).vrm1_springs;
+  check(encoded.at("payload") == original && Scene::load(edited_file).encode() == encoded &&
+        edit && *edit->springs->vrm1_source == extension && *edit->model->original_bytes == bytes(input),
+        "A new spring graph preserves the original source and authored scene through reopen");
+  const auto rest = doc.frame().surface;
+  doc.toggle_vrm_springs();
+  check(doc.wait_mesh() && doc.frame().state->spring_preview_instance && !doc.frame().state->can_edit_vrm1_spring_structure &&
+        !std::ranges::equal(doc.frame().surface->mesh.positions, rest->mesh.positions,
+                            [](Vec3 a, Vec3 b) { return length(a - b) < 1e-6f; }),
+        "A newly authored chain drives the original mesh on the selected GPU");
+  doc.toggle_vrm_springs();
+  check(doc.wait_mesh() && doc.frame().state->can_edit_vrm1_spring_structure, "Stopping preview restores structure editing");
+
+  std::vector<uint64_t> ids;
+  for (const auto &part : authored.preview_surfaces()) ids.push_back(part.id);
+  const auto owner = detail::emission_export_subset(authored, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto output = out / (editable ? "authored-editable.vrm" : "authored.vrm");
+    doc.export_asset(output, format).get();
+    const auto emitted = json(output);
+    detail::validate_vrm1_metadata(emitted, {}, true);
+    const auto &spring = emitted.at("extensions").at("VRMC_springBone");
+    const auto &emitted_chain = spring.at("springs").at(0);
+    const auto &emitted_nodes = emitted.at("nodes");
+    check(std::ranges::count(emitted.at("extensionsUsed"), J("VRMC_springBone")) == 1 &&
+          emitted_chain.at("joints").size() == 3 &&
+          emitted_nodes.at(emitted_chain.at("joints").at(1).at("node").get<size_t>()).at("name") == "Actual spring intermediate" &&
+          spring.at("colliderGroups").at(0).at("colliders") == J::array({0}) &&
+          spring.at("colliders").at(0).at("node") == emitted_chain.at("joints").at(0).at("node"),
+          "Portable output adds the versioned extension and rebinds the newly authored references");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(output));
+      check(native && native->encode() == owner, "Editable VRM restores the exact newly authored avatar subset");
+    }
+  }
+  while (!detail::vrm_spring_records(extension, Record::Chain).empty()) detail::erase_vrm_spring_record(extension, Record::Chain, 0);
+  while (!detail::vrm_spring_records(extension, Record::Collider).empty()) detail::erase_vrm_spring_record(extension, Record::Collider, 0);
+  check(extension == J{{"specVersion", "1.0"}}, "Removing the last records omits all empty optional tables");
+  apply(extension);
+  check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == original &&
+        !doc.frame().state->can_preview_springs && doc.undo() && doc.copy_scene().encode() == encoded,
+        "Removing the whole added graph recovers the original scene and can be undone");
 }
 
 void physics_scale_export(const std::filesystem::path &out) {
@@ -2808,6 +2944,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--spring-structure") {
+    spring_structure(argv[2]);
+    std::cout << "PASS native VRM 1.0 spring structure\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--spring-edit") {

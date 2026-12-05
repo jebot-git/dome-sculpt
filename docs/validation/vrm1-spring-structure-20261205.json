@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-05",
+  "baseline": "1d8cd35dc80cbe35f27c7abd4e552952046f9e7b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/VRMC_springBone-1.0/README.md",
+  "scope": "The desktop VRM 1.0 structure editor adds and removes chains, individual joints, groups and colliders. It assigns center space, original-node collider attachments and group memberships. The native worker preserves the source and validates the detached edit before publishing. Removing a collider prunes only groups left empty and remaps surviving references.",
+  "fixture": "The imported VRM 1.0 has an original skin and node constraints but no spring extension. The authored fixture builds two chains including an inserted intermediate joint. It also deletes a collider and a group before publishing the two surviving collider records and their surviving group.",
+  "native": {
+    "test": "vrm1-spring-structure",
+    "checks_per_run": 17,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 12,
+    "coverage": "Structure admission without source springs, original joint ordering, reference compaction, ordered Save, reopening, hardware skin preview, exact original source, both VRM formats, complete removal and exact Undo.",
+    "scoped_host_sanitizers": "ASan and UBSan pass on Arc A770 for the fixture, archive, structure and spring metadata, solver, exporter and group code. All five outputs match both Release GPU runs byte for byte. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "nested_dome_d_wayland_arc": "Ten real FLTK universal-menu checks create the original three-joint chain, reattach a collider to the head, choose the head as the center and link the created group. Ctrl+W cancels a complete draft. Save, playback and a single Undo preserve the original project.",
+    "synthetic_openxr_arc": "A 74-frame session toggles playback on the project built from an avatar without source springs. Playback changes 3614 left-eye pixels and 4445 right-eye pixels. Stopping restores the exact authored image in both eyes. All 126 acquisitions, waits and releases balance, and Save preserves the authoring file byte for byte.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "script": "tests/vrm1-spring-edit-runtime.mjs OUTPUT_DIRECTORY --structure",
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "result": "Both exports load the new joints and collider group and produce identical tail trajectories over 32 updates. The head segment's tail displacement is 0.002624807595847344 metres. Three-vrm warns about the collider attached to a simulated joint in its own spring chain. Numerical equivalence between consumers for cyclic attachments remains open."
+  },
+  "sha256": {
+    "source.vrm": "49767a249f4aef8cd57f398cfe48ee6131b126b34dc36e1f332066cd97802324",
+    "original.dsculpt": "ee4a01a24af83e0daeac565d8349f5d0ade15379c79c75598d0ca3bb690af827",
+    "authored.dsculpt": "290652b4aeb150e9582065032093f5b5fadcb2900f41b91753dd911bd75905a3",
+    "authored.vrm": "149cd7691e62bf8e532e94aaca4d96ce4e185daeada342c7db046d466d3d29e8",
+    "authored-editable.vrm": "43e13537463746b407d0a248918ea339f5d932d2636cc57090a4709346a4f379"
+  },
+  "remaining": "Creation of new endpoint nodes, native XR and VRM 0.0 authoring, broader portable solver checks, physical headset acceptance, and AMD and NVIDIA runtime tests remain open."
+}

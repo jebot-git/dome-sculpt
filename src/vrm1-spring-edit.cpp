@@ -43,6 +43,8 @@ std::shared_ptr<const Vrm1SpringEdit> prepare(const Model &model, const J &exten
   if (extension.is_null()) return {};
   const auto original = model->asset->vrm_spring_bone;
   if (original && original->vrm1_source && extension == *original->vrm1_source) return {};
+  if (!original && extension.is_object() && extension.size() == 1 &&
+      extension.contains("specVersion") && extension.at("specVersion") == "1.0") return {};
   const auto compiled = compile_vrm1_springs(extension, model->asset->nodes, cancelled);
   const auto bytes = extension.dump().size();
   if (bytes > metadata_limit)

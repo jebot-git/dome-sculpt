@@ -4539,9 +4539,17 @@ The desktop VRM 1.0 spring editor changes existing joint parameters and sphere
 or capsule geometry. Ordered Save, reopen, Undo and Restore original preserve
 the original instance, skin, mesh and paint. Both export modes remap the edited
 records into the portable graph, and Editable VRM retains the original source
-and exact authored subset. Chain and group construction, collider attachment
-changes, legacy authoring and native XR authoring remain open.
+and exact authored subset.
 [VRM spring editor evidence](validation/vrm1-spring-edit-20261205.json)
+
+Desktop structure authoring builds VRM 1.0 chains from original node paths,
+supports individual joint insertion and removal, and assigns the evaluation
+center, collider attachments, groups and memberships. Authored groups leave no
+dangling reference after deleting a collider or group. New graphs save and
+export on avatars with no original spring extension. Legacy and native XR
+authoring, creating new endpoint nodes, and cross-runtime behavior for cyclic
+collider dependencies remain open.
+[VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
 
 The VRoid creator uses its saved shaped skeleton and the same collider
 refit in native playback and Standard VRM export. Hardware skinning

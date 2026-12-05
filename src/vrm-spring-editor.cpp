@@ -254,11 +254,15 @@ private:
   std::array<std::unique_ptr<Fl_Float_Input>, 7> inputs_;
   std::array<std::string, 7> displayed_;
 };
-}
 
-void edit_vrm_springs_dialog(Document &doc) {
-  if (!doc.frame().state->can_edit_vrm1_springs)
-    throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
+struct SpringEditSource {
+  AssetSource expected;
+  std::shared_ptr<const ImportedAsset> asset;
+  Json metadata;
+  bool edited;
+};
+
+SpringEditSource spring_edit_source(Document &doc) {
   const auto draft = doc.draft_scene();
   const auto &object = draft.scene.active();
   const auto id = detail::vrm1_spring_edit_instance(draft.scene, object);
@@ -266,17 +270,39 @@ void edit_vrm_springs_dialog(Document &doc) {
   if (!id || !source) throw std::logic_error("The selected VRM source changed");
   const auto &group = draft.scene.group(id);
   const auto settings = detail::effective_vrm_springs(group, source->model);
-  if (!settings || !settings->vrm1_source) throw std::logic_error("No original spring settings are available");
+  return {draft.source, source->model->asset,
+          settings && settings->vrm1_source ? *settings->vrm1_source : Json{{"specVersion", "1.0"}},
+          bool(group.vrm1_springs)};
+}
+
+void apply_spring_edit(Document &doc, const SpringEditSource &source, const char *label, Json settings) {
+  if (source.metadata == settings) return;
+  doc.edit_scene(label, [object = source.expected.object, settings = std::move(settings)](Scene &scene, const auto &stop) {
+    detail::replace_vrm1_springs(scene, object, settings, stop);
+  }, source.expected);
+}
+}
+
+void edit_vrm_springs_dialog(Document &doc) {
+  if (!doc.frame().state->can_edit_vrm1_springs)
+    throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
+  const auto source = spring_edit_source(doc);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(40, dx::size * 2 + 12), std::max(28, (height - 36) / 9));
   SpringDialog dialog(std::min(std::max(590, dx::size * 35), width - 24), row,
-                      *settings->vrm1_source, *source->model->asset, bool(group.vrm1_springs));
+                      source.metadata, *source.asset, source.edited);
   dialog.run();
-  if (dialog.accepted && dialog.draft != *settings->vrm1_source)
-    doc.edit_scene(dialog.draft.is_null() ? "Restore VRM springs" : "Edit VRM springs",
-        [object_id = object.id, settings = std::move(dialog.draft)](Scene &scene, const auto &stop) {
-          detail::replace_vrm1_springs(scene, object_id, settings, stop);
-        }, draft.source);
+  if (dialog.accepted)
+    apply_spring_edit(doc, source, dialog.draft.is_null() ? "Restore VRM springs" : "Edit VRM springs",
+                      std::move(dialog.draft));
+}
+
+void edit_vrm_spring_structure_dialog(Document &doc) {
+  if (!doc.frame().state->can_edit_vrm1_spring_structure)
+    throw std::logic_error("Select an editable VRM 1.0 avatar and stop spring preview");
+  const auto source = spring_edit_source(doc);
+  if (auto work = detail::vrm_spring_structure_dialog(source.metadata, *source.asset))
+    apply_spring_edit(doc, source, "Edit VRM spring structure", std::move(*work));
 }
 }

@@ -189,6 +189,7 @@ struct EditorState {
   bool can_preview = true;
   bool can_preview_springs = false;
   bool can_edit_vrm1_springs = false;
+  bool can_edit_vrm1_spring_structure = false;
   uint64_t spring_preview_instance = 0;
   uint64_t view_epoch = 1;
   std::shared_ptr<const RigFitView> rig_fit;
