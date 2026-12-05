@@ -22,6 +22,7 @@
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-structure.hpp"
+#include "vrm1-spring-settings.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm-spring-preview.hpp"
@@ -760,6 +761,155 @@ void spring_edit(const std::filesystem::path &out) {
   apply(nullptr, doc.draft_scene().source);
   check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == original &&
         doc.undo() && doc.copy_scene().encode() == state, "Restore original returns to the legacy archive and supports Undo");
+}
+
+void spring_xr_settings(const std::filesystem::path &input, const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  Document doc;
+  doc.open(input);
+  check(doc.wait_mesh() && doc.frame().state->error.empty(), "Open the imported original avatar for XR spring settings");
+  const auto scene = doc.copy_scene();
+  const auto original = scene.encode();
+  const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
+  check(instance && doc.frame().state->can_edit_vrm1_springs, "The selected source exposes existing spring settings");
+  SpatialFrame frame;
+  frame.focused = frame.head_valid = true;
+  frame.head.position = {0, 1.6f, 0};
+  auto &hand = frame.hands[1];
+  hand.tracked.valid = true;
+  hand.tracked.grip.position = {0, 1.48f, -.5f};
+  const auto send = [&](float x = 0, float y = 0, bool press = false, bool undo = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    hand.x = x;
+    hand.y = y;
+    hand.joystick = press;
+    hand.undo = undo;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("XR spring settings input timed out");
+  };
+  const auto sector = [&](int index, bool undo = false) {
+    const auto angle = index * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle), std::sin(angle));
+    send(std::cos(angle), std::sin(angle), true, undo);
+    send();
+  };
+  const auto open = [&] {
+    send(); send(0, 0, true); send(); sector(9); sector(9);
+    check(doc.frame().state->menu_page == 26 && doc.frame().state->menu_enabled[6],
+          "The Material View palette enables the spatial spring settings");
+    sector(6);
+    const auto state = doc.frame().state;
+    check(state->vrm_spring_settings && state->menu_page == vrm_spring_settings_page &&
+          state->menu_index == 8 && !state->menu_enabled[11] && !state->can_preview_springs,
+          "The controller opens a Cancel-default draft on the current source");
+  };
+  open();
+  const auto baseline_view = doc.frame().state->vrm_spring_settings;
+  sector(3); sector(3); sector(5);
+  const auto adjusted = doc.frame().state->vrm_spring_settings;
+  check(adjusted->field == 2 && std::abs(adjusted->value(2) - .55) < 1e-10 &&
+        baseline_view->field == 0 && baseline_view->changes.empty() && doc.copy_scene().encode() == original,
+        "Thumbstick adjustment publishes a new immutable view and leaves the authored scene exact");
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(bytes(input) == bytes(out / "during-draft.dsculpt"), "Save during unaccepted XR editing keeps the original bytes");
+  sector(8, true);
+  check(!doc.frame().state->vrm_spring_settings && !doc.frame().state->menu && doc.copy_scene().encode() == original,
+        "Cancel consumes simultaneous physical Undo and discards the whole draft");
+
+  open();
+  sector(5);
+  hand.tracked.valid = false;
+  send();
+  check(!doc.frame().state->vrm_spring_settings && doc.copy_scene().encode() == original,
+        "Losing the owning controller retires its unaccepted draft");
+  hand.tracked.valid = true;
+  send();
+  open();
+  sector(5);
+  frame.focused = false;
+  send();
+  check(!doc.frame().state->vrm_spring_settings && doc.copy_scene().encode() == original,
+        "XR focus loss retires its unaccepted draft");
+  frame.focused = true;
+  send();
+  open();
+  sector(5);
+  const auto other = std::ranges::find_if(scene.objects(), [&](const SculptObject &object) {
+    return object.id != scene.active().id && object.visible;
+  });
+  check(other != scene.objects().end(), "The avatar fixture can change its selected source object");
+  doc.select_object(other->id);
+  check(!doc.frame().state->vrm_spring_settings, "Changing selection discards a draft owned by the previous source");
+  doc.select_object(scene.active().id);
+  check(doc.wait_mesh() && doc.copy_scene().encode() == original, "Changing source does not apply the draft");
+  open();
+  sector(1); sector(7); sector(7);
+  check(doc.frame().state->vrm_spring_settings->changes.empty() && !doc.frame().state->menu_enabled[11],
+        "Toggling back to the original collider shape leaves no history to apply");
+  sector(0); sector(3); sector(3); sector(5); sector(6); sector(5);
+  auto view = doc.frame().state->vrm_spring_settings;
+  check(view->fine && std::abs(view->value(2) - .555) < 1e-10,
+        "Fine mode uses the smaller increment and preserves the earlier coarse step");
+  sector(1); sector(7); sector(2); sector(2); sector(5);
+  view = doc.frame().state->vrm_spring_settings;
+  check(view->capsule() && view->field == 5 && view->catalog->size() == 2 && view->changes.size() == 2,
+        "Switching targets retains the joint edit and makes capsule tail settings available");
+  const auto before_revert = view->value(5);
+  sector(9);
+  view = doc.frame().state->vrm_spring_settings;
+  check(!view->capsule() && view->field == 3 && view->changes.size() == 1,
+        "Reverting one target leaves the other staged edit and a valid current field");
+  sector(7); sector(3); sector(3); sector(5);
+  check(std::abs(doc.frame().state->vrm_spring_settings->value(5) - before_revert) < 1e-10,
+        "Restaging the capsule tail gives the same fine adjustment");
+  sector(11, true);
+  const auto accepted = out / "xr-settings.dsculpt";
+  doc.save_async(accepted).get();
+  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty() && !doc.frame().state->vrm_spring_settings,
+        "Apply queues one native asset edit ahead of ordered Save and leaves the controller panel");
+  const auto current = doc.copy_scene();
+  const auto encoded = current.encode();
+  const auto &metadata = *current.group(instance).vrm1_springs->springs->vrm1_source;
+  const auto &joint = metadata.at("springs").at(0).at("joints").at(0);
+  const auto &shape = metadata.at("colliders").at(0).at("shape");
+  check(encoded.at("payload") == original && Scene::load(accepted).encode() == encoded &&
+        std::abs(joint.at("dragForce").get<double>() - .555) < 1e-10 && !joint.contains("stiffness") &&
+        shape.contains("capsule") && std::abs(shape.at("capsule").at("tail").at(1).get<double>() - before_revert) < 1e-10,
+        "Accepted XR settings persist without rewriting unrelated source fields or omitted defaults");
+  check(doc.undo() && doc.copy_scene().encode() == original && doc.redo() && doc.copy_scene().encode() == encoded,
+        "One Undo and Redo move between the exact original and XR-authored projects");
+  std::vector<uint64_t> ids;
+  for (const auto &part : current.preview_surfaces()) ids.push_back(part.id);
+  const auto exported = detail::emission_export_subset(current, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto path = out / (editable ? "xr-settings-editable.vrm" : "xr-settings.vrm");
+    doc.export_asset(path, format).get();
+    const auto portable = json(path);
+    detail::validate_vrm1_metadata(portable, {}, true);
+    const auto &spring = portable.at("extensions").at("VRMC_springBone");
+    check(std::abs(spring.at("springs").at(0).at("joints").at(0).at("dragForce").get<double>() - .555) < 1e-10 &&
+          spring.at("colliders").at(0).at("shape").contains("capsule"), "Portable VRM carries the actual XR-authored settings");
+    if (editable) {
+      const auto native = extract_native_authoring(bytes(path));
+      check(native && native->encode() == exported, "Editable VRM restores the exact XR-authored avatar subset");
+    }
+  }
+}
+
+void verify_spatial_spring_settings(const std::filesystem::path &input, const std::filesystem::path &output) {
+  const auto original = Scene::load(input).encode();
+  const auto actual = Scene::load(output).encode();
+  const auto &records = actual.at("spring_edits");
+  check(actual.at("payload") == original && records.size() == 1,
+        "The OpenXR loader preserves all original authoring data under one spring edit");
+  const auto &extension = records.at(0).at("extension");
+  const auto &joint = extension.at("springs").at(0).at("joints").at(0);
+  const auto &shape = extension.at("colliders").at(0).at("shape");
+  check(std::abs(joint.at("dragForce").get<double>() - .555) < 1e-10 && !joint.contains("stiffness") &&
+        shape.contains("capsule") && !shape.contains("sphere"),
+        "The actual XR controller commits the coarse and fine drag increments and collider shape");
 }
 
 void spring_structure(const std::filesystem::path &out) {
@@ -2944,6 +3094,15 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--physics-scale") {
     physics_scale_export(argv[2]);
     std::cout << "PASS uniform VRM 1.0 physics scaling\n";
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--verify-xr-spring-settings") {
+    verify_spatial_spring_settings(argv[2], argv[3]);
+    return 0;
+  }
+  if (argc == 4 && std::string_view(argv[1]) == "--spring-xr-settings") {
+    spring_xr_settings(argv[2], argv[3]);
+    std::cout << "PASS native XR VRM 1.0 spring settings\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--spring-structure") {

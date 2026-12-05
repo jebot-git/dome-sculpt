@@ -13,6 +13,7 @@
 #include "palette-text.hpp"
 #include "emission-control-scale.hpp"
 #include "source-rigid-pose.hpp"
+#include "vrm1-spring-settings.hpp"
 namespace dome {
 namespace {
 GLuint shader(GLenum kind, const char *text) {
@@ -469,6 +470,8 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if(s.menu_page==0&&sector==11)return s.selection_mode;
     if(s.menu_page==26){if(sector==0)return !s.pbr_view&&!s.toon;if(sector==1)return s.pbr_view;if(sector==2)return s.toon;if(sector==5)return bool(s.spring_preview_instance);}
+    if (s.menu_page == vrm_spring_settings_page && sector == 6 && s.vrm_spring_settings)
+      return s.vrm_spring_settings->fine;
     if (s.menu_page == 0 && sector < 4)
       return int(s.tool) == sector;
     if (s.menu_page == 1 && current != s.objects.end()) {
@@ -511,7 +514,7 @@ void SpatialPalette::raster(const EditorState &s) {
   const auto &labels = spatial_labels(s.menu_page);
   constexpr float pi = 3.14159265358979323846f;
   for (int i = 0; i < 12; ++i) {
-    if (s.menu_page == avatar_attachment_page && !*labels[i]) continue;
+    if ((s.menu_page == avatar_attachment_page || s.menu_page == vrm_spring_settings_page) && !*labels[i]) continue;
     float a = i * pi / 6;
     int x = int(320 + 220 * std::cos(a)) * unit_,
         y = int(320 - 220 * std::sin(a)) * unit_;
@@ -524,6 +527,8 @@ void SpatialPalette::raster(const EditorState &s) {
       for (int c = 0; c < 3; ++c)
         label_color[c] = uint8_t((int(fg[c]) + bg[c]) / 2);
     std::string label = s.menu_page==11 && i==0 && s.can_attach_avatar_accessory ? "Attach to bone" : s.menu_page==14&&i==7&&detail::skin_binds_selection(s.skin_options.mode)&&s.selected_objects.size()>1 ? "Bind selected" : s.menu_page==27?rig_fit_tool_label(s.rig_fit.get(),i):s.menu_page==25?projection_tool_label(s.projection.get(),i):s.menu_page==19&&i==0 ? (s.polygon?"Resume editing":s.polygon_has_source?"Edit / original":s.polygon_requires_conversion?"Convert / source":"Start editing") : s.menu_page == 15 && i == 0 && s.sculpt_settings.mask_edit ? "Resume mask" : labels[i];
+    if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().collider())
+      label = s.vrm_spring_settings->capsule() ? "Use sphere" : "Use capsule";
     if (s.menu_page == 16 && s.retopology) {
       const auto &patch = *s.retopology;
       if (i == 0) label = "Resume patch";
@@ -562,7 +567,7 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(mx + 2 * unit_, my + 2 * unit_, 4 * unit_, 4 * unit_, label_color);
     }
   }
-  if (s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
+  if (s.menu_page != vrm_spring_settings_page && s.menu_page != avatar_attachment_page && s.menu_page != 29 && s.menu_page != 28 && s.menu_page != 24 && s.menu_page != 11 && s.menu_page != 12 && s.menu_page != 13 && s.menu_page != 14 && s.menu_page != 15 && s.menu_page != 16 && s.menu_page != 17 && s.menu_page!=19 && s.menu_page!=22 && s.menu_page != 21 && s.menu_page != 23) {
     text(320 * unit_, 295 * unit_, "Stick to choose", fg);
     text(320 * unit_, 320 * unit_, "Press to confirm", fg);
   }
@@ -582,7 +587,7 @@ void SpatialPalette::raster(const EditorState &s) {
          "Avatar " + std::to_string(view.avatar + 1) + " / " + std::to_string(view.rigs->size()) + "    Bone " + count,
          fg, 310 * unit_);
   }
-  const char *page = s.menu_page==avatar_attachment_page ? "Attach accessory to avatar bone" : s.menu_page==32 ? "Paint filters / controls" : s.menu_page==31 ? "Material texture sets" : s.menu_page==30 ? "Emission / HDR" : s.menu_page==29 ? "VRM1 expression preview" : s.menu_page==28 ? "Export / editable project" : s.menu_page==27 ? "Humanoid rig fitting" : s.menu_page==25 ? "Image projection" : s.menu_page==24 ? "Shapekey tools" : s.menu_page==22 ? "Polygon topology" : s.menu_page==19 ? "Polygon edit" : s.menu_page == 23 ? "Import options" : s.menu_page == 21 ? "Import model" : s.menu_page == 20 ? "Holding / isolation" : s.menu_page == 18 ? "Procedural sculpt" : s.menu_page == 17 ? "Plane cut" : s.menu_page == 16 ? "Retopology" : s.menu_page == 15 ? "Masks / symmetry" : s.menu_page == 14 ? "Bind / transfer skin"
+  const char *page = s.menu_page==vrm_spring_settings_page ? "VRM spring settings" : s.menu_page==avatar_attachment_page ? "Attach accessory to avatar bone" : s.menu_page==32 ? "Paint filters / controls" : s.menu_page==31 ? "Material texture sets" : s.menu_page==30 ? "Emission / HDR" : s.menu_page==29 ? "VRM1 expression preview" : s.menu_page==28 ? "Export / editable project" : s.menu_page==27 ? "Humanoid rig fitting" : s.menu_page==25 ? "Image projection" : s.menu_page==24 ? "Shapekey tools" : s.menu_page==22 ? "Polygon topology" : s.menu_page==19 ? "Polygon edit" : s.menu_page == 23 ? "Import options" : s.menu_page == 21 ? "Import model" : s.menu_page == 20 ? "Holding / isolation" : s.menu_page == 18 ? "Procedural sculpt" : s.menu_page == 17 ? "Plane cut" : s.menu_page == 16 ? "Retopology" : s.menu_page == 15 ? "Masks / symmetry" : s.menu_page == 14 ? "Bind / transfer skin"
                      : s.menu_page == 13 ? "Skin weights"
                      : s.menu_page == 12 ? "Mesh baking"
                      : s.menu_page == 11 ? "Rig and shapekeys"
@@ -597,6 +602,15 @@ void SpatialPalette::raster(const EditorState &s) {
                      : s.menu_page == 4 ? "Brush"
                                         : "Dome Sculpt";
   text(320 * unit_, 345 * unit_, page, fg);
+  if (s.menu_page == vrm_spring_settings_page && s.vrm_spring_settings) {
+    const auto &view = *s.vrm_spring_settings;
+    char value[40];
+    std::snprintf(value, sizeof(value), "%.7g", view.value(view.field));
+    text(320 * unit_, 264 * unit_, view.selection().label, fg, 340 * unit_);
+    text(320 * unit_, 294 * unit_, std::string(view.fields()[view.field].label) + "  " + value, accent, 340 * unit_);
+    text(320 * unit_, 320 * unit_, std::to_string(view.target + 1) + " / " + std::to_string(view.catalog->size()) +
+        (view.changes.empty() ? "" : "  ·  Draft edited"), fg);
+  }
   auto active = std::find_if(s.objects.begin(), s.objects.end(),
                              [&](auto &o) { return o.id == s.active_object; });
   if(s.menu_page==31){const auto set=std::find_if(s.texture_sets.begin(),s.texture_sets.end(),[&](const auto&v){return v.id==s.active_texture_set;});text(320*unit_,280*unit_,"Set "+std::to_string(s.active_texture_set)+": "+(set==s.texture_sets.end()?std::string{}:set->name),fg);text(320*unit_,312*unit_,std::to_string(s.texture_faces.size())+" faces / "+(set==s.texture_sets.end()?std::string{}:std::to_string(set->resolution)+" px / ")+(s.texture_face_select?"Picking faces":"Paint selected set"),fg);}

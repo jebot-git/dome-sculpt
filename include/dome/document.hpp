@@ -30,6 +30,7 @@
 #include <span>
 #include <thread>
 namespace dome {
+namespace detail { struct VrmSpringSettingsView; }
 namespace detail {class SculptSceneChunks;}
 class MaterialSurfaceQuery;
 namespace detail {class TextureSetRangeProof;class TextureSetStrokeLease;class KeyMaterialPreview;}
@@ -191,6 +192,7 @@ struct EditorState {
   bool can_edit_vrm1_springs = false;
   bool can_edit_vrm1_spring_structure = false;
   uint64_t spring_preview_instance = 0;
+  std::shared_ptr<const detail::VrmSpringSettingsView> vrm_spring_settings;
   uint64_t view_epoch = 1;
   std::shared_ptr<const RigFitView> rig_fit;
   std::shared_ptr<const VrmExpressionView> expressions;
@@ -505,6 +507,11 @@ private:
   void avatar_attachment_command_locked(SpatialCommand);
   void discard_avatar_attachment_locked();
   bool process_avatar_attachment_spatial_locked(const SpatialFrame &);
+  bool vrm_spring_settings_source_matches_locked() const;
+  bool vrm_spring_settings_command_enabled_locked(SpatialCommand) const;
+  void vrm_spring_settings_command_locked(SpatialCommand, const CanvasTransform *head = nullptr);
+  void discard_vrm_spring_settings_locked();
+  bool process_vrm_spring_settings_spatial_locked(const SpatialFrame &);
   EditorState state_;
   bool desktop_ = false, anchored_ = false;
   uint64_t last_volume_ = 0, last_paint_ = 0, content_ = 1, saved_content_ = 1,

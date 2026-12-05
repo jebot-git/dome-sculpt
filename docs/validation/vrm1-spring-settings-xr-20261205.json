@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-05",
+  "baseline": "81272468e633af31744858802d6f22116e9c0ecf",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "scope": "The Material View palette exposes the original VRM 1.0 spring joint and collider settings. The controller owns a detached draft. Applying it uses the desktop author's validated worker transaction. The native project and both VRM export modes carry the accepted values.",
+  "native": {
+    "test": "vrm1-spring-xr-settings",
+    "checks_per_run": 31,
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "regressions_passed": 14,
+    "coverage": "Open a selected instance, stage coarse and fine changes, convert sphere to capsule, tune the tail, revert one target, and keep immutable published views. Save during the draft preserves the original bytes. Focus loss, tracking loss, changed selection and explicit Cancel discard the draft. Cancel and Apply consume simultaneous physical Undo. Apply precedes ordered Save, supports exact Undo and Redo, and preserves original metadata in both exports.",
+    "scoped_host_sanitizers": "ASan and UBSan pass on Arc A770 for the fixture, spatial input, spring settings, archive, spring metadata and pose, exporter, and group lifetime code. All four outputs match both Release GPU runs byte for byte. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "frontends": {
+    "openxr_test": "vrm1-spring-settings-openxr",
+    "synthetic_openxr_arc": "The real OpenXR loader runs separate Apply and Cancel sessions with 86 frames each. Both eyes contain the centered authoring panel and show a change as the drag is adjusted. Both return to the exact authored viewport after closing the panel. All 148 acquisitions, waits and releases balance in each session. Cancel saves the original bytes. Apply saves drag 0.555 and the converted capsule under one native edit.",
+    "nested_dome_d_wayland_arc": "Ten regression checks confirm that the shared FLTK settings still edit drag, convert the collider, preserve ordered Save, and restore the source with two Undo steps.",
+    "physical_headset": false
+  },
+  "independent_consumer": {
+    "versions": {"three": "0.180.0", "three_vrm": "3.6.1"},
+    "result": "Both exported files load through VRMLoaderPlugin. Each has one spring segment with drag 0.555, the default stiffness of 1, and a capsule with its edited tail at approximately 0.0905 m on Y."
+  },
+  "sha256": {
+    "during-draft.dsculpt": "48afe7b9284d369f4f5eb6680ba431d370cde7408a808e141b255845bea62809",
+    "xr-settings.dsculpt": "3516ccde3aa060856aa2d76cdb5322441a09838da8eec857d83e532192ec0b42",
+    "xr-settings.vrm": "699ad2e9e67dab233dc3fffa597a54f40dbcfb05b2d080bb64e01ea729b5c602",
+    "xr-settings-editable.vrm": "ebde572dc0873ac700785a096fe86365db28f1d21517217cb67253a4a59f0ad7"
+  },
+  "remaining": "Native XR chain and group construction, new endpoint nodes, VRM 0.0 authoring, physical headset and stylus acceptance, and AMD and NVIDIA runtime tests remain open."
+}

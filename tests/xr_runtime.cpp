@@ -120,6 +120,20 @@ int import_atlas_sector(){
  if(frame>=80&&frame<=82)return 8;if(import_atlas_mode()=="accept"&&frame>=88&&frame<=90)return 6;return -1;
 }
 bool pbr_preview_fixture(){return getenv("DOME_XR_FIXTURE_PBR_VIEW")!=nullptr;}
+std::string_view spring_settings_mode() {
+  const auto *value = getenv("DOME_XR_FIXTURE_SPRING_SETTINGS");
+  return value ? value : "";
+}
+constexpr std::array<int, 11> spring_settings_sectors{9, 9, 6, 3, 3, 5, 6, 5, 1, 7, 11};
+bool spring_settings_click() {
+  const int last = spring_settings_mode() == "cancel" ? 50 : 74;
+  return frame == 8 || (frame >= 14 && frame <= last && (frame - 14) % 6 == 0);
+}
+int spring_settings_sector() {
+  if (frame < 12 || frame > 74 || (frame - 12) % 6 > 2) return -1;
+  if (spring_settings_mode() == "cancel" && frame >= 48) return frame <= 50 ? 8 : -1;
+  return spring_settings_sectors.at((frame - 12) / 6);
+}
 bool selection_fixture(){return getenv("DOME_XR_FIXTURE_SELECTION")!=nullptr;}
 std::string_view editable_avatar_mode(){const auto *p=getenv("DOME_XR_FIXTURE_EDITABLE_AVATAR");return p?p:"";}
 bool editable_avatar_path(const char *name){const auto *directory=getenv("DOME_TEST_EXPORT_GATE_DIR");return directory&&std::filesystem::exists(std::filesystem::path(directory)/name);}
@@ -465,6 +479,15 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         : 1.055f * std::pow(linear, 1 / 2.4f) - .055f;
     return int(std::lround(encoded * 255));
   };
+  if (!spring_settings_mode().empty() && (frame == 6 || frame == 29 || frame == 47 || frame == 80)) {
+    size_t opaque = 0;
+    uint64_t hash = 14695981039346656037ull;
+    for (size_t pixel = 0; pixel < bytes.size(); pixel += 4) {
+      opaque += bytes[pixel + 3] > 240;
+      for (size_t c = 0; c < 3; ++c) hash = (hash ^ displayed(bytes[pixel + c])) * 1099511628211ull;
+    }
+    report["spring_settings_images"][std::to_string(frame)][std::to_string(s->eye)] = {{"opaque", opaque}, {"hash", hash}};
+  }
   if(pbr_preview_fixture()&&(frame==6||frame==18||frame==34)){
     size_t solid=0;for(size_t at=3;at<bytes.size();at+=4)solid+=bytes[at]>240;
     report["pbr_preview_images"][std::to_string(frame)][std::to_string(s->eye)]={{"opaque",solid}};
@@ -1015,7 +1038,7 @@ FN(EndFrame, XrSession, const XrFrameEndInfo *p) {
           v.subImage.imageRect.extent.width != int32_t(swap->width) ||
           v.subImage.imageRect.extent.height != int32_t(swap->height) ||
           std::abs(v.pose.position.x - ((eye ? .032f : -.032f) +
-                                        (frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0))) > .0001f)
+                                        (spring_settings_mode().empty() && frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0))) > .0001f)
         return XR_ERROR_POSE_INVALID;
     }
     count("stereo_submissions");
@@ -1032,14 +1055,14 @@ FN(EndFrame, XrSession, const XrFrameEndInfo *p) {
 FN(LocateViews, XrSession, const XrViewLocateInfo *, XrViewState *state,
    uint32_t cap, uint32_t *n, XrView *p) {
   *n = 2;
-  state->viewStateFlags = frame == 27 && !getenv("DOME_XR_FIXTURE_FILES") && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && !selection_fixture() && affine_contact_mode().empty() && (polygon_mode().empty()&&corner_uv_mode().empty()) && bake_policy_mode().empty() && procedural_mode().empty() && resolution_mode().empty() && skin_mode()!="focus" && skin_mode()!="volume" && retopo_mode().empty() && mask_mode().empty() && cut_mode().empty() ? 0
+  state->viewStateFlags = frame == 27 && spring_settings_mode().empty() && !getenv("DOME_XR_FIXTURE_FILES") && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && !selection_fixture() && affine_contact_mode().empty() && (polygon_mode().empty()&&corner_uv_mode().empty()) && bake_policy_mode().empty() && procedural_mode().empty() && resolution_mode().empty() && skin_mode()!="focus" && skin_mode()!="volume" && retopo_mode().empty() && mask_mode().empty() && cut_mode().empty() ? 0
                                       : XR_VIEW_STATE_POSITION_VALID_BIT |
                                             XR_VIEW_STATE_ORIENTATION_VALID_BIT;
   if (cap < 2)
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
     p[i].pose = {{0, 0, 0, 1},
-                 {(i ? .032f : -.032f) + (frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0), 1.6f, 0}};
+                 {(i ? .032f : -.032f) + (spring_settings_mode().empty() && frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0), 1.6f, 0}};
     p[i].fov = {-.6f, .6f, .6f, -.6f};
   }
   return XR_SUCCESS;
@@ -1053,6 +1076,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   auto a = reinterpret_cast<Action *>(p->action);
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
+  if (!spring_settings_mode().empty()) {
+    out->currentState = button && spring_settings_click();
+    out->changedSinceLastSync = button;
+    return XR_SUCCESS;
+  }
   if(retopo_history()){
     const bool hand=right(p->subactionPath);bool current=false,previous=false;
     if(hand&&a->name=="undo"){current=history_undo(frame);previous=frame&&history_undo(frame-1);count("history_undo_queries");}
@@ -1182,6 +1210,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
                 (a->name == "tip_force" && ink());
   out->isActive = active;
   out->currentState = 0;
+  if (!spring_settings_mode().empty()) return XR_SUCCESS;
   if(!affine_weight_mode().empty()){
     if(right(p->subactionPath)&&a->name=="paint_pressure"&&frame>=46&&frame<=50)out->currentState=.8f;
     return XR_SUCCESS;
@@ -1272,6 +1301,14 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
 FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
    XrActionStateVector2f *out) {
   auto a = reinterpret_cast<Action *>(p->action);
+  if (!spring_settings_mode().empty()) {
+    const int sector = spring_settings_sector();
+    const float angle = sector * 3.14159265358979323846f / 6;
+    out->isActive = XR_TRUE;
+    out->currentState = right(p->subactionPath) && a->name == "right_stick" && sector >= 0
+        ? XrVector2f{std::cos(angle), std::sin(angle)} : XrVector2f{0, 0};
+    return XR_SUCCESS;
+  }
   out->isActive = XR_TRUE;
   if(!affine_weight_mode().empty()){
     const int sector=frame==9||frame==10?8:frame==11||frame==12?10:
@@ -1624,7 +1661,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
   p->pose.orientation = {0, 0, 0, 1};
   if(!affine_contact_mode().empty()){p->pose.position=s->action?XrVector3f{right(s->hand)?0.f:-.3f,1.48f,-.85f}:XrVector3f{0,1.6f,0};return XR_SUCCESS;}
   if (s->reference == XR_REFERENCE_SPACE_TYPE_VIEW && !s->action)
-    p->pose.position = {frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0, 1.6f, 0};
+    p->pose.position = {spring_settings_mode().empty() && frame >= 38 && (cage_mode().empty()&&(mirror_mode().empty()&&expression_mode().empty())&&import_atlas_mode().empty()&&projection_mode().empty()&&rig_fit_mode().empty()) && (polygon_mode().empty()&&corner_uv_mode().empty()) && !selection_fixture() ? -.2f : 0, 1.6f, 0};
   else
     p->pose.position = {(right(s->hand) ? float((frame % 5) * .015f) : -.3f) +
                             (frame >= 38 ? -.2f : 0),

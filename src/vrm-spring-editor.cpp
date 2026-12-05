@@ -7,6 +7,7 @@
 #include "ui-conventions.hpp"
 #include "vrm-spring-data.hpp"
 #include "vrm1-spring-edit.hpp"
+#include "vrm1-spring-settings.hpp"
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Float_Input.H>
@@ -17,76 +18,11 @@
 namespace dome {
 namespace {
 using Json = nlohmann::json;
-struct Field {
-  const char *label;
-  const char *key;
-  double fallback = 0;
-  double minimum = -1e20;
-  double maximum = 1e20;
-  int component = -1;
-};
-constexpr std::array<Field, 7> joint_fields{{
-    {"Hit radius (m)", "hitRadius", 0, 0}, {"Stiffness", "stiffness", 1, 0},
-    {"Drag", "dragForce", .5, 0, 1}, {"Gravity power", "gravityPower", 0, 0},
-    {"Gravity X", "gravityDir", 0, -1e20, 1e20, 0},
-    {"Gravity Y", "gravityDir", -1, -1e20, 1e20, 1},
-    {"Gravity Z", "gravityDir", 0, -1e20, 1e20, 2},
-}};
-constexpr std::array<Field, 7> collider_fields{{
-    {"Offset X (m)", "offset", 0, -1e20, 1e20, 0},
-    {"Offset Y (m)", "offset", 0, -1e20, 1e20, 1},
-    {"Offset Z (m)", "offset", 0, -1e20, 1e20, 2}, {"Radius (m)", "radius", 0, 0},
-    {"Tail X (m)", "tail", 0, -1e20, 1e20, 0},
-    {"Tail Y (m)", "tail", 0, -1e20, 1e20, 1},
-    {"Tail Z (m)", "tail", 0, -1e20, 1e20, 2},
-}};
-struct Target {
-  std::optional<size_t> chain;
-  size_t index;
-  std::string label;
-};
-
-std::string node_label(const ImportedAsset &asset, size_t index) {
-  const auto &name = asset.nodes.at(index).name;
-  return name.empty() ? "Node " + std::to_string(index) : name + " [" + std::to_string(index) + "]";
-}
-std::vector<Target> targets(const Json &extension, const ImportedAsset &asset) {
-  std::vector<Target> out;
-  if (extension.contains("springs")) {
-    const auto &chains = extension.at("springs");
-    for (size_t i = 0; i < chains.size(); ++i) {
-      const auto &chain = chains.at(i);
-      const auto label = chain.find("name");
-      auto name = label != chain.end() && label->is_string() ? label->get<std::string>() : std::string{};
-      if (name.empty()) name = "Spring " + std::to_string(i + 1);
-      const auto &joints = chain.at("joints");
-      for (size_t j = 0; j + 1 < joints.size(); ++j)
-        out.push_back({i, j, name + " · " + node_label(asset, joints[j].at("node").get<size_t>())});
-    }
-  }
-  if (extension.contains("colliders")) {
-    const auto &colliders = extension.at("colliders");
-    for (size_t i = 0; i < colliders.size(); ++i)
-      out.push_back({{}, i, "Collider " + std::to_string(i + 1) + " · " +
-          node_label(asset, colliders[i].at("node").get<size_t>())});
-  }
-  for (auto &entry : out)
-    for (auto &ch : entry.label)
-      if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-  return out;
-}
-
-double field_value(const Json &data, const Field &field) {
-  const auto found = data.find(field.key);
-  if (found == data.end()) return field.fallback;
-  return (field.component < 0 ? *found : found->at(field.component)).get<double>();
-}
-
 class SpringDialog : public DomeDialog {
 public:
   SpringDialog(int width, int row, Json extension, const ImportedAsset &asset, bool edited)
       : DomeDialog(width, row * 9 + 12, "VRM spring settings"), draft(std::move(extension)),
-        targets_(targets(draft, asset)), target_(16, row, width - 32, std::max(16, row - dx::size - 7), "Joint or collider"),
+        targets_(detail::vrm_spring_targets(draft, asset)), target_(16, row, width - 32, std::max(16, row - dx::size - 7), "Joint or collider"),
         shape_(16, row * 2, width - 32, target_.h(), "Collider shape"),
         error_(16, row * 7 + 4, width - 32, row - 6),
         restore_(16, row * 8 + 4, (width - 56) / 3, row - 4, "Restore original"),
@@ -146,14 +82,9 @@ public:
   bool accepted = false;
 
 private:
-  Json &entry() {
-    const auto &target = targets_.at(active_);
-    if (target.chain) return draft.at("springs").at(*target.chain).at("joints").at(target.index);
-    return draft.at("colliders").at(target.index).at("shape");
-  }
-  const char *shape_key() const { return capsule_ ? "capsule" : "sphere"; }
-  bool collider() const { return !targets_[active_].chain; }
-  size_t field_count() const { return collider() && !capsule_ ? 4 : inputs_.size(); }
+  Json &entry() { return detail::vrm_spring_entry(draft, targets_.at(active_)); }
+  const char *shape_key() const { return detail::vrm_collider_shape_key(capsule_); }
+  bool collider() const { return targets_[active_].collider(); }
 
   void load() {
     auto &data = entry();
@@ -163,16 +94,16 @@ private:
       shape_.value(capsule_ ? 1 : 0);
     } else shape_.hide();
     const auto &values = collider() ? data.at(shape_key()) : data;
-    const auto &fields = collider() ? collider_fields : joint_fields;
+    const auto fields = detail::vrm_spring_fields(collider(), capsule_);
     for (size_t i = 0; i < inputs_.size(); ++i) {
       auto &input = *inputs_[i];
-      if (i >= field_count()) {
+      if (i >= fields.size()) {
         input.hide();
         continue;
       }
       input.label(fields[i].label);
       char buf[64];
-      const auto value = field_value(values, fields[i]);
+      const auto value = detail::vrm_spring_field_value(values, fields[i]);
       const auto narrowed = float(value);
       const auto result = double(narrowed) == value ? std::to_chars(buf, std::end(buf), narrowed)
                                                    : std::to_chars(buf, std::end(buf), value);
@@ -185,9 +116,9 @@ private:
   }
 
   bool store() {
-    const auto &fields = collider() ? collider_fields : joint_fields;
+    const auto fields = detail::vrm_spring_fields(collider(), capsule_);
     std::array<double, 7> values{};
-    for (size_t i = 0; i < field_count(); ++i) {
+    for (size_t i = 0; i < fields.size(); ++i) {
       const auto &field = fields[i];
       auto &input = *inputs_[i];
       std::string_view text(input.value(), input.size());
@@ -203,14 +134,8 @@ private:
       }
     }
     auto &data = collider() ? entry().at(shape_key()) : entry();
-    for (size_t i = 0; i < field_count(); ++i) {
-      const auto &field = fields[i];
-      if (inputs_[i]->value() == displayed_[i] || values[i] == field_value(data, field)) continue;
-      if (field.component < 0) data[field.key] = values[i];
-      else {
-        if (!data.contains(field.key)) data[field.key] = Json::array({0, -1, 0});
-        data[field.key][field.component] = values[i];
-      }
+    for (size_t i = 0; i < fields.size(); ++i) {
+      if (inputs_[i]->value() != displayed_[i]) detail::set_vrm_spring_field(data, fields[i], values[i]);
     }
     error_.label("");
     redraw();
@@ -233,19 +158,11 @@ private:
       shape_.value(capsule_ ? 1 : 0);
       return;
     }
-    auto &shape = entry();
-    auto parameters = std::move(shape.at(shape_key()));
-    shape.erase(shape_key());
-    if (capsule) {
-      auto tail = parameters.at("offset");
-      tail[1] = tail.at(1).get<double>() + .07;
-      parameters["tail"] = std::move(tail);
-    } else parameters.erase("tail");
-    shape[capsule ? "capsule" : "sphere"] = std::move(parameters);
+    detail::set_vrm_collider_shape(entry(), capsule);
     load();
   }
 
-  std::vector<Target> targets_;
+  std::vector<detail::SpringTarget> targets_;
   size_t active_ = 0;
   bool capsule_ = false;
   Fl_Choice target_, shape_;

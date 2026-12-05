@@ -4546,10 +4546,18 @@ Desktop structure authoring builds VRM 1.0 chains from original node paths,
 supports individual joint insertion and removal, and assigns the evaluation
 center, collider attachments, groups and memberships. Authored groups leave no
 dangling reference after deleting a collider or group. New graphs save and
-export on avatars with no original spring extension. Legacy and native XR
-authoring, creating new endpoint nodes, and cross-runtime behavior for cyclic
+export on avatars with no original spring extension. Legacy authoring, XR
+structure editing, creating new endpoint nodes, and cross-runtime behavior for cyclic
 collider dependencies remain open.
 [VRM spring structure evidence](validation/vrm1-spring-structure-20261205.json)
+
+The native OpenXR palette now stages VRM 1.0 joint and collider parameter
+edits on the original instance. The owner chooses a target and field,
+changes collider shape, and adjusts values with coarse or fine steps.
+Apply publishes one worker transaction. Cancel, stale source selection,
+focus loss and tracking loss discard the draft. Native Save and both VRM
+exports carry the accepted values. Physical headset qualification remains open.
+[XR spring settings evidence](validation/vrm1-spring-settings-xr-20261205.json)
 
 The VRoid creator uses its saved shaped skeleton and the same collider
 refit in native playback and Standard VRM export. Hardware skinning

@@ -7,7 +7,8 @@
 namespace dome {
 // Shared page registry:18 procedural,19/22 polygon,20 holding,21/23 import.
 inline constexpr int avatar_attachment_page = 33;
-inline constexpr int spatial_page_count = avatar_attachment_page + 1;
+inline constexpr int vrm_spring_settings_page = 34;
+inline constexpr int spatial_page_count = vrm_spring_settings_page + 1;
 inline constexpr int spatial_max_page=spatial_page_count-1;
 enum class DeviceKind { Controller, SpatialStylus };
 enum class SpatialCommand {
@@ -104,8 +105,13 @@ enum class SpatialCommand {
   TexturePrevious=32768, TextureNext, TexturePickFaces, TextureClearFaces, TextureCreate, TextureAssign, TextureMToon,
   BlurColorLayer=65536,
   AttachBoneBegin, AttachPreviousAvatar, AttachNextAvatar, AttachPreviousBone,
-  AttachNextBone, AttachBoneCancel, AttachBoneApply
+  AttachNextBone, AttachBoneCancel, AttachBoneApply,
+  SpringSettingsBegin, SpringPreviousTarget, SpringNextTarget, SpringPreviousField, SpringNextField,
+  SpringDecrease, SpringIncrease, SpringFine, SpringShape, SpringRevertTarget, SpringSettingsCancel, SpringSettingsApply
 };
+inline bool vrm_spring_settings_command(SpatialCommand command) {
+  return command >= SpatialCommand::SpringSettingsBegin && command <= SpatialCommand::SpringSettingsApply;
+}
 inline bool avatar_attachment_command(SpatialCommand c) {
   return c >= SpatialCommand::AttachBoneBegin && c <= SpatialCommand::AttachBoneApply;
 }
