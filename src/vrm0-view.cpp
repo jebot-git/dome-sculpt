@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm0-view.hpp"
-#include "vrm1-view-edit.hpp"
+#include <nlohmann/json.hpp>
 #include <algorithm>
 #include <numbers>
 
@@ -42,18 +42,6 @@ double curve_value(const J &curve, double t, const std::function<bool()> &cancel
   return (2*cube - 3*square + 1)*a.value + (cube - 2*square + s)*width*a.out +
          (-2*cube + 3*square)*b.value + (cube - square)*width*b.in;
 }
-}
-
-Vrm1FirstPerson vrm0_first_person(const J &first, uint32_t mesh) {
-  const auto annotations = first.find("meshAnnotations");
-  if (annotations == first.end()) return Vrm1FirstPerson::Auto;
-  const auto found = std::ranges::find_if(*annotations, [&](const J &row) { return row.at("mesh") == mesh; });
-  if (found == annotations->end()) return Vrm1FirstPerson::Auto;
-  const auto flag = found->value("firstPersonFlag", "Auto");
-  if (flag == "Both") return Vrm1FirstPerson::Both;
-  if (flag == "FirstPersonOnly") return Vrm1FirstPerson::FirstOnly;
-  if (flag == "ThirdPersonOnly") return Vrm1FirstPerson::ThirdOnly;
-  return Vrm1FirstPerson::Auto;
 }
 
 uint32_t vrm0_first_person_bone(const SourceRestGraph &graph, const J &avatar) {

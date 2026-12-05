@@ -9,7 +9,7 @@ struct HumanoidControls;
 struct SourceNodePlacement;
 struct Vrm1SpringEdit;
 struct Vrm1ConstraintEdit;
-struct Vrm1ViewEdit;
+struct VrmViewEdit;
 class NativeAffineEdit;
 struct SceneGroup {
   uint64_t id = 0, parent = 0;
@@ -20,6 +20,6 @@ struct SceneGroup {
   std::shared_ptr<const NativeAffineEdit> affine_edit{};
   std::shared_ptr<const Vrm1SpringEdit> vrm1_springs{};
   std::shared_ptr<const Vrm1ConstraintEdit> vrm1_constraints{};
-  std::shared_ptr<const Vrm1ViewEdit> vrm1_view{};
+  std::shared_ptr<const VrmViewEdit> vrm_view{};
 };
 } // namespace dome

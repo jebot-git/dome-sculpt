@@ -297,7 +297,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     if (std::ranges::find(extensions, "VRMC_springBone") == extensions.end())
       extensions.push_back("VRMC_springBone");
   }
-  const auto *instance = vrm1_export_source_instance(*source_part, origin);
+  const auto *instance = vrm_export_source_instance(*source_part, origin);
   if (instance && instance->vrm1_constraints) {
     const auto &edit = *instance->vrm1_constraints;
     require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
@@ -305,12 +305,12 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
     overlay_vrm1_constraints(*metadata_overlay, edit, options.cancelled);
   }
-  if (instance && instance->vrm1_view) {
-    const auto &edit = *instance->vrm1_view;
+  if (instance && instance->vrm_view) {
+    const auto &edit = *instance->vrm_view;
     require(edit.model->asset == origin.asset && edit.model->original_bytes == origin.original_bytes,
             "first-person and look-at edits belong to a different source");
     if (!metadata_overlay) metadata_overlay.emplace(authored_file);
-    overlay_vrm1_view(*metadata_overlay, edit);
+    overlay_vrm_view(*metadata_overlay, edit);
   }
   const auto &original = metadata_overlay ? *metadata_overlay : authored_file;
   validate_vrm1_metadata(original, options.cancelled, true);

@@ -8,7 +8,7 @@ namespace dome::detail {
 // immutable original metadata, source graph and all material authorities.
 inline bool editable_avatar_source(const SculptObject &object) {
   return object.appearance && object.appearance->asset &&
-      object.appearance->asset->avatar_version==ImportedAvatarVersion::Vrm1;
+      object.appearance->asset->avatar_version != ImportedAvatarVersion::None;
 }
 inline bool editable_avatar_view(const EditorSnapshot &frame) {
   if(!frame.state||!frame.surface||!frame.state->can_export_editable_avatar||

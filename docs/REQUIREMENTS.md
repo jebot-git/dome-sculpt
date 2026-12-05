@@ -4501,6 +4501,17 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Imported VRM 0.0 avatars expose first-person and look-at authoring in the
+DomeD universal menu and controller palette. The shared worker validates
+mesh policy IDs, the camera bone, camera offset, gaze type and all four
+ranges against the original instance. Desktop also edits the legacy curve
+keys. The new native archive retains original data and supports ordered
+Save, cold Open, exact Undo and Restore original. Standard VRM remaps mesh
+and camera references. Editable VRM embeds the selected native Scene with
+its original model and accepted settings. OpenXR curve-key authoring,
+broader legacy material expressions and physical device checks remain open.
+[Legacy avatar authoring evidence](validation/vrm0-view-edit-20261205.json)
+
 Desktop and OpenXR preview legacy VRM 0.0 first-person and third-person
 mesh policies, a mounted first-person camera and viewer-driven gaze.
 Policies follow glTF mesh identities across node instances, including
@@ -4508,9 +4519,8 @@ mixed Auto ranges hidden by the erase bone. Legacy bone gaze evaluates
 the source curve keys and their in/out tangents. Blend-shape gaze combines
 source mesh percentage binds, binary directional groups and compatible
 legacy MToon color and main texture bindings. Save and closing the preview
-preserve the original source bytes, project pose and paint. Native legacy
-metadata authoring, additional material properties and physical headset
-checks remain open.
+preserve the original source bytes, project pose and paint. Additional
+material properties and physical headset checks remain open.
 [Legacy avatar preview evidence](validation/vrm0-view-20261205.json)
 
 Desktop VRM 1.0 first-person and look-at authoring supports inherited
@@ -4534,8 +4544,8 @@ and ordered native Save stay exact. OpenXR also authors the same VRM 1.0
 mesh flags, gaze type, head-local offset and four range maps through one
 controller-owned draft. Apply is one undoable worker operation. Saving
 preserves the accepted scene while editing, and both export modes carry
-the applied settings. Broader material-expression support, VRM 0.0 gaze
-and camera authoring, and physical-headset acceptance remain open.
+the applied settings. Broader material-expression support and
+physical-headset acceptance remain open.
 [OpenXR view authoring evidence](validation/vrm1-view-xr-edit-20261205.json)
 [VRM gaze preview evidence](validation/vrm1-gaze-preview-20261205.json)
 [VRM head camera evidence](validation/vrm1-head-camera-20261205.json)

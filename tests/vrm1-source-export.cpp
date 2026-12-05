@@ -1837,10 +1837,10 @@ void view_edit(const std::filesystem::path &out) {
   const auto object = draft.source.object;
   const auto instance = detail::vrm1_spring_edit_instance(draft.scene, draft.scene.active());
   const auto model = detail::vrm_source_instance_model(draft.scene, instance);
-  check(model && model->asset->vrm1_view &&
-        *model->asset->vrm1_view == J{{"firstPerson", avatar.at("firstPerson")}, {"lookAt", avatar.at("lookAt")}},
+  check(model && model->asset->vrm_view &&
+        *model->asset->vrm_view == J{{"firstPerson", avatar.at("firstPerson")}, {"lookAt", avatar.at("lookAt")}},
         "Import authenticates original first-person and look-at data without rewriting fields");
-  const auto baseline = *model->asset->vrm1_view;
+  const auto baseline = *model->asset->vrm_view;
   auto changed = baseline;
   const auto accessory = std::ranges::find(model->asset->nodes, "Genuine rigid head accessory", &ImportedNode::name);
   check(accessory != model->asset->nodes.end(), "An independent original mesh can receive its own annotation");
@@ -1865,7 +1865,7 @@ void view_edit(const std::filesystem::path &out) {
   draft.scene.save(out / "original.dsculpt");
   const auto apply = [&](J value, AssetSource expected = {}) {
     doc.edit_scene("Edit VRM view settings", [object, value = std::move(value)](Scene &scene, const auto &stop) {
-      detail::replace_vrm1_view(scene, object, value, stop);
+      detail::replace_vrm_view(scene, object, value, stop);
     }, expected);
   };
   apply(changed, draft.source);
@@ -1874,7 +1874,7 @@ void view_edit(const std::filesystem::path &out) {
   check(ready(), "The view worker publishes before ordered Save");
   const auto edited = doc.copy_scene();
   const auto saved = edited.encode();
-  const auto &edit = edited.group(instance).vrm1_view;
+  const auto &edit = edited.group(instance).vrm_view;
   check(edit && edit->settings == changed && *edit->model->original_bytes == bytes(original_path) &&
         saved.at("payload") == original && Scene::load(accepted).encode() == saved,
         "Native Save and cold Open preserve the original source and exact edited metadata");
@@ -1906,8 +1906,8 @@ void view_edit(const std::filesystem::path &out) {
         "The native archive can store all three avatar metadata editors together");
   const auto appended = append_native_scene(draft.scene, triple);
   const auto appended_instance = detail::vrm1_spring_edit_instance(appended.scene, appended.scene.active());
-  check(appended_instance && appended_instance != instance && !appended.scene.group(instance).vrm1_view &&
-        appended.scene.group(appended_instance).vrm1_view->settings == changed &&
+  check(appended_instance && appended_instance != instance && !appended.scene.group(instance).vrm_view &&
+        appended.scene.group(appended_instance).vrm_view->settings == changed &&
         Scene::decode(appended.scene.encode()).encode() == appended.scene.encode(),
         "Append remaps the owning avatar instance without transferring its settings to another instance");
   auto duplicate = combined;
@@ -1967,7 +1967,7 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   const auto baseline = scene.encode();
   const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
   const auto model = detail::vrm_source_instance_model(scene, instance);
-  const auto &original_view = *model->asset->vrm1_view;
+  const auto &original_view = *model->asset->vrm_view;
   Document doc;
   doc.open(original_path);
   const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
@@ -2026,7 +2026,7 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   });
   check(other != scene.objects().end(), "Find a different original source mesh");
   doc.select_object(other->id);
-  check(ready() && !view() && !doc.copy_scene().group(instance).vrm1_view,
+  check(ready() && !view() && !doc.copy_scene().group(instance).vrm_view,
         "Changing source selection discards the draft without changing avatar settings");
   doc.select_object(body->id);
   check(ready(), "Return to the original body");
@@ -2037,7 +2037,7 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   check(ready() && !view(), "Apply closes the draft and completes before ordered Save");
   const auto accepted = doc.copy_scene();
   const auto encoded = accepted.encode();
-  const auto &settings = accepted.group(instance).vrm1_view->settings;
+  const auto &settings = accepted.group(instance).vrm_view->settings;
   check(settings == staged->applied({}) && encoded.at("payload") == baseline &&
         Scene::load(accepted_path).encode() == encoded &&
         settings.at("firstPerson").at("extras") == original_view.at("firstPerson").at("extras") &&
@@ -2070,7 +2070,7 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   }
 
   open(); press(7); press(11);
-  check(ready() && !doc.copy_scene().group(instance).vrm1_view->settings.contains("lookAt"),
+  check(ready() && !doc.copy_scene().group(instance).vrm_view->settings.contains("lookAt"),
         "The controller can remove an optional look-at record");
   open(); press(7);
   press(1); press(5); press(8);
@@ -2079,14 +2079,14 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   press(5); press(1); press(4); press(8);
   press(11);
   check(ready(), "From absent look-at, the XR editor can author all remaining range maps");
-  const auto rebuilt = doc.copy_scene().group(instance).vrm1_view->settings.at("lookAt");
+  const auto rebuilt = doc.copy_scene().group(instance).vrm_view->settings.at("lookAt");
   check(rebuilt.at("offsetFromHeadBone") == J::array({.01, .06, 0}) &&
         rebuilt.at("rangeMapHorizontalInner") == J{{"inputMaxValue", 95}} &&
         rebuilt.at("rangeMapVerticalUp") == J{{"inputMaxValue", 95}} &&
         rebuilt.at("rangeMapVerticalDown") == J{{"outputScale", 9}},
         "New numeric fields inherit VRM defaults and can individually return to default");
   open(); press(9); press(11);
-  check(ready() && !doc.copy_scene().group(instance).vrm1_view && doc.copy_scene().encode() == baseline,
+  check(ready() && !doc.copy_scene().group(instance).vrm_view && doc.copy_scene().encode() == baseline,
         "Restore original removes the edit and recovers the exact imported view settings");
 }
 
@@ -2193,9 +2193,9 @@ void visibility_preview(const std::filesystem::path &out) {
   auto revised = doc.copy_scene();
   const auto instance = detail::vrm1_spring_edit_instance(revised, revised.object(automatic));
   const auto model = detail::vrm_source_instance_model(revised, instance);
-  auto view = detail::effective_vrm1_view(revised.group(instance), model);
+  auto view = detail::effective_vrm_view(revised.group(instance), model);
   detail::set_vrm1_first_person(view, 1, detail::Vrm1FirstPerson::ThirdOnly);
-  detail::replace_vrm1_view(revised, automatic, view);
+  detail::replace_vrm_view(revised, automatic, view);
   const auto appended = append_native_scene(doc.copy_scene(), revised);
   const auto edited_body = appended.scene.active().id;
   doc.replace(appended.scene);
@@ -2327,9 +2327,9 @@ void head_camera(const std::filesystem::path &out) {
         "Leaving head camera consumes a simultaneous Undo and restores editing");
   doc.edit_scene("Author constrained head camera", [rig, instance, head, hips](Scene &work, const auto &stop) {
     const auto model = detail::vrm_source_instance_model(work, instance);
-    auto settings = detail::effective_vrm1_view(work.group(instance), model);
+    auto settings = detail::effective_vrm_view(work.group(instance), model);
     settings["lookAt"]["offsetFromHeadBone"] = {.12,.02,-.03};
-    detail::replace_vrm1_view(work, rig, settings, stop);
+    detail::replace_vrm_view(work, rig, settings, stop);
     auto constraints = model->asset->vrm_constraints;
     constraints.push_back({head,hips,ImportedVrmConstraint::Kind::Rotation});
     detail::replace_vrm1_constraints(work, rig, constraints, stop);

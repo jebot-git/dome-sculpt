@@ -3625,6 +3625,9 @@ if(BUILD_TESTING)
   add_test(NAME vrm0-view COMMAND dome-sculpt-vrm0-view-test
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view)
   set_tests_properties(vrm0-view PROPERTIES FIXTURES_SETUP vrm0-view-scene TIMEOUT 150)
+  add_test(NAME vrm0-view-edit COMMAND dome-sculpt-vrm0-view-test --authoring
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit)
+  set_tests_properties(vrm0-view-edit PROPERTIES FIXTURES_SETUP vrm0-authoring-scene TIMEOUT 180)
   add_test(NAME vrm1-constraint-preview COMMAND dome-sculpt-vrm1-source-export-test --constraint-preview ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview)
   set_tests_properties(vrm1-constraint-preview PROPERTIES FIXTURES_SETUP vrm1-constraint-scene)
   add_test(NAME vrm1-constraint-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-edit
@@ -3652,6 +3655,12 @@ if(BUILD_TESTING)
       ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-xr-edit/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-edit-openxr
       view ${CMAKE_CURRENT_BINARY_DIR}/vrm1-view-xr-edit/accepted.dsculpt)
     set_tests_properties(vrm1-view-edit-openxr PROPERTIES FIXTURES_REQUIRED vrm1-view-xr-scene TIMEOUT 280)
+    add_test(NAME vrm0-view-edit-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-spring-settings-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime> $<TARGET_FILE:dome-sculpt-vrm0-view-test>
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit/xr-original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit-openxr
+      legacy-view ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit/xr-controller-applied.dsculpt)
+    set_tests_properties(vrm0-view-edit-openxr PROPERTIES FIXTURES_REQUIRED vrm0-authoring-scene TIMEOUT 280)
     add_test(NAME vrm1-visibility-preview-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-visibility-xr.py $<TARGET_FILE:dome-sculpt>
       $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-visibility-preview/original.dsculpt

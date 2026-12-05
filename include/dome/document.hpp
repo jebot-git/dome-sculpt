@@ -204,6 +204,7 @@ struct EditorState {
   bool avatar_read_only() const { return spring_preview_instance || vrm_visibility_instance || vrm_gaze; }
   bool can_edit_vrm1_springs = false;
   bool can_edit_vrm1_spring_structure = false;
+  bool can_edit_vrm_view = false;
   uint64_t spring_preview_instance = 0;
   std::shared_ptr<const detail::VrmSpringSettingsView> vrm_spring_settings;
   std::shared_ptr<const detail::VrmSpringStructureView> vrm_spring_structure;

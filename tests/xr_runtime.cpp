@@ -145,13 +145,20 @@ bool vrm_authoring_fixture() {
 }
 constexpr std::array<int, 24> vrm_view_sectors{
     9, 9, 2, 2, 0, 7, 1, 4, 8, 6, 6, 1, 5, 1, 6, 4, 8, 3, 5, 1, 4, 8, 10, 11};
+constexpr std::array<int, 19> legacy_view_sectors{
+    9, 9, 2, 2, 0, 7, 8, 7, 6, 5, 8, 1, 5, 8, 3, 5, 8, 10, 11};
+bool legacy_view_fixture() { return vrm_view_settings_mode().starts_with("legacy-"); }
 bool vrm_view_settings_click() {
-  return frame == 8 || (frame >= 14 && frame <= 152 && (frame - 14) % 6 == 0);
+  const auto last = legacy_view_fixture() ? 122 : 152;
+  return frame == 8 || (frame >= 14 && frame <= last && (frame - 14) % 6 == 0);
 }
 int vrm_view_settings_sector() {
-  if (frame < 12 || frame > 152 || (frame - 12) % 6 > 2) return -1;
-  if (vrm_view_settings_mode() == "cancel" && frame >= 150) return 8;
-  return vrm_view_sectors.at((frame - 12) / 6);
+  const bool legacy = legacy_view_fixture();
+  const auto last = legacy ? 122 : 152;
+  if (frame < 12 || frame > last || (frame - 12) % 6 > 2) return -1;
+  if (vrm_view_settings_mode().ends_with("cancel") && frame >= last - 2) return 8;
+  const auto index = (frame - 12) / 6;
+  return legacy ? legacy_view_sectors.at(index) : vrm_view_sectors.at(index);
 }
 constexpr std::array<int, 11> spring_settings_sectors{9, 9, 6, 3, 3, 5, 6, 5, 1, 7, 11};
 bool spring_settings_click() {
@@ -582,7 +589,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
   const bool head_camera_frame = head_camera_fixture() &&
       (frame == 6 || frame == 32 || frame == 43 || frame == 51 || frame == 82);
   const bool gaze_frame = gaze_fixture() && (frame == 6 || frame == 39 || frame == 48 || frame == 54 || frame == 89);
-  const bool view_settings_frame = !vrm_view_settings_mode().empty() && (frame == 6 || frame == 36 || frame == 137 || frame == 160);
+  const bool view_settings_frame = !vrm_view_settings_mode().empty() && (frame == 6 || frame == 36 ||
+      (legacy_view_fixture() ? (frame == 113 || frame == 132) : (frame == 137 || frame == 160)));
   if (spring_settings_frame || spring_structure_frame || constraint_frame || visibility_frame ||
       head_camera_frame || gaze_frame || view_settings_frame) {
     size_t opaque = 0, witness_pixels = 0, witness_x = 0;

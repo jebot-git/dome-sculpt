@@ -6,6 +6,7 @@
 #include "vrm1-metadata.hpp"
 #include "vrm-spring-data.hpp"
 #include "vrm0-spring.hpp"
+#include "vrm0-view.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 #include <cctype>
@@ -767,7 +768,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   ImportedAvatarVersion avatar_version = ImportedAvatarVersion::None;
   std::vector<ImportedVrmConstraint> vrm_constraints;
   std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
-  std::shared_ptr<const nlohmann::json> vrm1_view;
+  std::shared_ptr<const nlohmann::json> vrm_view;
   std::optional<nlohmann::json> legacy_springs;
   if (d.extensions_required_count) {
     if (!o.allow_vrm_metadata || o.mode != ImportMode::PreserveGltf)
@@ -800,7 +801,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
       throw std::invalid_argument(
           "Required VRM metadata requires exact VRM1.0 source authority");
     bool typed = false;
-    detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm1_view);
+    detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm_view);
     avatar_version = ImportedAvatarVersion::Vrm1;
     if (source.contains("materials"))
       for (const auto &material : source.at("materials")) {
@@ -854,7 +855,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
           return true;
         });
     if (source.at("extensions").contains("VRMC_vrm")) {
-      detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm1_view);
+      detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm_view);
       avatar_version = ImportedAvatarVersion::Vrm1;
     } else if (source.at("extensions").contains("VRM")) {
       auto &vrm = source.at("extensions").at("VRM");
@@ -862,6 +863,8 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
                           d.meshes_count, d.textures_count, d.materials_count);
       avatar_version = ImportedAvatarVersion::Vrm0;
       legacy_springs = std::move(vrm.at("secondaryAnimation"));
+      vrm_view = std::make_shared<const nlohmann::json>(nlohmann::json{
+          {"firstPerson", std::move(vrm.at("firstPerson"))}});
     }
   }
   if (d.nodes_count > 100000 || d.meshes_count > 65536 ||
@@ -954,7 +957,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   out.avatar_version=avatar_version;
   b.take(vrm_constraints.capacity() * sizeof(ImportedVrmConstraint));
   out.vrm_constraints = std::move(vrm_constraints);
-  out.vrm1_view = std::move(vrm1_view);
+  out.vrm_view = std::move(vrm_view);
   bool legacy_hint = false;
   if (o.allow_legacy_vrm_skin_hint) {
     if (o.mode != ImportMode::PreserveGltf)
@@ -978,6 +981,18 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
         });
         legacy_hint =
             vrm.is_object() && vrm.value("specVersion", std::string{}) == "0.0";
+        if (legacy_hint && vrm.contains("firstPerson")) {
+          try {
+            detail::validate_vrm0_first_person(vrm.at("firstPerson"), d.nodes_count, d.meshes_count, o.cancelled);
+            out.vrm_view = std::make_shared<const nlohmann::json>(nlohmann::json{
+                {"firstPerson", std::move(vrm.at("firstPerson"))}});
+            out.avatar_version = ImportedAvatarVersion::Vrm0;
+          } catch (const std::invalid_argument &) {
+            out.warnings.push_back("Stored VRM0 first-person metadata is invalid for native editing or preview");
+          } catch (const nlohmann::json::exception &) {
+            out.warnings.push_back("Stored VRM0 first-person metadata is invalid for native editing or preview");
+          }
+        }
         if (legacy_hint && vrm.contains("secondaryAnimation")) {
           // Old creator archives can preserve an incomplete VRM0 extension.
           // Authorize playback independently from unrelated avatar fields.

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
+#include "dome/native-authoring.hpp"
+#include "dome/vrm.hpp"
+#include "emission-export.hpp"
 #include "vrm-derivative-fixture.hpp"
 #include "vrm0-view.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "vrm1-view-edit.hpp"
+#include "vrm1-view-xr.hpp"
 
 #include <iostream>
 #include <numbers>
@@ -265,11 +270,174 @@ void blend_view(Source &source, const std::filesystem::path &out, uint32_t dupli
         positions_match(*doc.frame().surface,*initial),
         "Save and stopping preserve the original expressions, mesh and paint exactly");
 }
+
+void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
+  auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
+  first["extras"] = {{"owner", "Original camera settings"}};
+  first["meshAnnotations"][0]["extras"] = {{"owner", "Shared face mesh"}};
+  first["lookAtHorizontalOuter"]["extras"] = {{"owner", "Curve author"}};
+  auto imported = source.import(out / "source.vrm");
+  const auto selected = std::ranges::find_if(imported.scene.objects(),[&](const auto &o) {
+    return o.appearance && o.appearance->source_node == int(duplicate);
+  });
+  check(selected != imported.scene.objects().end(),"The legacy fixture has a reused mesh on a different node ID");
+  const auto object = selected->id;
+  imported.scene.select(object);
+  const auto instance = detail::vrm_view_edit_instance(imported.scene,imported.scene.active());
+  const auto asset = selected->appearance->asset;
+  const auto original_settings = *asset->vrm_view;
+  check(instance && original_settings.at("firstPerson") == first,
+        "Import retains the authenticated legacy view settings on the source instance");
+  // Keep the source graph for XR picking and metadata. One visible part makes
+  // the stereo palette comparison independent of overlapping avatar surfaces.
+  const auto save_replay = [&](Scene scene, const char *name) {
+    for (const auto &part : scene.objects())
+      if (part.appearance && part.id != object) scene.object(part.id).visible = false;
+    scene.save(out / name);
+  };
+  save_replay(imported.scene.snapshot(),"xr-original.dsculpt");
+  Document doc;
+  doc.replace(std::move(imported.scene));
+  ready(doc,"Publish the legacy edit fixture");
+  const auto clean = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  doc.save_async(out / "original.dsculpt").get();
+  check(doc.frame().state->can_edit_vrm_view && !doc.frame().state->can_edit_vrm1_spring_structure,
+        "Legacy view authoring has its own capability and does not enable the VRM 1.0 spring editor");
+
+  SpatialFrame frame;
+  frame.focused = frame.head_valid = true;
+  frame.head.position = {0,1.6f,0};
+  auto &hand = frame.hands[1];
+  hand.tracked.valid = true;
+  hand.tracked.grip.position = {0,1.48f,-.5f};
+  const auto send = [&](float x = 0, float y = 0, bool clicked = false) {
+    ++frame.sequence;
+    frame.time += .05;
+    hand.x = x;
+    hand.y = y;
+    hand.joystick = clicked;
+    doc.submit(frame);
+    if (!doc.wait_input()) throw std::runtime_error("Legacy view controller timed out");
+  };
+  const auto press = [&](int sector) {
+    const auto angle = sector * std::numbers::pi_v<float> / 6;
+    send(std::cos(angle),std::sin(angle));
+    send(std::cos(angle),std::sin(angle),true);
+    send();
+  };
+  const auto begin = [&] {
+    send(); send(0,0,true); send(); press(9); press(9); press(2); press(2);
+    check(doc.frame().state->vrm_view_settings && doc.frame().state->vrm_view_settings->legacy(),
+          "The real shared OpenXR menu opens a controller draft for legacy VRM");
+  };
+  const auto stage_controller = [&] {
+    press(0);
+    const auto view = doc.frame().state->vrm_view_settings;
+    check(view->meshes->size() == asset->meshes.size() && view->visibility() == detail::Vrm1FirstPerson::ThirdOnly,
+          "The selected clone starts on its shared source mesh policy");
+    press(7); press(8);
+    press(7); press(6); press(5); press(8);
+    press(1); press(5); press(8);
+    press(3); press(5); press(8);
+  };
+  begin(); stage_controller();
+  const auto staged = doc.frame().state->vrm_view_settings;
+  const auto staged_settings = staged->applied({});
+  const auto &staged_first = staged_settings.at("firstPerson");
+  check(staged_first.at("firstPersonBone") == left &&
+        near(staged_first.at("firstPersonBoneOffset").at("x").get<double>(),.021) &&
+        staged_first.at("lookAtHorizontalOuter").at("xRange") == 91 &&
+        staged_first.at("lookAtHorizontalOuter").at("curve") == first.at("lookAtHorizontalOuter").at("curve"),
+        "Controller changes the camera anchor, offset and range while retaining the original curve");
+  press(10);
+  doc.save_async(out / "during-draft.dsculpt").get();
+  check(doc.frame().state->vrm_view_settings == staged &&
+        bytes(out / "original.dsculpt") == bytes(out / "during-draft.dsculpt"),
+        "Save during the legacy controller draft preserves the original project and open draft");
+  press(8);
+  check(!doc.frame().state->vrm_view_settings && !doc.copy_scene().group(instance).vrm_view,
+        "Controller Cancel discards the legacy draft");
+  begin(); stage_controller(); press(11);
+  doc.save_async(out / "controller-applied.dsculpt").get();
+  const auto applied = doc.copy_scene();
+  save_replay(applied.snapshot(),"xr-controller-applied.dsculpt");
+  check(clean() && applied.group(instance).vrm_view && applied.group(instance).vrm_view->settings == staged_settings &&
+        doc.undo() && clean() && !doc.copy_scene().group(instance).vrm_view &&
+        doc.redo() && clean() && doc.copy_scene().group(instance).vrm_view->settings == staged_settings,
+        "Controller Apply publishes one exact legacy Undo and Redo step");
+
+  auto edited = staged_settings;
+  auto &change = edited.at("firstPerson");
+  change["lookAtHorizontalOuter"]["curve"] = {0,0,0,1,1,1,1,0};
+  change["lookAtHorizontalOuter"]["yRange"] = 23.0;
+  detail::set_vrm_view_visibility(edited,*asset,body,detail::Vrm1FirstPerson::ThirdOnly);
+  const auto apply = [&](J value) {
+    doc.edit_scene("Edit legacy view settings",[object,value = std::move(value)](Scene &scene,const auto &stop) {
+      detail::replace_vrm_view(scene,object,value,stop);
+    });
+  };
+  apply(edited);
+  doc.save_async(out / "edited.dsculpt").get();
+  check(clean(),"Legacy metadata worker publishes before ordered Save");
+  const auto reopened = Scene::load(out / "edited.dsculpt");
+  const auto &accepted = reopened.group(instance).vrm_view;
+  check(accepted && accepted->settings == edited && bytes(out / "source.vrm") == *accepted->model->original_bytes &&
+        accepted->settings.at("firstPerson").at("extras") == first.at("extras"),
+        "Cold Open restores the exact authored settings and original imported container");
+  auto invalid = edited;
+  invalid["firstPerson"]["lookAtHorizontalOuter"]["curve"] = {0,0,1};
+  apply(std::move(invalid));
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().group(instance).vrm_view->settings == edited,
+        "An incomplete curve key cannot change the accepted project");
+  doc.replace(reopened);
+  ready(doc,"Open the accepted legacy project for preview and export");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  ready(doc,"Mount the edited camera");
+  const auto posed = detail::source_rest_pose(detail::capture_source_rest_graph(reopened,object));
+  const auto offset = change.at("firstPersonBoneOffset");
+  const auto anchor = AffineTransform(posed.world.at(left)).point({offset.at("x"),offset.at("y"),-offset.at("z").get<double>()});
+  const auto preview = doc.frame();
+  const auto *camera = preview.head_camera();
+  check(camera && near(camera->position.x,anchor[0]) && near(camera->position.y,anchor[1]) && near(camera->position.z,anchor[2]) &&
+        corners(*preview.surface,body).first == 0 && corners(*preview.surface,face).first > 0 && corners(*preview.surface,duplicate).first > 0,
+        "Preview uses the accepted legacy camera and mesh policies across both original node instances");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  ready(doc,"Return to authored presentation for export");
+  std::vector<uint64_t> ids;
+  for (const auto &part : reopened.preview_surfaces()) ids.push_back(part.id);
+  const auto expected = detail::emission_export_subset(reopened,ids);
+  for (const auto format : {AssetExportFormat::Avatar,AssetExportFormat::EditableAvatar256}) {
+    const bool editable = format != AssetExportFormat::Avatar;
+    const auto target = out / (editable ? "edited-editable.vrm" : "edited.vrm");
+    doc.export_asset(target,format).get();
+    const auto portable_bytes = bytes(target);
+    const Source portable(portable_bytes);
+    const auto &json = portable.json;
+    const auto &avatar = json.at("extensions").at("VRM");
+    const auto &view = avatar.at("firstPerson");
+    const auto &annotations = view.at("meshAnnotations");
+    check(view.at("lookAtHorizontalOuter") == change.at("lookAtHorizontalOuter") && view.at("extras") == first.at("extras") &&
+          json.at("nodes").at(view.at("firstPersonBone").get<size_t>()).at("name") == asset->nodes.at(left).name &&
+          std::ranges::count_if(annotations,[](const auto &row) { return row.at("firstPersonFlag") == "FirstPersonOnly"; }) > 1 &&
+          std::ranges::any_of(annotations,[](const auto &row) { return row.at("firstPersonFlag") == "ThirdPersonOnly"; }),
+          "VRM export remaps the camera and split mesh flags and preserves the authored curves and extension data");
+    if (editable) {
+      const auto native = extract_native_authoring(portable_bytes);
+      check(native && native->encode() == expected.encode(),"Editable VRM 0.0 restores the exact selected native avatar subset");
+    }
+  }
+  apply(original_settings);
+  doc.save_async(out / "restored.dsculpt").get();
+  check(clean() && !doc.copy_scene().group(instance).vrm_view &&
+        bytes(out / "original.dsculpt") == bytes(out / "restored.dsculpt"),
+        "Restore original removes the legacy archive envelope and reproduces the original project");
+}
 }
 
 int main(int argc, char **argv) try {
-  if (argc != 3) throw std::runtime_error("Expected a CC0 VRoid base and an output directory");
-  Source source(bytes(argv[1]));
+  const bool authoring = argc == 4 && std::string_view(argv[1]) == "--authoring";
+  if (argc != (authoring ? 4 : 3)) throw std::runtime_error("Expected a CC0 VRoid base and an output directory");
+  Source source(bytes(argv[authoring ? 2 : 1]));
   auto &nodes = source.json.at("nodes");
   const auto duplicate = uint32_t(nodes.size());
   auto clone = nodes.at(face);
@@ -283,8 +451,11 @@ int main(int argc, char **argv) try {
   first["lookAtHorizontalOuter"] = {{"xRange",90},{"yRange",40},{"curve",{0,0,0,0,1,1,2,0}}};
   first["lookAtVerticalUp"] = {{"xRange",30},{"yRange",12}};
   first["lookAtVerticalDown"] = {{"xRange",30},{"yRange",18}};
-  bone_view(source,argv[2],duplicate);
-  blend_view(source,argv[2],duplicate);
+  if (authoring) author_view(source,argv[3],duplicate);
+  else {
+    bone_view(source,argv[2],duplicate);
+    blend_view(source,argv[2],duplicate);
+  }
   return 0;
 } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';

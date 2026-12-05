@@ -20,6 +20,7 @@ struct VrmLookAtSettings {
   bool present = false;
   Type type = Type::Default;
   std::optional<std::array<double, 3>> offset;
+  std::optional<int> camera_node;
   std::array<Range, 4> ranges;
   bool operator==(const VrmLookAtSettings &) const = default;
 };
@@ -38,6 +39,7 @@ struct VrmViewSettingsView {
   std::map<uint32_t, Vrm1FirstPerson> visibility_edits;
 
   const nlohmann::json &base() const;
+  bool legacy() const;
   Vrm1FirstPerson visibility() const;
   void update_base_visibility();
   bool modified() const;
@@ -48,6 +50,6 @@ struct VrmViewSettingsView {
   nlohmann::json applied(const std::function<bool()> &cancelled) const;
 };
 
-VrmLookAtSettings read_vrm_look_at(const nlohmann::json &view);
+VrmLookAtSettings read_vrm_look_at(const nlohmann::json &view, bool legacy = false);
 }
 }

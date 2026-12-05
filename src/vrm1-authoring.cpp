@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-authoring.hpp"
 #include "dome/vrm-authoring.hpp"
+#include "vrm0-export.hpp"
 #include "vrm1-export.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm-source-graph.hpp"
@@ -217,6 +218,9 @@ VrmExportReport export_vrm_authoring(const NativeAuthoringExport &owner,
   charge(mesh.positions.size()+mesh.normals.size(),sizeof(Vec3)*2);charge(mesh.indices.size(),sizeof(uint32_t)*2);charge(mesh.uv.size(),sizeof(std::array<float,2>)*2);
  }
  auto capture=detail::NativeAuthoringCapture::create(owner,options.cancelled,policy);
+ const auto original=std::ranges::find_if(capture->originals(),[](const auto &part){return bool(part.appearance);});
+ if(original!=capture->originals().end()&&original->appearance->asset->avatar_version==ImportedAvatarVersion::Vrm0)
+  return detail::export_vrm0_authoring(*capture,path,options);
  auto compiled=detail::compile_vrm1_authoring(std::move(capture),policy,options.max_output_bytes,options.cancelled);
  return detail::export_vrm1_authoring(*compiled,path,options);
 }

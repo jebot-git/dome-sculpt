@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm1-view-xr.hpp"
 #include "dome/import.hpp"
+#include "vrm0-view.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-view-edit.hpp"
 #include <algorithm>
@@ -31,8 +32,11 @@ std::optional<double> range_field(const VrmViewSettingsView &view) {
 }
 
 double field_value(const VrmViewSettingsView &view) {
-  if (view.range < 0) return view.look.offset.value_or(vrm1_default_head_offset).at(view.field);
-  return range_field(view).value_or(view.field == 0 ? 90.0 : view.look.type == Type::Expression ? 1.0 : 10.0);
+  if (view.range < 0) {
+    if (view.field == 3) return view.look.camera_node.value_or(-1);
+    return view.look.offset.value_or(view.legacy() ? std::array<double,3>{} : vrm1_default_head_offset).at(view.field);
+  }
+  return range_field(view).value_or(view.field == 0 ? 90.0 : !view.legacy() && view.look.type == Type::Expression ? 1.0 : 10.0);
 }
 
 double step(const VrmViewSettingsView &view) {
@@ -43,6 +47,10 @@ double step(const VrmViewSettingsView &view) {
 }
 
 double adjusted(const VrmViewSettingsView &view, bool increase) {
+  if (view.range < 0 && view.field == 3) {
+    const auto stride = view.fine ? 1 : 10;
+    return std::clamp(int(field_value(view)) + (increase ? stride : -stride), -1, int(view.asset->nodes.size()) - 1);
+  }
   const bool angle = view.range >= 0 && view.field == 0;
   const auto value = field_value(view);
   const auto change = step(view);
@@ -55,25 +63,33 @@ void set_optional(J &object, const char *key, std::optional<double> value) {
 }
 }
 
-VrmLookAtSettings read_vrm_look_at(const J &view) {
+VrmLookAtSettings read_vrm_look_at(const J &view, bool legacy) {
   VrmLookAtSettings result;
-  const auto found = view.find("lookAt");
+  const auto found = view.find(legacy ? "firstPerson" : "lookAt");
   if (found == view.end()) return result;
   result.present = true;
   const auto &look = *found;
-  const auto type = look.value("type", "");
-  result.type = type == "bone" ? Type::Bone : type == "expression" ? Type::Expression : Type::Default;
-  if (look.contains("offsetFromHeadBone")) result.offset = look.at("offsetFromHeadBone").get<std::array<double, 3>>();
+  const auto type = look.value(legacy ? "lookAtTypeName" : "type", "");
+  result.type = type == (legacy ? "Bone" : "bone") ? Type::Bone :
+                type == (legacy ? "BlendShape" : "expression") ? Type::Expression : Type::Default;
+  if (legacy) {
+    if (const auto offset = look.find("firstPersonBoneOffset"); offset != look.end())
+      result.offset = std::array{offset->value("x",0.0), offset->value("y",0.0), offset->value("z",0.0)};
+    if (look.contains("firstPersonBone")) result.camera_node = look.at("firstPersonBone").get<int>();
+  } else if (look.contains("offsetFromHeadBone")) result.offset = look.at("offsetFromHeadBone").get<std::array<double, 3>>();
   for (size_t i = 0; i < result.ranges.size(); ++i) {
-    const auto range = look.find(vrm1_look_at_ranges[i]);
+    const auto range = look.find(legacy ? vrm0_look_at_ranges[i] : vrm1_look_at_ranges[i]);
     if (range == look.end()) continue;
-    if (range->contains("inputMaxValue")) result.ranges[i].input = range->at("inputMaxValue").get<double>();
-    if (range->contains("outputScale")) result.ranges[i].output = range->at("outputScale").get<double>();
+    const auto *input = legacy ? "xRange" : "inputMaxValue";
+    const auto *output = legacy ? "yRange" : "outputScale";
+    if (range->contains(input)) result.ranges[i].input = range->at(input).get<double>();
+    if (range->contains(output)) result.ranges[i].output = range->at(output).get<double>();
   }
   return result;
 }
 
-const J &VrmViewSettingsView::base() const { return restored ? *asset->vrm1_view : *initial; }
+const J &VrmViewSettingsView::base() const { return restored ? *asset->vrm_view : *initial; }
+bool VrmViewSettingsView::legacy() const { return asset->avatar_version == ImportedAvatarVersion::Vrm0; }
 
 Vrm1FirstPerson VrmViewSettingsView::visibility() const {
   const auto node = meshes->at(mesh);
@@ -82,11 +98,11 @@ Vrm1FirstPerson VrmViewSettingsView::visibility() const {
 }
 
 void VrmViewSettingsView::update_base_visibility() {
-  if (!meshes->empty()) base_visibility = vrm1_first_person(base(), meshes->at(mesh));
+  if (!meshes->empty()) base_visibility = vrm_view_visibility(base(), *asset, meshes->at(mesh));
 }
 
 bool VrmViewSettingsView::modified() const {
-  return (restored && initial != asset->vrm1_view) ||
+  return (restored && initial != asset->vrm_view) ||
       !visibility_edits.empty() || look_changed(original_look, look);
 }
 
@@ -96,9 +112,9 @@ bool VrmViewSettingsView::enabled(C command) const {
   if (command == C::VrmViewCancel) return true;
   if (page == vrm_view_settings_page) {
     if (command == C::VrmViewMesh) return !meshes->empty();
-    if (command == C::VrmViewToggle) return true;
+    if (command == C::VrmViewToggle) return !legacy() || !asset->nodes.empty();
     if (command == C::VrmViewRestore)
-      return (!restored && initial != asset->vrm1_view) ||
+      return (!restored && initial != asset->vrm_view) ||
           !visibility_edits.empty() || look_changed(original_look, look);
     return look.present && command >= C::VrmViewOffset && command <= C::VrmViewType;
   }
@@ -107,7 +123,8 @@ bool VrmViewSettingsView::enabled(C command) const {
     if (const auto desired = policy(command)) return *desired != visibility();
     return meshes->size() > 1 && command >= C::VrmViewPreviousMesh && command <= C::VrmViewLaterMesh;
   }
-  if (command == C::VrmViewDefaultField) return range < 0 ? bool(look.offset) : bool(range_field(*this));
+  if (command == C::VrmViewDefaultField)
+    return range < 0 ? (field == 3 ? look.camera_node.has_value() : look.offset.has_value()) : bool(range_field(*this));
   if (command == C::VrmViewDecrease || command == C::VrmViewIncrease)
     return adjusted(*this, command == C::VrmViewIncrease) != field_value(*this);
   return command == C::VrmViewFine || command == C::VrmViewPreviousField || command == C::VrmViewNextField;
@@ -139,12 +156,15 @@ void VrmViewSettingsView::act(C command) {
     update_base_visibility();
     break;
   case C::VrmViewPreviousField: case C::VrmViewNextField:
-    field = cycle(field, range < 0 ? 3 : 2, command == C::VrmViewNextField);
+    field = cycle(field, range < 0 ? (legacy() ? 4 : 3) : 2, command == C::VrmViewNextField);
     break;
   case C::VrmViewIncrease: case C::VrmViewDecrease: {
     const auto value = adjusted(*this, command == C::VrmViewIncrease);
-    if (range < 0) {
-      auto point = look.offset.value_or(vrm1_default_head_offset);
+    if (range < 0 && field == 3) {
+      if (value < 0) look.camera_node.reset();
+      else look.camera_node = int(value);
+    } else if (range < 0) {
+      auto point = look.offset.value_or(legacy() ? std::array<double,3>{} : vrm1_default_head_offset);
       point.at(field) = value;
       look.offset = point;
     } else {
@@ -154,19 +174,28 @@ void VrmViewSettingsView::act(C command) {
     break;
   }
   case C::VrmViewDefaultField:
-    if (range < 0) look.offset.reset();
+    if (range < 0) {
+      if (field == 3) look.camera_node.reset();
+      else look.offset.reset();
+    }
     else {
       auto &map = look.ranges.at(size_t(range));
       (field == 0 ? map.input : map.output).reset();
     }
     break;
   case C::VrmViewFine: fine = !fine; break;
-  case C::VrmViewToggle: look.present = !look.present; break;
+  case C::VrmViewToggle:
+    if (legacy()) {
+      range = -1;
+      field = 3;
+      page = vrm_view_numbers_page;
+    } else look.present = !look.present;
+    break;
   case C::VrmViewType: look.type = Type((int(look.type) + 1) % type_labels.size()); break;
   case C::VrmViewRestore:
     restored = true;
     visibility_edits.clear();
-    original_look = look = read_vrm_look_at(base());
+    original_look = look = read_vrm_look_at(base(), legacy());
     update_base_visibility();
     break;
   default: break;
@@ -175,7 +204,7 @@ void VrmViewSettingsView::act(C command) {
 
 std::optional<bool> VrmViewSettingsView::marked(C command) const {
   if (command == C::VrmViewFine) return fine;
-  if (command == C::VrmViewToggle) return look.present;
+  if (command == C::VrmViewToggle && !legacy()) return look.present;
   if (const auto desired = policy(command)) return *desired == visibility();
   return {};
 }
@@ -183,20 +212,27 @@ std::optional<bool> VrmViewSettingsView::marked(C command) const {
 std::array<std::string, 3> VrmViewSettingsView::display() const {
   const std::string draft = modified() ? "Draft edited" : "No pending edits";
   if (page == vrm_view_settings_page) {
-    return {"First-person and look-at", look.present ? type_labels.at(size_t(look.type)) : "Look-at disabled", draft};
+    return {"First-person and look-at", legacy() && look.type == Type::Expression ? "Blend shape" :
+            look.present ? type_labels.at(size_t(look.type)) : "Look-at disabled", draft};
   }
   if (page == vrm_view_mesh_page) {
     const auto node = meshes->at(mesh);
     const auto &name = asset->nodes.at(node).name;
-    return {(name.empty() ? std::string("Source node") : name) + " [" + std::to_string(node) + "]",
+    return {(name.empty() ? std::string(legacy() ? "Source mesh" : "Source node") : name) +
+            " [" + std::to_string(vrm_view_mesh_key(*asset,node)) + "]",
             visibility_labels.at(size_t(visibility())),
             std::to_string(mesh + 1) + " / " + std::to_string(meshes->size()) + "  ·  " + draft};
+  }
+  if (range < 0 && field == 3) {
+    const auto node = look.camera_node.value_or(-1);
+    return {"Head camera", node < 0 ? "Humanoid head" :
+        asset->nodes.at(size_t(node)).name + " [" + std::to_string(node) + "]", draft};
   }
   char value[48];
   std::snprintf(value, sizeof(value), "%.9g", field_value(*this));
   const bool has_value = range < 0 ? bool(look.offset) : bool(range_field(*this));
   const auto label = range < 0 ? offset_labels.at(field) : field == 0 ? "Input limit (degrees)" : "Output scale";
-  return {range < 0 ? "Head offset" : range_labels.at(size_t(range)),
+  return {range < 0 ? (legacy() ? "VRM 0.0 camera offset" : "Head offset") : range_labels.at(size_t(range)),
           std::string(label) + "  " + value + (has_value ? "" : " (default)"), draft};
 }
 
@@ -204,9 +240,40 @@ J VrmViewSettingsView::applied(const std::function<bool()> &cancelled) const {
   auto result = base();
   for (const auto &[node, value] : visibility_edits) {
     if (cancelled && cancelled()) throw std::runtime_error("VRM view authoring cancelled");
-    set_vrm1_first_person(result, node, value);
+    set_vrm_view_visibility(result, *asset, node, value);
   }
   if (!look_changed(original_look, look)) return result;
+  if (legacy()) {
+    auto &first = result.at("firstPerson");
+    if (look.type != original_look.type) {
+      if (look.type == Type::Default) first.erase("lookAtTypeName");
+      else first["lookAtTypeName"] = look.type == Type::Bone ? "Bone" : "BlendShape";
+    }
+    if (look.camera_node != original_look.camera_node) {
+      if (look.camera_node) first["firstPersonBone"] = *look.camera_node;
+      else first.erase("firstPersonBone");
+    }
+    if (look.offset != original_look.offset) {
+      if (look.offset) {
+        auto &point = first["firstPersonBoneOffset"];
+        constexpr const char *axes[]{"x","y","z"};
+        for (size_t axis = 0; axis < 3; ++axis)
+          if (!original_look.offset || (*look.offset)[axis] != (*original_look.offset)[axis])
+            point[axes[axis]] = (*look.offset)[axis];
+      } else first.erase("firstPersonBoneOffset");
+    }
+    for (size_t i = 0; i < look.ranges.size(); ++i) {
+      const auto &range = look.ranges[i], &before = original_look.ranges[i];
+      if (range == before) continue;
+      const auto *key = vrm0_look_at_ranges[i];
+      auto attributes = first.value(key, J::object());
+      if (range.input != before.input) set_optional(attributes, "xRange", range.input);
+      if (range.output != before.output) set_optional(attributes, "yRange", range.output);
+      if (attributes.empty()) first.erase(key);
+      else first[key] = std::move(attributes);
+    }
+    return result;
+  }
   if (!look.present) {
     result.erase("lookAt");
     return result;

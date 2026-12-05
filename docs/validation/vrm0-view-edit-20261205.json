@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-05",
+  "baseline": "a582c8c8d2ea6ead2e14962dbadb0b3cf17dff4b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "specification": "https://github.com/vrm-c/vrm-specification/blob/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.firstperson.schema.json",
+  "native": {
+    "test": "vrm0-view-edit",
+    "arc_native_checks_passed": 19,
+    "release_regressions_passed": 34,
+    "release_scope": "33 tests passed in the full focused run. The new legacy OpenXR replay passed after moving its edited-panel capture from the runtime's intentionally skipped frame 112 to frame 113. Both legacy tests passed together on retry.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, archive, source import, view visibility, draft, metadata validation and both VRM export routes. LeakSanitizer suppressed 1248 bytes across nine Level Zero adapter allocations.",
+    "coverage": "A licensed CC0 VRoid derivative uses a mesh at two original node IDs. The same worker accepts the legacy mesh policy, camera attachment and offset, gaze type, ranges and curve keys. Invalid curve keys leave the accepted project intact. Native scene version 48 restores the exact authored settings and original GLB. The previous VRM1 archive envelope and tests still pass. Mounted preview uses the accepted mesh policy and original camera node. Restore original reproduces the initial bytes."
+  },
+  "openxr": {
+    "test": "vrm0-view-edit-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 138,
+    "stereo_submissions_per_replay": 119,
+    "acquired_waited_released_each_per_replay": 238,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Separate Cancel and Apply replays visit the shared mesh policy, legacy camera bone, offset and range controls on an isolated visible source part. Both eyes see the draft and restore the authored view. Save during the draft preserves the initial project, and the final Save matches the native controller result byte for byte.",
+    "initial_full_avatar_replay": "On UHD, 139 pixels in one eye of the full-avatar authored view differed after Cancel. Both saved projects matched the original bytes. Full-avatar mesh ownership, visibility and export are also covered by the native fixture.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 10,
+    "coverage": "The published universal menu opens the FLTK editor, including original-mesh visibility, the legacy blend-shape gaze choice, an independently assigned camera bone, range fields and the curve dialog. Ctrl+W cancels. Applying preserves untouched offsets and extension data, while universal Undo reproduces the initial native project bytes."
+  },
+  "interop": {
+    "vrm0_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 30,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load both exports. All 20 emitted face mesh primitives use the first-person layer, the remapped camera points to J_Adj_L_FaceEye, and the offset and authored range metadata survive. Three-vrm warns that it does not evaluate VRM 0.0 nonlinear curves. The fixture verifies the retained raw curve and the exact native subset independently."
+  },
+  "sha256": {
+    "original_draft_save_and_restore": "fbd4eeb984d4252e9a7f1daf8a73d0045a1fd542e828c082b6ab2c80a424ef9c",
+    "controller_applied": "5823a18be244d85ef5a5f8b2a6478c3a6d29991c984ddb8e82797084b886386a",
+    "native_curve_edit": "1c2b1c3787e36d96def628411f4b131028bd2078f7d2be953a708080e55a5c79",
+    "openxr_original_and_cancelled": "ac3b0164343b4e7fc12d9ce5ad1973e6a1f9ff327faf922572903a68afb272f4",
+    "openxr_applied": "f03eb9994c9667fcb6466738334d69b9e0f005e01c8cc84ab82e268b270fcaa9"
+  },
+  "remaining": "Curve-key editing in OpenXR, physical headset and stylus usability, legacy spring authoring, additional material-expression adapters and broader GPU vendor validation."
+}

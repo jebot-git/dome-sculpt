@@ -12,6 +12,18 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**Scene → VRM first-person and look-at** edits imported VRM 0.0 avatars.
+Choose a source mesh policy, the original camera bone, the headset offset,
+the gaze type and the four range maps. Each range can edit its legacy curve
+keys. In OpenXR, **Materials → View options → More views → First-person and
+look-at** edits the same policies, camera, gaze type and range values while
+preserving the curve keys. Apply records one undoable edit. Save during a
+controller draft writes the accepted scene. The native project retains the
+original container. Standard VRM 0.0 remaps the accepted camera and mesh IDs.
+Editable VRM 0.0 also carries the exact selected native avatar subset.
+Editing curve keys in OpenXR and physical headset acceptance remain open.
+[Legacy avatar authoring evidence](validation/vrm0-view-edit-20261205.json)
+
 The existing desktop View menu and OpenXR Material View palette now preview
 imported VRM 0.0 avatars. Explicit first- and third-person policies follow
 each original mesh across all of its nodes. Auto uses the imported erase
@@ -20,7 +32,7 @@ legacy offset, and faces the avatar's forward direction. Look at viewer
 evaluates the original gaze curves from the humanoid head and drives eye
 bones or combines directional blend-shape percentages with supported
 MToon colors and main texture offsets. Save and stopping preserve the
-authored project. Legacy metadata editing, more material expressions,
+authored project. More material expressions
 and physical headset usability remain open.
 [Legacy avatar preview evidence](validation/vrm0-view-20261205.json)
 

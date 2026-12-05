@@ -553,6 +553,10 @@ void SpatialPalette::raster(const EditorState &s) {
     std::string label = s.menu_page==11 && i==0 && s.can_attach_avatar_accessory ? "Attach to bone" : s.menu_page==14&&i==7&&detail::skin_binds_selection(s.skin_options.mode)&&s.selected_objects.size()>1 ? "Bind selected" : s.menu_page==27?rig_fit_tool_label(s.rig_fit.get(),i):s.menu_page==25?projection_tool_label(s.projection.get(),i):s.menu_page==19&&i==0 ? (s.polygon?"Resume editing":s.polygon_has_source?"Edit / original":s.polygon_requires_conversion?"Convert / source":"Start editing") : s.menu_page == 15 && i == 0 && s.sculpt_settings.mask_edit ? "Resume mask" : labels[i];
     if (s.menu_page == vrm_spring_settings_page && i == 7 && s.vrm_spring_settings && s.vrm_spring_settings->selection().collider())
       label = s.vrm_spring_settings->capsule() ? "Use sphere" : "Use capsule";
+    if (s.menu_page == vrm_view_settings_page && s.vrm_view_settings && s.vrm_view_settings->legacy()) {
+      if (i == 1) label = "Camera offset";
+      if (i == 7) label = "Camera bone";
+    }
     if (s.menu_page == vrm_spring_structure_page && s.vrm_spring_structure) {
       const auto kind = s.vrm_spring_structure->kind;
       if (i == 5) label = kind == detail::VrmSpringRecord::Chain ? "Add chain"

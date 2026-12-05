@@ -23,7 +23,9 @@ report_key, frames_to_render, opened_frame, edit_frame, closed_frame = {
     'structure': ('spring_structure', '158', '29', '137', '152'),
     'constraint': ('constraint', '112', '29', '83', '106'),
     'view': ('vrm_view_settings', '166', '36', '137', '160'),
+    'legacy-view': ('vrm_view_settings', '138', '36', '113', '132'),
 }[feature]
+view_authoring = feature in ('view', 'legacy-view')
 for mode in ('cancel', 'apply'):
     directory = output / mode
     directory.mkdir(parents=True, exist_ok=True)
@@ -33,12 +35,13 @@ for mode in ('cancel', 'apply'):
         saved = directory / 'saved.dsculpt'
         report = directory / 'runtime.json'
         project = source
-        if feature == 'view':
+        if view_authoring:
             project = directory / 'working.dsculpt'
             project.write_bytes(source.read_bytes())
             original_stamp = project.stat().st_mtime_ns
         env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest),
-               'DOME_XR_FIXTURE_' + report_key.upper(): mode, 'DOME_XR_FIXTURE_PBR_VIEW': '1',
+               'DOME_XR_FIXTURE_' + report_key.upper(): ('legacy-' + mode if feature == 'legacy-view' else mode),
+               'DOME_XR_FIXTURE_PBR_VIEW': '1',
                'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
                'XDG_CONFIG_HOME': home + '/config', 'XDG_STATE_HOME': home + '/state'}
         with (directory / 'application.log').open('w') as stream:
@@ -55,7 +58,7 @@ for mode in ('cancel', 'apply'):
                   and opened['hash'] != edited['hash'],
                   f'{mode} eye {eye} renders the opened and edited authoring panel')
             check(baseline == closed, f'{mode} eye {eye} returns to the authored viewport')
-        if feature == 'view':
+        if view_authoring:
             check(project.stat().st_mtime_ns != original_stamp and project.read_bytes() == source.read_bytes(),
                   'The draft Save action writes the unchanged accepted project')
             expected = source if mode == 'cancel' else Path(sys.argv[7]).resolve()

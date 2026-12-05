@@ -161,7 +161,7 @@ void decode_vrm1_spring_edits(Scene &scene, const J &records) {
   }
 }
 
-const SceneGroup *vrm1_export_source_instance(
+const SceneGroup *vrm_export_source_instance(
     const ObjectSurface &part, const CreatorAppearance &appearance) {
   for (auto at = part.groups.rbegin(); at != part.groups.rend(); ++at) {
     const auto &node = at->source_placement;
@@ -176,7 +176,7 @@ const SceneGroup *vrm1_export_source_instance(
 
 std::shared_ptr<const ImportedVrmSpringBone> vrm1_export_spring_edit(
     const ObjectSurface &part, const CreatorAppearance &appearance) {
-  const auto *group = vrm1_export_source_instance(part, appearance);
+  const auto *group = vrm_export_source_instance(part, appearance);
   if (!group || !group->vrm1_springs) return {};
   const auto &edit = *group->vrm1_springs;
   if (edit.model->asset != appearance.asset || edit.model->original_bytes != appearance.original_bytes)

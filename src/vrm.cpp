@@ -7,12 +7,18 @@
 #include "dome/material-bindings.hpp"
 #include "dome/mtoon.hpp"
 #include "gltf-document.hpp"
+#include "native-authoring-attach.hpp"
+#include "native-authoring-capture.hpp"
 #include "normal-frame-runtime.hpp"
 #include "scene-feature-version.hpp"
 #include "vrm-painted.hpp"
 #include "vrm-source-graph.hpp"
 #include "vrm1-export.hpp"
 #include "vrm0-spring.hpp"
+#include "vrm0-export.hpp"
+#include "vrm0-view.hpp"
+#include "vrm1-spring-edit.hpp"
+#include "vrm1-view-edit.hpp"
 #include "creator-vrm.hpp"
 #include <bit>
 #include <set>
@@ -177,6 +183,46 @@ void detail::validate_vrm0_spring_metadata(const Json &spring, size_t nodes) {
     }
   }
 }
+void detail::validate_vrm0_first_person(const Json &first, size_t nodes, size_t meshes,
+                                        const std::function<bool()> &cancelled) {
+  const auto stop_view = [&] {
+    if (cancelled && cancelled()) throw std::runtime_error("VRM 0.0 view validation cancelled");
+  };
+  stop_view();
+  object(first, "firstPerson");
+  if (first.contains("firstPersonBone"))
+    index(first.at("firstPersonBone"), nodes, "firstPersonBone", true);
+  if (first.contains("firstPersonBoneOffset"))
+    vector(first.at("firstPersonBoneOffset"), "firstPersonBoneOffset");
+  if (first.contains("lookAtTypeName"))
+    choice(first.at("lookAtTypeName"), "lookAtTypeName",
+           {"Bone", "BlendShape"});
+  for (const auto *f : detail::vrm0_look_at_ranges)
+    if (first.contains(f)) {
+      auto &degree = first.at(f);
+      object(degree, f);
+      numeric_fields(degree, {"xRange", "yRange"});
+      if (degree.contains("curve")) {
+        array(degree.at("curve"), "look-at curve");
+        for (const auto &v : degree.at("curve")) {
+          stop_view();
+          numeric(v, "curve sample");
+        }
+      }
+    }
+  if (first.contains("meshAnnotations")) {
+    array(first.at("meshAnnotations"), "meshAnnotations");
+    for (const auto &a : first.at("meshAnnotations")) {
+      stop_view();
+      object(a, "mesh annotation");
+      index(a.at("mesh"), meshes, "annotation mesh");
+      if (a.contains("firstPersonFlag"))
+        choice(a.at("firstPersonFlag"), "firstPersonFlag",
+               {"Auto", "Both", "ThirdPersonOnly", "FirstPersonOnly"});
+    }
+  }
+}
+
 Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
                                  size_t textures, size_t materials) {
   object(j, "extension");
@@ -259,36 +305,7 @@ Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
                   "upperLegTwist", "lowerLegTwist", "feetSpacing"});
   if (human.contains("hasTranslationDoF"))
     boolean(human.at("hasTranslationDoF"), "hasTranslationDoF");
-  const auto &first = j.at("firstPerson");
-  if (first.contains("firstPersonBone"))
-    index(first.at("firstPersonBone"), nodes, "firstPersonBone", true);
-  if (first.contains("firstPersonBoneOffset"))
-    vector(first.at("firstPersonBoneOffset"), "firstPersonBoneOffset");
-  if (first.contains("lookAtTypeName"))
-    choice(first.at("lookAtTypeName"), "lookAtTypeName",
-           {"Bone", "BlendShape"});
-  for (const char *f : {"lookAtHorizontalInner", "lookAtHorizontalOuter",
-                        "lookAtVerticalDown", "lookAtVerticalUp"})
-    if (first.contains(f)) {
-      auto &degree = first.at(f);
-      object(degree, f);
-      numeric_fields(degree, {"xRange", "yRange"});
-      if (degree.contains("curve")) {
-        array(degree.at("curve"), "look-at curve");
-        for (auto &v : degree.at("curve"))
-          numeric(v, "curve sample");
-      }
-    }
-  if (first.contains("meshAnnotations")) {
-    array(first.at("meshAnnotations"), "meshAnnotations");
-    for (auto &a : first.at("meshAnnotations")) {
-      object(a, "mesh annotation");
-      index(a.at("mesh"), meshes, "annotation mesh");
-      if (a.contains("firstPersonFlag"))
-        choice(a.at("firstPersonFlag"), "firstPersonFlag",
-               {"Auto", "Both", "ThirdPersonOnly", "FirstPersonOnly"});
-    }
-  }
+  detail::validate_vrm0_first_person(j.at("firstPerson"), nodes, meshes);
   const auto &blend = j.at("blendShapeMaster");
   if (blend.contains("blendShapeGroups")) {
     array(blend.at("blendShapeGroups"), "blendShapeGroups");
@@ -392,9 +409,9 @@ Json Vrm0Metadata::remap(const Vrm0IdentityMap &map) const {
             mapped(value.value(), map.textures, "MToon texture", true);
   return result;
 }
-VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_objects,
-                           const std::filesystem::path &path,
-                           const VrmExportOptions &options) {
+static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &original_input_objects,
+    const std::filesystem::path &path, const VrmExportOptions &options,
+    const detail::NativeAuthoringCapture *authoring) {
   if (path.extension() != ".vrm")
     fail("output must use .vrm");
   if (!options.max_output_bytes || options.max_output_bytes > 256 * 1024 * 1024)
@@ -437,8 +454,10 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
     fail("avatar lacks preserved original source");
   const auto &asset = *origin->asset;
   auto original = original_json(*origin);
-  if(original.contains("extensions")&&original.at("extensions").contains("VRMC_vrm"))
+  if(original.contains("extensions")&&original.at("extensions").contains("VRMC_vrm")) {
+    if (authoring) fail("Editable VRM 0.0 requires original legacy metadata");
     return detail::export_vrm1(input_objects,original,path,options,physical?&*physical:nullptr);
+  }
   for(const auto &object:input_objects)
     if ((detail::hdr_emission(object.material.emissive) ||
          (object.material_bindings && detail::physical_emission(*object.material_bindings))) &&
@@ -455,6 +474,13 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
     if(original_space)fail("original-node authoring cannot borrow a creator rest certificate");
     creator=std::make_unique<detail::CreatorVrmAuthority>(objects,*origin,options.cancelled);
     original["extensions"]["VRM"]=creator->refit(original.at("extensions").at("VRM"),asset,options.cancelled);
+  }
+  const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
+  if (const auto *instance = detail::vrm_export_source_instance(*part, *origin); instance && instance->vrm_view) {
+    const auto &edit = *instance->vrm_view;
+    if (edit.model->asset != origin->asset || edit.model->original_bytes != origin->original_bytes)
+      fail("first-person and look-at edits belong to a different source");
+    detail::overlay_vrm_view(original, edit);
   }
   if (original_space) {
     source_graph = detail::vrm_source_graph(input_objects, original, options.cancelled,options.max_output_bytes);
@@ -852,7 +878,7 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
   for (size_t i = 0; i < objects.size(); ++i) {
     stop(options);
     const auto &o = objects[i];
-    const auto &emitted = document.objects.at(i);
+    auto &emitted = document.objects.at(i);
     const bool rigid = source_graph && (!o.deformation || !o.deformation->skin);
     if (o.groups.empty() || (!source_graph && o.groups.back().id != group) ||
         (!rigid && (!o.deformation || !o.deformation->skeleton ||
@@ -949,6 +975,7 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
       auto id=int(variants.size());variants.push_back({-1,"",name,material_signature(material,properties),{}});
       output_materials.push_back(std::move(material));output_properties.push_back(std::move(properties));
       j["meshes"][emitted.mesh]["primitives"][0]["material"]=id;
+      emitted.material = id;
       j["meshes"][emitted.mesh]["extras"]["DomeSculptGeneratedPart"]={{"kind","vroid-groom"},{"version",1},
           {"source_sha256",creator_detail::sha256(*origin->original_bytes)},
           {"controls",o.groups.back().humanoid->encode()}};
@@ -1112,6 +1139,7 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
     auto material=add_material(a.source_material,std::move(source_material),std::move(properties),std::move(rewritten),std::move(hdr_field));
     if(o.textures && !o.textures->source_only)painted_variants.insert(material);
     j["meshes"][emitted.mesh]["primitives"][0]["material"]=material;
+    emitted.material = material;
     check_budget();
   }
   if (source_graph) {
@@ -1252,6 +1280,10 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
     j["images"]=std::move(images);
   }
   j["buffers"] = {{{"byteLength", binary.size()}}};
+  if (authoring) {
+    detail::attach_native_authoring(document,*authoring,options.max_output_bytes,options.cancelled);
+    report.diagnostics.push_back("Editable VRM 0.0 includes the exact native avatar project");
+  }
   uint64_t output_size = 28 + ((uint64_t(j.dump().size()) + 3) & ~uint64_t(3)) +
                          ((uint64_t(binary.size()) + 3) & ~uint64_t(3));
   if (output_size > options.max_output_bytes)
@@ -1275,5 +1307,18 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &original_input_obje
   if(physical){detail::finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);Vrm0Metadata::parse(j.at("extensions").at("VRM"),j.at("nodes").size(),j.at("meshes").size(),j.at("textures").size(),j.at("materials").size());for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
   detail::write_glb(std::move(document), path,options.cancelled,options.before_commit);
   return report;
+}
+
+VrmExportReport export_vrm(const std::vector<ObjectSurface> &objects,
+    const std::filesystem::path &path, const VrmExportOptions &options) {
+  return export_vrm_impl(objects,path,options,nullptr);
+}
+
+VrmExportReport detail::export_vrm0_authoring(const NativeAuthoringCapture &capture,
+    const std::filesystem::path &path, const VrmExportOptions &options) {
+  const auto surfaces = capture.scene().export_surfaces(options.cancelled);
+  if (!std::ranges::equal(surfaces,capture.ids(),{},&ObjectSurface::id))
+    fail("Editable VRM 0.0 surface export changed the authenticated avatar membership");
+  return export_vrm_impl(surfaces,path,options,&capture);
 }
 } // namespace dome

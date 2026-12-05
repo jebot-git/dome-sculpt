@@ -44,6 +44,7 @@
 #include "vrm1-spring-edit.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm1-visibility-preview.hpp"
+#include "vrm1-view-edit.hpp"
 #include "dome/gltf-export.hpp"
 #include "dome/mesh-processing.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -664,6 +665,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
   const bool spring_editable = spring_idle && !state_.spring_preview_instance &&
       !vrm_authoring && object_editable_locked(active.id);
   state_.can_edit_vrm1_spring_structure = spring_editable && detail::vrm1_spring_edit_instance(scene_, active);
+  state_.can_edit_vrm_view = spring_editable && detail::vrm_view_edit_instance(scene_, active);
   state_.can_edit_vrm1_springs = state_.can_edit_vrm1_spring_structure && detail::can_edit_vrm1_springs(scene_, active);
   if(state_.expressions&&!expression_source_matches_locked()){
     if(state_.view_epoch==UINT64_MAX)throw std::overflow_error("Expression view identity exhausted");

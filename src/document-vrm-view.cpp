@@ -17,7 +17,7 @@ bool Document::vrm_view_source_matches_locked() const {
 
 bool Document::vrm_view_command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::VrmViewBegin)
-    return state_.can_edit_vrm1_spring_structure && !state_.vrm_authoring() && !stopping_.load() &&
+    return state_.can_edit_vrm_view && !state_.vrm_authoring() && !stopping_.load() &&
         !desktop_ && !state_.asset_busy && !state_.recovery_busy && !action_active_locked() &&
         !state_.object_grabbing && !navigation_.grabbing();
   return vrm_view_source_matches_locked() && !state_.asset_busy && state_.vrm_view_settings->enabled(command);
@@ -32,16 +32,15 @@ void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTrans
     if (!source || owner < 1 || owner > state_.hands.size()) return;
     const auto &asset = source->model->asset;
     const auto &group = scene_.group(source->source_instance);
-    const auto &effective = detail::effective_vrm1_view(group, source->model);
-    const auto accepted = group.vrm1_view
-        ? std::shared_ptr<const nlohmann::json>(group.vrm1_view, &effective)
-        : asset->vrm1_view;
-    auto nodes = std::make_shared<std::vector<uint32_t>>();
-    for (size_t node = 0; node < asset->nodes.size(); ++node)
-      if (asset->nodes[node].mesh >= 0) nodes->push_back(uint32_t(node));
-    const auto selected = std::ranges::find(*nodes, source->source_node);
+    const auto &effective = detail::effective_vrm_view(group, source->model);
+    const auto accepted = group.vrm_view
+        ? std::shared_ptr<const nlohmann::json>(group.vrm_view, &effective)
+        : asset->vrm_view;
+    auto nodes = std::make_shared<std::vector<uint32_t>>(detail::vrm_view_mesh_nodes(*asset));
+    const auto key = detail::vrm_view_mesh_key(*asset, source->source_node);
+    const auto selected = std::ranges::find(*nodes, key, [&](uint32_t node) { return detail::vrm_view_mesh_key(*asset, node); });
     const auto mesh = selected == nodes->end() ? size_t(0) : size_t(selected - nodes->begin());
-    const auto look = detail::read_vrm_look_at(*accepted);
+    const auto look = detail::read_vrm_look_at(*accepted, asset->avatar_version == ImportedAvatarVersion::Vrm0);
     auto view = std::make_shared<detail::VrmViewSettingsView>(detail::VrmViewSettingsView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
         .edit_authority = state_.edit_authority, .owner = owner, .asset = asset, .initial = accepted,
@@ -66,7 +65,7 @@ void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTrans
     const auto view = state_.vrm_view_settings;
     apply_vrm_authoring_locked({view->generation, view->revision, view->object, view->edit_authority},
         "Edit VRM first-person and look-at", [view](Scene &work, const auto &stop) {
-          detail::replace_vrm1_view(work, view->object, view->applied(stop), stop);
+          detail::replace_vrm_view(work, view->object, view->applied(stop), stop);
         });
     return;
   }

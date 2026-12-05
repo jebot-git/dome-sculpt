@@ -241,16 +241,17 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds,
                                                    cancelled, spring.get());
     if (instance == gaze_instance) {
-      const auto original = read_vrm_source_json(*model->original_bytes, cancelled);
+      auto original = read_vrm_source_json(*model->original_bytes, cancelled);
       const auto target = placement.inverse().point({gaze_target.x, gaze_target.y, gaze_target.z});
+      const auto &view = effective_vrm_view(scene.group(instance), model);
       bool expression;
       if (model->asset->avatar_version == ImportedAvatarVersion::Vrm0) {
-        const auto &avatar = original.at("extensions").at("VRM");
+        auto &avatar = original.at("extensions").at("VRM");
+        avatar["firstPerson"] = view.at("firstPerson");
         expression = avatar.at("firstPerson").value("lookAtTypeName", "Bone") == "BlendShape";
         gaze_weights = evaluate_vrm0_look_at(graph, evaluated, avatar, target, cancelled);
       } else {
         const auto &avatar = original.at("extensions").at("VRMC_vrm");
-        const auto &view = effective_vrm1_view(scene.group(instance), model);
         if (!view.contains("lookAt")) throw std::invalid_argument("This VRM avatar has no look-at settings");
         const auto &look = view.at("lookAt");
         expression = look.value("type", "bone") == "expression";
