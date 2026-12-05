@@ -2,11 +2,8 @@
 #include "vrm-meta-editor.hpp"
 #include "appearance.h"
 #include "dome/document.hpp"
-#include "source-rest-graph.hpp"
 #include "ui-conventions.hpp"
-#include "vrm1-meta-edit.hpp"
-#include "vrm1-metadata.hpp"
-#include "vrm1-spring-edit.hpp"
+#include "vrm-meta-edit.hpp"
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Input.H>
@@ -43,7 +40,7 @@ J split_lines(const std::string &text) {
 class MetadataDialog : public DomeDialog {
 public:
   MetadataDialog(int width, int height, int row, const ImportedAsset &asset, const J &initial)
-      : DomeDialog(width, height, "VRM metadata"), asset_(asset), row_(row),
+      : DomeDialog(width, height, "VRM metadata"), asset_(asset), legacy_(asset.avatar_version == ImportedAvatarVersion::Vrm0), row_(row),
         left_(std::min(width / 2, std::max(155, dx::size * 13))), wide_(width - left_ - 42),
         draft_(initial),
         status_(14, height - 2 * row, width - 28, row),
@@ -53,52 +50,31 @@ public:
     auto *scroll = new Fl_Scroll(12, 12, width - 24, height - 2 * row - 12);
     scroll->type(Fl_Scroll::VERTICAL_ALWAYS);
     scroll->begin();
-    text("name", "Name", true);
+    text(legacy_ ? "title" : "name", legacy_ ? "Title" : "Name", true);
     text("version", "Version");
-    text("authors", "Authors", true, 3, true);
-    text("copyrightInformation", "Copyright");
-    text("contactInformation", "Contact");
-    text("references", "References", false, 3, true);
-    text("thirdPartyLicenses", "Third-party licenses", false, 3);
-    text("licenseUrl", "VRM license URL", true);
-    text("otherLicenseUrl", "Other license URL");
-    thumbnail_ = new Fl_Choice(left_, y_, wide_, row_ - 8, "Thumbnail image");
-    thumbnail_->add("None");
-    for (size_t i = 0; i < asset_.images.size(); ++i) {
-      const auto &image = asset_.images[i];
-      if (image.mime_type != "image/png" && image.mime_type != "image/jpeg" &&
-          draft_.value("thumbnailImage", size_t(-1)) != i) continue;
-      auto label = "Image " + std::to_string(i + 1);
-      if (!image.name.empty()) {
-        auto name = image.name;
-        // FLTK treats menu delimiters as hierarchy and shortcut syntax.
-        std::ranges::replace_if(name, [](unsigned char ch) {
-          return ch < 32 || ch == '/' || ch == '\\' || ch == '|' || ch == '&';
-        }, ' ');
-        label += ": " + name;
-      }
-      thumbnail_->add(label.c_str());
-      image_ids_.push_back(i);
+    if (legacy_) {
+      text("author", "Author", true);
+      text("contactInformation", "Contact");
+      text("reference", "Reference", false, 3);
+      text("otherPermissionUrl", "Other permissions URL");
+    } else {
+      text("authors", "Authors", true, 3, true);
+      text("copyrightInformation", "Copyright");
+      text("contactInformation", "Contact");
+      text("references", "References", false, 3, true);
+      text("thirdPartyLicenses", "Third-party licenses", false, 3);
+      text("licenseUrl", "VRM license URL", true);
     }
-    y_ += row_;
-    choice("avatarPermission", "Avatar use", {"onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"},
-           {"Author only", "Separately licensed users", "Everyone"});
-    choice("commercialUsage", "Commercial use", {"personalNonProfit", "personalProfit", "corporation"},
-           {"Personal nonprofit", "Personal profit", "Corporations"});
-    choice("creditNotation", "Credit", {"required", "unnecessary"}, {"Required", "Optional"});
-    choice("modification", "Modification", {"prohibited", "allowModification", "allowModificationRedistribution"},
-           {"Prohibited", "Allowed", "Allow redistribution of edits"});
-    flag("allowRedistribution", "Redistribution");
-    flag("allowExcessivelyViolentUsage", "Violent content");
-    flag("allowExcessivelySexualUsage", "Sexual content");
-    flag("allowPoliticalOrReligiousUsage", "Political or religious use");
-    flag("allowAntisocialOrHateUsage", "Antisocial or hate content");
+    text("otherLicenseUrl", "Other license URL");
+    add_thumbnail();
+    if (legacy_) add_legacy_usage();
+    else add_modern_usage();
     scroll->end();
     end();
     status_.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
     restore_.callback([](Fl_Widget *, void *data) {
       auto &self = *static_cast<MetadataDialog *>(data);
-      self.draft_ = *self.asset_.vrm1_meta;
+      self.draft_ = *self.asset_.vrm_meta;
       self.refresh();
     }, this);
     cancel_.callback([](Fl_Widget *, void *data) { static_cast<MetadataDialog *>(data)->hide(); }, this);
@@ -117,7 +93,61 @@ public:
 
 private:
   struct Text { const char *key; Fl_Input_ *widget; bool required, list; };
-  struct Choice { const char *key; Fl_Choice *widget; std::vector<J> values; };
+  struct Choice { const char *key; Fl_Choice *widget; std::vector<J> values; bool optional; };
+
+  const char *thumbnail_key() const { return legacy_ ? "texture" : "thumbnailImage"; }
+
+  void add_thumbnail() {
+    thumbnail_ = new Fl_Choice(left_, y_, wide_, row_ - 8, "Thumbnail image");
+    thumbnail_->add("None");
+    const auto count = legacy_ ? asset_.textures.size() : asset_.images.size();
+    for (size_t i = 0; i < count; ++i) {
+      const auto image_id = legacy_ ? asset_.textures[i].image : int(i);
+      const auto *image = image_id >= 0 && size_t(image_id) < asset_.images.size() ? &asset_.images[size_t(image_id)] : nullptr;
+      const bool embedded = image && (image->mime_type == "image/png" || image->mime_type == "image/jpeg");
+      if (!embedded && draft_.value(thumbnail_key(), int64_t(-1)) != int64_t(i) &&
+          asset_.vrm_meta->value(thumbnail_key(), int64_t(-1)) != int64_t(i)) continue;
+      auto label = (legacy_ ? "Texture " : "Image ") + std::to_string(i + 1);
+      if (image && !image->name.empty()) {
+        auto name = image->name;
+        // FLTK treats menu delimiters as hierarchy and shortcut syntax.
+        std::ranges::replace_if(name, [](unsigned char ch) {
+          return ch < 32 || ch == '/' || ch == '\\' || ch == '|' || ch == '&';
+        }, ' ');
+        label += ": " + name;
+      }
+      thumbnail_->add(label.c_str());
+      image_ids_.push_back(i);
+    }
+    y_ += row_;
+  }
+
+  void add_legacy_usage() {
+    choice("allowedUserName", "Avatar use", {"OnlyAuthor", "ExplicitlyLicensedPerson", "Everyone"},
+           {"Author only", "Separately licensed users", "Everyone"});
+    choice("violentUssageName", "Violent content", {"Disallow", "Allow"}, {"Disallow", "Allow"});
+    choice("sexualUssageName", "Sexual content", {"Disallow", "Allow"}, {"Disallow", "Allow"});
+    choice("commercialUssageName", "Commercial use", {"Disallow", "Allow"}, {"Disallow", "Allow"});
+    choice("licenseName", "License", {"Redistribution_Prohibited", "CC0", "CC_BY", "CC_BY_NC", "CC_BY_SA",
+               "CC_BY_NC_SA", "CC_BY_ND", "CC_BY_NC_ND", "Other"},
+           {"Redistribution prohibited", "CC0", "CC BY", "CC BY-NC", "CC BY-SA", "CC BY-NC-SA",
+               "CC BY-ND", "CC BY-NC-ND", "Other"}, false);
+  }
+
+  void add_modern_usage() {
+    choice("avatarPermission", "Avatar use", {"onlyAuthor", "onlySeparatelyLicensedPerson", "everyone"},
+           {"Author only", "Separately licensed users", "Everyone"});
+    choice("commercialUsage", "Commercial use", {"personalNonProfit", "personalProfit", "corporation"},
+           {"Personal nonprofit", "Personal profit", "Corporations"});
+    choice("creditNotation", "Credit", {"required", "unnecessary"}, {"Required", "Optional"});
+    choice("modification", "Modification", {"prohibited", "allowModification", "allowModificationRedistribution"},
+           {"Prohibited", "Allowed", "Allow redistribution of edits"});
+    flag("allowRedistribution", "Redistribution");
+    flag("allowExcessivelyViolentUsage", "Violent content");
+    flag("allowExcessivelySexualUsage", "Sexual content");
+    flag("allowPoliticalOrReligiousUsage", "Political or religious use");
+    flag("allowAntisocialOrHateUsage", "Antisocial or hate content");
+  }
 
   void text(const char *key, const char *label, bool required = false, int rows = 1, bool list = false) {
     Fl_Input_ *widget = rows == 1
@@ -129,11 +159,11 @@ private:
   }
 
   void choice(const char *key, const char *label, std::vector<J> values,
-              std::initializer_list<const char *> options) {
+              std::initializer_list<const char *> options, bool optional = true) {
     auto *widget = new Fl_Choice(left_, y_, wide_, row_ - 8, label);
-    widget->add("Default");
+    if (optional) widget->add("Default");
     for (const auto *option : options) widget->add(option);
-    choices_.push_back({key, widget, std::move(values)});
+    choices_.push_back({key, widget, std::move(values), optional});
     y_ += row_;
   }
 
@@ -145,11 +175,11 @@ private:
       const auto text = value == draft_.end() ? std::string{} : lines(*value);
       widget->value(text.data(), int(text.size()));
     }
-    for (const auto &[key, widget, values] : choices_) {
+    for (const auto &[key, widget, values, optional] : choices_) {
       const auto found = std::ranges::find(values, draft_.value(key, J()));
-      widget->value(found == values.end() ? 0 : 1 + int(found - values.begin()));
+      widget->value(found == values.end() ? 0 : int(optional) + int(found - values.begin()));
     }
-    const auto found = std::ranges::find(image_ids_, draft_.value("thumbnailImage", size_t(-1)));
+    const auto found = std::ranges::find(image_ids_, draft_.value(thumbnail_key(), size_t(-1)));
     thumbnail_->value(found == image_ids_.end() ? 0 : 1 + int(found - image_ids_.begin()));
     status_.label("");
   }
@@ -162,13 +192,13 @@ private:
       if (text.empty() && !required) candidate.erase(key);
       else candidate[key] = list ? split_lines(text) : J(text);
     }
-    for (const auto &[key, widget, values] : choices_) {
-      if (widget->value() == 0) candidate.erase(key);
-      else candidate[key] = values.at(size_t(widget->value() - 1));
+    for (const auto &[key, widget, values, optional] : choices_) {
+      if (optional && widget->value() == 0) candidate.erase(key);
+      else candidate[key] = values.at(size_t(widget->value() - int(optional)));
     }
-    if (thumbnail_->value() == 0) candidate.erase("thumbnailImage");
-    else candidate["thumbnailImage"] = image_ids_.at(size_t(thumbnail_->value() - 1));
-    try { detail::validate_vrm1_meta(candidate, asset_.images.size()); }
+    if (thumbnail_->value() != 0) candidate[thumbnail_key()] = image_ids_.at(size_t(thumbnail_->value() - 1));
+    else if (!legacy_ || draft_.value(thumbnail_key(), int64_t(-2)) != -1) candidate.erase(thumbnail_key());
+    try { detail::validate_vrm_meta(candidate, asset_); }
     catch (const std::exception &error) {
       status_.copy_label(error.what());
       return;
@@ -178,6 +208,7 @@ private:
   }
 
   const ImportedAsset &asset_;
+  bool legacy_;
   int row_, left_, wide_, y_ = 15;
   J draft_;
   Fl_Box status_;
@@ -190,23 +221,24 @@ private:
 };
 }
 
-void edit_vrm1_meta_dialog(Document &document) {
-  if (!document.frame().state->can_edit_vrm_constraints)
-    throw std::logic_error("Select an editable VRM 1.0 avatar and stop preview");
+void edit_vrm_meta_dialog(Document &document) {
+  if (!document.frame().state->can_edit_vrm_meta)
+    throw std::logic_error("Select an editable VRM avatar and stop preview");
   const auto draft = document.draft_scene();
   const auto &active = draft.scene.active();
-  const auto source = detail::source_rest_identity(draft.scene, active);
-  if (!source || !source->model->asset->vrm1_meta) throw std::logic_error("The selected VRM source changed");
-  const auto &initial = detail::effective_vrm1_meta(draft.scene.group(source->source_instance), source->model);
+  const auto instance = detail::vrm_meta_edit_instance(draft.scene, active);
+  const auto model = instance ? detail::vrm_meta_source_model(draft.scene, instance) : nullptr;
+  if (!model || !model->asset->vrm_meta) throw std::logic_error("The selected VRM source changed");
+  const auto &initial = detail::effective_vrm_meta(draft.scene.group(instance), model);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   MetadataDialog dialog(std::min(std::max(720, dx::size * 44), width - 24),
                         std::min(std::max(560, dx::size * 37), height - 24), std::max(32, dx::size + 14),
-                        *source->model->asset, initial);
+                        *model->asset, initial);
   auto result = dialog.run();
   if (!result || *result == initial) return;
   document.edit_scene("Edit VRM metadata", [object = active.id, value = std::move(*result)](Scene &scene, const auto &stop) {
-    detail::replace_vrm1_meta(scene, object, value, stop);
+    detail::replace_vrm_meta(scene, object, value, stop);
   }, draft.source);
 }
 }

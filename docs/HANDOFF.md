@@ -12,15 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
-**Scene → VRM metadata** authors VRM 1.0 identity, ordered authors and
-references, credits, license URLs, and usage permissions. The thumbnail
-picker uses named images from the original avatar. Newly selected thumbnails
-must be square embedded PNG or JPEG images. Apply records one undoable edit
-for the selected avatar instance. Restore Source recovers its original
-metadata. Both VRM exports carry the accepted fields and thumbnail, and
-Editable VRM keeps the source and local edit together. OpenXR can export and
-reopen an authored avatar. The metadata form is currently available in FLTK.
-[VRM metadata authoring evidence](validation/vrm1-meta-edit-20261205.json)
+**Scene → VRM metadata** edits imported VRM 0.0 and 1.0 avatars and native
+VRoid creator avatars. Each form presents its format's identity, credits,
+license, and usage fields. VRM 0.0 thumbnails choose a texture and retain
+its sampler. VRM 1.0 thumbnails choose an image and use square embedded
+PNG or JPEG images. Apply records one undoable edit for the selected avatar
+instance. Restore Source recovers its original metadata. Standard and
+Editable VRM keep the accepted fields and thumbnail. Editable VRM also
+retains the original source or creator recipe. The metadata form is
+available in FLTK.
+[VRM 0.0 metadata evidence](validation/vrm0-meta-edit-20261205.json) · [VRM 1.0 metadata evidence](validation/vrm1-meta-edit-20261205.json)
 
 VRM 1.0 gaze preview, the mounted head camera, and both export modes now
 share the same gaze origin after head and eye rest edits. The view offset

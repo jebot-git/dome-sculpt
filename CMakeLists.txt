@@ -169,7 +169,7 @@ target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-constraint-xr.cpp src/document-vrm-constraints.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp
-  src/vrm0-view.cpp src/vrm0-curve.cpp src/vrm1-meta-edit.cpp)
+  src/vrm0-view.cpp src/vrm0-curve.cpp src/vrm-meta-edit.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-xr.cpp src/document-vrm-view.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
@@ -3668,6 +3668,8 @@ if(BUILD_TESTING)
   set_tests_properties(vrm0-view PROPERTIES FIXTURES_SETUP vrm0-view-scene TIMEOUT 150)
   add_test(NAME vrm0-view-edit COMMAND dome-sculpt-vrm0-view-test --authoring
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-view-edit)
+  add_test(NAME vrm0-meta-edit COMMAND dome-sculpt-vrm0-view-test --metadata
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-meta-edit)
   set_tests_properties(vrm0-view-edit PROPERTIES FIXTURES_SETUP vrm0-authoring-scene TIMEOUT 180)
   add_test(NAME vrm0-curve-edit COMMAND dome-sculpt-vrm0-view-test --curves
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-curve-edit)

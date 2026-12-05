@@ -18,6 +18,7 @@
 #include "vrm-spring-data.hpp"
 #include "vrm0-export.hpp"
 #include "vrm0-view.hpp"
+#include "vrm-meta-edit.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-view-edit.hpp"
 #include "creator-vrm.hpp"
@@ -228,21 +229,9 @@ void detail::validate_vrm0_first_person(const Json &first, size_t nodes, size_t 
   }
 }
 
-Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
-                                 size_t textures, size_t materials) {
-  object(j, "extension");
-  scan(j);
-  if (j.value("specVersion", "") != "0.0")
-    fail("source version is not 0.0; migration is not implicit");
-  for (const char *field : {"meta", "humanoid", "firstPerson",
-                            "blendShapeMaster", "secondaryAnimation"}) {
-    if (!j.contains(field))
-      fail(std::string("missing required avatar section ") + field);
-    object(j.at(field), field);
-  }
-  if (j.contains("exporterVersion"))
-    text(j.at("exporterVersion"), "exporterVersion");
-  const auto &meta = j.at("meta");
+namespace {
+void validate_meta_fields(const Json &meta, size_t textures) {
+  object(meta, "meta");
   for (const char *field :
        {"title", "version", "author", "contactInformation", "reference",
         "otherPermissionUrl", "otherLicenseUrl"})
@@ -266,6 +255,29 @@ Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
   if (meta.at("licenseName") == "Other" &&
       (!meta.contains("otherLicenseUrl") || meta.at("otherLicenseUrl") == ""))
     fail("Other license requires its URL");
+}
+}
+
+void detail::validate_vrm0_meta(const Json &meta, size_t textures, const std::function<bool()> &cancelled) {
+  scan(meta, 0, nullptr, cancelled);
+  validate_meta_fields(meta, textures);
+}
+
+Vrm0Metadata Vrm0Metadata::parse(const Json &j, size_t nodes, size_t meshes,
+                                 size_t textures, size_t materials) {
+  object(j, "extension");
+  scan(j);
+  if (j.value("specVersion", "") != "0.0")
+    fail("source version is not 0.0; migration is not implicit");
+  for (const char *field : {"meta", "humanoid", "firstPerson",
+                            "blendShapeMaster", "secondaryAnimation"}) {
+    if (!j.contains(field))
+      fail(std::string("missing required avatar section ") + field);
+    object(j.at(field), field);
+  }
+  if (j.contains("exporterVersion"))
+    text(j.at("exporterVersion"), "exporterVersion");
+  validate_meta_fields(j.at("meta"), textures);
   const auto &human = j.at("humanoid");
   array(human.at("humanBones"), "humanBones");
   std::set<std::string> roles;
@@ -487,11 +499,18 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       fail("legacy spring endpoints need the original-node avatar export path");
     detail::overlay_vrm_spring_endpoints(original, *spring);
   }
-  if (const auto *instance = detail::vrm_export_source_instance(*part, *origin); instance && instance->vrm_view) {
-    const auto &edit = *instance->vrm_view;
-    if (edit.model->asset != origin->asset || edit.model->original_bytes != origin->original_bytes)
-      fail("first-person and look-at edits belong to a different source");
-    detail::overlay_vrm_view(original, edit);
+  const auto *instance = creator ? &part->groups.back() : detail::vrm_export_source_instance(*part, *origin);
+  if (instance) {
+    if (const auto &edit = instance->vrm_view) {
+      if (edit->model->asset != origin->asset || edit->model->original_bytes != origin->original_bytes)
+        fail("first-person and look-at edits belong to a different source");
+      detail::overlay_vrm_view(original, *edit);
+    }
+    if (const auto &edit = instance->vrm_meta) {
+      if (edit->model->asset != origin->asset || edit->model->original_bytes != origin->original_bytes)
+        fail("metadata edits belong to a different source");
+      original.at("extensions").at("VRM")["meta"] = edit->metadata;
+    }
   }
   if (original_space) {
     source_graph = detail::vrm_source_graph(input_objects, original, options.cancelled,options.max_output_bytes);

@@ -205,6 +205,7 @@ struct EditorState {
   bool can_edit_vrm_spring_settings = false;
   bool can_edit_vrm_spring_structure = false, can_edit_vrm_constraints = false;
   bool can_edit_vrm_view = false;
+  bool can_edit_vrm_meta = false;
   uint64_t spring_preview_instance = 0;
   std::shared_ptr<const detail::VrmSpringSettingsView> vrm_spring_settings;
   std::shared_ptr<const detail::VrmSpringStructureView> vrm_spring_structure;

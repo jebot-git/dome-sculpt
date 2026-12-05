@@ -6,7 +6,7 @@
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-view-edit.hpp"
-#include "vrm1-meta-edit.hpp"
+#include "vrm-meta-edit.hpp"
 #include <set>
 namespace dome {
 SceneGroup &Scene::group(uint64_t id) {
@@ -124,7 +124,7 @@ void Scene::erase_group(uint64_t id, bool erase_objects) {
   detail::prune_vrm_spring_edits(*this);
   detail::prune_vrm1_constraint_edits(*this);
   detail::prune_vrm_view_edits(*this);
-  detail::prune_vrm1_meta_edits(*this);
+  detail::prune_vrm_meta_edits(*this);
   }catch(...){*this=std::move(before);throw;}
 }
 } // namespace dome

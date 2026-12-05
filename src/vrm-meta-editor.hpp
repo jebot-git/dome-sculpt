@@ -3,5 +3,5 @@
 
 namespace dome {
 class Document;
-void edit_vrm1_meta_dialog(Document &);
+void edit_vrm_meta_dialog(Document &);
 }

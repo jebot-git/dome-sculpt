@@ -78,7 +78,7 @@ std::shared_ptr<const SourcePlacementCapsule> capture_source_placement(const Sce
     group.vrm_springs.reset();
     group.vrm1_constraints.reset();
     group.vrm_view.reset();
-    group.vrm1_meta.reset();
+    group.vrm_meta.reset();
   }
   result->object_transform=o.transform;result->object_edit=o.affine_edit;result->groups=std::move(path);
   result->validate();return result;

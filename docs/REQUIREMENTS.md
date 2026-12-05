@@ -4501,14 +4501,14 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
-The FLTK Scene menu edits VRM 1.0 identity, credits, permissions, license
-fields and thumbnail selection for the current source avatar. Each instance
-has its own immutable authored metadata, and the original source container
-and opaque fields are retained. The edit participates in Undo, native Save,
-Cold Open, native append, and Standard and Editable VRM export. OpenXR
-exports those accepted edits. Native XR metadata entry, editing legacy VRM
-metadata, and adding a new thumbnail image remain open.
-[VRM metadata authoring evidence](validation/vrm1-meta-edit-20261205.json)
+The FLTK Scene menu edits VRM 0.0 and 1.0 identity, credits, permissions,
+license fields and thumbnail selection for the current source avatar. Native
+VRoid creator avatars also support the legacy metadata form. Each instance
+has its own immutable authored metadata and retains the original source and
+opaque fields. The edit participates in Undo, native Save, Cold Open, native
+append, and Standard and Editable VRM export. Native XR metadata entry and
+adding a new thumbnail image remain open.
+[VRM 0.0 metadata evidence](validation/vrm0-meta-edit-20261205.json) · [VRM 1.0 metadata evidence](validation/vrm1-meta-edit-20261205.json)
 
 Standard and Editable VRM 1.0 carry spring chains and node constraints through
 native source-rig rest edits. Consumers initialize segment lengths from the

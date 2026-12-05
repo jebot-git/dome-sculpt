@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/creation.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/native-authoring.hpp"
+#include "dome/native-scene-append.hpp"
 #include "dome/vrm.hpp"
 #include "emission-export.hpp"
 #include "vrm-derivative-fixture.hpp"
 #include "vrm0-curve.hpp"
 #include "vrm0-view.hpp"
+#include "vrm-meta-edit.hpp"
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-view-edit.hpp"
 #include "vrm1-view-xr.hpp"
@@ -312,6 +315,144 @@ void blend_view(Source &source, const std::filesystem::path &out, uint32_t dupli
         "Save and stopping preserve the original expressions, mesh and paint exactly");
 }
 
+void author_meta(Source &source, const std::filesystem::path &out) {
+  auto &original_meta = source.json.at("extensions").at("VRM").at("meta");
+  original_meta["texture"] = -1;
+  original_meta["extras"] = {{"owner", "Original 日本語"}, {"opaque", {3, 5, 7}}};
+  const auto thumb = Image{12, 8, std::vector<uint8_t>(12 * 8 * 4, 201)}.png();
+  while (source.bin.size() % 4) source.bin.push_back(0);
+  const auto offset = source.bin.size();
+  source.bin.insert(source.bin.end(), thumb.begin(), thumb.end());
+  const auto view = source.json.at("bufferViews").size();
+  source.json.at("bufferViews").push_back({{"buffer", 0}, {"byteOffset", offset}, {"byteLength", thumb.size()}});
+  const auto image = source.json.at("images").size();
+  source.json.at("images").push_back({{"bufferView", view}, {"mimeType", "image/png"}, {"name", "Legacy publication"}});
+  const auto texture = source.json.at("textures").size();
+  const auto sampler = source.json.at("samplers").size();
+  source.json.at("samplers").push_back({{"wrapS", 33071}, {"wrapT", 33648}});
+  source.json.at("textures").push_back({{"source", image}, {"sampler", sampler}});
+  const auto source_path = out / "source.vrm";
+  auto imported = source.import(source_path);
+  const auto object = imported.objects.front();
+  imported.scene.select(object);
+  const auto instance = detail::vrm_meta_edit_instance(imported.scene, imported.scene.active());
+  const auto model = detail::vrm_meta_source_model(imported.scene, instance);
+  check(instance && model && *model->asset->vrm_meta == original_meta,
+        "VRM0 import retains the exact original license metadata and no-thumbnail sentinel");
+  auto view_settings = *model->asset->vrm_view;
+  view_settings["firstPerson"]["firstPersonBoneOffset"]["x"] = .015;
+  detail::replace_vrm_view(imported.scene, object, view_settings);
+  const auto baseline = imported.scene.encode();
+  Document doc;
+  doc.replace(imported.scene);
+  ready(doc, "Publish the legacy metadata fixture");
+  const auto clean = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  doc.save_async(out / "original.dsculpt").get();
+  check(clean() && doc.frame().state->can_edit_vrm_meta && !doc.frame().state->can_edit_vrm_constraints,
+        "The universal menu admits legacy metadata while preserving the version-specific constraint gate");
+  auto amended = original_meta;
+  amended.update(J{{"title", "Polární hvězda 月"}, {"version", "2.1"}, {"author", "Eva Nováková アトリエ"},
+      {"contactInformation", "https://example.org/studio"}, {"reference", "Creator credit\nSource notice"},
+      {"texture", texture}, {"allowedUserName", "ExplicitlyLicensedPerson"}, {"violentUssageName", "Disallow"},
+      {"sexualUssageName", "Disallow"}, {"commercialUssageName", "Allow"}, {"licenseName", "Other"},
+      {"otherPermissionUrl", "https://example.org/permissions"}, {"otherLicenseUrl", "https://example.org/license"}});
+  const auto apply = [&](J value) {
+    doc.edit_scene("Edit legacy metadata", [object, metadata = std::move(value)](Scene &work, const auto &stop) {
+      detail::replace_vrm_meta(work, object, metadata, stop);
+    }, doc.draft_scene().source);
+  };
+  apply(amended);
+  const auto native_path = out / "edited.dsculpt";
+  doc.save_async(native_path).get();
+  check(clean(), "Publish the metadata edit before ordered Save");
+  const auto accepted = doc.copy_scene();
+  const auto archive = accepted.encode();
+  check(archive.at("version") == detail::vrm_meta_scene_version && archive.at("payload") == baseline &&
+        Scene::load(native_path).encode() == archive && *model->original_bytes == bytes(source_path),
+        "Cold Open preserves the variant-aware archive, opaque fields, view edit and original source bytes");
+  check(doc.undo() && clean() && doc.copy_scene().encode() == baseline &&
+        doc.redo() && clean() && doc.copy_scene().encode() == archive, "Legacy metadata is one exact Undo and Redo step");
+  auto old_envelope = archive;
+  old_envelope["version"] = detail::vrm1_meta_scene_version;
+  bool version_guard = false;
+  try { (void)Scene::decode(old_envelope); } catch (const std::invalid_argument &) { version_guard = true; }
+  check(version_guard, "A legacy edit cannot masquerade as an older VRM 1.0 metadata envelope");
+  auto invalid = amended;
+  invalid.erase("otherLicenseUrl");
+  apply(std::move(invalid));
+  check(doc.wait_asset() && !doc.frame().state->error.empty() && doc.copy_scene().encode() == archive,
+        "A missing Other license URL leaves the accepted native project exact");
+  const std::array subset_ids{object};
+  const auto base_part = detail::emission_export_subset(imported.scene, subset_ids);
+  const auto edited_part = detail::emission_export_subset(accepted, subset_ids);
+  const auto appended = append_native_scene(base_part, edited_part);
+  const auto copied_root = detail::vrm_meta_edit_instance(appended.scene, appended.scene.active());
+  check(copied_root && copied_root != instance && !appended.scene.group(instance).vrm_meta &&
+        appended.scene.group(copied_root).vrm_meta && appended.scene.group(copied_root).vrm_meta->metadata == amended,
+        "Appended avatars sharing the same legacy source keep independent metadata");
+  std::vector<uint64_t> ids;
+  for (const auto &part : accepted.export_surfaces()) ids.push_back(part.id);
+  const auto expected = detail::emission_export_subset(accepted, ids).encode();
+  for (const auto mode : {AssetExportFormat::Avatar, AssetExportFormat::EditableAvatar256}) {
+    const bool editable = mode == AssetExportFormat::EditableAvatar256;
+    const auto path = out / (editable ? "edited-editable.vrm" : "edited.vrm");
+    doc.export_asset(path, mode).get();
+    const auto exported = bytes(path);
+    const Source portable(exported);
+    auto emitted_meta = portable.json.at("extensions").at("VRM").at("meta");
+    const auto &t = portable.json.at("textures").at(emitted_meta.at("texture").get<size_t>());
+    const auto &image = portable.json.at("images").at(t.at("source").get<size_t>());
+    const auto &buffer = portable.json.at("bufferViews").at(image.at("bufferView").get<size_t>());
+    const auto &sampler = portable.json.at("samplers").at(t.at("sampler").get<size_t>());
+    const auto pixels = std::span(portable.bin).subspan(buffer.value("byteOffset", size_t(0)), buffer.at("byteLength").get<size_t>());
+    emitted_meta["texture"] = texture;
+    check(emitted_meta == amended && sampler.at("wrapS") == 33071 && sampler.at("wrapT") == 33648 &&
+          std::ranges::equal(pixels, thumb), "Portable VRM0 preserves legacy metadata and the chosen texture, sampler and image bytes");
+    if (editable) {
+      const auto native = extract_native_authoring(exported);
+      check(native && native->encode() == expected, "Editable VRM0 restores the exact authored legacy subset");
+    }
+  }
+  apply(original_meta);
+  check(clean() && doc.copy_scene().encode() == baseline, "Restore Source brings back the original thumbnail sentinel and legacy fields");
+}
+
+void author_creator_meta(const std::filesystem::path &out) {
+  Scene scene;
+  scene.active().visible = false;
+  const auto root = append_humanoid(scene, HumanoidControls{}, "Legacy avatar", {}, 64);
+  const auto object = scene.active().id;
+  const auto model = detail::vrm_meta_source_model(scene, root);
+  check(model && detail::vrm_meta_edit_instance(scene, scene.active()) == root,
+        "A native VRoid creator avatar authenticates model metadata from its grouped parts");
+  const auto &source = *model->asset->vrm_meta;
+  auto edit = source;
+  edit["title"] = "Native creator 夜";
+  edit["author"] = "Native author";
+  detail::replace_vrm_meta(scene, object, edit);
+  const auto original_path = out / "creator.dsculpt";
+  scene.save(original_path);
+  const auto reopened = Scene::load(original_path);
+  check(reopened.encode() == scene.encode() && reopened.group(root).vrm_meta->metadata == edit,
+        "Cold Open recovers a creator-owned metadata overlay");
+  const auto standard = out / "creator.vrm";
+  export_vrm(reopened.export_surfaces(), standard);
+  const Source portable(bytes(standard));
+  const auto &meta = portable.json.at("extensions").at("VRM").at("meta");
+  check(meta.at("title") == edit.at("title") && meta.at("author") == edit.at("author") &&
+        meta.at("licenseName") == source.at("licenseName"), "The native avatar's portable VRM carries its edited identity and original license");
+  Document doc;
+  doc.replace(reopened);
+  ready(doc, "Publish the reopened creator avatar for editable export");
+  const auto editable = out / "creator-editable.vrm";
+  doc.export_asset(editable, AssetExportFormat::EditableAvatar256).get();
+  const auto native = extract_native_authoring(bytes(editable));
+  std::vector<uint64_t> ids;
+  for (const auto &part : reopened.export_surfaces()) ids.push_back(part.id);
+  check(native && native->encode() == detail::emission_export_subset(reopened, ids).encode(),
+        "Editable VRM0 restores the grouped creator recipe and publication metadata");
+}
+
 void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
   auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
   first["extras"] = {{"owner", "Original camera settings"}};
@@ -592,6 +733,12 @@ void author_curves(Source &source, const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   const bool authoring = argc == 4 && std::string_view(argv[1]) == "--authoring";
   const bool curves = argc == 4 && std::string_view(argv[1]) == "--curves";
+  if (argc == 4 && std::string_view(argv[1]) == "--metadata") {
+    Source source(bytes(argv[2]));
+    author_meta(source, argv[3]);
+    author_creator_meta(argv[3]);
+    return 0;
+  }
   if (argc != (authoring || curves ? 4 : 3)) throw std::runtime_error("Expected a CC0 VRoid base and an output directory");
   Source source(bytes(argv[authoring || curves ? 2 : 1]));
   auto &nodes = source.json.at("nodes");

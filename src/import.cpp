@@ -7,6 +7,7 @@
 #include "vrm-spring-data.hpp"
 #include "vrm0-spring.hpp"
 #include "vrm0-view.hpp"
+#include "vrm-meta-edit.hpp"
 #define CGLTF_IMPLEMENTATION
 #include "cgltf.h"
 #include <cctype>
@@ -769,7 +770,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   std::vector<ImportedVrmConstraint> vrm_constraints;
   std::shared_ptr<const ImportedVrmSpringBone> vrm_spring_bone;
   std::shared_ptr<const nlohmann::json> vrm_view;
-  std::shared_ptr<const nlohmann::json> vrm1_meta;
+  std::shared_ptr<const nlohmann::json> vrm_meta;
   std::optional<nlohmann::json> legacy_springs;
   if (d.extensions_required_count) {
     if (!o.allow_vrm_metadata || o.mode != ImportMode::PreserveGltf)
@@ -803,7 +804,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
           "Required VRM metadata requires exact VRM1.0 source authority");
     bool typed = false;
     detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm_view);
-    vrm1_meta = std::make_shared<const nlohmann::json>(std::move(source.at("extensions").at("VRMC_vrm").at("meta")));
+    vrm_meta = std::make_shared<const nlohmann::json>(std::move(source.at("extensions").at("VRMC_vrm").at("meta")));
     avatar_version = ImportedAvatarVersion::Vrm1;
     if (source.contains("materials"))
       for (const auto &material : source.at("materials")) {
@@ -858,13 +859,14 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
         });
     if (source.at("extensions").contains("VRMC_vrm")) {
       detail::validate_vrm1_metadata(source, o.cancelled, false, &vrm_constraints, &vrm_spring_bone, &vrm_view);
-      vrm1_meta = std::make_shared<const nlohmann::json>(std::move(source.at("extensions").at("VRMC_vrm").at("meta")));
+      vrm_meta = std::make_shared<const nlohmann::json>(std::move(source.at("extensions").at("VRMC_vrm").at("meta")));
       avatar_version = ImportedAvatarVersion::Vrm1;
     } else if (source.at("extensions").contains("VRM")) {
       auto &vrm = source.at("extensions").at("VRM");
       Vrm0Metadata::parse(vrm, d.nodes_count,
                           d.meshes_count, d.textures_count, d.materials_count);
       avatar_version = ImportedAvatarVersion::Vrm0;
+      vrm_meta = std::make_shared<const nlohmann::json>(std::move(vrm.at("meta")));
       legacy_springs = std::move(vrm.at("secondaryAnimation"));
       vrm_view = std::make_shared<const nlohmann::json>(nlohmann::json{
           {"firstPerson", std::move(vrm.at("firstPerson"))}});
@@ -961,7 +963,7 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
   b.take(vrm_constraints.capacity() * sizeof(ImportedVrmConstraint));
   out.vrm_constraints = std::move(vrm_constraints);
   out.vrm_view = std::move(vrm_view);
-  out.vrm1_meta = std::move(vrm1_meta);
+  out.vrm_meta = std::move(vrm_meta);
   bool legacy_hint = false;
   if (o.allow_legacy_vrm_skin_hint) {
     if (o.mode != ImportMode::PreserveGltf)
@@ -985,6 +987,16 @@ ImportedAsset gltf(const fs::path &path, const ImportLimits &o, Budget &b,
         });
         legacy_hint =
             vrm.is_object() && vrm.value("specVersion", std::string{}) == "0.0";
+        if (legacy_hint && vrm.contains("meta")) {
+          try {
+            detail::validate_vrm0_meta(vrm.at("meta"), d.textures_count, o.cancelled);
+            out.vrm_meta = std::make_shared<const nlohmann::json>(std::move(vrm.at("meta")));
+          } catch (const std::invalid_argument &) {
+            out.warnings.push_back("Stored VRM0 model metadata is invalid for native editing");
+          } catch (const nlohmann::json::exception &) {
+            out.warnings.push_back("Stored VRM0 model metadata is invalid for native editing");
+          }
+        }
         if (legacy_hint && vrm.contains("firstPerson")) {
           try {
             detail::validate_vrm0_first_person(vrm.at("firstPerson"), d.nodes_count, d.meshes_count, o.cancelled);

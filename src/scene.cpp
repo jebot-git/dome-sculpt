@@ -20,7 +20,7 @@
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-view-edit.hpp"
-#include "vrm1-meta-edit.hpp"
+#include "vrm-meta-edit.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/scene.hpp"
 #include "current-paint-preview.hpp"
@@ -234,7 +234,7 @@ void Scene::validate(bool deep_sources) const {
   detail::validate_vrm_spring_edits(*this);
   detail::validate_vrm1_constraint_edits(*this);
   detail::validate_vrm_view_edits(*this);
-  detail::validate_vrm1_meta_edits(*this);
+  detail::validate_vrm_meta_edits(*this);
   std::set<uint64_t> ids;
   PaintImageArchive source_images;
   CreatorAssetArchive source_models;
@@ -776,17 +776,18 @@ nlohmann::json Scene::encode() const {
   j = detail::encode_vrm_view_edits(*this, std::move(j));
   j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm0_spring_scene_version);
   j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm_spring_endpoint_scene_version);
-  return detail::encode_vrm1_meta_edits(*this, std::move(j));
+  return detail::encode_vrm_meta_edits(*this, std::move(j));
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
-  if (j.is_object() && j.contains("version") && j.at("version") == detail::vrm1_meta_scene_version) {
+  if (j.is_object() && j.contains("version") &&
+      (j.at("version") == detail::vrm1_meta_scene_version || j.at("version") == detail::vrm_meta_scene_version)) {
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
         !j.at("payload").is_object() || !j.at("payload").at("version").is_number_integer() ||
         j.at("payload").at("version") >= detail::vrm1_meta_scene_version)
       throw std::invalid_argument("Invalid native VRM metadata scene envelope");
     auto scene = decode(j.at("payload"));
-    detail::decode_vrm1_meta_edits(scene, j.at("meta_edits"));
+    detail::decode_vrm_meta_edits(scene, j.at("meta_edits"), j.at("version").get<unsigned>());
     return scene;
   }
   if (j.is_object() && j.contains("version") &&

@@ -20,7 +20,7 @@
 #include "source-skin-link.hpp"
 #include "dome/polygon-authoring.hpp"
 #include "vrm1-metadata.hpp"
-#include "vrm1-meta-edit.hpp"
+#include "vrm-meta-edit.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-spring-structure.hpp"
 #include "vrm1-spring-structure-xr.hpp"
@@ -2173,7 +2173,7 @@ void metadata_edit(const std::filesystem::path &out) {
   const auto object = imported.active().id;
   const auto instance = detail::vrm1_spring_edit_instance(imported, imported.active());
   const auto model = detail::vrm_source_instance_model(imported, instance);
-  check(model && model->asset->vrm1_meta && *model->asset->vrm1_meta == original_meta,
+  check(model && model->asset->vrm_meta && *model->asset->vrm_meta == original_meta,
         "Capture the exact original meta with its source model");
   auto view = *model->asset->vrm_view;
   view["lookAt"]["offsetFromHeadBone"] = {.02, .07, .01};
@@ -2194,7 +2194,7 @@ void metadata_edit(const std::filesystem::path &out) {
       {"allowPoliticalOrReligiousUsage", true}, {"allowAntisocialOrHateUsage", false}});
   const auto apply = [&](J value) {
     doc.edit_scene("Edit VRM metadata", [object, edit = std::move(value)](Scene &work, const auto &stop) {
-      detail::replace_vrm1_meta(work, object, edit, stop);
+      detail::replace_vrm_meta(work, object, edit, stop);
     }, doc.draft_scene().source);
   };
   apply(amended);
@@ -2205,7 +2205,7 @@ void metadata_edit(const std::filesystem::path &out) {
   const auto archive = accepted.encode();
   check(archive.at("version") == detail::vrm1_meta_scene_version && archive.at("payload") == baseline &&
         Scene::load(native_after).encode() == archive, "The metadata envelope preserves view settings through cold Open");
-  check(accepted.group(instance).vrm1_meta->metadata == amended && *model->asset->vrm1_meta == original_meta &&
+  check(accepted.group(instance).vrm_meta->metadata == amended && *model->asset->vrm_meta == original_meta &&
         *model->original_bytes == bytes(input), "Accepted metadata and immutable source attribution are retained separately");
   check(doc.undo() && ready() && doc.copy_scene().encode() == baseline &&
         doc.redo() && ready() && doc.copy_scene().encode() == archive, "The complete set is one exact Undo and Redo step");
@@ -2225,8 +2225,8 @@ void metadata_edit(const std::filesystem::path &out) {
   check(refused, "The native reader rejects duplicate metadata ownership");
   const auto combined = append_native_scene(before, accepted);
   const auto attached_root = detail::vrm1_spring_edit_instance(combined.scene, combined.scene.active());
-  check(attached_root && attached_root != instance && !combined.scene.group(instance).vrm1_meta &&
-        combined.scene.group(attached_root).vrm1_meta->metadata == amended,
+  check(attached_root && attached_root != instance && !combined.scene.group(instance).vrm_meta &&
+        combined.scene.group(attached_root).vrm_meta->metadata == amended,
         "Appended avatars with the same model bytes keep distinct metadata authority");
 
   std::vector<uint64_t> ids;

@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-05",
+  "baseline": "819c4c960935bef42108d3198273dfef017b499d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "reference": "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.meta.schema.json",
+  "native": {
+    "test": "vrm0-meta-edit",
+    "release_regressions_passed": 15,
+    "coverage": "A real imported legacy avatar retains its original model metadata, thumbnail sentinel and independent first-person edit. The worker authors Unicode title and author, license and restrictions, and a texture for the thumbnail. Undo, Redo, Cold Open and native append preserve per-instance ownership and original source bytes. A missing Other license URL and a legacy edit in the older metadata envelope are rejected. Both VRM exports retain the edited texture, sampler and image bytes. A native VRoid creator avatar preserves its edited metadata and original license through Save, Cold Open, Standard export and Editable export.",
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the imported and creator fixtures, import, group lifecycle, scene archives, metadata authoring and portable exporter units. LeakSanitizer suppressed 1248 bytes across nine existing Level Zero adapter allocations."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 18,
+    "coverage": "The shared VRM metadata form opens from the universal Scene menu for both an imported VRM 0.0 avatar and a native creator avatar. Ctrl+W abandons a draft. The user can set a title, Save, Undo, Redo, export through the universal File menu and Restore Source while keeping existing first-person authoring and creator recipe."
+  },
+  "openxr": {
+    "hardware": "Intel UHD 770",
+    "checks_passed": 22,
+    "frames": {"accept": 145, "cancel": 147, "recover": 45},
+    "stereo_submissions": {"accept": 139, "cancel": 141, "recover": 39},
+    "acquired_waited_released_each": {"accept": 278, "cancel": 282, "recover": 78},
+    "coverage": "Synthetic OpenXR controller replays of the already edited legacy avatar export Editable VRM, queue ordered Native Save, cancel a replacement after the durable write barrier, and reopen the accepted native subset as an independent recovery project. The accepted Editable VRM matches the file worker output byte for byte.",
+    "physical_headset": false
+  },
+  "interoperability": {
+    "official_legacy_schema_errors_per_export": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 20,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the edited legacy Unicode titles and authors, license and thumbnail from both the imported and native creator avatars in both export modes. The headless image receiver reads a 12 by 8 PNG for the reselected legacy texture. Both native creator exports keep their original 2048 by 2048 thumbnail and CC0 license field."
+  },
+  "sha256": {
+    "imported_native": "8e8d7329ecb939ea0681243132980bad602b37de8b1210b68f16e6c6c53f88af",
+    "imported_standard_vrm": "1b63bd16864c7f93ebe4a85ab2ee15c14216cedb7cf5b5bec0f18fa44b503ce8",
+    "imported_editable_vrm": "26c77ce0a93b5674c84c6a0ae2575da2916260182e47254a73d2622382f36327",
+    "creator_native": "082c10df339688f854e04faa7788e44afa7c2eeb5f46b82a8cfb33cc85ee0f94",
+    "creator_standard_vrm": "ed757f9cebb731f9855ce969b496edc4ec33586b3d5d268fcb8befd86f1602f3",
+    "creator_editable_vrm": "86d7ff336c83c6286f1d0f1ce90f6d3061d08fc6326fb07f9fb1bfd47f631fa1"
+  },
+  "remaining": "XR metadata entry, thumbnail import and physical headset qualification remain open."
+}

@@ -936,7 +936,7 @@ struct App {
     enable("&Scene/VRM spring structure...", !modal && s->can_edit_vrm_spring_structure);
     enable("&Scene/VRM node constraints...", !modal && s->can_edit_vrm_constraints);
     enable("&Scene/VRM first-person and look-at...", !modal && s->can_edit_vrm_view);
-    enable("&Scene/VRM metadata...", !modal && s->can_edit_vrm_constraints);
+    enable("&Scene/VRM metadata...", !modal && s->can_edit_vrm_meta);
 
     for(const auto *name:{"&Scene/Shapekeys/New shapekey...","&Scene/Shapekeys/Capture shape mix..."})enable(name,!modal&&s->can_author_shapes);
     for(const auto *name:{"&Scene/Shapekeys/Duplicate shapekey...","&Scene/Shapekeys/Mirror shapekey...","&Scene/Shapekeys/Rename shapekey..."})enable(name,!modal&&s->can_author_shapes&&s->can_select_shape);
@@ -1455,7 +1455,7 @@ struct App {
     } else if (label == "VRM first-person and look-at...") {
       edit_vrm_view_dialog(canvas.document);
     } else if (label == "VRM metadata...") {
-      edit_vrm1_meta_dialog(canvas.document);
+      edit_vrm_meta_dialog(canvas.document);
     } else if(label=="Bake surface..."){edit_bake_dialog(canvas.document);
     } else if(label=="Clear baked surface"){canvas.document.clear_bake();
     } else if(label=="Convert to portable normals"){canvas.document.convert_baked_normals();
