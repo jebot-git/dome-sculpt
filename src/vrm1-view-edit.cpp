@@ -81,7 +81,7 @@ const J &effective_vrm1_view(const SceneGroup &group, const Model &model) {
 void replace_vrm1_view(Scene &scene, uint64_t object, const J &settings,
                        const std::function<bool()> &cancelled) {
   const auto instance = vrm1_spring_edit_instance(scene, scene.object(object));
-  auto edit = prepare(instance ? vrm1_source_instance_model(scene, instance) : nullptr, settings, cancelled);
+  auto edit = prepare(instance ? vrm_source_instance_model(scene, instance) : nullptr, settings, cancelled);
   size_t total = edit ? edit->metadata_bytes : 0;
   for (const auto &other : scene.groups())
     if (other.id != instance && other.vrm1_view) check_budget(total, *other.vrm1_view);
@@ -93,7 +93,7 @@ void validate_vrm1_view_edits(const Scene &scene) {
   size_t bytes = 0;
   for (const auto &group : scene.groups())
     if (const auto &edit = group.vrm1_view) {
-      if (edit->model != vrm1_source_instance_model(scene, group.id) || !edit->model->asset->vrm1_view)
+      if (edit->model != vrm_source_instance_model(scene, group.id) || !edit->model->asset->vrm1_view)
         throw std::invalid_argument("VRM view edit lost its original instance authority");
       check_budget(bytes, *edit);
     }
@@ -101,7 +101,7 @@ void validate_vrm1_view_edits(const Scene &scene) {
 
 void prune_vrm1_view_edits(Scene &scene) {
   for (const auto &group : scene.groups())
-    if (group.vrm1_view && !vrm1_source_instance_model(scene, group.id))
+    if (group.vrm1_view && !vrm_source_instance_model(scene, group.id))
       scene.group(group.id).vrm1_view.reset();
 }
 
@@ -128,7 +128,7 @@ void decode_vrm1_view_edits(Scene &scene, const J &records) {
       throw std::invalid_argument("Invalid native VRM view edit");
     const auto id = record.at("group").get<uint64_t>();
     if (!seen.insert(id).second) throw std::invalid_argument("Duplicate native VRM view edit");
-    auto edit = prepare(vrm1_source_instance_model(scene, id), record.at("settings"), cancelled);
+    auto edit = prepare(vrm_source_instance_model(scene, id), record.at("settings"), cancelled);
     if (!edit) throw std::invalid_argument("Native view edit duplicates original settings");
     check_budget(bytes, *edit);
     scene.group(id).vrm1_view = std::move(edit);

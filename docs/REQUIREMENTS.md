@@ -4501,6 +4501,18 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Desktop and OpenXR preview legacy VRM 0.0 first-person and third-person
+mesh policies, a mounted first-person camera and viewer-driven gaze.
+Policies follow glTF mesh identities across node instances, including
+mixed Auto ranges hidden by the erase bone. Legacy bone gaze evaluates
+the source curve keys and their in/out tangents. Blend-shape gaze combines
+source mesh percentage binds, binary directional groups and compatible
+legacy MToon color and main texture bindings. Save and closing the preview
+preserve the original source bytes, project pose and paint. Native legacy
+metadata authoring, additional material properties and physical headset
+checks remain open.
+[Legacy avatar preview evidence](validation/vrm0-view-20261205.json)
+
 Desktop VRM 1.0 first-person and look-at authoring supports inherited
 and explicit mesh-node visibility, gaze type, head-local offset and all
 four input/output range maps. Valid signed output scales survive import.

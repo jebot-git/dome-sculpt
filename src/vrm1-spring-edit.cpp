@@ -15,7 +15,7 @@ constexpr size_t metadata_limit = 16 * 1024 * 1024;
 using Model = std::shared_ptr<const CreatorSourceModel>;
 }
 
-Model vrm1_source_instance_model(const Scene &scene, uint64_t instance) {
+Model vrm_source_instance_model(const Scene &scene, uint64_t instance) {
   Model model;
   for (const auto &group : scene.groups()) {
     const auto &node = group.source_placement;
@@ -88,7 +88,7 @@ void replace_vrm1_springs(Scene &scene, uint64_t object_id, const J &extension,
                           const std::function<bool()> &cancelled) {
   const auto id = vrm1_spring_edit_instance(scene, scene.object(object_id));
   if (!id) throw std::invalid_argument("Select an editable original VRM 1.0 mesh");
-  const auto model = vrm1_source_instance_model(scene, id);
+  const auto model = vrm_source_instance_model(scene, id);
   auto edit = prepare(model, extension, cancelled);
   size_t bytes = edit ? edit->metadata_bytes : 0;
   for (const auto &group : scene.groups())
@@ -105,7 +105,7 @@ void validate_vrm1_spring_edits(const Scene &scene) {
   size_t bytes = 0;
   for (const auto &group : scene.groups())
     if (const auto &edit = group.vrm1_springs) {
-      if (edit->model != vrm1_source_instance_model(scene, group.id) || !edit->springs || !edit->springs->vrm1_source)
+      if (edit->model != vrm_source_instance_model(scene, group.id) || !edit->springs || !edit->springs->vrm1_source)
         throw std::invalid_argument("VRM spring edit lost its original instance authority");
       if (edit->metadata_bytes > metadata_limit - bytes)
         throw std::length_error("VRM spring edits exceed the scene metadata budget");
@@ -115,7 +115,7 @@ void validate_vrm1_spring_edits(const Scene &scene) {
 
 void prune_vrm1_spring_edits(Scene &scene) {
   for (const auto &group : scene.groups())
-    if (group.vrm1_springs && !vrm1_source_instance_model(scene, group.id))
+    if (group.vrm1_springs && !vrm_source_instance_model(scene, group.id))
       scene.group(group.id).vrm1_springs.reset();
 }
 
@@ -149,7 +149,7 @@ void decode_vrm1_spring_edits(Scene &scene, const J &records) {
     const auto id = record.at("group").get<uint64_t>();
     if (!seen.insert(id).second) throw std::invalid_argument("Duplicate native spring edit");
     const auto &extension = record.at("extension");
-    auto edit = prepare(vrm1_source_instance_model(scene, id), extension, [] {
+    auto edit = prepare(vrm_source_instance_model(scene, id), extension, [] {
       NativeReadScope::check();
       return false;
     });

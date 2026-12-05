@@ -6,6 +6,7 @@
 #include "import-texture-transform.hpp"
 #include "vrm-painted.hpp"
 #include "vrm1-normal-authority.hpp"
+#include "vrm1-metadata.hpp"
 #include <set>
 #include <limits>
 namespace dome {
@@ -17,23 +18,107 @@ std::shared_ptr<const SourceNodePlacement> placement(const Scene &s,const Sculpt
  if(!result||!result->model||!o.appearance||result->model->asset!=o.appearance->asset||
     result->model->original_bytes!=o.appearance->original_bytes||o.appearance->source_node<0||
     result->source_node!=uint32_t(o.appearance->source_node))
-  throw std::invalid_argument("VRM1 expression needs authenticated source-node placement");
+  throw std::invalid_argument("VRM expression needs authenticated source-node placement");
  result->validate();const auto path=s.group_path(o.group);
  if(std::none_of(path.begin(),path.end(),[&](const auto &g){return g.id==result->source_instance;}))
-  throw std::invalid_argument("VRM1 expression source-instance root is not live in its owning path");
+  throw std::invalid_argument("VRM expression source-instance root is not live in its owning path");
  return result;
 }
 J original(const CreatorSourceModel &model,const std::function<bool()> &cancelled){
  if(!model.asset||model.asset->avatar_version!=ImportedAvatarVersion::Vrm1||!model.original_bytes)
   throw std::invalid_argument("Static VRM1 expressions require actual retained VRM1.0 source");
- const auto &bytes=*model.original_bytes;
- auto word=[&](size_t n){if(n>bytes.size()||bytes.size()-n<4)throw std::invalid_argument("VRM1 source GLB is truncated");return uint32_t(bytes[n])|(uint32_t(bytes[n+1])<<8)|(uint32_t(bytes[n+2])<<16)|(uint32_t(bytes[n+3])<<24);};
- if(bytes.size()<28||word(0)!=0x46546c67||word(4)!=2||word(8)!=bytes.size()||word(16)!=0x4e4f534a)
-  throw std::invalid_argument("VRM1 expression source is not its original captured GLB");
- const size_t size=word(12);if(size>16*1024*1024||size>bytes.size()-20)throw std::length_error("VRM1 expression source metadata exceeds bounds");
- size_t visits=0;return J::parse(bytes.begin()+20,bytes.begin()+20+size,[&](int depth,J::parse_event_t,const J&){
-  if(depth>128||++visits>1024*1024)throw std::length_error("VRM1 expression source metadata work exceeds bounds");
-  if((visits&1023)==0&&cancelled&&cancelled())throw std::runtime_error("VRM1 expression source read cancelled");return true;});
+ return detail::read_vrm_source_json(*model.original_bytes,cancelled);
+}
+
+struct LegacyTextureBind {
+  enum class Axis { Both, S, T };
+  uint32_t material;
+  Axis axis;
+  std::array<float, 4> target;
+  float weight;
+};
+
+Vrm1ExpressionEvaluation legacy_gaze(const J &source, const Vrm1ExpressionWeights &weights,
+                                    std::vector<LegacyTextureBind> &textures,
+                                    const std::function<bool()> &cancelled) {
+  constexpr std::pair<std::string_view, const char *> presets[] = {
+      {"lookleft", "lookLeft"}, {"lookright", "lookRight"}, {"lookup", "lookUp"}, {"lookdown", "lookDown"}};
+  constexpr std::pair<std::string_view, const char *> properties[] = {
+      {"_Color", "color"}, {"_ShadeColor", "shadeColor"}, {"_EmissionColor", "emissionColor"},
+      {"_RimColor", "rimColor"}, {"_OutlineColor", "outlineColor"}};
+  const auto stop = [&] {
+    if (cancelled && cancelled()) throw std::runtime_error("VRM 0.0 gaze expression cancelled");
+  };
+  const auto &avatar = source.at("extensions").at("VRM");
+  const auto groups = avatar.at("blendShapeMaster").find("blendShapeGroups");
+  std::multimap<std::string, uint32_t> materials;
+  if (const auto raw = source.find("materials"); raw != source.end()) {
+    for (uint32_t id = 0; id < raw->size(); ++id) {
+      stop();
+      const auto name = raw->at(id).value("name", "");
+      if (!name.empty()) materials.emplace(name, id);
+    }
+  }
+  Vrm1ExpressionEvaluation result;
+  if (groups != avatar.at("blendShapeMaster").end()) for (const auto &group : *groups) {
+    stop();
+    const auto name = group.value("presetName", "unknown");
+    const auto preset = std::ranges::find_if(presets, [&](const auto &entry) { return entry.first == name; });
+    if (preset == std::end(presets)) continue;
+    const auto at = weights.preset.find(preset->second);
+    float weight = at == weights.preset.end() ? 0.f : at->second;
+    if (group.value("isBinary", false)) weight = weight > .5f ? 1.f : 0.f;
+    if (!result.effective.preset.emplace(preset->second, weight).second) continue;
+    if (const auto binds = group.find("binds"); binds != group.end()) for (const auto &bind : *binds) {
+      stop();
+      auto &target = result.morphs[{bind.at("mesh").get<uint32_t>(), bind.at("index").get<uint32_t>()}];
+      target += bind.at("weight").get<float>() * .01f * weight;
+      if (!std::isfinite(target)) throw std::invalid_argument("VRM 0.0 accumulated morph is nonfinite");
+    }
+    const auto binds = group.find("materialValues");
+    if (!weight || binds == group.end()) continue;
+    for (const auto &bind : *binds) {
+      stop();
+      const auto name = bind.at("materialName").get<std::string>();
+      const auto property = bind.at("propertyName").get<std::string>();
+      const auto [begin,end] = materials.equal_range(name);
+      const auto color = std::ranges::find_if(properties, [&](const auto &entry) { return entry.first == property; });
+      for (auto material = begin; material != end; ++material) {
+        stop();
+        const auto target = bind.at("targetValue").get<std::array<float,4>>();
+        if (color != std::end(properties)) result.colors.push_back({material->second, color->second, target, weight});
+        else if (property == "_MainTex_ST" || property == "_MainTex_ST_S" || property == "_MainTex_ST_T") {
+          const auto axis = property == "_MainTex_ST_S" ? LegacyTextureBind::Axis::S :
+              property == "_MainTex_ST_T" ? LegacyTextureBind::Axis::T : LegacyTextureBind::Axis::Both;
+          textures.push_back({material->second, axis, target, weight});
+        } else
+          throw std::invalid_argument("VRM 0.0 gaze material property is unsupported: " + property);
+      }
+    }
+  }
+  if (result.effective.preset.empty()) throw std::invalid_argument("This VRM avatar has no gaze expression presets");
+  return result;
+}
+
+void apply_legacy_texture(MToonTexture &texture, uint32_t material, const std::vector<LegacyTextureBind> &binds) {
+  const auto scale = texture.scale, offset = texture.offset;
+  std::array<double,2> delta_scale{}, delta_offset{};
+  for (const auto &bind : binds) {
+    if (bind.material != material) continue;
+    // Unity stores (scaleX, scaleY, offsetX, offsetY) with V increasing upwards.
+    if (bind.axis != LegacyTextureBind::Axis::T) {
+      delta_scale[0] += (double(bind.target[0])-scale[0])*bind.weight;
+      delta_offset[0] += (double(bind.target[2])-offset[0])*bind.weight;
+    }
+    if (bind.axis != LegacyTextureBind::Axis::S) {
+      delta_scale[1] += (double(bind.target[1])-scale[1])*bind.weight;
+      delta_offset[1] += (1.0-bind.target[3]-bind.target[1]-offset[1])*bind.weight;
+    }
+  }
+  for (size_t axis = 0; axis < 2; ++axis) {
+    texture.scale[axis] = float(scale[axis] + delta_scale[axis]);
+    texture.offset[axis] = float(offset[axis] + delta_offset[axis]);
+  }
 }
 std::array<float,3> array(Vec3 v){return {v.x,v.y,v.z};}
 Vec3 vector(std::array<float,3> v){return {v[0],v[1],v[2]};}
@@ -67,8 +152,10 @@ std::vector<Vrm1ExpressionDescription> describe_vrm1_expressions(const Scene &sc
 static Scene expression_pose(const Scene &baseline,uint64_t object,
  const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled,bool gaze_only){
  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Static VRM1 expression authoring cancelled");};stop();
- baseline.validate();const auto owner=placement(baseline,baseline.object(object));auto json=original(*owner->model,cancelled);
- if(gaze_only){
+ baseline.validate();const auto owner=placement(baseline,baseline.object(object));
+ const bool legacy=gaze_only&&owner->model->asset->avatar_version==ImportedAvatarVersion::Vrm0;
+ auto json=legacy?detail::read_vrm_source_json(*owner->model->original_bytes,cancelled):original(*owner->model,cancelled);
+ if(gaze_only&&!legacy){
   auto &avatar=json.at("extensions").at("VRMC_vrm");
   const auto presets=avatar.value("expressions",J::object()).value("preset",J::object());
   J gaze=J::object();
@@ -77,7 +164,9 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
   if(gaze.empty())throw std::invalid_argument("This VRM avatar has no gaze expression presets");
   avatar["expressions"]={{"preset",std::move(gaze)}};
  }
- const auto evaluated=evaluate_vrm1_expressions(json,weights,cancelled);Scene result=baseline.snapshot();
+ std::vector<LegacyTextureBind> legacy_textures;
+ const auto evaluated=legacy?legacy_gaze(json,weights,legacy_textures,cancelled):evaluate_vrm1_expressions(json,weights,cancelled);
+ Scene result=baseline.snapshot();
  std::set<uint32_t> driven_nodes;
  for(const auto &entry:baseline.objects()){
   stop();if(!entry.appearance)continue;
@@ -89,7 +178,8 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
   auto &current=result.object(entry.id);const auto &a=*entry.appearance;
   if(!entry.mesh_active||!entry.painted||source_is_dormant(entry))throw std::invalid_argument("Static VRM1 expression needs live source geometry");
   if(entry.locked&&!gaze_only)throw std::invalid_argument("Static VRM1 expression cannot edit a locked linked source part");
-  driven_nodes.insert(uint32_t(a.source_node));std::set<uint32_t> seen;
+  const auto source_key=legacy?uint32_t(owner->model->asset->nodes.at(a.source_node).mesh):uint32_t(a.source_node);
+  driven_nodes.insert(source_key);std::set<uint32_t> seen;
   if(entry.deformation&&entry.deformation->morphs){
    auto deformation=std::make_shared<DeformationState>(*entry.deformation);const size_t n=deformation->morphs->targets.size();
    auto &values=deformation->morph_weights;if(values.empty())values.resize(n);
@@ -101,8 +191,8 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
     }else{if(a.source_morph_targets.size()!=n)throw std::invalid_argument("VRM1 expression requires explicit original morph identities");source=a.source_morph_targets[t];}
     if(!source)continue; // Native-only authored targets retain their current weight.
     if(!seen.insert(*source).second)throw std::invalid_argument("VRM1 expression has conflicting original morph identities");
-    const auto at=evaluated.morphs.find({uint32_t(a.source_node),*source});
-    // The expression system owns only its actual bound (node,target) pairs.
+    const auto at=evaluated.morphs.find({source_key,*source});
+    // The expression system owns only its actual bound source targets.
     // The evaluator includes every binding even at zero effective weight;
     // unrelated authored glTF defaults/native edits remain the baseline.
     if(at!=evaluated.morphs.end())values[t]=at->second;
@@ -110,15 +200,16 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
    deformation->validate(entry.painted->mesh());current.deformation=std::move(deformation);
   }
   for(const auto &[target,weight]:evaluated.morphs)
-   if(weight!=0&&target.first==uint32_t(a.source_node)&&!seen.contains(target.second))
-    throw std::invalid_argument("Static VRM1 expression original morph target is absent from a live source primitive");
+   if(weight!=0&&target.first==source_key&&!seen.contains(target.second))
+    throw std::invalid_argument("VRM expression original morph target is absent from a live source primitive");
   if(a.source_material<0)continue;const auto material=uint32_t(a.source_material);
   const bool colors=std::any_of(evaluated.colors.begin(),evaluated.colors.end(),[&](const auto &b){return b.material==material&&b.weight!=0;});
   const bool textures=std::any_of(evaluated.textures.begin(),evaluated.textures.end(),[&](const auto &b){return b.material==material&&b.weight!=0;});
-  if(!colors&&!textures)continue;
+  const bool legacy_uv=std::any_of(legacy_textures.begin(),legacy_textures.end(),[&](const auto &b){return b.material==material;});
+  if(!colors&&!textures&&!legacy_uv)continue;
   const auto binding=entry.material_bindings;
-  if(!binding||!binding->has_mtoon||binding->material.version()!=MToonVersion::V1)
-   throw std::invalid_argument("Static VRM1 plain-PBR material authoring needs its separate native factor adapter");
+  if(!binding||!binding->has_mtoon||binding->material.version()!=(legacy?MToonVersion::V0:MToonVersion::V1))
+   throw std::invalid_argument("VRM plain-PBR material expressions need their separate native factor adapter");
   if(binding->canonical_attributes||binding->canonical_uv||binding->native_paint_sampling||binding->color_preparation||binding->normal_preparation||binding->key_derivation)
    throw std::invalid_argument("Static VRM1 prepared material expressions need an authenticated before-state parameter adapter");
   auto edited=std::make_shared<SourceMaterialBindings>(*binding);auto &parameters=edited->material.parameters;
@@ -135,6 +226,7 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
   parameters.rim_color=vector(color(array(parameters.rim_color),evaluated.colors,material,"rimColor"));
   parameters.outline_color=vector(color(array(parameters.outline_color),evaluated.colors,material,"outlineColor"));
   edited->native_reference.color=entry.material.color;edited->native_reference.emission=entry.material.emissive;
+  if(legacy_uv)apply_legacy_texture(edited->material.textures[size_t(MToonSlot::Base)],material,legacy_textures);
   if(textures){
    if(binding->roles[size_t(MToonSlot::Normal)].image)detail::require_vrm1_authored_normal_frame(entry,cancelled);
    if(!entry.painted->source_sampling_prepared())throw std::invalid_argument("Static VRM1 UV authoring requires a genuine independent source paint owner");
@@ -153,14 +245,15 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
   }
   edited->validate();current.material_bindings=std::move(edited);
  }
- for(const auto &[id,weight]:evaluated.morphs)if(weight!=0&&!driven_nodes.contains(id.first))throw std::invalid_argument("Static VRM1 expression target node is absent from its authenticated live instance");
+ if(!legacy) for(const auto &[id,weight]:evaluated.morphs)if(weight!=0&&!driven_nodes.contains(id.first))
+  throw std::invalid_argument("Static VRM1 expression target node is absent from its authenticated live instance");
  stop();result.validate();stop();return result;
 }
 Scene bake_vrm1_expression_pose(const Scene &baseline,uint64_t object,
  const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled){
  return expression_pose(baseline,object,weights,cancelled,false);
 }
-Scene preview_vrm1_gaze_expressions(const Scene &baseline,uint64_t object,
+Scene preview_vrm_gaze_expressions(const Scene &baseline,uint64_t object,
  const Vrm1ExpressionWeights &weights,const std::function<bool()> &cancelled){
  return expression_pose(baseline,object,weights,cancelled,true);
 }

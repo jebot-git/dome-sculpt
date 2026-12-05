@@ -27,34 +27,44 @@ double range(const J &look, const char *key, double angle, double default_scale)
   return scale * (limit == 0 ? 1.0 : std::min(angle / limit, 1.0));
 }
 
-void gaze_eye(const SourceRestGraph &graph, SourceRestPose &pose, uint32_t eye,
-              Quat gaze_axes, double yaw, double pitch) {
-  const auto &node = graph.model->asset->nodes.at(eye);
-  const auto current = vrm1_node_reference(node, pose.local[eye]);
-  const auto rest = vrm1_node_reference(node, graph.rest_local[eye]);
-  const auto parent = model_rotation(graph, pose.local, graph.parents[eye]);
-  const auto axes = parent.inverse() * gaze_axes;
+Quat gaze_delta(double yaw, double pitch) {
   // Reduce large, valid user scales before the conversion to native floats.
   const double half_yaw = std::remainder(yaw, 360.0) / (2 * radians_to_degrees);
   const double half_pitch = std::remainder(pitch, 360.0) / (2 * radians_to_degrees);
   const Quat horizontal{float(std::cos(half_yaw)), 0, float(std::sin(half_yaw)), 0};
   const Quat vertical{float(std::cos(half_pitch)), float(std::sin(half_pitch)), 0, 0};
-  const auto delta = horizontal * vertical;
-  const auto rotation = (axes * delta * axes.inverse() * rest.rotation).unit();
-  auto local = rotation.matrix();
+  return horizontal * vertical;
+}
+
+void replace_eye_rotation(const ImportedNode &node, RigMatrix &transform, Quat rotation) {
+  const auto current = vrm1_node_reference(node, transform);
+  auto local = rotation.unit().matrix();
   const float scale[]{current.scale.x, current.scale.y, current.scale.z};
   for (size_t column = 0; column < 3; ++column)
     for (size_t row = 0; row < 3; ++row) local[4 * column + row] *= scale[column];
-  std::copy(pose.local[eye].begin() + 12, pose.local[eye].end(), local.begin() + 12);
-  pose.local[eye] = local;
+  std::copy(transform.begin() + 12, transform.end(), local.begin() + 12);
+  transform = local;
 }
 }
 
-std::optional<uint32_t> vrm1_humanoid_node(const SourceRestGraph &graph, const J &bones,
-                                          const char *role) {
-  const auto source = bones.find(role);
-  const auto original = source == bones.end() ? std::nullopt
-      : std::optional(source->at("node").get<uint32_t>());
+void pose_vrm_gaze_eye(const SourceRestGraph &graph, SourceRestPose &pose, uint32_t eye,
+              Quat gaze_axes, double yaw, double pitch) {
+  const auto &node = graph.model->asset->nodes.at(eye);
+  const auto rest = vrm1_node_reference(node, graph.rest_local[eye]);
+  const auto parent = model_rotation(graph, pose.local, graph.parents[eye]);
+  const auto axes = parent.inverse() * gaze_axes;
+  replace_eye_rotation(node, pose.local[eye], axes * gaze_delta(yaw, pitch) * axes.inverse() * rest.rotation);
+}
+
+void pose_vrm0_gaze_eye(const SourceRestGraph &graph, SourceRestPose &pose, uint32_t eye,
+                        double yaw, double pitch) {
+  const auto &node = graph.model->asset->nodes.at(eye);
+  const auto rest = vrm1_node_reference(node, graph.rest_local[eye]);
+  replace_eye_rotation(node, pose.local[eye], rest.rotation * gaze_delta(yaw, -pitch));
+}
+
+std::optional<uint32_t> vrm_humanoid_node(const SourceRestGraph &graph, std::optional<uint32_t> original,
+                                        const char *role) {
   std::optional<uint32_t> authored;
   for (const auto &part : graph.parts) {
     if (!part.deformation || !part.deformation->humanoid) continue;
@@ -70,18 +80,39 @@ std::optional<uint32_t> vrm1_humanoid_node(const SourceRestGraph &graph, const J
   return authored ? authored : original;
 }
 
-AffineTransform vrm1_model_placement(const Scene &scene, uint64_t instance) {
+std::optional<uint32_t> vrm1_humanoid_node(const SourceRestGraph &graph, const J &bones, const char *role) {
+  const auto source = bones.find(role);
+  return vrm_humanoid_node(graph, source == bones.end() ? std::nullopt
+      : std::optional(source->at("node").get<uint32_t>()), role);
+}
+
+AffineTransform vrm_model_placement(const Scene &scene, uint64_t instance) {
   AffineTransform placement;
   for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
   return placement;
 }
 
-Vrm1LookAtFrame vrm1_look_at_frame(const SourceRestGraph &graph, const SourceRestPose &pose,
-                                  uint32_t head, const J &look) {
-  const auto offset = look.value("offsetFromHeadBone", vrm1_default_head_offset);
-  return {AffineTransform(pose.world.at(head)).point(offset),
-          (model_rotation(graph, pose.local, int(head)) *
-           model_rotation(graph, graph.rest_local, int(head)).inverse()).unit()};
+VrmLookAtFrame vrm_look_at_frame(const SourceRestGraph &graph, const SourceRestPose &pose,
+                                uint32_t head, AffineVector offset, VrmForward forward) {
+  const auto rest = model_rotation(graph, graph.rest_local, int(head));
+  const auto current = model_rotation(graph, pose.local, int(head));
+  const Quat facing = forward == VrmForward::NegativeZ ? Quat{0, 0, 1, 0} : Quat{};
+  return {AffineTransform(pose.world.at(head)).point(offset), (current * rest.inverse() * facing).unit()};
+}
+
+VrmLookAtFrame vrm1_look_at_frame(const SourceRestGraph &graph, const SourceRestPose &pose,
+                                uint32_t head, const J &look) {
+  return vrm_look_at_frame(graph, pose, head, look.value("offsetFromHeadBone", vrm1_default_head_offset), VrmForward::PositiveZ);
+}
+
+VrmGazeAngles vrm_gaze_angles(const VrmLookAtFrame &frame, AffineVector target) {
+  const AffineVector offset{target[0] - frame.origin[0], target[1] - frame.origin[1], target[2] - frame.origin[2]};
+  const double distance = std::hypot(offset[0], offset[1], offset[2]);
+  if (!std::isfinite(distance)) throw std::invalid_argument("VRM gaze target has an invalid position");
+  const auto local = distance == 0 ? Vec3{0, 0, 1}
+      : frame.rotation.inverse().rotate({float(offset[0]/distance), float(offset[1]/distance), float(offset[2]/distance)});
+  return {std::atan2(double(local.x), double(local.z)) * radians_to_degrees,
+          std::atan2(-double(local.y), std::hypot(double(local.x), double(local.z))) * radians_to_degrees};
 }
 
 Vrm1ExpressionWeights evaluate_vrm1_look_at(const SourceRestGraph &graph, SourceRestPose &pose,
@@ -89,13 +120,7 @@ Vrm1ExpressionWeights evaluate_vrm1_look_at(const SourceRestGraph &graph, Source
   const auto &bones = avatar.at("humanoid").at("humanBones");
   const auto head = vrm1_humanoid_node(graph, bones, "head").value();
   const auto frame = vrm1_look_at_frame(graph, pose, head, look);
-  const AffineVector offset{target[0] - frame.origin[0], target[1] - frame.origin[1], target[2] - frame.origin[2]};
-  const double distance = std::hypot(offset[0], offset[1], offset[2]);
-  if (!std::isfinite(distance)) throw std::invalid_argument("VRM gaze target has an invalid position");
-  const auto local = distance == 0 ? Vec3{0, 0, 1}
-      : frame.rotation.inverse().rotate({float(offset[0]/distance), float(offset[1]/distance), float(offset[2]/distance)});
-  const double yaw = std::atan2(double(local.x), double(local.z)) * radians_to_degrees;
-  const double pitch = std::atan2(-double(local.y), std::hypot(double(local.x), double(local.z))) * radians_to_degrees;
+  const auto [yaw, pitch] = vrm_gaze_angles(frame, target);
   const char *vertical = pitch < 0 ? "rangeMapVerticalUp" : "rangeMapVerticalDown";
   Vrm1ExpressionWeights weights;
   if (look.value("type", "bone") == "expression") {
@@ -115,8 +140,8 @@ Vrm1ExpressionWeights evaluate_vrm1_look_at(const SourceRestGraph &graph, Source
       return std::copysign(1.0, yaw) * range(look, outer ? "rangeMapHorizontalOuter" : "rangeMapHorizontalInner",
                                             std::abs(yaw), 10);
     };
-    if (left) gaze_eye(graph, pose, *left, frame.rotation, eye_yaw(yaw >= 0), mapped_pitch);
-    if (right) gaze_eye(graph, pose, *right, frame.rotation, eye_yaw(yaw < 0), mapped_pitch);
+    if (left) pose_vrm_gaze_eye(graph, pose, *left, frame.rotation, eye_yaw(yaw >= 0), mapped_pitch);
+    if (right) pose_vrm_gaze_eye(graph, pose, *right, frame.rotation, eye_yaw(yaw < 0), mapped_pitch);
     evaluate_source_pose_world(graph, pose, cancelled);
   }
   return weights;

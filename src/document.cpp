@@ -642,7 +642,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     discard_vrm_authoring_locked();
   const bool vrm_authoring = state_.vrm_authoring();
   const auto original_avatar = spring_idle && !vrm_authoring && !state_.spring_preview_instance
-      ? detail::vrm1_visibility_instance(scene_, active) : 0;
+      ? detail::vrm_visibility_instance(scene_, active) : 0;
   if (state_.vrm_gaze && (changed || state_.vrm_gaze->instance != original_avatar))
     clear_vrm_gaze_locked();
   const auto visibility_instance = state_.vrm_gaze ? 0 : original_avatar;
@@ -1924,7 +1924,7 @@ void Document::toggle_vrm_gaze_locked(VrmGazeViewer viewer, ob::Vec3 target) {
   } else {
     if (!ob::finite(target)) return;
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM gaze preview identity exhausted");
-    const auto instance = detail::vrm1_visibility_instance(scene_, scene_.active());
+    const auto instance = detail::vrm_visibility_instance(scene_, scene_.active());
     state_.vrm_gaze = VrmGazePreview{instance, viewer, target};
     ++state_.view_epoch;
     state_.selection_pressed.fill(true);
@@ -2104,7 +2104,7 @@ void Document::mesh_loop() {
                                                     vec(job->vrm_gaze->target), cancelled)
                           : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
-      std::optional<detail::Vrm1VisibilityPreview> avatar_visibility;
+      std::optional<detail::VrmVisibilityPreview> avatar_visibility;
       if (job->vrm_visibility_instance)
         avatar_visibility.emplace(job->scene, job->vrm_visibility_instance, job->vrm_visibility, cancelled);
       auto sculpt_preview=detail::SculptSceneChunks::capture(render_scene,
@@ -3827,7 +3827,7 @@ void Document::command_locked(SpatialCommand command) {
     Transaction transaction(*this);
     state_.vrm_visibility = requested == state_.vrm_visibility ? VrmVisibilityMode::Authored : requested;
     state_.vrm_visibility_instance = state_.vrm_visibility == VrmVisibilityMode::Authored
-        ? 0 : detail::vrm1_visibility_instance(scene_, scene_.active());
+        ? 0 : detail::vrm_visibility_instance(scene_, scene_.active());
     state_.selection_release.fill(true);
     state_.selection_pressed.fill(true);
     ++state_.view_epoch;

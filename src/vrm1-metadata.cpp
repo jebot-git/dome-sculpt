@@ -270,7 +270,7 @@ void validate_vrm1_view(const J &view, std::span<const ImportedNode> nodes,
   stop(cancelled);
 }
 
-J read_vrm1_source_json(std::span<const uint8_t> bytes,
+J read_vrm_source_json(std::span<const uint8_t> bytes,
                        const std::function<bool()> &cancelled) {
   const auto word = [&](size_t at) {
     return uint32_t(bytes[at]) | (uint32_t(bytes[at+1]) << 8) |
@@ -279,15 +279,15 @@ J read_vrm1_source_json(std::span<const uint8_t> bytes,
   stop(cancelled);
   if (bytes.size() < 28 || word(0) != 0x46546c67 || word(4) != 2 ||
       word(8) != bytes.size() || word(16) != 0x4e4f534a)
-    throw std::invalid_argument("VRM1 original source is not a captured GLB");
+    throw std::invalid_argument("Original VRM source is not a captured GLB");
   const size_t count = word(12);
   if (count > 16 * 1024 * 1024 || count > bytes.size() - 20)
-    throw std::length_error("VRM1 original JSON exceeds bounded source metadata");
+    throw std::length_error("Original VRM JSON exceeds bounded source metadata");
   size_t visits = 0;
   return J::parse(bytes.begin() + 20, bytes.begin() + 20 + count,
       [&](int depth, J::parse_event_t, const J &) {
         if (depth > 128 || ++visits > 1024 * 1024)
-          throw std::length_error("VRM1 source metadata depth/count exceeded");
+          throw std::length_error("VRM source metadata depth/count exceeded");
         if ((visits & 4095) == 0) stop(cancelled);
         return true;
       });

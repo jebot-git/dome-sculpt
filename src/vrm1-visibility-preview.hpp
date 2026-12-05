@@ -3,11 +3,11 @@
 #include "dome/document.hpp"
 
 namespace dome::detail {
-uint64_t vrm1_visibility_instance(const Scene &, const SculptObject &);
+uint64_t vrm_visibility_instance(const Scene &, const SculptObject &);
 
-class Vrm1VisibilityPreview {
+class VrmVisibilityPreview {
 public:
-  Vrm1VisibilityPreview(const Scene &, uint64_t instance, VrmVisibilityMode,
+  VrmVisibilityPreview(const Scene &, uint64_t instance, VrmVisibilityMode,
                        const std::function<bool()> &cancelled);
   void apply(MeshSnapshot &, size_t first_range, const Scene &, uint64_t object,
              size_t packed_offset, std::span<const uint32_t> packed_vertices,

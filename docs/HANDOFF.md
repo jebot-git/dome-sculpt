@@ -12,6 +12,18 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+The existing desktop View menu and OpenXR Material View palette now preview
+imported VRM 0.0 avatars. Explicit first- and third-person policies follow
+each original mesh across all of its nodes. Auto uses the imported erase
+bone and its descendants. Head camera mounts on that bone, applies the
+legacy offset, and faces the avatar's forward direction. Look at viewer
+evaluates the original gaze curves from the humanoid head and drives eye
+bones or combines directional blend-shape percentages with supported
+MToon colors and main texture offsets. Save and stopping preserve the
+authored project. Legacy metadata editing, more material expressions,
+and physical headset usability remain open.
+[Legacy avatar preview evidence](validation/vrm0-view-20261205.json)
+
 In OpenXR, **Materials → View options → More views → First-person and
 look-at** edits the selected VRM 1.0 avatar. Choose an original mesh node
 and its visibility, select the gaze type, or adjust the head offset and
@@ -41,7 +53,7 @@ and keeps its stereo poses and movement in tracking space. Close the preview
 with Escape or select Head camera again. Save preserves the authored project.
 The OpenXR **Use MToon 1.0 on set** action is now under
 **Materials → Paint tools → Controls → Filters** and checks the active set.
-VRM 0.0 head preview and physical-headset checks remain open.
+Physical-headset checks remain open.
 [VRM head camera evidence](validation/vrm1-head-camera-20261205.json)
 
 The desktop View menu and OpenXR Material View palette preview VRM 1.0

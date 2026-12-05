@@ -12,7 +12,7 @@ struct ImportedVrmSpringBone;
 struct ImportedNode;
 }
 namespace dome::detail {
-nlohmann::json read_vrm1_source_json(std::span<const uint8_t>, const std::function<bool()> &cancelled);
+nlohmann::json read_vrm_source_json(std::span<const uint8_t>, const std::function<bool()> &cancelled);
 inline constexpr const char *vrm1_view_fields[] = {"firstPerson", "lookAt"};
 inline constexpr std::array<double, 3> vrm1_default_head_offset{0., .06, 0.};
 inline constexpr const char *vrm1_look_at_ranges[] = {"rangeMapHorizontalInner", "rangeMapHorizontalOuter",

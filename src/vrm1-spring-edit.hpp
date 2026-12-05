@@ -15,7 +15,7 @@ struct Vrm1SpringEdit {
 namespace dome::detail {
 inline constexpr unsigned vrm1_spring_scene_version = 45;
 uint64_t vrm1_spring_edit_instance(const Scene &, const SculptObject &);
-std::shared_ptr<const CreatorSourceModel> vrm1_source_instance_model(const Scene &, uint64_t);
+std::shared_ptr<const CreatorSourceModel> vrm_source_instance_model(const Scene &, uint64_t);
 const SceneGroup *vrm1_export_source_instance(const ObjectSurface &, const CreatorAppearance &);
 bool can_edit_vrm1_springs(const Scene &, const SculptObject &);
 std::shared_ptr<const ImportedVrmSpringBone> effective_vrm_springs(

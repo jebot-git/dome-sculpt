@@ -15,7 +15,7 @@ namespace {
 using J=nlohmann::json;
 J original_json(const ObjectSurface &surface,const std::function<bool()> &cancel){
  if(!surface.appearance||!surface.appearance->original_bytes)throw std::invalid_argument("VRM1 authoring requires immutable original metadata");
- auto json=read_vrm1_source_json(*surface.appearance->original_bytes,cancel);
+ auto json=read_vrm_source_json(*surface.appearance->original_bytes,cancel);
  validate_vrm1_metadata(json,cancel,true);return json;
 }
 void expressions(const J &original,int material,const std::set<std::string> &properties){

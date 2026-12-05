@@ -1558,7 +1558,7 @@ void constraint_edit(const std::filesystem::path &input, const std::filesystem::
   const auto initial = doc.draft_scene();
   const auto object = initial.source.object;
   const auto instance = detail::vrm1_spring_edit_instance(initial.scene, initial.scene.active());
-  const auto model = detail::vrm1_source_instance_model(initial.scene, instance);
+  const auto model = detail::vrm_source_instance_model(initial.scene, instance);
   check(model && model->asset->vrm_constraints.size() == 3, "The selected avatar has three original constraints");
   const auto base = initial.scene.encode();
   const auto before_mesh = doc.frame().surface;
@@ -1836,7 +1836,7 @@ void view_edit(const std::filesystem::path &out) {
   const auto draft = doc.draft_scene();
   const auto object = draft.source.object;
   const auto instance = detail::vrm1_spring_edit_instance(draft.scene, draft.scene.active());
-  const auto model = detail::vrm1_source_instance_model(draft.scene, instance);
+  const auto model = detail::vrm_source_instance_model(draft.scene, instance);
   check(model && model->asset->vrm1_view &&
         *model->asset->vrm1_view == J{{"firstPerson", avatar.at("firstPerson")}, {"lookAt", avatar.at("lookAt")}},
         "Import authenticates original first-person and look-at data without rewriting fields");
@@ -1966,7 +1966,7 @@ void view_xr_edit(const std::filesystem::path &input, const std::filesystem::pat
   scene.save(original_path);
   const auto baseline = scene.encode();
   const auto instance = detail::vrm1_spring_edit_instance(scene, scene.active());
-  const auto model = detail::vrm1_source_instance_model(scene, instance);
+  const auto model = detail::vrm_source_instance_model(scene, instance);
   const auto &original_view = *model->asset->vrm1_view;
   Document doc;
   doc.open(original_path);
@@ -2192,7 +2192,7 @@ void visibility_preview(const std::filesystem::path &out) {
         "Selecting the active OpenXR mode again restores the authored view");
   auto revised = doc.copy_scene();
   const auto instance = detail::vrm1_spring_edit_instance(revised, revised.object(automatic));
-  const auto model = detail::vrm1_source_instance_model(revised, instance);
+  const auto model = detail::vrm_source_instance_model(revised, instance);
   auto view = detail::effective_vrm1_view(revised.group(instance), model);
   detail::set_vrm1_first_person(view, 1, detail::Vrm1FirstPerson::ThirdOnly);
   detail::replace_vrm1_view(revised, automatic, view);
@@ -2235,7 +2235,7 @@ void head_camera(const std::filesystem::path &out) {
   const auto rig = skin->id;
   const auto joint = skin->deformation->humanoid->joints.at("head");
   const auto instance = detail::vrm1_spring_edit_instance(original, *skin);
-  const auto model = detail::vrm1_source_instance_model(original, instance);
+  const auto model = detail::vrm_source_instance_model(original, instance);
   check(bool(model), "The head camera is anchored to the original avatar instance");
   doc.select_object(rig);
   check(ready(), "Select the fixture's skinned avatar surface");
@@ -2326,7 +2326,7 @@ void head_camera(const std::filesystem::path &out) {
   check(ready() && !doc.frame().head_camera() && doc.copy_scene().encode() == authored_pose,
         "Leaving head camera consumes a simultaneous Undo and restores editing");
   doc.edit_scene("Author constrained head camera", [rig, instance, head, hips](Scene &work, const auto &stop) {
-    const auto model = detail::vrm1_source_instance_model(work, instance);
+    const auto model = detail::vrm_source_instance_model(work, instance);
     auto settings = detail::effective_vrm1_view(work.group(instance), model);
     settings["lookAt"]["offsetFromHeadBone"] = {.12,.02,-.03};
     detail::replace_vrm1_view(work, rig, settings, stop);

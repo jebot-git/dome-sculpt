@@ -138,7 +138,7 @@ std::span<const ImportedVrmConstraint> effective_vrm1_constraints(const SceneGro
 void replace_vrm1_constraints(Scene &scene, uint64_t object,
     std::span<const ImportedVrmConstraint> constraints, const std::function<bool()> &cancelled) {
   const auto instance = vrm1_spring_edit_instance(scene, scene.object(object));
-  const auto model = instance ? vrm1_source_instance_model(scene, instance) : nullptr;
+  const auto model = instance ? vrm_source_instance_model(scene, instance) : nullptr;
   if (!model) throw std::invalid_argument("Select an editable original VRM 1.0 mesh");
   const auto &original = model->asset->vrm_constraints;
   std::vector<const ImportedVrmConstraint *> requested(model->asset->nodes.size());
@@ -154,7 +154,7 @@ void replace_vrm1_constraints(Scene &scene, uint64_t object,
     group.vrm1_constraints.reset();
     return;
   }
-  auto source = read_vrm1_source_json(*model->original_bytes, cancelled);
+  auto source = read_vrm_source_json(*model->original_bytes, cancelled);
   auto changes = J::array();
   auto previous = original.begin();
   for (size_t idx = 0; idx < requested.size(); ++idx) {
@@ -179,7 +179,7 @@ void validate_vrm1_constraint_edits(const Scene &scene) {
   size_t bytes = 0;
   for (const auto &group : scene.groups())
     if (const auto &edit = group.vrm1_constraints) {
-      if (edit->model != vrm1_source_instance_model(scene, group.id) || edit->changes.empty())
+      if (edit->model != vrm_source_instance_model(scene, group.id) || edit->changes.empty())
         throw std::invalid_argument("VRM constraint edit lost its original instance authority");
       check_budget(bytes, *edit);
     }
@@ -187,7 +187,7 @@ void validate_vrm1_constraint_edits(const Scene &scene) {
 
 void prune_vrm1_constraint_edits(Scene &scene) {
   for (const auto &group : scene.groups())
-    if (group.vrm1_constraints && !vrm1_source_instance_model(scene, group.id))
+    if (group.vrm1_constraints && !vrm_source_instance_model(scene, group.id))
       scene.group(group.id).vrm1_constraints.reset();
 }
 
@@ -213,10 +213,10 @@ void decode_vrm1_constraint_edits(Scene &scene, const J &records) {
         !record.at("changes").is_array() || record.at("changes").empty())
       throw std::invalid_argument("Invalid native VRM constraint edit");
     const auto id = record.at("group").get<uint64_t>();
-    const auto model = vrm1_source_instance_model(scene, id);
+    const auto model = vrm_source_instance_model(scene, id);
     if (!seen.insert(id).second || !model || model->asset->avatar_version != ImportedAvatarVersion::Vrm1)
       throw std::invalid_argument("VRM constraint edit needs distinct original VRM 1.0 instances");
-    auto source = read_vrm1_source_json(*model->original_bytes, cancelled);
+    auto source = read_vrm_source_json(*model->original_bytes, cancelled);
     auto edit = prepare(model, source, record.at("changes"), cancelled);
     check_budget(bytes, *edit);
     scene.group(id).vrm1_constraints = std::move(edit);

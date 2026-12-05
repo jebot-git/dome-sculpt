@@ -4,6 +4,7 @@
 #include "vrm1-constraint-preview.hpp"
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-look-at.hpp"
+#include "vrm0-view.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-metadata.hpp"
@@ -25,14 +26,7 @@ std::span<const uint32_t> joint_nodes(const SculptObject &object) {
   return {};
 }
 
-CanvasTransform camera_pose(const Scene &scene, const SourceRestGraph &graph, uint32_t head,
-                            const nlohmann::json &view, const std::function<bool()> &cancelled) {
-  const auto &group = scene.group(graph.instance);
-  const auto pose = evaluate_vrm1_constraint_pose(graph,
-      source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView),
-      effective_vrm1_constraints(group, graph.model), cancelled);
-  const auto placement = vrm1_model_placement(scene, graph.instance);
-  const auto frame = vrm1_look_at_frame(graph, pose, head, view.value("lookAt", nlohmann::json::object()));
+CanvasTransform camera_pose(const AffineTransform &placement, const VrmLookAtFrame &frame) {
   const auto point = placement.point(frame.origin);
   const auto direction = [&](Vec3 axis) {
     const auto rotated = frame.rotation.rotate(axis);
@@ -41,8 +35,8 @@ CanvasTransform camera_pose(const Scene &scene, const SourceRestGraph &graph, ui
     if (!std::isfinite(norm) || norm <= 0) throw std::invalid_argument("Avatar head camera has a degenerate axis");
     return Vec3{float(world[0]/norm), float(world[1]/norm), float(world[2]/norm)};
   };
-  // VRM looks forward along +Z and the viewport camera uses -Z. Preserve a
-  // rigid, right-handed camera even when the avatar placement contains shear.
+  // The look-at frame uses a +Z forward direction. Preserve a rigid,
+  // right-handed viewport camera even if avatar placement contains shear.
   const auto forward = direction({0, 0, 1});
   const auto right = normalized(cross(forward, direction({0, 1, 0})));
   const auto up = normalized(cross(right, forward));
@@ -57,7 +51,7 @@ CanvasTransform camera_pose(const Scene &scene, const SourceRestGraph &graph, ui
 }
 }
 
-uint64_t vrm1_visibility_instance(const Scene &scene, const SculptObject &object) {
+uint64_t vrm_visibility_instance(const Scene &scene, const SculptObject &object) {
   if (!object.mesh_active || !object.visible || !object.group) return 0;
   auto source = source_rest_identity(scene, object);
   if (!source) {
@@ -66,18 +60,22 @@ uint64_t vrm1_visibility_instance(const Scene &scene, const SculptObject &object
       source = source_skin_link(path, *object.deformation);
     else source = source_accessory_attachment(path);
   }
-  if (!source || source->model->asset->avatar_version != ImportedAvatarVersion::Vrm1) return 0;
+  if (!source || source->model->asset->avatar_version == ImportedAvatarVersion::None) return 0;
   return source->source_instance;
 }
 
-Vrm1VisibilityPreview::Vrm1VisibilityPreview(const Scene &scene, uint64_t instance, VrmVisibilityMode mode,
+VrmVisibilityPreview::VrmVisibilityPreview(const Scene &scene, uint64_t instance, VrmVisibilityMode mode,
                                              const std::function<bool()> &cancelled) {
-  const auto model = vrm1_source_instance_model(scene, instance);
-  if (!model || model->asset->avatar_version != ImportedAvatarVersion::Vrm1)
-    throw std::invalid_argument("Select an original VRM 1.0 avatar for visibility preview");
+  const auto model = vrm_source_instance_model(scene, instance);
+  if (!model || model->asset->avatar_version == ImportedAvatarVersion::None)
+    throw std::invalid_argument("Select an original VRM avatar for visibility preview");
+  using J = nlohmann::json;
+  const bool legacy = model->asset->avatar_version == ImportedAvatarVersion::Vrm0;
+  const auto source_json = legacy ? read_vrm_source_json(*model->original_bytes, cancelled) : J{};
+  const auto &view = legacy ? source_json.at("extensions").at("VRM").at("firstPerson")
+                            : effective_vrm1_view(scene.group(instance), model);
   const bool mounted = mode == VrmVisibilityMode::HeadCamera;
   const bool first = mounted || mode == VrmVisibilityMode::FirstPerson;
-  const auto &view = effective_vrm1_view(scene.group(instance), model);
   uint64_t original_skin = 0;
   for (const auto &object : scene.objects()) {
     stop(cancelled);
@@ -86,7 +84,8 @@ Vrm1VisibilityPreview::Vrm1VisibilityPreview(const Scene &scene, uint64_t instan
     auto policy = Vrm1FirstPerson::Auto;
     const bool skinned = object.deformation && object.deformation->skin;
     if (source && source->source_instance == instance && source->model == model) {
-      policy = vrm1_first_person(view, source->source_node);
+      policy = legacy ? vrm0_first_person(view, uint32_t(model->asset->nodes.at(source->source_node).mesh))
+                      : vrm1_first_person(view, source->source_node);
       if (skinned && !original_skin) original_skin = object.id;
     } else if (!source) {
       const auto path = scene.group_path(object.group);
@@ -101,8 +100,6 @@ Vrm1VisibilityPreview::Vrm1VisibilityPreview(const Scene &scene, uint64_t instan
   }
   const bool automatic = first && std::ranges::any_of(members_, [](const auto &entry) {return bool(entry.second.source);});
   if (!mounted && !automatic) return;
-  const auto source = read_vrm1_source_json(*model->original_bytes, cancelled);
-  const auto &bones = source.at("extensions").at("VRMC_vrm").at("humanoid").at("humanBones");
   const auto &nodes = model->asset->nodes;
   SourceRestGraph graph;
   if (original_skin) {
@@ -117,8 +114,20 @@ Vrm1VisibilityPreview::Vrm1VisibilityPreview(const Scene &scene, uint64_t instan
       graph.rest_world.push_back(node.world);
     }
   }
-  const auto head = vrm1_humanoid_node(graph, bones, "head").value();
-  if (mounted) camera_ = camera_pose(scene, graph, head, view, cancelled);
+  const auto head = [&] {
+    if (legacy) return vrm0_first_person_bone(graph, source_json.at("extensions").at("VRM"));
+    const auto source = read_vrm_source_json(*model->original_bytes, cancelled);
+    const auto &bones = source.at("extensions").at("VRMC_vrm").at("humanoid").at("humanBones");
+    return vrm1_humanoid_node(graph, bones, "head").value();
+  }();
+  if (mounted) {
+    const auto pose = evaluate_vrm1_constraint_pose(graph,
+        source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView),
+        effective_vrm1_constraints(scene.group(instance), model), cancelled);
+    const auto frame = legacy ? vrm0_head_camera_frame(graph, pose, source_json.at("extensions").at("VRM"))
+        : vrm1_look_at_frame(graph, pose, head, view.value("lookAt", J::object()));
+    camera_ = camera_pose(vrm_model_placement(scene, instance), frame);
+  }
   if (!automatic) return;
   head_nodes_.resize(nodes.size());
   for (size_t node = 0; node < nodes.size(); ++node) {
@@ -134,7 +143,7 @@ Vrm1VisibilityPreview::Vrm1VisibilityPreview(const Scene &scene, uint64_t instan
       member.hidden = head_nodes_.at(member.source->source_node) != 0;
 }
 
-void Vrm1VisibilityPreview::apply(MeshSnapshot &snapshot, size_t first_range, const Scene &scene,
+void VrmVisibilityPreview::apply(MeshSnapshot &snapshot, size_t first_range, const Scene &scene,
     uint64_t object_id, size_t packed_offset, std::span<const uint32_t> packed_vertices,
     const std::function<bool()> &cancelled) const {
   const auto member = members_.find(object_id);

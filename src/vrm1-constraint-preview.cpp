@@ -3,6 +3,7 @@
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-look-at.hpp"
+#include "vrm0-view.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-view-edit.hpp"
 #include "creator-spring-preview.hpp"
@@ -235,19 +236,27 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
     auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, constraints(*members.front().source), cancelled);
-    const auto placement = vrm1_model_placement(scene, instance);
+    const auto placement = vrm_model_placement(scene, instance);
     if (const auto spring = spring_settings(instance, model))
       evaluated = springs->solvers[instance].step(graph, std::move(evaluated), placement, seconds,
                                                    cancelled, spring.get());
     if (instance == gaze_instance) {
-      const auto original = read_vrm1_source_json(*model->original_bytes, cancelled);
-      const auto &avatar = original.at("extensions").at("VRMC_vrm");
-      const auto &view = effective_vrm1_view(scene.group(instance), model);
-      if (!view.contains("lookAt")) throw std::invalid_argument("This VRM avatar has no look-at settings");
-      const auto &look = view.at("lookAt");
+      const auto original = read_vrm_source_json(*model->original_bytes, cancelled);
       const auto target = placement.inverse().point({gaze_target.x, gaze_target.y, gaze_target.z});
-      gaze_weights = evaluate_vrm1_look_at(graph, evaluated, avatar, look, target, cancelled);
-      if (look.value("type", "bone") == "expression") {
+      bool expression;
+      if (model->asset->avatar_version == ImportedAvatarVersion::Vrm0) {
+        const auto &avatar = original.at("extensions").at("VRM");
+        expression = avatar.at("firstPerson").value("lookAtTypeName", "Bone") == "BlendShape";
+        gaze_weights = evaluate_vrm0_look_at(graph, evaluated, avatar, target, cancelled);
+      } else {
+        const auto &avatar = original.at("extensions").at("VRMC_vrm");
+        const auto &view = effective_vrm1_view(scene.group(instance), model);
+        if (!view.contains("lookAt")) throw std::invalid_argument("This VRM avatar has no look-at settings");
+        const auto &look = view.at("lookAt");
+        expression = look.value("type", "bone") == "expression";
+        gaze_weights = evaluate_vrm1_look_at(graph, evaluated, avatar, look, target, cancelled);
+      }
+      if (expression) {
         const auto owner = std::ranges::find_if(members, [&](const Member &member) {
           return scene.object(member.object).appearance &&
               source_rest_identity(scene, scene.object(member.object));
@@ -295,7 +304,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
     }
   }
   if (expression_object)
-    return preview_vrm1_gaze_expressions(preview ? *preview : scene, expression_object, gaze_weights, cancelled);
+    return preview_vrm_gaze_expressions(preview ? *preview : scene, expression_object, gaze_weights, cancelled);
   return preview;
 }
 

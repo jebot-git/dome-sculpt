@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-05",
+  "baseline": "f5ae4f6c629f4074bc7371f86286c88382f7bf01",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "references": {
+    "first_person": "https://github.com/vrm-c/vrm-specification/blob/94e82dd346fa6cf0337c4421728640e5252dd38e/specification/0.0/schema/vrm.firstperson.schema.json",
+    "head_local_angles": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM/Runtime/LookAt/Matrix4x4Extensions.cs",
+    "bone_rotation": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM/Runtime/LookAt/VRMLookAtBoneApplyer.cs",
+    "curve_mapping": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM/Runtime/LookAt/CurveMapper.cs",
+    "material_binding": "https://github.com/vrm-c/UniVRM/blob/efd20f62f1bf0ac3fcc34de1e497324c5197d146/Packages/VRM/Runtime/BlendShape/MaterialValueBindingMerger.cs"
+  },
+  "native": {
+    "test": "vrm0-view",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "release_regressions_passed": 32,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, camera and visibility preparation, metadata, expressions, gaze, source pose and document worker. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations.",
+    "coverage": "A derived CC0 VRoid base verifies two source nodes sharing one mesh, mixed Auto skin removal, an independent camera anchor and fallback, nonlinear Hermite gaze curves, mirrored forward projection on a tilted head, eye-local rotation with a rotated bind, additive percentage and binary morphs across all 20 face primitives, and named MToon color and independent horizontal and vertical main texture binds. The GPU-skinned and GPU-morphed views return to the exact authored positions. Native Save is byte-identical across previews."
+  },
+  "openxr": {
+    "test": "vrm0-head-camera-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_replay": 86,
+    "stereo_submissions_per_replay": 74,
+    "acquired_waited_released_each_per_replay": 148,
+    "eye_resolution": [1024, 1024],
+    "coverage": "Controller selection mounts the camera. Both eyes see the calibration marker, track a 24 cm head translation, show stereo disparity, and return to the authored view. Save reproduces the original project bytes. The calibration project keeps the authenticated camera owner and marker visible.",
+    "initial_full_avatar_replay": "On UHD, 125 pixels in one eye of the authored view differed on return with all VRoid primitives visible. The mounted views, tracking marker, and saved project matched. The isolated calibration matched both eye frames and has separate native full-avatar visibility and gaze coverage.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 7,
+    "coverage": "The native DomeD universal menu mounts the legacy camera, renders the marker, disables editing and preserves Save. Escape restores the original viewport and clears the toggle."
+  },
+  "interoperability": {
+    "three": "0.180.0",
+    "three_vrm": "3.6.1",
+    "three_vrm_agreement": "Both source face nodes are third-person only, the offset is (0.02, 0.04, -0.09), and all 20 face primitives apply a combined 0.68 morph weight. Its warnings identify nonlinear curves and axis-specific Unity texture binds that its runtime leaves unsupported. Those behaviors use the pinned UniVRM references and native numerical fixtures.",
+    "legacy_schema": "All 15 official VRM 0.0 schemas accepted the CC0 base and both derivatives with zero errors.",
+    "khronos_gltf_validator": "2.0.0-dev.3.10 reports the same legacy extension-name error and 2460 existing warnings on the original and the two derivatives."
+  },
+  "sha256": {
+    "authored_and_camera_save": "49dad9ff48b8c84c808f8930e5545eaea7830f2427af63507d15dcf576ea633a",
+    "authored_and_blend_shape_save": "949835b5050393f2b2db506450489a1ad2dd3a284009d38207b196620991089b",
+    "openxr_original_and_saved": "fde4ae7b3fcd41c6a19bcd261953f0ce754babf4fecafb675ecdace53639f40f"
+  },
+  "remaining": "Physical headset and stylus usability, legacy metadata editing, additional material-expression adapters, and broader GPU vendor validation."
+}
