@@ -2070,6 +2070,146 @@ void visibility_preview(const std::filesystem::path &out) {
         "Selecting a different avatar retires the previous visibility policy");
 }
 
+void head_camera(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  auto fixture = metadata_source();
+  auto &avatar = fixture.j.at("extensions").at("VRMC_vrm");
+  const auto &bones = avatar.at("humanoid").at("humanBones");
+  const auto head = bones.at("head").at("node").get<uint32_t>();
+  const auto hips = bones.at("hips").at("node").get<uint32_t>();
+  const double rest_angle = std::numbers::pi / 12;
+  fixture.j.at("nodes").at(head)["rotation"] = {0, std::sin(rest_angle), 0, std::cos(rest_angle)};
+  const auto original_vrm = out / "source.vrm";
+  fixture.save(original_vrm);
+  Document doc;
+  ImportSettings settings;
+  settings.paint_resolution = 64;
+  doc.import_asset(original_vrm, settings);
+  const auto ready = [&] { return doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(); };
+  check(ready(), "Import an avatar with a rotated head bind and authored offset");
+  auto original = doc.copy_scene();
+  const auto skin = std::ranges::find_if(original.objects(), [](const SculptObject &object) {
+    const auto &rig = object.deformation;
+    return rig && rig->skin && rig->humanoid && rig->humanoid->joints.contains("head");
+  });
+  check(skin != original.objects().end(), "The source fixture supplies an editable skinned head");
+  const auto rig = skin->id;
+  const auto joint = skin->deformation->humanoid->joints.at("head");
+  const auto instance = detail::vrm1_spring_edit_instance(original, *skin);
+  const auto model = detail::vrm1_source_instance_model(original, instance);
+  check(bool(model), "The head camera is anchored to the original avatar instance");
+  doc.select_object(rig);
+  check(ready(), "Select the fixture's skinned avatar surface");
+  const auto &offset = avatar.at("lookAt").at("offsetFromHeadBone");
+  const AffineTransform head_rest(model->asset->nodes.at(head).world);
+  const auto baseline_point = head_rest.point(offset.get<AffineVector>());
+  const auto close = [](ob::Vec3 p, AffineVector q, double delta = 2e-6) {
+    return std::abs(p.x-q[0]) < delta && std::abs(p.y-q[1]) < delta && std::abs(p.z-q[2]) < delta;
+  };
+  const auto forward = [](const CanvasTransform &camera) {
+    return ob::rotate(camera.orientation, {0,0,-1});
+  };
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  check(ready() && doc.frame().head_camera(), "Head-camera mode publishes a read-only immutable camera");
+  const auto mounted = doc.frame();
+  const auto authored_camera = *mounted.head_camera();
+  check(close(authored_camera.position, baseline_point) && close(forward(authored_camera), {0,0,1}),
+        "Rotated head bind transforms the local offset and cancels rest orientation along VRM +Z");
+  check(!doc.object_editable(rig) && !mounted.surface->picking,
+        "Mounted camera uses first-person visibility and protects the authored project");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  check(ready() && !doc.frame().head_camera() && doc.object_editable(rig),
+        "Closing head camera restores authoring and rejects the previous camera snapshot");
+  auto fixture_scene = doc.copy_scene();
+  Mesh marker;
+  marker.positions = {{-.34f,-.21f,0},{.34f,-.21f,0},{.34f,.21f,0},{-.34f,.21f,0}};
+  marker.normals.assign(4, {0,0,-1});
+  marker.uv = {{0,0},{1,0},{1,1},{0,1}};
+  marker.indices = {0,2,1,0,3,2};
+  auto &target = fixture_scene.object(fixture_scene.add("Head camera calibration marker", Volume{}));
+  target.mesh_active = true;
+  target.painted = std::make_shared<PaintedMesh>(std::move(marker), 64);
+  target.transform.position = {float(baseline_point[0]), float(baseline_point[1]), float(baseline_point[2] + 1.65)};
+  target.material.unlit = true;
+  target.material.color = {1,0,1,1};
+  target.material.alpha = Material::AlphaMode::Opaque;
+  fixture_scene.select(rig);
+  const auto fixture_path = out / "original.dsculpt";
+  fixture_scene.save(fixture_path);
+  doc.replace(fixture_scene);
+  check(ready(), "The camera fixture reopens with an independent forward marker");
+  VrmXrInput xr(doc);
+  xr.open_view(); xr.sector(4);
+  check(ready() && doc.frame().head_camera() && close(doc.frame().head_camera()->position, baseline_point),
+        "The OpenXR Material View command uses the same authored camera");
+  xr.send(0, 0, true); xr.send(); xr.sector(8); xr.sector(9); xr.sector(9);
+  check(doc.frame().state->menu_page == 20 && !doc.frame().state->menu_enabled[7],
+        "Holding cannot recenter the authored object while its camera is mounted");
+  xr.sector(7);
+  doc.cancel_spatial_menu();
+  doc.save_async(out / "mounted.dsculpt").get();
+  check(bytes(fixture_path) == bytes(out / "mounted.dsculpt"),
+        "Saving under the mounted camera writes the exact original project");
+  xr.open_view(); xr.sector(4);
+  check(ready() && !doc.frame().head_camera(), "The controller restores the authored view");
+
+  const ob::Vec3 translation{.21f,.31f,-.15f};
+  constexpr float scale = 1.2f;
+  const auto world_point = [&](AffineVector offset_in_rest_head) {
+    const auto model_point = head_rest.point(offset_in_rest_head);
+    return AffineVector{translation.x + scale*model_point[0], translation.y + scale*model_point[1],
+                        translation.z + scale*model_point[2]};
+  };
+  const auto posed_source = doc.draft_scene();
+  doc.edit_scene("Camera calibration pose", [rig, joint, instance, translation, scale](Scene &work, const auto &stop) {
+    RigEdit edit;
+    edit.joint = JointAdjustment{joint, {0,45,0}, {}};
+    edit_rig(work, rig, edit, stop);
+    auto &placement = work.group(instance).transform;
+    placement.position = translation;
+    placement.scale = scale;
+  }, posed_source.source);
+  check(ready(), "An authored head pose and scaled avatar placement reach the worker");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  check(ready() && doc.frame().head_camera() &&
+        close(forward(*doc.frame().head_camera()), {std::sqrt(.5),0,std::sqrt(.5)}, 3e-5),
+        "Head mount follows the authored pose after cancelling its rotated rest axis");
+  auto [offset_x, offset_y, offset_z] = offset.get<AffineVector>();
+  const double diagonal = std::sqrt(.5);
+  const auto posed_point = world_point({diagonal*(offset_x+offset_z), offset_y, diagonal*(offset_z-offset_x)});
+  check(close(doc.frame().head_camera()->position, posed_point, 3e-5),
+        "Head mount transforms the rotated offset through avatar translation and scale");
+  const auto authored_pose = doc.copy_scene().encode();
+  xr.send(0, 0, false, true); xr.send();
+  check(!doc.undo() && ready() && doc.frame().head_camera() && doc.copy_scene().encode() == authored_pose,
+        "Direct and controller Undo preserve the authored pose while the camera is mounted");
+  xr.open_view(); xr.sector(4, true);
+  check(ready() && !doc.frame().head_camera() && doc.copy_scene().encode() == authored_pose,
+        "Leaving head camera consumes a simultaneous Undo and restores editing");
+  doc.edit_scene("Author constrained head camera", [rig, instance, head, hips](Scene &work, const auto &stop) {
+    const auto model = detail::vrm1_source_instance_model(work, instance);
+    auto settings = detail::effective_vrm1_view(work.group(instance), model);
+    settings["lookAt"]["offsetFromHeadBone"] = {.12,.02,-.03};
+    detail::replace_vrm1_view(work, rig, settings, stop);
+    auto constraints = model->asset->vrm_constraints;
+    constraints.push_back({head,hips,ImportedVrmConstraint::Kind::Rotation});
+    detail::replace_vrm1_constraints(work, rig, constraints, stop);
+  }, doc.draft_scene().source);
+  check(ready(), "Accepted constraint and offset edits publish before rereading the camera");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  check(ready() && doc.frame().head_camera() &&
+        close(forward(*doc.frame().head_camera()), {0,0,1}, 3e-5) &&
+        close(doc.frame().head_camera()->position, world_point({.12,.02,-.03}), 3e-5),
+        "Head mount follows the evaluated constraint and the accepted offset");
+  auto authored_frame = doc.frame();
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  check(ready() && !doc.frame().head_camera() && authored_frame.head_camera(),
+        "An old immutable frame keeps its camera while the current authoring view retires it");
+  const auto &p = authored_camera.position;
+  const auto f = forward(authored_camera);
+  std::ofstream(out / "rest-camera.json") << J{{"position", {p.x,p.y,p.z}}, {"forward", {f.x,f.y,f.z}}};
+}
+
 void constraint_projection(const std::filesystem::path &input, const std::filesystem::path &out) {
   std::filesystem::create_directories(out);
   auto scene = Scene::load(input);
@@ -3815,6 +3955,11 @@ int main(int argc, char **argv) try {
   if (argc == 3 && std::string_view(argv[1]) == "--visibility-preview") {
     visibility_preview(argv[2]);
     std::cout << "PASS native VRM first-person and third-person visibility preview\n";
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--head-camera") {
+    head_camera(argv[2]);
+    std::cout << "PASS native VRM 1.0 head camera\n";
     return 0;
   }
   if (argc == 3 && std::string_view(argv[1]) == "--constraint-preview") {

@@ -470,6 +470,7 @@ void Document::scene_changed_locked(Scene before) {
   bind_locked();publish_locked(true,false);transaction.commit();
 }
 bool Document::undo_locked(bool redo) {
+  if (state_.avatar_read_only()) return false;
   AuthorityTransition authority(*this);
   auto &source=redo?redo_:undo_,&dest=redo?undo_:redo_;
   if(source.empty())return false;
@@ -883,7 +884,6 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.menu_enabled[i] = parameter ? parameter_enabled_locked(*parameter)
                              : command ? command_enabled_locked(*command)
                                        : true;
-    if(state_.menu_page==26&&i==4)state_.menu_enabled[i]=false;
     if (state_.menu_page == 11 && i == 0 && state_.can_attach_avatar_accessory)
       state_.menu_enabled[i] = avatar_attachment_command_enabled_locked(SpatialCommand::AttachBoneBegin);
     if ((state_.menu_page == avatar_attachment_page || vrm_authoring_page(state_.menu_page)) && !command)
@@ -1587,8 +1587,9 @@ void Document::process_locked(const SpatialFrame &incoming) {
   // History is a press event. In particular a terminal modal command consumes
   // simultaneous buttons; holding one cannot undo a different namespace on
   // the following frame. The existing published hands provide the latches.
-  const bool undo_requested=(f.hands[0].undo&&!state_.hands[0].undo)||(f.hands[1].undo&&!state_.hands[1].undo);
-  const bool redo_requested=(f.hands[0].redo&&!state_.hands[0].redo)||(f.hands[1].redo&&!state_.hands[1].redo);
+  const bool history_available = !state_.avatar_read_only();
+  const bool undo_requested=history_available&&((f.hands[0].undo&&!state_.hands[0].undo)||(f.hands[1].undo&&!state_.hands[1].undo));
+  const bool redo_requested=history_available&&((f.hands[0].redo&&!state_.hands[0].redo)||(f.hands[1].redo&&!state_.hands[1].redo));
   for(size_t i=0;i<2;++i)if(state_.selection_release[i]){
     if(f.hands[i].tracked.trigger<=.02f)state_.selection_release[i]=false;
     else f.hands[i].tracked.trigger=0;
@@ -1649,7 +1650,8 @@ void Document::process_locked(const SpatialFrame &incoming) {
     // the same physical event in the new namespace.
     if(retopo_session_.load()!=session)return;
   }
-  if (!state_.selection_mode && !state_.object_grab_mode && !input_.menu_open()) {
+  if (!state_.selection_mode && !state_.object_grab_mode && !input_.menu_open() &&
+      state_.vrm_visibility != VrmVisibilityMode::HeadCamera) {
     if (auto transform = navigation_.update(hands, state_.canvas)) {
       if (action_active_locked())
         if (end_action_locked())
@@ -1880,8 +1882,9 @@ void Document::toggle_vrm_visibility(VrmVisibilityMode mode) {
     if (state_.vrm_visibility_instance) command_locked(SpatialCommand::CancelWork);
     return;
   }
-  command_locked(mode == VrmVisibilityMode::FirstPerson ? SpatialCommand::PreviewVrmFirstPerson
-                                                       : SpatialCommand::PreviewVrmThirdPerson);
+  command_locked(mode == VrmVisibilityMode::HeadCamera ? SpatialCommand::PreviewVrmHeadCamera
+      : mode == VrmVisibilityMode::FirstPerson ? SpatialCommand::PreviewVrmFirstPerson
+                                               : SpatialCommand::PreviewVrmThirdPerson);
 }
 
 void Document::mesh_loop() {
@@ -2063,6 +2066,7 @@ void Document::mesh_loop() {
       }
       std::shared_ptr<const geometry_detail::Identity> identity=geometry_identity&&geometry_identity->matches(*dependencies)?geometry_identity:std::move(dependencies);
       auto snapshot = std::make_shared<MeshSnapshot>();
+      if (avatar_visibility) snapshot->vrm_head_camera = avatar_visibility->head_camera();
       const auto preceding=mesh_.load();
       snapshot->geometry_identity=identity;
       snapshot->sculpt_chunks=sculpt_preview.chunks;
@@ -3458,7 +3462,7 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::PreviewVrmSprings)
     return state_.spring_preview_instance || (state_.can_preview_springs && !navigation_.grabbing());
   if (state_.avatar_read_only() && command != SpatialCommand::CancelWork &&
-      command != SpatialCommand::Center && command != SpatialCommand::Save && !preview_command(command))
+      command != SpatialCommand::Save && !preview_command(command))
     return false;
   if (avatar_attachment_command(command)) return avatar_attachment_command_enabled_locked(command);
   if (state_.avatar_attachment && (command == SpatialCommand::Undo || command == SpatialCommand::Redo)) return false;
@@ -3710,7 +3714,8 @@ void Document::command_locked(SpatialCommand command) {
   if (vrm_visibility_command(command) ||
       (state_.vrm_visibility_instance && command == SpatialCommand::CancelWork)) {
     if (!command_enabled_locked(command)) return;
-    const auto requested = command == SpatialCommand::PreviewVrmFirstPerson ? VrmVisibilityMode::FirstPerson
+    const auto requested = command == SpatialCommand::PreviewVrmHeadCamera ? VrmVisibilityMode::HeadCamera
+        : command == SpatialCommand::PreviewVrmFirstPerson ? VrmVisibilityMode::FirstPerson
         : command == SpatialCommand::PreviewVrmThirdPerson ? VrmVisibilityMode::ThirdPerson
                                                           : VrmVisibilityMode::Authored;
     if (state_.view_epoch == UINT64_MAX) throw std::overflow_error("VRM visibility preview identity exhausted");
@@ -3722,7 +3727,8 @@ void Document::command_locked(SpatialCommand command) {
     state_.selection_pressed.fill(true);
     ++state_.view_epoch;
     state_.error.clear();
-    state_.message = state_.vrm_visibility == VrmVisibilityMode::FirstPerson ? "VRM first-person visibility"
+    state_.message = state_.vrm_visibility == VrmVisibilityMode::HeadCamera ? "VRM head camera"
+        : state_.vrm_visibility == VrmVisibilityMode::FirstPerson ? "VRM first-person visibility"
         : state_.vrm_visibility == VrmVisibilityMode::ThirdPerson ? "VRM third-person visibility"
                                                                : "VRM visibility preview stopped";
     publish_locked(false, false);

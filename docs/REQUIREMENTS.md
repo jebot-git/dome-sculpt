@@ -4511,9 +4511,12 @@ identities. Desktop and OpenXR now preview both VRM 1.0 mesh policies
 from the current viewport. Auto uses the actual current skin influences
 and original head-node graph. The selected GPU draws visible spans while
 keeping the authored mesh and material streams intact. Save and stopping
-the preview restore the exact authoring project. Head-mounted camera
-placement, gaze preview, OpenXR metadata editing, and VRM 0.0 authoring
-remain open.
+the preview restore the exact authoring project. The VRM 1.0 head camera
+uses the accepted head-local offset in the evaluated source pose. Native
+OpenXR applies the first-person policy and keeps compositor eye poses and
+room-scale tracking live. Gaze preview, OpenXR metadata editing, VRM 0.0
+camera and authoring, and physical-headset acceptance remain open.
+[VRM head camera evidence](validation/vrm1-head-camera-20261205.json)
 [VRM first-person and look-at evidence](validation/vrm1-view-edit-20261205.json)
 [VRM visibility preview evidence](validation/vrm1-visibility-preview-20261205.json)
 

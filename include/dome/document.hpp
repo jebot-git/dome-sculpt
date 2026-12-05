@@ -276,6 +276,7 @@ struct MeshSnapshot {
   // chunks. This appended snapshot field requires a coherent producer and
   // consumer rebuild, including frontend, renderer, query and Cut helpers.
   std::shared_ptr<const detail::SculptSceneChunks> sculpt_chunks{};
+  std::optional<CanvasTransform> vrm_head_camera;
 };
 struct AssetSource {
   uint64_t generation = 0, revision = 0, object = 0, edit_authority = 0;
@@ -289,6 +290,12 @@ enum class AssetExportFormat { Glb, Avatar, EditableGlb256, EditableGlb512, Edit
 struct EditorSnapshot {
   std::shared_ptr<const EditorState> state;
   std::shared_ptr<const MeshSnapshot> surface;
+  const CanvasTransform *head_camera() const {
+    if (state->vrm_visibility != VrmVisibilityMode::HeadCamera || !surface->vrm_head_camera ||
+        state->generation != surface->generation || state->revision != surface->revision ||
+        state->view_epoch != surface->view_epoch) return nullptr;
+    return &*surface->vrm_head_camera;
+  }
 };
 // Model edits are serialized; renderers only acquire immutable atomic
 // snapshots. Neither meshing, UV generation nor file I/O executes in the XR

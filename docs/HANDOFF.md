@@ -12,6 +12,17 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 5
 
+**View → VRM head camera** and OpenXR **Materials → View options → Head camera**
+mount the view on the selected VRM 1.0 avatar. The camera uses the
+accepted head-local offset, current pose and node constraints. First-person
+visibility rules apply. OpenXR anchors the camera to the headset at entry
+and keeps its stereo poses and movement in tracking space. Close the preview
+with Escape or select Head camera again. Save preserves the authored project.
+The OpenXR **Use MToon 1.0 on set** action is now under
+**Materials → Paint tools → Controls → Filters** and checks the active set.
+Gaze playback, VRM 0.0 head preview and physical-headset checks remain open.
+[VRM head camera evidence](validation/vrm1-head-camera-20261205.json)
+
 The desktop View menu and OpenXR Material View palette preview VRM 1.0
 first-person and third-person visibility on the selected avatar. Explicit
 flags switch whole mesh ranges. Inherited Auto hides triangles with
@@ -19,8 +30,7 @@ head or descendant weights and hides rigid head attachments in first
 person. The worker preserves material and mesh ownership, and the GPU
 draws the selected spans of the existing index buffer. Editing pauses
 while the preview is active. Save preserves the authored project.
-The preview uses the current viewport camera. Head-mounted camera,
-gaze preview and legacy VRM coverage remain open.
+These visibility-only modes use the current viewport camera.
 [VRM visibility preview evidence](validation/vrm1-visibility-preview-20261205.json)
 
 **Scene → VRM first-person and look-at** sets visibility on original

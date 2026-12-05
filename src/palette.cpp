@@ -472,6 +472,7 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if(s.menu_page==0&&sector==11)return s.selection_mode;
     if(s.menu_page==26){if(sector==0)return !s.pbr_view&&!s.toon;if(sector==1)return s.pbr_view;if(sector==2)return s.toon;if(sector==5)return bool(s.spring_preview_instance);
+      if(sector==4)return s.vrm_visibility==VrmVisibilityMode::HeadCamera;
       if(sector==10)return s.vrm_visibility==VrmVisibilityMode::FirstPerson;
       if(sector==11)return s.vrm_visibility==VrmVisibilityMode::ThirdPerson;
     }

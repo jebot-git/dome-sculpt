@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-05",
+  "baseline": "7aaaf4f3781b6b53c764b0baaf1da32715781e7e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero with /opt/fltk-vr/toolkit",
+  "specification": "https://raw.githubusercontent.com/vrm-c/vrm-specification/master/specification/VRMC_vrm-1.0/lookAt.md",
+  "native": {
+    "test": "vrm1-head-camera",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "The original head has a rotated bind. The default forward direction is model +Z and the offset follows the head-local axes. The viewport follows a 45 degree joint edit, translated and uniformly scaled placement, and an accepted head constraint and offset. Controller entry and exit, read-only Holding and Undo, discarded simultaneous Undo on exit, immutable published frames, and exact native Save are checked.",
+    "release_regressions_passed": 21,
+    "scoped_host_sanitizers": "ASan and UBSan passed on UHD 770 for the fixture, camera and view metadata, constraints, spatial input, document worker and interaction, original rig graph and source identity. LeakSanitizer suppressed 1664 bytes across 12 Level Zero adapter allocations."
+  },
+  "openxr": {
+    "test": "vrm1-head-camera-openxr",
+    "hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "frames": 86,
+    "stereo_submissions": 74,
+    "acquired_waited_released_each": 148,
+    "eye_resolution": [1024, 1024],
+    "tracked_translation_metres": 0.24,
+    "marker_shift_pixels": [108.495, 108.846],
+    "stereo_disparity_pixels": [28.778, 29.129],
+    "coverage": "The mounted camera sees a forward marker in each eye. The application preserves the poses supplied by the runtime. Returning the headset to its origin reproduces the mounted pixels exactly. Closing the preview restores the authored view and native Save is byte-identical.",
+    "physical_headset": false
+  },
+  "nested_dome_d_wayland": {
+    "compositor_renderer": "Vulkan on Intel Arc A770",
+    "checks_passed": 8,
+    "coverage": "The FLTK client published its universal View menu. The selected camera rendered 30912 pixels of the forward marker and exposed a checked menu state. Editing and changing the trackball were disabled. Wheel input preserved the mounted image. Save preserved native project bytes, Escape restored the authored viewport exactly, and the window closed cleanly."
+  },
+  "independent_consumer": {
+    "three": "0.180.0",
+    "three_vrm": "3.6.1",
+    "rest_position_max_component_difference_metres": 1.565e-8,
+    "rest_forward_max_component_difference": 2.776e-17
+  },
+  "sha256_authored_and_saved": "3851671d449aaca5153552f4dcb3ba313782df53f329c0a0de659eceaf8c6db9",
+  "remaining": "Physical-headset acceptance, runtime reference-space transitions with the preview mounted, gaze playback, VRM 0.0 head preview, and broader GPU vendor validation."
+}

@@ -3628,12 +3628,20 @@ if(BUILD_TESTING)
   add_test(NAME vrm1-visibility-preview COMMAND dome-sculpt-vrm1-source-export-test --visibility-preview
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-visibility-preview)
   set_tests_properties(vrm1-visibility-preview PROPERTIES FIXTURES_SETUP vrm1-visibility-scene)
+  add_test(NAME vrm1-head-camera COMMAND dome-sculpt-vrm1-source-export-test --head-camera
+    ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera)
+  set_tests_properties(vrm1-head-camera PROPERTIES FIXTURES_SETUP vrm1-head-scene)
   if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
     add_test(NAME vrm1-visibility-preview-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-visibility-xr.py $<TARGET_FILE:dome-sculpt>
       $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-visibility-preview/original.dsculpt
       ${CMAKE_CURRENT_BINARY_DIR}/vrm1-visibility-preview-openxr)
     set_tests_properties(vrm1-visibility-preview-openxr PROPERTIES FIXTURES_REQUIRED vrm1-visibility-scene TIMEOUT 120)
+    add_test(NAME vrm1-head-camera-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-head-camera-xr.py $<TARGET_FILE:dome-sculpt>
+      $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera/original.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/vrm1-head-camera-openxr)
+    set_tests_properties(vrm1-head-camera-openxr PROPERTIES FIXTURES_REQUIRED vrm1-head-scene TIMEOUT 120)
   endif()
   add_test(NAME vrm1-constraint-xr-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-xr-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-xr-edit)

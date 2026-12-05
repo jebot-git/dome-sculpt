@@ -354,14 +354,14 @@ void XrSculpt::setup(bool overlay) {
   }
 }
 void XrSculpt::finishStroke() { document.finish_spatial(); }
-void XrSculpt::input(XrTime time) {
+std::optional<CanvasTransform> XrSculpt::input(XrTime time) {
   SpatialFrame frame;
   frame.sequence = ++sequence;
   frame.time = double(time) / 1e9;
   frame.focused = state == XR_SESSION_STATE_FOCUSED;
   if (!frame.focused) {
     document.submit(frame);
-    return;
+    return {};
   }
   XrActiveActionSet active{actionSet, XR_NULL_PATH};
   XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
@@ -440,7 +440,9 @@ void XrSculpt::input(XrTime time) {
     if (h.tracked.valid)
       ++trackedFrames[i];
   }
+  const auto head = frame.head_valid ? std::optional(frame.head) : std::nullopt;
   document.submit(std::move(frame));
+  return head;
 }
 void XrSculpt::events() {
   XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
@@ -507,9 +509,12 @@ void XrSculpt::events() {
 }
 void XrSculpt::run(unsigned frameLimit) {
   unsigned frames = 0, rendered = 0, paletteFrames = 0;
+  std::optional<CanvasTransform> head_mount;
+  uint64_t mounted_instance = 0;
   while (!quit && !(stop && stop->load())) {
     events();
     if (!running) {
+      head_mount.reset();
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
@@ -520,11 +525,27 @@ void XrSculpt::run(unsigned frameLimit) {
     XR(xrBeginFrame(session, &begin));
     while (!changes_.empty() &&
            changes_.front().time <= frame.predictedDisplayTime) {
-      document.rebase_space(changes_.front().old_from_new);
+      const auto &old_from_new = changes_.front().old_from_new;
+      if (head_mount && old_from_new) head_mount = ob::compose(ob::inverse(*old_from_new), *head_mount);
+      else if (!old_from_new) head_mount.reset();
+      document.rebase_space(old_from_new);
       changes_.erase(changes_.begin());
     }
-    input(frame.predictedDisplayTime);
+    const auto tracked_head = input(frame.predictedDisplayTime);
     auto content = document.frame();
+    const auto instance = content.state->vrm_visibility == VrmVisibilityMode::HeadCamera
+        ? content.state->vrm_visibility_instance : 0;
+    if (instance != mounted_instance) {
+      mounted_instance = instance;
+      head_mount.reset();
+    }
+    auto model = content.state->canvas;
+    if (const auto *camera = content.head_camera()) {
+      if (!head_mount && tracked_head) head_mount = *tracked_head;
+      // Keep the compositor's tracked eyes and overlays in reference space.
+      // Only avatar-space geometry is remapped, so later head motion is live.
+      if (head_mount) model = ob::compose(*head_mount, ob::inverse(*camera));
+    }
     renderer->set_frame_time(render_frame_time());
     std::vector<XrCompositionLayerProjectionView> layers(
         eyes.size(), {XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW});
@@ -573,11 +594,11 @@ void XrSculpt::run(unsigned frameLimit) {
                           {p.orientation.x, p.orientation.y, p.orientation.z,
                            p.orientation.w}));
           auto polygon_preview=detail::polygon_preview(content);
-          renderer->draw(content.surface, content.state->canvas, vp,
+          renderer->draw(content.surface, model, vp,
                          {p.position.x, p.position.y, p.position.z}, e.width,
                          e.height, overlayMode, content.state->toon,
                          content.state->light,content.state->objects,polygon_preview.object);
-          detail::draw_polygon_preview(*polygons,polygon_preview,content.state->canvas,vp,content.state->accent);
+          detail::draw_polygon_preview(*polygons,polygon_preview,model,vp,content.state->accent);
           if (content.state->controls.parameter == VrParameter::None)
             cursors->draw(*content.state, vp);
           palette->draw(*content.state, vp);

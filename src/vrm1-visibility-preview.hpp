@@ -12,6 +12,7 @@ public:
   void apply(MeshSnapshot &, size_t first_range, const Scene &, uint64_t object,
              size_t packed_offset, std::span<const uint32_t> packed_vertices,
              const std::function<bool()> &cancelled) const;
+  const std::optional<CanvasTransform> &head_camera() const { return camera_; }
 
 private:
   struct Member {
@@ -20,5 +21,6 @@ private:
   };
   std::map<uint64_t, Member> members_;
   std::vector<uint8_t> head_nodes_;
+  std::optional<CanvasTransform> camera_;
 };
 }

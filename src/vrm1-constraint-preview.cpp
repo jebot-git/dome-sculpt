@@ -16,7 +16,9 @@ void stop(const std::function<bool()> &cancelled) {
   if (cancelled && cancelled()) throw std::runtime_error("VRM node constraint evaluation cancelled");
 }
 
-JointTransform reference(const ImportedNode &node, const RigMatrix &local) {
+} // namespace
+
+JointTransform vrm1_node_reference(const ImportedNode &node, const RigMatrix &local) {
   if (local == node.local) return imported_node_reference(node);
   ImportedNode evaluated;
   evaluated.local = local;
@@ -33,6 +35,7 @@ JointTransform reference(const ImportedNode &node, const RigMatrix &local) {
   return result;
 }
 
+namespace {
 Vec3 axis_vector(int axis) {
   const float sign = axis < 0 ? -1.f : 1.f;
   const auto component = std::abs(axis);
@@ -71,7 +74,7 @@ RigMatrix constrained_local(const RigMatrix &current, const JointTransform &trs,
 }
 } // namespace
 
-static SourceRestPose evaluate_constraints(const SourceRestGraph &graph, SourceRestPose pose,
+SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, SourceRestPose pose,
     std::span<const ImportedVrmConstraint> entries,
     const std::function<bool()> &cancelled) {
   const auto &asset = *graph.model->asset;
@@ -111,8 +114,8 @@ static SourceRestPose evaluate_constraints(const SourceRestGraph &graph, SourceR
     } else if (const auto *constraint = constraints[node]) {
       using Kind = ImportedVrmConstraint::Kind;
       const auto &raw = asset.nodes[node];
-      const auto rest = reference(raw, graph.rest_local[node]);
-      const auto current = reference(raw, pose.local[node]);
+      const auto rest = vrm1_node_reference(raw, graph.rest_local[node]);
+      const auto current = vrm1_node_reference(raw, pose.local[node]);
       Quat delta;
       if (constraint->weight > 0) {
         const auto source = constraint->source;
@@ -136,8 +139,8 @@ static SourceRestPose evaluate_constraints(const SourceRestGraph &graph, SourceR
           }
         } else {
           self(self, source, depth+1, true);
-          const auto source_rest = reference(asset.nodes[source], graph.rest_local[source]).rotation.unit();
-          const auto source_current = reference(asset.nodes[source], pose.local[source]).rotation.unit();
+          const auto source_rest = vrm1_node_reference(asset.nodes[source], graph.rest_local[source]).rotation.unit();
+          const auto source_current = vrm1_node_reference(asset.nodes[source], pose.local[source]).rotation.unit();
           delta = source_rest.inverse() * source_current;
           if (constraint->kind == Kind::Roll) {
             const auto from_source = rest.rotation.inverse() * source_rest;
@@ -162,7 +165,7 @@ static SourceRestPose evaluate_constraints(const SourceRestGraph &graph, SourceR
 
 SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &graph, SourceRestPose pose,
     const std::function<bool()> &cancelled) {
-  return evaluate_constraints(graph, std::move(pose), graph.model->asset->vrm_constraints, cancelled);
+  return evaluate_vrm1_constraint_pose(graph, std::move(pose), graph.model->asset->vrm_constraints, cancelled);
 }
 
 static std::optional<Scene> avatar_pose_preview(const Scene &scene,
@@ -225,7 +228,7 @@ static std::optional<Scene> avatar_pose_preview(const Scene &scene,
       }
     }
     const auto authored = source_rest_pose(graph, cancelled, SourcePosePolicy::PreviewOneEditedView);
-    auto evaluated = evaluate_constraints(graph, authored, constraints(*members.front().source), cancelled);
+    auto evaluated = evaluate_vrm1_constraint_pose(graph, authored, constraints(*members.front().source), cancelled);
     AffineTransform placement;
     for (const auto &group : scene.group_path(instance)) placement = placement * group_local_matrix(group);
     if (const auto spring = spring_settings(instance, model))

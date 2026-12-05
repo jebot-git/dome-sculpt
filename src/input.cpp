@@ -33,7 +33,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   static const std::array<const char *, 12> constraint_settings = {
       "Previous axis", "Next axis", "", "", "Weight -", "Weight +", "Fine steps", "", "Back", "", "", ""};
   if (page == vrm_constraint_settings_page) return constraint_settings;
-  static const std::array<const char*,12> filters={"Brush controls","Blur color layer","","","","","Cancel work","Save","Back","Undo","Redo",""};
+  static const std::array<const char*,12> filters={"Brush controls","Blur color layer","Use MToon 1.0 on set","","","","Cancel work","Save","Back","Undo","Redo",""};
   if(page==32)return filters;
   static const std::array<const char*,12> emission={"Brush RGB","Brush units","Material radiance","Source factors","Relative / normalize","Physical brush","Brush black","Paint emission","Back","Undo","Redo","Close"};
   if(page==30)return emission;
@@ -43,7 +43,7 @@ const std::array<const char *, 12> &spatial_labels(int page) {
   if(page==28)return exporting;
   static const std::array<const char*,12> expressions={"Previous expression","Next expression","Weight -","Weight +","Reset weights","Apply static pose","Cancel preview","Authored","Back","Core PBR","",""};
   if(page==29)return expressions;
-  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Use MToon 1.0 on set","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
+  static const std::array<const char *,12> preview={"Authored","Core PBR","Toon preview","Expressions","Head camera","VRM springs","Spring settings","Spring structure","Back","Node constraints","First person","Third person"};
   if(page==26)return preview;
   static const std::array<const char *, 12> root = {
       "Clay", "Carve",       "Smooth",  "Flatten",   "Undo",       "Redo",
@@ -199,7 +199,7 @@ std::optional<VrParameter> spatial_parameter(int page, int sector) {
   return {};
 }
 std::optional<SpatialCommand> spatial_action(int page, int index) {
-  if(page==32){if(index==1)return SpatialCommand::BlurColorLayer;if(index==6)return SpatialCommand::CancelWork;if(index==7)return SpatialCommand::Save;if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;return {};}
+  if(page==32){if(index==1)return SpatialCommand::BlurColorLayer;if(index==2)return SpatialCommand::TextureMToon;if(index==6)return SpatialCommand::CancelWork;if(index==7)return SpatialCommand::Save;if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;return {};}
   if(page==31){if(index>=0&&index<6)return SpatialCommand(int(SpatialCommand::TexturePrevious)+index);if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;if(index==11)return SpatialCommand::Save;return {};}
   if(page==30){if(index==4)return SpatialCommand::EmissionRelative;if(index==5)return SpatialCommand::EmissionPhysical;if(index==6)return SpatialCommand::EmissionBlack;if(index==7)return SpatialCommand::PaintGlow;if(index==9)return SpatialCommand::Undo;if(index==10)return SpatialCommand::Redo;return {};}
   if(page==29){
@@ -211,7 +211,7 @@ std::optional<SpatialCommand> spatial_action(int page, int index) {
     if(index==0)return SpatialCommand::PreviewAuthored;
     if(index==1)return SpatialCommand::PreviewPbr;
     if(index==2)return SpatialCommand::PreviewToon;
-    if(index==4)return SpatialCommand::TextureMToon;
+    if(index==4)return SpatialCommand::PreviewVrmHeadCamera;
     if(index==5)return SpatialCommand::PreviewVrmSprings;
     if(index==6)return SpatialCommand::SpringSettingsBegin;
     if(index==7)return SpatialCommand::SpringStructureBegin;

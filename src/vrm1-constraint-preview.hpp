@@ -3,8 +3,11 @@
 #include "source-rest-graph.hpp"
 
 namespace dome::detail {
+JointTransform vrm1_node_reference(const ImportedNode &, const RigMatrix &);
 SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &, SourceRestPose,
     const std::function<bool()> &cancelled);
+SourceRestPose evaluate_vrm1_constraint_pose(const SourceRestGraph &, SourceRestPose,
+    std::span<const ImportedVrmConstraint>, const std::function<bool()> &cancelled);
 
 // Detached geometry-worker view. An explicit scope can include hidden donors
 // or guides. Otherwise the view evaluates the visible meshes.
