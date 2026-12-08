@@ -666,7 +666,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.vrm_visibility = VrmVisibilityMode::Authored;
     ++state_.view_epoch;
   }
-  state_.can_preview_vrm_gaze = original_avatar && !state_.vrm_visibility_instance;
+  state_.can_preview_vrm_gaze = original_avatar && !scene_.group(original_avatar).humanoid &&
+      !state_.vrm_visibility_instance;
   state_.can_preview_springs = bool(spring_instance) && !vrm_authoring &&
       !state_.vrm_visibility_instance && !state_.vrm_gaze;
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {

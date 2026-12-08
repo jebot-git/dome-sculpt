@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-08",
+  "baseline": "4048581b4b526d39be90d489a1fcb52429e07580",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "native": {
+    "test": "creator-vrm-view",
+    "hardware": "Intel Arc A770",
+    "checks_passed": 17,
+    "scoped_host_sanitizers": "ASan and UBSan passed all 17 checks on UHD 770 with the test, creator refitting, view archive, preview and Document view units instrumented. The three VRMs and the controller-authored project match the Arc Release outputs byte for byte.",
+    "release_regressions_passed": ["vrm0-view", "vrm0-view-edit", "vrm0-curve-edit", "creator-vrm1-export", "creator-vrm1-metadata", "creator-vrm1-emission"],
+    "coverage": "A 1.82 m Creator avatar with a modified head shape retains the authored mesh policy, humanoid camera anchor and offset, and legacy gaze range. Cold Open and exact Undo and Redo preserve source assets. First-person visibility and the fitted camera run through normal Document preview. The portable VRM 1.0 camera matches the native preview position within one millimetre per axis. Editable restores the complete native subset. Controller Restore and Apply use the same editor and original source joints."
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 9,
+    "coverage": "The universal menu and FLTK file workflow edit the source body mesh's policy and gaze range, use the default humanoid camera anchor, mount the head camera, and preserve complete payload bytes during Ctrl+W and Undo."
+  },
+  "openxr": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 16,
+    "physical_headset": false,
+    "stereo_submissions_per_replay": 119,
+    "acquired_waited_released_per_replay": 238,
+    "coverage": "The synthetic controller fixture runs through the normal OpenXR loader. Both eyes render the settings and return to their baseline on Cancel and Apply. Draft Save preserves the accepted project. Final projects match their respective native fixtures byte for byte."
+  },
+  "interoperability": {
+    "official_schema_checks": 35,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings": { "legacy": 20, "standard": 19, "editable": 19 },
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the authored annotation and range. Their world-space camera position agrees across the two VRM 1.0 exports."
+  },
+  "sha256": {
+    "legacy.vrm": "ef9837bff0a3094cb0c482a5b238c54b94e614cfc23106221ef40f03948cceaf",
+    "standard.vrm": "821c620ece4847aa3a8eec589f39eea2bc32042f0a6da93b45c1d5e476f90b0f",
+    "editable.vrm": "e93123762c22747c9bd4e6cd3614800c1e252de3e572056ed17fdd2b34244e09"
+  },
+  "remaining": "Native Creator live gaze preview and physical headset acceptance remain open. VRM 1.0 uses the humanoid-head anchor and linear gaze maps."
+}

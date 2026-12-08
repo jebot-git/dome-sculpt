@@ -4,6 +4,7 @@
 #include "vroid-shape-export.hpp"
 #include <nlohmann/json.hpp>
 namespace dome::detail {
+uint32_t creator_first_person_bone(const nlohmann::json &avatar);
 nlohmann::json refit_creator_vrm_metadata(const creator_detail::CreatorShapeExport &,
     std::span<const uint32_t> joint_nodes, const nlohmann::json &source, const ImportedAsset &,
     const std::function<bool()> &cancelled);

@@ -32,6 +32,7 @@ struct VrmViewSettingsView {
   std::shared_ptr<const ImportedAsset> asset;
   std::shared_ptr<const nlohmann::json> initial;
   std::shared_ptr<const std::vector<uint32_t>> meshes;
+  std::shared_ptr<const std::vector<uint32_t>> camera_nodes;
   size_t mesh = 0, field = 0;
   Vrm1FirstPerson base_visibility{};
   int page = vrm_view_settings_page, range = -1;

@@ -5,15 +5,19 @@
 #include "vrm1-constraint-edit.hpp"
 #include "vrm1-look-at.hpp"
 #include "vrm0-view.hpp"
+#include "creator-vrm.hpp"
+#include "dome/material-bindings.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-view-edit.hpp"
+#include "vrm-meta-edit.hpp"
 #include <algorithm>
 
 namespace dome::detail {
 namespace {
+using J = nlohmann::json;
 void stop(const std::function<bool()> &cancelled) {
   if (cancelled && cancelled()) throw std::runtime_error("VRM visibility preview cancelled");
 }
@@ -60,20 +64,83 @@ uint64_t vrm_visibility_instance(const Scene &scene, const SculptObject &object)
       source = source_skin_link(path, *object.deformation);
     else source = source_accessory_attachment(path);
   }
+  if (!source && object.appearance) {
+    const auto *creator = vrm_creator_source(scene, object.group);
+    if (creator && creator->asset->vrm_view && object.appearance->asset == creator->asset &&
+        object.appearance->original_bytes == creator->original_bytes) return object.group;
+  }
   if (!source || !source->model->asset->vrm_view) return 0;
   return source->source_instance;
 }
 
 VrmVisibilityPreview::VrmVisibilityPreview(const Scene &scene, uint64_t instance, VrmVisibilityMode mode,
                                              const std::function<bool()> &cancelled) {
+  const bool mounted = mode == VrmVisibilityMode::HeadCamera;
+  const bool first = mounted || mode == VrmVisibilityMode::FirstPerson;
+  if (const auto *creator = vrm_creator_source(scene, instance)) {
+    const auto &group = scene.group(instance);
+    const auto model = vrm_view_source_model(scene, instance);
+    const auto &asset = *model->asset;
+    const auto &view = effective_vrm_view(group, model);
+    auto source = read_vrm_source_json(*model->original_bytes, cancelled);
+    auto &avatar = source.at("extensions").at("VRM");
+    avatar["firstPerson"] = view.at("firstPerson");
+    const auto head = creator_first_person_bone(avatar);
+    head_nodes_.resize(asset.nodes.size());
+    if (first) for (size_t node = 0; node < asset.nodes.size(); ++node) {
+      stop(cancelled);
+      for (int ancestor = int(node); ancestor >= 0; ancestor = asset.nodes.at(size_t(ancestor)).parent) {
+        if (uint32_t(ancestor) != head) continue;
+        head_nodes_[node] = 1;
+        break;
+      }
+    }
+    const SculptObject *driver = nullptr;
+    for (const auto &part : scene.objects()) {
+      stop(cancelled);
+      if (part.group != instance || !part.visible || !part.mesh_active) continue;
+      if (!part.appearance) {
+        const auto &binding = part.material_bindings;
+        if (binding && binding->uv_origin && binding->uv_origin->creator_kind == "vroid-groom" &&
+            part.deformation && part.deformation->humanoid) {
+          const auto &roles = part.deformation->humanoid->joints;
+          if (const auto joint = roles.find("head"); joint != roles.end())
+            members_.emplace(part.id, Member{first &&
+                head_nodes_.at(creator->source_joint_nodes.at(joint->second)), false, {}});
+        }
+        continue;
+      }
+      const auto policy = vrm_view_visibility(view, asset, uint32_t(part.appearance->source_node));
+      const bool skinned = part.deformation && part.deformation->skin;
+      if (skinned && (!driver || part.id == scene.active().id)) driver = &part;
+      const bool automatic = first && (policy == Vrm1FirstPerson::Auto || policy == Vrm1FirstPerson::Inherit);
+      const bool hidden = first ? policy == Vrm1FirstPerson::ThirdOnly : policy == Vrm1FirstPerson::FirstOnly;
+      members_.emplace(part.id, Member{hidden || (automatic && !skinned &&
+          head_nodes_.at(size_t(part.appearance->source_node))), automatic && skinned, {}});
+    }
+    if (mounted && driver) {
+      const auto joints = joint_nodes(*driver);
+      const auto joint = std::ranges::find(joints, head);
+      if (joint == joints.end()) throw std::invalid_argument("Creator camera requires a source joint");
+      const auto slot = size_t(joint - joints.begin());
+      const auto &rig = *driver->deformation->skeleton;
+      const AffineTransform rest(rig.world().at(slot));
+      const AffineTransform pose(rig.world(driver->deformation->pose).at(slot));
+      const auto offset = avatar.at("firstPerson").value("firstPersonBoneOffset", J::object());
+      const auto &world = asset.nodes.at(head).world;
+      const creator_detail::CreatorShapeExport shape(*group.humanoid, model->original_bytes, cancelled);
+      const auto point = shape.point({world[12] + offset.value("x", 0.f), world[13] + offset.value("y", 0.f),
+                                      world[14] - offset.value("z", 0.f)});
+      camera_ = camera_pose(scene.world_matrix(driver->id) * pose * rest.inverse(),
+                            {{point.x, point.y, point.z}, Quat{}});
+    }
+    return;
+  }
   const auto model = vrm_source_instance_model(scene, instance);
   if (!model || !model->asset->vrm_view)
     throw std::invalid_argument("Select an original VRM avatar for visibility preview");
-  using J = nlohmann::json;
   const bool legacy = model->asset->avatar_version == ImportedAvatarVersion::Vrm0;
   const auto &view = effective_vrm_view(scene.group(instance), model);
-  const bool mounted = mode == VrmVisibilityMode::HeadCamera;
-  const bool first = mounted || mode == VrmVisibilityMode::FirstPerson;
   uint64_t original_skin = 0;
   for (const auto &object : scene.objects()) {
     stop(cancelled);

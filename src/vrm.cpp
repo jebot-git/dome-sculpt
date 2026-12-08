@@ -493,7 +493,6 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
   if(detail::has_creator_vrm_origin(objects)) {
     if(original_space)fail("original-node authoring cannot borrow a creator rest certificate");
     creator=std::make_unique<detail::CreatorVrmAuthority>(objects,*origin,options.cancelled);
-    original["extensions"]["VRM"]=creator->refit(original.at("extensions").at("VRM"),asset,options.cancelled);
   }
   if (options.creator_vrm1 && !creator) fail("creator conversion requires a native VRoid avatar");
   const auto part = std::ranges::find_if(objects, [&](const auto &o) { return o.appearance.get() == origin; });
@@ -522,6 +521,8 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
       if (!publication) imported_thumbnail = edit->thumbnail.get();
     }
   }
+  if (creator)
+    original["extensions"]["VRM"] = creator->refit(original.at("extensions").at("VRM"), asset, options.cancelled);
   if (original_space) {
     source_graph = detail::vrm_source_graph(input_objects, original, options.cancelled,options.max_output_bytes);
     group = source_graph->instance;

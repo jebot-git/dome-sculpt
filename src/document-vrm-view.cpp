@@ -27,24 +27,30 @@ void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTrans
   if (!vrm_view_command_enabled_locked(command)) return;
   if (command == SpatialCommand::VrmViewBegin) {
     const auto &object = scene_.active();
-    const auto source = detail::source_rest_identity(scene_, object);
+    const auto instance = detail::vrm_view_edit_instance(scene_, object);
+    const auto model = detail::vrm_view_source_model(scene_, instance);
+    const auto original = detail::source_rest_identity(scene_, object);
+    const auto node = original ? int(original->source_node) : object.appearance ? object.appearance->source_node : -1;
     const auto owner = input_.command_device();
-    if (!source || owner < 1 || owner > state_.hands.size()) return;
-    const auto &asset = source->model->asset;
-    const auto &group = scene_.group(source->source_instance);
-    const auto &effective = detail::effective_vrm_view(group, source->model);
+    if (!model || node < 0 || owner < 1 || owner > state_.hands.size()) return;
+    const auto &asset = model->asset;
+    const auto &group = scene_.group(instance);
+    const auto &effective = detail::effective_vrm_view(group, model);
     const auto accepted = group.vrm_view
         ? std::shared_ptr<const nlohmann::json>(group.vrm_view, &effective)
         : asset->vrm_view;
     auto nodes = std::make_shared<std::vector<uint32_t>>(detail::vrm_view_mesh_nodes(*asset));
-    const auto key = detail::vrm_view_mesh_key(*asset, source->source_node);
+    auto cameras = detail::vrm_view_creator_camera_nodes(scene_, instance);
+    const auto key = detail::vrm_view_mesh_key(*asset, uint32_t(node));
     const auto selected = std::ranges::find(*nodes, key, [&](uint32_t node) { return detail::vrm_view_mesh_key(*asset, node); });
     const auto mesh = selected == nodes->end() ? size_t(0) : size_t(selected - nodes->begin());
     const auto look = detail::read_vrm_look_at(*accepted, asset->avatar_version == ImportedAvatarVersion::Vrm0);
     auto view = std::make_shared<detail::VrmViewSettingsView>(detail::VrmViewSettingsView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,
         .edit_authority = state_.edit_authority, .owner = owner, .asset = asset, .initial = accepted,
-        .meshes = std::move(nodes), .mesh = mesh, .original_look = look, .look = look, .visibility_edits = {}});
+        .meshes = std::move(nodes),
+        .camera_nodes = cameras.empty() ? nullptr : std::make_shared<const std::vector<uint32_t>>(std::move(cameras)),
+        .mesh = mesh, .original_look = look, .look = look, .visibility_edits = {}});
     view->update_base_visibility();
     Transaction transaction(*this);
     state_.vrm_view_settings = std::move(view);

@@ -163,6 +163,15 @@ nlohmann::json CreatorVrmAuthority::refit(const nlohmann::json &source,
     fail("nonlinear creator spring refitting requires positive similarity placement");
   return refit_creator_vrm_metadata(shape_, nodes_, source, asset, cancel);
 }
+uint32_t creator_first_person_bone(const nlohmann::json &avatar) {
+  const auto explicit_bone = avatar.at("firstPerson").value("firstPersonBone", -1);
+  if (explicit_bone >= 0) return uint32_t(explicit_bone);
+  const auto &bones = avatar.at("humanoid").at("humanBones");
+  const auto head = std::ranges::find_if(bones, [](const auto &bone) { return bone.at("bone") == "head"; });
+  if (head == bones.end()) fail("first-person camera requires a humanoid head");
+  return head->at("node").get<uint32_t>();
+}
+
 nlohmann::json refit_creator_vrm_metadata(const creator_detail::CreatorShapeExport &shape,
     std::span<const uint32_t> joints, const nlohmann::json &source, const ImportedAsset &asset,
     const std::function<bool()> &cancel) {
@@ -178,8 +187,7 @@ nlohmann::json refit_creator_vrm_metadata(const creator_detail::CreatorShapeExpo
   };
   auto &first=result["firstPerson"];
   if(first.contains("firstPersonBoneOffset")) {
-    int n=first.value("firstPersonBone",-1);if(n<0)fail("creator first-person offset has no explicit bone");
-    first["firstPersonBoneOffset"]=vector(local(size_t(n),vector(first["firstPersonBoneOffset"])));
+    first["firstPersonBoneOffset"]=vector(local(creator_first_person_bone(result),vector(first["firstPersonBoneOffset"])));
   }
   auto &spring=result["secondaryAnimation"];
   if(spring.contains("colliderGroups"))for(auto &g:spring["colliderGroups"]) {

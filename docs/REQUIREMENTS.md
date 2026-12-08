@@ -4501,6 +4501,13 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Native VRoid creators share the desktop and controller first-person editor.
+The preview uses the creator's current rig, per-mesh visibility and fitted
+camera anchor. Native Save and Editable VRM preserve the authored settings.
+Standard VRM carries the supported visibility and gaze settings with the
+camera offset refitted into the emitted avatar space.
+[Creator view evidence](validation/creator-vrm-view-20261208.json)
+
 Native VRoid meshes with a writable authored UV0 grid can preview physical
 emission, publish it through Standard and Editable VRM 1.0, and reopen their
 exact HDR paint. The portable material uses a measured sRGB texture with

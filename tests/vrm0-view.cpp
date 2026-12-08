@@ -717,6 +717,108 @@ void author_creator_vrm1_meta(const std::filesystem::path &out) {
         "Applying inherited defaults removes the modern publication and retains legacy edits");
 }
 
+void author_creator_view(const std::filesystem::path &out) {
+  std::filesystem::create_directories(out);
+  Scene scene;
+  scene.active().visible = false;
+  auto controls = humanoid_baseline_defaults("vroid-beta-female");
+  controls.height = 1.82f;
+  controls.head_height = .18f;
+  const auto group = append_humanoid(scene, controls, "Creator view", {}, 64);
+  const auto object = scene.active().id;
+  const auto node = uint32_t(scene.active().appearance->source_node);
+  const auto asset = scene.active().appearance->asset;
+  const auto baseline = scene.encode();
+  const auto path = out / "original.dsculpt";
+  scene.save(path);
+  Document doc;
+  doc.open(path);
+  ready(doc, "Open the fitted native VRoid creator");
+  check(doc.frame().state->can_edit_vrm_view && doc.frame().state->can_preview_vrm_visibility,
+        "Native creator admits the shared first-person editor and preview");
+  auto view = *asset->vrm_view;
+  view["firstPerson"].erase("firstPersonBone");
+  view["firstPerson"]["firstPersonBoneOffset"] = {{"x", .021}, {"y", .037}, {"z", .063}};
+  view["firstPerson"]["lookAtHorizontalOuter"]["yRange"] = 18.;
+  detail::set_vrm_view_visibility(view, *asset, node, detail::Vrm1FirstPerson::ThirdOnly);
+  doc.edit_scene("Edit creator view", [=](Scene &work, const auto &stop) {
+    detail::replace_vrm_view(work, object, view, stop);
+  });
+  const auto accepted = out / "authored.dsculpt";
+  doc.save_async(accepted).get();
+  const auto loaded = Scene::load(accepted);
+  check(loaded.group(group).vrm_view && loaded.group(group).vrm_view->settings == view,
+        "Ordered Save and cold Open retain the camera and authored mesh policy");
+  check(doc.undo() && doc.copy_scene().encode() == baseline && doc.redo() &&
+        doc.copy_scene().encode() == loaded.encode(), "Creator authoring is one exact Undo and Redo step");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::HeadCamera);
+  ready(doc, "Mount the creator camera");
+  const auto preview = doc.frame();
+  check(preview.head_camera() && corners(*preview.surface, node).first == 0,
+        "Mounted creator preview uses the accepted visibility of the selected source mesh");
+  const auto camera = *preview.head_camera();
+  const auto forward = ob::rotate(camera.orientation,{0,0,-1});
+  check(forward.z > .999f, "The creator head camera faces the avatar's positive Z forward direction");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::ThirdPerson);
+  ready(doc, "Preview the third-person creator surface");
+  check(corners(*doc.frame().surface, node).first > 0, "Third-person preview restores the selected mesh");
+  doc.toggle_vrm_visibility(VrmVisibilityMode::Authored);
+  ready(doc, "Return to the native presentation");
+
+  std::vector<uint64_t> ids;
+  for (const auto &part : loaded.export_surfaces()) ids.push_back(part.id);
+  const auto subset = detail::emission_export_subset(loaded, ids).encode();
+  for (const auto format : {AssetExportFormat::Avatar, AssetExportFormat::CreatorVrm1,
+                            AssetExportFormat::EditableCreatorVrm1}) {
+    const bool legacy = format == AssetExportFormat::Avatar;
+    const bool editable = format == AssetExportFormat::EditableCreatorVrm1;
+    const auto target = out / (legacy ? "legacy.vrm" : editable ? "editable.vrm" : "standard.vrm");
+    doc.export_asset(target, format).get();
+    const auto packed = bytes(target);
+    const Source portable(packed);
+    const auto &avatar = portable.json.at("extensions").at(legacy ? "VRM" : "VRMC_vrm");
+    const auto &annotations = avatar.at("firstPerson").at("meshAnnotations");
+    const char *key = legacy ? "firstPersonFlag" : "type";
+    const std::string policy = legacy ? "ThirdPersonOnly" : "thirdPersonOnly";
+    check(std::ranges::any_of(annotations, [&](const auto &entry) { return entry.at(key) == policy; }),
+          "Portable creator export writes the authored first-person mesh annotation");
+    if (legacy) continue;
+    const auto &look = avatar.at("lookAt");
+    const auto head_node = avatar.at("humanoid").at("humanBones").at("head").at("node").get<size_t>();
+    ImportLimits limits;
+    limits.max_file_bytes = 256 * 1024 * 1024;
+    const auto decoded = import_glb(packed, limits);
+    const auto point = AffineTransform(decoded.nodes.at(head_node).world).point(
+        look.at("offsetFromHeadBone").get<AffineVector>());
+    check(near(point[0], camera.position.x) && near(point[1], camera.position.y) &&
+          near(point[2], camera.position.z) && look.at("rangeMapHorizontalOuter").at("outputScale") == 18.,
+          "Portable VRM 1.0 camera matches the fitted native optical center and authored gaze range");
+    if (editable) {
+      const auto native = extract_native_authoring(packed);
+      check(native && native->encode() == subset, "Editable VRM 1.0 restores the exact creator view edits");
+    }
+  }
+  LegacyController controller(doc);
+  controller.begin();
+  check(doc.frame().state->vrm_view_settings->camera_nodes &&
+        doc.frame().state->vrm_view_settings->initial->at("firstPerson") == view.at("firstPerson"),
+        "The XR editor reopens the accepted creator settings and lists source joints as camera anchors");
+  controller.press(9);
+  controller.press(11);
+  check(doc.wait_asset() && doc.copy_scene().encode() == baseline,
+        "The XR restore command recovers the original fitted creator project");
+  controller.begin();
+  const auto press = [&](int sector) { controller.press(sector); };
+  press(0); press(7); press(8);
+  press(7); press(6); press(5); press(8);
+  press(1); press(5); press(8);
+  press(3); press(5); press(8);
+  press(11);
+  doc.save_async(out / "controller-applied.dsculpt").get();
+  check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().group(group).vrm_view,
+        "OpenXR controller authoring saves a creator draft with the shared camera controls");
+}
+
 void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
   auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
   first["extras"] = {{"owner", "Original camera settings"}};
@@ -995,6 +1097,10 @@ void author_curves(Source &source, const std::filesystem::path &out) {
 }
 
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[1]) == "--creator-view") {
+    author_creator_view(argv[2]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--creator-vrm1-metadata") {
     author_creator_vrm1_meta(argv[2]);
     return 0;

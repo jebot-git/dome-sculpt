@@ -12,6 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 8
 
+Native VRoid creators can edit first-person mesh visibility, camera anchor
+and offset, and legacy gaze ranges in **Scene → VRM first-person and look-at**
+or the existing OpenXR palette. The View menu previews first- and third-person
+mesh policies and the mounted head camera. The camera follows the native
+creator rig and the fitted shape. The same offset is refitted during export.
+Standard VRM 0.0 carries the authored legacy settings. Standard and Editable
+VRM 1.0 carry the fitted humanoid-head camera and compatible gaze ranges.
+Editable preserves the exact original source and native view settings.
+[Creator view evidence](validation/creator-vrm-view-20261208.json)
+
 Native VRoid avatars with physical emission paint render their FLOAT
 overlays in the viewport when the painted surface has a writable UV0 grid.
 Standard and Editable creator VRM 1.0 export the painted radiance using

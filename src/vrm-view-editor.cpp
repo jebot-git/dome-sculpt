@@ -100,9 +100,11 @@ private:
 
 class ViewDialog : public DomeDialog {
 public:
-  ViewDialog(int width, int row, const ImportedAsset &asset, const J &initial)
+  ViewDialog(int width, int row, const ImportedAsset &asset, const J &initial,
+             std::vector<uint32_t> camera_nodes)
       : DomeDialog(width, row * 12 + 12, "VRM first-person and look-at"), asset_(asset),
         legacy_(asset.avatar_version == ImportedAvatarVersion::Vrm0), mesh_nodes_(detail::vrm_view_mesh_nodes(asset)),
+        camera_nodes_(std::move(camera_nodes)),
         draft_(initial), row_(row), column_(width / 3), field_width_(width / 3 - 20),
         mesh_(16, row, width * 2 / 3 - 24, row - 6, "&Choose mesh node..."),
         visibility_(width * 2 / 3 + 4, row, field_width_, row - 8, "&Visibility"),
@@ -223,7 +225,7 @@ private:
   }
   void choose_camera() {
     if (const auto picked = detail::pick_vrm_source_node("Choose first-person camera bone",w()-24,row_,asset_,
-          [](size_t) { return true; })) {
+          [&](size_t node) { return camera_nodes_.empty() || std::ranges::binary_search(camera_nodes_, uint32_t(node)); })) {
       draft_.at("firstPerson")["firstPersonBone"] = *picked;
       update_camera();
     }
@@ -342,7 +344,7 @@ private:
 
   const ImportedAsset &asset_;
   bool legacy_;
-  std::vector<uint32_t> mesh_nodes_;
+  std::vector<uint32_t> mesh_nodes_, camera_nodes_;
   J draft_;
   int row_, column_, field_width_;
   std::optional<uint32_t> mesh_node_;
@@ -367,13 +369,14 @@ void edit_vrm_view_dialog(Document &document) {
   const auto draft = document.draft_scene();
   const auto &active = draft.scene.active();
   const auto instance = detail::vrm_view_edit_instance(draft.scene, active);
-  const auto source = detail::source_rest_identity(draft.scene, active);
-  if (!instance || !source) throw std::logic_error("The selected VRM source changed");
-  const auto &initial = detail::effective_vrm_view(draft.scene.group(instance), source->model);
+  const auto model = detail::vrm_view_source_model(draft.scene, instance);
+  if (!model) throw std::logic_error("The selected VRM source changed");
+  const auto &initial = detail::effective_vrm_view(draft.scene.group(instance), model);
   int x, y, width, height;
   Fl::screen_work_area(x, y, width, height);
   const int row = std::min(std::max(34, dx::size + 16), std::max(26, (height - 72) / 13));
-  ViewDialog dialog(std::min(std::max(700, dx::size * 42), width - 24), row, *source->model->asset, initial);
+  ViewDialog dialog(std::min(std::max(700, dx::size * 42), width - 24), row, *model->asset, initial,
+                    detail::vrm_view_creator_camera_nodes(draft.scene, instance));
   auto result = dialog.run();
   if (!result || *result == initial) return;
   document.edit_scene("Edit VRM first-person and look-at",

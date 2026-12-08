@@ -13,6 +13,7 @@ struct VrmMetaEdit {
 }
 
 namespace dome::detail {
+const CreatorAppearance *vrm_creator_source(const Scene &, uint64_t instance);
 inline constexpr unsigned vrm1_meta_scene_version = 51;
 inline constexpr unsigned vrm_meta_scene_version = 52;
 inline constexpr unsigned vrm_thumbnail_scene_version = 53;

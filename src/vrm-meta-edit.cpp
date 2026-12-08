@@ -170,6 +170,11 @@ void validate_vrm_meta(const J &meta, const ImportedAsset &asset, bool creator_v
   else validate_vrm1_meta(meta, asset.images.size());
 }
 
+const CreatorAppearance *vrm_creator_source(const Scene &scene, uint64_t instance) {
+  return std::ranges::find(scene.groups(), instance, &SceneGroup::id) == scene.groups().end()
+      ? nullptr : creator_source(scene, instance);
+}
+
 bool can_edit_creator_vrm1_meta(const Scene &scene, const SculptObject &object) {
   return object.visible && !object.locked && object.mesh_active && object.group &&
          creator_source(scene, object.group);

@@ -4,6 +4,7 @@
 #include "native-read-scope.hpp"
 #include "source-rest-graph.hpp"
 #include "vrm0-view.hpp"
+#include "vrm-meta-edit.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include <algorithm>
@@ -13,6 +14,13 @@ namespace dome::detail {
 namespace {
 using J = nlohmann::json;
 using Model = std::shared_ptr<const CreatorSourceModel>;
+void validate_creator_camera(const Scene &scene, uint64_t instance, const J &value) {
+  if (const auto *creator = vrm_creator_source(scene, instance)) {
+    const auto node = value.at("firstPerson").value("firstPersonBone", -1);
+    if (node >= 0 && std::ranges::find(creator->source_joint_nodes, uint32_t(node)) == creator->source_joint_nodes.end())
+      throw std::invalid_argument("Creator camera requires a source joint");
+  }
+}
 constexpr size_t metadata_limit = 16 * 1024 * 1024;
 constexpr std::array annotation_types{"", "auto", "both", "thirdPersonOnly", "firstPersonOnly"};
 constexpr std::array legacy_types{"", "Auto", "Both", "ThirdPersonOnly", "FirstPersonOnly"};
@@ -124,10 +132,34 @@ void set_vrm_view_visibility(J &view, const ImportedAsset &asset, uint32_t node,
 uint64_t vrm_view_edit_instance(const Scene &scene, const SculptObject &object) {
   if (!object.visible || object.locked) return 0;
   const auto source = source_rest_identity(scene, object);
+  if (!source && object.appearance && object.appearance->source_node >= 0 && object.mesh_active) {
+    const auto *creator = vrm_creator_source(scene, object.group);
+    if (creator && creator->asset->vrm_view && object.appearance->asset == creator->asset &&
+        object.appearance->original_bytes == creator->original_bytes) return object.group;
+  }
   if (!source || !source->model->asset->vrm_view) return 0;
   const auto path = scene.group_path(object.group);
   return std::ranges::find(path, source->source_instance, &SceneGroup::id) == path.end()
       ? 0 : source->source_instance;
+}
+
+Model vrm_view_source_model(const Scene &scene, uint64_t instance) {
+  if (auto model = vrm_source_instance_model(scene, instance)) return model;
+  if (const auto *creator = vrm_creator_source(scene, instance)) {
+    const auto &edit = scene.group(instance).vrm_view;
+    if (edit && edit->model && edit->model->asset == creator->asset &&
+        edit->model->original_bytes == creator->original_bytes) return edit->model;
+    return std::make_shared<const CreatorSourceModel>(*creator);
+  }
+  return {};
+}
+
+std::vector<uint32_t> vrm_view_creator_camera_nodes(const Scene &scene, uint64_t instance) {
+  const auto *creator = vrm_creator_source(scene, instance);
+  if (!creator) return {};
+  auto nodes = creator->source_joint_nodes;
+  std::ranges::sort(nodes);
+  return nodes;
 }
 
 const J &effective_vrm_view(const SceneGroup &group, const Model &model) {
@@ -140,7 +172,8 @@ const J &effective_vrm_view(const SceneGroup &group, const Model &model) {
 void replace_vrm_view(Scene &scene, uint64_t object, const J &settings,
                        const std::function<bool()> &cancelled) {
   const auto instance = vrm_view_edit_instance(scene, scene.object(object));
-  auto edit = prepare(instance ? vrm_source_instance_model(scene, instance) : nullptr, settings, cancelled);
+  auto edit = prepare(instance ? vrm_view_source_model(scene, instance) : nullptr, settings, cancelled);
+  if (edit) validate_creator_camera(scene, instance, edit->settings);
   size_t total = edit ? edit->metadata_bytes : 0;
   for (const auto &other : scene.groups())
     if (other.id != instance && other.vrm_view) check_budget(total, *other.vrm_view);
@@ -152,7 +185,7 @@ void validate_vrm_view_edits(const Scene &scene) {
   size_t bytes = 0;
   for (const auto &group : scene.groups())
     if (const auto &edit = group.vrm_view) {
-      if (edit->model != vrm_source_instance_model(scene, group.id) || !edit->model->asset->vrm_view)
+      if (edit->model != vrm_view_source_model(scene, group.id) || !edit->model->asset->vrm_view)
         throw std::invalid_argument("VRM view edit lost its original instance authority");
       check_budget(bytes, *edit);
     }
@@ -160,7 +193,7 @@ void validate_vrm_view_edits(const Scene &scene) {
 
 void prune_vrm_view_edits(Scene &scene) {
   for (const auto &group : scene.groups())
-    if (group.vrm_view && !vrm_source_instance_model(scene, group.id))
+    if (group.vrm_view && group.vrm_view->model != vrm_view_source_model(scene, group.id))
       scene.group(group.id).vrm_view.reset();
 }
 
@@ -189,11 +222,12 @@ void decode_vrm_view_edits(Scene &scene, const J &records, unsigned version) {
       throw std::invalid_argument("Invalid native VRM view edit");
     const auto id = record.at("group").get<uint64_t>();
     if (!seen.insert(id).second) throw std::invalid_argument("Duplicate native VRM view edit");
-    const auto model = vrm_source_instance_model(scene, id);
+    const auto model = vrm_view_source_model(scene, id);
     if (model && model->asset->avatar_version == ImportedAvatarVersion::Vrm0 && version != vrm_view_scene_version)
       throw std::invalid_argument("Legacy view edits need the current VRM view archive");
     auto edit = prepare(model, record.at("settings"), cancelled);
     if (!edit) throw std::invalid_argument("Native view edit duplicates original settings");
+    validate_creator_camera(scene, id, edit->settings);
     check_budget(bytes, *edit);
     scene.group(id).vrm_view = std::move(edit);
   }

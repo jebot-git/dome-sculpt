@@ -56,6 +56,14 @@ double step(const VrmViewSettingsView &view) {
 double adjusted(const VrmViewSettingsView &view, bool increase) {
   if (view.range < 0 && view.field == 3) {
     const auto stride = view.fine ? 1 : 10;
+    if (view.camera_nodes) {
+      const auto &nodes = *view.camera_nodes;
+      const auto node = view.look.camera_node;
+      const auto at = node && *node >= 0 ? std::ranges::find(nodes, uint32_t(*node)) : nodes.end();
+      const auto index = at == nodes.end() ? -1 : int(at - nodes.begin());
+      const auto next = std::clamp(index + (increase ? stride : -stride), -1, int(nodes.size()) - 1);
+      return next < 0 ? -1.0 : nodes.at(size_t(next));
+    }
     return std::clamp(int(field_value(view)) + (increase ? stride : -stride), -1, int(view.asset->nodes.size()) - 1);
   }
   const bool angle = view.range >= 0 && view.field == 0;
