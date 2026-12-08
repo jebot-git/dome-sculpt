@@ -4501,6 +4501,13 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Native VRoid meshes with a writable authored UV0 grid can preview physical
+emission, publish it through Standard and Editable VRM 1.0, and reopen their
+exact HDR paint. The portable material uses a measured sRGB texture with
+glTF emissive strength in both variants. Each variant binds its own native
+package to the final portable view.
+[Creator HDR evidence](validation/creator-vrm1-emission-20261208.json)
+
 Native VRoid creator avatars have separate VRM 0.0 and 1.0 publication
 records. The universal Scene menu and OpenXR palette expose the modern
 identity, credits, permissions, license fields and thumbnail. The native

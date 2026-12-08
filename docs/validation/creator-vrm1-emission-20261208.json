@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-08",
+  "baseline": "8e50f7d106600dea9d89b20b495b07866722824b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "backend": "Release oneAPI Level Zero and hardware EGL with /opt/fltk-vr/toolkit",
+  "native": {
+    "test": "creator-vrm1-emission",
+    "checks_passed": 16,
+    "release_hardware": ["Intel Arc A770", "Intel UHD 770"],
+    "release_regressions_passed": ["emission-vrm", "creator-vrm1-metadata", "emission-export-worker", "creator-vrm1-export", "cpu-production-config-refused"],
+    "scoped_host_sanitizers": "ASan and UBSan passed all 16 checks on UHD 770 with the paint, VRM export and test units instrumented. Both exports match Release byte for byte. LeakSanitizer suppressed 832 bytes across six Intel Level Zero adapter allocations.",
+    "fixture": "VRoid beta female at 64-pixel paint resolution with separate absolute emission strokes on two source-authored material parts",
+    "coverage": "Cold Open publishes each part's immutable FLOAT overlay. Both output modes preserve identical portable factors and PNG bytes. Standard authenticates the final document and recovers the exact native avatar and two independent OpenEXR FLOAT32 images. Editable recovers the exact authoring project and source. An independent PNG reader checks the maximum radiance error against the sRGB8 quantization bound.",
+    "project_open_json_sha256": "6f004faa2875bf19557c34286653eb0019eb9c41ab3ac87f22a1894652e78567",
+    "maximum_absolute_radiance_error": 0.0715256
+  },
+  "nested_dome_d_wayland": {
+    "hardware": "Intel Arc A770",
+    "checks_passed": 8,
+    "frame_all_comparison": "The fixed 700-by-368 viewport crop differs from the prior unpainted creator capture at 12 pixels by more than 24 code values. The maximum RGB component difference is 63.",
+    "coverage": "The hardware viewport renders the painted creator. Both universal File menu commands produce a VRM 1.0 material with painted HDR radiance, choose their corresponding native package, and preserve the original project bytes."
+  },
+  "openxr": {
+    "hardware": "Intel Arc A770",
+    "physical_headset": false,
+    "stereo_submissions_per_mode": 55,
+    "acquired_waited_released_per_mode": 110,
+    "coverage": "Synthetic controllers use the normal OpenXR loader and spatial export palette. Standard and Editable output match nested DomeD byte for byte. Both ordered native Saves reproduce the original project."
+  },
+  "interoperability": {
+    "official_schema_checks": 34,
+    "official_schema_errors": 0,
+    "khronos_gltf_validator_version": "2.0.0-dev.3.10",
+    "gltf_errors_per_export": 0,
+    "gltf_warnings_per_export": 19,
+    "independent_consumer": "Three 0.180.0 and three-vrm 3.6.1 load the two 64-by-64 emission textures and their MToon factors and strengths of approximately 8.04 and 60.30. The receiver logs that its MToon shader does not use three core fallback properties."
+  },
+  "sha256": {
+    "creator-hdr.vrm": "4876618d5d7ee7ddf6140b9a599670fe657c97a34c848c51a1fffdbe9e4200fa",
+    "creator-hdr-editable.vrm": "ac6441a66b0c9af6b37eac97ece559579c166af9ef1c5771e239bf468a5136bf"
+  },
+  "remaining": "Physical headset acceptance and broader creator HDR sources, baked normal domains and production-size cases remain open."
+}

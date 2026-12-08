@@ -12,6 +12,7 @@
 #include "dome/source-placement.hpp"
 #include "emission-export.hpp"
 #include "editable-avatar-eligibility.hpp"
+#include "paint-overlay-packet.hpp"
 #include "cgltf.h"
 #include <fstream>
 #include <zlib.h>
@@ -94,6 +95,73 @@ void strength_case(const std::filesystem::path &directory,float strength){
 }
 
 namespace {
+void creator_vrm1_emission(const std::filesystem::path &out) {
+ Scene scene;
+ scene.active().visible=false;
+ append_humanoid(scene,humanoid_baseline_defaults("vroid-beta-female"),"HDR creator",{},64);
+ std::vector<uint64_t> ids;
+ for(const auto &part:scene.objects())if(part.visible&&part.appearance)ids.push_back(part.id);
+ check(ids.size()>1,"Native VRoid creator has independently owned surface parts");
+ physical_ink(scene.object(ids[0]),{12,.005f,3});
+ physical_ink(scene.object(ids[1]),{.02f,7,90});
+ const auto original=scene.encode();
+ const auto expected=detail::emission_export_subset(scene,ids).encode();
+ const auto project=out/"hdr-creator.dsculpt";
+ scene.save(project);
+ Document doc;
+ doc.open_async(project).get();
+ check(doc.frame().state->can_export_creator_vrm1,
+       "Cold Open exposes the ordinary creator VRM 1.0 export commands");
+ if (!doc.wait_mesh(std::chrono::seconds(40)))
+  throw std::runtime_error("HDR creator preview failed: "+doc.frame().state->error);
+ const auto frame=doc.frame();
+ const auto &ranges=frame.surface->ranges;
+ check(std::ranges::all_of(std::span(ids).first(2),[&](uint64_t id){
+  return std::ranges::any_of(ranges,[&](const auto &range){
+   return range.object==id&&range.textures&&range.textures->overlay&&
+          range.textures->overlay->native_geometry()&&
+          detail::overlay_uses_float_emission(*range.textures->overlay);
+  });
+ }),"The immutable preview publishes the physical emission overlays for both creator parts");
+ const auto standard_path=out/"creator-hdr.vrm";
+ doc.export_asset(standard_path,AssetExportFormat::CreatorVrm1).get();
+ const auto standard_bytes=file_bytes(standard_path);
+ const auto standard=glb_json(standard_path);
+ const auto &records=standard.at("extras").at("domeSculptEmission").at("images");
+ check(records.size()==2&&records[0].at("material")!=records[1].at("material")&&
+       records[0].at("fallback").at("strength")>1&&records[1].at("fallback").at("strength")>1,
+       "Standard VRM 1.0 gives both painted parts their own HDR emission texture and strength");
+ const auto reopened=extract_native_emission(standard_bytes);
+ check(reopened&&reopened->encode()==expected,"Standard VRM 1.0 binds exact native HDR recovery to the final portable view");
+ fallback_consumer(standard_path);
+
+ const auto editable_path=out/"creator-hdr-editable.vrm";
+ doc.export_asset(editable_path,AssetExportFormat::EditableCreatorVrm1).get();
+ const auto editable_bytes=file_bytes(editable_path);
+ const auto editable=glb_json(editable_path);
+ const auto native=extract_native_authoring(editable_bytes);
+ check(native&&native->encode()==expected&&doc.copy_scene().encode()==original,
+       "Editable VRM 1.0 restores exact physical paint, creator state and source without changing the open project");
+ check(standard.at("extensions")==editable.at("extensions"),
+       "Both creator HDR modes preserve the same portable avatar metadata and spring graph");
+ for(const auto &record:records){
+  const auto material_index=[&](const J &view){
+   const auto &node=view.at("nodes").at(record.at("node").get<size_t>());
+   return view.at("meshes").at(node.at("mesh").get<size_t>()).at("primitives").at(0).at("material").get<size_t>();
+  };
+  const auto &a=standard.at("materials").at(material_index(standard));
+  const auto &b=editable.at("materials").at(material_index(editable));
+  const auto texture_pixels=[](const J &view,const J &material,const std::vector<uint8_t> &bytes){
+   const auto &texture=view.at("textures").at(material.at("emissiveTexture").at("index").get<size_t>());
+   return resource(bytes,view,view.at("images").at(texture.at("source").get<size_t>()));
+  };
+  check(a.at("emissiveFactor")==b.at("emissiveFactor")&&
+        a.at("extensions").at("KHR_materials_emissive_strength")==b.at("extensions").at("KHR_materials_emissive_strength")&&
+        std::ranges::equal(texture_pixels(standard,a,standard_bytes),texture_pixels(editable,b,editable_bytes)),
+        "Standard and Editable creator views preserve the same portable HDR radiance");
+ }
+}
+
 Mesh accessory_part(float x) {
  Mesh mesh;
  mesh.positions={{x-.375f,-.375f,0},{x+.375f,-.375f,0},{x+.375f,.375f,0},{x-.375f,.375f,0}};
@@ -332,4 +400,10 @@ void native_texture_set_accessory(const std::filesystem::path &out) {
  check(rejected&&file_bytes(editable_again)==editable_bytes,"Editable VRM also refuses a foreign accessory before replacing the destination");
 }
 }
-int main(int argc,char**argv)try{if(argc!=2&&argc!=3)return 2;std::filesystem::path out=argv[1];std::filesystem::create_directories(out);native_texture_set_accessory(out);if(argc==3){std::cout<<"VRM1 native texture set: "<<checks<<" checks\n";return 0;}for(auto base:{"vroid-beta-female","vroid-beta-male"}){Scene scene;append_humanoid(scene,humanoid_baseline_defaults(base),base,{},64);current(out,std::move(scene),base);}auto f=source(false);import_fixture::Fixture original;for(auto uv:{"TEXCOORD_0","TEXCOORD_1"})f.j["meshes"][0]["primitives"][0]["attributes"][uv]=original.j["meshes"][0]["primitives"][0]["attributes"][uv];f.j["materials"][0]["extensions"].erase("KHR_materials_unlit");auto &used=f.j["extensionsUsed"];for(auto i=used.begin();i!=used.end();)if(i->get_ref<const std::string&>()=="KHR_materials_unlit")i=used.erase(i);else ++i;auto path=out/"independent-v1-source.vrm";canonical_leaf_nodes(f);f.save(path);ImportAuthoringOptions options;options.paint_resolution=64;auto scene=prepare_authoring_import(Scene{},path,options).scene;current(out,std::move(scene),"independent-v1");for(float strength:{0.f,5.f,7.f})strength_case(out,strength);std::cout<<"HDR typed VRM: "<<checks<<" checks\n";return 0;}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
+int main(int argc,char**argv)try{if(argc!=2&&argc!=3)return 2;std::filesystem::path out=argv[1];std::filesystem::create_directories(out);
+ if(argc==3&&std::string_view(argv[2])=="--creator-vrm1"){
+  creator_vrm1_emission(out);
+  std::cout<<"Creator VRM 1.0 HDR: "<<checks<<" checks\n";
+  return 0;
+ }
+ native_texture_set_accessory(out);if(argc==3){std::cout<<"VRM1 native texture set: "<<checks<<" checks\n";return 0;}for(auto base:{"vroid-beta-female","vroid-beta-male"}){Scene scene;append_humanoid(scene,humanoid_baseline_defaults(base),base,{},64);current(out,std::move(scene),base);}auto f=source(false);import_fixture::Fixture original;for(auto uv:{"TEXCOORD_0","TEXCOORD_1"})f.j["meshes"][0]["primitives"][0]["attributes"][uv]=original.j["meshes"][0]["primitives"][0]["attributes"][uv];f.j["materials"][0]["extensions"].erase("KHR_materials_unlit");auto &used=f.j["extensionsUsed"];for(auto i=used.begin();i!=used.end();)if(i->get_ref<const std::string&>()=="KHR_materials_unlit")i=used.erase(i);else ++i;auto path=out/"independent-v1-source.vrm";canonical_leaf_nodes(f);f.save(path);ImportAuthoringOptions options;options.paint_resolution=64;auto scene=prepare_authoring_import(Scene{},path,options).scene;current(out,std::move(scene),"independent-v1");for(float strength:{0.f,5.f,7.f})strength_case(out,strength);std::cout<<"HDR typed VRM: "<<checks<<" checks\n";return 0;}catch(const std::exception&e){std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}

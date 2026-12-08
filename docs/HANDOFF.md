@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-12-05
+# Dome Sculpt current handoff — 2026-12-08
 
 The full production goal remains open. The Nov18
 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -10,7 +10,17 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Current stage — November 27–December 5
+## Current stage — November 27–December 8
+
+Native VRoid avatars with physical emission paint render their FLOAT
+overlays in the viewport when the painted surface has a writable UV0 grid.
+Standard and Editable creator VRM 1.0 export the painted radiance using
+MToon emission textures and glTF emissive strength. Standard can recover the
+exact native state and FLOAT32 fields from its HDR package. Editable keeps
+the exact authoring project and source in its authoring package. Desktop
+and synthetic OpenXR exports match byte for byte for the two painted parts
+in the test avatar.
+[Creator HDR evidence](validation/creator-vrm1-emission-20261208.json)
 
 Native VRoid avatars can author a separate VRM 1.0 publication. Open
 **Scene → Creator VRM 1.0 metadata** on desktop or **Materials → View

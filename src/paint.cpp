@@ -1472,9 +1472,14 @@ std::shared_ptr<const TextureMaps> detail::PaintOverlayFactory::capture_current_
   try{cache.current_grids.emplace(key,PaintedMesh::CompositeCache::GridEntry{packet,access});}catch(const std::bad_alloc&){}
   return maps;
 }
+bool detail::PaintOverlayFactory::supports_native_emission(const PaintedMesh &paint) noexcept {
+  if (paint.source_sampling_prepared() || paint.surface_->source_capture_only) return false;
+  return paint.surface_diagnostics().policy != PaintUvPolicy::SourceAuthored ||
+         !paint.source_maps_ || !paint.source_maps_->uses_alternate_uv();
+}
 std::shared_ptr<const detail::PaintOverlayPacket> detail::PaintOverlayFactory::capture_native_emission(
     const PaintedMesh &paint,const std::function<bool()> &cancelled) {
-  if(paint.source_sampling_prepared()||paint.surface_diagnostics().policy==PaintUvPolicy::SourceAuthored)
+  if(!supports_native_emission(paint))
     throw std::invalid_argument("Native emission packet cannot impersonate original source sampling");
   if(paint.paint_sampling_domain()&&!paint.valid_paint_sampling_attachment())
     throw std::invalid_argument("Native emission lost its exact writable geometry attachment");
@@ -1985,7 +1990,7 @@ detail::PolygonBakePreview detail::PolygonSurfacePaintCodec::preview_for_bake(co
 }
 bool detail::EmissionExportAccess::requires_preview(const PaintedMesh &paint,const Material &material,
     const SourceMaterialBindings *binding) {
-  return !paint.source_sampling_prepared()&&paint.surface_diagnostics().policy!=PaintUvPolicy::SourceAuthored&&
+  return PaintOverlayFactory::supports_native_emission(paint)&&
     (paint.has_physical_emission()||std::any_of(material.emissive.begin(),material.emissive.end(),[](float v){return v>1;})||
      (binding&&(binding->physical_emission||(!binding->native_paint_sampling&&std::any_of(binding->native_reference.emission.begin(),binding->native_reference.emission.end(),[](float v){return v>1;})))));
 }

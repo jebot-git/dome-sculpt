@@ -19,6 +19,7 @@
 #include "vrm0-export.hpp"
 #include "vrm0-view.hpp"
 #include "vrm-meta-edit.hpp"
+#include "vrm1-metadata.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm1-view-edit.hpp"
 #include "creator-vrm.hpp"
@@ -1175,7 +1176,19 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     else source_material.erase("alphaCutoff");
     source_material["doubleSided"]=toon.parameters.cull==MToonCull::Off;
     std::string hdr_field;
-    if(physical)if(auto found=std::find_if(physical->images.begin(),physical->images.end(),[&](const auto &image){return image.object==o.id;});found!=physical->images.end()){const auto *bytes=reinterpret_cast<const uint8_t*>(found->image.pixels.data());hdr_field=creator_detail::sha256(std::span<const uint8_t>(bytes,found->image.pixels.size()*sizeof(found->image.pixels[0])));rewritten.insert("_EmissionColor");}
+    if (physical) {
+      const auto image = std::ranges::find(physical->images, o.id, &detail::EmissionExportImage::object);
+      if (image != physical->images.end()) {
+        if (physical->streaming) {
+          // A streamed raster has no dense bytes to identify its material variant.
+          hdr_field = "object:" + std::to_string(o.id);
+        } else {
+          const auto *bytes = reinterpret_cast<const uint8_t *>(image->image.pixels.data());
+          hdr_field = creator_detail::sha256({bytes, image->image.pixels.size() * sizeof(image->image.pixels[0])});
+        }
+        rewritten.insert("_EmissionColor");
+      }
+    }
     auto material=add_material(a.source_material,std::move(source_material),std::move(properties),std::move(rewritten),std::move(hdr_field));
     if(o.textures && !o.textures->source_only)painted_variants.insert(material);
     j["meshes"][emitted.mesh]["primitives"][0]["material"]=material;
@@ -1344,7 +1357,6 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     report.diagnostics.push_back(
         "Changed morph normals recomputed from edited geometry; exact original "
         "NORMAL deltas remain in the native source archive");
-  if(physical){detail::finish_emission_export(document,*physical,*options.emission,options.max_output_bytes,options.cancelled);Vrm0Metadata::parse(j.at("extensions").at("VRM"),j.at("nodes").size(),j.at("meshes").size(),j.at("textures").size(),j.at("materials").size());for(const auto &image:physical->images)report.diagnostics.push_back("Exact native/FLOAT32 HDR object "+std::to_string(image.object)+"; measured VRM fallback maximum radiance error "+std::to_string(image.maximum_absolute_error));}
   if (options.creator_vrm1) {
     Json emitted;
     if (publication) {
@@ -1356,6 +1368,16 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
     detail::convert_creator_vrm1(document, options.max_output_bytes, options.cancelled,
                                 publication ? &emitted : nullptr);
     report.diagnostics.push_back("VRM 1.0 uses MToon 1.0 lighting and spring evaluation for the native VRoid avatar");
+  }
+  if (physical) {
+    detail::finish_emission_export(document, *physical, *options.emission, options.max_output_bytes,
+                                   options.cancelled, !authoring);
+    if (options.creator_vrm1) detail::validate_vrm1_metadata(j, options.cancelled, true);
+    else Vrm0Metadata::parse(j.at("extensions").at("VRM"), j.at("nodes").size(),
+                             j.at("meshes").size(), j.at("textures").size(), j.at("materials").size());
+    for (const auto &image : physical->images)
+      report.diagnostics.push_back("Exact native/FLOAT32 HDR object " + std::to_string(image.object) +
+          "; measured VRM fallback maximum radiance error " + std::to_string(image.maximum_absolute_error));
   }
   if (authoring) {
     detail::attach_native_authoring(document,*authoring,options.max_output_bytes,options.cancelled);
@@ -1376,9 +1398,17 @@ VrmExportReport export_vrm(const std::vector<ObjectSurface> &objects,
 
 VrmExportReport detail::export_vrm0_authoring(const NativeAuthoringCapture &capture,
     const std::filesystem::path &path, const VrmExportOptions &options) {
-  const auto surfaces = capture.scene().export_surfaces(options.cancelled);
+  auto requested = options;
+  if (options.creator_vrm1 && requires_native_emission_package(capture.scene(), options.cancelled)) {
+    auto emission = std::make_shared<NativeEmissionExport>();
+    emission->scene = capture.scene_owner();
+    emission->allow_measured_core_fallback = true;
+    requested.emission = std::move(emission);
+  }
+  const auto surfaces = requested.emission ? emission_export_surfaces(capture.scene(), options.cancelled)
+                                           : capture.scene().export_surfaces(options.cancelled);
   if (!std::ranges::equal(surfaces,capture.ids(),{},&ObjectSurface::id))
     fail("Editable VRM 0.0 surface export changed the authenticated avatar membership");
-  return export_vrm_impl(surfaces,path,options,&capture);
+  return export_vrm_impl(surfaces,path,requested,&capture);
 }
 } // namespace dome
