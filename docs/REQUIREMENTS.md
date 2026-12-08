@@ -4501,6 +4501,12 @@ all source-rig/VRM1/physics cases or imply Source24/25/26 main integration.
 
 ## Next integration work
 
+Native VRoid creators evaluate authored legacy eye-bone gaze in desktop and
+OpenXR. The geometry worker reuses the fitted source rig as the viewer moves
+and publishes the resulting eye pose through the selected GPU. Save and Stop
+preserve the accepted authoring state.
+[Creator gaze evidence](validation/creator-vrm-gaze-20261208.json)
+
 Native VRoid creators share the desktop and controller first-person editor.
 The preview uses the creator's current rig, per-mesh visibility and fitted
 camera anchor. Native Save and Editable VRM preserve the authored settings.

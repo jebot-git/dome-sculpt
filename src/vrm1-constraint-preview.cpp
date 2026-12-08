@@ -6,7 +6,7 @@
 #include "vrm0-view.hpp"
 #include "vrm1-metadata.hpp"
 #include "vrm1-view-edit.hpp"
-#include "creator-spring-preview.hpp"
+#include "creator-rig-preview.hpp"
 #include "import-skin.hpp"
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
@@ -335,7 +335,14 @@ std::optional<Scene> vrm1_constraint_preview(const Scene &scene,
 }
 
 std::optional<Scene> vrm1_gaze_preview(const Scene &scene, uint64_t instance, Vec3 target,
-    const std::function<bool()> &cancelled) {
+    const std::function<bool()> &cancelled, std::shared_ptr<const CreatorRigPreviewPlan> *cache) {
+  const auto group = std::ranges::find(scene.groups(), instance, &SceneGroup::id);
+  if (group != scene.groups().end() && group->humanoid) {
+    std::shared_ptr<const CreatorRigPreviewPlan> temporary;
+    auto other = vrm1_constraint_preview(scene, cancelled);
+    auto creator = preview_creator_gaze(other ? *other : scene, instance, target, cache ? *cache : temporary, cancelled);
+    return creator ? std::move(creator) : std::move(other);
+  }
   return avatar_pose_preview(scene, cancelled, {}, nullptr, 0, 0, instance, target);
 }
 

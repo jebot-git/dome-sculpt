@@ -41,6 +41,7 @@
 #include "source-rigid-pose.hpp"
 #include "source-skin-link.hpp"
 #include "vrm1-constraint-preview.hpp"
+#include "creator-rig-preview.hpp"
 #include "vrm1-spring-edit.hpp"
 #include "vrm-spring-preview.hpp"
 #include "vrm1-visibility-preview.hpp"
@@ -656,7 +657,9 @@ void Document::publish_locked(bool force,bool checkpoint) {
   const bool vrm_authoring = state_.vrm_authoring();
   const auto original_avatar = spring_idle && !vrm_authoring && !state_.spring_preview_instance
       ? detail::vrm_visibility_instance(scene_, active) : 0;
-  if (state_.vrm_gaze && (changed || state_.vrm_gaze->instance != original_avatar))
+  const bool gaze_capable = original_avatar &&
+      (!scene_.group(original_avatar).humanoid || detail::creator_gaze_available(scene_, original_avatar));
+  if (state_.vrm_gaze && (changed || !gaze_capable || state_.vrm_gaze->instance != original_avatar))
     clear_vrm_gaze_locked();
   const auto visibility_instance = state_.vrm_gaze ? 0 : original_avatar;
   state_.can_preview_vrm_visibility = visibility_instance != 0;
@@ -666,8 +669,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     state_.vrm_visibility = VrmVisibilityMode::Authored;
     ++state_.view_epoch;
   }
-  state_.can_preview_vrm_gaze = original_avatar && !scene_.group(original_avatar).humanoid &&
-      !state_.vrm_visibility_instance;
+  state_.can_preview_vrm_gaze = gaze_capable && !state_.vrm_visibility_instance;
   state_.can_preview_springs = bool(spring_instance) && !vrm_authoring &&
       !state_.vrm_visibility_instance && !state_.vrm_gaze;
   if (state_.spring_preview_instance && (changed || state_.spring_preview_instance != spring_instance)) {
@@ -2037,6 +2039,7 @@ void Document::mesh_loop() {
     return weight_preview&&weight_stamp.gesture!=weight_epoch_.load();
   };
   detail::VrmSpringScenePreview springs;
+  std::shared_ptr<const detail::CreatorRigPreviewPlan> gaze_rig;
   std::optional<MeshJob> spring_frame;
   std::chrono::steady_clock::time_point next_spring_frame;
   constexpr auto spring_interval = std::chrono::duration<double>(1. / 30.);
@@ -2121,11 +2124,12 @@ void Document::mesh_loop() {
         std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[&](const auto &o){return o.visible&&job->scene.has_affine_placement(o.id);});
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
+      if (!job->vrm_gaze) gaze_rig.reset();
       const auto constraint_preview = job->spring_preview_instance
           ? detail::vrm_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
                                       job->spring_preview_instance)
           : job->vrm_gaze ? detail::vrm1_gaze_preview(job->scene, job->vrm_gaze->instance,
-                                                    vec(job->vrm_gaze->target), cancelled)
+                                                    vec(job->vrm_gaze->target), cancelled, &gaze_rig)
                           : detail::vrm1_constraint_preview(job->scene, cancelled);
       const auto &render_scene = constraint_preview ? *constraint_preview : job->scene;
       std::optional<detail::VrmVisibilityPreview> avatar_visibility;

@@ -166,7 +166,7 @@ target_sources(dome-sculpt-core PRIVATE src/shapekey-refinement.cpp src/refined-
 target_sources(dome-sculpt-core PRIVATE src/mtoon-normal-raster.cpp)
 target_sources(dome-sculpt-core PRIVATE src/scene-bake-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/creator-vrm.cpp src/creator-vrm1.cpp)
-target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-spring-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
+target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-preview.cpp src/vrm-spring-preview.cpp src/vrm0-spring.cpp src/creator-rig-preview.cpp src/vrm1-spring-edit.cpp src/vrm1-spring-structure.cpp src/vrm1-spring-settings.cpp src/document-spring-settings.cpp src/vrm1-spring-structure-xr.cpp src/document-spring-structure.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-constraint-xr.cpp src/document-vrm-constraints.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp
   src/vrm0-view.cpp src/vrm0-curve.cpp src/vrm-meta-edit.cpp)
@@ -3683,6 +3683,9 @@ if(BUILD_TESTING)
   add_test(NAME creator-vrm-view COMMAND dome-sculpt-vrm0-view-test --creator-view
     ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm-view)
   set_tests_properties(creator-vrm-view PROPERTIES TIMEOUT 240)
+  add_test(NAME creator-vrm-gaze COMMAND dome-sculpt-vrm0-view-test --creator-gaze
+    ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm-gaze)
+  set_tests_properties(creator-vrm-gaze PROPERTIES FIXTURES_SETUP creator-gaze-scene TIMEOUT 240)
   set_tests_properties(vrm0-view-edit PROPERTIES FIXTURES_SETUP vrm0-authoring-scene TIMEOUT 180)
   add_test(NAME vrm0-curve-edit COMMAND dome-sculpt-vrm0-view-test --curves
     ${CMAKE_CURRENT_SOURCE_DIR}/assets/humanoid/vroid/base-female.vrm ${CMAKE_CURRENT_BINARY_DIR}/vrm0-curve-edit)
@@ -3754,6 +3757,11 @@ if(BUILD_TESTING)
       $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-preview/viewport.dsculpt
       ${CMAKE_CURRENT_BINARY_DIR}/vrm1-gaze-openxr)
     set_tests_properties(vrm1-gaze-openxr PROPERTIES FIXTURES_REQUIRED vrm1-gaze-scene TIMEOUT 120)
+    add_test(NAME creator-vrm-gaze-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/vrm1-gaze-xr.py $<TARGET_FILE:dome-sculpt>
+      $<TARGET_FILE:dome-sculpt-test-runtime> ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm-gaze/female/headset.dsculpt
+      ${CMAKE_CURRENT_BINARY_DIR}/creator-vrm-gaze-openxr creator)
+    set_tests_properties(creator-vrm-gaze-openxr PROPERTIES FIXTURES_REQUIRED creator-gaze-scene TIMEOUT 120)
   endif()
   add_test(NAME vrm1-constraint-xr-edit COMMAND dome-sculpt-vrm1-source-export-test --constraint-xr-edit
     ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-preview/rest.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/vrm1-constraint-xr-edit)

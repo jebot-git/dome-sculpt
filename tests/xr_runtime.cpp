@@ -124,6 +124,10 @@ bool pbr_preview_fixture(){return getenv("DOME_XR_FIXTURE_PBR_VIEW")!=nullptr;}
 bool visibility_fixture(){return getenv("DOME_XR_FIXTURE_VRM_VISIBILITY")!=nullptr;}
 bool head_camera_fixture() { return getenv("DOME_XR_FIXTURE_VRM_HEAD_CAMERA") != nullptr; }
 bool gaze_fixture() { return getenv("DOME_XR_FIXTURE_VRM_GAZE") != nullptr; }
+bool creator_gaze_fixture() {
+  const auto *mode = getenv("DOME_XR_FIXTURE_VRM_GAZE");
+  return mode && std::string_view(mode) == "creator";
+}
 std::string_view spring_settings_mode() {
   const auto *value = getenv("DOME_XR_FIXTURE_SPRING_SETTINGS");
   return value ? value : "";
@@ -255,12 +259,16 @@ int head_camera_sector() {
   if (step >= 16 && step <= 18) return 4;
   return -1;
 }
+int gaze_step() {
+  const int stop_menu = creator_gaze_fixture() ? 137 : 56;
+  return int(frame) - (frame < stop_menu ? 8 : stop_menu);
+}
 bool gaze_click() {
-  const int step = frame < 56 ? frame - 8 : frame - 56;
+  const int step = gaze_step();
   return step >= 0 && step <= 24 && step % 6 == 0;
 }
 int gaze_sector() {
-  const int step = frame < 56 ? frame - 8 : frame - 56;
+  const int step = gaze_step();
   if ((step >= 4 && step <= 6) || (step >= 10 && step <= 12)) return 9;
   if (step >= 16 && step <= 18) return 2;
   if (step >= 22 && step <= 24) return 0;
@@ -299,6 +307,7 @@ std::string resolution_mode(){auto mode=getenv("DOME_XR_FIXTURE_RESOLUTION");ret
 std::string polygon_mode(){auto mode=getenv("DOME_XR_FIXTURE_POLYGON");return mode?mode:"";}
 float tracked_head_x() {
   if (head_camera_fixture()) return frame >= 36 && frame <= 45 ? .24f : 0.f;
+  if (creator_gaze_fixture()) return frame >= 76 && frame <= 108 ? .24f : 0.f;
   if (gaze_fixture()) return frame >= 43 && frame <= 52 ? .24f : 0.f;
   return !vrm_authoring_fixture() && frame >= 38 && cage_mode().empty() &&
          mirror_mode().empty() && expression_mode().empty() && import_atlas_mode().empty() &&
@@ -631,7 +640,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
   const bool visibility_frame = visibility_fixture() && (frame == 6 || frame == 30 || frame == 54 || frame == 82);
   const bool head_camera_frame = head_camera_fixture() &&
       (frame == 6 || frame == 32 || frame == 43 || frame == 51 || frame == 82);
-  const bool gaze_frame = gaze_fixture() && (frame == 6 || frame == 39 || frame == 48 || frame == 54 || frame == 89);
+  const bool gaze_frame = gaze_fixture() && (frame == 6 ||
+      (creator_gaze_fixture() ? (frame == 72 || frame == 104 || frame == 134 || frame == 180) :
+       (frame == 39 || frame == 48 || frame == 54 || frame == 89)));
   const bool view_settings_frame = !vrm_view_settings_mode().empty() && (frame == 6 ||
       (legacy_curve_fixture() ? (frame == 47 || frame == 125 || frame == 156) :
        legacy_view_fixture() ? (frame == 36 || frame == 113 || frame == 132) :

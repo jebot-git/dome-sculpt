@@ -12,6 +12,13 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Current stage — November 27–December 8
 
+Native VRoid creators can preview eye-bone gaze with **View → VRM look at
+viewer** and the OpenXR material view palette. The fitted rig follows the
+desktop camera or headset using the accepted legacy gaze curves and separate
+inner and outer eye ranges. The preview retains native paint, saves the
+accepted project, and restores the authored rig when stopped.
+[Creator gaze evidence](validation/creator-vrm-gaze-20261208.json)
+
 Native VRoid creators can edit first-person mesh visibility, camera anchor
 and offset, and legacy gaze ranges in **Scene → VRM first-person and look-at**
 or the existing OpenXR palette. The View menu previews first- and third-person

@@ -3,7 +3,7 @@
 #include "source-rest-graph.hpp"
 
 namespace dome::detail {
-struct CreatorSpringPlan;
+struct CreatorRigPreviewPlan;
 // A worker-owned simulation for one original source instance. Its Verlet
 // history never enters the authored scene, undo journal or file archives.
 class VrmSpringPreview {
@@ -25,7 +25,7 @@ private:
 
 struct VrmSpringScenePreview {
   std::map<uint64_t, VrmSpringPreview> solvers;
-  std::map<uint64_t, std::shared_ptr<const CreatorSpringPlan>> creators;
+  std::map<uint64_t, std::shared_ptr<const CreatorRigPreviewPlan>> creators;
   void clear() { solvers.clear(); creators.clear(); }
 };
 std::optional<Scene> vrm_spring_preview(const Scene &, VrmSpringScenePreview &, double seconds,

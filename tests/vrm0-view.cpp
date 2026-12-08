@@ -6,6 +6,7 @@
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
 #include "dome/vrm.hpp"
+#include "creator-rig-preview.hpp"
 #include "emission-export.hpp"
 #include "vrm-derivative-fixture.hpp"
 #include "vrm0-curve.hpp"
@@ -819,6 +820,118 @@ void author_creator_view(const std::filesystem::path &out) {
         "OpenXR controller authoring saves a creator draft with the shared camera controls");
 }
 
+void preview_creator_eyes(const std::filesystem::path &out, bool male) {
+  std::filesystem::create_directories(out);
+  Scene scene;
+  scene.active().visible = false;
+  auto controls = humanoid_baseline_defaults(male ? "vroid-beta-male" : "vroid-beta-female");
+  controls.height = 1.77f;
+  controls.eye_spacing = .22f;
+  controls.head_height = -.14f;
+  if (male) controls.hair_volume = .22f;
+  const auto group = append_humanoid(scene, controls, "Creator gaze", {}, 64);
+  const auto object = scene.active().id;
+  const auto native_placement = AffineTransform(std::array<double,16>{1.2,0,.1,0, .1,.9,0,0,
+      -.2,0,1.1,0, .17,-.24,.3,1});
+  if (male) scene.group(group).affine_edit = std::make_shared<const NativeAffineEdit>(native_placement);
+  const auto &skeleton = *scene.active().deformation->skeleton;
+  const auto &roles = scene.active().deformation->humanoid->joints;
+  const auto left_slot = roles.at("leftEye"), right_slot = roles.at("rightEye");
+  const auto positions = skeleton.world();
+  const auto pivot = positions.at(roles.at("head"));
+  const auto rest = skeleton.local_matrices();
+  const auto target = [&](double yaw, double pitch) {
+    constexpr double rad = std::numbers::pi / 180;
+    const auto point = scene.world_matrix(object).point({pivot[12] + std::sin(yaw*rad)*std::cos(pitch*rad),
+        pivot[13] + std::sin(pitch*rad), pivot[14] + std::cos(yaw*rad)*std::cos(pitch*rad)});
+    return xyz(point);
+  };
+  auto view = *scene.active().appearance->asset->vrm_view;
+  auto &first = view.at("firstPerson");
+  first["firstPersonBoneOffset"] = {{"x",.07},{"y",.13},{"z",.19}};
+  first["lookAtHorizontalOuter"] = {{"xRange",90},{"yRange",40},{"curve",{0,0,0,0,1,1,2,0}}};
+  first["lookAtHorizontalInner"] = {{"xRange",90},{"yRange",8}};
+  first["lookAtVerticalUp"] = {{"xRange",30},{"yRange",12}};
+  first["lookAtVerticalDown"] = {{"xRange",30},{"yRange",18}};
+  detail::replace_vrm_view(scene, object, view);
+  const auto accepted = scene.encode();
+  const auto project = out / "gaze.dsculpt";
+  scene.save(project);
+  if (!male) {
+    auto viewport = scene.snapshot();
+    viewport.group(group).transform.position = {-.18f,-1.40f,-.08f};
+    viewport.save(out / "headset.dsculpt");
+  }
+  check(Scene::load(project).encode()==accepted, "Cold Open retains the fitted creator and exact Hermite settings");
+  std::shared_ptr<const detail::CreatorRigPreviewPlan> cache;
+  const auto check_angles = [&](const Scene &authored, const Scene &posed,
+                                double left_angle, double right_angle, double pitch) {
+    std::array<bool,2> driven{};
+    for (const auto &part : authored.objects()) {
+      const auto &current = posed.object(part.id);
+      if (current.deformation == part.deformation) continue;
+      check(part.group == group && part.appearance && part.painted == current.painted,
+            "Gaze changes a detached source skin without changing its paint owner");
+      const auto original = part.deformation->skeleton->local_matrices(part.deformation->pose);
+      const auto local = current.deformation->skeleton->local_matrices(current.deformation->pose);
+      for (size_t joint = 0; joint < local.size(); ++joint) {
+        if (local[joint] == original[joint]) continue;
+        if (joint != left_slot && joint != right_slot) throw std::runtime_error("Creator gaze moved a non-eye joint");
+        const auto relative = (AffineTransform(local[joint]) * AffineTransform(rest[joint]).inverse()).matrix();
+        constexpr double degrees = 180.0 / std::numbers::pi;
+        const auto yaw = std::atan2(relative[8],relative[10])*degrees;
+        const auto actual_pitch = std::atan2(-relative[9],std::hypot(relative[8],relative[10]))*degrees;
+        const bool left_eye = joint == left_slot;
+        check(near(yaw,left_eye ? left_angle : right_angle) && near(actual_pitch,pitch),
+              "The fitted eye uses the authored inner or outer curve and vertical range");
+        driven[!left_eye] = true;
+      }
+    }
+    check(driven[0] && driven[1], "Both creator eyes receive the live gaze pose");
+  };
+  const auto leftward = detail::vrm1_gaze_preview(scene, group, target(45,15), {}, &cache);
+  check(bool(leftward) && bool(cache), "Gaze prepares the authenticated creator rig");
+  check_angles(scene, *leftward, 10, 4, -6);
+  const auto owner = cache;
+  const auto rightward = detail::vrm1_gaze_preview(scene, group, target(-45,-15), {}, &cache);
+  check(bool(rightward) && cache==owner, "Moving the viewer reuses the fitted rig cache");
+  check_angles(scene, *rightward, -4, -10, 9);
+  auto edited = scene.snapshot();
+  view["firstPerson"]["lookAtHorizontalOuter"]["yRange"] = 80;
+  detail::replace_vrm_view(edited, object, view);
+  const auto wider = detail::vrm1_gaze_preview(edited, group, target(45,15), {}, &cache);
+  check(bool(wider) && cache!=owner, "A changed gaze authoring record refreshes the cached ranges");
+  check_angles(edited, *wider, 20, 4, -6);
+  const auto prepared = cache;
+  bool stopped = false;
+  try { (void)detail::vrm1_gaze_preview(edited, group, target(-45,-15), [] { return true; }, &cache); }
+  catch (const std::runtime_error &) { stopped = true; }
+  check(stopped && cache==prepared,"Cancellation retains the accepted cached creator rig");
+  check(scene.encode()==accepted, "Detached evaluations preserve the accepted scene byte for byte");
+
+  Document doc;
+  doc.open(project);
+  ready(doc, "Publish the fitted creator viewport");
+  check(doc.frame().state->can_preview_vrm_gaze, "The shared View command admits creator bone gaze");
+  const auto baseline = doc.frame().surface;
+  const auto initial = target(45,15);
+  doc.toggle_vrm_gaze(VrmGazeViewer::Desktop, {initial.x,initial.y,initial.z});
+  ready(doc, "Publish creator gaze through GPU skin deformation");
+  const auto left_frame = doc.frame().surface;
+  check(doc.frame().state->vrm_gaze && !positions_match(*baseline,*left_frame),
+        "The creator gaze changes the immutable rendered mesh");
+  const auto update = target(-45,-15);
+  doc.update_vrm_gaze(VrmGazeViewer::Desktop, {update.x,update.y,update.z});
+  ready(doc, "Move the creator viewer right and down");
+  check(!positions_match(*left_frame,*doc.frame().surface),"Moving the desktop viewer changes the GPU-skinned eyes");
+  const auto saved = out / "saved.dsculpt";
+  doc.save_async(saved).get();
+  doc.stop_vrm_gaze();
+  ready(doc, "Restore the authored creator viewport");
+  check(positions_match(*baseline,*doc.frame().surface) && bytes(saved)==bytes(project) &&
+        doc.copy_scene().encode()==accepted,"Save and Stop preserve the exact authored project and restore the viewport");
+}
+
 void author_view(Source &source, const std::filesystem::path &out, uint32_t duplicate) {
   auto &first = source.json.at("extensions").at("VRM").at("firstPerson");
   first["extras"] = {{"owner", "Original camera settings"}};
@@ -1097,6 +1210,12 @@ void author_curves(Source &source, const std::filesystem::path &out) {
 }
 
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[1]) == "--creator-gaze") {
+    const std::filesystem::path out = argv[2];
+    preview_creator_eyes(out / "female", false);
+    preview_creator_eyes(out / "male", true);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[1]) == "--creator-view") {
     author_creator_view(argv[2]);
     return 0;
