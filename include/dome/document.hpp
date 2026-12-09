@@ -533,6 +533,16 @@ private:
   class Transaction;
   Transaction *transaction_ = nullptr;
   std::deque<History> undo_, redo_;
+  struct HistoryBranch {
+    std::shared_ptr<const Scene> scene;
+    uint64_t tip = 0, fork = 0;
+    spatial_workspace::Edit edit = spatial_workspace::Edit::None;
+  };
+  struct HistoryBranches {
+    HistoryBranch redo_tip;
+    std::array<HistoryBranch, spatial_workspace::history_branch_limit> archived;
+    size_t count = 0;
+  } history_branches_;
   SpatialInput input_;
   CanvasNavigation navigation_, object_navigation_;
   CanvasTransform held_start_transform_{},held_preview_transform_{};
@@ -983,6 +993,8 @@ private:
   void request_worker_stop();
   void publish_locked(bool force_geometry = false, bool checkpoint = true);
   void record_locked(History);
+  void archive_redo_tip_locked() noexcept;
+  void restore_history_branch_locked(uint64_t tip);
   void record_stroke_locked();
   void scene_changed_locked(Scene before, spatial_workspace::Edit edit = spatial_workspace::Edit::None);
   bool undo_locked(bool redo, size_t count = 1);

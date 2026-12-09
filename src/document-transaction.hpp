@@ -19,6 +19,7 @@ class Document::Transaction {
   bool desktop_,anchored_,control_changed_,uv_accept_,uv_solving_;
   AssetSource control_source_;
   std::deque<History> redo_,undo_;
+  HistoryBranches history_branches_;
   ImportSettings import_settings_;
   std::shared_ptr<const ImportView> import_view_;
   AssetSource import_source_;
@@ -62,13 +63,13 @@ public:
     return (redo ? d_.redo_ : d_.undo_)[index + trimmed_history(redo)];
   }
   void retire_history_prefix(size_t count) { history_retired_ = count; }
-  void clear_history(){d_.undo_.swap(undo_);d_.redo_.swap(redo_);replaced_=true;}
+  void clear_history(){d_.undo_.swap(undo_);d_.redo_.swap(redo_);d_.history_branches_={};replaced_=true;}
   void record(History entry){
     if(recorded_||undo_source_)throw std::logic_error("Multiple history changes in one transaction");
     if(d_.next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
     entry.from=d_.content_;entry.to=d_.next_content_;
     d_.undo_.push_back(std::move(entry)); // The only history allocation.
-    recorded_=true;redo_.swap(d_.redo_);
+    recorded_=true;d_.archive_redo_tip_locked();redo_.swap(d_.redo_);
     d_.content_=d_.next_content_++;
   }
   void move_history(std::deque<History> &source, std::deque<History> &destination, size_t count) {

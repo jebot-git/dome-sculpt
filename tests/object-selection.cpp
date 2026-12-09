@@ -807,15 +807,50 @@ void history_tray(const std::filesystem::path &directory) {
  release();
  check(doc.copy_scene().encode() == newer && !doc.frame().state->workspace->redo,
        "An intervening authoring transaction cancels a stale history choice");
+ doc.save_async(project).get();
  click(card(-5));
  const auto branch_point = doc.copy_scene().encode();
- doc.add_object(false);
+ stroke(mesh, {0, .04f, 0}, .035f);
  check(doc.copy_scene().encode() != branch_point && !doc.frame().state->can_redo,
-       "Editing after a jump branches from the chosen state and invalidates the abandoned redo chain");
+       "Editing after a jump branches from the chosen state and keeps adjacent Redo empty");
+ click(history_branches_tab);
+ const auto branch = doc.frame().state->workspace->history.branches[0];
+ check(doc.frame().state->workspace->history.show_branches &&
+       doc.frame().state->workspace->history.branch_count == 1 && branch.saved && branch.tip > branch.fork,
+       "The former saved tip appears as a branch with its original fork point");
+ const auto divergent = doc.copy_scene().encode();
+ press(history_branch_tile(0));
+ check(doc.copy_scene().encode() == divergent, "Pressing a branch leaves the current document intact");
+ aim(history_branches_tab); release();
+ check(doc.copy_scene().encode() == divergent, "Releasing off the branch cancels restoration");
+ press(history_branch_tile(0));
+ input.f.hands[1].tracked.aimValid = false; input.send(); release();
+ input.f.hands[1].tracked.aimValid = true; input.send();
+ check(doc.copy_scene().encode() == divergent, "Tracking loss cancels a pressed branch card");
+ press(history_branch_tile(0));
+ doc.object_visibility(mesh, false);
+ const auto prior_restore = doc.copy_scene().encode();
+ release();
+ check(doc.copy_scene().encode() == prior_restore, "An intervening edit rejects the stale branch gesture");
+ const auto branch_revision = doc.frame().state->revision;
+ click(history_branch_tile(0));
+ check(doc.frame().state->revision == branch_revision + 1 &&
+       doc.frame().state->workspace->previous_edit == Edit::RestoreBranch && doc.copy_scene().encode() == newer,
+       "The alternate tip restores exactly in one transaction across sculpt, paint and scene edits");
+ check(doc.frame().state->selected_objects == std::vector<uint64_t>{doc.frame().state->active_object} &&
+       !doc.frame().state->held_object, "Restored scenes take selection authority from their own active object");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == prior_restore, "One Undo returns to the exact divergent edit");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == newer, "One Redo restores the alternate tip exactly");
+ stroke(mesh, {0, -.04f, 0}, .04f);
+ check(doc.copy_scene().encode() != newer, "The restored tip has its own editable paint owner");
+ click(history_branches_tab); click(history_branch_tile(0));
+ check(doc.copy_scene().encode() == newer, "Editing a restored scene does not mutate the archived tip");
  doc.save_async(project).get();
- check(Scene::load(project).encode() == doc.copy_scene().encode(),
-       "Ordered Save and cold Open use the chosen branch endpoint");
+ check(Scene::load(project).encode() == newer, "Ordered Save and cold Open use the chosen branch endpoint");
 
+ doc.select_object(clay);
  const auto object = doc.copy_scene().active();
  for (size_t edit = 0; edit < 130; ++edit) {
    doc.object_properties(object.id, "History edit " + std::to_string(edit), object.visible, object.locked,
@@ -836,6 +871,18 @@ void history_tray(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == full_history,
        "One forward jump restores the exact state across all 128 retained edits");
 
+ click(history_branches_tab);
+ const auto first_branch = doc.frame().state->workspace->history.branches[0].tip;
+ for (size_t i = 0; i < history_branch_limit + 1; ++i) {
+   doc.undo();
+   doc.object_properties(object.id, "Divergent history " + std::to_string(i), object.visible, object.locked,
+                         object.transform, object.material);
+ }
+ const auto archive = doc.frame().state->workspace->history;
+ check(archive.branch_count == history_branch_limit &&
+       std::ranges::none_of(archive.branches, [first_branch](const auto &entry) { return entry.tip == first_branch; }),
+       "The branch archive retains its six newest tips and releases the oldest");
+
  Scene small_budget;
  small_budget.active().volume = std::make_shared<Volume>(.03f, 1);
  const auto bounded = small_budget.active().id;
@@ -849,8 +896,8 @@ void history_tray(const std::filesystem::path &directory) {
  const auto after_eviction = doc.copy_scene().encode();
  input.send(); input.send();
  mount(); click(tab(3));
- check(doc.frame().state->workspace->undo == 2,
-       "Stroke-budget eviction retires the unreachable history prefix");
+ check(doc.frame().state->workspace->undo == 2 && !doc.frame().state->workspace->history.branch_count,
+       "Stroke eviction retires its unreachable prefix and a new scene clears the old branches");
  click(card(-2));
  check(doc.copy_scene().encode() == after_first_stroke,
        "The earliest reachable state retains the exact geometry of the evicted stroke");
@@ -1239,6 +1286,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray"){texture_set_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--history-branches-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

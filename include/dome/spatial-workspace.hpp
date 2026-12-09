@@ -8,7 +8,7 @@
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets };
-enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange };
+enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -82,6 +82,7 @@ struct ToolControl {
 };
 
 inline constexpr size_t history_page_size = 6;
+inline constexpr size_t history_branch_limit = 6;
 inline constexpr size_t history_follow_current = std::numeric_limits<size_t>::max();
 struct HistoryCard {
   uint64_t content = 0;
@@ -94,12 +95,22 @@ struct HistoryPress {
   HistoryCard card;
   size_t pointer;
   int hit;
+  bool branch = false;
+};
+struct HistoryBranchCard {
+  uint64_t tip = 0, fork = 0;
+  Edit edit = Edit::None;
+  std::string object;
+  bool saved = false;
 };
 struct HistoryTimeline {
   std::array<HistoryCard, history_page_size> cards{};
   size_t count = 0;
   size_t page = history_follow_current, pages = 1;
   std::optional<HistoryPress> press;
+  std::array<HistoryBranchCard, history_branch_limit> branches{};
+  size_t branch_count = 0;
+  bool show_branches = false;
 };
 
 inline constexpr size_t projection_page_size = 6;
@@ -171,6 +182,7 @@ inline constexpr Tile root_tab{.56f, .02f, .17f, .08f};
 inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr Tile projection_tab{.49f, .03f, .31f, .09f};
+inline constexpr Tile history_branches_tab{.49f, .03f, .31f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
@@ -212,6 +224,11 @@ inline constexpr Tile texture_set_control_tile(size_t i) {
 }
 inline constexpr size_t history_first_card = 3, history_older = history_first_card + history_page_size,
                         history_newer = history_older + 1;
+inline constexpr int history_branches_hit = first_slot + int(history_newer) + 1;
+inline constexpr int history_branch_first = history_branches_hit + 1;
+inline constexpr Tile history_branch_tile(size_t i) {
+  return {.03f, .344f + float(i) * .100f, .94f, .087f};
+}
 inline constexpr Tile history_card_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .648f + float(i / 3) * .105f, .30f, .092f};
 }
@@ -262,6 +279,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::Rotate: return "Rotate node";
   case Edit::Scale: return "Scale node";
   case Edit::Arrange: return "Arrange card";
+  case Edit::RestoreBranch: return "Restore branch";
   case Edit::None: return "";
   }
   return "";
@@ -315,6 +333,14 @@ inline int hit(const View &view, float u, float v) {
     if (tray.pages > 1) {
       if (projection_page_tile(false).contains(u, v)) return texture_set_previous;
       if (projection_page_tile(true).contains(u, v)) return texture_set_next;
+    }
+  }
+  if (page == Page::History && view.draft.kind == Draft::None && view.history.branch_count) {
+    if (history_branches_tab.contains(u, v)) return history_branches_hit;
+    if (view.history.show_branches) {
+      for (size_t i = 0; i < view.history.branch_count; ++i)
+        if (history_branch_tile(i).contains(u, v)) return history_branch_first + int(i);
+      return -1;
     }
   }
   if (page == Page::History && view.draft.kind == Draft::None &&

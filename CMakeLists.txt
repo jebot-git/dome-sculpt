@@ -1105,7 +1105,7 @@ if(BUILD_TESTING)
     -Wl,--wrap=_ZN4dome5Scene4loadERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE)
-  foreach(endpoint structural scalar control undo paint-undo sculpt-undo history-jump asset import procedural uv open open-decode save recovery asset-queue uv-queue open-queue save-queue export-queue native-begin-queue native-save-queue prepare-queue refresh-queue restore-queue restore postcommit)
+  foreach(endpoint structural scalar control undo paint-undo sculpt-undo history-jump history-restore asset import procedural uv open open-decode save recovery asset-queue uv-queue open-queue save-queue export-queue native-begin-queue native-save-queue prepare-queue refresh-queue restore-queue restore postcommit)
     add_test(NAME transaction-${endpoint} COMMAND dome-sculpt-document-transactions-test ${endpoint})
   endforeach()
   add_library(dome-sculpt-native-gui-gate SHARED tests/native-gui-gate.cpp)
@@ -2587,7 +2587,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

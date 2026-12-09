@@ -209,6 +209,15 @@ void Document::update_spatial_history_locked() {
   auto &view = *state_.workspace;
   auto &timeline = view.history;
   if (view.draft.kind != Draft::None) return;
+  timeline.branch_count = history_branches_.count;
+  if (!timeline.branch_count) timeline.show_branches = false;
+  if (timeline.show_branches) {
+    for (size_t i = 0; i < timeline.branch_count; ++i) {
+      const auto &branch = history_branches_.archived[i];
+      timeline.branches[i] = {branch.tip, branch.fork, branch.edit, branch.scene->active().name,
+                              branch.tip == saved_content_};
+    }
+  }
   const auto total = view.undo + view.redo + 1;
   timeline.pages = (total + history_page_size - 1) / history_page_size;
   if (timeline.page == history_follow_current)
@@ -487,12 +496,24 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (!tracked_controller(pointer) || !pointer.tracked.aimValid ||
         pressed.source != spatial_workspace_source_locked()) view->history.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
-      view->history.press.reset();
-      const auto index = size_t(pressed.hit - first_slot) - history_first_card;
-      if (view->hover[pressed.pointer] == pressed.hit && index < view->history.count &&
-          view->history.cards[index].content == pressed.card.content) {
-        view->history.page = history_follow_current;
-        undo_locked(pressed.card.steps > 0, size_t(std::abs(pressed.card.steps)));
+      auto &timeline = view->history;
+      timeline.press.reset();
+      if (view->hover[pressed.pointer] == pressed.hit) {
+        if (pressed.branch) {
+          const auto index = size_t(pressed.hit - history_branch_first);
+          if (timeline.show_branches && index < timeline.branch_count &&
+              timeline.branches[index].tip == pressed.card.content) {
+            timeline.show_branches = false;
+            timeline.page = history_follow_current;
+            restore_history_branch_locked(pressed.card.content);
+          }
+        } else {
+          const auto index = size_t(pressed.hit - first_slot) - history_first_card;
+          if (index < timeline.count && timeline.cards[index].content == pressed.card.content) {
+            timeline.page = history_follow_current;
+            undo_locked(pressed.card.steps > 0, size_t(std::abs(pressed.card.steps)));
+          }
+        }
       }
     }
   }
@@ -526,7 +547,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Selection: command = selection[slot]; break;
     case Page::History: {
       auto &timeline = view->history;
-      if (slot < history_first_card) {
+      if (action == history_branches_hit) timeline.show_branches = !timeline.show_branches;
+      else if (timeline.show_branches) {
+        const auto index = size_t(action - history_branch_first);
+        if (index < timeline.branch_count) {
+          const HistoryCard card{timeline.branches[index].tip};
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, true};
+        }
+      } else if (slot < history_first_card) {
         timeline.page = history_follow_current;
         if (slot != 1 && (!state_.retopology || !state_.retopology->busy))
           command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;

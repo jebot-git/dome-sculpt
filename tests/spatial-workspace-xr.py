@@ -24,6 +24,7 @@ polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
 uv_tools = mode == 'uv-tools'
 texture_set_tray = mode == 'texture-set-tray'
+history_branches = mode == 'history-branches'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -43,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray:
+    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or history_branches:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -95,6 +96,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif history_branches:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
+        assert abs(after['translation'][0] - before['translation'][0] - .05) < 1e-6
+        assert after['translation'][1:] == before['translation'][1:]
+        assert after['rotation'] == before['rotation'] and after['scale'] == before['scale']
+        assert after['painted'] == before['painted'] and after['material'] == before['material']
     elif texture_set_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
@@ -173,6 +181,7 @@ samples = {
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
+    'history-branches': (6, 13, 18, 20, 23, 31, 34, 37, 41, 46),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

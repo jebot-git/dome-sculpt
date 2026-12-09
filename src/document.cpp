@@ -427,9 +427,48 @@ void Document::record_locked(History entry) {
   // Callers that swap authority before constructing History still need their
   // own staging/rollback; this does not make those generic callers atomic.
   undo_.push_back(std::move(entry));
+  archive_redo_tip_locked();
   content_ = next_content_++;
   redo_.clear();
   while (undo_.size() > Transaction::history_limit) undo_.pop_front();
+}
+
+void Document::archive_redo_tip_locked() noexcept {
+  auto &branches = history_branches_;
+  if (!branches.redo_tip.scene) return;
+  branches.count = std::min(branches.count + 1, branches.archived.size());
+  const auto end = branches.archived.begin() + branches.count;
+  std::move_backward(branches.archived.begin(), end - 1, end);
+  branches.redo_tip.fork = content_;
+  branches.archived.front() = std::exchange(branches.redo_tip, {});
+}
+
+void Document::restore_history_branch_locked(uint64_t tip) {
+  if (!spatial_workspace_ready_locked() || state_.texture_face_select || state_.polygon || state_.retopology)
+    return;
+  const auto &branches = history_branches_;
+  const auto end = branches.archived.begin() + branches.count;
+  const auto entry = std::find_if(branches.archived.begin(), end, [tip](const auto &branch) {
+    return branch.tip == tip;
+  });
+  if (entry == end) return;
+  // The endpoint was sealed from an accepted scene before its mutable stroke
+  // owners were rewound. Reuse its immutable geometry with independent owners.
+  auto restored = entry->scene->snapshot();
+  AuthorityTransition authority(*this);
+  Transaction transaction(*this);
+  invalidate_object_authority_locked();
+  state_.held_object = 0;
+  scene_ = std::move(restored);
+  state_.selected_objects = {scene_.active().id};
+  state_.collapsed_groups.clear();
+  state_.selection_hover = {};
+  state_.hierarchy_hover = {-1, -1};
+  record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch});
+  bind_locked();
+  publish_locked(true, false);
+  transaction.commit();
+  authority.commit();
 }
 
 void Document::record_stroke_locked() {
@@ -498,6 +537,10 @@ bool Document::undo_locked(bool redo, size_t count) {
     state_.held_object = 0;
   }
   Transaction transaction(*this);
+  // A later edit can destroy the owners' Redo deltas. Seal the old head once,
+  // before the first Undo, while its accepted geometry and paint are intact.
+  if (!redo && destination.empty())
+    history_branches_.redo_tip = {std::make_shared<const Scene>(scene_.snapshot()), content_, 0, source.back().edit()};
   using PaintOwner = std::shared_ptr<PaintedMesh>;
   using SculptOwner = std::shared_ptr<Volume>;
   std::unordered_map<PaintOwner, PaintOwner> paints;
@@ -544,6 +587,7 @@ bool Document::undo_locked(bool redo, size_t count) {
   insert_copies(&SculptObject::painted, paints);
   insert_copies(&SculptObject::volume, sculpts);
   transaction.move_history(source, destination, count);
+  if (redo && count == source.size()) history_branches_.redo_tip = {};
   bind_locked();
   publish_locked(true, false);
   // Workers now own a detached snapshot of the destination. Preserve the

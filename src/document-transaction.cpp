@@ -6,7 +6,7 @@ Document::Transaction::Transaction(Document &d):d_(d),before_(d.scene_),state_(d
     control_before_(d.control_before_),bound_(d.bound_volume_),source_(d.native_source_scene_),
     path_(d.path_),recovery_source_(d.recovery_source_),volume_(d.last_volume_),paint_(d.last_paint_),
     content_(d.content_),next_(d.next_content_),saved_(d.saved_content_),recovery_(d.recovery_content_),rig_(d.rig_object_),
-    desktop_(d.desktop_),anchored_(d.anchored_),control_changed_(d.control_changed_),uv_accept_(d.uv_accept_pending_),uv_solving_(d.uv_solving_),control_source_(d.control_source_),import_settings_(d.import_settings_),import_view_(d.import_view_),import_source_(d.import_source_),import_request_(d.import_request_.load()),projection_load_(d.projection_load_),projection_request_(d.projection_request_.load()),work_(d.asset_work_.load()),native_(d.native_stroke_),held_affine_(d.held_affine_),held_start_(d.held_start_transform_),held_preview_(d.held_preview_transform_),object_navigation_(d.object_navigation_) {
+    desktop_(d.desktop_),anchored_(d.anchored_),control_changed_(d.control_changed_),uv_accept_(d.uv_accept_pending_),uv_solving_(d.uv_solving_),control_source_(d.control_source_),history_branches_(d.history_branches_),import_settings_(d.import_settings_),import_view_(d.import_view_),import_source_(d.import_source_),import_request_(d.import_request_.load()),projection_load_(d.projection_load_),projection_request_(d.projection_request_.load()),work_(d.asset_work_.load()),native_(d.native_stroke_),held_affine_(d.held_affine_),held_start_(d.held_start_transform_),held_preview_(d.held_preview_transform_),object_navigation_(d.object_navigation_) {
     if(d.transaction_)throw std::logic_error("Nested document transaction");
     d.transaction_=this;
   }
@@ -48,6 +48,7 @@ Document::Transaction::~Transaction() noexcept {
     if(recorded_){d_.undo_.pop_back();d_.redo_.swap(redo_);}
     if(replaced_){d_.undo_.swap(undo_);d_.redo_.swap(redo_);}
     for (size_t i = 0; i < history_moved_; ++i) undo_destination_->pop_back();
+    d_.history_branches_=std::move(history_branches_);
     d_.scene_=std::move(before_);d_.state_=std::move(state_);d_.input_=std::move(input_);
     d_.control_before_=std::move(control_before_);d_.control_changed_=control_changed_;d_.control_source_=control_source_;
     if(finish_uv_)d_.uv_=std::move(removed_uv_);

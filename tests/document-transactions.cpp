@@ -63,7 +63,14 @@ extern "C" bool procedural_real(Scene&,uint64_t,const ProceduralSculptOptions&,P
 extern "C" bool procedural_wrap(Scene&,uint64_t,const ProceduralSculptOptions&,ProceduralSculptReport*) asm("__wrap__ZN4dome24procedural_sculpt_objectERNS_5SceneEmRKNS_23ProceduralSculptOptionsEPNS_22ProceduralSculptReportE");
 extern "C" bool procedural_wrap(Scene &s,uint64_t id,const ProceduralSculptOptions &o,ProceduralSculptReport *r){auto result=procedural_real(s,id,o,r);permitted=true;return result;}
 namespace dome {struct DocumentTransactionTestAccess {
- static auto tokens(const Document &d){std::lock_guard lock(d.model_mutex_);return std::tuple{d.content_,d.next_content_,d.saved_content_,d.undo_.size(),d.redo_.size(),d.state_.revision,d.state_.generation,d.recovery_content_};}
+ static auto tokens(const Document &d){
+   std::lock_guard lock(d.model_mutex_);
+   const auto &branches = d.history_branches_;
+   std::array<uint64_t, spatial_workspace::history_branch_limit> tips{};
+   for (size_t i = 0; i < branches.count; ++i) tips[i] = branches.archived[i].tip;
+   return std::tuple{d.content_,d.next_content_,d.saved_content_,d.undo_.size(),d.redo_.size(),
+                     d.state_.revision,d.state_.generation,d.recovery_content_,branches.redo_tip.tip,tips};
+ }
  static auto source(const Document &d){std::lock_guard lock(d.model_mutex_);return d.native_source_scene_;}
  static size_t recovery_candidate(const Document &d,const std::string &id){std::lock_guard lock(d.model_mutex_);for(size_t i=0;i<d.recovery_catalog_.size();++i)if(d.recovery_catalog_[i].source.id==id)return i;throw std::runtime_error("Fixture recovery candidate missing");}
  static bool wait_recovery(Document &d){std::unique_lock lock(d.file_mutex_);return d.file_changed_.wait_for(lock,std::chrono::seconds(30),[&]{return !d.published_.load()->recovery_busy;});}
@@ -74,6 +81,11 @@ namespace dome {struct DocumentTransactionTestAccess {
  static bool jump_history(Document &d, bool redo, size_t count) {
    std::lock_guard lock(d.model_mutex_);
    return d.undo_locked(redo, count);
+ }
+ static void restore_branch(Document &d) {
+   std::lock_guard lock(d.model_mutex_);
+   require(d.history_branches_.count == 1, "A sealed alternate endpoint is available");
+   d.restore_history_branch_locked(d.history_branches_.archived.front().tip);
  }
 };}
 namespace {
@@ -123,6 +135,10 @@ std::unique_ptr<Document> setup(const std::string &mode){
   properties("Retained after both stroke roles");
   require(d->undo() && d->wait_mesh(), "Mixed history has an existing redo destination");
  }
+ if (mode == "history-restore") {
+   properties("Divergent edit");
+   require(d->wait_mesh(), "Alternate tip archive is ready");
+ }
  if(mode=="prepare-queue"){
   auto s=d->copy_scene();s.add("Prepared target",coarse_sculpt(),{{.6f,0,0},{},1});d->replace(s);
   properties("Retained history A");properties("Retained history B");require(d->undo()&&d->wait_mesh(),"Prepare queue source and retained redo ready");
@@ -162,6 +178,7 @@ void execute(Document &d,const std::string &mode){
    else if(mode=="control")DocumentTransactionTestAccess::finish_control(d);
    else if(mode=="undo"||mode=="paint-undo"||mode=="sculpt-undo")require(d.undo(),"Undo fixture changes authority");
    else if(mode=="history-jump")require(DocumentTransactionTestAccess::jump_history(d, false, 5), "Jump crosses paint, clay and structural history");
+   else if(mode=="history-restore")DocumentTransactionTestAccess::restore_branch(d);
    else throw std::runtime_error("Unknown fixture mode");
   }catch(...){whole=permitted=inside=false;throw;}
   whole=permitted=inside=false;
@@ -196,7 +213,7 @@ int main(int argc,char **argv)try{
    require(d->undo()&&d->copy_scene().encode()==original,"Accepted edit remains exactly undoable after recovery allocation failure");continue;
   }
   require(d->copy_scene().encode()==original,"Failed endpoint preserves exact Scene, original source maps and painting");
-  require(DocumentTransactionTestAccess::tokens(*d)==tokens,"Failed endpoint preserves history/redo/content/nextContent/revision/generation/recovery identities");
+  require(DocumentTransactionTestAccess::tokens(*d)==tokens,"Failed endpoint preserves history, archived branches, revisions and recovery identities");
   require(DocumentTransactionTestAccess::source(*d)==source&&d->frame().surface==mesh,"Failed endpoint never exposes candidate source cache or mesh");
   if(mode!="asset"&&mode!="import"&&mode!="procedural"&&mode!="uv"&&mode!="save"&&mode!="open"&&mode!="open-decode"&&mode!="export"&&mode!="restore"&&!mode.ends_with("-queue"))require(d->frame().state==publication,"Failed synchronous endpoint retains exact published editor state");
   if(mode=="prepare-queue"){
@@ -250,6 +267,11 @@ int main(int argc,char **argv)try{
    require(DocumentTransactionTestAccess::jump_history(*d, true, 5) && d->copy_scene().encode() == original,
            "Jump back and forth preserves the entire mixed history exactly");
    require(d->redo(), "Redo that existed before the failed jump is still available");
+  }else if (mode == "history-restore") {
+   execute(*d, mode);
+   require(d->copy_scene().encode() == expected, "Branch restores the exact sealed tip after allocation failure");
+   require(d->undo() && d->copy_scene().encode() == original, "One undo restores the exact divergent edit");
+   require(d->redo() && d->copy_scene().encode() == expected, "One redo brings back the sealed endpoint");
   }else require(d->redo(),"Earlier redo remains available after allocation failure");
  }
  std::filesystem::remove(fixture_path());std::filesystem::remove(import_path());std::filesystem::remove_all(recovery_path());auto exported=fixture_path();exported.replace_extension(".glb");std::filesystem::remove(exported);
