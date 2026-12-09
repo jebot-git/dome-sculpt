@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-12-08
+# Dome Sculpt current handoff — 2026-12-09
 
 The full production goal remains open. The Nov18
 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -9,6 +9,17 @@ Read [REQUIREMENTS.md](REQUIREMENTS.md) and the original
 replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
+
+## Next milestone — controller trays and spatial nodes
+
+When work resumes, implement controller-mounted trays for tools, functions and
+selection, plus spatial node editing and document history navigation. These are
+the immediate priorities before the next live headset tests. Use the existing
+controller selection and edit authority, shared document commands and DomeD
+interface conventions. Verify direct access to frequent actions, scene input
+isolation while using the trays or graph, and exact Undo, Redo, Cancel and Save
+in native and synthetic OpenXR tests before the live test. The complete
+production scope remains open. See the [current XR priorities](REQUIREMENTS.md#xr-implementation-priority).
 
 ## Current stage — November 27–December 8
 
@@ -6977,7 +6988,7 @@ Nov26 handoff reflects resumed work.
 Complete production sculpt/local meshing/recovery, painting/texture sets/baking,
 remesh/retopology/UV workflows, humanoid/rig/weight authoring, glTF/VRM coverage,
 physical XR/input and accelerator execution remain required. Controller trays
-and spatial node/history editing are additional required later phases.
+and spatial node editing and history are the next implementation milestone.
 ArmorPaint is assessed, not integrated as a hosted engine. Preserve the accepted
 selection interface and CC0 VRoid-only creator bases. Passing subsets, build
 completion or an integration checkpoint do not complete the goal.

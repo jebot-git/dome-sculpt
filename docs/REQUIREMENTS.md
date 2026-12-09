@@ -1,3 +1,12 @@
+## XR implementation priority
+
+As of 2026-12-09, controller-mounted tool, function and selection trays and
+spatial node editing and history navigation are the immediate implementation
+priorities. Integrate both and exercise them in native and synthetic OpenXR
+tests before the next live headset tests. Use those live tests to assess
+representative controller workflows and usability. All other production
+requirements remain in scope.
+
 ## Required GPU acceleration — 2026-11-27
 
 Production desktop authoring, OpenXR authoring and command-line export
@@ -4789,20 +4798,19 @@ These extend the original matrix; all unfinished original rows stay required.
 
 ## Additional user specification — 2026-11-02: controller spatial drawers
 
-After the basic goal targets are met, implement spatial **drawers** for tools,
-functions and selections as interactive trays mounted on the controllers.
+Implement spatial **drawers** for tools, functions and selections as
+interactive trays mounted on the controllers.
 Streamline XR interaction so frequent operations can be accessed directly,
-without repeatedly navigating multiple levels of menus. This is an additional
-required phase of the existing native C++20 FLTK/OpenXR application.
+without repeatedly navigating multiple levels of menus in the existing native
+C++20 FLTK/OpenXR application.
 
-The basic functional targets remain the first priority. The accepted selection
-interface and current joystick menus remain the baseline while foundation work
-continues; they do not by themselves satisfy the drawer requirement. This addition
-does not reduce any unfinished original requirement or mark basic targets met.
+The accepted selection interface and current joystick menus are the interaction
+baseline. Trays share the immediate implementation milestone with spatial node
+editing and history, ahead of live headset tests.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Controller-mounted spatial tool/function/selection drawers | Required; queued after basic targets, not implemented or qualified | Interactive spatial trays on the controllers; discoverable opening/closing and direct tool, function and selection interactions; fewer nested-menu steps in representative XR workflows; visible active/selected state; no unintended scene stroke when entering/leaving a tray; preserved cancellation, focus/tracking-loss handling and edit authority; native/controller and physical-headset usability evidence |
+| Controller-mounted spatial tool/function/selection drawers | Immediate implementation priority before live headset tests | Interactive spatial trays on the controllers; discoverable opening/closing and direct tool, function and selection interactions; fewer nested-menu steps in representative XR workflows; visible active/selected state; no unintended scene stroke when entering/leaving a tray; preserved cancellation, focus/tracking-loss handling and edit authority; native/controller and physical-headset usability evidence |
 
 The trays must use the existing shared document commands and respect DomeD
 appearance, bitmap text, universal-menu and keybinding conventions where viable.
@@ -4828,12 +4836,12 @@ VRM1 expression preflight repair is independently qualified on public0b6 matchin
 ## Additional user specification — 2026-11-11: spatial nodes and history
 
 Read [ADDITIONAL-REQUIREMENTS-2026-11-11.md](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
-This is an additional required later XR phase alongside controller trays, after
-basic authoring targets; it does not reduce or defer existing basic requirements.
+Spatial editing and history share the immediate implementation milestone with
+controller trays, ahead of live headset tests.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Spatial node-based editing/history | Required; queued alongside controller trays after basic targets; not implemented or qualified | Interactive spatial editing nodes and history inspection/navigation using controllers; clear connections/parameters and active state; native persistence and exact Undo/Redo/cancel/save/source-authority safeguards; no unintended scene edits during graph focus; native/controller and physical-headset usability evidence |
+| Spatial node-based editing/history | Immediate implementation priority before live headset tests | Interactive spatial editing nodes and history inspection/navigation using controllers; clear connections/parameters and active state; native persistence and exact Undo/Redo/cancel/save/source-authority safeguards; no unintended scene edits during graph focus; native/controller and physical-headset usability evidence |
 
 Graph semantics, exact node types, layout and history branching remain design
 work. The application remains native FLTK/OpenXR and the full original objective

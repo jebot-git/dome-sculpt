@@ -2,8 +2,9 @@
 
 The user requested: “Additionally, mark spatial node-based editing/history as
 further goal along with controller trays”. This extends the complete original
-Dome Sculpt objective. It is a required later XR phase alongside the existing
-controller-mounted tool/function/selection drawers, after basic authoring targets.
+Dome Sculpt objective. On 2026-12-09, the user promoted both spatial node
+editing and history and controller-mounted tool, function and selection trays
+to the immediate implementation milestone before live headset tests.
 
 Provide spatial node-based editing and an inspectable spatial representation of
 editing history in the existing native C++20 FLTK/OpenXR application. Controller
@@ -25,12 +26,7 @@ correctness and physical-headset usability evidence for representative editing
 and history workflows. A flat desktop node graph, static diagram, controller
 tray alone, or accepted earlier selection UI does not complete this requirement.
 
-The spatial presentation is deferred; underlying material, painting, geometry,
-history and other basic functionality already required by the original goal
-remains required in its original priority. Animation and final scene rendering
-remain excluded. No implementation or qualification is claimed here.
-
-The user subsequently reactivated the full goal. This addition remains future
-scope alongside controller trays, after basic authoring targets; reactivation
-does not mean this later phase has started. See [HANDOFF.md](HANDOFF.md) for
-the current integration checkpoint.
+This changes the order of the XR milestones. The underlying material,
+painting, geometry, history and other functionality from the original goal
+remain required. See [HANDOFF.md](HANDOFF.md) for the current integration
+checkpoint.
