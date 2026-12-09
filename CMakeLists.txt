@@ -2863,7 +2863,8 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-projection-controller-test tests/projection-controller.cpp)
   target_link_libraries(dome-sculpt-projection-controller-test PRIVATE dome-sculpt-core)
   add_test(NAME projection-controller COMMAND dome-sculpt-projection-controller-test)
-  set_tests_properties(projection-controller PROPERTIES TIMEOUT 90)
+  add_test(NAME projection-tray-controller COMMAND dome-sculpt-projection-controller-test --tray)
+  set_tests_properties(projection-controller projection-tray-controller PROPERTIES TIMEOUT 90)
 endif()
 if(BUILD_TESTING AND TARGET dome-sculpt-render)
   add_executable(dome-sculpt-projection-render-test tests/projection-render.cpp)
@@ -2896,6 +2897,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime)
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-projection-native-test> ${CMAKE_CURRENT_BINARY_DIR}/projection-xr)
   set_tests_properties(projection-openxr PROPERTIES TIMEOUT 150)
+  add_test(NAME projection-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/projection-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-projection-native-test> ${CMAKE_CURRENT_BINARY_DIR}/projection-tray-xr tray)
+  set_tests_properties(projection-tray-openxr PROPERTIES TIMEOUT 150)
 endif()
 
 if(BUILD_TESTING)

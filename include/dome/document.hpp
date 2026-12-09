@@ -788,7 +788,9 @@ private:
   std::atomic_bool projection_notice_pending_{false};
   void retry_projection_failure_locked() noexcept;
   bool projection_command_enabled_locked(SpatialCommand) const;
-  void projection_command_locked(SpatialCommand);
+  void projection_command_locked(SpatialCommand, uint32_t pointer = 0, uint32_t tray_owner = 0);
+  void open_projection_entry_locked(size_t index);
+  void cancel_projection_placement_locked();
   bool process_projection_spatial_locked(const SpatialFrame &);
   void load_projection_locked(const std::filesystem::path &, std::optional<ProjectionCamera>, AssetSource);
   void browse_projection_locked(const std::filesystem::path &);
@@ -1004,6 +1006,8 @@ private:
   void update_spatial_tools_locked();
   void update_spatial_functions_locked();
   void update_spatial_history_locked();
+  void update_spatial_projection_locked();
+  static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);

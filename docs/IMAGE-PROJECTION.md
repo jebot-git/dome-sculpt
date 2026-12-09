@@ -15,16 +15,22 @@ scrolling body and fixed Cancel/Apply footer support enlarged bitmap fonts.
 The image name, loading/error state and enabled tool are visible in the native
 status and menu. Shift-drag uses the normal painting gesture.
 
-In XR, open **Materials → Paint tools → Controls → Image projection**. Browse
-images, select a folder or PNG, then Open/load. The same page provides image
-activation, Color/Stencil, parameter selection and decrement/increment. The
-existing color presets remain available from this page. While image or folder
-work is pending, Place becomes **Cancel image load / Cancel browsing**. The
-existing shared Cancel work command also cancels an image task.
+In XR, open the controller trays on a painted mesh and choose **Tools →
+Image projection**. **Browse images** lists folders and PNGs as selectable
+rows. Use **Previous**, **Next**, and **Up folder** to navigate. Press and
+release on a row to enter its folder or load its image. The tray also
+provides image activation, Color/Stencil, guide visibility, and parameters.
+**Cancel image load** and **Cancel browsing** stop the pending worker.
+
+The radial path is **Materials → Paint tools → Controls → Image
+projection**. Its browser uses selection and Open/load. The radial page
+also gives access to the paint color presets and Cancel work.
 
 **Place projector** owns a separate controller gesture. Release the trigger,
-hold it to position/orient the projector, then release to accept. Focus/tracking
-loss or the joystick cancels placement. A held trigger cannot turn a dismissed
+hold it to position and orient the projector, then release to accept. The
+controller that activates the tool places the projector. A gesture started
+from the tray returns there after release. Focus, tracking or reference-space
+loss, the joystick and modal Close cancel placement. A held trigger cannot turn a dismissed
 menu into a paint stroke: a fresh neutral/release is required. Loading a new
 image similarly fences paint admission until it finishes or is cancelled.
 Physical held-object painting uses the captured reference geometry and each
@@ -83,6 +89,9 @@ target. Explicit Cancel reaches the worker even if the immediate tool-view
 update cannot allocate; the error/publication latch recovers once memory returns.
 
 ## Qualification
+
+The mounted tray has separate [controller and synthetic OpenXR evidence](validation/projection-tray-20261209.json)
+for direct file selection, placement, paint, Save and Undo.
 
 The machine-readable source/binary/evidence manifest is
 [validation/IMAGE-PROJECTION.json](validation/IMAGE-PROJECTION.json). It separates

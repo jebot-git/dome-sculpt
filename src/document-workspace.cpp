@@ -230,6 +230,71 @@ void Document::update_spatial_history_locked() {
   }
 }
 
+void Document::update_spatial_projection_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.projection;
+  const auto &active = scene_.active();
+  tray.available = view.draft.kind == Draft::None && active.mesh_active && active.painted &&
+                   !state_.weights.enabled && !state_.shape_sculpt && object_editable_locked(active.id);
+  if (!tray.available && view.page == Page::Projection) view.page = Page::Tools;
+  if (view.page != Page::Projection) {
+    tray.press.reset();
+    return;
+  }
+  const auto *projection = state_.projection.get();
+  if (projection && projection->request != tray.request) {
+    tray.request = projection->request;
+    tray.page = 0;
+    tray.press.reset();
+  }
+  tray.control_count = tray.entry_count = 0;
+  const bool busy = projection && (projection->loading || projection->browsing);
+  tray.browser = projection && projection->panel == ProjectionPanel::Browser;
+  auto add = [&](const char *label, Command command, bool active = false) {
+    tray.controls.at(tray.control_count++) = {label, command, command_enabled_locked(command), active, false};
+  };
+  if (tray.browser) {
+    const auto count = busy ? 0 : projection->entries.size();
+    tray.pages = std::max(size_t(1), (count + projection_page_size - 1) / projection_page_size);
+    tray.page = std::min(tray.page, tray.pages - 1);
+    tray.entry_count = std::min(projection_page_size, count - tray.page * projection_page_size);
+    if (busy) add("Cancel browsing", Command::ProjectionPlace);
+    else {
+      add("Up folder", Command::ProjectionParent);
+      add("Back", Command::ProjectionBack);
+    }
+    return;
+  }
+  if (busy) {
+    add("Cancel image load", Command::ProjectionPlace);
+    return;
+  }
+  add("Browse images", Command::ProjectionBrowse);
+  if (!projection || !projection->image) return;
+  const auto &settings = projection->settings;
+  add(settings.enabled ? "Image enabled" : "Image disabled", Command::ProjectionToggle, settings.enabled);
+  add(settings.image.usage == ProjectionUsage::Stencil ? "Stencil" : "Color projection",
+      Command::ProjectionUsage, settings.image.usage == ProjectionUsage::Stencil);
+  add("Place projector", Command::ProjectionPlace);
+  add("Show image guide", Command::ProjectionParent, settings.preview);
+  const bool parameters = projection->panel == ProjectionPanel::Parameters;
+  add("Parameters", Command::ProjectionOpen, parameters);
+  if (parameters) {
+    add("Previous setting", Command::ProjectionPrevious);
+    add("Next setting", Command::ProjectionNext);
+    add("Decrease", Command::ProjectionDecrease);
+    add("Increase", Command::ProjectionIncrease);
+  }
+}
+
+CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
+  const float away = owner == 0 ? -.05f : .05f;
+  return {frame.hands[owner].tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
+          frame.head.orientation, .67f};
+}
+
 void Document::close_spatial_workspace_locked() {
   if (!state_.workspace) return;
   state_.workspace.reset();
@@ -254,6 +319,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       for (size_t i = 0; i < frame.hands.size(); ++i) {
         const auto &hand = frame.hands[i];
         if (!hand.tracked.valid) continue;
+        if (state_.workspace) state_.workspace->ready[i] = tracked_controller(hand);
         state_.selection_pressed[i] = state_.selection_release[i] = false;
         SpatialSample released;
         released.id = uint32_t(i + 1);
@@ -307,9 +373,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto driver = view->owner;
   const auto &hand = frame.hands[driver];
   const bool dismiss = !opening && hand.joystick && !state_.hands[driver].joystick;
-  const float away = driver == 0 ? -.05f : .05f;
-  view->panel = {hand.tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
-                 frame.head.orientation, .67f};
+  view->panel = spatial_workspace_panel(frame, driver);
   int action = -1;
   size_t pointer_owner = 0;
   std::array<std::optional<PanelRayHit>, 2> targets;
@@ -335,6 +399,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
+  else if (view->projection.press) {
+    const auto press = *view->projection.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid ||
+        press.source != spatial_workspace_source_locked() || !state_.projection ||
+        state_.projection->request != press.request) view->projection.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      view->projection.press.reset();
+      const auto target = view->hover[press.pointer] - projection_entry_first;
+      if (target >= 0 && size_t(target) < view->projection.entry_count &&
+          view->projection.page * projection_page_size + size_t(target) == press.index)
+        open_projection_entry_locked(press.index);
+    }
+  }
   else if (view->history.press) {
     const auto pressed = *view->history.press;
     const auto &pointer = frame.hands[pressed.pointer];
@@ -350,7 +428,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
-  else if (action >= 0 && action < int(tabs.size())) {
+  else if (action == projection_tab_hit) {
+    view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
+  } else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }
@@ -394,6 +474,23 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Nodes:
       spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
+    case Page::Projection: {
+      auto &tray = view->projection;
+      if (slot < tray.control_count) {
+        const auto &control = tray.controls[slot];
+        if (control.enabled)
+          projection_command_locked(std::get<SpatialCommand>(control.action), uint32_t(pointer_owner + 1),
+                                    uint32_t(driver + 1));
+      } else if (action == projection_previous) {
+        if (tray.page) --tray.page;
+      } else if (action == projection_next) {
+        if (tray.page + 1 < tray.pages) ++tray.page;
+      } else if (action >= projection_entry_first && size_t(action - projection_entry_first) < tray.entry_count) {
+        const auto index = tray.page * projection_page_size + size_t(action - projection_entry_first);
+        tray.press = ProjectionEntryPress{spatial_workspace_source_locked(), tray.request, pointer_owner, index};
+      }
+      break;
+    }
     }
     if (parameter && parameter_enabled_locked(*parameter)) {
       state_.panel = view->panel;

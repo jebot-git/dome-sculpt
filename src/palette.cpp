@@ -143,10 +143,15 @@ void SpatialPalette::raster(const EditorState &s) {
     using namespace spatial_workspace;
     const auto &view = *s.workspace;
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
-    text(270*unit_, 61*unit_, "Controller trays", fg);
+    const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
+    text((projection_switch ? 160 : 270)*unit_, 61*unit_,
+         view.page == Page::Projection ? "Image projection" : "Controller trays", fg);
+    if (projection_switch)
+      tile(projection_tab, view.page == Page::Projection ? "Paint tools" : "Image projection", hovered(projection_tab_hit));
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
-      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)),
+      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
+           (view.page == Page::Projection && i == size_t(Page::Tools)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
     case Page::Tools:
@@ -165,6 +170,39 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
       else text(320*unit_, 554*unit_, view.draft_status, fg);
       break;
+    case Page::Projection: {
+      const auto &tray = view.projection;
+      const auto *projection = s.projection.get();
+      for (size_t i = 0; i < tray.control_count; ++i) {
+        const auto &control = tray.controls[i];
+        tile(projection_control_tile(tray, i), control.label, control.active || hovered(first_slot + int(i)),
+             !control.enabled);
+      }
+      if (tray.browser && projection) {
+        const auto caption = projection->browsing ? "Reading folder…" :
+            projection->error.empty() ? projection->directory.string() : projection->error;
+        text(320*unit_, 195*unit_, caption, fg);
+        for (size_t i = 0; i < tray.entry_count; ++i) {
+          const auto index = tray.page * projection_page_size + i;
+          const auto &entry = projection->entries[index];
+          tile(projection_entry_tile(i), entry.directory ? entry.name + "/" : entry.name,
+               hovered(projection_entry_first + int(i)) || (tray.press && tray.press->index == index));
+        }
+        if (tray.pages > 1) {
+          tile(projection_page_tile(false), "Previous", hovered(projection_previous), !tray.page);
+          tile(projection_page_tile(true), "Next", hovered(projection_next), tray.page + 1 == tray.pages);
+          text(320*unit_, 599*unit_, std::to_string(tray.page + 1) + " / " + std::to_string(tray.pages), fg);
+        } else if (!tray.entry_count && !projection->browsing && projection->error.empty())
+          text(320*unit_, 340*unit_, "No PNG images or folders", fg);
+      } else if (projection) {
+        if (projection->loading) text(320*unit_, 195*unit_, "Loading image…", fg);
+        else if (projection->image) text(320*unit_, 195*unit_, projection->image->name, fg);
+        if (!projection->error.empty()) text(320*unit_, 548*unit_, projection->error, fg);
+        else if (projection->panel == ProjectionPanel::Parameters)
+          text(320*unit_, 548*unit_, projection_parameter_text(projection->settings, projection->parameter), fg);
+      }
+      return;
+    }
     case Page::Selection:
       tile(slot(0), s.selection_mode ? "Selection on" : "Selection off", s.selection_mode || hovered(first_slot));
       tile(slot(1), "Ghost unselected", s.selection_focus || hovered(first_slot + 1));
@@ -1052,7 +1090,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(int(view.previous_edit)) + ":" + std::to_string(int(view.next_edit)) + ":" +
         std::to_string(s.can_undo) + ":" + std::to_string(s.can_redo) + ":" + std::to_string(int(s.tool)) + ":" +
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size()) + ":" +
-        std::to_string(int(view.draft.kind));
+        std::to_string(int(view.draft.kind)) + ":" + std::to_string(view.projection.available);
+    if (view.page == spatial_workspace::Page::Projection) {
+      const auto &tray = view.projection;
+      signature += ":projection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
+          std::to_string(tray.entry_count) + ":" + std::to_string(bool(tray.press));
+      for (size_t i = 0; i < tray.control_count; ++i)
+        signature += ":" + std::to_string(tray.controls[i].enabled) + tray.controls[i].label;
+    }
     if (view.page == spatial_workspace::Page::Tools) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
       for (size_t i = 0; i < view.tool_count; ++i) {

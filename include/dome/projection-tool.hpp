@@ -30,7 +30,9 @@ struct ProjectionView {
   size_t selected=0,parameter=0;
   uint64_t request=0;
   bool loading=false,browsing=false,placing=false;
-  uint32_t placement_owner=0;bool placement_armed=false,placement_pressed=false;
+  uint32_t placement_owner=0, tray_owner=0;
+  std::array<uint64_t, 4> placement_source{};
+  bool placement_armed=false,placement_pressed=false;
   std::optional<ProjectionToolSettings> placement_before;
   std::string error;
 };

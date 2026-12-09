@@ -285,6 +285,7 @@ std::string_view workspace_mode() {
 bool nodes_fixture() { return workspace_mode() == "nodes"; }
 bool node_drag_fixture() { return workspace_mode() == "node-drags"; }
 bool node_navigation_fixture() { return workspace_mode() == "node-navigation"; }
+bool projection_tray_fixture() { return workspace_mode() == "projection-tray"; }
 bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
@@ -292,6 +293,7 @@ bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
 bool uv_tools_fixture() { return workspace_mode() == "uv-tools"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
+      (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && (step == 32 || step == 60)) ||
@@ -306,6 +308,18 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (projection_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.645f, .075f}};   // Image projection
+    case 16: return {{.18f, .375f}};    // Browse images
+    case 22: case 23: return {{.50f, .36f}};  // Press and release on a PNG
+    case 29: return {{.18f, .498f}};    // Place projector
+    case 41: return {{.895f, .075f}};   // Close tray
+    case 68: return {{.308f, .22f}};    // Functions after painting
+    case 72: return {{.26f, .55f}};     // Save
+    default: return {};
+    }
+  }
   if (node_navigation_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
@@ -680,7 +694,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   if (cap < 2)
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
-    const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() ||
+    const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() || projection_tray_fixture() ||
         sculpt_tools_fixture() || paint_tools_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
@@ -932,7 +946,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  const bool workspace_capture = node_navigation_fixture()
+  const bool workspace_capture = projection_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 33 ||
+        frame == 37 || frame == 69
+      : node_navigation_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 29 || frame == 32 ||
         frame == 38 || frame == 47
       : node_drag_fixture()
@@ -1648,6 +1665,14 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
   out->currentState = 0;
   if (workspace_fixture()) {
     if (right(p->subactionPath) && a->name == "canvas_grab" && (workspace_open_at(frame) || workspace_open_at(frame + 1))) out->currentState = 1;
+    if (projection_tray_fixture()) {
+      const bool placing = frame >= 32 && frame <= 34;
+      const bool painting = frame >= 47 && frame <= 51;
+      if (!right(p->subactionPath) && a->name == "paint_pressure" &&
+          (placing || painting || (frame != 23 && workspace_target().has_value())))
+        out->currentState = 1;
+      return XR_SUCCESS;
+    }
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
@@ -2038,6 +2063,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     else if (right(s->hand)) p->pose.position = {.10f, 1.36f, -.53f};
     else {
       p->pose.position = {-.16f, 1.48f, -.83f};
+      if (projection_tray_fixture() && s->action->name == "grip_pose") {
+        if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};
+        if (frame >= 46 && frame <= 53) p->pose.position = {0, 1.48f, -.85f};
+      }
       if (node_drag_fixture() && s->action->name == "grip_pose") {
         if (frame >= 18 && frame <= 21) p->pose.position = {-.06f, 1.51f, -.81f};
         if (frame >= 28 && frame <= 32) p->pose.orientation = {0, .38268343f, 0, .92387953f};

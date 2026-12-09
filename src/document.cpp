@@ -955,6 +955,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
         ? (transaction_ ? transaction_->history_at(false, view.undo - 1) : undo_[view.undo - 1]).edit()
         : spatial_workspace::Edit::None;
     view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
+    update_spatial_projection_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
@@ -1617,6 +1618,7 @@ void Document::rebase_space(std::optional<CanvasTransform> old_from_new) {
 }
 void Document::rebase_space_locked(std::optional<CanvasTransform> old_from_new,RetopoInputScope &admission) {
   close_spatial_workspace_locked();
+  cancel_projection_placement_locked();
   if (!desktop_) {
     if(state_.expressions)end_expression_preview_locked(false);
     bool accepted_uv = uv_accept_pending_;
@@ -1651,6 +1653,7 @@ void Document::finish_spatial() {
     throw std::runtime_error("Spatial edit worker did not finish");
   std::lock_guard lock(model_mutex_);
   close_spatial_workspace_locked();
+  cancel_projection_placement_locked();
   const bool end_gaze = state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset;
   if (end_gaze) clear_vrm_gaze_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
@@ -1930,6 +1933,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
 void Document::cancel_spatial_menu() {
   std::lock_guard lock(model_mutex_);
   close_spatial_workspace_locked();
+  cancel_projection_placement_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   finish_control_locked(false);
   if (!desktop_)

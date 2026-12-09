@@ -4834,6 +4834,9 @@ editing and history, ahead of live headset tests.
 The trays must use the existing shared document commands and respect DomeD
 appearance, bitmap text, universal-menu and keybinding conventions where viable.
 Specific tray layouts and controller bindings remain design work for that phase.
+The image projection tray provides a direct PNG browser, stencil and image
+controls, projection parameters and tracked placement using the native
+projection tool. [Projection workflow](IMAGE-PROJECTION.md)
 
 ## Private VRM1 first source/export route (2026-11-03)
 

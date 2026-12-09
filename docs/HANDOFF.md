@@ -48,6 +48,14 @@ Apply, Cancel and draft Undo/Redo use the existing UV editor. Applied changes
 enter document history and are included in ordered Save.
 [UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json)
 
+**Tools → Image projection** opens a mounted projection tray on editable
+painted meshes. Folder and PNG rows are directly selectable across pages.
+The tray provides image and stencil modes, the guide and projection
+parameters. **Place projector** uses the controller that chose it and
+returns to the tray after release. Projected strokes use the native paint
+worker, ordered Save and the document's normal Undo.
+[Projection tray evidence](validation/projection-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

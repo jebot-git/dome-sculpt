@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-09",
+  "baseline": "072e7aa53f3f6e4584e46b76fb76a94604ffeb",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "projection-tray-controller",
+    "checks_passed": 28,
+    "coverage": "A painted mesh opens the mounted projection tools. A folder opens by direct selection, and a PNG loads from the second page. An intervening target edit rejects a stale press. The tray switches stencil and image modes, adjusts guide visibility and width, and uses Up folder and Back. The pointing hand owns projector placement, and release returns to the original tray wrist with its first new press available. Modal Close and reference-space changes restore the accepted pose. The real paint worker writes the expected color and coverage, ordered Save matches, and one Undo restores the original project.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 28 checks on the UHD 770 device configuration with document.cpp, document-projection.cpp, document-workspace.cpp and projection-controller.cpp instrumented."
+  },
+  "openxr": {
+    "test": "projection-tray-openxr",
+    "checks_passed": 10,
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "eye_size": [1024, 1024],
+    "frames_ended": 84,
+    "stereo_submissions": 71,
+    "acquired_waited_released": 142,
+    "sampled_states_per_eye": 7,
+    "coverage": "The controller opens the image browser, selects a PNG, places the projector, paints and saves through the reopened Functions tray. Both eyes show the mounted controls and their handoff to placement. Independent inspection verifies red paint and coverage, the original REST mesh and source/material/placement fields, and matching tray and shutdown saves.",
+    "saved_project_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+  },
+  "release_regressions_passed": [
+    "object-selection", "spatial-workspace", "spatial-history", "spatial-tool-trays",
+    "spatial-topology-trays", "spatial-nodes", "spatial-node-drags", "spatial-node-navigation",
+    "projection-native", "projection-controller", "projection-tray-controller", "projection-held",
+    "projection-allocation", "projection-load", "object-selection-openxr", "spatial-workspace-openxr",
+    "spatial-nodes-openxr", "spatial-node-drags-openxr", "spatial-node-navigation-openxr",
+    "spatial-sculpt-tools-openxr", "spatial-paint-tools-openxr", "spatial-polygon-tools-openxr",
+    "spatial-retopo-tools-openxr", "spatial-uv-tools-openxr", "projection-openxr", "projection-tray-openxr"
+  ],
+  "remaining": "Physical controller and headset usability remain open."
+}

@@ -158,7 +158,7 @@ enum class SpatialCommand {
   ExportCreatorVrm1, ExportEditableCreatorVrm1, CreatorVrmMetaBegin,
   SculptMaskAddBrush, SculptMaskSubtractBrush, SculptMaskSmoothBrush,
   WeightAddBrush, WeightSubtractBrush, WeightReplaceBrush, WeightSmoothBrush,
-  RetopoPlace, RetopoMove, RetopoExtrude, RetopoClearSelection
+  RetopoPlace, RetopoMove, RetopoExtrude, RetopoClearSelection, ProjectionBack
 };
 inline bool vrm_meta_command(SpatialCommand command) {
   return command == SpatialCommand::CreatorVrmMetaBegin ||
@@ -188,7 +188,10 @@ inline bool editable_export_command(SpatialCommand c){return c>=SpatialCommand::
 inline bool expression_command(SpatialCommand c){return c>=SpatialCommand::ExpressionBegin&&c<=SpatialCommand::ExpressionCancel;}
 inline bool editable_avatar_export_command(SpatialCommand c){return c>=SpatialCommand::ExportEditableAvatar256&&c<=SpatialCommand::ExportEditableAvatar1024;}
 inline bool rig_fit_command(SpatialCommand c){return c>=SpatialCommand::RigFitBegin&&c<=SpatialCommand::RigFitOptions;}
-inline bool projection_command(SpatialCommand c){return c>=SpatialCommand::ProjectionBrowse&&c<=SpatialCommand::ProjectionIncrease;}
+inline bool projection_command(SpatialCommand c) {
+  return (c >= SpatialCommand::ProjectionBrowse && c <= SpatialCommand::ProjectionIncrease) ||
+      c == SpatialCommand::ProjectionBack;
+}
 inline bool preview_command(SpatialCommand c){return c>=SpatialCommand::PreviewAuthored&&c<=SpatialCommand::PreviewToon;}
 inline bool shape_command(SpatialCommand c){return c>=SpatialCommand::ShapeNew&&c<=SpatialCommand::ShapeSculpt;}
 inline bool polygon_command(SpatialCommand c){return c>=SpatialCommand::PolygonBegin&&c<=SpatialCommand::PolygonCancel;}

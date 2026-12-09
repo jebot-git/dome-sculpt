@@ -5,6 +5,15 @@
 #include "text-utf8.hpp"
 #include <cstdlib>
 namespace dome {
+namespace {
+void clear_placement(ProjectionView &view, bool restore) {
+  if (restore && view.placement_before) view.settings = *view.placement_before;
+  view.placing = view.placement_armed = view.placement_pressed = false;
+  view.placement_before.reset();
+  view.placement_owner = view.tray_owner = 0;
+  view.placement_source = {};
+}
+}
 ProjectionToolSettings Document::projection_settings() const {
   std::lock_guard lock(model_mutex_);
   return state_.projection?state_.projection->settings:ProjectionToolSettings{};
@@ -133,6 +142,7 @@ bool Document::projection_command_enabled_locked(SpatialCommand command) const {
   if(v->placing)return command==SpatialCommand::ProjectionPlace;
   if(command==SpatialCommand::ProjectionPlace)return v->image&&!state_.object_grabbing&&!state_.asset_busy;
   if(command==SpatialCommand::ProjectionToggle)return v->image&&scene_.active().mesh_active&&!state_.shape_sculpt;
+  if(command==SpatialCommand::ProjectionBack)return v->panel!=ProjectionPanel::Tools;
   if((command==SpatialCommand::ProjectionPrevious||command==SpatialCommand::ProjectionNext)&&v->panel==ProjectionPanel::Browser)return !v->entries.empty();
   if(command==SpatialCommand::ProjectionOpen&&v->panel==ProjectionPanel::Browser)return v->selected<v->entries.size();
   return true;
@@ -141,7 +151,16 @@ void Document::projection_action(SpatialCommand command){
   if(!projection_command(command))throw std::invalid_argument("Expected image projection action");
   std::lock_guard lock(model_mutex_);projection_command_locked(command);
 }
-void Document::projection_command_locked(SpatialCommand command){
+void Document::open_projection_entry_locked(size_t index) {
+  if (!state_.projection || state_.projection->panel != ProjectionPanel::Browser ||
+      state_.projection->browsing || state_.projection->loading || index >= state_.projection->entries.size()) return;
+  const auto &entry = state_.projection->entries[index];
+  const auto path = state_.projection->directory / entry.name;
+  if (entry.directory) browse_projection_locked(path);
+  else load_projection_locked(path, {}, {});
+}
+
+void Document::projection_command_locked(SpatialCommand command, uint32_t pointer, uint32_t tray_owner){
   if(!projection_command_enabled_locked(command))return;
   if(command==SpatialCommand::ProjectionPlace&&state_.projection&&(state_.projection->loading||state_.projection->browsing)){cancel_projection_load_locked();return;}
   if(command==SpatialCommand::ProjectionBrowse){
@@ -150,8 +169,7 @@ void Document::projection_command_locked(SpatialCommand command){
   }
   const auto &old=*state_.projection;
   if(old.panel==ProjectionPanel::Browser&&command==SpatialCommand::ProjectionOpen){
-    const auto &entry=old.entries.at(old.selected);auto path=old.directory/entry.name;
-    if(entry.directory)browse_projection_locked(path);else load_projection_locked(path,{},{});
+    open_projection_entry_locked(old.selected);
     return;
   }
   if(old.panel==ProjectionPanel::Browser&&command==SpatialCommand::ProjectionParent){browse_projection_locked(old.directory.parent_path());return;}
@@ -162,16 +180,39 @@ void Document::projection_command_locked(SpatialCommand command){
     if(next->panel==ProjectionPanel::Browser)next->selected=(next->selected+next->entries.size()+direction)%next->entries.size();
     else {next->panel=ProjectionPanel::Parameters;next->parameter=(next->parameter+projection_parameter_count+direction)%projection_parameter_count;}
   }else if(command==SpatialCommand::ProjectionOpen)next->panel=next->panel==ProjectionPanel::Parameters?ProjectionPanel::Tools:ProjectionPanel::Parameters;
+  else if(command==SpatialCommand::ProjectionBack)next->panel=ProjectionPanel::Tools;
   else if(command==SpatialCommand::ProjectionToggle)next->settings.enabled=!next->settings.enabled;
   else if(command==SpatialCommand::ProjectionUsage)next->settings.image.usage=next->settings.image.usage==ProjectionUsage::Color?ProjectionUsage::Stencil:ProjectionUsage::Color;
   else if(command==SpatialCommand::ProjectionParent)next->settings.preview=!next->settings.preview;
   else if(command==SpatialCommand::ProjectionIncrease||command==SpatialCommand::ProjectionDecrease){next->panel=ProjectionPanel::Parameters;adjust_projection_parameter(next->settings,next->parameter,command==SpatialCommand::ProjectionIncrease?1:-1);}
   else if(command==SpatialCommand::ProjectionPlace){
-    if(next->placing){next->placing=false;next->placement_before.reset();input_.retain_page(25,next->placement_owner?next->placement_owner:1,7);}
-    else {next->placement_before=next->settings;next->placing=true;next->placement_armed=next->placement_pressed=false;next->placement_owner=input_.command_device()?input_.command_device():1;input_.cancel();contact_rearmed_={};}
+    if (next->placing) {
+      input_.retain_page(25, next->placement_owner ? next->placement_owner : 1, 7);
+      clear_placement(*next, false);
+    } else {
+      next->placement_before = next->settings;
+      next->placing = true;
+      next->placement_armed = next->placement_pressed = false;
+      const auto owner = pointer ? pointer : input_.command_device();
+      next->placement_owner = owner ? owner : 1;
+      next->tray_owner = tray_owner;
+      next->placement_source = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
+      if (tray_owner) close_spatial_workspace_locked();
+      input_.cancel();
+      contact_rearmed_ = {};
+    }
   }else throw std::invalid_argument("Unknown projection action");
   next->settings.validate();next->error.clear();state_.projection=std::move(next);publish_locked(false,false);transaction.commit(false);
 }
+void Document::cancel_projection_placement_locked() {
+  if (!state_.projection || !state_.projection->placing) return;
+  auto next = std::make_shared<ProjectionView>(*state_.projection);
+  clear_placement(*next, true);
+  state_.projection = std::move(next);
+  contact_rearmed_ = {};
+  state_.selection_release.fill(true);
+}
+
 bool Document::process_projection_spatial_locked(const SpatialFrame &f){
   if(!state_.projection||!state_.projection->placing)return false;
   auto next=std::make_shared<ProjectionView>(*state_.projection);
@@ -179,16 +220,28 @@ bool Document::process_projection_spatial_locked(const SpatialFrame &f){
   const size_t hand=next->placement_owner?next->placement_owner-1:0;
   const auto &h=f.hands.at(hand);
   const bool valid=f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0&&h.tracked.valid&&ob::finite(h.tracked.grip)&&std::isfinite(h.tracked.trigger);
-  bool finish=false,cancel=!valid||h.joystick;
+  const auto source = std::array{state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
+  const bool current = source == next->placement_source;
+  bool finish=false,cancel=!valid||!current||h.joystick;
   if(valid&&!cancel){
     if(h.tracked.trigger<=.02f){if(next->placement_pressed)finish=true;else next->placement_armed=true;}
     else if(next->placement_armed){next->placement_pressed=true;next->settings.camera.pose=ob::compose(ob::inverse(state_.canvas),h.tracked.grip);}
   }
   if(cancel||finish){
-    if(cancel&&next->placement_before)next->settings=*next->placement_before;
-    next->placing=false;next->placement_before.reset();contact_rearmed_={};
+    const auto tray_owner = next->tray_owner;
+    clear_placement(*next, cancel);
+    contact_rearmed_={};
     state_.selection_release={true,true};
-    if(valid){input_.retain_page(25,uint32_t(hand+1),7);state_.panel={h.tracked.grip.position,f.head.orientation,1};state_.panel.position=state_.panel.position+ob::rotate(f.head.orientation,{0,.08f,-.18f});}
+    if (valid && current && tray_owner) {
+      const auto &wrist = f.hands.at(tray_owner - 1);
+      auto &tray = state_.workspace.emplace();
+      tray.owner = wrist.kind == DeviceKind::Controller && wrist.tracked.valid && ob::finite(wrist.tracked.grip)
+          ? tray_owner - 1 : hand;
+      tray.page = spatial_workspace::Page::Projection;
+      tray.panel = spatial_workspace_panel(f, tray.owner);
+      state_.workspace_release = true;
+    }
+    else if(valid&&current){input_.retain_page(25,uint32_t(hand+1),7);state_.panel={h.tracked.grip.position,f.head.orientation,1};state_.panel.position=state_.panel.position+ob::rotate(f.head.orientation,{0,.08f,-.18f});}
     else input_.cancel();
   }
   state_.hands=valid?f.hands:detail::history_only_hands(state_.hands);
