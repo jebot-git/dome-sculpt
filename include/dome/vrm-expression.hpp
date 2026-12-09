@@ -32,9 +32,22 @@ struct Vrm1ExpressionEvaluation {
 // serialized ownership authority. Results retain original material/node IDs.
 Vrm1ExpressionEvaluation evaluate_vrm1_expressions(const nlohmann::json &gltf,
     const Vrm1ExpressionWeights &,const std::function<bool()> &cancelled={});
+struct Vrm1ExpressionShapeTarget {
+  uint64_t object = 0;
+  size_t key = 0;
+  bool operator==(const Vrm1ExpressionShapeTarget &) const = default;
+};
+struct Vrm1ExpressionMorphBinding {
+  uint32_t source_node, source_target;
+  float weight;
+  size_t first_row;
+  std::shared_ptr<const std::vector<Vrm1ExpressionShapeTarget>> targets;
+};
 struct Vrm1ExpressionDescription {
   std::string name;
   bool custom=false,binary=false;
+  std::shared_ptr<const std::vector<Vrm1ExpressionMorphBinding>> morph_bindings;
+  size_t morph_rows = 0;
 };
 // Authenticated catalog from retained actual source metadata. Call on a worker;
 // parsing/validation may perform bounded allocation and must stay off UI locks.

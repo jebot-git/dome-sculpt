@@ -234,17 +234,19 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(asset_tray_cancel_tile, "Cancel work", hovered(cancel_hit), !s.can_cancel_asset);
       tile(asset_tray_save_tile, "Save when ready", hovered(save_hit), !s.can_save_after_asset);
     };
+    const auto asset_source_pages = [&](const auto &tray, int previous, int next) {
+      if (tray.pages <= 1) return;
+      tile(projection_page_tile(false), "Previous", hovered(previous), !tray.page);
+      tile(projection_page_tile(true), "Next", hovered(next), tray.page + 1 == tray.pages);
+      text(320*unit_, 599*unit_, std::to_string(tray.page + 1) + " / " + std::to_string(tray.pages), fg);
+    };
     const auto asset_sources = [&](const auto &tray, int first_row, int previous, int next) {
       for (size_t i = 0; i < tray.count; ++i) {
         const auto &row = tray.rows[i];
         tile(asset_source_tile(i), row.name, row.selected || hovered(first_row + int(i)) ||
              (tray.press && tray.press->row == i), !row.enabled);
       }
-      if (tray.pages > 1) {
-        tile(projection_page_tile(false), "Previous", hovered(previous), !tray.page);
-        tile(projection_page_tile(true), "Next", hovered(next), tray.page + 1 == tray.pages);
-        text(320*unit_, 599*unit_, std::to_string(tray.page + 1) + " / " + std::to_string(tray.pages), fg);
-      }
+      asset_source_pages(tray, previous, next);
     };
     const auto asset_notice = [&](const std::weak_ptr<const AssetWork> &work) {
       const std::weak_ptr<const AssetWork> empty_job;
@@ -273,7 +275,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files ? "Files" :
          view.page == Page::Recovery ? "Recovery" :
          view.page == Page::Avatar ? "Avatar" :
-         view.page == Page::Expressions ? "Expressions" :
+         view.page == Page::Expressions ? (view.expressions.inspecting_bindings ? "Shape bindings" : "Expressions") :
          view.page == Page::Creator ? "Create avatar" :
          view.page == Page::AddSculpt ? "Add sculpt" :
          view.page == Page::NodeActions ? (!view.node_actions.selection.empty() ? "Selection actions" :
@@ -698,9 +700,24 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       tile(asset_tray_back_tile, "Cancel", hovered(expression_back_hit));
-      if (!tray.name.empty()) text(320*unit_, 211*unit_, tray.name, fg, 574*unit_);
+      if (!tray.name.empty())
+        text((tray.can_show_bindings ? 225 : 320)*unit_, 220*unit_, tray.name, fg, (tray.can_show_bindings ? 398 : 574)*unit_);
       if (!tray.error.empty() || !tray.ready)
         text(320*unit_, 254*unit_, tray.error.empty() ? "Preparing expression preview…" : tray.error, fg, 574*unit_);
+      if (tray.can_show_bindings)
+        tile(expression_bindings_tile, tray.inspecting_bindings ? "Expressions" : "Shape bindings", hovered(expression_bindings_hit));
+      if (tray.inspecting_bindings) {
+        for (size_t i = 0; i < tray.count; ++i) {
+          const auto &row = tray.rows[i];
+          const auto box = expression_binding_tile(i);
+          tile(box, "", hovered(expression_first_row + int(i)) || (tray.press && tray.press->row == i), !row.enabled);
+          const int center = int((box.x + box.width / 2) * width_), room = int(box.width * width_) - 10 * unit_;
+          text(center, int((box.y + .021f) * height_), row.name, fg, room);
+          text(center, int((box.y + .049f) * height_), tray.binding_details[i], fg, room);
+        }
+        asset_source_pages(tray, expression_previous_hit, expression_next_hit);
+        return;
+      }
       asset_sources(tray, expression_first_row, expression_previous_hit, expression_next_hit);
       if (tray.count) {
         const bool moving = tray.press && tray.press->hit == expression_weight_hit;
@@ -1103,6 +1120,8 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 236*unit_, nodes.material, fg, room);
       }
       if (shapes && !nodes.count) text(320*unit_, 348*unit_, "No shape keys", fg);
+      if (shapes && nodes.can_open_expressions)
+        tile(shape_expressions_tile, "Expressions", hovered(shape_expressions_hit));
       if (materials || (view.page == Page::Layers && nodes.paint))
         tile(material_layers_tile, materials ? "Paint layers" : "Materials", hovered(material_layers), nodes.busy);
       if (view.page == Page::Layers && view.procedural.available)
@@ -2087,9 +2106,12 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":expressions:" + tray.name + ":" + tray.error + ":" + std::to_string(tray.page) + ":" +
           std::to_string(tray.pages) + ":" + std::to_string(tray.selected) + ":" + std::to_string(tray.weight) + ":" +
           std::to_string(tray.ready) + std::to_string(tray.busy) + std::to_string(tray.has_weights) +
-          std::to_string(tray.binary);
+          std::to_string(tray.binary) + std::to_string(tray.can_show_bindings) + std::to_string(tray.inspecting_bindings);
       if (tray.press) signature += ":" + std::to_string(tray.press->hit) + ":" + std::to_string(tray.press->weight);
-      for (size_t i = 0; i < tray.count; ++i) signature += ":" + tray.rows[i].name;
+      for (size_t i = 0; i < tray.count; ++i) {
+        signature += ":" + tray.rows[i].name + std::to_string(tray.rows[i].enabled);
+        if (tray.inspecting_bindings) signature += ":" + tray.binding_details[i];
+      }
     }
     if (view.page == spatial_workspace::Page::Creator) {
       const auto &tray = view.creator;
@@ -2177,7 +2199,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":object-nodes:" + std::to_string(nodes.object) + ":" + std::to_string(nodes.field) + ":" +
           std::to_string(nodes.active) + ":" + std::to_string(nodes.page) + ":" + std::to_string(nodes.pages) + ":" +
           std::to_string(nodes.paint) + std::to_string(nodes.busy) + std::to_string(nodes.editable) +
-          std::to_string(nodes.can_activate) + std::to_string(nodes.can_edit_faces) + ":" +
+          std::to_string(nodes.can_activate) + std::to_string(nodes.can_edit_faces) + std::to_string(nodes.can_open_expressions) + ":" +
           std::to_string(nodes.press ? nodes.press->hit : -1) +
           ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
       signature += ":name:" + nodes.rename_name + ":" + nodes.edit_error + ":" +

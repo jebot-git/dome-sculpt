@@ -53,7 +53,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or expression_tray or history_branches or selection_drawer or shape_nodes else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes else 72 if (
     paint_tools or polygon_tools or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
@@ -601,7 +601,7 @@ samples = {
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
-    'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 57, 62, 66, 69, 74),
+    'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
@@ -647,11 +647,14 @@ for eye in ('0', '1'):
     elif avatar_tray:
         frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
     elif expression_tray:
-        frames_to_compare = (6, 13, 18, 23, 26, 39, 62, 66, 74)
+        frames_to_compare = (6, 13, 18, 23, 26, 39, 45, 55, 90, 93, 103)
         images = state['workspace_images']
         assert images['23'][eye] == images['30'][eye], 'Paging back returns to the neutral expression catalog'
-        assert images['39'][eye] == images['45'][eye], 'Off-target Apply release leaves the weighted preview'
-        assert images['62'][eye] == images['69'][eye], 'Redo restores the accepted pose history'
+        assert images['45'][eye] == images['51'][eye], 'Off-card release must leave the binding browser open'
+        assert images['23'][eye] == images['61'][eye], 'Returning from Shapes starts from the original pose'
+        assert images['73'][eye]['backing_pixels'] == images['79'][eye]['backing_pixels'], 'Off-target Apply release leaves the weighted preview'
+        assert images['85'][eye]['backing_pixels'] == images['55'][eye]['backing_pixels'], 'Apply returns to the originating Shapes graph'
+        assert images['90'][eye]['backing_pixels'] == images['99'][eye]['backing_pixels'] != images['93'][eye]['backing_pixels'], 'Redo restores the accepted pose history'
     elif files_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
         images = state['workspace_images']

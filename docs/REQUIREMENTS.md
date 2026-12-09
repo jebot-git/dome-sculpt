@@ -5166,6 +5166,14 @@ ordered Save during acceptance. This workflow previews and applies the
 avatar's existing expressions.
 [Mounted expression evidence](validation/spatial-expression-tray-20261209.json)
 
+The mounted binding browser matches original VRM node and morph identities
+to live keys within the authenticated avatar instance. It reuses the same
+mapping as static expression evaluation, including retained normal-frame
+identities. Following a binding opens its exact part and key without a
+scene edit. Expressions can open from the Shape keys graph and return to it
+after Cancel or confirmed Apply.
+[Expression binding navigation evidence](validation/spatial-expression-bindings-20261209.json)
+
 The controller Create avatar tray exposes the bundled VRoid bases, all three
 style presets and the desktop creator's 26 shape and color fields. Draft
 adjustments leave scene objects and history untouched until Create. The

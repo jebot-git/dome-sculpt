@@ -6,6 +6,7 @@
 #include "object-selection.hpp"
 #include "procedural-sculpt.hpp"
 #include "spatial-text.hpp"
+#include "vrm-expression.hpp"
 #include <bitset>
 #include <limits>
 #include <memory>
@@ -172,6 +173,7 @@ struct ObjectNodeGraph {
   uint32_t field = 0;
   bool paint = false, busy = false, editable = false, can_activate = false;
   bool can_edit_faces = false;
+  bool can_open_expressions = false;
   std::optional<uint32_t> inspected_material;
   std::string name, material, rename_name, edit_error;
   std::optional<ObjectNodeRename> rename;
@@ -441,16 +443,21 @@ struct AvatarTray {
 
 struct ExpressionTray {
   struct Press {
-    size_t pointer, row;
+    size_t pointer, row, selected;
     int hit;
     float weight;
+    Vrm1ExpressionShapeTarget binding;
   };
   uint64_t session = 0;
-  size_t page = 0, pages = 1, count = 0, selected = 0;
+  Page back = Page::Avatar;
+  size_t page = 0, pages = 1, count = 0, selected = 0, catalog_page = 0;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
+  std::array<Vrm1ExpressionShapeTarget, asset_source_page_size> binding_targets{};
+  std::array<std::string, asset_source_page_size> binding_details;
   std::string name, error;
   float weight = 0;
   bool binary = false, ready = false, has_weights = false, busy = false;
+  bool can_show_bindings = false, inspecting_bindings = false;
   std::optional<Press> press;
   std::weak_ptr<const AssetWork> work;
 };
@@ -762,7 +769,7 @@ inline constexpr int object_node_previous = object_node_first + int(object_node_
                      object_node_rename = material_faces + 1, object_node_cancel_edit_work = object_node_rename + 1,
                      object_node_save_edit = object_node_cancel_edit_work + 1,
                      layer_delete_hit = object_node_save_edit + 1, layer_delete_cancel = layer_delete_hit + 1,
-                     layer_delete_confirm = layer_delete_cancel + 1;
+                     layer_delete_confirm = layer_delete_cancel + 1, shape_expressions_hit = layer_delete_confirm + 1;
 inline constexpr Tile object_node_rename_tile{.67f, .123f, .30f, .044f};
 inline constexpr Tile layer_delete_tile{.35f, .123f, .30f, .044f};
 inline constexpr Tile object_node_parent_tile{.24f, .295f, .52f, .09f};
@@ -772,6 +779,7 @@ inline constexpr Tile joint_all_tile{.35f, .89f, .30f, .079f};
 inline constexpr Tile material_layers_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile material_faces_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile material_bake_tile{.35f, .89f, .30f, .079f};
+inline constexpr Tile shape_expressions_tile{.77f, .30f, .20f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
@@ -871,10 +879,14 @@ inline constexpr int expression_back_hit = first_slot, expression_weight_hit = f
                      expression_reset_hit = first_slot + 2, expression_apply_hit = first_slot + 3,
                      expression_cancel_work_hit = first_slot + 4, expression_save_hit = first_slot + 5,
                      expression_previous_hit = first_slot + 6, expression_next_hit = first_slot + 7,
-                     expression_first_row = first_slot + 8;
+                     expression_bindings_hit = first_slot + 8, expression_first_row = first_slot + 9;
 inline constexpr Tile expression_weight_tile{.03f, .714f, .44f, .074f};
 inline constexpr Tile expression_reset_tile{.51f, .714f, .20f, .074f};
 inline constexpr Tile expression_apply_tile{.74f, .714f, .23f, .074f};
+inline constexpr Tile expression_bindings_tile{.70f, .31f, .27f, .074f};
+inline constexpr Tile expression_binding_tile(size_t i) {
+  return {.03f, .411f + float(i) * .077f, .94f, .069f};
+}
 inline constexpr Tile avatar_copy_tile{.03f, .03f, .24f, .09f};
 inline constexpr Tile function_creator_tile{.67f, .28f, .30f, .055f};
 inline constexpr std::array creator_baseline_labels{"VRoid female", "VRoid male"};
@@ -901,7 +913,7 @@ inline constexpr int node_actions_back_hit = first_slot + int(NodeAction::Count)
                      node_actions_confirm_hit = node_actions_back_hit + 1,
                      node_actions_cancel_work_hit = node_actions_confirm_hit + 1,
                      node_actions_save_hit = node_actions_cancel_work_hit + 1,
-                     workspace_key_first = layer_delete_confirm + 1;
+                     workspace_key_first = shape_expressions_hit + 1;
 inline constexpr int sculpt_sphere_hit = first_slot, sculpt_empty_hit = first_slot + 1,
                      sculpt_back_hit = first_slot + 2;
 inline constexpr Tile sculpt_sphere_tile{.03f, .47f, .46f, .10f};
@@ -1259,11 +1271,15 @@ inline int hit(const View &view, float u, float v) {
       return -1;
     }
     if (asset_tray_back_tile.contains(u, v)) return expression_back_hit;
+    if (tray.can_show_bindings && expression_bindings_tile.contains(u, v)) return expression_bindings_hit;
     for (size_t i = 0; i < tray.count; ++i)
-      if (asset_source_tile(i).contains(u, v)) return expression_first_row + int(i);
-    if (tray.count && expression_weight_tile.contains(u, v)) return expression_weight_hit;
-    if (tray.has_weights && expression_reset_tile.contains(u, v)) return expression_reset_hit;
-    if (tray.ready && tray.has_weights && expression_apply_tile.contains(u, v)) return expression_apply_hit;
+      if (tray.rows[i].enabled && (tray.inspecting_bindings ? expression_binding_tile(i) : asset_source_tile(i)).contains(u, v))
+        return expression_first_row + int(i);
+    if (!tray.inspecting_bindings) {
+      if (tray.count && expression_weight_tile.contains(u, v)) return expression_weight_hit;
+      if (tray.has_weights && expression_reset_tile.contains(u, v)) return expression_reset_hit;
+      if (tray.ready && tray.has_weights && expression_apply_tile.contains(u, v)) return expression_apply_hit;
+    }
     if (tray.page && projection_page_tile(false).contains(u, v)) return expression_previous_hit;
     if (tray.page + 1 < tray.pages && projection_page_tile(true).contains(u, v)) return expression_next_hit;
     return -1;
@@ -1378,6 +1394,8 @@ inline int hit(const View &view, float u, float v) {
   }
   if (object_nodes_page(page)) {
     const auto &layers = view.object_nodes;
+    if (page == Page::Shapes && layers.can_open_expressions && shape_expressions_tile.contains(u, v))
+      return shape_expressions_hit;
     if (page == Page::Layers && layers.can_delete && layer_delete_tile.contains(u, v)) return layer_delete_hit;
     if (!layers.rename_name.empty() && object_node_rename_tile.contains(u, v)) return object_node_rename;
     if (page == Page::Materials || (page == Page::Layers && layers.paint)) {

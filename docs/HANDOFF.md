@@ -305,6 +305,16 @@ same Avatar page. Closing the tray while previewing or losing its
 controller discards the preview.
 [Mounted expression evidence](validation/spatial-expression-tray-20261209.json)
 
+**Shape bindings** shows the selected expression's original morph bindings
+with each live key, part, and binding weight. Press and release on a card
+to open that key in the **Shape keys** graph, including keys on another
+part of the same avatar. The transition discards the temporary expression
+preview and preserves authored geometry, paint and History. The binding
+cards distinguish read-only parts and missing original targets. **Expressions**
+on the Shape keys graph opens the same avatar's catalog. Cancel or Apply
+returns to the originating graph.
+[Expression binding navigation evidence](validation/spatial-expression-bindings-20261209.json)
+
 **Functions → Create avatar** stages a new humanoid using the bundled CC0
 VRoid female or male base. Apply a Neutral, Toon or Anime preset, then page
 through the same 26 shape and color fields as the FLTK dialog. Aim and hold

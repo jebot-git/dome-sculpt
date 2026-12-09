@@ -4929,6 +4929,7 @@ int main(int argc, char **argv) try {
     for (int i = 1; i <= 6; ++i)
       custom["Soft smile " + std::to_string(i)] = {
           {"morphTargetBinds", {{{"node", 1}, {"index", 0}, {"weight", .025f * i}}}}};
+    custom["Soft smile 6"]["morphTargetBinds"].push_back({{"node", 2}, {"index", 0}, {"weight", .25f}});
     fixture.save(source);
     ImportAuthoringOptions options;
     options.paint_resolution = 64;

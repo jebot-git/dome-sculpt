@@ -672,13 +672,18 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 24: return {{.82f, .93f}};           // Next catalog page
     case 28: return {{.18f, .93f}};           // Previous catalog page
     case 32: case 33: return {{.25f, .75f}};  // Toggle the binary happy expression
-    case 42: case 48: case 49: return {{.855f, .75f}}; // Arm or accept Apply
-    case 43: return {{.61f, .75f}};           // Release away from Apply
-    case 60: return {{.692f, .22f}};          // History
-    case 64: return {{.18f, .525f}};          // Undo the pose
-    case 67: return {{.82f, .525f}};          // Redo the pose
-    case 73: return {{.308f, .22f}};          // Functions
-    case 78: return {{.26f, .55f}};           // Save project
+    case 42: return {{.835f, .347f}};         // Show the original shape binding
+    case 48: case 52: case 53: return {{.50f, .446f}}; // Follow the bound key on release
+    case 49: return {{.835f, .347f}};         // Release away from the source card
+    case 58: return {{.87f, .339f}};          // Return to Expressions from the shape graph
+    case 64: case 65: return {{.25f, .75f}};  // Stage the binary pose again
+    case 76: case 80: case 81: return {{.855f, .75f}}; // Arm or accept Apply
+    case 77: return {{.61f, .75f}};           // Release away from Apply
+    case 88: return {{.692f, .22f}};          // History
+    case 91: return {{.18f, .525f}};          // Undo the pose
+    case 95: return {{.82f, .525f}};          // Redo the pose
+    case 101: return {{.308f, .22f}};         // Functions
+    case 108: return {{.26f, .55f}};          // Save project
     default: return {};
     }
   }
@@ -1622,7 +1627,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 44 || frame == 48 || frame == 54 || frame == 62 || frame == 71
       : expression_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 30 ||
-        frame == 39 || frame == 45 || frame == 57 || frame == 62 || frame == 66 || frame == 69 || frame == 74
+        frame == 39 || frame == 45 || frame == 51 || frame == 55 || frame == 61 || frame == 73 ||
+        frame == 79 || frame == 85 || frame == 90 || frame == 93 || frame == 99 || frame == 103
       : creator_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 36 || frame == 62 || frame == 66 || frame == 69
@@ -1706,7 +1712,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
-        (expression_tray_fixture() && (frame == 26 || frame == 39 || frame == 62)) ||
+        (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 66 || frame == 69)) ||
@@ -2015,6 +2021,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (project_tray_fixture()) focus_at = 193;
   if (layer_nodes_fixture()) focus_at = 117;
+  if (expression_tray_fixture()) focus_at = 200;
   if(mixed_skin()||skin_mode()=="volume")focus_at=1000;
   if(!expression_mode().empty())focus_at=expression_mode()=="focus"?88:1000;
   if(!cage_mode().empty())focus_at=cage_mode()=="focus"?60:1000;
@@ -2461,7 +2468,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
-        (expression_tray_fixture() && (frame == 33 || frame == 43 || frame == 49)) ||
+        (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||
         ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||

@@ -1114,6 +1114,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
     update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
+    update_spatial_expressions_locked();
     update_spatial_object_nodes_locked();
     if (auto &nodes = view.object_nodes; nodes.rename) {
       const auto &draft = *nodes.rename;
@@ -1137,7 +1138,6 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       update_spatial_procedural_locked();
       update_spatial_files_locked();
       update_spatial_recovery_locked();
-      update_spatial_expressions_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
       if (state_.workspace) update_spatial_node_actions_locked();
@@ -2394,8 +2394,8 @@ void Document::mesh_loop() {
       if(job->expressions){
         expression_result=std::make_shared<VrmExpressionView>(*job->expressions);
         if(expression_result->entries.empty()){
-          const auto catalog=describe_vrm1_expressions(*expression_result->baseline_,expression_result->object,cancelled);
-          for(const auto &entry:catalog)expression_result->entries.push_back({entry.name,entry.custom,entry.binary,0});
+          auto catalog=describe_vrm1_expressions(*expression_result->baseline_,expression_result->object,cancelled);
+          for(auto &entry:catalog) expression_result->entries.push_back({std::move(entry), 0});
           if(expression_result->entries.empty())throw std::logic_error("The actual VRM1 source has no expressions");
         }
         job->scene=bake_vrm1_expression_pose(*expression_result->baseline_,expression_result->object,expression_result->weights_,cancelled);

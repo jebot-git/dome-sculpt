@@ -3,9 +3,7 @@
 #include "vrm-expression.hpp"
 namespace dome {
 class Document;
-struct VrmExpressionEntry {
-  std::string name;
-  bool custom=false,binary=false;
+struct VrmExpressionEntry : Vrm1ExpressionDescription {
   float weight=0;
 };
 // Immutable ephemeral editor state. The original owner and requested weights

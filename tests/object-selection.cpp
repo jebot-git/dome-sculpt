@@ -2096,6 +2096,54 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  click(expression_weight_tile); expressions_ready();
  check(std::abs(view().expressions.weight - .5f) < .001f && doc.copy_scene().encode() == accepted_project,
        "The continuous weight previews without changing saved authoring content");
+ const auto depth = view().undo;
+ const auto linked = std::ranges::find_if(original.objects(), [](const auto &part) {
+   return part.appearance && part.appearance->source_node == 2;
+ });
+ if (linked == original.objects().end()) throw std::runtime_error("Missing linked expression part");
+ const auto linked_part = linked->id;
+ const auto duplicated = append_native_scene(original, original);
+ const auto both_avatars = Scene::decode(duplicated.scene.encode());
+ const auto original_body = std::ranges::find(original.objects(), base_part, &SculptObject::id);
+ const auto other_body = duplicated.objects.at(size_t(original_body - original.objects().begin()));
+ const auto other_link = duplicated.objects.at(size_t(linked - original.objects().begin()));
+ const auto scoped_bindings = [&](uint64_t object, uint64_t expected_link) {
+   const auto catalog = describe_vrm1_expressions(both_avatars, object);
+   const auto item = std::ranges::find(catalog, "Soft smile 6", &Vrm1ExpressionDescription::name);
+   return item != catalog.end() && item->morph_rows == 2 && item->morph_bindings && item->morph_bindings->size() == 2 &&
+       item->morph_bindings->at(0).targets && item->morph_bindings->at(1).targets &&
+       *item->morph_bindings->at(0).targets == std::vector<Vrm1ExpressionShapeTarget>{{object, 0}} &&
+       *item->morph_bindings->at(1).targets == std::vector<Vrm1ExpressionShapeTarget>{{expected_link, 0}};
+ };
+ check(scoped_bindings(base_part, linked_part) && scoped_bindings(other_body, other_link),
+       "Repeated source node IDs resolve within each independent avatar after native restart");
+ click(expression_bindings_tile);
+ const auto bindings = view().expressions;
+ check(bindings.inspecting_bindings && bindings.count == 2 &&
+       bindings.binding_targets[0] == Vrm1ExpressionShapeTarget{base_part, 0} &&
+       bindings.binding_targets[1] == Vrm1ExpressionShapeTarget{linked_part, 0} &&
+       bindings.binding_details[1].starts_with("25%"), "The expression lists the exact source keys and binding weights on both parts");
+ aim(expression_binding_tile(1)); pointer.tracked.trigger = 1; input.send();
+ aim(expression_binding_tile(0)); pointer.tracked.trigger = 0; input.send();
+ check(view().expressions.inspecting_bindings && doc.copy_scene().encode() == accepted_project,
+       "An off-card release keeps the expression preview and original editing target");
+ click(expression_binding_tile(1));
+ auto linked_scene = accepted;
+ linked_scene.select(linked_part);
+ check(view().page == Page::Shapes && view().object_nodes.object == linked_part && view().object_nodes.active == 0 &&
+       !doc.frame().state->expressions && view().undo == depth && doc.copy_scene().encode() == linked_scene.encode(),
+       "Following a bound key focuses its native part without committing the preview or adding History");
+ click(shape_expressions_tile); expressions_ready();
+ click(asset_tray_back_tile);
+ check(view().page == Page::Shapes && view().object_nodes.object == linked_part && view().object_nodes.active == 0,
+       "Cancelling Expressions returns to the originating shape key");
+ click(shape_expressions_tile); expressions_ready();
+ pick_expression("Soft smile 6"); click(expression_bindings_tile);
+ click(expression_binding_tile(0));
+ check(view().page == Page::Shapes && view().object_nodes.object == base_part && view().undo == depth &&
+       doc.copy_scene().encode() == accepted_project, "A binding on another part returns to the exact original authored mesh");
+ click(shape_expressions_tile); expressions_ready();
+ pick_expression("Soft smile 6"); click(expression_weight_tile); expressions_ready();
  click(expression_reset_tile); expressions_ready();
  check(!view().expressions.has_weights, "Reset clears the staged expression mix");
  click(expression_weight_tile); expressions_ready();

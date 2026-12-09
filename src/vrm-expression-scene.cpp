@@ -7,6 +7,7 @@
 #include "vrm-painted.hpp"
 #include "vrm1-normal-authority.hpp"
 #include "vrm1-metadata.hpp"
+#include <algorithm>
 #include <set>
 #include <limits>
 namespace dome {
@@ -22,6 +23,36 @@ std::shared_ptr<const SourceNodePlacement> placement(const Scene &s,const Sculpt
  result->validate();const auto path=s.group_path(o.group);
  if(std::none_of(path.begin(),path.end(),[&](const auto &g){return g.id==result->source_instance;}))
   throw std::invalid_argument("VRM expression source-instance root is not live in its owning path");
+ return result;
+}
+bool belongs_to_expression_avatar(const Scene &scene, const SculptObject &object,
+                                  const SourceNodePlacement &owner) {
+ if (!object.appearance) return false;
+ std::shared_ptr<const SourceNodePlacement> candidate;
+ for (const auto &group : scene.group_path(object.group))
+  if (group.source_placement) candidate = group.source_placement;
+ if (!candidate || candidate->model != owner.model || candidate->source_instance != owner.source_instance) return false;
+ (void)placement(scene, object);
+ return true;
+}
+std::vector<std::optional<uint32_t>> expression_source_targets(const SculptObject &object) {
+ if (!object.deformation || !object.deformation->morphs) return {};
+ const auto count = object.deformation->morphs->targets.size();
+ std::vector<std::optional<uint32_t>> result;
+ result.reserve(count);
+ if (object.material_bindings && object.material_bindings->normal_frames) {
+  const auto &frames = *object.material_bindings->normal_frames;
+  if (frames.current_targets.size() != count) throw std::invalid_argument("VRM1 expression morph frame identity is stale");
+  for (const auto id : frames.current_targets) {
+   const auto at = std::ranges::find(frames.targets, id, &FrameTargetIdentity::id);
+   if (at == frames.targets.end()) throw std::invalid_argument("VRM1 expression morph has no actual frame target");
+   result.push_back(at->source_target);
+  }
+ } else {
+  const auto &source = object.appearance->source_morph_targets;
+  if (source.size() != count) throw std::invalid_argument("VRM1 expression requires explicit original morph identities");
+  result.assign(source.begin(), source.end());
+ }
  return result;
 }
 J original(const CreatorSourceModel &model,const std::function<bool()> &cancelled){
@@ -141,11 +172,44 @@ std::vector<Vrm1ExpressionDescription> describe_vrm1_expressions(const Scene &sc
  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("VRM1 expression catalog cancelled");};stop();
  const auto owner=placement(scene,scene.object(object));const auto json=original(*owner->model,cancelled);
  const auto evaluated=evaluate_vrm1_expressions(json,{},cancelled);(void)evaluated;
+ using ShapeTargets = std::vector<Vrm1ExpressionShapeTarget>;
+ std::map<std::pair<uint32_t, uint32_t>, std::shared_ptr<ShapeTargets>> shape_targets;
+ for (const auto &part : scene.objects()) {
+  stop();
+  if (!belongs_to_expression_avatar(scene, part, *owner) || !part.mesh_active || !part.painted || source_is_dormant(part)) continue;
+  const auto targets = expression_source_targets(part);
+  std::set<uint32_t> seen;
+  for (size_t key = 0; key < targets.size(); ++key) {
+   if (!targets[key]) continue;
+   if (!seen.insert(*targets[key]).second)
+    throw std::invalid_argument("VRM1 expression has conflicting original morph identities");
+   auto &matches = shape_targets[{uint32_t(part.appearance->source_node), *targets[key]}];
+   if (!matches) matches = std::make_shared<ShapeTargets>();
+   matches->push_back({part.id, key});
+  }
+ }
  std::vector<Vrm1ExpressionDescription> result;
  const auto definitions=json.at("extensions").at("VRMC_vrm").value("expressions",J::object());
  for(bool custom:{false,true}){
   const auto table=definitions.value(custom?"custom":"preset",J::object());
-  for(const auto &entry:table.items()){stop();result.push_back({entry.key(),custom,entry.value().value("isBinary",false)});}
+  for (const auto &entry : table.items()) {
+   stop();
+   Vrm1ExpressionDescription description{entry.key(), custom, entry.value().value("isBinary", false), {}, 0};
+   if (const auto binds = entry.value().find("morphTargetBinds"); binds != entry.value().end() && !binds->empty()) {
+    auto bindings = std::make_shared<std::vector<Vrm1ExpressionMorphBinding>>();
+    bindings->reserve(binds->size());
+    for (const auto &bind : *binds) {
+     stop();
+     const auto node = bind.at("node").get<uint32_t>(), target = bind.at("index").get<uint32_t>();
+     const auto found = shape_targets.find({node, target});
+     const auto matched = found == shape_targets.end() ? nullptr : found->second;
+     bindings->push_back({node, target, bind.at("weight").get<float>(), description.morph_rows, matched});
+     description.morph_rows += matched ? matched->size() : 1;
+    }
+    description.morph_bindings = std::move(bindings);
+   }
+   result.push_back(std::move(description));
+  }
  }
  stop();return result;
 }
@@ -169,12 +233,7 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
  Scene result=baseline.snapshot();
  std::set<uint32_t> driven_nodes;
  for(const auto &entry:baseline.objects()){
-  stop();if(!entry.appearance)continue;
-  // Numerical instance IDs alone never authorize edits to another model.
-  const auto path=baseline.group_path(entry.group);std::shared_ptr<const SourceNodePlacement> candidate;
-  for(const auto &g:path)if(g.source_placement)candidate=g.source_placement;
-  if(!candidate||candidate->model!=owner->model||candidate->source_instance!=owner->source_instance)continue;
-  const auto authenticated=placement(baseline,entry);(void)authenticated;
+  stop();if(!belongs_to_expression_avatar(baseline, entry, *owner))continue;
   auto &current=result.object(entry.id);const auto &a=*entry.appearance;
   if(!entry.mesh_active||!entry.painted||source_is_dormant(entry))throw std::invalid_argument("Static VRM1 expression needs live source geometry");
   if(entry.locked&&!gaze_only)throw std::invalid_argument("Static VRM1 expression cannot edit a locked linked source part");
@@ -183,12 +242,8 @@ static Scene expression_pose(const Scene &baseline,uint64_t object,
   if(entry.deformation&&entry.deformation->morphs){
    auto deformation=std::make_shared<DeformationState>(*entry.deformation);const size_t n=deformation->morphs->targets.size();
    auto &values=deformation->morph_weights;if(values.empty())values.resize(n);
-   for(size_t t=0;t<n;++t){stop();std::optional<uint32_t> source;
-    if(entry.material_bindings&&entry.material_bindings->normal_frames){const auto &frames=*entry.material_bindings->normal_frames;
-     if(frames.current_targets.size()!=n)throw std::invalid_argument("VRM1 expression morph frame identity is stale");
-     const auto at=std::find_if(frames.targets.begin(),frames.targets.end(),[&](const auto &q){return q.id==frames.current_targets[t];});
-     if(at==frames.targets.end())throw std::invalid_argument("VRM1 expression morph has no actual frame target");source=at->source_target;
-    }else{if(a.source_morph_targets.size()!=n)throw std::invalid_argument("VRM1 expression requires explicit original morph identities");source=a.source_morph_targets[t];}
+   const auto targets = expression_source_targets(entry);
+   for(size_t t=0;t<n;++t){stop();const auto source = targets[t];
     if(!source)continue; // Native-only authored targets retain their current weight.
     if(!seen.insert(*source).second)throw std::invalid_argument("VRM1 expression has conflicting original morph identities");
     const auto at=evaluated.morphs.find({source_key,*source});

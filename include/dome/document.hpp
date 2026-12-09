@@ -1104,6 +1104,8 @@ private:
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
   void update_spatial_expressions_locked();
+  void open_spatial_expressions_locked();
+  void follow_spatial_expression_binding_locked(Vrm1ExpressionShapeTarget);
   void update_spatial_creator_locked();
   void open_spatial_avatar_editor_locked(SpatialCommand, size_t pointer, const CanvasTransform &head);
   void texture_face_aim_locked(CanvasTransform, double time);
