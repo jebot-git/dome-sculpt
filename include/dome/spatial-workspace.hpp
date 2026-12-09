@@ -22,7 +22,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
-                  MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions };
+                  MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -1003,6 +1003,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::IsotropicRemesh: return "Isotropic remesh";
   case Edit::PlaneCut: return "Plane cut";
   case Edit::Retopology: return "Apply retopology";
+  case Edit::PolygonApply: return "Apply polygons";
   case Edit::PaintWeights: return "Paint skin weights";
   case Edit::EditUvs: return "Edit UVs";
   case Edit::Ungroup: return "Ungroup";

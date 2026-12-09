@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions };
+enum class AuthoringWork { None, Delete, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -2916,11 +2916,43 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
        doc.frame().state->workspace->draft == polygon_context && doc.frame().state->polygon->topology->encode() == extruded,
        "Cancelling the polygon distance control returns to the same draft and Functions tray");
- command("Apply polygons"); polygon_ready();
+ const auto original_time = std::filesystem::last_write_time(project);
+ const auto rejected_copy = directory / "cancelled-polygon.dsculpt";
+ std::future<void> rejected_save;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PolygonApply);
+   command("Apply polygons"); hold.wait_for_worker();
+   const auto state = doc.frame().state;
+   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+         state->workspace->draft == polygon_context && state->can_save_after_asset,
+         "Polygon Apply keeps the mounted Functions tray open with ordered Save");
+   click(slot(2));
+   rejected_save = doc.save_async(rejected_copy);
+   click(slot(3));
+   check(!doc.frame().state->can_save_after_asset, "Cancelling polygon Apply disarms its Save control");
+ }
+ check(doc.wait_polygon() && rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_copy) &&
+       std::filesystem::last_write_time(project) == original_time && Scene::load(project).encode() == original,
+       "An ordered Save behind cancelled polygons leaves the existing project file untouched");
+ check(doc.frame().state->workspace && !doc.frame().state->workspace->functions_work &&
+       doc.frame().state->polygon->topology->encode() == extruded && doc.copy_scene().encode() == original,
+       "Cancel work restores the mounted polygon draft exactly for retry");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PolygonApply);
+   command("Apply polygons"); hold.wait_for_worker();
+   click(slot(2));
+   check(Scene::load(project).encode() == original, "Queued polygon Save waits for the accepted topology");
+ }
+ polygon_ready();
  const auto applied = doc.copy_scene().encode();
- check(!doc.frame().state->polygon && applied != original && doc.copy_scene().active().polygon->topology.faces().size() == 10,
-       "Apply from the tray publishes the accepted topology as one scene edit");
- open(); click(tab(1)); command("Edit polygons");
+ const auto finished_polygon = doc.frame().state;
+ check(!finished_polygon->polygon && applied != original && doc.copy_scene().active().polygon->topology.faces().size() == 10 &&
+       finished_polygon->workspace && finished_polygon->workspace->draft == DraftContext{} &&
+       finished_polygon->workspace->previous_edit == Edit::PolygonApply && tile_named("Save project").second.enabled,
+       "Apply publishes one named edit and restores the ordinary Functions controls");
+ doc.save_async(directory / "polygon-save-barrier.dsculpt").get();
+ check(Scene::load(project).encode() == applied, "Mounted Save writes the exact accepted polygon archive");
+ input.send(); command("Edit polygons");
  check(doc.frame().state->controls.parameter == VrParameter::PolygonConversion &&
        doc.frame().state->controls.value[0] == 0 && doc.frame().state->controls.maximum == 2,
        "Reopening a retained source through the tray gives the existing Cancel-default conversion choice");
@@ -2930,6 +2962,12 @@ void topology_trays(const std::filesystem::path &directory) {
        "The controller that opened the conversion control can confirm its safe default");
  doc.cancel_spatial_menu();
  check(doc.undo() && doc.copy_scene().encode() == original, "One document Undo restores the original paint and hidden sculpt source");
+ open(); click(tab(1)); command("Edit polygons"); polygon_ready();
+ open(); click(tab(1)); command("Discard draft");
+ check(!doc.frame().state->polygon && doc.frame().state->workspace &&
+       doc.frame().state->workspace->draft == DraftContext{} && doc.copy_scene().encode() == original,
+       "Discard keeps Functions mounted on the exact accepted scene");
+ input.send(); click(close_tab); input.send();
  open(); click(tab(1)); command("Edit polygons"); polygon_ready();
  open(); click(tab(3)); doc.end_polygon(false);
  check(!doc.frame().state->workspace && doc.frame().state->workspace_release,
@@ -4844,6 +4882,17 @@ extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, boo
 extern "C" void wrap_layer_properties(Volume *volume, uint64_t id, std::string name, bool visible, bool locked, float opacity) {
  pause_authoring_worker(AuthoringWork::Properties);
  real_layer_properties(volume, id, std::move(name), visible, locked, opacity);
+}
+void real_adopt_polygon(Scene &, uint64_t, const PolygonMesh &, std::shared_ptr<const PolygonColorField>,
+                        const Scene &, bool, const std::function<bool()> &)
+    asm("__real__ZN4dome18adopt_polygon_editERNS_5SceneEmRKNS_11PolygonMeshESt10shared_ptrIKNS_17PolygonColorFieldEERKS0_bRKSt8functionIFbvEE");
+void wrap_adopt_polygon(Scene &, uint64_t, const PolygonMesh &, std::shared_ptr<const PolygonColorField>,
+                        const Scene &, bool, const std::function<bool()> &)
+    asm("__wrap__ZN4dome18adopt_polygon_editERNS_5SceneEmRKNS_11PolygonMeshESt10shared_ptrIKNS_17PolygonColorFieldEERKS0_bRKSt8functionIFbvEE");
+void wrap_adopt_polygon(Scene &scene, uint64_t id, const PolygonMesh &mesh, std::shared_ptr<const PolygonColorField> colors,
+                        const Scene &source, bool convert, const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::PolygonApply);
+ real_adopt_polygon(scene, id, mesh, std::move(colors), source, convert, cancelled);
 }
 extern "C" uint64_t real_publish_retopology(Scene &, const RetopoMesh &, uint64_t, CanvasTransform, const std::function<bool()> &)
     asm("__real__ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE");

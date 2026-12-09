@@ -1012,7 +1012,8 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
   auto work=asset_status();state_.can_cancel_asset=state_.asset_busy && work.cancellable;
   state_.can_cancel_asset|=projection_load_&&!projection_load_->done.load()&&!projection_load_->cancelled.load();
   const auto asset=asset_work_.load();
-  state_.can_save_after_asset=state_.asset_busy&&asset&&asset->accepted_scene&&!asset->cancelled.load();
+  const bool polygon_save = polygon_accepting_ && polygon_accept_ && polygon_accept_->work == asset;
+  state_.can_save_after_asset=state_.asset_busy&&asset&&(asset->accepted_scene||polygon_save)&&!asset->cancelled.load();
   state_.pending_exports=0;
   for(const auto &export_work:exports_)if(export_work) {
     ++state_.pending_exports;
@@ -2946,7 +2947,7 @@ std::future<void> Document::save_async(const std::filesystem::path &path) {
     if (capture_asset()) return result;
     if(polygon_accepting_.load()&&polygon_accept_) {
       FileJob job{};job.path=path;job.adopt_path=true;job.completion=completion;
-      job.polygon_capture=polygon_accept_;job.generation=polygon_accept_->source.generation;
+      job.polygon_capture=polygon_accept_;job.generation=polygon_accept_->source.generation;job.operation_label="Save";
       std::lock_guard file_lock(file_mutex_);if(files_.size()>=8)throw std::runtime_error("File work queue is full");
       files_.push_back(std::move(job));file_changed_.notify_one();return result;
     }
@@ -3048,18 +3049,24 @@ std::filesystem::path Document::file_destination_locked(bool export_mesh, AssetE
 }
 std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportFormat format) {
   auto token=asset_work_.load();
-  const bool accepted=state_.asset_busy&&token&&token->accepted_scene;
+  const bool polygon_save = polygon_accepting_ && polygon_accept_ && polygon_accept_->work == token;
+  const bool accepted=state_.asset_busy&&token&&(token->accepted_scene||polygon_save)&&!token->cancelled.load();
   if (state_.asset_busy&&(!accepted||export_mesh))
     throw std::logic_error("Wait for mesh/UV preparation before saving or exporting");
   auto path = file_destination_locked(export_mesh, format);
   const bool create_parent = path_.empty();
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
-    job.asset_capture=std::move(token);job.generation=state_.generation;
+    if (polygon_save) {
+      job.polygon_capture = polygon_accept_;
+      job.operation_label = "Save";
+    }
+    else job.asset_capture = token;
+    job.generation=state_.generation;
     std::lock_guard lock(file_mutex_);
     if(files_.size()>=8)throw std::runtime_error("File work queue is full");
     files_.push_back(std::move(job));
-    files_.back().asset_capture->save_requested.store(true);
+    token->save_requested.store(true);
     file_changed_.notify_one();return {};
   }
   FileJob job{scene_.snapshot(),path,state_.revision,state_.generation,content_,export_mesh};

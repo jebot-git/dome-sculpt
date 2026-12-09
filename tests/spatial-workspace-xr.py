@@ -589,7 +589,7 @@ samples = {
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
-    'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
+    'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 51, 55, 59, 62, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
@@ -628,7 +628,10 @@ for eye in ('0', '1'):
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
     # Draft geometry can change while the composition layer displays the same controls.
     if polygon_tools:
-        frames_to_compare = (6, 13, 29, 36, 39, 46, 65)
+        frames_to_compare = (6, 13, 29, 36, 39, 46, 55, 59, 65)
+        images = state['workspace_images']
+        # Saving can move the saved-state marker between the two History views.
+        assert images['55'][eye]['backing_pixels'] == images['62'][eye]['backing_pixels'] != images['59'][eye]['backing_pixels']
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 55)
         images = state['workspace_images']

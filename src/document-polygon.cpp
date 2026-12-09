@@ -63,6 +63,14 @@ AffineVector local_plane_normal(const AffineTransform &world,Vec3 world_normal) 
   for(auto &v:out)v/=length;
   return out;
 }
+void return_polygon_functions(EditorState &state, uint64_t session) {
+  using namespace spatial_workspace;
+  auto &view = state.workspace;
+  if (!view || view->page != Page::Functions || view->draft != DraftContext{Draft::Polygon, session}) return;
+  view->draft = {};
+  view->hover.fill(-1);
+  state.workspace_release = true;
+}
 } // namespace
 bool Document::polygon_source_matches_locked() const {
   if (!polygon_initial_ || !state_.polygon)
@@ -422,6 +430,7 @@ void Document::end_polygon_locked(bool accept) {
   if (!state_.polygon)
     return;
   if (!accept) {
+    return_polygon_functions(state_, polygon_session_.load());
     cancel_polygon_locked();
     state_.error.clear();
     publish_locked(false, false);
@@ -815,7 +824,7 @@ void Document::polygon_loop() {
         state_.polygon = view;
         if (global_change) {
           scene_ = std::move(*prepared);
-          record_locked({{}, transaction.before(), scene_});
+          record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::PolygonApply});
           bind_locked();
         }
         const bool end_held = token->held_pose && state_.object_grabbing &&
@@ -825,6 +834,7 @@ void Document::polygon_loop() {
           held_affine_.reset();desktop_ = false;
           object_navigation_.reset();
         }
+        return_polygon_functions(state_, job.session);
         transaction.finish_polygon(global_change && view->changed);
         state_.error.clear();
         state_.message = std::move(completion_message);

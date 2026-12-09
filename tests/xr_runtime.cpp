@@ -340,7 +340,7 @@ bool workspace_open_at(unsigned step) {
       (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
-      (polygon_tools_fixture() && (step == 26 || step == 54)) ||
+      (polygon_tools_fixture() && step == 26) ||
       (retopo_tools_fixture() && step == 32) ||
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
       (cut_tray_fixture() && step == 68);
@@ -960,14 +960,18 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (polygon_tools_fixture()) {
     switch (frame) {
-    case 12: case 44: case 57: return {{.308f, .22f}}; // Functions
+    case 12: case 44: case 64: return {{.308f, .22f}}; // Functions
     case 16: return {{.74f, .70f}};    // Edit polygons
     case 30: return {{.18f, .621f}};   // Extrude the selected face
     case 34: return {{.694f, .22f}};   // History
     case 38: return {{.18f, .525f}};   // Undo
     case 40: return {{.82f, .525f}};   // Redo
     case 47: return {{.82f, .375f}};   // Apply polygons
-    case 60: return {{.26f, .55f}};    // Save
+    case 50: return {{.26f, .55f}};    // Save on the same mounted tray
+    case 54: return {{.694f, .22f}};   // Document History
+    case 58: return {{.18f, .525f}};   // Undo the accepted edit
+    case 61: return {{.82f, .525f}};   // Redo the accepted edit
+    case 67: return {{.26f, .55f}};    // Save after Redo
     default: return {};
     }
   }
@@ -1684,7 +1688,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 38 || frame == 53 || frame == 62 || frame == 67
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
-        frame == 43 || frame == 46 || frame == 55 || frame == 65
+        frame == 43 || frame == 46 || frame == 51 || frame == 55 || frame == 59 || frame == 62 || frame == 65
       : retopo_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
         frame == 46 || frame == 50 || frame == 61 || frame == 69

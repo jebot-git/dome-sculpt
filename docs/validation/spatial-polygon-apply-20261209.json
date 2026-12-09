@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "d8177c9d395a9f19038dc243b45eed3f6ef28f01",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "f1be21f755e28b734cfefb5a8cfbdf59930d51985093708a616b09b77873f0da",
+  "native": {
+    "test": "spatial-topology-trays",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 78,
+    "coverage": "Pause the polygon adoption worker after mounted Apply. Queue ordinary Save from the mounted tray, cancel the worker, and verify that the original file and exact polygon draft are preserved. Retry with Save queued again. The file stays unchanged until acceptance and then contains the accepted ten-face scene. Functions returns to the ordinary controls with a named History entry. Discard preserves the accepted source and keeps Functions mounted. A retired draft History still consumes held input before document history can take it.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 78,
+      "instrumented_sources": ["src/document.cpp", "src/document-polygon.cpp", "src/document-worker-errors.cpp", "src/document-transaction.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "12 process-exit allocations totaling 376436 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-polygon-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "frames_ended_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "Select and extrude a face, undo and redo in draft History, and Apply. Use Save on the same controller tray without remounting. Verify document Undo and Redo on both eye images and Save after Redo. Reopen the result and check all ten faces and exact original sculpt, mask, paint and topology in the source archive.",
+    "baseline_countercheck": "With the preceding Release application and the same UHD controller script, Apply closes the mounted tray and the Save controls never write the original project path.",
+    "cross_device_saved_project_sha256": "01af5ae3b9f29e4b918cde1efafd6dbd591e185d40abf2d905324c8d44373e6a"
+  },
+  "release_regression": {"device": "Intel Arc A770", "passed": 49, "synthetic_openxr_passed": 10},
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for polygon editing and ordered Save"]
+}

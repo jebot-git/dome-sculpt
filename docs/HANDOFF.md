@@ -124,6 +124,13 @@ Apply or Discard. History follows the active draft. Scene Selection and
 Nodes become available again after the draft closes. Opening or dismissing
 a tray preserves the draft. The panel draws above scene guides in XR, and
 the pointing ray remains visible over the controls.
+**Apply polygons** keeps Functions mounted while the worker accepts the
+polygon draft. **Save when ready** queues a write for that exact result.
+**Cancel work** keeps the draft open and cancels its pending Save. Apply
+returns to the document controls and adds **Apply polygons** to History.
+**Discard draft** also returns to Functions with the accepted scene intact.
+[Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
+
 **Apply patch** keeps Functions mounted while the worker accepts the
 retopology draft. **Save when ready** queues a native Save behind that
 specific patch. **Cancel work** keeps the draft open with its topology intact.

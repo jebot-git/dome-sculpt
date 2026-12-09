@@ -317,6 +317,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (view.functions_work) {
       const bool applying_uvs = s.uv && s.uv->committing;
       const auto status = s.message.empty() ? (view.draft.kind == Draft::Retopology ? "Applying retopology" :
+          view.draft.kind == Draft::Polygon ? "Applying polygons" :
           applying_uvs ? "Transferring UV paint" : "Painting skin weights") : s.message;
       text(320*unit_, 211*unit_, status, fg, 574*unit_);
       if (!applying_uvs) {

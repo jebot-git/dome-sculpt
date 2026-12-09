@@ -4869,6 +4869,12 @@ waits for the rendered draft controls through Face, Undo, Redo and Apply,
 then verifies the actual native patch and retained painted source on disk.
 [Controller authoring and Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
+Functions also stays mounted while polygon Apply runs. Ordered Save binds
+to that polygon worker's accepted result. Cancel work keeps the exact draft
+and leaves its queued Save unwritten. Apply and Discard return directly to
+the document controls. History names the accepted edit **Apply polygons**.
+[Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
+
 After **Functions → Edit UVs → Apply**, the mounted Functions tray offers
 ordered Save and Cancel work during the UV paint transfer. Cancellation
 returns the draft to its editor. A successful transfer updates the tray in

@@ -276,6 +276,7 @@ void Document::update_spatial_functions_locked() {
   view.cut_available = view.draft.kind == Draft::None && command_enabled_locked(Command::CutBegin);
   view.cut_committing = state_.cut && state_.cut->committing;
   view.functions_work = state_.asset_busy && ((state_.retopology && state_.retopology->committing) ||
+      (state_.polygon && state_.polygon->committing) ||
       spatial_weight_work_locked() || spatial_uv_work_locked());
   view.function_count = 0;
   if (view.functions_work) return;
@@ -293,8 +294,8 @@ void Document::update_spatial_functions_locked() {
     const bool selected = state_.polygon->selection && !state_.polygon->selection->ids.empty();
     const bool faces = selected && state_.polygon->selection->mode == PolygonSelectionMode::Face;
     const bool edges = selected && state_.polygon->selection->mode == PolygonSelectionMode::Edge;
-    add("Apply polygons", Command::PolygonApply, true);
-    add("Discard draft", Command::PolygonCancel, true);
+    add("Apply polygons", Command::PolygonApply);
+    add("Discard draft", Command::PolygonCancel);
     add("Subdivide edges", Command::PolygonCutEdges, false, edges);
     add("Delete faces", Command::PolygonDelete, false, faces);
     add("Flip faces", Command::PolygonFlip, false, faces);
@@ -1867,7 +1868,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
        (view->functions_work &&
-        (uv_work || pending_weights || (state_.retopology && state_.retopology->committing))) ||
+        (uv_work || pending_weights || (state_.retopology && state_.retopology->committing) ||
+         (state_.polygon && state_.polygon->committing))) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
