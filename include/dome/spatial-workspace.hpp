@@ -735,7 +735,8 @@ inline bool object_nodes_page(Page page) {
 }
 inline bool node_document_page(Page page) { return page == Page::Nodes || object_nodes_page(page); }
 inline bool workspace_document_controls(const View &view) {
-  return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint);
+  return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint) ||
+      (view.page == Page::History && view.draft.kind == Draft::None);
 }
 inline const detail::SpatialText *workspace_keyboard(const View &view) {
   if (view.page == Page::Files && !view.files.importing && view.files.save_as &&
@@ -759,6 +760,7 @@ inline bool tab_enabled(const View &view, Page page) {
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
+inline constexpr Tile history_save_tile{.025f, .03f, .22f, .09f};
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
@@ -1590,6 +1592,8 @@ inline int hit(const View &view, float u, float v) {
       if (projection_page_tile(true).contains(u, v)) return object_node_next;
     }
   }
+  if (page == Page::History && view.document_enabled[2] && history_save_tile.contains(u, v))
+    return node_document_first + 2;
   if (page == Page::History && view.draft.kind == Draft::None && view.history.branch_count) {
     if (history_branches_tab.contains(u, v)) return history_branches_hit;
     if (view.history.show_branches && !view.history.open_branch) {

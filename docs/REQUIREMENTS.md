@@ -22,6 +22,10 @@ graph operation and pending Save intact.
 Mounted Tools opens the named layer stack for the active sculpt object or
 painted field. A layer card can hand its exact target to the mounted brush.
 [Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
+Mounted History follows the active card across page boundaries. It can save
+the current document while browsing archived states and hands the restored
+active object and selection back to Nodes.
+[History review evidence](validation/spatial-history-review-20261209.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

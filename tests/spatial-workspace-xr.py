@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
-    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership else frames
+    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight else frames
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frame_limit), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
@@ -598,7 +598,7 @@ if shape_nodes:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
-    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames'))
+    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'shape_weight_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -615,6 +615,8 @@ elif layer_detail:
     assert state['layer_detail_result_ready'] and state['layer_detail_save_ready']
 elif material_membership:
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
+elif shape_weight:
+    assert all(state[f'shape_weight_{step}'] for step in ('undo_ready', 'undone', 'redo_ready', 'redone'))
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary

@@ -18,7 +18,7 @@ workflow on the GPU Release candidate before the next live headset test. The
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md) cover both
 controllers, graph edits, cancellation and save/reopen.
 
-The current oneAPI Release passed 92 selected checks on Arc A770 across the
+The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
 include 46 hardware-rendered synthetic OpenXR cases. Both remesh routes now
 wait for the rendered result controls with a limit based on elapsed time. The
@@ -28,11 +28,11 @@ project workflow and remesh saved byte-identical projects on Arc A770 and UHD
 
 A continuous OpenXR test opens a painted project, uses Nodes and History,
 and saves it from Nodes. It then creates a clay starter, adds an object, and
-selects the sphere from Selection. Nodes edits its placement, checks Undo
-and Redo, and saves the untitled project to recovery. Open and New both
+selects the sphere from Selection. Nodes edits its placement and checks Undo
+and Redo. History saves the untitled project to recovery. Open and New both
 continue in Nodes on the same controller. The test reopens the saved archive
 and checks the active object and both placements.
-[Continuous controller session](validation/spatial-continuous-project-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
+[Continuous controller session](validation/spatial-continuous-project-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json) · [Mounted History Save](validation/spatial-history-review-20261209.json)
 
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
@@ -140,7 +140,14 @@ retained states. The cards identify sculpt and paint strokes, node edits,
 other scene edits, and the saved state. Press a card and release over it to
 jump to that state. It publishes the destination as one transaction across
 scene, sculpt and paint edits. Releasing off the card, tracking loss, or a scene
-change cancels the pending choice. Editing from an earlier state clears the
+change cancels the pending choice. **Show current** returns to the page
+with the active card. **Save current** writes the live project through the
+ordered file worker even while browsing a branch. Press and release on Save
+to confirm. When Undo, Redo or a branch restore changes the active object,
+returning to Nodes focuses its card and keeps the restored selection.
+[History review evidence](validation/spatial-history-review-20261209.json)
+
+Editing from an earlier state clears the
 adjacent Redo chain and adds the discarded path to **Branches**. Its card
 identifies the tip, fork, last edit and saved status. Select the card to
 restore the tip or choose **Browse** to page through the abandoned edits.

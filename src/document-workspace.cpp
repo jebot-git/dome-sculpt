@@ -48,7 +48,7 @@ std::optional<SpatialCommand> history_button(const SpatialFrame &frame, const st
 bool workspace_history_available(const spatial_workspace::View &view) {
   using namespace spatial_workspace;
   if (view.page == Page::History)
-    return !view.history.show_branches && !view.history.open_branch && !view.history.press;
+    return !view.history.show_branches && !view.history.open_branch && !view.history.press && !view.document_press;
   const bool authoring = workspace_document_controls(view) || view.page == Page::Tools ||
       view.page == Page::Functions || view.page == Page::Selection;
   return authoring && !view.graph.link && !view.graph.card_press && !view.graph.values && !view.document_press &&
@@ -607,7 +607,7 @@ void Document::update_spatial_history_locked() {
   const auto total = view.undo + view.redo + 1;
   timeline.pages = (total + history_page_size - 1) / history_page_size;
   if (timeline.page == history_follow_current)
-    timeline.page = (view.undo ? view.undo - 1 : 0) / history_page_size;
+    timeline.page = view.undo / history_page_size;
   timeline.page = std::min(timeline.page, timeline.pages - 1);
   const auto start = timeline.page * history_page_size;
   timeline.count = std::min(history_page_size, total - start);

@@ -450,7 +450,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 48: case 49: return {{.50f, .927f}};  // Review again
     case 52: case 53: return {{.74f, .78f}};   // Confirm project open
     case 163: return {{.889f, .22f}};        // Nodes from Selection
-    case 196: case 197: return {{.85f, .664f}}; // Save recovery for the untitled project
+    case 191: return {{.694f, .22f}};        // History after Redo
+    case 196: case 197: return {{.135f, .075f}}; // Save recovery directly from History
     case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
     case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     case 136: return {{.50f, .145f}};         // Add sculpt from Nodes
@@ -611,8 +612,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 66: return {{.86f, .388f}};                   // Browse
     case 68: case 69: return {{.18f, .694f}};          // Restore just the duplicate checkpoint
     case 78: return {{.26f, .55f}};                    // Lock the restored selection
-    case 85: return {{.308f, .22f}};                  // Functions
-    case 88: return {{.26f, .55f}};                    // Save
+    case 85: return {{.694f, .22f}};                   // History
+    case 88: case 89: return {{.135f, .075f}};         // Save the current document from History
     default: return {};
     }
   }
@@ -1645,7 +1646,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
+  if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
        material_membership_fixture() || mounted_projection_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
@@ -1659,6 +1660,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         }
       return label >= 10 && backing_pixels() > 1000;
     };
+    if (shape_weight_fixture() && frame == 62 && tray_label_visible(.13f, .416f))
+      report["shape_weight_undo_ready"] = true;
+    if (shape_weight_fixture() && frame == 66 && tray_label_visible(.35f, .416f))
+      report["shape_weight_redo_ready"] = true;
     if (retopo_tools_fixture()) for (const auto &[step, u, v] : retopo_tray_gates) {
       if (frame == step && tray_label_visible(u, v)) {
         retopo_tray_ready = frame;
@@ -1910,6 +1915,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           : node_drag_fixture() ? "node_drag_body" : numeric_preview ? "node_values_body" : "history_body";
       auto &body = report[key][std::to_string(frame)][std::to_string(s->eye)];
       body = {{"mask", body_mask}, {"pixels", body_pixels}};
+      if (shape_weight_fixture() && (frame == 66 || frame == 71)) {
+        const auto expected = frame == 66 ? "26" : "47";
+        const auto &poses = report[key];
+        if (poses.contains(expected) && poses.at(std::to_string(frame)) == poses.at(expected))
+          report[frame == 66 ? "shape_weight_undone" : "shape_weight_redone"] = true;
+      }
       if (numeric_preview && body_pixels) {
         body["x"] = double(body_x) / body_pixels;
         body["y"] = double(body_y) / body_pixels;
@@ -2206,7 +2217,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   const bool retopo_complete = getenv("DOME_XR_FIXTURE_RETOPO_EXIT_AFTER_RESUME") &&
       !retopo_mode().empty() && retopo_stage() >= 72;
   const bool workspace_complete = ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
-                                    layer_detail_fixture()) && frame >= 84) ||
+                                    layer_detail_fixture() || shape_weight_fixture()) && frame >= 84) ||
                                   (material_membership_fixture() && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
   if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || workspace_complete) && menu_completion_event < 2) {
@@ -2359,6 +2370,10 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       !report.value("material_membership_result_ready", false);
   const bool wait_mounted_projection = mounted_projection_fixture() && frame == 66 &&
       !report.value("mounted_projection_result_ready", false);
+  const bool wait_shape_weight = shape_weight_fixture() && (
+      (frame == 62 && !report.value("shape_weight_undo_ready", false)) ||
+      (frame == 66 && (!report.value("shape_weight_undone", false) || !report.value("shape_weight_redo_ready", false))) ||
+      (frame == 71 && !report.value("shape_weight_redone", false)));
   const bool wait_cut_tray = cut_tray_fixture() && (
       (frame == 20 && !report.value("cut_tray_source_ready", false)) ||
       (frame == 30 && !report.value("cut_tray_preview_ready", false)) ||
@@ -2385,6 +2400,15 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
     count(node_remesh ? "node_remesh_wait_frames" : "remesh_tray_wait_frames");
     if (std::chrono::steady_clock::now() >= deadline) {
       report["remesh_tray_gate_exhausted"] = true;
+      save();
+      return XR_ERROR_RUNTIME_FAILURE;
+    }
+  } else if (wait_shape_weight) {
+    // Keep the trigger released while the draft or history pose publishes.
+    static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    count("shape_weight_wait_frames");
+    if (std::chrono::steady_clock::now() >= deadline) {
+      report["shape_weight_waiting_for"] = frame;
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
@@ -2739,7 +2763,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 72)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
-        (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
+        (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69 || frame == 89)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27 || frame == 31 || frame == 49)) ||
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||

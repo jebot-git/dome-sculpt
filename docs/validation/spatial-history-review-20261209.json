@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-09",
+  "baseline": "d9cd66175bde0dc61739ada0dc56d8f3d8a95f97",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "8751739e8cfa78c19f1f0cdae4b5ae04c6ae3fee8084d0a7c5e2b86f0b20522b",
+  "synthetic_runtime_sha256": "1c87cb9a3e368a06589d3001c0b42db3c0e8d8b8bb05dabdc88dbf348178684d",
+  "arc_a770_release": {
+    "selected_ctest_passed": 59,
+    "hardware_rendered_synthetic_openxr_cases": 30,
+    "coverage": "Project Open and Recovery, Selection, Nodes, document and draft History, authoring trays, exact undo and redo, and Save."
+  },
+  "native_uhd_770": {
+    "spatial-history": 69,
+    "spatial-history-selection": 23,
+    "coverage": "Show current returns to its timeline page without changing the document. Controller Undo follows the active card when the undo depth is exactly six. Release away from Save preserves the file. Saving while browsing a branch keeps that branch visible and writes the live project. Opening Nodes after restoring an archived state focuses its active object and retains the exact multi-selection."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 92,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The history run matched 4 allocations and 72,672 bytes, and the selection run reported no suppression matches."
+  },
+  "openxr": {
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "archive_comparison": "Both renderers wrote the expected projects byte for byte.",
+    "spatial-history-branches-openxr": {
+      "frames_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_image_cycles_per_device": 142,
+      "saved_sha256": "e1f464e036a6f4f25b5a14b9755ae3193554dd6f529ddfa7865c7d12692cd8cc"
+    },
+    "spatial-history-selection-openxr": {
+      "frames_per_device": 96,
+      "stereo_submissions_per_device": 82,
+      "balanced_image_cycles_per_device": 164,
+      "coverage": "Restore both copies from an archived checkpoint, open Nodes on their selection, lock both, return to History and save to the original path.",
+      "saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "spatial-project-tray-openxr": {
+      "frames_per_device": 210,
+      "stereo_submissions_per_device": 179,
+      "balanced_image_cycles_per_device": 358,
+      "coverage": "Open a project, write it back, create a clay starter, add a second object, select the starter, move its node, undo and redo, then write recovery directly from History. Reopen the result and verify both positions and the active object.",
+      "saved_sha256": "fd219b34a2e64469ffbda860a08ec461b6e4d95e075891f4d38c9c711931fcb9"
+    },
+    "spatial-shape-weight-openxr": {
+      "coverage": "The original fixed-frame fixture missed the Arc Undo or Redo result. The revised fixture waits with released input for visible enabled controls and verifies the exact restored poses in both eye buffers before advancing. It passed on Arc A770 and UHD 770."
+    },
+    "baseline_countercheck": "Using the previous Release application and the updated input script on UHD 770, the History selection test reaches its final frame but the original project path is never written."
+  },
+  "remaining_validation": "Physical controller tracking, reach, readability and pacing for the continuous workflow."
+}

@@ -506,6 +506,7 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   // owners were rewound. Reuse its immutable geometry with independent owners.
   auto restored = state->scene->snapshot();
   const auto shape = state->shape;
+  const auto previous_active = scene_.active().id;
   auto selection = std::make_shared<const HistorySelection>(HistorySelection{
       state_.selected_objects, state->selection ? *state->selection : std::vector<uint64_t>{restored.active().id}});
   AuthorityTransition authority(*this);
@@ -519,6 +520,7 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   state_.hierarchy_hover = {-1, -1};
   record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch,
                  .selection = std::move(selection), .shape_selection = HistoryShapeSelection{state_.morph_target, shape}});
+  focus_spatial_history_result_locked(previous_active);
   bind_locked();
   publish_locked(true, false, true, shape);
   transaction.commit();
@@ -1153,7 +1155,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     const bool document_actions = spatial_workspace::workspace_document_controls(view) &&
         view.draft.kind == spatial_workspace::Draft::None && !graph.link && !graph.drag && !graph.move &&
         !graph.values && !graph.card_press && !nodes.press && !nodes.weight_drag && !nodes.delete_review &&
-        !spatial_workspace::workspace_keyboard(view) && spatial_workspace_ready_locked();
+        !view.history.press && !spatial_workspace::workspace_keyboard(view) && spatial_workspace_ready_locked();
     for (size_t i = 0; i < view.document_enabled.size(); ++i)
       view.document_enabled[i] = document_actions && command_enabled_locked(spatial_workspace::node_document_commands[i]);
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();

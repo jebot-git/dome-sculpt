@@ -573,9 +573,21 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
 
 void Document::focus_spatial_history_result_locked(uint64_t previous) {
   auto &view = state_.workspace;
-  if (!view || !node_document_page(view->page)) return;
+  if (!view) return;
   const auto &active = scene_.active();
   auto &graph = view->graph;
+  if (view->page == Page::History && view->draft.kind == Draft::None) {
+    view->history.page = history_follow_current;
+    const bool outside_branch = graph.selected == NodeKey{active.id, false} &&
+        graph.children_of && graph.children_of != active.group;
+    if (active.id != previous || outside_branch || (graph.selected && !exists(scene_, *graph.selected))) {
+      if (graph.children_of && graph.children_of != active.group)
+        graph.children_of = active.group ? std::optional{active.group} : std::nullopt;
+      finish_spatial_node_operation_locked(false);
+    }
+    return;
+  }
+  if (!node_document_page(view->page)) return;
   if (view->page == Page::Nodes) {
     if (!graph.selected) return;
     const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();

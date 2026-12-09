@@ -43,10 +43,13 @@ On a mesh with shape keys, select one key, sculpt it with Tools mounted,
 save and return to its card.
 Select multiple objects by row and by pointing past Selection. Open the active
 node and move or reparent it.
-Inspect the active and saved History states, then undo, redo, save and reopen
-the project. Use the controller Undo and Redo buttons with Tools still
-mounted. Verify that Undo during a held transform or closing the tray
-leaves the scene as it was before the gesture.
+Inspect the active and saved History states, then undo and redo. Use
+**Show current** after paging away and **Save current** while browsing
+an alternate branch. Return to Nodes after restoring a state and verify
+its active card and selection. Reopen the saved project. Use the controller
+Undo and Redo buttons with Tools still mounted. Verify that Undo during a
+held transform or closing the tray leaves the scene as it was before the
+gesture.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal

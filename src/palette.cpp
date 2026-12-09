@@ -987,6 +987,13 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto draft = view.draft.kind != Draft::None;
       const bool ready = !s.retopology || !s.retopology->busy;
       const auto &history = view.history;
+      if (!draft) {
+        tile(history_save_tile, s.project_path.empty() ? "Save recovery" : "Save current",
+             hovered(node_document_first + 2) || (view.document_press && view.document_press->control == 2),
+             !view.document_enabled[2]);
+        const auto status = s.dirty ? "Current unsaved" : s.project_path.empty() ? "" : "Current saved";
+        text(236*unit_, 61*unit_, status, fg, 150*unit_);
+      }
       if (history_switch)
         tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
              hovered(history_branches_hit));
@@ -1038,7 +1045,8 @@ void SpatialPalette::raster(const EditorState &s) {
            view.draft.kind == Draft::Cut ? "Plane cut draft history" : "Retopology draft history", fg);
       rect(170*unit_, 335*unit_, 300*unit_, 3*unit_, accent);
       tile(history_node(0), "Previous", hovered(first_slot), !ready || !s.can_undo);
-      tile(history_node(1), "Current", true);
+      const bool current_page = draft || history.page == view.undo / history_page_size;
+      tile(history_node(1), current_page ? "Current" : "Show current", current_page || hovered(first_slot + 1));
       tile(history_node(2), "Next", hovered(first_slot + 2), !ready || !s.can_redo);
       if (!draft) {
         text(115*unit_, 407*unit_, edit_label(view.previous_edit), fg, 185*unit_);

@@ -4200,6 +4200,10 @@ void history_tray(const std::filesystem::path &directory) {
        view->history.cards[card_index(-6)].edit == Edit::Paint &&
        view->history.cards[card_index(-5)].edit == Edit::Scene,
        "Paging exposes the saved state and real types of older edits without changing the scene");
+ click(history_node(1));
+ check(doc.frame().state->workspace->history.page == 1 && card_index(0) == 1 &&
+       doc.copy_scene().encode() == latest, "Show current returns to its page without changing the document");
+ click(history_page_tile(false));
  const auto revision = doc.frame().state->revision;
  press(card(-7));
  check(doc.copy_scene().encode() == latest, "Pressing a history card preserves the current state until release");
@@ -4211,6 +4215,12 @@ void history_tray(const std::filesystem::path &directory) {
        "Redo to a chosen intermediate state restores both stroke owners and the new paint layer");
  click(history_page_tile(true)); click(card(2));
  check(doc.copy_scene().encode() == latest, "Redo across pages restores the final scene byte for byte");
+ input.f.hands[1].undo = true; input.send();
+ input.f.hands[1].undo = false; input.send();
+ check(doc.frame().state->workspace->undo == 6 && doc.frame().state->workspace->history.page == 1 &&
+       card_index(0) == 0, "Controller Undo keeps the current card visible at the page boundary");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == latest, "Redo returns to the exact latest scene");
 
  click(history_page_tile(false));
  press(card(-7)); input.f.hands[1].tracked.aimValid = false; input.send(); release();
@@ -4254,6 +4264,16 @@ void history_tray(const std::filesystem::path &directory) {
  check(browsed.open_branch == branch.tip && browsed.count == 5 && browsed.cards[0].edit == Edit::Paint &&
        browsed.cards[1].edit == Edit::Sculpt && browsed.cards[4].saved &&
        doc.copy_scene().encode() == prior_restore, "Browse shows the abandoned edits in order without changing the scene");
+ press(history_save_tile); aim(history_branches_tab); release();
+ check(doc.frame().state->dirty && Scene::load(project).encode() == newer,
+       "Releasing away from Save writes neither the current scene nor the browsed branch");
+ click(history_save_tile);
+ const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ while (doc.frame().state->dirty && std::chrono::steady_clock::now() < deadline)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && doc.frame().state->workspace->history.open_branch == branch.tip &&
+       Scene::load(project).encode() == prior_restore,
+       "Save writes the live scene and leaves the abandoned branch open for inspection");
  press(history_card_tile(1)); aim(history_branches_tab); release();
  check(doc.copy_scene().encode() == prior_restore, "Off-card release cancels an intermediate restoration");
  click(history_card_tile(1));
@@ -4769,6 +4789,10 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == copied && selected() == copies &&
        doc.frame().state->active_object == copies.back() && info(doc, first).ghost &&
        view().previous_edit == Edit::RestoreBranch, "Restore recovers the checkpoint geometry, paint, selection and ghosting");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{copies.back(), false} && selected() == copies,
+       "Nodes focuses the restored active copy without changing the restored multiselection");
+ click(tab(size_t(Page::History)));
  click(history_node(0));
  check(doc.copy_scene().encode() == divergent && selected() == divergent_selection,
        "Undo of a restore recovers both members of the divergent selection");
