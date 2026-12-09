@@ -3,6 +3,7 @@
 #include "affine.hpp"
 #include "humanoid-creator.hpp"
 #include "input.hpp"
+#include "object-selection.hpp"
 #include "spatial-text.hpp"
 #include <bitset>
 #include <limits>
@@ -369,6 +370,21 @@ struct NodeActions {
   bool available = false, confirming_delete = false, visible = true, locked = false;
 };
 
+inline constexpr size_t selection_page_size = 6;
+struct SelectionPress {
+  std::array<uint64_t, 4> source{};
+  NodeKey target;
+  size_t pointer;
+  int hit;
+  bool toggle;
+};
+struct SelectionTray {
+  std::array<ObjectHierarchyRow, selection_page_size> rows;
+  std::optional<SelectionPress> press;
+  size_t count = 0, page = 0, pages = 1;
+  bool multi = false, can_select_visible = false, can_clear = false;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -378,6 +394,7 @@ struct View {
   size_t undo = 0, redo = 0;
   Edit previous_edit = Edit::None, next_edit = Edit::None;
   HistoryTimeline history;
+  SelectionTray selection_tray;
   NodeGraph graph;
   ObjectNodeGraph object_nodes;
   ProjectionTray projection;
@@ -430,8 +447,21 @@ inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
-inline constexpr std::array selection{SpatialCommand::SelectionMode, SpatialCommand::SelectionFocus,
-                                      SpatialCommand::ObjectHierarchy};
+enum SelectionControl { SelectDirect, SelectGhost, SelectFloating, SelectMulti, SelectVisible, SelectClear,
+                        selection_control_count };
+inline constexpr Tile selection_control(size_t i) {
+  return {.03f + float(i % 3) * .32f, .298f + float(i / 3) * .079f, .30f, .068f};
+}
+inline constexpr Tile selection_disclosure_tile(size_t i) {
+  return {.03f, .457f + float(i) * .071f, .11f, .063f};
+}
+inline constexpr Tile selection_row_tile(size_t i, bool group) {
+  const auto top = selection_disclosure_tile(i).y;
+  return group ? Tile{.15f, top, .82f, .063f} : Tile{.03f, top, .94f, .063f};
+}
+inline constexpr Tile selection_page_tile(bool next) {
+  return {next ? .72f : .03f, .897f, .25f, .073f};
+}
 inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .18f, .1f}; }
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
 inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+float(i/3)*.123f, .30f, .10f}; }
@@ -464,6 +494,10 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
                      first_slot = node_actions_entry_hit + 1;
+inline constexpr int selection_first_row = first_slot + selection_control_count,
+                     selection_first_disclosure = selection_first_row + int(selection_page_size),
+                     selection_previous = selection_first_disclosure + int(selection_page_size),
+                     selection_next = selection_previous + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -683,7 +717,7 @@ inline size_t action_count(const View &view) {
   switch (view.page) {
   case Page::Tools: return view.tool_count;
   case Page::Functions: return view.function_count;
-  case Page::Selection: return selection.size();
+  case Page::Selection: return 0;
   case Page::History: return 3;
   case Page::Nodes: return 0;
   case Page::Projection: return view.projection.control_count;
@@ -944,6 +978,21 @@ inline int hit(const View &view, float u, float v) {
     }
   }
   if (page == Page::History && view.history.open_branch) return -1;
+  if (page == Page::Selection) {
+    const auto &tray = view.selection_tray;
+    for (int i = 0; i < selection_control_count; ++i) {
+      if ((i == SelectVisible && !tray.can_select_visible) || (i == SelectClear && !tray.can_clear)) continue;
+      if (selection_control(i).contains(u, v)) return first_slot + i;
+    }
+    for (size_t i = 0; i < tray.count; ++i) {
+      const auto group = tray.rows[i].group;
+      if (group && selection_disclosure_tile(i).contains(u, v)) return selection_first_disclosure + int(i);
+      if (selection_row_tile(i, group).contains(u, v)) return selection_first_row + int(i);
+    }
+    if (tray.page && selection_page_tile(false).contains(u, v)) return selection_previous;
+    if (tray.page + 1 < tray.pages && selection_page_tile(true).contains(u, v)) return selection_next;
+    return -1;
+  }
   for (size_t i = 0; i < action_count(view); ++i) {
     const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::Functions ? function_slot(view, i) :
                       page == Page::History ? history_node(i) :

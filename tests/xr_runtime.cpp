@@ -307,6 +307,7 @@ bool creator_tray_fixture() { return workspace_mode() == "creator-tray"; }
 bool node_actions_fixture() { return workspace_mode() == "node-actions"; }
 bool node_names_fixture() { return workspace_mode() == "node-names"; }
 bool node_selection_fixture() { return workspace_mode() == "node-selection"; }
+bool selection_drawer_fixture() { return workspace_mode() == "selection-drawer"; }
 bool node_batch_actions_fixture() { return workspace_mode() == "node-batch-actions"; }
 int avatar_tray_sector() {
   if (frame == 24 || frame == 25) return 0;    // Mesh visibility
@@ -335,6 +336,21 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (selection_drawer_fixture()) {
+    switch (frame) {
+    case 12: return {{.503f, .22f}};           // Selection
+    case 16: case 17: return {{.50f, .56f}};  // Panel A
+    case 20: return {{.18f, .408f}};          // Multi-select
+    case 23: return {{.845f, .932f}};         // Next page
+    case 26: case 27: return {{.50f, .70f}};  // Panel B
+    case 33: return {{.887f, .22f}};          // Nodes
+    case 36: return {{.18f, .145f}};          // Follow the shared selection
+    case 39: return {{.18f, .318f}};          // Group selected
+    case 43: return {{.308f, .22f}};          // Functions
+    case 46: return {{.26f, .55f}};           // Save
+    default: return {};
+    }
+  }
   if (history_selection_fixture()) {
     switch (frame) {
     case 12: case 53: case 72: return {{.887f, .22f}}; // Nodes
@@ -989,7 +1005,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() ||
-        node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() ||
+        node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -1259,6 +1275,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : history_selection_fixture()
       ? frame == 6 || frame == 13 || frame == 22 || frame == 25 || frame == 48 ||
         frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86
+      : selection_drawer_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 ||
+        frame == 29 || frame == 34 || frame == 38 || frame == 41 || frame == 45
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 37 || frame == 41 || frame == 51 || frame == 55
@@ -1345,6 +1364,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 40 || frame == 43)) ||
         (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
+        (selection_drawer_fixture() && (frame == 18 || frame == 25 || frame == 29 || frame == 38)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
@@ -2061,6 +2081,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
+        (selection_drawer_fixture() && (frame == 17 || frame == 27)) ||
         (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||

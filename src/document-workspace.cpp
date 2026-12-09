@@ -246,6 +246,27 @@ void Document::update_spatial_functions_locked() {
   }
 }
 
+void Document::update_spatial_selection_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  auto &tray = view.selection_tray;
+  if (view.page != Page::Selection) {
+    tray.press.reset();
+    return;
+  }
+  std::vector<ObjectHierarchyRow> local_rows;
+  if (!state_.hierarchy_open)
+    local_rows = object_hierarchy(scene_, state_.selected_objects, state_.collapsed_groups);
+  const auto &rows = state_.hierarchy_open ? state_.hierarchy : local_rows;
+  tray.pages = std::max(size_t(1), (rows.size() + selection_page_size - 1) / selection_page_size);
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto first = tray.page * selection_page_size;
+  tray.count = std::min(selection_page_size, rows.size() - first);
+  std::copy_n(rows.begin() + first, tray.count, tray.rows.begin());
+  tray.can_select_visible = std::ranges::any_of(scene_.objects(), &SculptObject::visible);
+  tray.can_clear = !state_.selected_objects.empty();
+}
+
 void Document::update_spatial_history_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
@@ -1325,6 +1346,25 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->selection_tray.press) {
+    auto &tray = view->selection_tray;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || view->page != Page::Selection ||
+        press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      const bool disclosure = press.hit >= selection_first_disclosure;
+      const auto at = size_t(press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
+      if (view->hover[press.pointer] == press.hit && at < tray.count &&
+          press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
+        const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
+        if (disclosure) toggle_hierarchy_group_locked(press.target.id);
+        else if (press.target.group) select_group_locked(press.target.id, mode);
+        else select_objects_locked(std::span{&press.target.id, 1}, mode);
+      }
+    }
+  }
   else if (view->creator.press) {
     auto &tray = view->creator;
     const auto press = *tray.press;
@@ -1874,7 +1914,28 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else parameter = std::get<VrParameter>(control.action);
       break;
     }
-    case Page::Selection: command = selection[slot]; break;
+    case Page::Selection: {
+      auto &tray = view->selection_tray;
+      if (slot == SelectDirect) command = SpatialCommand::SelectionMode;
+      else if (slot == SelectGhost) command = SpatialCommand::SelectionFocus;
+      else if (slot == SelectFloating) command = SpatialCommand::ObjectHierarchy;
+      else if (slot == SelectMulti) tray.multi = !tray.multi;
+      else if (slot == SelectVisible) select_visible_objects_locked();
+      else if (slot == SelectClear) select_objects_locked({}, ObjectSelection::Replace);
+      else if (action == selection_previous) --tray.page;
+      else if (action == selection_next) ++tray.page;
+      else if (action >= selection_first_row && action < selection_previous) {
+        const bool disclosure = action >= selection_first_disclosure;
+        const auto at = size_t(action - (disclosure ? selection_first_disclosure : selection_first_row));
+        if (at >= tray.count) break;
+        const auto &row = tray.rows[at];
+        const bool toggle = tray.multi || std::ranges::any_of(frame.hands, [](const auto &pointer) {
+          return tracked_controller(pointer) && pointer.tracked.squeeze > .55f;
+        });
+        tray.press = SelectionPress{spatial_workspace_source_locked(), {row.id, row.group}, pointer_owner, action, toggle};
+      }
+      break;
+    }
     case Page::History: {
       auto &timeline = view->history;
       if (action == history_branches_hit) {

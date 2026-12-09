@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-#include "scene.hpp"
+#include <cstddef>
+#include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 namespace dome {
+class Scene;
 enum class ObjectSelection { Replace, Extend, Toggle };
 struct ObjectHierarchyRow {
   uint64_t id=0;

@@ -124,7 +124,7 @@ void workspace(const std::filesystem::path &directory) {
  button(0, 1);
  check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 0, "Grip and stick click reopen trays directly");
  click(tab(2));
- click(slot(0));
+ click(selection_control(SelectDirect));
  check(doc.frame().state->selection_mode && doc.frame().state->hierarchy_open && !doc.frame().state->workspace,
        "The selection tray hands off to the existing hierarchy and multi-selection workflow");
  input.send(); input.send(); button(0, 1);
@@ -2459,6 +2459,107 @@ Scene node_selection_scene(bool affine) {
  return scene;
 }
 
+Scene selection_drawer_scene() {
+ auto scene = node_selection_scene(false);
+ scene.object(scene.objects()[2].id).visible = false;
+ return scene;
+}
+
+void spatial_selection_drawer(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "selection-drawer.dsculpt";
+ const auto original = selection_drawer_scene();
+ const auto first = original.objects()[0].id, second = original.objects()[1].id;
+ const auto reserve = original.objects()[2].id, reference = original.objects()[3].id;
+ const auto left = original.groups()[0].id;
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The mounted selection fixture opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto selected = [&] { return doc.frame().state->selected_objects; };
+ const auto row = [&](NodeKey key) {
+   const auto tray = view().selection_tray;
+   for (size_t i = 0; i < tray.count; ++i)
+     if (key == NodeKey{tray.rows[i].id, tray.rows[i].group}) return i;
+   throw std::runtime_error("Expected a visible mounted hierarchy row");
+ };
+ const auto item = [&](NodeKey key) { return selection_row_tile(row(key), key.group); };
+ const auto aim = [&](Tile box, size_t hand = 1) {
+   const auto panel = view().panel;
+   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
+   input.f.hands[hand].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                    panel.orientation, 1};
+ };
+ const auto click = [&](Tile box, size_t hand = 1) { aim(box, hand); input.click(hand); };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.pages == 2 && !doc.frame().state->hierarchy_open &&
+       !view().selection_tray.rows[row({reserve, false})].visible,
+       "Selection opens the shared hierarchy on the controller, including hidden rows");
+ aim(item({first, false})); input.send();
+ pointer.trigger = 1; input.send();
+ aim(item({reserve, false})); pointer.trigger = 0; input.send();
+ check(selected().empty() && !view().selection_tray.press, "Releasing on another row leaves selection intact");
+ click(item({first, false}));
+ check(selected() == std::vector<uint64_t>{first} && info(doc, second).ghost &&
+       view().selection_tray.rows[row({left, true})].partial && view().selection_tray.rows[row({first, false})].active,
+       "A single row selects the mesh, marks its active role and ghosts other meshes");
+ click(selection_control(SelectMulti));
+ click(selection_disclosure_tile(row({left, true})));
+ check(!view().selection_tray.rows[row({left, true})].expanded && selected() == std::vector<uint64_t>{first} &&
+       doc.frame().state->collapsed_groups == std::vector<uint64_t>{left},
+       "A disclosure click changes shared expansion without changing membership");
+ click(item({left, true}));
+ check(selected() == std::vector<uint64_t>{first, reserve} && doc.frame().state->active_object == first &&
+       view().selection_tray.rows[row({left, true})].selected,
+       "Multi-select fills a partial collapsed group and keeps its hidden descendant selected");
+ click(selection_page_tile(true));
+ const auto lock_row = view().selection_tray.rows[row({reference, false})];
+ check(view().selection_tray.page == 1 && lock_row.locked, "Paging reaches the other branch and reports the locked mesh");
+ click(item({second, false}), 0);
+ check(selected() == std::vector<uint64_t>{first, reserve, second} && doc.frame().state->active_object == second,
+       "The tray hand can add another row without losing membership across pages");
+ aim(item({reference, false})); input.send();
+ pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send();
+ pointer.trigger = 0; input.send();
+ pointer.aimValid = true; input.send();
+ check(selected() == std::vector<uint64_t>{first, reserve, second}, "Losing the pointing ray cancels the pending selection");
+ aim(item({reference, false})); input.send();
+ pointer.trigger = 1; input.send();
+ doc.select_objects(std::array{first, second}, ObjectSelection::Replace);
+ pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first, second}, "A stale row cannot override a newer native selection");
+ click(selection_control(SelectMulti));
+ pointer.squeeze = 1;
+ aim(item({second, false})); input.send();
+ pointer.trigger = 1; input.send();
+ pointer.squeeze = 0; pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first}, "Grip and trigger toggles the row with the mode sampled on press");
+ click(selection_control(SelectVisible));
+ check(selected() == std::vector<uint64_t>{first, second, reference}, "Select visible skips hidden rows across the entire hierarchy");
+ click(selection_control(SelectClear));
+ check(selected().empty() && info(doc, first).ghost && info(doc, second).ghost,
+       "Clear selection preserves the ghosting preference and keeps the tray open");
+ click(selection_control(SelectGhost));
+ check(!doc.frame().state->selection_focus && !info(doc, first).ghost, "The ghosting control stays in the mounted tray");
+ click(selection_control(SelectFloating));
+ check(!doc.frame().state->workspace && doc.frame().state->hierarchy_open &&
+       !doc.frame().state->hierarchy.front().expanded, "The floating hierarchy uses the same collapsed groups");
+ auto unchanged = doc.copy_scene();
+ unchanged.select(original.active().id);
+ check(unchanged.encode() == original.encode() && !doc.frame().state->dirty && !doc.frame().state->can_undo,
+       "The complete selection workflow leaves authored scene data and history intact");
+ doc.finish_spatial();
+}
+
 void spatial_history_selection(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -3222,6 +3323,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--selection-drawer"){spatial_selection_drawer(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--selection-drawer-fixture"){selection_drawer_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-selection"){spatial_history_selection(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-selection-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-batch-actions"){spatial_batch_node_actions(argv[2]);return 0;}

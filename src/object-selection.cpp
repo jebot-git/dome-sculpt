@@ -117,6 +117,23 @@ void Document::select_group_locked(uint64_t group,ObjectSelection operation,Asse
   }
   select_objects_locked(ids,operation,expected);
 }
+void Document::toggle_hierarchy_group_locked(uint64_t id) {
+  (void)scene_.group(id);
+  Transaction transaction(*this);
+  auto &ids = state_.collapsed_groups;
+  const auto found = std::ranges::find(ids, id);
+  if (found == ids.end()) ids.push_back(id);
+  else ids.erase(found);
+  publish_locked(false, false);
+  transaction.commit(false);
+}
+void Document::select_visible_objects_locked() {
+  std::vector<uint64_t> ids;
+  ids.reserve(scene_.objects().size());
+  for (const auto &object : scene_.objects())
+    if (object.visible) ids.push_back(object.id);
+  select_objects_locked(ids, ObjectSelection::Replace);
+}
 void Document::show_object_hierarchy(bool open){
   std::lock_guard lock(model_mutex_);Transaction transaction(*this);
   state_.hierarchy_open=open;if(open){state_.hierarchy_anchored=false;if(selection_ready_locked())input_.cancel();}else state_.hierarchy_hover={-1,-1};
@@ -168,9 +185,7 @@ bool Document::process_object_selection_locked(const SpatialFrame &f){
               // Copy identity before a selection publication replaces rows.
               auto item=state_.hierarchy[row];
               if(item.group&&u<.13f){
-                Transaction transaction(*this);auto &ids=state_.collapsed_groups;auto pos=std::find(ids.begin(),ids.end(),item.id);
-                if(pos==ids.end())ids.push_back(item.id);else ids.erase(pos);
-                publish_locked(false,false);transaction.commit(false);
+                toggle_hierarchy_group_locked(item.id);
               }else if(!item.group&&u>.87f){
                 Transaction transaction(*this);invalidate_object_authority_locked();Scene before=scene_;
                 scene_.object(item.id).visible=!item.visible;
@@ -186,7 +201,7 @@ bool Document::process_object_selection_locked(const SpatialFrame &f){
             else if(u<.84f){Transaction transaction(*this);invalidate_object_authority_locked();state_.selection_focus=!state_.selection_focus;publish_locked(false,false);transaction.commit(false);}
             else{Transaction transaction(*this);state_.hierarchy_open=false;publish_locked(false,false);transaction.commit(false);}
           }else if(v>=.12f&&v<.21f){
-            if(u<.5f){std::vector<uint64_t> ids;for(const auto &o:scene_.objects())if(o.visible)ids.push_back(o.id);select_objects_locked(ids,ObjectSelection::Replace);}
+            if(u<.5f)select_visible_objects_locked();
             else select_objects_locked({},ObjectSelection::Replace);
           }else if(v>=.84f&&v<.92f){
             Transaction transaction(*this);

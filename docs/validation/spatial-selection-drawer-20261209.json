@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f6f6b31537aadb863ba030f2b5e4d552ed7c696b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-selection-drawer",
+    "device": "Intel UHD 770",
+    "checks": 16,
+    "coverage": "Use both controllers to select rows and toggle group membership across pages. Verify hidden and locked rows, partial selection, shared expansion, active object, ghosting, grip and trigger handling, off-row release, lost pointing, stale authority, scene content and history.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 267,
+      "tests": ["object-selection", "spatial-selection-drawer", "spatial-workspace", "spatial-node-selection", "spatial-history-selection"],
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/object-selection.cpp", "tests/object-selection.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-selection-drawer-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 54,
+    "stereo_submissions_per_run": 46,
+    "sampled_states_per_eye": 10,
+    "coverage": "Select one object, enable Multi-select, page to another group, add the second object, then group both from Nodes. Verify matching saves, unchanged paint and world placement, and untouched hidden and locked reference objects.",
+    "cross_device_project_sha256": "b4530f8c47a1ba3f7c38cace0458b3e68f63bcc18208a22040c5874362a4f074"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 60,
+    "native_and_fixture_setup": 37,
+    "synthetic_openxr": 23,
+    "final_layout_recheck": 6,
+    "coverage": "Controller selection and trays, scene nodes and history, production CPU build rejection and selected texture and VRM authoring suites"
+  },
+  "remaining": ["Physical headset usability and pacing with representative hierarchies"]
+}

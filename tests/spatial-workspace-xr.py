@@ -39,6 +39,7 @@ creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
 node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
+selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 96 if history_selection else 84 if nodes or retopo_tools else 72 if (
@@ -72,7 +73,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
-        node_selection or node_batch_actions):
+        node_selection or node_batch_actions or selection_drawer):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -159,6 +160,22 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                 key: value for key, value in expected.items() if key != 'translation'}
             x, y, z = original_obj['translation']
             assert all(abs(a - b) < 1e-5 for a, b in zip(copy['translation'], (x + .6, y, z), strict=True))
+    elif selection_drawer:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        assert after['objects'][2:] == before['objects'][2:], 'Hidden and locked reference objects stay unchanged'
+        assert after['groups'][:-1] == before['groups']
+        group = after['groups'][-1]
+        assert group['name'] == 'Group 9' and group['parent'] == 0
+        assert after['active'] == after['objects'][1]['id']
+        prior_groups = {entry['id']: entry for entry in before['groups']}
+        for original_obj, grouped in zip(before['objects'][:2], after['objects'][:2], strict=True):
+            expected = dict(original_obj, translation=grouped['translation'], group=group['id'])
+            assert grouped == expected
+            old_world = tuple(a + b for a, b in zip(original_obj['translation'],
+                                                  prior_groups[original_obj['group']]['translation'], strict=True))
+            new_world = tuple(a + b for a, b in zip(grouped['translation'], group['translation'], strict=True))
+            assert all(abs(a - b) < 1e-5 for a, b in zip(old_world, new_world, strict=True))
     elif node_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -417,6 +434,7 @@ samples = {
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
+    'selection-drawer': (6, 13, 18, 22, 25, 29, 34, 38, 41, 45),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]

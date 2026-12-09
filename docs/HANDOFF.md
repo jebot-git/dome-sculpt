@@ -20,10 +20,16 @@ controller-mounted panel. **Tools** follows the current sculpt, mask, texture
 paint or weight-paint mode. It gives direct access to brushes and symmetry,
 mask operations and overlay, paint channels and layers, and weight brushes,
 joint selection and locks. **Functions** provides brush size, Save, Undo and
-Redo. **Selection** provides selection mode, ghosting and the hierarchy.
+Redo. **Selection** shows the scene hierarchy on the controller. Press and
+release on an object or group row to select it. Grip plus trigger or
+**Multi-select** toggles membership across pages. Expand and collapse groups
+with the separate disclosure buttons. The tray marks complete and partial
+group selection, the active object, and hidden and locked meshes. **Select
+visible**, **Clear selection**, and ghosting use the native selection model.
+**Floating hierarchy** opens the same hierarchy with the same expanded groups.
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
-[Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json)
+[Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply

@@ -114,20 +114,21 @@ void SpatialPalette::raster(const EditorState &s) {
         for (int k = 0; k < 4; ++k)
           rgba_[(size_t(row) * width_ + col) * 4 + k] = c[k];
   };
-  auto text = [&](int center, int baseline, const std::string &label,
-                  Color color, int maximum = 0) {
+  auto text = [&](int anchor, int baseline, const std::string &label,
+                  Color color, int maximum = 0, bool align_left = false) {
     // Keep all labels inside their existing palette cell. User names/errors
     // are clipped by measured advance at complete grapheme boundaries.
-    int room = maximum > 0 ? maximum : std::max(0, 2 * std::min(center - 8 * unit_, width_ - center - 8 * unit_));
+    int room = maximum > 0 ? maximum : std::max(0, 2 * std::min(anchor - 8 * unit_, width_ - anchor - 8 * unit_));
     auto line = text_font_->layout(label, room);
-    int x = center - line.advance / 2;
+    const int left = align_left ? anchor : anchor - room / 2;
+    const int x = align_left ? anchor : anchor - line.advance / 2;
     for (auto &placed : line.glyphs) {
       auto &g = *placed.bitmap;
       for (int y = 0; y < g.height; ++y)
         for (int col = 0; col < g.width; ++col)
           if (g.alpha[size_t(y) * g.width + col] &&
-              x + placed.x + g.left + col >= center - room / 2 &&
-              x + placed.x + g.left + col < center + (room + 1) / 2)
+              x + placed.x + g.left + col >= left &&
+              x + placed.x + g.left + col < left + room)
             rect(x + placed.x + g.left + col,
                  baseline - placed.y - g.top + y, 1, 1, color);
     }
@@ -528,12 +529,44 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       return;
     }
-    case Page::Selection:
-      tile(slot(0), s.selection_mode ? "Selection on" : "Selection off", s.selection_mode || hovered(first_slot));
-      tile(slot(1), "Ghost unselected", s.selection_focus || hovered(first_slot + 1));
-      tile(slot(2), "Scene hierarchy", hovered(first_slot + 2));
-      text(320*unit_, 567*unit_, std::to_string(s.selected_objects.size()) + " selected", fg);
-      break;
+    case Page::Selection: {
+      const auto &tray = view.selection_tray;
+      tile(selection_control(SelectDirect), s.selection_mode ? "Direct select on" : "Direct select off",
+           s.selection_mode || hovered(first_slot + SelectDirect));
+      tile(selection_control(SelectGhost), "Ghost unselected", s.selection_focus || hovered(first_slot + SelectGhost));
+      tile(selection_control(SelectFloating), "Floating hierarchy", hovered(first_slot + SelectFloating));
+      tile(selection_control(SelectMulti), "Multi-select", tray.multi || hovered(first_slot + SelectMulti));
+      tile(selection_control(SelectVisible), "Select visible", hovered(first_slot + SelectVisible), !tray.can_select_visible);
+      tile(selection_control(SelectClear), "Clear selection", hovered(first_slot + SelectClear), !tray.can_clear);
+      const auto pointed = [&](int id) { return hovered(id) || (tray.press && tray.press->hit == id); };
+      for (size_t i = 0; i < tray.count; ++i) {
+        const auto &row = tray.rows[i];
+        if (row.group)
+          tile(selection_disclosure_tile(i), row.expanded ? "-" : "+", pointed(selection_first_disclosure + int(i)));
+        const auto box = selection_row_tile(i, row.group);
+        tile(box, "", row.selected || pointed(selection_first_row + int(i)));
+        const int baseline = int((box.y + box.height * .5f) * height_) + pixels_ / 3;
+        const int left = int(.17f * width_) + int(std::min(row.depth, 12u)) * 18 * unit_;
+        const int room = int(.72f * width_) - left;
+        const auto name = row.active && (!row.visible || row.locked) ? "* " + row.name : row.name;
+        text(left, baseline, name, fg, room, true);
+        std::string status;
+        if (row.group) status = row.partial ? "Some selected" : "";
+        else if (!row.visible && row.locked) status = "Hidden / Locked";
+        else if (!row.visible) status = "Hidden";
+        else if (row.locked) status = "Locked";
+        else if (row.active) status = "Active";
+        text(int(.84f * width_), baseline, status, fg, int(.228f * width_));
+      }
+      auto summary = std::to_string(s.selected_objects.size()) + " selected";
+      if (tray.pages > 1) {
+        tile(selection_page_tile(false), "Previous", hovered(selection_previous), !tray.page);
+        tile(selection_page_tile(true), "Next", hovered(selection_next), tray.page + 1 == tray.pages);
+        summary += " / " + std::to_string(tray.page + 1) + " of " + std::to_string(tray.pages);
+      }
+      text(320 * unit_, 606 * unit_, summary, fg, 270 * unit_);
+      return;
+    }
     case Page::History: {
       const auto draft = view.draft.kind != Draft::None;
       const bool ready = !s.retopology || !s.retopology->busy;
@@ -1582,6 +1615,18 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       for (size_t i = 0; i < view.function_count; ++i) {
         const auto &control = view.function_controls[i];
         signature += ":" + std::to_string(control.enabled) + control.label;
+      }
+    }
+    if (view.page == spatial_workspace::Page::Selection) {
+      const auto &tray = view.selection_tray;
+      signature += ":selection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
+          std::to_string(tray.multi) + std::to_string(tray.can_select_visible) + std::to_string(tray.can_clear) + ":" +
+          std::to_string(tray.press ? tray.press->hit : -1);
+      for (size_t i = 0; i < tray.count; ++i) {
+        const auto &row = tray.rows[i];
+        signature += ":" + std::to_string(row.depth) + ":" + std::to_string(row.name.size()) + ":" + row.name +
+            ":" + std::to_string(row.group) + std::to_string(row.expanded) + std::to_string(row.selected) +
+            std::to_string(row.partial) + std::to_string(row.active) + std::to_string(row.visible) + std::to_string(row.locked);
       }
     }
     if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Materials)

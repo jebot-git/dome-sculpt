@@ -4834,6 +4834,14 @@ editing and history, ahead of live headset tests.
 The trays must use the existing shared document commands and respect DomeD
 appearance, bitmap text, universal-menu and keybinding conventions where viable.
 Specific tray layouts and controller bindings remain design work for that phase.
+The mounted Selection tray now displays the shared hierarchy directly, with
+paging, group expansion, active and partial selection, and hidden and locked
+status. Trigger release over the same row commits the selection. Grip plus
+trigger or the Multi-select toggle changes membership across pages. Select
+visible, Clear selection and ghosting work without leaving the tray. The
+floating hierarchy shares selection and expansion with the controller tray.
+[Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

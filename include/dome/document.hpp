@@ -1044,6 +1044,9 @@ private:
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
   void update_spatial_functions_locked();
+  void update_spatial_selection_locked();
+  void toggle_hierarchy_group_locked(uint64_t);
+  void select_visible_objects_locked();
   void update_spatial_history_locked();
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
