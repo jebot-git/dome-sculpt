@@ -63,22 +63,6 @@ AffineVector local_plane_normal(const AffineTransform &world,Vec3 world_normal) 
   for(auto &v:out)v/=length;
   return out;
 }
-void return_polygon_tray(EditorState &state, uint64_t session) {
-  using namespace spatial_workspace;
-  const DraftContext draft{Draft::Polygon, session};
-  if (auto &location = state.workspace_location; location && location->polygon_return_to_nodes && location->draft == draft) {
-    location->page = Page::Nodes;
-    location->draft = {};
-    location->polygon_return_to_nodes = false;
-  }
-  auto &view = state.workspace;
-  if (!view || view->draft != draft || (view->page != Page::Functions && !view->polygon_return_to_nodes)) return;
-  if (view->polygon_return_to_nodes) view->page = Page::Nodes;
-  view->polygon_return_to_nodes = false;
-  view->draft = {};
-  view->hover.fill(-1);
-  state.workspace_release = true;
-}
 } // namespace
 bool Document::polygon_source_matches_locked() const {
   if (!polygon_initial_ || !state_.polygon)
@@ -182,7 +166,7 @@ void Document::begin_polygon_locked(bool convert_source, bool from_nodes) {
         auto &tray = *state_.workspace;
         tray.page = Page::Tools;
         tray.draft = {Draft::Polygon, session};
-        tray.polygon_return_to_nodes = true;
+        tray.topology_return_to_nodes = true;
         tray.hover.fill(-1);
         state_.workspace_release = true;
       }
@@ -451,7 +435,7 @@ void Document::end_polygon_locked(bool accept) {
   if (!state_.polygon)
     return;
   if (!accept) {
-    return_polygon_tray(state_, polygon_session_.load());
+    finish_topology_tray_locked(spatial_workspace_draft_locked(), polygon_source_.object);
     cancel_polygon_locked();
     state_.error.clear();
     publish_locked(false, false);
@@ -855,7 +839,7 @@ void Document::polygon_loop() {
           held_affine_.reset();desktop_ = false;
           object_navigation_.reset();
         }
-        return_polygon_tray(state_, job.session);
+        finish_topology_tray_locked({spatial_workspace::Draft::Polygon, job.session}, token->source.object);
         transaction.finish_polygon(global_change && view->changed);
         state_.error.clear();
         state_.message = std::move(completion_message);
@@ -926,7 +910,7 @@ void Document::polygon_loop() {
               scene_.object(state_.held_object).transform;
         }
         if (job.initial && !workspace) {
-          return_polygon_tray(state_, job.session);
+          finish_topology_tray_locked({spatial_workspace::Draft::Polygon, job.session}, polygon_source_.object);
           cancel_polygon_locked();
         } else {
           auto view = workspace && session == job.session

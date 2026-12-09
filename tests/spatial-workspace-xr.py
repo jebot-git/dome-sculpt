@@ -572,7 +572,7 @@ if creator_tray:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = state.get('retopo_tray_wait_frames', 0)
 if retopo_tools:
-    assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50'), True)
+    assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
 assert state['frames_ended'] == physical_frames
 assert state['stereo_submissions'] == physical_frames - frames // 7 - 1
@@ -593,7 +593,7 @@ samples = {
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
-    'retopo-tools': (6, 9, 13, 17, 22, 25, 29, 34, 38, 41, 44, 46, 50, 61, 69),
+    'retopo-tools': (6, 9, 13, 17, 22, 25, 29, 34, 38, 41, 44, 46, 50, 58, 61, 65, 68, 73),
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
@@ -653,7 +653,7 @@ for eye in ('0', '1'):
         assert abs(preview['pixels'] - applied['pixels']) < 32, (eye, body)
         assert max(abs(preview[axis] - applied[axis]) for axis in ('x', 'y')) < .75, (eye, body)
     elif retopo_tools:
-        frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
+        frames_to_compare = (6, 13, 34, 41, 44, 50, 61, 65, 68, 73)
     elif joint_nodes:
         frames_to_compare = [frame for frame in samples if frame != 58]
     elif uv_tools:

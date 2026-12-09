@@ -278,6 +278,36 @@ void Document::focus_spatial_graph_node_locked(NodeKey key) {
   graph.notice.clear();
 }
 
+void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous, bool keep_functions_latches) {
+  const auto active = scene_.active().id;
+  if (auto &location = state_.workspace_location; location && location->topology_return_to_nodes &&
+      location->draft == draft && location->generation == state_.generation) {
+    location->page = Page::Nodes;
+    location->draft = {};
+    location->topology_return_to_nodes = false;
+    if (active != previous) {
+      location->active_object = active;
+      location->node = NodeKey{active, false};
+      location->children_of.reset();
+      location->graph_page = node_page(scene_, *location->node);
+    }
+  }
+  auto &view = state_.workspace;
+  if (!view || view->draft != draft) return;
+  if (view->topology_return_to_nodes) {
+    view->page = Page::Nodes;
+    if (active != previous) focus_spatial_graph_node_locked({active, false});
+    state_.workspace_release = true;
+  } else {
+    if (view->page != Page::Functions || (keep_functions_latches && !view->functions_work)) return;
+    if (!keep_functions_latches) state_.workspace_release = true;
+  }
+  view->draft = {};
+  view->topology_return_to_nodes = false;
+  view->retopology_pointer.reset();
+  view->hover.fill(-1);
+}
+
 void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
@@ -327,6 +357,7 @@ void Document::update_spatial_nodes_locked() {
       object_editable_locked(pick.id);
   graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
   graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
+  graph.can_retopologize = active_card && command_enabled_locked(SpatialCommand::RetopoBegin);
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.has_material_nodes = object.mesh_active && object.painted;

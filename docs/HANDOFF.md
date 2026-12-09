@@ -154,6 +154,12 @@ Apply and Discard return to the ordinary Functions controls. The accepted
 patch adds **Apply retopology** to document History.
 [Mounted retopology evidence](validation/spatial-mounted-retopology-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
+**Nodes → Retopo** opens the same Tools on the active editable guide. Apply
+focuses the accepted patch on its graph page and keeps the chosen transform
+mode. Discard restores the guide card and group scope. Closing the tray
+preserves the draft return point. A reopened patch needs its retained guide.
+[Retopology node evidence](validation/spatial-node-retopology-20261209.json)
+
 **Functions → Edit UVs** opens the selected mesh in the existing XR UV
 editor. The controller that chose the shortcut owns the editor's stick
 controls. Both controllers can point at the UV canvas and its controls.

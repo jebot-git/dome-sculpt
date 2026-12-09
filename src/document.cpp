@@ -980,7 +980,8 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     !(detail::skin_binds_selection(state_.skin_options.mode)&&state_.selected_objects.size()>1&&!selected_skin_ready_locked(state_.skin_options.mode));
   state_.can_retopologize = !state_.polygon && !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy &&
       !control_before_ && !action_active_locked() && object_editable_locked(active.id) &&
-      scene_.objects().size() < 256 && (active.mesh_active || !active.volume->voxels().empty());
+      scene_.objects().size() < 256 && (active.mesh_active || !active.volume->voxels().empty()) &&
+      (!active.retopology || std::ranges::find(scene_.objects(), active.retopology->source, &SculptObject::id) != scene_.objects().end());
   const auto selected_field=active.mesh_active?std::optional<TextureSetView>(active_texture_set(active)):std::nullopt;
   const auto field_id=selected_field?selected_field->id:0;
   const auto recipe=selected_field?selected_field->bake_recipe:active.bake_recipe;
@@ -5029,15 +5030,8 @@ void Document::file_loop() {
           const bool resume_workspace = spatial_workspace_owns_work_locked(job->work);
           Transaction transaction(*this);
           state_.asset_busy=false;
-          if (job->retopo_session && job->retopo_session == retopo_session_.load()) {
-            using namespace spatial_workspace;
-            transaction.finish_retopo();
-            if (auto &view = state_.workspace; view && view->page == Page::Functions && view->functions_work &&
-                view->draft == DraftContext{Draft::Retopology, job->retopo_session}) {
-              view->draft = {};
-              view->hover.fill(-1);
-            }
-          }
+          const bool finishes_retopology = job->retopo_session && job->retopo_session == retopo_session_.load();
+          if (finishes_retopology) transaction.finish_retopo();
           if(job->cut_session&&job->cut_session==cut_session_.load())transaction.finish_cut();
           bool changed=!job->operation_changed||*job->operation_changed;
           // Preserve a still-open tools page and its observed button latches.
@@ -5067,6 +5061,8 @@ void Document::file_loop() {
             }
             scene_=std::move(prepared);record_locked(std::move(history));bind_locked(keep_shapes);
           }
+          if (finishes_retopology)
+            finish_topology_tray_locked({spatial_workspace::Draft::Retopology, job->retopo_session}, job->object, true);
           state_.error.clear();state_.message=job->operation_label+" complete";
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
               job->work && state_.workspace->fit.work.lock() == job->work)

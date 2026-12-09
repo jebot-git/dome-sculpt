@@ -155,6 +155,7 @@ void Document::begin_retopology_locked(bool mount_tools) {
   if (mount_tools) {
     using namespace spatial_workspace;
     auto &tray = *state_.workspace;
+    tray.topology_return_to_nodes = tray.page == Page::Nodes;
     tray.page = Page::Tools;
     tray.draft = {Draft::Retopology, session};
     tray.hover.fill(-1);
@@ -243,13 +244,7 @@ void Document::end_retopology_locked(bool accept) {
     {std::lock_guard lock(retopo_mutex_);
      if(retopo_session_.load()==UINT64_MAX)throw std::overflow_error("Retopology session exhausted");
      retopo_jobs_.back().acceptance->cancel_workspace = true;}
-    using namespace spatial_workspace;
-    if (auto &view = state_.workspace; view && view->page == Page::Functions &&
-        view->draft == spatial_workspace_draft_locked()) {
-      view->draft = {};
-      view->hover.fill(-1);
-      state_.workspace_release = true;
-    }
+    finish_topology_tray_locked(spatial_workspace_draft_locked(), retopo_source_.object);
     retopo_stroking_ = retopo_sampled_ = retopo_accepting_ = false;
     state_.retopology.reset();desktop_ = false;input_.cancel();state_.error.clear();
     publish_locked(true);return;

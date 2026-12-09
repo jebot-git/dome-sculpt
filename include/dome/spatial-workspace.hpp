@@ -121,7 +121,7 @@ struct NodeGraph {
   bool affine = false;
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
-  bool can_edit_uv = false, can_edit_polygons = false;
+  bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false;
 };
 
 struct ToolControl {
@@ -556,7 +556,7 @@ struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
   size_t owner = 0;
-  bool polygon_return_to_nodes = false;
+  bool topology_return_to_nodes = false;
   std::array<int, 2> hover{-1, -1};
   std::array<bool, 2> ready{};
   size_t undo = 0, redo = 0;
@@ -612,7 +612,7 @@ struct TrayLocation {
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   TransformMode transform_mode;
-  bool graph_selecting, selection_multi, show_branches, polygon_return_to_nodes;
+  bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
 };
 
 struct Resume {
@@ -757,8 +757,9 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs, EditPolygons };
-inline constexpr int graph_first_node = EditPolygons + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs, EditPolygons,
+                   Retopologize };
+inline constexpr int graph_first_node = Retopologize + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -918,6 +919,9 @@ inline constexpr int creator_back_hit = first_slot, creator_apply_hit = creator_
                      creator_first_preset = creator_first_base + int(vroid_baselines.size()),
                      creator_first_field = creator_first_preset + int(humanoid_preset_labels.size());
 inline constexpr Tile node_actions_entry_tile{.67f, .123f, .30f, .044f};
+inline constexpr Tile graph_node_actions_tile(const NodeGraph &graph) {
+  return graph.can_retopologize ? Tile{.807f, .123f, .163f, .044f} : node_actions_entry_tile;
+}
 inline constexpr Tile node_actions_back_tile{.49f, .03f, .31f, .09f};
 inline constexpr Tile node_actions_confirm_tile{.51f, .73f, .46f, .10f};
 inline constexpr Tile node_actions_tile(size_t i) { return slot(i); }
@@ -966,6 +970,7 @@ inline constexpr Tile graph_control(int action) {
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action == EditUvs) return {.506f, .285f, .144f, .064f};
   if (action == EditPolygons) return {.524f, .123f, .126f, .044f};
+  if (action == Retopologize) return {.662f, .123f, .132f, .044f};
   if (action >= MoveMode && action <= ScaleMode)
     return {.03f + float(action - MoveMode) * .32f, .824f, .30f, .071f};
   if (action == ScaleDown) return {.25f, .747f, .22f, .063f};
@@ -1133,7 +1138,7 @@ inline int hit(const View &view, float u, float v) {
       (page == Page::Layers && view.object_nodes.editable && layer_procedural_tile.contains(u, v))))
     return procedural_entry_hit;
   if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
-  if (page == Page::Nodes && view.node_actions.available && node_actions_entry_tile.contains(u, v))
+  if (page == Page::Nodes && view.node_actions.available && graph_node_actions_tile(view.graph).contains(u, v))
     return node_actions_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
@@ -1401,6 +1406,7 @@ inline int hit(const View &view, float u, float v) {
       if (action == SetTransformValues && (!view.graph.editable || view.graph.link || view.graph.drag)) continue;
       if (action == EditUvs && !view.graph.can_edit_uv) continue;
       if (action == EditPolygons && !view.graph.can_edit_polygons) continue;
+      if (action == Retopologize && !view.graph.can_retopologize) continue;
       if (graph_control(view.graph, action).contains(u, v)) return first_slot + action;
     }
   }

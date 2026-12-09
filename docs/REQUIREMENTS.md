@@ -4891,6 +4891,12 @@ the panel or losing tracking cancels the exact preview. Draft History keeps
 the projected points and edges editable, and Apply or Discard restores the
 ordinary Functions controls. [Mounted retopology evidence](validation/spatial-mounted-retopology-20261209.json)
 
+**Nodes → Retopo** uses the same mounted draft for the active editable guide.
+Apply brings the accepted patch into focus on its graph page. Discard restores
+the originating guide, group scope, page and transform mode, including when a
+suspended draft is discarded. Ordered Save and document Undo and Redo follow
+the accepted patch. [Retopology node evidence](validation/spatial-node-retopology-20261209.json)
+
 After **Functions → Edit UVs → Apply**, the mounted Functions tray offers
 ordered Save and Cancel work during the UV paint transfer. Cancellation
 returns the draft to its editor. A successful transfer updates the tray in

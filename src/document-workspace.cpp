@@ -192,7 +192,7 @@ void Document::update_spatial_tools_locked() {
     const bool faces = count && mode == PolygonSelectionMode::Face;
     const bool edges = count && mode == PolygonSelectionMode::Edge;
     const bool vertices = mode == PolygonSelectionMode::Vertex && count >= 2;
-    view.tool_context = (view.polygon_return_to_nodes ? object.name : "Polygon draft") +
+    view.tool_context = (view.topology_return_to_nodes ? object.name : "Polygon draft") +
         " / " + std::to_string(count) + " selected";
     if (!draft.error.empty()) view.tool_context = draft.error;
     else if (draft.busy) view.tool_context = "Updating polygon draft…";
@@ -211,7 +211,8 @@ void Document::update_spatial_tools_locked() {
   } else if (state_.retopology) {
     const auto &draft = *state_.retopology;
     const bool ready = draft.source && !draft.busy && !retopo_stroking_;
-    view.tool_context = "Retopology draft / " + std::to_string(draft.selected.size()) + " selected";
+    view.tool_context = (view.topology_return_to_nodes ? object.name : "Retopology draft") +
+        " / " + std::to_string(draft.selected.size()) + " selected";
     if (!draft.error.empty()) view.tool_context = draft.error;
     else if (!draft.source) view.tool_context = "Preparing retopology guide…";
     else if (draft.busy) view.tool_context = "Updating retopology draft…";
@@ -1706,7 +1707,7 @@ void Document::dismiss_spatial_workspace_locked() {
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
-    .polygon_return_to_nodes = view.polygon_return_to_nodes
+    .topology_return_to_nodes = view.topology_return_to_nodes
   };
   close_spatial_workspace_locked();
   state_.workspace_location = location;
@@ -1717,7 +1718,7 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   const auto location = std::exchange(state_.workspace_location, std::nullopt);
   if (!location || location->generation != state_.generation || location->draft != view.draft) return;
   view.page = location->page;
-  view.polygon_return_to_nodes = location->polygon_return_to_nodes;
+  view.topology_return_to_nodes = location->topology_return_to_nodes;
   view.selection_tray.page = location->selection_page;
   view.selection_tray.multi = location->selection_multi;
   if (location->content == content_) {
@@ -1886,7 +1887,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
-  const bool preparing_mounted_polygon = view && view->polygon_return_to_nodes && state_.polygon &&
+  const bool preparing_mounted_polygon = view && view->topology_return_to_nodes && state_.polygon &&
       !state_.polygon->surface && state_.polygon->busy;
   const bool mounted_retopology_setup = view && view->draft.kind == Draft::Retopology && state_.retopology &&
       !state_.retopology->source && retopology_source_matches_locked();
@@ -3150,6 +3151,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (parameter_enabled_locked(VrParameter::PolygonConversion)) parameter = VrParameter::PolygonConversion;
         else command = SpatialCommand::PolygonBegin;
       }
+      else if (slot == Retopologize && view->graph.can_retopologize) command = SpatialCommand::RetopoBegin;
       else spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
     case Page::Projection: {

@@ -1062,6 +1062,7 @@ private:
   bool mounted_polygon_drag_locked() const;
   std::optional<size_t> mounted_retopology_pointer_locked() const;
   void cancel_mounted_topology_gesture_locked();
+  void finish_topology_tray_locked(spatial_workspace::DraftContext, uint64_t previous, bool keep_functions_latches = false);
   bool spatial_weight_work_locked() const;
   bool spatial_uv_work_locked() const;
   std::optional<size_t> mounted_shape_selection_locked() const;

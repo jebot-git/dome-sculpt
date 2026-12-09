@@ -3060,15 +3060,33 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == original, "A held history input from a retired draft cannot redo a document edit");
  input.f.hands[1].redo = false; input.send();
 
- const auto reference = retopo_tool_source().encode();
- doc.replace(Scene::decode(reference)); check(doc.wait_mesh(), "The retopology tray has a current surface");
+ auto guide_scene = retopo_tool_source();
+ const auto guide_group = guide_scene.add_group("Guide parts");
+ for (size_t i = 1; i < graph_page_size; ++i) guide_scene.add_group("Other group " + std::to_string(i));
+ const auto guide = guide_scene.active().id;
+ guide_scene.active().group = guide_group;
+ const auto reference = guide_scene.encode();
+ doc.replace(guide_scene.snapshot()); check(doc.wait_mesh(), "The retopology tray has a current surface");
  const auto retopo_project = directory / "retopology.dsculpt";
  doc.save_async(retopo_project).get();
- input.send(); input.send(); open(); click(tab(1)); command("Retopology"); retopo_ready();
+ const auto focus_guide = [&] {
+   click(graph_control(ShowParent)); click(graph_control(ShowChildren)); focus_node({guide, false});
+   click(graph_control(RotateMode));
+ };
+ const auto at_guide = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->page == Page::Nodes && state->workspace->draft == DraftContext{} &&
+       state->workspace->graph.children_of == guide_group && state->workspace->graph.selected == NodeKey{guide, false} &&
+       state->workspace->graph.page == 0 && state->workspace->graph.transform_mode == TransformMode::Rotate &&
+       state->workspace->graph.can_retopologize;
+ };
+ input.send(); input.send(); open(); click(tab(size_t(Page::Nodes))); focus_guide();
+ check(at_guide(), "Nodes offers Retopology directly from the active guide in its scoped group");
+ click(graph_control(Retopologize)); retopo_ready();
  const auto retopo_context = doc.frame().state->workspace->draft;
  check(doc.frame().state->retopology && doc.frame().state->workspace->page == Page::Tools &&
        retopo_context == DraftContext{Draft::Retopology, doc.frame().state->retopology->session},
-       "Starting retopology from Functions mounts Tools on the admitted worker session");
+       "Starting retopology from Nodes mounts Tools on the admitted worker session");
  check(tile_named("Place points").second.active &&
        !tile_named("Extrude edge").second.enabled, "The retopology tray tracks mode and selected edge requirements");
  command("Move points"); retopo_ready();
@@ -3111,11 +3129,11 @@ void topology_trays(const std::filesystem::path &directory) {
        "Losing the tip aim cancels the gesture and a held trigger on reacquisition cannot start another");
  pointer.trigger = 0; input.send();
  preview_retopo_move();
- input.f.hands[0].tracked.valid = false; input.send(); retopo_ready();
- input.f.hands[0].tracked.valid = true; input.send();
+ input.f.hands[0].joystick = true; input.send(); retopo_ready();
+ input.f.hands[0].joystick = false; input.send();
  check(!doc.frame().state->workspace && doc.frame().state->workspace_release &&
        doc.frame().state->retopology->topology->encode() == before_retopo_move,
-       "Losing the tray-side controller closes the tray and cancels the move while the editing trigger is held");
+       "Closing Tools cancels the retopology move and captures the held trigger");
  pointer.trigger = 0; input.send(); open();
  preview_retopo_move();
  pointer.trigger = 0; input.send(); retopo_ready();
@@ -3166,17 +3184,31 @@ void topology_trays(const std::filesystem::path &directory) {
        "Retopology tray Apply completes the real publication worker");
  const auto accepted = doc.copy_scene();
  check(accepted.objects().size() == 2 && accepted.active().retopology->topology.encode() == patch &&
-       accepted.objects().front().painted->encode() == Scene::decode(reference).active().painted->encode(),
+       accepted.object(guide).group == guide_group && !accepted.object(guide).visible &&
+       accepted.object(guide).painted->encode() == guide_scene.active().painted->encode(),
        "The applied patch retains the editable topology and exact original source");
  doc.save_async(directory / "retopology-barrier.dsculpt").get();
  const auto finished = doc.frame().state;
  check(Scene::load(retopo_project).encode() == accepted.encode() && finished->workspace &&
        finished->workspace->draft.kind == Draft::None && !finished->workspace->functions_work &&
-       finished->workspace->previous_edit == Edit::Retopology,
-       "Ordered Save writes the exact patch while the mounted tray transfers to named document History");
- click(close_tab);
- check(doc.undo() && doc.copy_scene().encode() == reference, "One document Undo removes the accepted patch exactly");
- open(); click(tab(1)); command("Retopology"); retopo_ready();
+       finished->workspace->previous_edit == Edit::Retopology && finished->workspace->page == Page::Nodes &&
+       finished->workspace->graph.selected == NodeKey{accepted.active().id, false} &&
+       finished->workspace->graph.page == 1 && !finished->workspace->graph.children_of &&
+       finished->workspace->graph.transform_mode == TransformMode::Rotate && finished->workspace->graph.can_retopologize,
+       "Ordered Save writes the exact patch and Nodes focuses the new root card on its actual page");
+ click(tab(size_t(Page::History))); click(history_node(0));
+ check(doc.copy_scene().encode() == reference, "One document Undo restores the original grouped guide exactly");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == accepted.encode(), "Document Redo restores the exact derived patch");
+ click(history_node(0)); click(tab(size_t(Page::Nodes))); focus_guide();
+ click(graph_control(Retopologize)); retopo_ready();
+ click(close_tab); doc.end_retopology(false); open();
+ check(at_guide() && doc.copy_scene().encode() == reference,
+       "Discarding a suspended draft returns to the exact guide card when the tray is reopened");
+ click(graph_control(Retopologize)); retopo_ready();
+ click(tab(1)); command("Discard draft");
+ check(at_guide() && doc.copy_scene().encode() == reference, "Discard restores the same guide card, group and transform mode");
+ click(tab(1)); command("Retopology"); retopo_ready();
  click(tab(1)); command("Discard draft");
  check(!doc.frame().state->retopology && doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
        doc.frame().state->workspace->draft == DraftContext{} && doc.copy_scene().encode() == reference,
@@ -3220,6 +3252,15 @@ void topology_trays(const std::filesystem::path &directory) {
  check(!tile_named("Edit UVs").second.enabled, "A locked mesh disables the UV shortcut");
  command("Edit UVs");
  check(!doc.frame().state->uv && doc.frame().state->workspace, "Pressing the disabled UV shortcut leaves the tray open");
+ click(tab(size_t(Page::Nodes)));
+ check(!doc.frame().state->workspace->graph.can_retopologize, "Nodes withholds Retopo for a locked guide");
+ auto without_guide = accepted.snapshot();
+ without_guide.erase(guide);
+ doc.replace(std::move(without_guide)); check(doc.wait_mesh(), "The orphaned patch remains available for inspection");
+ input.send(); input.send(); open(); click(tab(size_t(Page::Nodes)));
+ check(doc.frame().state->workspace->graph.selected == NodeKey{accepted.active().id, false} &&
+       !doc.frame().state->workspace->graph.can_retopologize,
+       "An orphaned patch still appears in Nodes with Retopo unavailable");
  doc.finish_spatial();
 }
 

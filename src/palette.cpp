@@ -996,9 +996,13 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(graph_control(graph, AddSculpt), "Add sculpt", hovered(first_slot + AddSculpt));
         if (graph.can_edit_polygons)
           tile(graph_control(EditPolygons), "Polygons", hovered(first_slot + EditPolygons));
+        if (graph.can_retopologize)
+          tile(graph_control(Retopologize), "Retopo", hovered(first_slot + Retopologize));
       }
-      if (view.node_actions.available)
-        tile(node_actions_entry_tile, graph.selecting ? "Manage selected" : "Manage node", hovered(node_actions_entry_hit));
+      if (view.node_actions.available) {
+        const auto label = graph.selecting ? "Manage selected" : graph.can_retopologize ? "Manage" : "Manage node";
+        tile(graph_node_actions_tile(graph), label, hovered(node_actions_entry_hit));
+      }
       const auto marked = [&](const Node &node) {
         return graph.selecting && !graph.link ? node.membership == NodeMembership::Selected : graph.selected == node.key;
       };
@@ -2184,7 +2188,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
           ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
-          ":" + std::to_string(graph.can_edit_polygons);
+          ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
