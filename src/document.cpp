@@ -2909,6 +2909,48 @@ void Document::request_save(bool export_mesh) {
   publish_locked();
   file_locked(export_mesh);
 }
+VrControlState Document::brush_control_locked(VrParameter parameter) const {
+  VrControlState control;
+  control.parameter = parameter;
+  switch (parameter) {
+  case VrParameter::BrushRadius:
+    control.title = "Brush radius";
+    control.minimum = .005f;
+    control.maximum = 2;
+    control.logarithmic = true;
+    control.value[0] = state_.radius;
+    break;
+  case VrParameter::Flow:
+    control.title = "Paint flow";
+    control.value[0] = state_.paint.flow;
+    break;
+  case VrParameter::SculptMaskStrength:
+    control.title = "Mask strength";
+    control.value[0] = volume().sculpt_settings().mask_strength;
+    break;
+  case VrParameter::WeightStrength:
+    control.title = "Weight strength";
+    control.value[0] = state_.weights.strength;
+    break;
+  case VrParameter::WeightValue:
+    control.title = "Target weight";
+    control.value[0] = state_.weights.value;
+    break;
+  default: return {};
+  }
+  return control;
+}
+
+void Document::set_brush_scalar_locked(VrParameter parameter, float value) {
+  switch (parameter) {
+  case VrParameter::BrushRadius: state_.radius = value; break;
+  case VrParameter::Flow: state_.paint.flow = value; break;
+  case VrParameter::WeightStrength: state_.weights.strength = value; break;
+  case VrParameter::WeightValue: state_.weights.value = value; break;
+  default: throw std::logic_error("Unsupported brush setting");
+  }
+}
+
 bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if(parameter==VrParameter::ShapeMirror){const auto &o=scene_.active();return shape_target_ready_locked()&&o.deformation&&o.deformation->morphs&&state_.morph_target<o.deformation->morphs->targets.size();}
   if(parameter==VrParameter::MorphWeight&&state_.shape_sculpt)return false;
@@ -3280,6 +3322,11 @@ void Document::control_event_locked(VrControlEvent event) {
     auto &c = state_.controls;
     c = {};
     c.parameter = event.parameter;
+    if (auto brush = brush_control_locked(event.parameter); brush.parameter != VrParameter::None) {
+      c = std::move(brush);
+      state_.message.clear();
+      return;
+    }
     if (event.parameter == VrParameter::UvEdit) {
       try {
         ++uv_session_;
@@ -3342,8 +3389,6 @@ void Document::control_event_locked(VrControlEvent event) {
     }
     case VrParameter::SculptMaskMode:
       c.title="Sculpt mask tool"; c.maximum=2; c.value[0]=int(volume().sculpt_settings().mask_tool); break;
-    case VrParameter::SculptMaskStrength:
-      c.title="Sculpt mask strength"; c.value[0]=volume().sculpt_settings().mask_strength; break;
     case VrParameter::SculptPlanes: {
       const auto settings=volume().sculpt_settings();
       c.title="Local mirror planes / protection view"; c.components=4;
@@ -3413,12 +3458,6 @@ void Document::control_event_locked(VrControlEvent event) {
       c.value={state_.bake_settings.ao_samples/256.f,state_.bake_settings.padding/64.f,
                state_.bake_settings.supersample?1.f:0.f,mask};break;
     }
-    case VrParameter::WeightStrength:
-      c.title = "Weight stroke strength"; c.value[0] = state_.weights.strength;
-      break;
-    case VrParameter::WeightValue:
-      c.title = "Target weight"; c.value[0] = state_.weights.value;
-      break;
     case VrParameter::RigRotation:
       control_rig_index_ = state_.rig_joint;
       c.title = o.deformation->skeleton->bones.at(control_rig_index_).name + " rotation delta";
@@ -3441,17 +3480,6 @@ void Document::control_event_locked(VrControlEvent event) {
       c.logarithmic = true;
       c.value[0] = state_.voxel_size_mm =
           std::clamp(state_.voxel_size_mm, c.minimum, c.maximum);
-      break;
-    case VrParameter::BrushRadius:
-      c.title = "Brush size";
-      c.minimum = .005f;
-      c.maximum = 2;
-      c.logarithmic = true;
-      c.value[0] = state_.radius;
-      break;
-    case VrParameter::Flow:
-      c.title = "Paint flow";
-      c.value[0] = state_.paint.flow;
       break;
     case VrParameter::Metallic:
       c.title = "Material metalness";
@@ -3609,9 +3637,7 @@ void Document::control_event_locked(VrControlEvent event) {
   float value = c.value[event.component];
   if (event.type == VrControlEventType::Absolute) {
     float t = std::clamp(event.value, 0.f, 1.f);
-    value = c.parameter==VrParameter::BakeDistances ? float(bake_distance_from_unit(t)) : detail::emission_control_scale(c)?detail::emission_control_value(t,c.maximum):c.logarithmic ? std::exp(std::log(c.minimum) +
-                                     t * std::log(c.maximum / c.minimum))
-                          : c.minimum + t * (c.maximum - c.minimum);
+    value = c.parameter==VrParameter::BakeDistances ? float(bake_distance_from_unit(t)) : detail::emission_control_scale(c)?detail::emission_control_value(t,c.maximum):c.scalar_at(t);
   } else
     value = c.parameter==VrParameter::BakeDistances ? float(bake_distance_step(value,event.value*.69314718056)) : detail::emission_control_scale(c)?detail::emission_control_value(std::clamp(detail::emission_control_fraction(value,c.maximum)+event.value*.5f,0.f,1.f),c.maximum):c.logarithmic ? value * std::exp(event.value * .69314718056f)
                           : value + event.value * .5f * (c.maximum - c.minimum);
@@ -3675,12 +3701,6 @@ void Document::control_event_locked(VrControlEvent event) {
   case VrParameter::SkinInfluences:
   case VrParameter::SkinPrune:
     break; // Staged operation configuration never changes scene/history.
-  case VrParameter::WeightStrength:
-    state_.weights.strength = value;
-    break;
-  case VrParameter::WeightValue:
-    state_.weights.value = value;
-    break;
   case VrParameter::RigRotation:
     control_changed_ = c.value[0] != 0 || c.value[1] != 0 || c.value[2] != 0;
     break;
@@ -3709,10 +3729,10 @@ void Document::control_event_locked(VrControlEvent event) {
     break;
   }
   case VrParameter::BrushRadius:
-    state_.radius = value;
-    break;
   case VrParameter::Flow:
-    state_.paint.flow = value;
+  case VrParameter::WeightStrength:
+  case VrParameter::WeightValue:
+    set_brush_scalar_locked(c.parameter, value);
     break;
   case VrParameter::InkColor:
     state_.paint.color[event.component] = value;

@@ -31,6 +31,15 @@ Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+**Tools** has direct sliders for brush radius, sculpt mask strength, paint
+flow, weight strength, and target weight. The tray shows the controls for the
+current brush mode. Hold and slide to preview a value. Release on the same
+slider to apply it and keep Tools open. Losing tracking or releasing away
+discards the preview. Radius, flow, and weight brush settings change the
+current tool. Mask strength is saved with the sculpt object and uses its
+ordinary Undo and Redo history.
+[Mounted brush slider evidence](validation/spatial-brush-sliders-20261209.json)
+
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply
 queues an edit, the tray returns after the matching worker transaction.

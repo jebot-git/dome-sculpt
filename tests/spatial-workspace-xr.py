@@ -19,6 +19,7 @@ nodes = mode == 'nodes'
 node_drags = mode == 'node-drags'
 node_navigation = mode == 'node-navigation'
 sculpt_tools = mode == 'sculpt-tools'
+brush_sliders = mode == 'brush-sliders'
 paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
@@ -70,7 +71,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
+    if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
         node_selection or node_batch_actions or selection_drawer):
@@ -379,6 +380,14 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             expected = ((-.053, -.058, 0), (.054, -.055, 0), (0, .061, 0))
             for vertex, position in zip(topology['vertices'], expected, strict=True):
                 assert all(abs(a - b) < 1e-6 for a, b in zip(vertex[1], position, strict=True)), vertex
+    elif brush_sliders:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        settings = after['objects'][0]['volume']['sculpt_controls']
+        assert abs(settings['mask_strength'] - .25) < 1e-5, settings
+        expected = before['objects'][0]['volume']['sculpt_controls']
+        expected.update(mask_edit=True, mask_strength=settings['mask_strength'])
+        assert before == after, 'The sliders must preserve samples, masks and paint'
     elif sculpt_tools or paint_tools:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial_scene, final_scene = (document.get('payload', document) for document in (source, saved))
@@ -414,6 +423,7 @@ samples = {
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 29, 32, 38, 47),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
+    'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
@@ -454,6 +464,11 @@ for eye in ('0', '1'):
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif node_batch_actions:
         frames_to_compare = [frame for frame in samples if frame != 38]
+    elif brush_sliders:
+        frames_to_compare = (6, 9, 13, 17, 20, 24, 32, 36, 38, 45)
+        images = state['workspace_images']
+        assert images['24'][eye]['hash'] != images['26'][eye]['hash'], (eye, images)
+        assert images['36'][eye]['hash'] == images['41'][eye]['hash'], (eye, images)
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

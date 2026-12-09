@@ -287,6 +287,7 @@ bool node_drag_fixture() { return workspace_mode() == "node-drags"; }
 bool node_navigation_fixture() { return workspace_mode() == "node-navigation"; }
 bool projection_tray_fixture() { return workspace_mode() == "projection-tray"; }
 bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
+bool brush_sliders_fixture() { return workspace_mode() == "brush-sliders"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
 bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
@@ -336,6 +337,26 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (brush_sliders_fixture()) {
+    switch (frame) {
+    case 12: return {{.11f, .85f}};           // Start changing radius
+    case 13: case 14: case 15: return {{.25f, .85f}}; // Keep holding the larger brush preview
+    case 16: return {{.18f, .85f}};           // Commit 100 mm radius
+    case 19: return {{.50f, .498f}};          // Edit mask
+    case 23: return {{.43f, .85f}};           // Start changing mask strength
+    case 24: return {{.57f, .85f}};           // Preview strength
+    case 25: return {{.70f, .85f}};           // Release outside the slider
+    case 29: return {{.50f, .85f}};           // Start a new strength adjustment
+    case 30: return {{.45f, .85f}};           // Preview lower strength
+    case 31: return {{.435f, .85f}};          // Commit 25% mask strength
+    case 34: return {{.694f, .22f}};          // History
+    case 37: return {{.18f, .525f}};          // Undo mask strength
+    case 39: return {{.82f, .525f}};          // Redo mask strength
+    case 43: return {{.308f, .22f}};          // Functions
+    case 46: return {{.26f, .55f}};           // Save
+    default: return {};
+    }
+  }
   if (selection_drawer_fixture()) {
     switch (frame) {
     case 12: return {{.503f, .22f}};           // Selection
@@ -1000,7 +1021,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
     const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() || projection_tray_fixture() ||
-        sculpt_tools_fixture() || paint_tools_fixture() ||
+        sculpt_tools_fixture() || paint_tools_fixture() || brush_sliders_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
@@ -1327,6 +1348,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 46 || frame == 50 || frame == 61 || frame == 69
       : sculpt_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 36 || frame == 38 || frame == 45
+      : brush_sliders_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
+        frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
       : paint_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
         frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 60
@@ -1358,6 +1382,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     }
     const bool capture_nodes = nodes_fixture() && (frame == 41 || frame == 48);
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
+        (brush_sliders_fixture() && (frame == 13 || frame == 17 || frame == 24 || frame == 32)) ||
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
         (polygon_tools_fixture() && (frame == 32 || frame == 36)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
@@ -2079,6 +2104,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
+        (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27)) ||

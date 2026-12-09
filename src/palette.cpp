@@ -283,7 +283,27 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 554*unit_, view.tool_context, fg);
+      text(320*unit_, 197*unit_, view.tool_context, fg, 600*unit_);
+      for (size_t i = 0; i < view.brush_slider_count; ++i) {
+        const auto &slider = view.brush_sliders[i];
+        const auto &control = slider.control;
+        const auto box = brush_slider_tile(i);
+        const bool dragging = view.brush_slider_press && view.brush_slider_press->index == i;
+        const auto fraction = dragging ? view.brush_slider_press->fraction : control.scalar_fraction(control.value[0]);
+        const auto value = dragging ? control.scalar_at(fraction) : control.value[0];
+        const bool radius = control.parameter == VrParameter::BrushRadius;
+        const auto caption = control.title + " " + std::to_string(int(std::lround((radius ? 1000 : 100) * value))) +
+            (radius ? " mm" : "%");
+        tile(box, "", hovered(brush_slider_first + int(i)) || dragging, !slider.enabled);
+        const Color ink = slider.enabled ? fg : Color{140, 140, 140, 255};
+        text(int((box.x + box.width / 2) * width_), int((box.y + .025f) * height_), caption,
+             ink, int(box.width * width_) - 10 * unit_);
+        const int left = int((box.x + brush_slider_inset) * width_);
+        const int width = int((box.width - 2 * brush_slider_inset) * width_);
+        const int track = int((box.y + .048f) * height_);
+        rect(left, track, width, 2 * unit_, ink);
+        rect(left + int(fraction * width) - 3 * unit_, track - 4 * unit_, 6 * unit_, 10 * unit_, ink);
+      }
       if (view.texture_sets.available) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit));
         return;
@@ -1609,6 +1629,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
       }
+      for (size_t i = 0; i < view.brush_slider_count; ++i) {
+        const auto &slider = view.brush_sliders[i];
+        signature += ":brush:" + std::to_string(int(slider.control.parameter)) + ":" +
+            std::to_string(slider.control.value[0]) + ":" + std::to_string(slider.enabled);
+      }
+      if (view.brush_slider_press)
+        signature += ":brush-drag:" + std::to_string(view.brush_slider_press->index) + ":" +
+            std::to_string(view.brush_slider_press->fraction);
     }
     if (view.page == spatial_workspace::Page::Functions) {
       signature += ":functions:" + std::to_string(view.draft_status.size()) + ":" + view.draft_status;

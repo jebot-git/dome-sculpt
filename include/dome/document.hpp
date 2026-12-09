@@ -1043,6 +1043,8 @@ private:
   void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
+  VrControlState brush_control_locked(VrParameter) const;
+  void set_brush_scalar_locked(VrParameter, float);
   void update_spatial_functions_locked();
   void update_spatial_selection_locked();
   void toggle_hierarchy_group_locked(uint64_t);

@@ -86,6 +86,12 @@ void Document::update_spatial_tools_locked() {
   const auto &weights = state_.weights;
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
   view.tool_count = 0;
+  view.brush_slider_count = 0;
+  auto slider = [&](VrParameter parameter) {
+    view.brush_sliders.at(view.brush_slider_count++) = {
+        brush_control_locked(parameter), editable && parameter_enabled_locked(parameter)};
+  };
+  if (view.draft.kind == Draft::None) slider(VrParameter::BrushRadius);
   auto add = [&](const char *label, Command command, bool active = false, bool resume = false, bool relevant = true) {
     view.tool_controls.at(view.tool_count++) = {label, command, editable && relevant && command_enabled_locked(command), active, resume};
   };
@@ -148,6 +154,8 @@ void Document::update_spatial_tools_locked() {
     const auto &bones = object.deformation->skeleton->bones;
     view.tool_context = "Weight paint";
     if (joint < bones.size()) view.tool_context += " / " + bones[joint].name;
+    slider(VrParameter::WeightStrength);
+    slider(VrParameter::WeightValue);
     add("Add", Command::WeightAddBrush, weights.mode == WeightBrushMode::Add, true);
     add("Remove", Command::WeightSubtractBrush, weights.mode == WeightBrushMode::Subtract, true);
     add("Replace", Command::WeightReplaceBrush, weights.mode == WeightBrushMode::Replace, true);
@@ -167,7 +175,7 @@ void Document::update_spatial_tools_locked() {
       const auto layer = std::ranges::find(layers, state_.active_layer, &PaintLayer::id);
       if (layer != layers.end()) view.tool_context += " / " + layer->name;
     }
-    view.tool_context += " / Flow " + std::to_string(int(std::lround(100 * state_.paint.flow))) + "%";
+    slider(VrParameter::Flow);
     const auto channel = state_.paint.channel;
     add("Color", Command::PaintColor, channel == PaintChannel::Color, true);
     add("Metallic", Command::PaintMetal, channel == PaintChannel::Metallic, true);
@@ -183,6 +191,7 @@ void Document::update_spatial_tools_locked() {
     if (state_.can_paint_weights) add("Weight paint", Command::WeightToggle);
   } else if (mask.mask_edit) {
     view.tool_context = "Sculpt mask";
+    slider(VrParameter::SculptMaskStrength);
     add("Add protection", Command::SculptMaskAddBrush, mask.mask_tool == Volume::MaskTool::Add, true);
     add("Remove protection", Command::SculptMaskSubtractBrush, mask.mask_tool == Volume::MaskTool::Subtract, true);
     add("Smooth protection", Command::SculptMaskSmoothBrush, mask.mask_tool == Volume::MaskTool::Smooth, true);
@@ -1346,6 +1355,37 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->brush_slider_press) {
+    const auto press = *view->brush_slider_press;
+    const auto &pointer = frame.hands[press.pointer];
+    const auto &target = targets[press.pointer];
+    const auto &slider = view->brush_sliders[press.index];
+    const bool released = pointer.tracked.trigger <= .25f;
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || view->page != Page::Tools ||
+        press.source != spatial_workspace_source_locked() || press.index >= view->brush_slider_count ||
+        !slider.enabled || slider.control.parameter != press.parameter || slider.control.value[0] != press.before) {
+      view->brush_slider_press.reset();
+    } else if (target && view->hover[press.pointer] == brush_slider_first + int(press.index)) {
+      const auto fraction = brush_slider_fraction(press.index, target->u);
+      if (!released) view->brush_slider_press->fraction = fraction;
+      else {
+        const auto value = slider.control.scalar_at(fraction);
+        view->brush_slider_press.reset();
+        if (value != press.before) {
+          if (press.parameter == VrParameter::SculptMaskStrength) {
+            auto settings = volume().sculpt_settings();
+            settings.mask_strength = value;
+            sculpt_settings_locked(settings, {press.source[0], press.source[1], scene_.active().id, press.source[3]});
+          } else {
+            Transaction transaction(*this);
+            set_brush_scalar_locked(press.parameter, value);
+            publish_locked(false, false);
+            transaction.commit(false);
+          }
+        }
+      }
+    } else if (released) view->brush_slider_press.reset();
+  }
   else if (view->selection_tray.press) {
     auto &tray = view->selection_tray;
     const auto press = *tray.press;
@@ -1903,6 +1943,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Tools:
     case Page::Functions: {
+      if (view->page == Page::Tools && action >= brush_slider_first) {
+        const auto index = size_t(action - brush_slider_first);
+        if (index >= view->brush_slider_count || !view->brush_sliders[index].enabled) break;
+        const auto &control = view->brush_sliders[index].control;
+        view->brush_slider_press = BrushSliderPress{spatial_workspace_source_locked(), control.parameter,
+            pointer_owner, index, control.value[0], brush_slider_fraction(index, targets[pointer_owner]->u)};
+        break;
+      }
       const auto control = view->page == Page::Tools ? view->tool_controls.at(slot) : view->function_controls.at(slot);
       if (!control.enabled) break;
       if (const auto brush = std::get_if<Tool>(&control.action)) {

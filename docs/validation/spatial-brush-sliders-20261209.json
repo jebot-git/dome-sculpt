@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-09",
+  "baseline": "99791f6878b3f18bb4902bed7b16e2be10d24716",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-brush-sliders",
+    "device": "Intel UHD 770",
+    "checks": 17,
+    "coverage": "Preview without a modal, exact logarithmic radius, off-slider release, lost pointing, stale brush settings and focus loss. Verify exact mask strength Undo and Redo, paint flow, both weight settings, and a real weight stroke whose tip influence reaches 0.18 while retaining the paint archive.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 291,
+      "tests": ["spatial-brush-sliders", "spatial-tool-trays", "object-selection", "spatial-workspace", "spatial-history-selection", "spatial-selection-drawer"],
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-sculpt.cpp", "tests/object-selection.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-brush-sliders-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 54,
+    "stereo_submissions_per_run": 46,
+    "sampled_states_per_eye": 12,
+    "coverage": "Set a 100 mm radius, cancel a mask-strength drag, commit 25% mask strength, then Undo, Redo and Save. Both saved projects retain the original sculpt samples, protection mask and painted mesh.",
+    "cross_device_project_sha256": "4a0ac44192209ef09df454874907c79fb52ab5ccbd87085ccde93a87dacee436"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "distinct_tests_passed": 67,
+    "native_and_fixture_setup": 38,
+    "synthetic_openxr": 29,
+    "coverage": "Sculpt and paint tools, controller trays, topology, selection, history, production CPU build rejection and selected texture and VRM authoring suites",
+    "harness_resolution": "The first matrix run used the earlier synthetic runtime. The brush replay was rebuilt to keep the radius trigger held until release and sample a valid stereo frame. The new replay, native slider test, and prior sculpt and paint tray replays passed in the rebuilt runtime.",
+    "additional_arc_native_passes": ["controller-controls", "sculpt-mask-controller", "sculpt-mask-document"]
+  },
+  "remaining": ["Physical headset reach, precision, and pacing with representative scenes"]
+}

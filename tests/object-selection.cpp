@@ -1023,6 +1023,111 @@ void tool_trays() {
  doc.finish_spatial();
 }
 
+void spatial_brush_sliders() {
+ using namespace spatial_workspace;
+ Document doc;
+ const auto original = tool_scene(false);
+ const auto mesh = original.objects().back().id;
+ doc.replace(original);
+ check(doc.wait_mesh(), "The brush fixture opens on the sculpt surface");
+ Controller input(doc);
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ const auto open = [&] {
+   driver.tracked.squeeze = 1; input.send();
+   driver.joystick = true; input.send();
+   driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ };
+ const auto aim = [&](float u, float v) {
+   const auto panel = doc.frame().state->workspace->panel;
+   pointer.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+ };
+ const auto slider = [&](size_t index, float fraction) {
+   const auto box = brush_slider_tile(index);
+   aim(box.x + brush_slider_inset + fraction * (box.width - 2 * brush_slider_inset), box.y + box.height / 2);
+ };
+ const auto press = [&] { input.send(); pointer.trigger = 1; input.send(); };
+ const auto release = [&] { pointer.trigger = 0; input.send(); };
+ const auto set = [&](size_t index, float fraction) { slider(index, fraction); press(); release(); };
+ const auto click = [&](Tile box) { aim(box.x + box.width / 2, box.y + box.height / 2); input.click(1); };
+ const auto tool = [&](std::string_view label) {
+   const auto state = doc.frame().state;
+   const auto &view = state->workspace.value();
+   for (size_t i = 0; i < view.tool_count; ++i)
+     if (view.tool_controls[i].label == label) { click(tool_slot(i)); return; }
+   throw std::runtime_error("Missing mounted brush action " + std::string(label));
+ };
+ const auto approx = [](float a, float b) { return std::abs(a - b) < 2e-5f; };
+ open();
+ const auto radius = doc.frame().state->radius;
+ slider(0, .25f); press(); slider(0, .75f); input.send();
+ auto state = doc.frame().state;
+ check(state->workspace->brush_slider_count == 1 && state->workspace->brush_slider_press &&
+       approx(state->workspace->brush_slider_press->fraction, .75f) && state->radius == radius &&
+       state->controls.parameter == VrParameter::None && !state->stroking,
+       "Dragging radius previews on the mounted tray without changing the brush or entering a modal");
+ aim(.5f, .5f); release();
+ check(doc.frame().state->radius == radius && !doc.frame().state->workspace->brush_slider_press,
+       "Releasing away from the original slider cancels the draft");
+ set(0, .5f);
+ check(approx(doc.frame().state->radius, .1f) && doc.copy_scene().encode() == original.encode() &&
+       !doc.frame().state->can_undo && doc.frame().state->workspace,
+       "Radius reaches the logarithmic midpoint without changing the project or leaving Tools");
+ slider(0, .9f); press();
+ pointer.aimValid = false; input.send();
+ pointer.aimValid = true; release();
+ check(approx(doc.frame().state->radius, .1f), "Losing the pointing ray discards a pending radius edit");
+ slider(0, .7f); press();
+ doc.configure(Tool::Clay, .12f);
+ release();
+ check(approx(doc.frame().state->radius, .12f), "A pending slider cannot overwrite a newer brush setting");
+ tool("Edit mask");
+ const auto mask_before = doc.copy_scene();
+ slider(1, .6f); press();
+ input.f.focused = false; input.send(); release();
+ input.f.focused = true; input.send(); input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == mask_before.encode(),
+       "Focus loss dismisses Tools without applying the staged mask strength");
+ open(); set(1, .35f);
+ const auto mask_after = doc.copy_scene();
+ check(approx(mask_after.active().volume->sculpt_settings().mask_strength, .35f) &&
+       mask_after.active().volume->voxels() == mask_before.active().volume->voxels() &&
+       mask_after.active().volume->mask_values() == mask_before.active().volume->mask_values(),
+       "Mask strength commits to the sculpt object without changing its samples or protection mask");
+ click(tab(size_t(Page::History))); click(history_node(0));
+ check(doc.copy_scene().encode() == mask_before.encode(), "One Undo restores the exact former mask state");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == mask_after.encode(), "Redo restores the accepted mask strength");
+ doc.select_object(mesh);
+ click(tab(size_t(Page::Tools)));
+ const auto paint_before = doc.copy_scene().encode();
+ const auto edits = doc.frame().state->workspace->undo;
+ set(1, .22f);
+ check(approx(doc.frame().state->paint.flow, .22f) && doc.copy_scene().encode() == paint_before &&
+       doc.frame().state->workspace->undo == edits,
+       "Paint flow applies directly without authoring a paint layer or a history entry");
+ tool("Weight paint");
+ check(doc.frame().state->weights.enabled && doc.wait_mesh(), "The native weight tool is available on the rig");
+ const auto weight_before = doc.copy_scene().encode();
+ set(1, .3f); set(2, .6f);
+ check(approx(doc.frame().state->weights.strength, .3f) && approx(doc.frame().state->weights.value, .6f) &&
+       doc.copy_scene().encode() == weight_before && doc.frame().state->workspace->undo == edits,
+       "Both weight sliders update the shared brush settings without modifying vertices");
+ tool("Next joint"); check(doc.wait_mesh(), "The tip joint is ready for weight paint");
+ tool("Replace");
+ Brush weight; weight.from = weight.to = face().positions.front(); weight.radius = .08f;
+ check(doc.begin_desktop(), "The configured weight brush accepts a real stroke");
+ doc.stamp_desktop(weight); doc.end_desktop();
+ check(doc.wait_asset() && doc.wait_mesh(), "The weight stroke publishes through the native worker");
+ const auto result = doc.copy_scene();
+ const auto &influences = result.active().deformation->skin->vertices.front();
+ const auto tip = std::ranges::find(influences, 1u, &Influence::joint);
+ check(tip != influences.end() && approx(tip->weight, .18f) &&
+       result.active().painted->encode() == original.object(mesh).painted->encode(),
+       "The weight stroke uses both accepted values and preserves the paint archive");
+ doc.finish_spatial();
+}
+
 Scene retopo_tool_source() {
  Scene scene;
  scene.active().painted = std::make_shared<PaintedMesh>(face(), 64);
@@ -3323,6 +3428,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--brush-sliders-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--selection-drawer"){spatial_selection_drawer(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--selection-drawer-fixture"){selection_drawer_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-selection"){spatial_history_selection(argv[2]);return 0;}

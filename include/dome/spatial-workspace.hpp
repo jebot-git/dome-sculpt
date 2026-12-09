@@ -385,6 +385,17 @@ struct SelectionTray {
   bool multi = false, can_select_visible = false, can_clear = false;
 };
 
+struct BrushSlider {
+  VrControlState control;
+  bool enabled = false;
+};
+struct BrushSliderPress {
+  std::array<uint64_t, 4> source{};
+  VrParameter parameter;
+  size_t pointer, index;
+  float before, fraction;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -409,6 +420,9 @@ struct View {
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
+  std::array<BrushSlider, 3> brush_sliders;
+  size_t brush_slider_count = 0;
+  std::optional<BrushSliderPress> brush_slider_press;
   DraftContext draft;
   std::array<ToolControl, 12> function_controls;
   size_t function_count = 0;
@@ -465,6 +479,12 @@ inline constexpr Tile selection_page_tile(bool next) {
 inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .18f, .1f}; }
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
 inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+float(i/3)*.123f, .30f, .10f}; }
+inline constexpr Tile brush_slider_tile(size_t i) { return {.03f + float(i) * .32f, .809f, .30f, .067f}; }
+inline constexpr float brush_slider_inset = .02f;
+inline float brush_slider_fraction(size_t i, float u) {
+  const auto box = brush_slider_tile(i);
+  return std::clamp((u - box.x - brush_slider_inset) / (box.width - 2 * brush_slider_inset), 0.f, 1.f);
+}
 inline constexpr Tile function_slot(const View &view, size_t i) {
   return view.draft.kind == Draft::None ? slot(i) : tool_slot(i);
 }
@@ -494,6 +514,7 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
                      first_slot = node_actions_entry_hit + 1;
+inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
                      selection_previous = selection_first_disclosure + int(selection_page_size),
@@ -978,6 +999,10 @@ inline int hit(const View &view, float u, float v) {
     }
   }
   if (page == Page::History && view.history.open_branch) return -1;
+  if (page == Page::Tools) {
+    for (size_t i = 0; i < view.brush_slider_count; ++i)
+      if (view.brush_sliders[i].enabled && brush_slider_tile(i).contains(u, v)) return brush_slider_first + int(i);
+  }
   if (page == Page::Selection) {
     const auto &tray = view.selection_tray;
     for (int i = 0; i < selection_control_count; ++i) {

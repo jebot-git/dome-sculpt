@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "navigation.hpp"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,6 +59,19 @@ struct VrControlState {
   int components = 1, selected = 0;
   bool logarithmic = false;
   std::shared_ptr<const ObjectBakeRecipe> bake_preset{};
+  float scalar_at(float fraction) const {
+    fraction = std::clamp(fraction, 0.f, 1.f);
+    if (fraction == 0) return minimum;
+    if (fraction == 1) return maximum;
+    return logarithmic ? std::exp(std::log(minimum) + fraction * std::log(maximum / minimum))
+                       : minimum + fraction * (maximum - minimum);
+  }
+  float scalar_fraction(float scalar) const {
+    if (maximum <= minimum) return 0;
+    scalar = std::clamp(scalar, minimum, maximum);
+    return logarithmic ? std::log(scalar / minimum) / std::log(maximum / minimum)
+                       : (scalar - minimum) / (maximum - minimum);
+  }
 };
 enum class VrControlEventType {
   Begin,

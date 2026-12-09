@@ -4842,6 +4842,14 @@ visible, Clear selection and ghosting work without leaving the tray. The
 floating hierarchy shares selection and expansion with the controller tray.
 [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+The Tools tray exposes the native logarithmic brush radius and the current
+mode's mask strength, paint flow, or weight strength and target weight. A
+tracked slider previews locally until release over the same control. Changes
+to the source or the committed brush value discard a pending gesture. Mask
+strength uses native sculpt history and project persistence. The other
+sliders use shared tool settings.
+[Mounted brush slider evidence](validation/spatial-brush-sliders-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)
