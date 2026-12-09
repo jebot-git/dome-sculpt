@@ -1032,6 +1032,7 @@ private:
   void spatial_node_manage_locked(int action, size_t pointer);
   void focus_spatial_node_copy_locked();
   void update_spatial_object_nodes_locked();
+  void spatial_object_node_name_locked(int action, size_t pointer);
   void select_rig_joint_locked(uint32_t);
   void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();
@@ -1086,7 +1087,7 @@ private:
     std::vector<uint8_t> locks;
     bool use_locks=false;
   };
-  void queue_texture_set_locked(TextureSetEdit,AssetSource = {});
+  void queue_texture_set_locked(TextureSetEdit,AssetSource = {},std::shared_ptr<AssetWork> = {});
   void queue_blur_color_locked(PaintBlurOptions,AssetSource = {});
   bool texture_face_pointer_locked(Vec3,Vec3,bool,double);
   void texture_set_command_locked(SpatialCommand);
@@ -1115,7 +1116,7 @@ private:
   void cancel_background_work_locked();
   bool shape_target_ready_locked() const;
   void select_shape_target_locked(uint32_t, AssetSource);
-  void queue_shape_locked(ShapeKeyEdit,AssetSource expected={});
+  void queue_shape_locked(ShapeKeyEdit,AssetSource expected={},std::shared_ptr<AssetWork> = {});
   bool sculpt_target_ready_locked() const;
   bool resolution_target_ready_locked() const;
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {});

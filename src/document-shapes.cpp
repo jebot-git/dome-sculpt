@@ -56,12 +56,14 @@ bool Document::shape_target_ready_locked() const {
  return !state_.polygon&&!state_.cut&&!state_.retopology&&!uv_&&!state_.asset_busy&&!state_.recovery_busy&&
    !state_.object_grabbing&&!control_before_&&!action_active_locked()&&object_editable_locked(o.id)&&o.mesh_active&&o.painted;
 }
-void Document::queue_shape_locked(ShapeKeyEdit edit,AssetSource expected){
+void Document::queue_shape_locked(ShapeKeyEdit edit,AssetSource expected,std::shared_ptr<AssetWork> work){
  if(!shape_target_ready_locked())throw std::logic_error("Finish current editing or object motion, then choose an editable mesh");
  if(edit.action!=ShapeKeyAction::Restore&&scene_.active().texture_sets&&!detail::texture_set_shape_editable(scene_.active()))
   throw std::logic_error("Shapekey authoring needs supported texture-set fields");
- auto object=scene_.active().id;auto work=std::make_shared<AssetWork>();auto changed=std::make_shared<bool>(false);
- queue_scene_operation_locked("Author shapekey",[object,edit=std::move(edit),work,changed](Scene &scene,const auto &cancelled){
+ auto object=scene_.active().id;if(!work)work=std::make_shared<AssetWork>();auto changed=std::make_shared<bool>(false);
+ const bool rename = edit.action == ShapeKeyAction::Rename;
+ if(rename)work->scene_edit=spatial_workspace::Edit::RenameShape;
+ queue_scene_operation_locked(rename?"Rename shape key":"Author shapekey",[object,edit=std::move(edit),work,changed](Scene &scene,const auto &cancelled){
   auto result=author_shapekey(scene,object,edit,cancelled);*changed=result.changed;work->morph_target.store(uint32_t(result.target));
  },expected,{},work,changed);
 }

@@ -191,8 +191,10 @@ shows the active material field when the mesh has texture sets. **Make active**
 gives an eligible object the editing role before a layer can be changed. Choose
 a layer by pressing and releasing over its card. The panel also adds layers,
 toggles visibility and sculpt locks, and opens the existing opacity and paint
-order controls. Layer changes use the same Undo and Save workflow as the
-other editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
+order controls. **Rename layer** opens the shared Unicode keyboard for the
+selected sculpt or paint layer, including layers on an individual material
+field. Layer changes use the same Undo and Save workflow as the other
+editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Naming evidence](validation/spatial-node-names-20261209.json)
 
 **Nodes → Materials** lists the selected mesh's native material fields with
 shader model, texture resolution and the selected field's triangle count.
@@ -205,6 +207,12 @@ meshes support read-only field and layer inspection. The normal material
 worker handles accepted changes, Undo and ordered Save.
 [Material graph evidence](validation/spatial-material-nodes-20261209.json)
 
+**Rename field** updates a material field's label, including the original
+field of an unpartitioned mesh. The label edit retains face assignments,
+material parameters, paint and the active field. The keyboard closes if
+the field, object or scene authority changes during a draft.
+[Naming evidence](validation/spatial-node-names-20261209.json)
+
 **Nodes → Shape keys** shows the mesh's named keys and signed weights. Press
 and release over a key card to make it the current editing target. The graph
 opens the existing weight and Mirror controls and can create, duplicate or
@@ -212,6 +220,8 @@ capture keys. **Sculpt key** hands the controllers to the tracked shape brush
 with the current object selection still in effect. The stroke affects the
 chosen target, and the native workers publish its result through Undo and
 ordered Save. **Finish sculpting** returns to the regular mesh view.
+**Rename key** keeps the chosen key's deltas, weight and card page intact.
+Shape key names must be unique within the mesh.
 [Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
 
 **Nodes → Joints** displays the mesh's skeleton. Cards name their actual

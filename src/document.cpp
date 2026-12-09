@@ -1044,6 +1044,15 @@ void Document::publish_locked(bool force,bool checkpoint) {
     update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
     update_spatial_object_nodes_locked();
+    if (auto &nodes = view.object_nodes; nodes.rename) {
+      const auto &draft = *nodes.rename;
+      if (draft.source != spatial_workspace_source_locked() || view.page != draft.page ||
+          nodes.object != draft.object || nodes.field != draft.field || nodes.active != draft.node ||
+          nodes.paint != draft.paint || nodes.rename_name.empty()) {
+        nodes.rename.reset();
+        nodes.rename_error = "Scene changed. Start the rename again.";
+      }
+    }
     update_spatial_bake_locked();
     update_spatial_skin_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();

@@ -160,9 +160,12 @@ void SpatialPalette::raster(const EditorState &s) {
     using namespace spatial_workspace;
     const auto &view = *s.workspace;
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
-    if (view.page == Page::NodeActions && view.node_actions.rename) {
-      keyboard(*view.node_actions.rename, view.node_actions.target.group ? "Rename group" : "Rename object",
-               view.node_actions.error, false, [&](int key) { return hovered(node_actions_key_first + key); });
+    if (const auto *entry = workspace_keyboard(view)) {
+      const auto title = view.page == Page::NodeActions ? (view.node_actions.target.group ? "Rename group" : "Rename object") :
+          view.page == Page::Materials ? "Rename material field" : view.page == Page::Shapes ? "Rename shape key" :
+          view.object_nodes.paint ? "Rename paint layer" : "Rename sculpt layer";
+      const auto &error = view.page == Page::NodeActions ? view.node_actions.error : view.object_nodes.rename_error;
+      keyboard(*entry, title, error, false, [&](int key) { return hovered(workspace_key_first + key); });
       tile(close_tab, "Close", hovered(close_hit));
       return;
     }
@@ -692,6 +695,14 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool shapes = view.page == Page::Shapes;
       const bool joints = view.page == Page::Joints;
       const bool materials = view.page == Page::Materials;
+      if (nodes.rename_busy) {
+        text(320*unit_, 100*unit_, nodes.name, fg, 570*unit_);
+        asset_progress(object_node_cancel_rename_work, object_node_save_rename);
+        return;
+      }
+      if (!nodes.rename_name.empty())
+        tile(object_node_rename_tile, materials ? "Rename field" : shapes ? "Rename key" : "Rename layer",
+             hovered(object_node_rename));
       for (size_t i = 0; i < nodes.count; ++i) {
         const auto &node = nodes.nodes[i];
         const auto color = node.id == nodes.active ? accent : fg;
@@ -755,6 +766,8 @@ void SpatialPalette::raster(const EditorState &s) {
                std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
       }
       if (joints && nodes.joints.scope) tile(joint_all_tile, "All joints", hovered(joint_all), nodes.busy);
+      if (!nodes.rename_error.empty() || !s.error.empty())
+        text(320*unit_, 451*unit_, nodes.rename_error.empty() ? s.error : nodes.rename_error, fg, 580*unit_);
       return;
     }
     }
@@ -1687,6 +1700,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.can_activate) + std::to_string(nodes.can_edit_faces) + ":" +
           std::to_string(nodes.press ? nodes.press->hit : -1) +
           ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
+      signature += ":name:" + nodes.rename_name + ":" + nodes.rename_error + ":" +
+          std::to_string(nodes.rename_busy) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(s.can_save_after_asset);
+      if (nodes.rename) {
+        const auto &entry = nodes.rename->text;
+        signature += ":" + std::to_string(entry.entering_scalar) + ":" + std::to_string(entry.keyboard_layout) +
+            ":" + std::to_string(entry.cursor) + ":" + entry.buffer + ":" + entry.scalar;
+      }
       if (view.page == spatial_workspace::Page::Joints)
         signature += ":" + std::to_string(nodes.joints.scope.has_value()) + ":" +
             std::to_string(nodes.joints.scope.value_or(0)) + ":" + std::to_string(nodes.joints.parent) +

@@ -36,10 +36,12 @@ files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
 creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
+node_names = mode == 'node-names'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
+    or node_actions or node_names
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -66,7 +68,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions):
+        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -141,6 +143,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
         assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
+    elif node_names:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        a = next(field for field in before['objects'][0]['texture_sets']['additional'] if field['id'] == 7)
+        b = next(field for field in after['objects'][0]['texture_sets']['additional'] if field['id'] == 7)
+        assert b['name'] == 'xr'
+        assert b['painted']['payload']['layers'][1]['name'] == 'ink'
+        a['name'] = 'xr'
+        a['painted']['payload']['layers'][1]['name'] = 'ink'
+        assert after == before, 'Only the chosen material field label and its painted layer name may change'
     elif creator_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -362,6 +374,7 @@ samples = {
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 55),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
+    'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

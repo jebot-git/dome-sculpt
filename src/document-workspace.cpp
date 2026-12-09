@@ -412,6 +412,7 @@ void Document::update_spatial_object_nodes_locked() {
   auto &nodes = view.object_nodes;
   if (!object_nodes_page(view.page)) {
     nodes.press.reset();
+    nodes.rename.reset();
     return;
   }
   const bool shapes = view.page == Page::Shapes;
@@ -426,6 +427,9 @@ void Document::update_spatial_object_nodes_locked() {
   }
   nodes.name = object->name;
   nodes.busy = state_.asset_busy;
+  const auto rename_work = nodes.rename_work.lock();
+  nodes.rename_busy = nodes.busy && rename_work && rename_work == asset_work_.load();
+  nodes.rename_name.clear();
   const bool current = object->id == scene_.active().id;
   const bool ready = spatial_workspace_ready_locked();
   nodes.can_activate = ready && !current && object->visible && !object->locked &&
@@ -481,6 +485,7 @@ void Document::update_spatial_object_nodes_locked() {
     nodes.field = actual;
     nodes.paint = true;
     if (!current) return;
+    if (nodes.editable) nodes.rename_name = chosen.name;
     nodes.can_edit_faces = nodes.editable && command_enabled_locked(Command::TexturePickFaces);
     parameter("Base color", VrParameter::BaseColor);
     parameter("Metalness", VrParameter::Metallic);
@@ -542,6 +547,7 @@ void Document::update_spatial_object_nodes_locked() {
     nodes.editable = nodes.editable && shape_target_ready_locked();
     if (!current) return;
     const bool selected = active < count;
+    if (nodes.editable && selected && state_.can_author_shapes) nodes.rename_name = keys->targets[active].name;
     parameter("Weight", VrParameter::MorphWeight, selected);
     add(state_.shape_sculpt ? "Finish sculpting" : "Sculpt key", Command::ShapeSculpt,
         state_.shape_sculpt, !state_.shape_sculpt, selected);
@@ -583,12 +589,97 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.material = field && object->texture_sets ? field->name : std::string{};
   nodes.editable = nodes.editable && (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
   if (!current) return;
+  if (nodes.editable) {
+    if (field) {
+      const auto &layers = field->painted->layers();
+      const auto selected = std::ranges::find(layers, active, &PaintLayer::id);
+      if (selected != layers.end()) nodes.rename_name = selected->name;
+    } else {
+      const auto &layers = object->volume->layers();
+      const auto selected = std::ranges::find(layers, active, &Volume::Layer::id);
+      if (selected != layers.end()) nodes.rename_name = selected->name;
+    }
+  }
   const bool visible = paint ? state_.layer_visible : state_.sculpt_layer_visible;
   add("Add layer", paint ? Command::AddLayer : Command::SculptAdd);
   add(visible ? "Hide layer" : "Show layer", paint ? Command::LayerVisible : Command::SculptVisible, visible);
   parameter("Opacity", paint ? VrParameter::LayerOpacity : VrParameter::SculptOpacity);
   if (paint) parameter("Layer order", VrParameter::LayerOrder);
   else add(state_.sculpt_layer_locked ? "Unlock layer" : "Lock layer", Command::SculptLock, state_.sculpt_layer_locked);
+}
+
+void Document::spatial_object_node_name_locked(int action, size_t pointer) {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  auto &nodes = view.object_nodes;
+  if (nodes.rename_name.empty() || !nodes.editable) return;
+  const auto source = spatial_workspace_source_locked();
+  if (action == object_node_rename) {
+    nodes.rename_error.clear();
+    nodes.rename.emplace(ObjectNodeRename{source, view.page, nodes.object, nodes.active,
+                                           nodes.field, pointer, nodes.paint, {}});
+    nodes.rename->text.open(nodes.rename_name);
+    return;
+  }
+  if (!nodes.rename || nodes.rename->source != source) return;
+  auto &draft = *nodes.rename;
+  const auto pressed = draft.text.press(action - workspace_key_first, false, 256, nodes.rename_error);
+  if (pressed == detail::TextAction::Edit) return;
+  if (pressed == detail::TextAction::Back || draft.text.buffer == nodes.rename_name) {
+    nodes.rename.reset();
+    return;
+  }
+  const auto &name = draft.text.buffer;
+  if (name.empty() || !text::valid_utf8(name)) {
+    nodes.rename_error = "Enter a nonempty UTF-8 name";
+    return;
+  }
+  if (draft.page == Page::Shapes) {
+    const auto &keys = scene_.active().deformation->morphs->targets;
+    if (std::ranges::find(keys, name, &MorphTarget::name) != keys.end()) {
+      nodes.rename_error = "Choose a unique shape key name";
+      return;
+    }
+  }
+  const AssetSource expected{source[0], source[1], draft.object, source[3]};
+  const auto work = std::make_shared<AssetWork>();
+  const auto page = draft.page;
+  const auto field = draft.field;
+  const auto node = draft.node;
+  const bool paint = draft.paint;
+  auto accepted_name = std::move(draft.text.buffer);
+  nodes.rename.reset();
+  nodes.rename_work = work;
+  try {
+    if (page == Page::Shapes) {
+      ShapeKeyEdit edit;
+      edit.action = ShapeKeyAction::Rename;
+      edit.target = uint32_t(node);
+      edit.name = std::move(accepted_name);
+      queue_shape_locked(std::move(edit), expected, work);
+    } else if (page == Page::Materials || paint) {
+      TextureSetEdit edit;
+      edit.action = page == Page::Materials ? TextureSetAction::Rename : TextureSetAction::RenameLayer;
+      edit.set = page == Page::Materials ? uint32_t(node) : field;
+      edit.layer = node;
+      edit.name = std::move(accepted_name);
+      queue_texture_set_locked(std::move(edit), expected, work);
+    } else {
+      work->scene_edit = Edit::RenameLayer;
+      queue_scene_operation_locked("Rename sculpt layer",
+          [object = expected.object, node, name = std::move(accepted_name)](Scene &scene, const auto &cancelled) {
+            if (cancelled()) return;
+            auto &volume = *scene.object(object).volume;
+            const auto &layers = volume.layers();
+            const auto layer = std::ranges::find(layers, node, &Volume::Layer::id);
+            if (volume.active_layer() != node || layer == layers.end())
+              throw std::invalid_argument("The selected sculpt layer changed");
+            volume.layer_properties(node, name, layer->visible, layer->locked, layer->opacity);
+          }, expected, {}, work);
+    }
+  } catch (const std::exception &error) {
+    if (state_.workspace) state_.workspace->object_nodes.rename_error = error.what();
+  }
 }
 
 void Document::update_spatial_bake_locked() {
@@ -1184,9 +1275,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     target = tracked_controller(pointer) && pointer.tracked.aimValid
         ? panel_ray(view->panel, pointer.tracked.aim) : std::nullopt;
     view->hover[i] = target ? hit(*view, target->u, target->v) : -1;
-    if (target && view->page == Page::NodeActions && view->node_actions.rename && view->hover[i] < 0) {
-      const auto key = detail::spatial_text_hit(target->u, target->v);
-      if (key && view->node_actions.rename->enabled(*key, false)) view->hover[i] = node_actions_key_first + *key;
+    if (target && view->hover[i] < 0) {
+      if (const auto *keyboard = workspace_keyboard(*view)) {
+        const auto key = detail::spatial_text_hit(target->u, target->v);
+        if (key && keyboard->enabled(*key, false)) view->hover[i] = workspace_key_first + *key;
+      }
     }
     if (view->graph.drag && view->hover[i] != close_hit) view->hover[i] = -1;
     if (!tracked_controller(pointer)) view->ready[i] = false;
@@ -1219,6 +1312,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->node_actions.rename.reset();
     view->node_actions.confirming_delete = false;
     view->node_actions.error.clear();
+  }
+  else if (object_nodes_page(view->page) && view->object_nodes.rename) {
+    auto &nodes = view->object_nodes;
+    if (!tracked_controller(frame.hands[nodes.rename->pointer])) {
+      nodes.rename.reset();
+      nodes.rename_error.clear();
+    } else if (action >= workspace_key_first) spatial_object_node_name_locked(action, pointer_owner);
   }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
@@ -1860,7 +1960,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Joints:
     case Page::Materials: {
       auto &nodes = view->object_nodes;
-      if (slot < nodes.control_count) {
+      if (nodes.rename_busy) {
+        if (action == object_node_cancel_rename_work && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == object_node_save_rename && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == object_node_rename) {
+        spatial_object_node_name_locked(action, pointer_owner);
+      } else if (slot < nodes.control_count) {
         const auto control = nodes.controls[slot];
         if (!control.enabled) break;
         if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
@@ -1878,6 +1983,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (action == material_layers) {
         view->page = view->page == Page::Materials ? Page::Layers : Page::Materials;
         nodes.active = UINT64_MAX;
+        nodes.rename_error.clear();
       } else if (action == material_faces && nodes.can_edit_faces) {
         texture_set_command_locked(SpatialCommand::TexturePickFaces);
         view->texture_sets.owns_face_pick = view->texture_sets.return_to_materials = true;

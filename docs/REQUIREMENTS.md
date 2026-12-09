@@ -4968,3 +4968,11 @@ and confirmed deletion. Rename and Delete confirmation expire when the scene
 or edit authority changes. The accepted operations use named history entries,
 exact Undo and Redo, and the normal project save path.
 [Node management evidence](validation/spatial-node-actions-20261209.json)
+
+Layer, Material and Shape key nodes open the shared Unicode keyboard for the
+active sculpt or paint layer, material field or shape key. The native worker
+publishes each label edit as one named history entry. Changing the active
+selection, material field or scene authority discards a pending rename.
+Native persistence retains the selected field, face assignments, paint
+layers, sculpt samples, shape deltas and weights.
+[Node naming evidence](validation/spatial-node-names-20261209.json)

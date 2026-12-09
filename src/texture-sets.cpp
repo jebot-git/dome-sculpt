@@ -834,11 +834,17 @@ bool select_texture_set(Scene&scene,uint64_t object,TextureSetId set){
 }
 bool rename_texture_set(Scene&scene,uint64_t object,TextureSetId id,std::string name,const TextureSetLimits&limits){
  name_valid(name);limits.validate();stop(limits);const auto&before=scene.object(object);
- if(!before.texture_sets||!before.visible||before.locked||!before.mesh_active||!before.painted||before.painted->in_stroke())throw std::invalid_argument("Texture-set names need an actual editable member");
- before.texture_sets->validate(before,false,limits);detail::validate_texture_set_graph(scene,limits);
+ if(!before.visible||before.locked||!before.mesh_active||!before.painted||before.painted->in_stroke())throw std::invalid_argument("Texture-set names need an actual editable member");
+ if(before.texture_sets)before.texture_sets->validate(before,false,limits);
+ detail::validate_texture_set_graph(scene,limits);
  const auto field=texture_set_view(before,id);if(field.name==name)return false;
- auto next=scene;auto&o=next.object(object);auto c=std::shared_ptr<TextureSetCollection>(new TextureSetCollection(*before.texture_sets));
- if(!id)o.material.name=std::move(name);else{auto it=std::find_if(c->additional_.begin(),c->additional_.end(),[&](const auto&r){return r.id==id;});it->name=std::move(name);}o.texture_sets=std::move(c);
+ auto next=scene;auto&o=next.object(object);
+ if(!id)o.material.name=std::move(name);
+ else{
+  auto c=std::shared_ptr<TextureSetCollection>(new TextureSetCollection(*before.texture_sets));
+  auto it=std::find_if(c->additional_.begin(),c->additional_.end(),[&](const auto&r){return r.id==id;});
+  it->name=std::move(name);o.texture_sets=std::move(c);
+ }
  next.validate(false);stop(limits);scene=std::move(next);return true;
 }
 bool bind_texture_set_mtoon(Scene &scene,uint64_t object,TextureSetId id,

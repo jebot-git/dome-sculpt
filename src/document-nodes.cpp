@@ -306,9 +306,9 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
       return;
     }
     if (actions.confirming_delete && action != node_actions_confirm_hit) return;
-    if (action >= node_actions_key_first) {
+    if (action >= workspace_key_first) {
       if (!actions.rename || !actions.enabled[size_t(NodeAction::Rename)]) return;
-      const auto pressed = actions.rename->press(action - node_actions_key_first, false, 256, actions.error);
+      const auto pressed = actions.rename->press(action - workspace_key_first, false, 256, actions.error);
       if (pressed == detail::TextAction::Edit) return;
       if (pressed == detail::TextAction::Use && actions.rename->buffer.empty()) {
         actions.error = "Enter a name";

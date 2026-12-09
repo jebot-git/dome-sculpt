@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-09",
+  "baseline": "1cf92539d9a8af88b636ccb3b17997a933fe3836",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with the installed DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-node-names",
+    "checks": 14,
+    "device": "Intel UHD 770",
+    "coverage": "Rename a selected field on page two and a layer containing actual paint. Compare complete owning scene archives. Cancel with Back and a field change. Verify plain material and paint layer names, sculpt layer geometry and attributes, unique shape names, exact shape deltas and weights, Undo and Redo, and project save through the tray.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 14,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-workspace.cpp",
+        "src/document-texture-sets.cpp",
+        "src/document-shapes.cpp",
+        "src/shapekey-authoring.cpp",
+        "src/spatial-text.cpp",
+        "src/texture-sets.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-names-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 11,
+    "coverage": "Open Materials at the selected field, type and apply a label, open the field's Paint layers, rename the layer containing actual paint, and save through Functions. Both project archives change only the two targeted names.",
+    "cross_device_project_sha256": "5e08707f360fdef88a42c0d5f680224c16b40099b2fdc69d49228a67cf63656f"
+  },
+  "standard_glb": {
+    "command": "dome-sculpt --export-project <project> <output.glb>",
+    "device": "Intel Arc A770",
+    "coverage": "Export the source and the project saved by the controller replay. The GLB JSON changes only the material field label on the named mesh. The field with the same ID on the locked reference retains its label. The geometry and texture chunk is byte-identical.",
+    "shared_bin_chunk_sha256": "290ad7ea13008445657c00003b12c76892bda969b8d25fb7dc2d18fd712d490a"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 39,
+    "native_and_fixture_setup": 31,
+    "synthetic_openxr": 8,
+    "coverage": "Controller trays and graph history, texture-set owner and history validation, and native and OpenXR VRM metadata and authoring paths."
+  },
+  "remaining": [
+    "Physical headset usability with representative complex hierarchies"
+  ]
+}

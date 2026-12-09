@@ -14,7 +14,8 @@ namespace dome { struct AssetWork; struct ExportWork; }
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
-                  RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject };
+                  RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
+                  RenameMaterial, RenameShape };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -114,13 +115,25 @@ struct JointNavigation {
   int parent = -1;
   bool has_children = false;
 };
+struct ObjectNodeRename {
+  std::array<uint64_t, 4> source;
+  Page page;
+  uint64_t object, node;
+  uint32_t field;
+  size_t pointer;
+  bool paint;
+  detail::SpatialText text;
+};
 struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
   bool paint = false, busy = false, editable = false, can_activate = false;
   bool can_edit_faces = false;
   std::optional<uint32_t> inspected_material;
-  std::string name, material;
+  std::string name, material, rename_name, rename_error;
+  std::optional<ObjectNodeRename> rename;
+  std::weak_ptr<const AssetWork> rename_work;
+  bool rename_busy = false;
   size_t page = 0, pages = 1, count = 0;
   std::array<ObjectNode, object_node_page_size> nodes{};
   std::optional<ObjectNodePress> press;
@@ -409,6 +422,11 @@ inline constexpr Tile function_slot(const View &view, size_t i) {
 inline bool object_nodes_page(Page page) {
   return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
 }
+inline const detail::SpatialText *workspace_keyboard(const View &view) {
+  if (view.page == Page::NodeActions && view.node_actions.rename) return &*view.node_actions.rename;
+  if (object_nodes_page(view.page) && view.object_nodes.rename) return &view.object_nodes.rename->text;
+  return nullptr;
+}
 inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
@@ -489,7 +507,10 @@ inline constexpr int object_node_first = first_slot + object_node_control_count;
 inline constexpr int object_node_previous = object_node_first + int(object_node_page_size), object_node_next = object_node_previous + 1,
                      object_node_activate = object_node_next + 1, joint_parent = object_node_activate + 1,
                      joint_children = joint_parent + 1, joint_all = joint_children + 1,
-                     material_layers = joint_all + 1, material_faces = material_layers + 1;
+                     material_layers = joint_all + 1, material_faces = material_layers + 1,
+                     object_node_rename = material_faces + 1, object_node_cancel_rename_work = object_node_rename + 1,
+                     object_node_save_rename = object_node_cancel_rename_work + 1;
+inline constexpr Tile object_node_rename_tile{.67f, .123f, .30f, .044f};
 inline constexpr Tile object_node_parent_tile{.24f, .295f, .52f, .09f};
 inline constexpr Tile joint_parent_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_children_tile{.79f, .30f, .18f, .079f};
@@ -572,7 +593,7 @@ inline constexpr int node_actions_back_hit = first_slot + int(NodeAction::Count)
                      node_actions_confirm_hit = node_actions_back_hit + 1,
                      node_actions_cancel_work_hit = node_actions_confirm_hit + 1,
                      node_actions_save_hit = node_actions_cancel_work_hit + 1,
-                     node_actions_key_first = node_actions_save_hit + 1;
+                     workspace_key_first = object_node_save_rename + 1;
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -621,6 +642,9 @@ inline const char *edit_label(Edit edit) {
   case Edit::ObjectLock: return "Object lock";
   case Edit::DuplicateObject: return "Duplicate object";
   case Edit::DeleteObject: return "Delete object";
+  case Edit::RenameLayer: return "Rename layer";
+  case Edit::RenameMaterial: return "Rename material field";
+  case Edit::RenameShape: return "Rename shape key";
   case Edit::Parent: return "Connect parent";
   case Edit::Move: return "Move node";
   case Edit::Rotate: return "Rotate node";
@@ -660,6 +684,12 @@ inline size_t action_count(const View &view) {
 inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
+  if (workspace_keyboard(view)) return -1;
+  if (object_nodes_page(page) && view.object_nodes.rename_busy) {
+    if (asset_tray_cancel_tile.contains(u, v)) return object_node_cancel_rename_work;
+    if (asset_tray_save_tile.contains(u, v)) return object_node_save_rename;
+    return -1;
+  }
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
       projection_tab.contains(u, v)) return projection_tab_hit;
   if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
@@ -801,7 +831,6 @@ inline int hit(const View &view, float u, float v) {
       if (asset_tray_save_tile.contains(u, v)) return node_actions_save_hit;
       return -1;
     }
-    if (actions.rename) return -1;
     if (node_actions_back_tile.contains(u, v)) return node_actions_back_hit;
     if (actions.confirming_delete) {
       if (asset_tray_cancel_tile.contains(u, v)) return node_actions_back_hit;
@@ -842,6 +871,7 @@ inline int hit(const View &view, float u, float v) {
   }
   if (object_nodes_page(page)) {
     const auto &layers = view.object_nodes;
+    if (!layers.rename_name.empty() && object_node_rename_tile.contains(u, v)) return object_node_rename;
     if (page == Page::Materials || (page == Page::Layers && layers.paint)) {
       if (layers.busy) return -1;
       if (material_layers_tile.contains(u, v)) return material_layers;

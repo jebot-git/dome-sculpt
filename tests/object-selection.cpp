@@ -1045,6 +1045,159 @@ Scene uv_tray_source() {
  return scene;
 }
 
+Scene object_node_names_source() {
+ auto scene = material_node_scene();
+ const auto split = scene.active().id;
+ select_texture_set(scene, split, 7);
+ const auto append = [&](const SculptObject &source) {
+   const auto id = scene.add(source.name, Volume{});
+   auto &object = scene.object(id);
+   object = source;
+   object.id = id;
+   object.transform.position.x = .3f * float(scene.objects().size());
+ };
+ append(uv_tray_source().active());
+ append(layer_node_scene().active());
+ append(shape_node_scene().active());
+ scene.select(split);
+ return scene;
+}
+
+void spatial_object_node_names(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "node-names.dsculpt";
+ const auto original = object_node_names_source();
+ const auto split = original.active().id, plain = original.objects()[2].id;
+ const auto sculpt = original.objects()[3].id, shaped = original.objects()[4].id;
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A project with partitioned paint, plain paint, sculpt, and shapes opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto click = [&](Tile tile) {
+   const auto panel = view().panel;
+   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+   input.click(1);
+ };
+ const auto key = [&](int index) {
+   using namespace detail;
+   click({spatial_text_left + (index % spatial_text_columns) * spatial_text_cell_w,
+          spatial_text_top + (index / spatial_text_columns) * spatial_text_cell_h,
+          spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
+ };
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Rename worker: " + doc.frame().state->error);
+ };
+ const auto rename = [&](int letter) {
+   click(object_node_rename_tile);
+   key(46); key(letter); key(49);
+   ready();
+ };
+ const auto object_page = [&](uint64_t object, Tile page) {
+   if (view().page != Page::Nodes) click(tab(size_t(Page::Nodes)));
+   const auto graph = view().graph;
+   const auto node = std::ranges::find(graph.nodes, NodeKey{object, false}, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected a visible node card");
+   click(node_tile(graph, *node)); click(page);
+   if (view().object_nodes.can_activate) click(object_node_activate_tile);
+ };
+ const auto only_name_changed = [](auto after, const auto &before, const char *entries, size_t index,
+                                   const std::string &name) {
+   auto &member = after.at(entries).at(index).at("name");
+   if (member != name) return false;
+   member = before.at(entries).at(index).at("name");
+   return after == before;
+ };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes))); click(materials_tab);
+ check(view().object_nodes.active == 7 && view().object_nodes.rename_name == "Field 7",
+       "Rename targets the exact active field on its second page");
+ click(object_node_rename_tile);
+ key(46); key(10); key(48);
+ check(doc.copy_scene().encode() == original.encode() && view().page == Page::Materials,
+       "Closing the keyboard discards the material name draft and returns to the same field");
+ rename(10);
+ auto after = doc.copy_scene();
+ auto expected = original.encode();
+ auto &field = expected["objects"][0]["texture_sets"]["additional"][6];
+ field["name"] = "q";
+ check(after.encode() == expected && view().previous_edit == Edit::RenameMaterial &&
+       view().object_nodes.page == 1 && view().object_nodes.active == 7,
+       "The material name changes alone and keeps membership, paint, selection and page exact");
+
+ click(material_layers_tile);
+ click(object_node_rename_tile);
+ key(46); key(47); key(5); key(6); key(1); key(7); key(49); key(49); ready();
+ const auto edited_layer = doc.copy_scene();
+ field["painted"]["payload"]["layers"][1]["name"] = "木";
+ check(edited_layer.encode() == expected &&
+       view().previous_edit == Edit::RenameLayer && view().object_nodes.field == 7,
+       "Renaming a field's painted layer preserves every other raster and stage");
+ click(object_node_rename_tile); key(46); key(11);
+ TextureSetEdit select_base;
+ select_base.action = TextureSetAction::Select;
+ doc.edit_texture_set(std::move(select_base));
+ ready();
+ expected["objects"][0]["texture_sets"]["active"] = 0;
+ check(!view().object_nodes.rename && view().object_nodes.field == 0 &&
+       doc.copy_scene().encode() == expected,
+       "A field selection change discards the open layer name draft");
+
+ object_page(plain, materials_tab);
+ const auto plain_start = doc.copy_scene();
+ rename(11);
+ check(doc.copy_scene().active().material.name == "w" &&
+       doc.copy_scene().active().painted->encode() == plain_start.active().painted->encode(),
+       "The original material of a plain painted mesh is directly nameable");
+ click(material_layers_tile);
+ rename(12);
+ check(only_name_changed(doc.copy_scene().active().painted->encode(), plain_start.active().painted->encode(),
+                         "layers", 1, "e"),
+       "The plain paint layer worker preserves its painted tiles and attributes");
+
+ object_page(sculpt, layers_tab);
+ const auto sculpt_start = doc.copy_scene();
+ rename(13);
+ check(only_name_changed(doc.copy_scene().active().volume->encode(), sculpt_start.active().volume->encode(),
+                         "sculpt_layers", 0, "r"),
+       "The sculpt layer keeps its geometry, opacity and locks");
+
+ object_page(shaped, shapes_tab);
+ click(projection_page_tile(true)); click(object_node_tile(1));
+ const auto shape_start = doc.copy_scene();
+ check(view().object_nodes.active == 7 && view().object_nodes.rename_name == "Key 8",
+       "Rename resolves the chosen shape key beyond the first page");
+ click(object_node_rename_tile);
+ key(46); key(40); key(27); key(40); key(40); key(12); key(15); key(41); key(0); key(49);
+ check(view().object_nodes.rename && view().object_nodes.rename_error == "Choose a unique shape key name",
+       "A duplicate shape name stays in the keyboard with its draft intact");
+ key(46); key(14); key(49); ready();
+ const auto renamed = doc.copy_scene();
+ const auto &shape = *renamed.active().deformation;
+ check(only_name_changed(shape.morphs->encode(), shape_start.active().deformation->morphs->encode(),
+                         "targets", 7, "t") &&
+       shape.morph_weights == shape_start.active().deformation->morph_weights &&
+       view().object_nodes.page == 1 && view().previous_edit == Edit::RenameShape,
+       "Renaming the selected key keeps every delta, weight and the selected page");
+ check(doc.undo() && doc.copy_scene().encode() == shape_start.encode() &&
+       doc.redo() && doc.copy_scene().encode() == renamed.encode(),
+       "Name edits round-trip through the native history");
+ click(tab(size_t(Page::Functions))); click(slot(2));
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == renamed.encode(),
+       "The normal tray Save persists the renamed fields, layers and shape key");
+ doc.finish_spatial();
+}
+
 Scene node_actions_source() {
  auto scene = uv_tray_source();
  scene.active().name = "Painted panel";
@@ -2645,6 +2798,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-names"){spatial_object_node_names(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-names-fixture"){auto scene=material_node_scene();select_texture_set(scene,scene.active().id,7);scene.save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-actions"){spatial_node_actions(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-actions-fixture"){node_actions_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--creator-tray"){spatial_creator_tray(argv[2]);return 0;}
