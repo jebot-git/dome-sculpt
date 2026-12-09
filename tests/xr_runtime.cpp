@@ -312,6 +312,7 @@ bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
 bool avatar_tray_fixture() { return workspace_mode() == "avatar-tray"; }
+bool expression_tray_fixture() { return workspace_mode() == "expression-tray"; }
 bool creator_tray_fixture() { return workspace_mode() == "creator-tray"; }
 bool node_actions_fixture() { return workspace_mode() == "node-actions"; }
 bool node_ungroup_fixture() { return workspace_mode() == "node-ungroup"; }
@@ -660,6 +661,24 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 39: return {{.74f, .778f}};           // Save when ready or Save project
     case 65: return {{.50f, .927f}};           // Open Avatar
     case 68: return {{.15f, .075f}};           // Copy style from the created avatar
+    default: return {};
+    }
+  }
+  if (expression_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.887f, .22f}};           // Nodes
+    case 16: return {{.50f, .945f}};           // Avatar
+    case 20: return {{.864f, .733f}};          // Expressions
+    case 24: return {{.82f, .93f}};           // Next catalog page
+    case 28: return {{.18f, .93f}};           // Previous catalog page
+    case 32: case 33: return {{.25f, .75f}};  // Toggle the binary happy expression
+    case 42: case 48: case 49: return {{.855f, .75f}}; // Arm or accept Apply
+    case 43: return {{.61f, .75f}};           // Release away from Apply
+    case 60: return {{.692f, .22f}};          // History
+    case 64: return {{.18f, .525f}};          // Undo the pose
+    case 67: return {{.82f, .525f}};          // Redo the pose
+    case 73: return {{.308f, .22f}};          // Functions
+    case 78: return {{.26f, .55f}};           // Save project
     default: return {};
     }
   }
@@ -1251,7 +1270,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || detail_tray_fixture() ||
         recovery_tray_fixture() || project_tray_fixture() || project_save_as_fixture() ||
         skin_tray_fixture() || rig_fit_tray_fixture() ||
-        files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() || node_ungroup_fixture() ||
+        files_tray_fixture() || avatar_tray_fixture() || expression_tray_fixture() || creator_tray_fixture() || node_actions_fixture() || node_ungroup_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
@@ -1601,6 +1620,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : avatar_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 37 ||
         frame == 44 || frame == 48 || frame == 54 || frame == 62 || frame == 71
+      : expression_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 30 ||
+        frame == 39 || frame == 45 || frame == 57 || frame == 62 || frame == 66 || frame == 69 || frame == 74
       : creator_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 36 || frame == 62 || frame == 66 || frame == 69
@@ -1684,6 +1706,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
+        (expression_tray_fixture() && (frame == 26 || frame == 39 || frame == 62)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 66 || frame == 69)) ||
@@ -2438,6 +2461,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
+        (expression_tray_fixture() && (frame == 33 || frame == 43 || frame == 49)) ||
         ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||

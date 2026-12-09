@@ -907,6 +907,7 @@ private:
   void begin_expression_preview_locked();
   void configure_expression_preview_locked(size_t,float,uint64_t,AssetSource);
   void end_expression_preview_locked(bool,uint64_t=0,AssetSource={});
+  void discard_expression_preview_locked();
   void expression_command_locked(SpatialCommand, uint32_t owner = 0);
   void toggle_vrm_gaze_locked(VrmGazeViewer, ob::Vec3 target);
   bool update_vrm_gaze_locked(VrmGazeViewer, ob::Vec3 target);
@@ -1102,6 +1103,7 @@ private:
   void update_spatial_recovery_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
+  void update_spatial_expressions_locked();
   void update_spatial_creator_locked();
   void open_spatial_avatar_editor_locked(SpatialCommand, size_t pointer, const CanvasTransform &head);
   void texture_face_aim_locked(CanvasTransform, double time);

@@ -39,6 +39,13 @@ void Document::configure_expression_preview_locked(size_t entry,float weight,uin
  Transaction transaction(*this);state_.expressions=std::move(view);state_.view_epoch=state_.expressions->request;state_.error.clear();state_.message="Expression preview only; Apply static pose or Cancel";publish_locked(false,false);transaction.commit(false);
 }
 void Document::end_expression_preview(bool apply,uint64_t session,AssetSource expected){std::lock_guard lock(model_mutex_);end_expression_preview_locked(apply,session,expected);}
+void Document::discard_expression_preview_locked() {
+ const auto next_view = next_epoch(state_.view_epoch), next_input = next_epoch(state_.input_epoch);
+ state_.expressions.reset();state_.view_epoch=next_view;state_.input_epoch=next_input;input_.cancel();
+ if(transaction_)transaction_->rebind();
+ contact_rearmed_=shape_rearmed_={};state_.selection_pressed={true,true};state_.selection_release={true,true};
+ state_.error.clear();state_.message="Expression preview cancelled";
+}
 void Document::end_expression_preview_locked(bool apply,uint64_t session,AssetSource expected){
  const auto view=state_.expressions;if(!view)return;if(session&&session!=view->session)throw std::logic_error("This expression editor belongs to a retired preview session");expected_source(expected,*view);
  if(apply){
@@ -46,13 +53,17 @@ void Document::end_expression_preview_locked(bool apply,uint64_t session,AssetSo
   // Queueing owns its own transaction. Clear only ephemeral state before that
   // admission; restore it exactly if the queue rejects before publication.
   const auto next_view=next_epoch(state_.view_epoch),next_input=next_epoch(state_.input_epoch);auto previous=state_;auto old_input=input_;
+  auto work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::ApplyExpressions;
+  if(auto &workspace=state_.workspace;workspace && workspace->page==spatial_workspace::Page::Expressions &&
+      workspace->expressions.session==view->session) workspace->expressions.work=work;
   state_.expressions.reset();state_.view_epoch=next_view;state_.input_epoch=next_input;input_.cancel();
-  try{queue_scene_operation_locked("Apply static VRM1 expressions",[view](Scene &scene,const auto &cancelled){scene=bake_vrm1_expression_pose(*view->baseline_,view->object,view->weights_,cancelled);},AssetSource{view->generation,view->revision,view->object,view->edit_authority},{});}
+  try{queue_scene_operation_locked("Apply static VRM1 expressions",[view](Scene &scene,const auto &cancelled){scene=bake_vrm1_expression_pose(*view->baseline_,view->object,view->weights_,cancelled);},AssetSource{view->generation,view->revision,view->object,view->edit_authority},{},std::move(work));}
   catch(...){state_=std::move(previous);input_=std::move(old_input);throw;}
   if(auto &resume=state_.workspace_resume;resume&&resume->avatar_editor)resume->work=asset_work_.load();
   contact_rearmed_=shape_rearmed_={};return;
  }
- Transaction transaction(*this);state_.expressions.reset();state_.view_epoch=next_epoch(state_.view_epoch);state_.input_epoch=next_epoch(state_.input_epoch);input_.cancel();transaction.rebind();contact_rearmed_=shape_rearmed_={};state_.selection_pressed={true,true};state_.selection_release={true,true};state_.error.clear();state_.message="Expression preview cancelled; original scene unchanged";publish_locked(false,false);transaction.commit(false);
+ Transaction transaction(*this);discard_expression_preview_locked();publish_locked(false,false);transaction.commit(false);
 }
 bool Document::expression_command_enabled_locked(SpatialCommand command) const {
  if(command==SpatialCommand::ExpressionBegin){if(expression_source_matches_locked())return true;const auto &o=scene_.active();return !state_.asset_busy&&!state_.recovery_busy&&!action_active_locked()&&!state_.object_grabbing&&!control_before_&&!state_.polygon&&!state_.cut&&!state_.retopology&&!uv_&&!state_.rig_fit&&(!state_.projection||!state_.projection->placing)&&!state_.selection_focus&&!(state_.isolate_held&&state_.held_object)&&object_editable_locked(o.id)&&o.mesh_active&&o.painted&&o.appearance&&o.appearance->asset&&o.appearance->asset->avatar_version==ImportedAvatarVersion::Vrm1;}

@@ -292,6 +292,19 @@ Expressions that change texture transforms require a prepared paint atlas.
 **Export avatar** opens Files on VRM for that part's avatar and returns
 to the same tray. [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)
 
+**Avatar → Expressions** keeps the original VRM 1.0 expression catalog on
+the mounted controller. Page through the named presets and custom
+expressions, then press and release on a card to select it. Binary
+expressions have an On/Off control. For continuous weights, drag over the
+slider and release to preview the chosen value. **Reset** clears the
+preview mix. **Apply pose** requires release over the same button and
+stores the evaluated static pose, including its material and texture
+transforms, as one **Apply expressions** History entry. The tray offers
+**Cancel work** and **Save when ready** until the worker returns to the
+same Avatar page. Closing the tray while previewing or losing its
+controller discards the preview.
+[Mounted expression evidence](validation/spatial-expression-tray-20261209.json)
+
 **Functions → Create avatar** stages a new humanoid using the bundled CC0
 VRoid female or male base. Apply a Neutral, Toon or Anime preset, then page
 through the same 26 shape and color fields as the FLTK dialog. Aim and hold

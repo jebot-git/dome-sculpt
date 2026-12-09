@@ -5157,6 +5157,15 @@ and preserve transaction history. The standard and editable VRM export
 paths use the same selected instance.
 [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)
 
+The mounted Expressions page exposes the original VRM 1.0 preset and
+custom catalog as paged, named cards. Continuous and binary weights use
+the existing expression evaluator. Off-target release and tracking loss
+disarm a held Apply. The accepted static pose uses ordinary History with
+exact Undo and Redo, and the mounted tray supports cancellation and
+ordered Save during acceptance. This workflow previews and applies the
+avatar's existing expressions.
+[Mounted expression evidence](validation/spatial-expression-tray-20261209.json)
+
 The controller Create avatar tray exposes the bundled VRoid bases, all three
 style presets and the desktop creator's 26 shape and color fields. Draft
 adjustments leave scene objects and history untouched until Create. The

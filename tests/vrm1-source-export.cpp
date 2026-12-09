@@ -4924,7 +4924,12 @@ int main(int argc, char **argv) try {
     const std::filesystem::path project = argv[2];
     std::filesystem::create_directories(project.parent_path());
     const auto source = project.parent_path() / "avatar-source.vrm";
-    metadata_source().save(source);
+    auto fixture = metadata_source();
+    auto &custom = fixture.j["extensions"]["VRMC_vrm"]["expressions"]["custom"];
+    for (int i = 1; i <= 6; ++i)
+      custom["Soft smile " + std::to_string(i)] = {
+          {"morphTargetBinds", {{{"node", 1}, {"index", 0}, {"weight", .025f * i}}}}};
+    fixture.save(source);
     ImportAuthoringOptions options;
     options.paint_resolution = 64;
     options.prepare_texture_atlas = true;

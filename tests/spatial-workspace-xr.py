@@ -44,6 +44,7 @@ skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
+expression_tray = mode == 'expression-tray'
 creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
 node_ungroup = mode == 'node-ungroup'
@@ -52,7 +53,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or expression_tray or history_branches or selection_drawer or shape_nodes else 72 if (
     paint_tools or polygon_tools or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
-    if avatar_tray:
+    if avatar_tray or expression_tray:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
     elif cut_tray:
         subprocess.run([sys.argv[6], '--ui-fixture', str(project)], env=env, check=True)
@@ -201,6 +202,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert sum(entry['type'] == 'firstPersonOnly' for entry in annotations) == 1
         assert all('mesh' in document['nodes'][entry['node']] for entry in annotations)
         (output / 'exported.vrm').write_bytes(vrm)
+    elif expression_tray:
+        expected = config / 'expected-expression.dsculpt'
+        subprocess.run([str(helper), '--expression-tray-expected', sys.argv[6], str(expected)], env=env, check=True)
+        assert expected.read_bytes() != original
+        assert destination.read_bytes() == expected.read_bytes(), 'Redo and Save must preserve the exact native VRM pose'
     elif node_actions:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -595,6 +601,7 @@ samples = {
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
+    'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 57, 62, 66, 69, 74),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
@@ -639,6 +646,12 @@ for eye in ('0', '1'):
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif avatar_tray:
         frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
+    elif expression_tray:
+        frames_to_compare = (6, 13, 18, 23, 26, 39, 62, 66, 74)
+        images = state['workspace_images']
+        assert images['23'][eye] == images['30'][eye], 'Paging back returns to the neutral expression catalog'
+        assert images['39'][eye] == images['45'][eye], 'Off-target Apply release leaves the weighted preview'
+        assert images['62'][eye] == images['69'][eye], 'Redo restores the accepted pose history'
     elif files_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
         images = state['workspace_images']

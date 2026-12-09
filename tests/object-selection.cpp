@@ -27,7 +27,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey };
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, Expressions };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -2012,10 +2012,16 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
          doc.copy_scene().encode() == original.encode(), "Cancel from the pointing hand returns to the same part with no scene edit");
  };
  cancel_editor(0, vrm_meta_page, 8);
- cancel_editor(3, vrm_expression_page, 6);
  cancel_editor(4, vrm_spring_settings_page, 8);
  cancel_editor(5, vrm_spring_structure_page, 8);
  cancel_editor(6, vrm_constraint_page, 8);
+ click(asset_tray_control_tile(3));
+ check(view().page == Page::Expressions && !doc.frame().state->menu && doc.wait_mesh(),
+       "Expressions load directly on the mounted controller");
+ click(asset_tray_back_tile);
+ check(view().page == Page::Avatar && view().avatar.instance == instance &&
+       !doc.frame().state->expressions && doc.copy_scene().encode() == original.encode(),
+       "Cancel returns to the same avatar without changing its authored pose");
  click(asset_tray_control_tile(2));
  sector(0); sector(7);
  driver.tracked.valid = false; input.send();
@@ -2063,31 +2069,80 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
        "The mounted VRM edit has exact document Undo and Redo");
  click(graph_control(DragTransform));
  click(asset_tray_control_tile(3));
- check(doc.wait_mesh() && doc.frame().state->expressions && doc.frame().state->expressions->ready,
-       "The mounted expression editor loads the real source expressions");
- for (size_t i = 0; i < doc.frame().state->expressions->entries.size(); ++i) {
+ const auto expressions_ready = [&] {
+   check(doc.wait_mesh() && doc.frame().state->expressions && doc.frame().state->expressions->ready &&
+         view().page == Page::Expressions, "The mounted preview evaluates the real source expressions");
+ };
+ const auto pick_expression = [&](std::string_view name) {
    const auto state = doc.frame().state->expressions;
-   if (state->entries.at(state->selected).name == "happy") break;
-   sector(1);
+   const auto entry = std::ranges::find(state->entries, name, &VrmExpressionEntry::name);
+   if (entry == state->entries.end()) throw std::runtime_error("Missing test expression");
+   const auto index = size_t(entry - state->entries.begin());
+   const auto page = index / asset_source_page_size;
+   while (view().expressions.page < page) click(projection_page_tile(true));
+   while (view().expressions.page > page) click(projection_page_tile(false));
+   click(asset_source_tile(index % asset_source_page_size));
+ };
+ expressions_ready();
+ pick_expression("Soft smile 6");
+ check(view().expressions.page > 0 && !view().expressions.binary && view().expressions.name == "Soft smile 6",
+       "A continuous custom expression can be picked by name on the next page");
+ aim(expression_weight_tile); pointer.tracked.trigger = 1; input.send();
+ check(view().expressions.press && view().expressions.press->weight > .45f && view().expressions.weight == 0,
+       "Holding the slider stages a value before release");
+ aim(asset_source_tile(0)); pointer.tracked.trigger = 0; input.send();
+ check(view().expressions.weight == 0 && doc.copy_scene().encode() == accepted_project,
+       "Off-slider release leaves both expression weight and scene unchanged");
+ click(expression_weight_tile); expressions_ready();
+ check(std::abs(view().expressions.weight - .5f) < .001f && doc.copy_scene().encode() == accepted_project,
+       "The continuous weight previews without changing saved authoring content");
+ click(expression_reset_tile); expressions_ready();
+ check(!view().expressions.has_weights, "Reset clears the staged expression mix");
+ click(expression_weight_tile); expressions_ready();
+ driver.tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->expressions && doc.copy_scene().encode() == accepted_project,
+       "Losing the tray controller discards the weighted preview without publishing it");
+ driver.tracked.valid = true; input.send();
+ mount(); click(graph_control(DragTransform)); click(asset_tray_control_tile(3)); expressions_ready();
+ pick_expression("happy");
+ click(expression_weight_tile); expressions_ready();
+ check(view().expressions.binary && view().expressions.weight == 1,
+       "The binary controller toggle switches the original happy expression on");
+ aim(expression_apply_tile); pointer.tracked.trigger = 1; input.send();
+ pointer.tracked.valid = false; input.send();
+ pointer.tracked.valid = true; pointer.tracked.trigger = 0; input.send();
+ check(view().page == Page::Expressions && !view().expressions.press && doc.copy_scene().encode() == accepted_project,
+       "Losing the pointing controller disarms an unconfirmed pose Apply");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Expressions);
+   click(expression_apply_tile); hold.wait_for_worker();
+   click(asset_tray_cancel_tile);
  }
- for (int i = 0; i < 12; ++i) sector(3);
- const auto expression = doc.frame().state->expressions;
- const auto &entry = expression->entries.at(expression->selected);
- if (entry.name != "happy" || entry.weight <= .5f)
-   throw std::runtime_error("Expected a weighted happy expression, got " + entry.name + " " + std::to_string(entry.weight));
- if (!doc.wait_mesh()) {
-   const auto state = doc.frame().state;
-   throw std::runtime_error("Expression preview failed: " +
-       (state->expressions ? state->expressions->error : state->error));
+ check(doc.wait_asset() && doc.wait_mesh() && view().page == Page::Avatar && doc.copy_scene().encode() == accepted_project,
+       "Cancel work restores the prior authored pose and avatar scope");
+ click(asset_tray_control_tile(3)); expressions_ready();
+ pick_expression("happy");
+ click(expression_weight_tile); expressions_ready();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Expressions);
+   click(expression_apply_tile); hold.wait_for_worker();
+   check(view().expressions.busy && doc.frame().state->can_save_after_asset,
+         "Pose Apply keeps Cancel work and Save when ready on the mounted tray");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == original.encode(), "Queued Save waits for the authored pose");
  }
- check(true, "The pointing controller stages an actual binary expression");
- sector(5);
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
        "Static expression Apply finishes on the source worker");
+ doc.save_async(directory / "expression-ordered.dsculpt").get();
  input.send();
+ const auto posed = doc.copy_scene().encode();
+ Vrm1ExpressionWeights weights;
+ weights.preset["happy"] = 1;
  check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
-       doc.copy_scene().encode() != accepted.encode() && doc.undo() && doc.copy_scene().encode() == accepted.encode(),
-       "The static expression returns to the same avatar and records one exact undoable edit");
+       view().previous_edit == Edit::ApplyExpressions && posed == bake_vrm1_expression_pose(accepted, base_part, weights).encode() &&
+       Scene::load(project).encode() == posed, "The authored pose matches the native evaluator and ordered Save exactly");
+ check(doc.undo() && doc.copy_scene().encode() == accepted_project && doc.redo() && doc.copy_scene().encode() == posed,
+       "The mounted pose has exact Undo and Redo");
  doc.finish_spatial();
 }
 
@@ -4487,6 +4542,15 @@ ShapeKeyResult wrap_shape_key(Scene &scene, uint64_t object, const ShapeKeyEdit 
  pause_authoring_worker(AuthoringWork::ShapeKey);
  return real_shape_key(scene, object, edit, cancelled);
 }
+Scene real_expression_pose(const Scene &, uint64_t, const Vrm1ExpressionWeights &, const std::function<bool()> &)
+    asm("__real__ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE");
+Scene wrap_expression_pose(const Scene &, uint64_t, const Vrm1ExpressionWeights &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE");
+Scene wrap_expression_pose(const Scene &scene, uint64_t object, const Vrm1ExpressionWeights &weights,
+                           const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::Expressions);
+ return real_expression_pose(scene, object, weights, cancelled);
+}
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
 extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
@@ -4571,6 +4635,13 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes"){spatial_joint_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes-fixture"){joint_node_scene().save(argv[2]);return 0;}
+ if (argc == 4 && std::string_view(argv[1]) == "--expression-tray-expected") {
+   const auto baseline = Scene::load(argv[2]);
+   Vrm1ExpressionWeights weights;
+   weights.preset["happy"] = 1;
+   bake_vrm1_expression_pose(baseline, baseline.active().id, weights).save(argv[3]);
+   return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}

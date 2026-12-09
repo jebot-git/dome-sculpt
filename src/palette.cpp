@@ -260,7 +260,7 @@ void SpatialPalette::raster(const EditorState &s) {
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
          view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ||
-         view.page == Page::Selection ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Selection || view.page == Page::Expressions ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -273,6 +273,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files ? "Files" :
          view.page == Page::Recovery ? "Recovery" :
          view.page == Page::Avatar ? "Avatar" :
+         view.page == Page::Expressions ? "Expressions" :
          view.page == Page::Creator ? "Create avatar" :
          view.page == Page::AddSculpt ? "Add sculpt" :
          view.page == Page::NodeActions ? (!view.node_actions.selection.empty() ? "Selection actions" :
@@ -289,13 +290,15 @@ void SpatialPalette::raster(const EditorState &s) {
     if (material_switch) tile(materials_tab, "Materials", hovered(materials_tab_hit));
     if (remesh_switch) tile(remesh_entry_tile, "Remesh", hovered(remesh_entry_hit), !view.remesh.available);
     tile(close_tab, "Close", hovered(close_hit));
-    for (size_t i = 0; i < tabs.size(); ++i)
-      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
-           ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
-           (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
-           (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
-           ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
-           view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
+    if (view.page != Page::Expressions) {
+      for (size_t i = 0; i < tabs.size(); ++i)
+        tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
+             ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
+             (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
+             (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
+             ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
+             view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
+    }
     switch (view.page) {
     case Page::AddSculpt: {
       const auto &creation = view.sculpt_creation;
@@ -686,6 +689,36 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
       if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
+      return;
+    }
+    case Page::Expressions: {
+      const auto &tray = view.expressions;
+      if (tray.busy) {
+        asset_progress(expression_cancel_work_hit, expression_save_hit);
+        return;
+      }
+      tile(asset_tray_back_tile, "Cancel", hovered(expression_back_hit));
+      if (!tray.name.empty()) text(320*unit_, 211*unit_, tray.name, fg, 574*unit_);
+      if (!tray.error.empty() || !tray.ready)
+        text(320*unit_, 254*unit_, tray.error.empty() ? "Preparing expression preview…" : tray.error, fg, 574*unit_);
+      asset_sources(tray, expression_first_row, expression_previous_hit, expression_next_hit);
+      if (tray.count) {
+        const bool moving = tray.press && tray.press->hit == expression_weight_hit;
+        const float weight = moving ? tray.press->weight : tray.weight;
+        const auto label = tray.binary ? (weight > 0 ? "On" : "Off") :
+            "Weight " + std::to_string(int(std::lround(weight * 100))) + "%";
+        tile(expression_weight_tile, label, moving || hovered(expression_weight_hit));
+        if (!tray.binary) {
+          const auto box = expression_weight_tile;
+          const auto width = int(box.width * 624 * unit_);
+          const auto x = int((box.x * 640 + 5) * unit_), y = int((box.y + box.height) * 640 * unit_);
+          rect(x, y, width, 3 * unit_, button_background);
+          rect(x, y, int(width * weight), 3 * unit_, accent);
+        }
+        tile(expression_reset_tile, "Reset", hovered(expression_reset_hit), !tray.has_weights);
+        tile(expression_apply_tile, "Apply pose", hovered(expression_apply_hit) ||
+             (tray.press && tray.press->hit == expression_apply_hit), !tray.ready || !tray.has_weights);
+      }
       return;
     }
     case Page::Creator: {
@@ -2048,6 +2081,15 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
       }
       for (const auto &control : avatar.controls) signature += control.enabled ? '1' : '0';
+    }
+    if (view.page == spatial_workspace::Page::Expressions) {
+      const auto &tray = view.expressions;
+      signature += ":expressions:" + tray.name + ":" + tray.error + ":" + std::to_string(tray.page) + ":" +
+          std::to_string(tray.pages) + ":" + std::to_string(tray.selected) + ":" + std::to_string(tray.weight) + ":" +
+          std::to_string(tray.ready) + std::to_string(tray.busy) + std::to_string(tray.has_weights) +
+          std::to_string(tray.binary);
+      if (tray.press) signature += ":" + std::to_string(tray.press->hit) + ":" + std::to_string(tray.press->weight);
+      for (size_t i = 0; i < tray.count; ++i) signature += ":" + tray.rows[i].name;
     }
     if (view.page == spatial_workspace::Page::Creator) {
       const auto &tray = view.creator;

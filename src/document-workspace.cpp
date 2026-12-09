@@ -25,10 +25,15 @@ bool neutral(const SpatialHand &hand) {
          hand.tracked.trigger <= .02f && hand.tracked.squeeze <= .25f;
 }
 
+float expression_weight_at(float u) {
+  const auto box = spatial_workspace::expression_weight_tile;
+  return std::clamp((u - box.x) / box.width, 0.f, 1.f);
+}
+
 spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
   using spatial_workspace::Page;
   switch (view.page) {
-  case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: return Page::Nodes;
+  case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: case Page::Expressions: return Page::Nodes;
   case Page::Files: return view.files.back == Page::Avatar ? Page::Nodes : Page::Functions;
   case Page::Recovery: case Page::Creator: case Page::Remesh: return Page::Functions;
   case Page::Bake: return view.bake.back;
@@ -1495,6 +1500,44 @@ void Document::update_spatial_creator_locked() {
   if (source != tray.result_source.value_or(tray.source)) close_spatial_workspace_locked();
 }
 
+void Document::update_spatial_expressions_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  if (view.page != Page::Expressions) return;
+  auto &tray = view.expressions;
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load();
+  if (tray.busy) return;
+  const auto &preview = state_.expressions;
+  if (!preview || (tray.session && tray.session != preview->session)) {
+    tray = {};
+    view.page = Page::Avatar;
+    return;
+  }
+  tray.session = preview->session;
+  tray.ready = preview->ready && preview->error.empty();
+  tray.error = preview->error;
+  const auto &entries = preview->entries;
+  tray.pages = std::max(size_t(1), (entries.size() + asset_source_page_size - 1) / asset_source_page_size);
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto first = tray.page * asset_source_page_size;
+  tray.count = std::min(asset_source_page_size, entries.size() - first);
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto index = first + i;
+    const auto &entry = entries[index];
+    tray.rows[i] = {index, entry.name + (entry.weight > 0 ? " · " + std::to_string(int(std::lround(100 * entry.weight))) + "%" : ""),
+                   index == preview->selected, true};
+  }
+  if (!entries.empty()) {
+    tray.selected = preview->selected;
+    const auto &entry = entries.at(tray.selected);
+    tray.name = entry.name;
+    tray.binary = entry.binary;
+    tray.weight = entry.weight;
+  }
+  tray.has_weights = std::ranges::any_of(entries, [](const auto &entry) { return entry.weight > 0; });
+}
+
 void Document::open_spatial_avatar_editor_locked(SpatialCommand command, size_t pointer, const CanvasTransform &head) {
   using namespace spatial_workspace;
   const auto &view = *state_.workspace;
@@ -1509,7 +1552,6 @@ void Document::open_spatial_avatar_editor_locked(SpatialCommand command, size_t 
   else if (vrm_constraint_command(command)) vrm_constraint_command_locked(command, &head, owner);
   else if (vrm_spring_settings_command(command)) vrm_spring_settings_command_locked(command, &head, owner);
   else if (vrm_spring_structure_command(command)) vrm_spring_structure_command_locked(command, &head, owner);
-  else if (expression_command(command)) expression_command_locked(command, owner);
 }
 
 CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
@@ -1538,6 +1580,8 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
     state_.rig_fit.reset();
     contact_rearmed_ = {};
   }
+  if (state_.workspace->page == spatial_workspace::Page::Expressions && state_.expressions &&
+      state_.workspace->expressions.session == state_.expressions->session) discard_expression_preview_locked();
   state_.workspace.reset();
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
@@ -1735,6 +1779,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Expressions && view->expressions.busy) ||
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
@@ -1747,10 +1792,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         view->sculpt_creation.work.lock() == asset_work_.load()) ||
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
+  const bool mounted_expression = view && view->page == Page::Expressions && expression_source_matches_locked();
   const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
       (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() ||
-      (!mounted_fit && !mounted_asset_update && !mounted_recovery &&
+      (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery &&
        !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
@@ -1844,6 +1890,35 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
   if (dismiss || action == close_hit) dismiss_spatial_workspace_locked();
+  else if (view->page == Page::Expressions && view->expressions.press) {
+    auto &tray = view->expressions;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    const auto &target = targets[press.pointer];
+    const bool over = view->hover[press.pointer] == press.hit;
+    if (!tracked_aim(press.pointer) || !state_.expressions || state_.expressions->session != tray.session)
+      tray.press.reset();
+    else {
+      if (press.hit == expression_weight_hit && !tray.binary && over)
+        tray.press->weight = expression_weight_at(target->u);
+      if (pointer.tracked.trigger <= .25f) {
+        const auto weight = tray.press->weight;
+        tray.press.reset();
+        if (over) {
+          const auto &preview = *state_.expressions;
+          if (press.hit == expression_apply_hit && tray.ready && tray.has_weights)
+            end_expression_preview_locked(true, tray.session);
+          else if (press.hit == expression_reset_hit) expression_command_locked(SpatialCommand::ExpressionReset);
+          else if (press.hit == expression_weight_hit)
+            configure_expression_preview_locked(tray.selected, weight, tray.session, {});
+          else if (press.row < tray.count) {
+            const auto index = size_t(tray.rows[press.row].object);
+            configure_expression_preview_locked(index, preview.entries[index].weight, tray.session, {});
+          }
+        }
+      }
+    }
+  }
   else if (view->cut_placing) {
     const auto hand = *view->cut_placing;
     if (!tracked_aim(hand) || action >= 0 || place_cut)
@@ -2739,12 +2814,35 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
                                      file_exports.begin());
           view->page = Page::Files;
           browse_import_locked({}, true);
+        } else if (editor == SpatialCommand::ExpressionBegin) {
+          view->expressions = {};
+          view->page = Page::Expressions;
+          try { begin_expression_preview_locked(); }
+          catch (...) { view->page = Page::Avatar; throw; }
         } else open_spatial_avatar_editor_locked(editor, pointer_owner, frame.head);
       } else if (action >= avatar_first_row && size_t(action - avatar_first_row) < avatar.count) {
         const auto row = size_t(action - avatar_first_row);
         if (!avatar.rows[row].selected)
           avatar.press = AvatarPress{spatial_workspace_source_locked(), avatar.instance,
                                      avatar.rows[row].object, pointer_owner, row};
+      }
+      break;
+    }
+    case Page::Expressions: {
+      auto &tray = view->expressions;
+      if (tray.busy) {
+        if (action == expression_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == expression_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == expression_back_hit) end_expression_preview_locked(false, tray.session);
+      else if (action == expression_previous_hit) --tray.page;
+      else if (action == expression_next_hit) ++tray.page;
+      else if (action == expression_weight_hit || action == expression_reset_hit || action == expression_apply_hit ||
+               action >= expression_first_row) {
+        const auto row = action >= expression_first_row ? size_t(action - expression_first_row) : tray.count;
+        auto weight = tray.weight;
+        if (action == expression_weight_hit)
+          weight = tray.binary ? (tray.weight > 0 ? 0.f : 1.f) : expression_weight_at(targets[pointer_owner]->u);
+        tray.press = ExpressionTray::Press{pointer_owner, row, action, weight};
       }
       break;
     }

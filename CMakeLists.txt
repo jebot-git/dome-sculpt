@@ -2260,6 +2260,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome8Document19process_uv_transferERNS0_7FileJobE"
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
+    "-Wl,--wrap=_ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE")
@@ -3826,6 +3827,12 @@ if(BUILD_TESTING)
       $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-tray-xr avatar-tray
       ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-source/original.dsculpt)
     set_tests_properties(spatial-avatar-tray-openxr PROPERTIES FIXTURES_REQUIRED spatial_avatar_source TIMEOUT 120)
+    add_test(NAME spatial-expression-tray-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+      $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-expression-tray-xr expression-tray
+      ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-source/original.dsculpt)
+    set_tests_properties(spatial-expression-tray-openxr PROPERTIES FIXTURES_REQUIRED spatial_avatar_source TIMEOUT 120)
   endif()
   add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
   add_test(NAME vrm1-physics-rest COMMAND dome-sculpt-vrm1-source-export-test --physics-rest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-rest)

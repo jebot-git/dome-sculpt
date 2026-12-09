@@ -1137,6 +1137,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       update_spatial_procedural_locked();
       update_spatial_files_locked();
       update_spatial_recovery_locked();
+      update_spatial_expressions_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
       if (state_.workspace) update_spatial_node_actions_locked();
