@@ -2964,7 +2964,7 @@ std::future<void> Document::save_async(const std::filesystem::path &path) {
       auto token=asset_work_.load();
       if (!token || !token->accepted_scene) return false;
       FileJob job{};job.path=path;job.adopt_path=true;job.completion=completion;
-      job.asset_capture=std::move(token);job.generation=state_.generation;
+      job.asset_capture=std::move(token);job.generation=state_.generation;job.operation_label="Save";
       std::lock_guard file_lock(file_mutex_);
       if(files_.size()>=8)throw std::runtime_error("File work queue is full");
       // The accepted operation is already ahead of us on this ordered worker.
@@ -3087,9 +3087,9 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
   const bool create_parent = path_.empty();
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
+    job.operation_label = "Save";
     if (polygon_save) {
       job.polygon_capture = polygon_accept_;
-      job.operation_label = "Save";
     }
     else job.asset_capture = token;
     job.generation=state_.generation;
@@ -4953,7 +4953,7 @@ void Document::file_loop() {
       if(job->projection_load){projection_file(*job);continue;}
       if(job->discover_import){discover_import_file(*job);continue;}
       if(job->asset_capture) {
-        auto token=std::move(job->asset_capture);
+        const auto &token=job->asset_capture;
         if(token->failure)std::rethrow_exception(token->failure);
         const auto result=token->completed;
         if(!result||!result->scene)
@@ -4961,6 +4961,7 @@ void Document::file_loop() {
         job->generation=result->generation;job->revision=result->revision;
         job->content=result->content;job->object=result->object;
         job->recovery_source=result->recovery;job->capture_scene=result->scene;
+        job->asset_capture.reset();
       }
       if(job->native_capture)capture_native_file(*job);
       if(job->polygon_capture)capture_polygon_file(*job);
@@ -5114,6 +5115,14 @@ void Document::file_loop() {
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;
+          if (auto &view = state_.workspace; changed && view && view->page == spatial_workspace::Page::TextureSets &&
+              view->texture_sets.return_to_materials && job->work && view->texture_sets.work.lock() == job->work) {
+            state_.texture_face_select = false;
+            view->page = spatial_workspace::Page::Materials;
+            view->object_nodes.active = UINT64_MAX;
+            view->hover.fill(-1);
+            state_.workspace_release = true;
+          }
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
           publish_locked(changed, false, false, selected_shape);transaction.commit();asset_work_.store({});
           if (resume_workspace) advance_spatial_workspace_resume_locked();

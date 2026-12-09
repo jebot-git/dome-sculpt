@@ -40,6 +40,7 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
   notice.label=std::move(job.operation_label);notice.discover_import=job.discover_import;notice.import_request=job.import_request;
   notice.discover_recovery=job.discover_recovery;notice.cut_session=job.cut_session;notice.retopo_session=job.retopo_session;
   notice.cancelled=(job.export_work&&job.export_work->cancelled())||(job.work&&job.work->cancelled.load())||
+      (job.asset_capture&&job.asset_capture->cancelled.load())||
       (job.polygon_capture&&job.polygon_capture->work->cancelled.load());
   notice.held_weight=job.work&&job.work->held_weight;notice.export_job=bool(job.export_work);
   retire_export_locked(job.export_work);

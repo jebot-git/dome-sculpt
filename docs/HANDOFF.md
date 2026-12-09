@@ -257,11 +257,16 @@ worker, ordered Save and the document's normal Undo.
 Choose a field by pressing and releasing over its card. With **Pick faces**
 active, point past the panel at the mesh and use the trigger to toggle a
 face. The panel remains available to clear the selection, create a field
-from picked faces, or assign them to the active field. **Done picking**
-restores the other tabs. Membership uses the normal worker, History and
-ordered Save. The tray also opens the existing resolution control and
-offers MToon conversion where the current field supports it.
-[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json)
+from picked faces, or assign them to the active field. Release over the
+chosen command to confirm the same faces and active field. The tray offers
+**Cancel work** and **Save when ready** during the repack. Cancelling keeps
+the picked faces for retry and skips the queued Save. When editing from
+**Materials → Edit faces**, a successful assignment or creation opens the
+resulting field on its Materials page. Use that graph's Undo, Redo and Save
+to continue. **Done picking** leaves the face picker. The tray also opens
+the existing resolution control and offers MToon conversion where the
+current field supports it.
+[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json) · [Material membership evidence](validation/spatial-material-membership-20261209.json)
 
 **Functions → Bake surface** and **Materials → Bake surface** open the active
 mesh or material field's controller tray. The named source and cage cards

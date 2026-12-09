@@ -1176,7 +1176,7 @@ private:
   void queue_texture_set_locked(TextureSetEdit,AssetSource = {},std::shared_ptr<AssetWork> = {});
   void queue_blur_color_locked(PaintBlurOptions,AssetSource = {});
   bool texture_face_pointer_locked(Vec3,Vec3,bool,double);
-  void texture_set_command_locked(SpatialCommand);
+  void texture_set_command_locked(SpatialCommand, std::shared_ptr<AssetWork> = {});
   bool texture_set_command_enabled_locked(SpatialCommand)const;
   void queue_create_avatar_locked(HumanoidControls, std::string, bool retain, AssetSource,
                                   std::shared_ptr<AssetWork> = {});

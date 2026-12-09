@@ -82,10 +82,11 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   throw std::logic_error("Choose an object with material sets");
  auto lease=native_resize?nullptr:detail::capture_texture_set_recipient(scene_,object);
  auto changed=std::make_shared<bool>(false);
- if(rename_layer||rename_field||delete_layer){
+ if(rename_layer||rename_field||delete_layer||membership_edit){
+  using spatial_workspace::Edit;
   if(!work)work=std::make_shared<AssetWork>();
-  work->scene_edit=delete_layer?spatial_workspace::Edit::DeleteLayer:
-    rename_layer?spatial_workspace::Edit::RenameLayer:spatial_workspace::Edit::RenameMaterial;
+  work->scene_edit=delete_layer?Edit::DeleteLayer:rename_layer?Edit::RenameLayer:rename_field?Edit::RenameMaterial:
+    edit.action==TextureSetAction::Create?Edit::CreateTextureSet:Edit::AssignMaterialFaces;
  }
  const auto source=AssetSource{state_.generation,state_.revision,object,state_.edit_authority};
  const char*label=delete_layer?"Delete paint layer":rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
@@ -195,7 +196,7 @@ void Document::texture_set_action(SpatialCommand command){
  std::lock_guard lock(model_mutex_);finish_locked();if(!texture_set_command_enabled_locked(command))throw std::logic_error("Texture-set action is unavailable");
  texture_set_command_locked(command);publish_locked(false,false);
 }
-void Document::texture_set_command_locked(SpatialCommand command){
+void Document::texture_set_command_locked(SpatialCommand command, std::shared_ptr<AssetWork> work){
  if(!texture_set_command_enabled_locked(command))return;const auto&o=scene_.active();
  if(command==SpatialCommand::TexturePickFaces){state_.texture_face_select=!state_.texture_face_select;texture_face_geometry_=o.painted->mesh_owner();texture_face_object_=o.id;texture_face_pressed_={true,true};input_.cancel();state_.selection_mode=false;state_.object_grab_mode=false;return;}
  if(command==SpatialCommand::TextureClearFaces){state_.texture_faces.clear();return;}
@@ -210,7 +211,7 @@ void Document::texture_set_command_locked(SpatialCommand command){
   edit.action=command==SpatialCommand::TextureCreate?TextureSetAction::Create:TextureSetAction::AssignFaces;
   edit.name="Material "+std::to_string(o.texture_sets?o.texture_sets->next_id():1);
  }
- queue_texture_set_locked(std::move(edit));
+ queue_texture_set_locked(std::move(edit),{},std::move(work));
 }
 void Document::texture_face_aim_locked(CanvasTransform aim, double time) {
   if (!ob::finite(aim)) return;

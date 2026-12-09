@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-09",
+  "baseline": "d8ced64fd3220f028ba89cbc67a59cdd13b0b089",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "26ed24fa907967032d82f337864a746af8d5bc39924f1b6078d9bc7375c1b161",
+  "native": {
+    "test": "spatial-material-membership",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 16,
+    "coverage": "Real painted field on page two. Off-target release and tracking loss abort a held command. Changing the picked faces revokes a held command. Cancel preserves the staged faces and rejects the Save queued for that repack. Success opens the resulting field and records the named operation. Ordered Save, Undo and Redo preserve the full native project. Creating a new field focuses its card.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 16,
+      "instrumented_sources": ["tests/object-selection.cpp", "src/document.cpp", "src/document-workspace.cpp", "src/document-transaction.cpp", "src/document-texture-sets.cpp", "src/document-worker-errors.cpp"],
+      "driver_leak_suppression": "Four process-exit allocations totaling 168800 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-material-membership-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "coverage": "Select Field 7 in Materials, pick one logical face, release New set away and confirm assignment. Compare the rendered face count after the off-target release and the material member count after Apply, Undo, Redo and Save in both eyes. Verify the opened native archive against the independent scene operation.",
+    "arc_a770": {"frames_ended": 165, "stereo_submissions": 154, "balanced_swapchain_cycles": 308, "result_wait_frames": 93},
+    "uhd_770": {"frames_ended": 164, "stereo_submissions": 153, "balanced_swapchain_cycles": 306, "result_wait_frames": 92},
+    "saved_project_sha256_on_both_devices": "a21c181da374f95ed85d7ea5ce9bd4a4adbcb023e1c397e61529f987cb702917",
+    "baseline_countercheck": {
+      "application_source": "22341428fbde3e18bb3099e35bc15f111cd5578d",
+      "device": "Intel UHD 770",
+      "result": "The same input and renderer exhausted the gate for the resulting Materials graph."
+    }
+  },
+  "arc_release_regressions": {
+    "selection": "Shared Save worker, native texture-set operations and History, object selection, and mounted Materials, Texture Sets, selection, paint, polygon, retopology, Plane Cut and Sculpt Detail workflows",
+    "distinct_ctest_entries_passed": 30,
+    "openxr_entries_passed": 15
+  },
+  "physical_headset": false,
+  "remaining": ["Physical reach, readability and pacing of the material face picker and result handoff"]
+}

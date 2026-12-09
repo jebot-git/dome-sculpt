@@ -5029,9 +5029,13 @@ projection tool. [Projection workflow](IMAGE-PROJECTION.md)
 The texture-set tray offers direct paged field selection, native
 material-visible face picking alongside the mounted controls, and field
 creation and assignment. Selection captures the stable field ID and its
-document revision until release. Membership changes use the same undoable
-scene operations and ordered native Save as the desktop tools.
-[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json)
+document revision until release. Membership commands also check the exact
+picked faces, mesh and active field at trigger release. The tray can cancel
+its own repack or queue a Save for its accepted result. Cancellation keeps
+the staged faces and retires the dependent Save. From Materials the accepted
+edit returns to the resulting field on its page. Named History entries and
+the graph's Undo and Redo preserve native membership and editable paint.
+[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json) · [Material membership evidence](validation/spatial-material-membership-20261209.json)
 
 ## Private VRM1 first source/export route (2026-11-03)
 

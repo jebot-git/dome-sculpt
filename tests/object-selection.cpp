@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions };
+enum class AuthoringWork { None, Delete, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -334,6 +334,117 @@ Scene material_node_scene() {
  locked.mesh_active = locked.locked = true;
  scene.select(primary);
  return scene;
+}
+
+Scene material_membership_result() {
+ auto scene = material_node_scene();
+ const auto object = scene.active().id;
+ const std::array<uint64_t, 1> faces{1};
+ if (!select_texture_set(scene, object, 7) || !assign_texture_set_faces(scene, object, 7, faces))
+   throw std::runtime_error("Expected the first face to join Field 7");
+ return scene;
+}
+
+void spatial_material_membership(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "material-membership.dsculpt";
+ const auto source = material_node_scene();
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Material membership worker: " + doc.frame().state->error);
+ };
+ ready();
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile tile) {
+   const auto panel = view().panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+       (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto trigger = [&](bool down) { input.f.hands[1].tracked.trigger = down ? 1.f : 0.f; input.send(); };
+ const auto pick = [&] { input.point(1, {.03f,-.03f,0}, false); input.click(1); };
+ const auto focused = [&](TextureSetId field) {
+   const auto current = view();
+   return current.page == Page::Materials && current.object_nodes.page == 1 &&
+       current.object_nodes.active == field && current.object_nodes.object == source.active().id;
+ };
+ auto &hand = input.f.hands[0];
+ hand.tracked.squeeze = 1; input.send();
+ hand.joystick = true; input.send();
+ hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ click(tab(4)); click(materials_tab); click(projection_page_tile(true)); click(object_node_tile(1)); ready();
+ const auto base = doc.copy_scene().encode();
+ check(focused(7), "Materials opens the paged painted destination field");
+ click(material_faces_tile); pick();
+ check(view().page == Page::TextureSets && doc.frame().state->texture_faces == std::vector<uint64_t>{1},
+       "The mounted picker stages one real logical face from the material graph");
+ const auto assign = texture_set_control_tile(3);
+ const auto create = texture_set_control_tile(2);
+ aim(create); trigger(true);
+ check(view().texture_sets.press && view().texture_sets.press->faces && !doc.frame().state->asset_busy &&
+       doc.copy_scene().encode() == base, "A held membership command does not edit or enqueue work");
+ aim(assign); trigger(false);
+ check(!view().texture_sets.press && doc.copy_scene().encode() == base,
+       "Releasing over a different membership command preserves the staged faces and paint");
+ aim(assign); trigger(true);
+ doc.texture_set_action(SpatialCommand::TextureClearFaces);
+ trigger(false);
+ check(!view().texture_sets.press && doc.frame().state->texture_faces.empty() && doc.copy_scene().encode() == base,
+       "A changed face draft invalidates an already armed membership command");
+ pick(); aim(assign); trigger(true);
+ input.f.hands[1].tracked.valid = false; input.send();
+ input.f.hands[1].tracked.valid = true; trigger(false);
+ check(!view().texture_sets.press && doc.frame().state->texture_faces == std::vector<uint64_t>{1} &&
+       doc.copy_scene().encode() == base, "Losing the pointing hand cancels the command and retains the picker draft");
+
+ const auto rejected_path = directory / "cancelled-membership.dsculpt";
+ std::future<void> rejected_save;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::AssignMaterialFaces);
+   click(assign); hold.wait_for_worker();
+   check(view().texture_sets.membership_busy && doc.frame().state->can_save_after_asset,
+         "The exact repack offers Cancel work and Save when ready");
+   click(asset_tray_save_tile);
+   rejected_save = doc.save_async(rejected_path);
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "Cancel stops the current membership repack");
+ }
+ check(rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_path),
+       "Cancelling a repack rejects its dependent Save");
+ ready();
+ check(view().page == Page::TextureSets && view().texture_sets.picking &&
+       doc.frame().state->texture_faces == std::vector<uint64_t>{1} && doc.copy_scene().encode() == base &&
+       Scene::load(project).encode() == source.encode(), "Cancellation preserves the exact draft, scene and original file");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::AssignMaterialFaces);
+   click(assign); hold.wait_for_worker();
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "The queued Save leaves the original archive intact during the repack");
+ }
+ ready();
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ const auto expected = material_membership_result().encode();
+ check(focused(7) && !doc.frame().state->texture_face_select && view().previous_edit == Edit::AssignMaterialFaces,
+       "The accepted assignment opens Field 7 in Materials and records a named history entry");
+ check(!doc.frame().state->dirty && doc.copy_scene().encode() == expected && Scene::load(project).encode() == expected,
+       "Ordered Save and in-memory project exactly match the native paint and membership result");
+ input.send();
+ click(node_document_tile(Page::Materials, 0));
+ check(focused(7) && doc.copy_scene().encode() == base, "Undo in Materials restores the exact former membership and paint");
+ click(node_document_tile(Page::Materials, 1));
+ check(focused(7) && doc.copy_scene().encode() == expected, "Redo in Materials restores the exact accepted field");
+ click(material_faces_tile); pick(); click(create); ready();
+ check(focused(8) && view().previous_edit == Edit::CreateTextureSet &&
+       doc.copy_scene().active().texture_sets->triangle_sets()[0] == 8,
+       "Creating a field from Materials focuses the new authored field on its page");
+ doc.finish_spatial();
+ std::cout << "material-membership checks " << checks << '\n';
 }
 
 void spatial_material_nodes(const std::filesystem::path &directory) {
@@ -5121,6 +5232,15 @@ Scene wrap_expression_pose(const Scene &scene, uint64_t object, const Vrm1Expres
  pause_authoring_worker(AuthoringWork::Expressions);
  return real_expression_pose(scene, object, weights, cancelled);
 }
+bool real_assign_material_faces(Scene &, uint64_t, TextureSetId, std::span<const uint64_t>, const TextureSetLimits &)
+    asm("__real__ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE");
+bool wrap_assign_material_faces(Scene &, uint64_t, TextureSetId, std::span<const uint64_t>, const TextureSetLimits &)
+    asm("__wrap__ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE");
+bool wrap_assign_material_faces(Scene &scene, uint64_t object, TextureSetId field, std::span<const uint64_t> faces,
+                                const TextureSetLimits &limits) {
+ pause_authoring_worker(AuthoringWork::AssignMaterialFaces);
+ return real_assign_material_faces(scene, object, field, faces, limits);
+}
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
 extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
@@ -5239,6 +5359,8 @@ int main(int argc,char **argv)try{
  }
  if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--material-membership"){spatial_material_membership(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--material-membership-oracle"){material_membership_result().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray-fixture"){skin_tray_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--files-tray"){spatial_files_tray(argv[2]);return 0;}

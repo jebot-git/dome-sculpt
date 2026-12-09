@@ -22,7 +22,8 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
-                  MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply };
+                  MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
+                  CreateTextureSet, AssignMaterialFaces };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -273,6 +274,7 @@ struct TextureSetPress {
   uint32_t set;
   size_t pointer;
   int hit;
+  std::shared_ptr<const std::vector<uint64_t>> faces;
 };
 struct TextureSetTray {
   uint64_t object = 0;
@@ -281,6 +283,8 @@ struct TextureSetTray {
   bool available = false, picking = false, owns_face_pick = false, busy = false, can_select = false;
   bool return_to_materials = false;
   std::optional<TextureSetPress> press;
+  std::weak_ptr<const AssetWork> work;
+  bool membership_busy = false;
   std::array<ToolControl, texture_set_control_count> controls{};
   size_t control_count = 0;
 };
@@ -744,7 +748,9 @@ inline constexpr Tile projection_page_tile(bool next) {
 }
 inline constexpr int texture_set_first = first_slot + texture_set_control_count;
 inline constexpr int texture_set_previous = texture_set_first + int(texture_set_page_size),
-                     texture_set_next = texture_set_previous + 1;
+                     texture_set_next = texture_set_previous + 1,
+                     texture_set_cancel_work = texture_set_next + 1,
+                     texture_set_save_work = texture_set_cancel_work + 1;
 inline constexpr Tile texture_set_tile(size_t i) {
   return {.03f + float(i % 2) * .48f, .335f + float(i / 2) * .101f, .46f, .084f};
 }
@@ -1070,6 +1076,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::RenameMaterial: return "Rename material field";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
+  case Edit::CreateTextureSet: return "Create texture set";
+  case Edit::AssignMaterialFaces: return "Assign material faces";
   case Edit::Parent: return "Connect parent";
   case Edit::Move: return "Move node";
   case Edit::Rotate: return "Rotate node";
@@ -1133,6 +1141,11 @@ inline int hit(const View &view, float u, float v) {
   if (view.functions_work) {
     if (slot(2).contains(u, v)) return functions_save_work_hit;
     if (slot(3).contains(u, v)) return functions_cancel_work_hit;
+    return -1;
+  }
+  if (page == Page::TextureSets && view.texture_sets.membership_busy) {
+    if (asset_tray_cancel_tile.contains(u, v)) return texture_set_cancel_work;
+    if (asset_tray_save_tile.contains(u, v)) return texture_set_save_work;
     return -1;
   }
   if (object_nodes_page(page) && view.object_nodes.edit_busy) {

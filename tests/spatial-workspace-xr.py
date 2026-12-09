@@ -34,6 +34,7 @@ shape_nodes = mode == 'shape-nodes'
 shape_weight = mode == 'shape-weight'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
+material_membership = mode == 'material-membership'
 bake_tray = mode == 'bake-tray'
 node_remesh = mode == 'node-remesh-tray'
 remesh_tray = mode == 'remesh-tray' or node_remesh
@@ -59,7 +60,7 @@ node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if layer_detail else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
     paint_tools or polygon_tools or uv_tools or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
+    joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -74,12 +75,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray or cut_tray or layer_detail:
+    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership:
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
                '--remesh-tray-fixture' if node_remesh else
+               '--material-nodes-fixture' if material_membership else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
@@ -107,7 +109,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh or cut_tray or layer_detail else frames), '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh or cut_tray or layer_detail or material_membership else frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -371,6 +373,12 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert sum(v != 0 for v in covered) > 8000
         assert all(color[4*i+1] > 2*max(color[4*i], color[4*i+2]) for i, v in enumerate(covered) if v)
         assert len(maps['normal']['bytes']) == len(maps['orm']['bytes']) == len(color) == 128*128*4
+    elif material_membership:
+        oracle = config / 'assigned.dsculpt'
+        subprocess.run([str(helper), '--material-membership-oracle', str(oracle)], env=env, check=True)
+        expected, saved = (json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
+                           for path in (oracle, destination))
+        assert saved == expected, 'The saved project must match the native face assignment and preserve editable paint'
     elif material_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -577,7 +585,8 @@ if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
-    'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'cut_tray_wait_frames', 'layer_detail_wait_frames'))
+    'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'cut_tray_wait_frames', 'layer_detail_wait_frames',
+    'material_membership_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -592,6 +601,8 @@ elif cut_tray:
     assert all(state[f'cut_tray_{step}_ready'] for step in ('source', 'preview', 'result', 'save'))
 elif layer_detail:
     assert state['layer_detail_result_ready'] and state['layer_detail_save_ready']
+elif material_membership:
+    assert state['material_membership_result_ready'] and state['material_membership_save_ready']
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -617,6 +628,7 @@ samples = {
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
+    'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
@@ -794,6 +806,23 @@ for eye in ('0', '1'):
 
         solid, ghost, still_ghost, restored = map(panel_a_brightness, (29, 32, 47, 51))
         assert 0 < ghost == still_ghost < solid == restored, (eye, solid, ghost, still_ghost, restored)
+    elif material_membership:
+        frames_to_compare = (6, 13, 18, 20, 24, 30, 40, 46, 60)
+
+        def caption_pixels(frame, v):
+            image = output / f'runtime.json.tools-{frame}-{eye}.ppm'
+            header, size, maximum, rgb = image.read_bytes().split(b'\n', 3)
+            assert header == b'P6' and maximum == b'255'
+            width, height = map(int, size.split())
+            pixels_per_meter = width * .5 / (.69 * math.tan(.6))
+            x = int(width * .5 + (.182 if eye == '0' else .118) * pixels_per_meter)
+            y = int(height * .5 - (-.08 + (.5 - v) * .402) * pixels_per_meter)
+            return b''.join(rgb[3 * (row * width + x - 60):3 * (row * width + x + 60)]
+                            for row in range(y - 9, y + 8))
+
+        assert caption_pixels(30, 421/640) == caption_pixels(33, 421/640), 'Off-target release must preserve the picked face count'
+        accepted, undone, redone, saved = (caption_pixels(frame, 236/640) for frame in (40, 46, 53, 60))
+        assert accepted == redone == saved and accepted != undone, 'Undo and Redo must update the visible material member count'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

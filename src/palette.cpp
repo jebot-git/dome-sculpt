@@ -317,7 +317,8 @@ void SpatialPalette::raster(const EditorState &s) {
     if (view.page != Page::Expressions) {
       for (size_t i = 0; i < tabs.size(); ++i)
         tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
-             ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
+             (view.page == Page::Projection && i == size_t(Page::Tools)) ||
+             (view.page == Page::TextureSets && i == size_t(view.texture_sets.return_to_materials ? Page::Nodes : Page::Tools)) ||
              (view.page == Page::Remesh && i == size_t(view.remesh.back)) ||
              (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
              ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
@@ -845,11 +846,15 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::TextureSets: {
       const auto &tray = view.texture_sets;
+      if (tray.membership_busy) {
+        asset_progress(texture_set_cancel_work, texture_set_save_work);
+        return;
+      }
       const auto first = tray.page * texture_set_page_size;
       const auto active = std::ranges::find(s.texture_sets, tray.active, &TextureSetInfo::id);
-      const auto caption = tray.busy ? s.message : tray.picking ? "Point at the mesh and press trigger" :
+      const auto caption = !s.error.empty() ? s.error : tray.busy ? s.message : tray.picking ? "Point at the mesh and press trigger" :
           active == s.texture_sets.end() ? std::string{} : "Painting " + active->name;
-      text(320*unit_, 195*unit_, caption, fg);
+      text(320*unit_, 195*unit_, caption, fg, 574*unit_);
       for (size_t i = 0; i < tray.count; ++i) {
         const auto &entry = s.texture_sets[first + i];
         const auto label = entry.name + " / " + std::to_string(entry.resolution) + " px";
@@ -859,7 +864,9 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       for (size_t i = 0; i < tray.control_count; ++i) {
         const auto &control = tray.controls[i];
-        tile(texture_set_control_tile(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
+        const auto hit = first_slot + int(i);
+        tile(texture_set_control_tile(i), control.label, control.active || hovered(hit) ||
+             (tray.press && tray.press->hit == hit), !control.enabled);
       }
       text(320*unit_, 421*unit_, "Picked faces / " + std::to_string(s.texture_faces.size()), fg);
       if (tray.pages > 1) {
@@ -1990,7 +1997,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &tray = view.texture_sets;
       signature += ":texture-sets-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
           std::to_string(tray.active) + ":" + std::to_string(tray.picking) + ":" + std::to_string(tray.can_select) + ":" +
-          std::to_string(s.texture_faces.size()) + ":" + std::to_string(tray.press ? tray.press->hit : -1);
+          std::to_string(s.texture_faces.size()) + ":" + std::to_string(tray.press ? tray.press->hit : -1) + ":" +
+          std::to_string(tray.return_to_materials) + std::to_string(tray.membership_busy) +
+          std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (size_t i = 0; i < tray.control_count; ++i)
         signature += ":" + std::to_string(tray.controls[i].enabled) + tray.controls[i].label;
     }

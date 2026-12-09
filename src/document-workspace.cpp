@@ -631,6 +631,8 @@ void Document::update_spatial_texture_sets_locked() {
   }
   tray.picking = picking;
   tray.busy = state_.asset_busy;
+  const auto work = tray.work.lock();
+  tray.membership_busy = tray.busy && work && work == asset_work_.load();
   tray.can_select = texture_set_command_enabled_locked(Command::TextureNext);
   tray.pages = (state_.texture_sets.size() + texture_set_page_size - 1) / texture_set_page_size;
   tray.page = std::min(tray.page, tray.pages - 1);
@@ -2522,14 +2524,28 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &tray = view->texture_sets;
     const auto press = *tray.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !tray.can_select ||
-        press.object != scene_.active().id || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    const bool current = view->page == Page::TextureSets && tracked_aim(press.pointer) &&
+        press.object == scene_.active().id && press.source == spatial_workspace_source_locked();
+    const bool valid = press.faces
+        ? !tray.busy && press.set == state_.active_texture_set && *press.faces == state_.texture_faces &&
+          tray.controls[size_t(press.hit - first_slot)].enabled
+        : tray.can_select;
+    if (!current || !valid) tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       tray.press.reset();
-      const auto slot = size_t(press.hit - texture_set_first);
-      const auto index = tray.page * texture_set_page_size + slot;
-      if (view->hover[press.pointer] == press.hit && slot < tray.count && state_.texture_sets[index].id == press.set)
-        select_material(press.object, press.set);
+      if (view->hover[press.pointer] == press.hit) {
+        if (press.faces) {
+          auto work = std::make_shared<AssetWork>();
+          tray.work = work;
+          texture_set_command_locked(std::get<SpatialCommand>(tray.controls[size_t(press.hit - first_slot)].action),
+                                     std::move(work));
+        } else {
+          const auto slot = size_t(press.hit - texture_set_first);
+          const auto index = tray.page * texture_set_page_size + slot;
+          if (slot < tray.count && state_.texture_sets[index].id == press.set)
+            select_material(press.object, press.set);
+        }
+      }
     }
   }
   else if (view->projection.press) {
@@ -3197,7 +3213,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::TextureSets: {
       auto &tray = view->texture_sets;
-      if (slot < tray.control_count) {
+      if (tray.membership_busy) {
+        if (action == texture_set_cancel_work && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == texture_set_save_work && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (slot < tray.control_count) {
         const auto control = tray.controls[slot];
         if (!control.enabled) break;
         if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
@@ -3205,6 +3224,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
             texture_set_command_locked(*candidate);
             tray.owns_face_pick = tray.return_to_materials = false;
             view->page = Page::Materials;
+            break;
+          }
+          if (*candidate == SpatialCommand::TextureCreate || *candidate == SpatialCommand::TextureAssign) {
+            tray.press = TextureSetPress{spatial_workspace_source_locked(), tray.object, tray.active, pointer_owner,
+                                       action, std::make_shared<const std::vector<uint64_t>>(state_.texture_faces)};
             break;
           }
           command = *candidate;
@@ -3217,7 +3241,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (tray.can_select && action >= texture_set_first && size_t(action - texture_set_first) < tray.count) {
         const auto &entry = state_.texture_sets[tray.page * texture_set_page_size + size_t(action - texture_set_first)];
         if (entry.id != tray.active)
-          tray.press = TextureSetPress{spatial_workspace_source_locked(), tray.object, entry.id, pointer_owner, action};
+          tray.press = TextureSetPress{spatial_workspace_source_locked(), tray.object, entry.id, pointer_owner, action, {}};
       }
       break;
     }
