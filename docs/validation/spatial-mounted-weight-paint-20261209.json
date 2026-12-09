@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-09",
+  "baseline": "c97c8c065d4408e7cedb21aa73a9754eca967f29",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "eebefad307d946101696ba62888dec03b4d7a4d2e7c82fab7d19202679dc2260",
+  "synthetic_runtime_sha256": "4e0087904b5a6e64560ad965e14018cff5785cdb7a0a21bc5f6b2b7eaaea52d6",
+  "native": {
+    "test": "spatial-joint-nodes",
+    "checks_passed_per_device": 37,
+    "compute_devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Select Wrist in Joints, open mounted Tools, adjust the brush, and return to the same graph page. A press on the tray cannot become a stroke. Light pressure contributes real samples. Cancel on panel crossing, aim loss, or loss of the tray hand. Hold the accepting worker to verify cancellation and dependent Save, then verify exact Undo and Redo and the reopened weights.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 37,
+      "instrumented_sources": ["src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "Intel Level Zero adapter only. Twelve allocations totaling 312,460 bytes matched."
+    }
+  },
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "frames_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "Both eyes show Tools before, during and after a tracked Wrist stroke. Save writes the adopted project from Tools. The fixture waits for that write before reopening Joints and verifies the graph returned to Wrist's page. The resulting saved mesh has normalized Wrist influence on the edited vertex, with other weights, pose, material and texture paint preserved.",
+    "saved_project_sha256_both_devices": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+    "older_build_countercheck": {
+      "application_source": "6d9b9ac73167bf20ba3f2410cfea6c77c5e05827",
+      "application_sha256": "bb9eafaf422ca261a74153e4567b5be7c455763cd743c932ac4e43ea1ed38aa0",
+      "device": "Intel UHD 770",
+      "observed": "Both eye images show Joints before selecting Paint weights. Both tray pixel counts drop to zero when painting starts."
+    }
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 28,
+    "synthetic_openxr_passed": 14
+  },
+  "physical_headset_tested": false,
+  "remaining": "Check controller reach, readability, and stroke pacing in the live DomeD session."
+}

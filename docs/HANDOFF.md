@@ -659,14 +659,16 @@ parents across pages. **Children**, **Parent** and **All joints** let the user
 follow the hierarchy and keep the chosen joint in view. A locked rig remains
 available for inspection. The active rig uses the named joint for pose rotation,
 influence locks and the tracked weight brush. Brush strength, target weight and
-linked-part painting use the existing controls. Entering weight painting leaves
-the object selection in effect and transfers trigger input to the weight brush.
-The worker publishes edits through the regular Undo and Save workflow.
-After releasing a weight stroke, grip plus stick click can open Functions
-while the worker is preparing the result. **Save when ready** waits for
-the accepted weights. **Paint skin weights** identifies the stroke in
-document History.
-[Joint graph evidence](validation/spatial-joint-nodes-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
+linked-part painting use the existing controls. **Paint weights** opens Tools
+on the same controller with the selected joint's brush and the object
+selection intact. Adjust the brush, point past the panel and paint with the
+controller tip. Crossing the panel, losing tracking or closing the tray
+cancels a held stroke. After release, **Save when ready** and **Cancel
+work** refer to that stroke. Save remains in the same position after the
+worker publishes **Paint skin weights** in History. **Joints** returns to the
+current influence and its page. To use the ordinary freehand workflow,
+close Tools before starting a stroke.
+[Joint graph evidence](validation/spatial-joint-nodes-20261209.json) · [Mounted weight paint evidence](validation/spatial-mounted-weight-paint-20261209.json)
 
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing

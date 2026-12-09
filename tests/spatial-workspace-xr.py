@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership:
+    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes:
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
@@ -591,6 +591,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
 state = json.loads(report.read_text())
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
+if joint_nodes:
+    assert state['weight_tray_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
@@ -634,7 +636,7 @@ samples = {
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 69, 74),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
-    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
+    'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -691,7 +693,14 @@ for eye in ('0', '1'):
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 61, 65, 68, 73)
     elif joint_nodes:
-        frames_to_compare = [frame for frame in samples if frame != 58]
+        frames_to_compare = (6, 13, 18, 20, 24, 29, 32, 38, 41)
+        images = state['workspace_images']
+        before_stroke, during_stroke, after_release = (
+            images[frame][eye]['backing_pixels'] for frame in ('38', '41', '54'))
+        assert abs(before_stroke - during_stroke) < 500 and abs(before_stroke - after_release) < 500, (
+            'Tools remains mounted before, during and after the stroke')
+        wrist, tools, returned = (images[frame][eye]['node_cards_backing_pixels'] for frame in ('24', '54', '66'))
+        assert abs(wrist - returned) < 128 and abs(wrist - tools) > 500, (eye, wrist, tools, returned)
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']

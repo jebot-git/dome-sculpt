@@ -228,7 +228,8 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
     const bool shape_switch = layer_switch && show_shapes_tab(view);
-    const bool joint_switch = layer_switch && show_joints_tab(view);
+    const bool weight_tools = view.page == Page::Tools && view.weight_paint.available;
+    const bool joint_switch = (layer_switch && show_joints_tab(view)) || weight_tools;
     const bool material_switch = layer_switch && show_materials_tab(view);
     const bool remesh_switch = view.page == Page::Functions && view.draft.kind == Draft::None;
     const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
@@ -315,7 +316,9 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
            object_nodes_page(view.page) && view.object_nodes.busy);
     if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
-    if (joint_switch) tile(joints_tab, "Joints", hovered(joints_tab_hit));
+    if (joint_switch)
+      tile(joints_tab, "Joints", hovered(joints_tab_hit),
+           weight_tools && (view.weight_paint.pointer || view.weight_paint.finishing));
     if (material_switch) tile(materials_tab, "Materials", hovered(materials_tab_hit));
     if (remesh_switch) tile(remesh_entry_tile, "Remesh", hovered(remesh_entry_hit), !view.remesh.available);
     tile(close_tab, "Close", hovered(close_hit));
@@ -405,7 +408,8 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.contact_paint_finishing ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
+      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.weight_paint.finishing
+          ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];
         const auto &control = slider.control;
@@ -424,6 +428,16 @@ void SpatialPalette::raster(const EditorState &s) {
         if (view.paint_target && (!view.contact_paint_pointer || view.contact_paint_finishing))
           tile(paint_tray_save_tile, view.contact_paint_finishing || s.asset_busy ? "Save when ready" : "Save",
                hovered(contact_paint_save_hit), !view.paint_save_available && !view.contact_paint_finishing);
+      }
+      if (weight_tools) {
+        const auto &weights = view.weight_paint;
+        tile(paint_with_tray_tile, "Weights with tray", weights.object.has_value() || hovered(weights_with_tray_hit),
+             weights.pointer || weights.finishing);
+        if (weights.finishing)
+          tile(weight_tray_cancel_tile, "Cancel work", hovered(weight_tray_cancel_hit), !weights.can_cancel);
+        if (weights.object && !weights.pointer)
+          tile(paint_tray_save_tile, weights.finishing ? "Save when ready" : "Save",
+               hovered(weight_tray_save_hit), !weights.can_save);
       }
       if (view.texture_sets.available) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit), view.contact_paint_pointer.has_value());
@@ -2044,6 +2058,10 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":paint-tray:" + std::to_string(view.paint_available) + std::to_string(view.paint_target.has_value()) +
           std::to_string(view.paint_save_available) + std::to_string(view.contact_paint_pointer.has_value()) +
           std::to_string(view.contact_paint_finishing);
+      const auto &weights = view.weight_paint;
+      signature += ":weight-tray:" + std::to_string(weights.available) + std::to_string(weights.object.has_value()) +
+          std::to_string(weights.pointer.has_value()) + std::to_string(weights.finishing) +
+          std::to_string(weights.can_save) + std::to_string(weights.can_cancel);
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;

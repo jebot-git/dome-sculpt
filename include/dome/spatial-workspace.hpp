@@ -622,6 +622,11 @@ struct View {
   std::weak_ptr<const AssetWork> paint_layer_work;
   std::optional<size_t> contact_paint_pointer;
   bool paint_available = false, paint_save_available = false, contact_paint_finishing = false;
+  struct WeightPaint {
+    std::optional<uint64_t> object;
+    std::optional<size_t> pointer;
+    bool available = false, can_start = false, can_save = false, finishing = false, can_cancel = false;
+  } weight_paint;
   DraftContext draft;
   std::optional<size_t> retopology_pointer;
   std::optional<size_t> cut_placing;
@@ -686,6 +691,7 @@ inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr Tile paint_with_tray_tile{.03f, .887f, .30f, .079f};
 inline constexpr Tile paint_tray_save_tile{.67f, .887f, .30f, .079f};
+inline constexpr Tile weight_tray_cancel_tile{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
 enum SelectionControl { SelectDirect, SelectGhost, SelectFloating, SelectMulti, SelectVisible, SelectClear, SelectIsolate,
@@ -756,7 +762,10 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      procedural_entry_hit = cut_entry_hit + 1, recovery_entry_hit = procedural_entry_hit + 1,
                      sculpt_with_tray_hit = recovery_entry_hit + 1,
                      paint_with_tray_hit = sculpt_with_tray_hit + 1,
-                     first_slot = paint_with_tray_hit + 1;
+                     weights_with_tray_hit = paint_with_tray_hit + 1,
+                     weight_tray_save_hit = weights_with_tray_hit + 1,
+                     weight_tray_cancel_hit = weight_tray_save_hit + 1,
+                     first_slot = weight_tray_cancel_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -1153,6 +1162,14 @@ inline size_t action_count(const View &view) {
 inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
+  if (page == Page::Tools) {
+    const auto &weights = view.weight_paint;
+    if (weights.can_save && paint_tray_save_tile.contains(u, v)) return weight_tray_save_hit;
+    if (weights.can_cancel && weight_tray_cancel_tile.contains(u, v)) return weight_tray_cancel_hit;
+    if (weights.pointer || weights.finishing) return -1;
+    if (weights.available && paint_with_tray_tile.contains(u, v)) return weights_with_tray_hit;
+    if (weights.available && joints_tab.contains(u, v)) return joints_tab_hit;
+  }
   if (view.contact_paint_pointer) {
     const auto save = page == Page::Projection ? node_document_tile(page, 2) : paint_tray_save_tile;
     return view.contact_paint_finishing && save.contains(u, v) ? contact_paint_save_hit : -1;

@@ -1451,24 +1451,76 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(!doc.frame().state->weights.locks[7], "Unlock clears only the selected influence lock");
  doc.configure_selection(true);
  control(1);
- check(!doc.frame().state->workspace && doc.frame().state->weights.enabled && doc.frame().state->rig_joint == 7 &&
+ const auto tools = [&] { return doc.frame().state->workspace.value(); };
+ check(tools().page == Page::Tools && tools().weight_paint.object == source.active().id &&
+       doc.frame().state->weights.enabled && doc.frame().state->rig_joint == 7 &&
        !doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open && doc.frame().state->selection_focus,
-       "Paint weights transfers the controller to the selected joint's brush and keeps object focus");
+       "Paint weights opens mounted Tools on the selected joint and keeps object focus");
  check(doc.wait_mesh(), "The matching joint heatmap and picking surface are ready");
- input.point(1, {-.073f, -.077f, 0}, true);
- input.f.hands[1].tracked.grip.position.z -= .016f;
- input.send(); input.send();
- input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
- check(doc.frame().state->weight_samples > 0, "A separate tracked trigger contributes an actual weight sample");
+ click(joints_tab);
+ check(tools().page == Page::Joints && graph().page == 1 && graph().active == 7,
+       "Tools returns to the same named joint and graph page");
+ click(tab(0));
+ click(tool_slot(1));
+ check(tools().page == Page::Tools && tools().tool_controls[1].active && doc.frame().state->rig_joint == 7,
+       "Changing the weight brush keeps Tools mounted on Wrist");
+ click(tool_slot(0));
+ click(tool_slot(4)); click(tool_slot(5));
+ check(tools().page == Page::Tools && doc.frame().state->rig_joint == 7 && doc.wait_mesh(),
+       "Previous and Next joint stay on mounted Tools and restore Wrist's weight view");
+ const auto tip = [&] {
+   input.point(1, {-.073f, -.077f, 0}, true);
+   input.f.hands[1].tracked.grip.position.z -= .016f;
+   input.send();
+ };
+ const auto squeeze = [&](float pressure) { input.f.hands[1].tracked.trigger = pressure; input.send(); };
+ // A press on an empty part of the panel is still reserved to the tray.
+ aim({.45f, .29f, .1f, .02f}); input.send(); squeeze(.3f);
+ tip(); squeeze(1);
+ check(!tools().weight_paint.pointer && !doc.frame().state->weight_samples,
+       "An in-progress tray press cannot become a weight stroke");
+ squeeze(0); squeeze(.3f);
+ check(tools().weight_paint.pointer == 1 && doc.frame().state->weight_samples > 0,
+       "A light squeeze off the panel contributes an actual weight sample");
+ aim(tool_slot(2)); input.send();
+ tip(); squeeze(1); squeeze(0);
+ check(!tools().weight_paint.pointer && !doc.frame().state->asset_busy &&
+       doc.copy_scene().encode() == base && tools().tool_controls[0].active,
+       "Crossing the panel cancels exactly, preserves the brush and requires a fresh squeeze");
+ squeeze(.3f);
+ input.f.hands[1].tracked.aimValid = false; input.send();
+ input.f.hands[1].tracked.aimValid = true; squeeze(0);
+ check(!tools().weight_paint.pointer && !doc.frame().state->asset_busy && doc.copy_scene().encode() == base,
+       "Losing the painting hand's aim cancels without a history entry");
+ squeeze(.3f);
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->stroking && doc.copy_scene().encode() == base,
+       "Losing the tray hand cancels the painting hand's held stroke");
+ input.f.hands[0].tracked.valid = true; squeeze(0); mount();
+ check(!tools().weight_paint.object, "A freshly mounted tray requires arming the weight brush");
+ click(paint_with_tray_tile); tip(); squeeze(1);
+ check(tools().weight_paint.pointer == 1 && doc.frame().state->weight_samples > 0,
+       "The rearmed Tools tray admits a separate intentional stroke");
  {
    HoldAuthoringWorker hold(AuthoringWork::PaintWeights);
-   input.f.hands[1].tracked.trigger = 0; input.send(); hold.wait_for_worker();
-   mount();
+   squeeze(0); hold.wait_for_worker();
+   click(paint_tray_save_tile);
+   click(weight_tray_cancel_tile);
+   check(doc.asset_status().cancelling && !tools().weight_paint.can_save,
+         "Cancel work retires the pending weight result and disables its Save");
+ }
+ ready();
+ check(tools().page == Page::Tools && !tools().weight_paint.finishing && doc.copy_scene().encode() == base &&
+       Scene::load(project).encode() == source.encode(), "Cancelling the worker preserves the scene and the adopted file");
+ tip(); squeeze(1);
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PaintWeights);
+   squeeze(0); hold.wait_for_worker();
    const auto state = doc.frame().state;
-   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+   check(tools().page == Page::Tools && tools().weight_paint.finishing && tools().weight_paint.can_save &&
          state->can_save_after_asset && doc.copy_scene().encode() == base,
-         "Grip and stick opens Functions while the released stroke prepares its result");
-   click(slot(2));
+         "The mounted Tools tray can queue Save while the released weight stroke prepares its result");
+   click(paint_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "Queued weight Save has not overwritten the accepted file early");
  }
  ready();
@@ -1481,8 +1533,8 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == painted.encode(),
        "The worker records the weight stroke as one exact undoable edit");
  doc.save_async(directory / "ordered.dsculpt").get();
- check(Scene::load(project).encode() == painted.encode() && doc.frame().state->workspace &&
-       !doc.frame().state->workspace->functions_work && doc.frame().state->workspace->previous_edit == Edit::PaintWeights,
+ check(Scene::load(project).encode() == painted.encode() && tools().page == Page::Tools &&
+       !tools().weight_paint.finishing && tools().previous_edit == Edit::PaintWeights,
        "Ordered Save preserves the accepted wrist weights and the mounted History records the stroke by name");
  click(tab(4));
  const auto state = doc.frame().state;

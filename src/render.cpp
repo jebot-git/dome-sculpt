@@ -1618,10 +1618,12 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
           state.selection_mode && state.selection_hover[hand];
       const auto &tray = state.workspace;
       const bool mounted_brush = tray && tray->page == spatial_workspace::Page::Tools &&
-          (tray->sculpt_with_tray || (tray->paint_target && tray->paint_available && !tray->contact_paint_finishing)) &&
+          (tray->sculpt_with_tray || (tray->paint_target && tray->paint_available && !tray->contact_paint_finishing) ||
+           (tray->weight_paint.object && (tray->weight_paint.can_start || tray->weight_paint.pointer))) &&
           h.kind == DeviceKind::Controller && h.tracked.aimValid &&
           (!tray->sculpt_stroke || tray->sculpt_stroke->pointer == hand) &&
-          (!tray->contact_paint_pointer || *tray->contact_paint_pointer == hand) && !panel_ray(tray->panel, h.tracked.aim);
+          (!tray->contact_paint_pointer || *tray->contact_paint_pointer == hand) &&
+          (!tray->weight_paint.pointer || *tray->weight_paint.pointer == hand) && !panel_ray(tray->panel, h.tracked.aim);
       if (pointers) line(p, p + axis, {.9f, .75f, .2f});
       if (pointers && !mounted_pick && !mounted_brush && (state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||

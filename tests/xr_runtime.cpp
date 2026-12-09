@@ -346,7 +346,7 @@ bool workspace_open_at(unsigned step) {
       (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
-      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
+      (shape_nodes_fixture() && step == 46) ||
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
@@ -854,8 +854,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 30: case 31: return {{.18f, .498f}}; // Hand
     case 33: return {{.12f, .34f}};   // Parent (Wrist)
     case 36: return {{.50f, .753f}};  // Paint weights
-    case 57: return {{.308f, .22f}};  // Functions
-    case 60: return {{.26f, .55f}};   // Save
+    case 58: return {{.82f, .926f}};  // Save directly from mounted Tools
+    case 64: return {{.125f, .075f}}; // Return to Wrist in Joints
     default: return {};
     }
   }
@@ -1729,7 +1729,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 47 || frame == 57 || frame == 62 || frame == 66 || frame == 71 || frame == 75
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
-        frame == 32 || frame == 54 || frame == 58
+        frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -1831,6 +1831,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
+        (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66)) ||
         (polygon_tools_fixture() && (frame == 13 || frame == 51)) ||
         (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
       // Sample the projected graph cards above the document status row.
@@ -1891,7 +1892,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
-        (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
+        (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (material_membership_fixture() && (frame == 30 || frame == 33 || frame == 40 || frame == 46 ||
                                            frame == 53 || frame == 60)) ||
@@ -2261,7 +2262,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
   if (creator_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
-      material_membership_fixture() || mounted_projection_fixture()) {
+      material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture()) {
     const auto *project = getenv("DOME_XR_FIXTURE_ORDERED_PROJECT");
     if (!project) return XR_ERROR_RUNTIME_FAILURE;
     std::error_code file_error;
@@ -2278,7 +2279,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
         saved = std::filesystem::last_write_time(project, file_error);
       }
       const bool ready = !file_error && saved > original;
-      report[mounted_projection_fixture() ? "mounted_projection_save_ready" :
+      report[joint_nodes_fixture() ? "weight_tray_save_ready" :
+             mounted_projection_fixture() ? "mounted_projection_save_ready" :
              material_membership_fixture() ? "material_membership_save_ready" :
              layer_detail_fixture() ? "layer_detail_save_ready" : creator_tray_fixture() ? "creator_tray_ordered_save_ready" : cut_tray_fixture() ?
              "cut_tray_save_ready" : node_remesh_fixture() ?
