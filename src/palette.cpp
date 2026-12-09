@@ -281,7 +281,8 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
       text(381 * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_), status, fg, 164 * unit_);
     };
-    if (!joint_switch && !shape_tools && !tools_layers && (view.page != Page::Files ||
+    const bool node_sculpt = view.page == Page::Nodes && view.graph.can_sculpt;
+    if (!joint_switch && !shape_tools && !tools_layers && !node_sculpt && (view.page != Page::Files ||
         (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
          (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
@@ -313,8 +314,9 @@ void SpatialPalette::raster(const EditorState &s) {
     if (projection_switch)
       tile(projection_tab, view.page == Page::Projection ? "Paint tools" : "Image projection", hovered(projection_tab_hit));
     if (sculpt_switch)
-      tile(sculpt_with_tray_tile, "Sculpt with tray", view.sculpt_with_tray || hovered(sculpt_with_tray_hit),
+      tile(sculpt_with_tray_tile, "Sculpt with tray", view.sculpt_target || hovered(sculpt_with_tray_hit),
            view.sculpt_stroke.has_value());
+    if (node_sculpt) tile(node_sculpt_tile, "Sculpt", hovered(node_sculpt_hit));
     if (layer_switch)
       tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
            object_nodes_page(view.page) && view.object_nodes.busy);
@@ -442,7 +444,7 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(paint_tray_save_tile, view.contact_paint_finishing || s.asset_busy ? "Save when ready" : "Save",
                hovered(contact_paint_save_hit), !view.paint_save_available && !view.contact_paint_finishing);
       }
-      if (view.sculpt_with_tray && !view.sculpt_stroke)
+      if (view.sculpt_target && !view.sculpt_stroke)
         tile(paint_tray_save_tile, "Save", hovered(sculpt_tray_save_hit), !view.sculpt_save_available);
       if (weight_tools) {
         const auto &weights = view.weight_paint;
@@ -2090,7 +2092,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Tools) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
       signature += ":sculpt-tray:" + std::to_string(view.sculpt_available) +
-          std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value()) +
+          std::to_string(view.sculpt_target.has_value()) + std::to_string(view.sculpt_stroke.has_value()) +
           std::to_string(view.sculpt_save_available) + std::to_string(view.tools_layers);
       if (view.sculpt_mask_busy)
         signature += ":mask-work:" + std::to_string(s.asset_progress) + ":" +
@@ -2323,7 +2325,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
           ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
-          ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut);
+          ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut) +
+          ":" + std::to_string(graph.can_sculpt);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

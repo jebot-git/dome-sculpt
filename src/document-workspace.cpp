@@ -222,8 +222,8 @@ void Document::update_spatial_tools_locked() {
   view.sculpt_available = view.draft.kind == Draft::None && !state_.selection_mode && !weights.enabled &&
       !object.texture_sets && (mask.mask_edit || state_.sculpt_editable) &&
       (sculpt_target_ready_locked() || (view.sculpt_stroke && volume().in_stroke()));
-  if (!view.sculpt_available && !mask_busy) view.sculpt_with_tray = false;
-  view.sculpt_save_available = view.sculpt_with_tray && !mask_busy && !view.sculpt_stroke && command_enabled_locked(Command::Save);
+  if (!view.sculpt_available && !mask_busy) view.sculpt_target.reset();
+  view.sculpt_save_available = view.sculpt_target && !mask_busy && !view.sculpt_stroke && command_enabled_locked(Command::Save);
   view.tools_layers = view.draft.kind == Draft::None && !state_.asset_busy && !state_.selection_mode &&
       !weights.enabled && !state_.shape_sculpt && !state_.texture_face_select;
   const bool texture_tools = view.projection.available && !state_.selection_mode;
@@ -364,7 +364,7 @@ void Document::update_spatial_tools_locked() {
     add("Flow +", Command::FlowUp);
     if (state_.can_paint_weights) add("Weight paint", Command::WeightToggle);
   } else if (mask.mask_edit) {
-    view.tool_context = "Sculpt mask";
+    view.tool_context = "Mask / " + object.name;
     slider(VrParameter::SculptMaskStrength);
     add("Add protection", Command::SculptMaskAddBrush, mask.mask_tool == Volume::MaskTool::Add, true);
     add("Remove protection", Command::SculptMaskSubtractBrush, mask.mask_tool == Volume::MaskTool::Subtract, true);
@@ -376,7 +376,7 @@ void Document::update_spatial_tools_locked() {
     add("Fill mask", Command::SculptMaskFill);
     add("Clear mask", Command::SculptMaskClear);
   } else {
-    view.tool_context = "Sculpt / " + state_.sculpt_layer_name;
+    view.tool_context = object.name + " / " + state_.sculpt_layer_name;
     brushes(editable && state_.sculpt_editable);
     add("Edit mask", Command::SculptMaskToggle);
     add("Next sculpt layer", Command::SculptNext);
@@ -2150,7 +2150,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool retopology_tools = view->page == Page::Tools && view->draft.kind == Draft::Retopology &&
       state_.retopology && state_.retopology->source;
   bool place_cut = false;
-  const bool sculpt_tools = view->page == Page::Tools && view->sculpt_with_tray && view->sculpt_available;
+  const bool sculpt_tools = view->page == Page::Tools && view->sculpt_target == scene_.active().id && view->sculpt_available;
   const bool weight_tools = view->page == Page::Tools && view->weight_paint.object && view->weight_paint.available;
   const bool shape_tools = view->page == Page::Tools && view->shape_brush.object && view->shape_brush.available;
   const bool texture_tools = view->page == Page::Tools && view->paint_target;
@@ -2981,8 +2981,19 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == sculpt_with_tray_hit) {
-    view->sculpt_with_tray = !view->sculpt_with_tray;
+    if (view->sculpt_target) view->sculpt_target.reset();
+    else view->sculpt_target = scene_.active().id;
     input_.cancel();
+  } else if (action == node_sculpt_hit) {
+    const auto target = view->graph.selected->id;
+    if (target != scene_.active().id) {
+      if (state_.selection_focus) select_objects_locked(std::span{&target, 1}, ObjectSelection::Extend);
+      else select_object_locked(target);
+    }
+    view->page = Page::Tools;
+    view->sculpt_target = target;
+    input_.cancel();
+    state_.workspace_release = true;
   } else if (view->page == Page::Tools && view->sculpt_mask_busy) {
     if (action == sculpt_mask_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
     if (action == sculpt_mask_save_work_hit && state_.can_save_after_asset) file_locked(false);
@@ -3002,7 +3013,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   } else if (view->page == Page::Layers && view->object_nodes.can_brush_layer && action == layer_brush_hit) {
     view->page = Page::Tools;
     if (view->object_nodes.paint) view->paint_target = scene_.active().id;
-    else view->sculpt_with_tray = true;
+    else view->sculpt_target = scene_.active().id;
     input_.cancel();
   } else if (view->page == Page::Tools && action == shape_brush_toggle_hit) {
     if (view->shape_brush.object) view->shape_brush.object.reset();

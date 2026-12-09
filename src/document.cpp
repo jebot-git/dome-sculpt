@@ -1118,6 +1118,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     close_spatial_workspace_locked();
   if (state_.workspace) {
     auto &view = *state_.workspace;
+    if (view.sculpt_target && view.sculpt_target != scene_.active().id) view.sculpt_target.reset();
     if (view.page == spatial_workspace::Page::AddSculpt) {
       auto &creation = view.sculpt_creation;
       const auto work = creation.work.lock();

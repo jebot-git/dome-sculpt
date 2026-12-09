@@ -622,6 +622,8 @@ elif node_actions:
     assert state.get('node_delete_review_preserved'), 'Off-target release must leave the Delete review mounted'
     assert state['node_delete_published'] and state['node_delete_undone']
 elif sculpt_tools:
+    assert state.get('node_sculpt_shortcut_visible') and state.get('node_sculpt_tools_ready'), (
+        'The Sculpt card shortcut must open the armed brush and its Save control')
     assert state.get('sculpt_mask_tools_restored'), 'Fill must return to the mounted mask brush'
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
@@ -633,7 +635,7 @@ samples = {
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 55),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
-    'sculpt-tools': (6, 9, 15, 19, 29, 36, 38, 45, 50, 55, 59, 64),
+    'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 64),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 53, 57, 61, 64, 71, 81),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
@@ -880,7 +882,7 @@ for eye in ('0', '1'):
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     elif sculpt_tools:
-        frames_to_compare = (6, 9, 15, 19, 29, 36, 38)
+        frames_to_compare = (6, 9, 11, 15, 19, 29, 36, 38)
         images = state['workspace_images']
         assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (19, 24, 29)), (
             'Tools must stay mounted before, during and after the mask stroke')

@@ -117,9 +117,15 @@ captures the trigger until release. Crossing the panel, losing tracking or
 closing the tray cancels an unaccepted stroke. Release past the panel to
 record one edit and save it from Tools. Use the controller buttons or
 History to undo or redo.
-The setting stays on when returning from History and starts off after
-the tray is closed and reopened.
+The brush stays armed when History returns to the same sculpt object.
+Changing the active object or reopening the tray disarms sculpt input.
+Choose an eligible sculpt card in **Nodes**, then choose **Sculpt** to
+open Tools with that object and its active layer armed. Other selected
+objects remain selected. Tools names the sculpt object and layer, or
+the object whose mask is active. Both hands release before the new
+target accepts a stroke.
 [Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
+[Nodes to sculpt evidence](validation/spatial-node-sculpt-20261210.json)
 
 **Fill mask**, **Clear mask**, and **Invert mask** keep Tools mounted while
 the native worker prepares the edit. **Cancel work** keeps the original

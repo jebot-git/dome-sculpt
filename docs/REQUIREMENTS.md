@@ -39,6 +39,11 @@ Mounted Tools retains the chosen mask brush across Fill, Clear and Invert.
 It can cancel the detached job or save its accepted result in queue order,
 and History records the specific mask operation.
 [Mounted mask work evidence](validation/spatial-mask-work-20261210.json)
+Mounted sculpt input is bound to the active object. An eligible Nodes
+card opens Tools and arms its current layer while preserving the native
+multi-selection. An ordinary active-object change disarms the previous
+brush.
+[Nodes to sculpt evidence](validation/spatial-node-sculpt-20261210.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

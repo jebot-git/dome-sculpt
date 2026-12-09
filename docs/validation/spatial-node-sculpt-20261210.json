@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-10",
+  "baseline": "201c10fff60b0b8309c23f31ec663ee86bb19358",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "71e11c381b4ee3b52e7ef3a98138dbe4ccedf76aaf0a24b4a8bf694167fb63a9",
+  "synthetic_runtime_sha256": "57b008071f6cdca8bc8afff8079ce49f036ba4fd13ec71c96847a98ad4f0b754",
+  "arc_a770_release": {
+    "selected_ctest_passed": 60,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-mask-tray": 18,
+    "coverage": "Changing the active sculpt object through Selection disarms the previous brush. An off-tray press leaves the new object exact. Sculpt on an inactive eligible Nodes card arms its named Detail layer without losing members of the selection. The resulting stroke edits only that object, preserves the first sculpt and the painted rig, and round-trips through mounted Save and Undo. Bulk mask cancellation and ordered Save remain covered."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 18,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-sculpt.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The run matched four allocations totaling 72,672 bytes."
+  },
+  "openxr": {
+    "test": "spatial-sculpt-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "frames_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "The scene card offers Sculpt, and choosing it shows the armed brush and its Save control in the same tray. A mounted mask stroke, History Undo and Redo, bulk Fill and its Undo still produce byte-identical saved archives on both GPUs.",
+    "saved_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e",
+    "baseline_countercheck": "On the previous Release, the same controller input never opened the armed Tools page at the node handoff. The later mask completion gate reached its deadline."
+  },
+  "remaining_validation": "Physical controller tracking, reach, readability and pacing on both hands."
+}

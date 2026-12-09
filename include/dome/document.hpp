@@ -1213,6 +1213,7 @@ private:
   void queue_shape_locked(ShapeKeyEdit,AssetSource expected={},std::shared_ptr<AssetWork> = {});
   void queue_shape_weight_locked(uint32_t target, float weight, AssetSource);
   bool sculpt_target_ready_locked() const;
+  bool sculpt_volume_editable_locked(const SculptObject &) const;
   bool resolution_target_ready_locked() const;
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});

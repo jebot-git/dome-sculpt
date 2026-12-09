@@ -1065,9 +1065,9 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (sculpt_tools_fixture()) {
     switch (frame) {
-    case 11: return {{.18f, .621f}};   // Mirror X
-    case 13: return {{.125f, .075f}};  // Open the sculpt layer graph
-    case 16: return {{.125f, .075f}};  // Sculpt layer from the graph
+    case 10: return {{.887f, .22f}};   // Open Nodes on the active sculpt
+    case 12: return {{.125f, .075f}};  // Sculpt directly from the card
+    case 16: return {{.18f, .621f}};   // Mirror X
     case 18: return {{.50f, .498f}};   // Edit mask
     case 20: return {{.50f, .375f}};   // Remove protection
     case 31: return {{.694f, .22f}};   // History
@@ -1670,8 +1670,14 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       report["shape_weight_undo_ready"] = true;
     if (shape_weight_fixture() && frame == 66 && tray_label_visible(.35f, .416f))
       report["shape_weight_redo_ready"] = true;
-    if (sculpt_tools_fixture() && frame == 50 && tray_label_visible(.50f, .375f) && tray_label_visible(.82f, .926f))
-      report["sculpt_mask_tools_restored"] = true;
+    if (sculpt_tools_fixture()) {
+      if (frame == 11 && tray_label_visible(.125f, .075f))
+        report["node_sculpt_shortcut_visible"] = true;
+      if (frame == 15 && tray_label_visible(.18f, .375f) && tray_label_visible(.82f, .926f))
+        report["node_sculpt_tools_ready"] = true;
+      if (frame == 50 && tray_label_visible(.50f, .375f) && tray_label_visible(.82f, .926f))
+        report["sculpt_mask_tools_restored"] = true;
+    }
     if (node_actions_fixture()) {
       if (frame == 57 && tray_label_visible(.74f, .78f))
         report["node_delete_review_preserved"] = true;
@@ -1844,7 +1850,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
         frame == 46 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
+      ? frame == 6 || frame == 9 || frame == 11 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
         frame == 36 || frame == 38 || frame == 45 || frame == 50 || frame == 55 || frame == 59 || frame == 64
       : brush_sliders_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||

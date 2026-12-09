@@ -354,14 +354,15 @@ void Document::update_spatial_nodes_locked() {
   const auto &groups = scene_.groups();
   const auto &objects = scene_.objects();
   const auto scope = graph.children_of;
+  const bool ready = spatial_workspace_ready_locked();
   const auto count = scope
       ? size_t(std::ranges::count(groups, *scope, &SceneGroup::parent) +
                std::ranges::count(objects, *scope, &SculptObject::group))
       : groups.size() + (graph.link ? 0 : objects.size());
-  graph.can_add_group = groups.size() < 128 && spatial_workspace_ready_locked() &&
+  graph.can_add_group = groups.size() < 128 && ready &&
                         (!scope || ordinary_path(scene_, *scope));
   graph.can_add_sculpt = !graph.link && !graph.drag && !graph.selecting && objects.size() < 256 &&
-      spatial_workspace_ready_locked() && !(state_.isolate_held && state_.held_object) &&
+      ready && !(state_.isolate_held && state_.held_object) &&
       (!scope || ordinary_path(scene_, *scope));
   graph.pages = std::max(size_t(1), (count + graph_page_size - 1) / graph_page_size);
   graph.page = std::min(graph.page, graph.pages - 1);
@@ -379,14 +380,18 @@ void Document::update_spatial_nodes_locked() {
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
-  const bool active_card = active_node_card(graph, scene_.active().id) && spatial_workspace_ready_locked() &&
+  const bool active_card = active_node_card(graph, scene_.active().id) && ready &&
       object_editable_locked(pick.id);
   graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
   graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
   graph.can_retopologize = active_card && command_enabled_locked(SpatialCommand::RetopoBegin);
   graph.can_cut = active_card && command_enabled_locked(SpatialCommand::CutBegin);
+  graph.can_sculpt = false;
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
+    graph.can_sculpt = !graph.selecting && !graph.link && !graph.drag && !graph.move && ready &&
+        !state_.selection_mode && !state_.weights.enabled && !object.texture_sets &&
+        sculpt_volume_editable_locked(object) && (object.volume->sculpt_settings().mask_edit || object.volume->editable_layer());
     graph.has_material_nodes = object.mesh_active && object.painted;
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||

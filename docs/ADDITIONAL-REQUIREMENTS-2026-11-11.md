@@ -35,6 +35,9 @@ controller tracking needed for the workflow. Move the mounted tray to the
 other controller with grip plus stick click and continue on the same page.
 Check tray position, text readability and reach on each hand. On a test project, switch
 brushes and make a sculpt stroke with Tools mounted, then use Save there.
+Switch to a different sculpt object through Selection and check that its
+brush starts disarmed. Use **Sculpt** on the object's Nodes card to arm its
+current layer and check the target name in Tools before the next stroke.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, select a named layer from Tools, use Paint layer to

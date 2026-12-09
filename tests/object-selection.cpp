@@ -738,7 +738,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  const auto selected_layer = doc.copy_scene().encode();
  ready();
  click(layer_brush_tile);
- check(doc.frame().state->workspace->page == Page::Tools && doc.frame().state->workspace->sculpt_with_tray &&
+ check(doc.frame().state->workspace->page == Page::Tools && doc.frame().state->workspace->sculpt_target.has_value() &&
        doc.frame().state->workspace->tool_context.find("Sculpt 8") != std::string::npos &&
        doc.copy_scene().encode() == selected_layer, "Sculpt layer arms the mounted brush on the named sculpt layer");
  click(layer_brush_tile);
@@ -1688,7 +1688,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
  const auto project = directory / "mask.dsculpt";
- const auto source = tool_scene(false);
+ auto source = tool_scene(false);
+ const auto first = source.active().id, painted = source.objects()[1].id;
+ const auto second = source.duplicate(first);
+ source.object(second).name = "Secondary clay";
+ source.object(second).transform.position = {.8f, 0, 0};
+ const auto detail = source.object(second).volume->add_layer("Detail");
+ source.select(first);
  source.save(project);
  Document doc;
  doc.open(project);
@@ -1723,13 +1729,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  {
    HoldAuthoringWorker hold(AuthoringWork::FillMask);
    tool("Fill mask"); hold.wait_for_worker();
-   check(view().sculpt_mask_busy && view().sculpt_with_tray && view().owner == owner &&
+   check(view().sculpt_mask_busy && view().sculpt_target == first && view().owner == owner &&
          doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == masked,
          "Fill keeps Tools mounted while only the detached mask changes");
    click(asset_tray_save_tile);
    click(asset_tray_cancel_tile);
  }
- check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_with_tray &&
+ check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_target == first &&
        doc.copy_scene().encode() == masked, "Cancel returns to the same brush with the exact source mask");
  input.send();
  {
@@ -1743,12 +1749,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  }
  check(doc.wait_asset() && doc.wait_mesh(), "Fill publishes its accepted mask");
  input.send();
- check(view().page == Page::Tools && view().owner == owner && view().sculpt_with_tray &&
+ check(view().page == Page::Tools && view().owner == owner && view().sculpt_target == first &&
        !view().sculpt_stroke && !doc.frame().state->stroking && view().previous_edit == Edit::FillSculptMask,
        "The mounted brush cannot start while a trigger is held across worker completion");
  input.f.hands[1].tracked.trigger = 0; input.send();
  const auto filled = doc.copy_scene().encode();
  check(doc.copy_volume().mask_sample({}) == 1 && filled["objects"][1] == masked["objects"][1] &&
+       filled["objects"][2] == masked["objects"][2] &&
        filled["objects"][0]["volume"]["samples"] == masked["objects"][0]["volume"]["samples"],
        "Fill changes only the intended object's protection");
  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -1756,16 +1763,46 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
    std::this_thread::sleep_for(std::chrono::milliseconds(10));
  check(!doc.frame().state->dirty && Scene::load(project).encode() == filled, "Save when ready writes the exact accepted mask");
  check(doc.undo() && doc.copy_scene().encode() == masked && doc.redo() && doc.copy_scene().encode() == filled,
-       "Undo and Redo restore the exact mask and both objects");
+       "Undo and Redo restore the exact mask and scene");
  tool("Invert mask");
  check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::InvertSculptMask &&
-       view().sculpt_with_tray, "Invert returns to the armed mask brush and records its own history entry");
+       view().sculpt_target == first, "Invert returns to the armed mask brush and records its own history entry");
  input.send();
  tool("Fill mask"); check(doc.wait_asset(), "A second Fill completes");
  input.send();
  tool("Clear mask");
  check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::ClearSculptMask &&
-       view().sculpt_with_tray, "Clear returns to the same mounted brush");
+       view().sculpt_target == first, "Clear returns to the same mounted brush");
+ input.send();
+ click(tab(size_t(Page::Selection)));
+ doc.select_objects(std::array{painted, first, second}, ObjectSelection::Replace);
+ click(tab(size_t(Page::Tools)));
+ check(!view().sculpt_target && !view().sculpt_save_available && view().sculpt_available,
+       "Changing the active sculpt object in Selection disarms the previous brush");
+ const auto before_handoff = doc.copy_scene().encode();
+ input.point(1, {.92f, 0, .18f}, true); input.click(1);
+ check(doc.copy_scene().encode() == before_handoff, "An off-tray press cannot edit the newly selected sculpt");
+ click(tab(size_t(Page::Nodes)));
+ const std::vector<uint64_t> selection{painted, second, first};
+ doc.select_objects(selection, ObjectSelection::Replace);
+ check(view().graph.selected == NodeKey{second, false} && view().graph.can_sculpt && doc.copy_scene().active().id == first,
+       "Nodes offers Sculpt for the eligible inspected card while another object is active");
+ click(node_sculpt_tile);
+ check(view().page == Page::Tools && view().sculpt_target == second && view().owner == owner &&
+       doc.frame().state->active_sculpt_layer == detail && doc.frame().state->selected_objects == selection &&
+       view().tool_context == "Secondary clay / Detail", "The Sculpt shortcut arms the exact card and its named layer");
+ tool("Carve");
+ input.point(1, {.92f, 0, .18f}, true); input.send(); input.click(1);
+ const auto edited = doc.copy_scene().encode();
+ check(edited["objects"][0] == before_handoff["objects"][0] && edited["objects"][1] == before_handoff["objects"][1] &&
+       edited["objects"][2] != before_handoff["objects"][2] && view().previous_edit == Edit::Sculpt,
+       "The next stroke edits the named sculpt layer and preserves the other objects");
+ click(paint_tray_save_tile);
+ const auto handoff_save = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ while (doc.frame().state->dirty && std::chrono::steady_clock::now() < handoff_save)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(Scene::load(project).encode() == edited && doc.undo() && doc.copy_scene().encode() == before_handoff,
+       "Mounted Save and Undo follow the explicitly armed sculpt object");
  doc.finish_spatial();
 }
 
@@ -1812,11 +1849,11 @@ void tool_trays() {
  const auto initial = doc.copy_scene().encode();
  const auto initial_geometry = doc.copy_volume().voxels();
  point(); input.click(1);
- check(view().sculpt_available && !view().sculpt_with_tray && doc.copy_scene().encode() == initial,
+ check(view().sculpt_available && !view().sculpt_target && doc.copy_scene().encode() == initial,
        "An off-tray press leaves the scene exact until Sculpt with tray is enabled");
  click(sculpt_with_tray_tile);
  tool("Carve");
- check(view().sculpt_with_tray && doc.frame().state->tool == Tool::Carve,
+ check(view().sculpt_target == clay && doc.frame().state->tool == Tool::Carve,
        "Choosing a sculpt brush keeps live Tools on the controller");
  aim(tool_slot(control("Carve").first)); input.send(); trigger(.8f);
  point(); input.send(); trigger(0);
@@ -1827,7 +1864,7 @@ void tool_trays() {
        doc.copy_volume().voxels() != initial_geometry, "The mounted brush previews a real carve");
  aim(tool_slot(control("Carve").first)); input.send();
  point(); input.send(); trigger(0);
- check(view().sculpt_with_tray && !view().sculpt_stroke && doc.copy_scene().encode() == initial &&
+ check(view().sculpt_target == clay && !view().sculpt_stroke && doc.copy_scene().encode() == initial &&
        !doc.frame().state->can_undo, "Crossing the tray rolls back the complete unaccepted stroke");
  trigger(.8f);
  input.f.hands[1].tracked.aimValid = false; input.send();
@@ -1840,7 +1877,7 @@ void tool_trays() {
  check(!doc.frame().state->workspace && !doc.frame().state->stroking && doc.copy_scene().encode() == initial,
        "Closing Tools cancels the stroke and a held trigger cannot restart it after dismissal");
  trigger(0); open();
- check(!view().sculpt_with_tray, "Reopening Tools starts with its ordinary controls");
+ check(!view().sculpt_target, "Reopening Tools starts with its ordinary controls");
  click(sculpt_with_tray_tile);
  point(); input.send(); trigger(.28f); trigger(0);
  const auto carved = doc.copy_scene().encode();
@@ -1861,7 +1898,7 @@ void tool_trays() {
  click(history_node(2));
  check(doc.copy_scene().encode() == carved, "Mounted History redoes the exact carve");
  click(history_node(0)); click(tab(size_t(Page::Tools)));
- check(view().sculpt_with_tray && doc.copy_scene().encode() == initial,
+ check(view().sculpt_target == clay && doc.copy_scene().encode() == initial,
        "Tools resumes with its sculpt mode after a trip through History");
  tool("Clay");
  click(sculpt_with_tray_tile);

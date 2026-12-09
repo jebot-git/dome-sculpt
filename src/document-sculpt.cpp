@@ -3,10 +3,13 @@
 #include "dome/polygon-scene.hpp"
 #include "native-read-scope.hpp"
 namespace dome {
+bool Document::sculpt_volume_editable_locked(const SculptObject &object) const {
+  return !scene_.has_affine_placement(object.id) && !(object.polygon && object.polygon->active) &&
+      !object.mesh_active && object_editable_locked(object.id);
+}
 bool Document::sculpt_target_ready_locked() const {
-  const auto &o=scene_.active();
-  return !scene_.has_affine_placement(o.id) && !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy &&
-      !control_before_ && !action_active_locked() && !(o.polygon&&o.polygon->active) && !o.mesh_active && object_editable_locked(o.id);
+  return !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy &&
+      !control_before_ && !action_active_locked() && sculpt_volume_editable_locked(scene_.active());
 }
 bool Document::resolution_target_ready_locked() const {
   if(!sculpt_target_ready_locked())return false;
