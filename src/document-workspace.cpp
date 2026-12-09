@@ -624,6 +624,7 @@ void Document::update_spatial_object_nodes_locked() {
   auto &nodes = view.object_nodes;
   if (!object_nodes_page(view.page)) {
     nodes.press.reset();
+    nodes.weight_drag.reset();
     nodes.rename.reset();
     nodes.delete_review.reset();
     return;
@@ -631,6 +632,7 @@ void Document::update_spatial_object_nodes_locked() {
   const bool shapes = view.page == Page::Shapes;
   const bool joints = view.page == Page::Joints;
   const bool materials = view.page == Page::Materials;
+  if (!shapes) nodes.weight_drag.reset();
   if (view.page != Page::Layers) nodes.delete_review.reset();
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
   if (object == scene_.objects().end() || ((shapes || joints || materials) && (!object->mesh_active || !object->painted)) ||
@@ -761,11 +763,19 @@ void Document::update_spatial_object_nodes_locked() {
     });
     nodes.active = active;
     nodes.editable = nodes.editable && shape_target_ready_locked();
-    if (!current) return;
+    if (!current) {
+      nodes.weight_drag.reset();
+      return;
+    }
     nodes.can_open_expressions = nodes.editable && command_enabled_locked(Command::ExpressionBegin);
     const bool selected = active < count;
+    nodes.material = selected && active / object_node_page_size != nodes.page ? keys->targets[active].name : std::string{};
+    nodes.shape_weight = selected && !deformation->morph_weights.empty() ? deformation->morph_weights.at(active) : 0;
     if (nodes.editable && selected && state_.can_author_shapes) nodes.rename_name = keys->targets[active].name;
     parameter("Weight", VrParameter::MorphWeight, selected);
+    if (const auto &drag = nodes.weight_drag;
+        drag && (!nodes.controls[0].enabled || drag->target != active || drag->source != spatial_workspace_source_locked()))
+      nodes.weight_drag.reset();
     add(state_.shape_sculpt ? "Finish sculpting" : "Sculpt key", Command::ShapeSculpt,
         state_.shape_sculpt, !state_.shape_sculpt, selected);
     parameter("Mirror key", VrParameter::ShapeMirror, selected && state_.can_author_shapes);
@@ -1959,6 +1969,27 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
   if (dismiss || action == close_hit) dismiss_spatial_workspace_locked();
+  else if (view->page == Page::Shapes && view->object_nodes.weight_drag) {
+    auto &nodes = view->object_nodes;
+    const auto drag = *nodes.weight_drag;
+    const auto &pointer = frame.hands[drag.pointer];
+    const auto &target = targets[drag.pointer];
+    if (!tracked_aim(drag.pointer) || drag.source != spatial_workspace_source_locked() ||
+        drag.target != nodes.active || nodes.object != scene_.active().id || !nodes.controls[0].enabled) {
+      nodes.weight_drag.reset();
+    } else {
+      const bool over = target && view->hover[drag.pointer] == first_slot;
+      const auto value = over ? shape_weight_at(target->u) : drag.before;
+      if (pointer.tracked.trigger <= .25f) {
+        nodes.weight_drag.reset();
+        if (value != drag.before)
+          queue_shape_weight_locked(drag.target, value, {drag.source[0], drag.source[1], nodes.object, drag.source[3]});
+      } else {
+        if (value != nodes.weight_drag->value) state_.error.clear();
+        nodes.weight_drag->value = value;
+      }
+    }
+  }
   else if (view->page == Page::Expressions && view->expressions.press) {
     auto &tray = view->expressions;
     const auto press = *tray.press;
@@ -3090,6 +3121,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         spatial_object_node_name_locked(action, pointer_owner);
       } else if (action == shape_expressions_hit && nodes.can_open_expressions) {
         open_spatial_expressions_locked();
+      } else if (view->page == Page::Shapes && action == first_slot && nodes.controls[0].enabled) {
+        if (next_mesh_draft_session_ == UINT64_MAX) throw std::overflow_error("Shape weight preview identity exhausted");
+        nodes.weight_drag = ShapeWeightDrag{spatial_workspace_source_locked(), ++next_mesh_draft_session_,
+            pointer_owner, uint32_t(nodes.active), nodes.shape_weight, shape_weight_at(targets[pointer_owner]->u)};
+        state_.error.clear();
       } else if (slot < nodes.control_count) {
         const auto control = nodes.controls[slot];
         if (!control.enabled) break;

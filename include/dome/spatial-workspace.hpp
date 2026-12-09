@@ -168,6 +168,13 @@ struct LayerDeleteReview {
   ObjectNodePress target;
   std::string name;
 };
+struct ShapeWeightDrag {
+  std::array<uint64_t, 4> source;
+  uint64_t session;
+  size_t pointer;
+  uint32_t target;
+  float before, value;
+};
 struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
@@ -184,6 +191,8 @@ struct ObjectNodeGraph {
   size_t page = 0, pages = 1, count = 0;
   std::array<ObjectNode, object_node_page_size> nodes{};
   std::optional<ObjectNodePress> press;
+  std::optional<ShapeWeightDrag> weight_drag;
+  float shape_weight = 0;
   std::array<ToolControl, object_node_control_count> controls{};
   size_t control_count = 0;
   JointNavigation joints;
@@ -925,6 +934,13 @@ inline constexpr Tile object_node_control_tile(Page page, size_t i) {
   if (page != Page::Layers)
     return {.03f + float(i % 3) * .32f, .719f + float(i / 3) * .083f, .30f, .069f};
   return {.03f + float(i) * .241f, .743f, .225f, .10f};
+}
+inline constexpr float shape_weight_inset = .02f;
+inline float shape_weight_at(float u) {
+  const auto box = object_node_control_tile(Page::Shapes, 0);
+  const auto fraction = std::clamp((u - box.x - shape_weight_inset) / (box.width - 2 * shape_weight_inset), 0.f, 1.f);
+  const auto weight = 2 * fraction - 1;
+  return std::abs(weight) < .015f ? 0.f : weight;
 }
 inline constexpr Tile object_node_activate_tile{.35f, .743f, .30f, .10f};
 

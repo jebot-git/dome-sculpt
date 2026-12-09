@@ -299,6 +299,7 @@ bool history_selection_fixture() { return workspace_mode() == "history-selection
 bool layer_nodes_fixture() { return workspace_mode() == "layer-nodes"; }
 bool layer_opacity_fixture() { return workspace_mode() == "layer-opacity"; }
 bool shape_nodes_fixture() { return workspace_mode() == "shape-nodes"; }
+bool shape_weight_fixture() { return workspace_mode() == "shape-weight"; }
 bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
 bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
@@ -792,6 +793,23 @@ std::optional<std::array<float, 2>> workspace_target() {
     default: return {};
     }
   }
+  if (shape_weight_fixture()) {
+    if (frame >= 28 && frame <= 35) return {{.0825f, .753f}}; // Preview -75%
+    if (frame >= 42 && frame <= 49) return {{.245f, .753f}};  // Preview and accept +50%
+    switch (frame) {
+    case 12: return {{.887f, .22f}};          // Nodes
+    case 16: return {{.36f, .075f}};          // Shape keys
+    case 19: return {{.82f, .928f}};          // Next page of keys
+    case 22: case 23: return {{.50f, .498f}}; // Key 8
+    case 36: return {{.50f, .498f}};          // Release away from the slider
+    case 60: return {{.692f, .22f}};          // History
+    case 64: return {{.18f, .525f}};          // Undo the weight
+    case 68: return {{.82f, .525f}};          // Redo the weight
+    case 74: return {{.308f, .22f}};          // Functions
+    case 78: return {{.26f, .55f}};           // Save project
+    default: return {};
+    }
+  }
   if (shape_nodes_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
@@ -1271,7 +1289,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         sculpt_tools_fixture() || paint_tools_fixture() || brush_sliders_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || layer_opacity_fixture() ||
-        shape_nodes_fixture() || joint_nodes_fixture() ||
+        shape_nodes_fixture() || shape_weight_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || detail_tray_fixture() ||
         recovery_tray_fixture() || project_tray_fixture() || project_save_as_fixture() ||
         skin_tray_fixture() || rig_fit_tray_fixture() ||
@@ -1584,6 +1602,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : shape_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 47 || frame == 51 ||
         frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74
+      : shape_weight_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 26 || frame == 34 || frame == 39 ||
+        frame == 47 || frame == 57 || frame == 62 || frame == 66 || frame == 71 || frame == 75
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 54 || frame == 58
@@ -1674,7 +1695,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_drag_fixture() && (frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
                                  frame == 33 || frame == 39 || frame == 41)) ||
         (node_values_fixture() && (frame == 41 || frame == 45 || frame == 51 || frame == 57 || frame == 67 || frame == 71)) ||
-        (layer_opacity_fixture() && (frame == 29 || frame == 38 || frame == 46 || frame == 58 || frame == 65))) {
+        (layer_opacity_fixture() && (frame == 29 || frame == 38 || frame == 46 || frame == 58 || frame == 65)) ||
+        (shape_weight_fixture() && (frame == 26 || frame == 34 || frame == 39 || frame == 47 ||
+                                    frame == 57 || frame == 66 || frame == 71))) {
       uint64_t body_mask = 14695981039346656037ull;
       unsigned body_pixels = 0;
       uint64_t body_x = 0, body_y = 0;
@@ -1682,6 +1705,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       // The unlit red body is the only red object. Its silhouette tests
       // the authored viewport separately from the visible History labels.
       for (size_t i = 0; i < bytes.size(); i += 4) {
+        // The bottom of the shape stays clear of the pointing ray in both eyes.
+        if (shape_weight_fixture() && (i / 4) / s->width >= s->height * 38 / 100) break;
         const bool red = displayed(bytes[i]) > 160 && displayed(bytes[i + 1]) < 110 &&
                          displayed(bytes[i + 2]) < 110;
         body_mask = (body_mask ^ red) * 1099511628211ull;
@@ -1691,7 +1716,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           body_y += (i / 4) / s->width;
         }
       }
-      const auto key = layer_opacity_fixture() ? "sculpt_opacity_body"
+      const auto key = shape_weight_fixture() ? "shape_weight_body" : layer_opacity_fixture() ? "sculpt_opacity_body"
           : node_drag_fixture() ? "node_drag_body" : numeric_preview ? "node_values_body" : "history_body";
       auto &body = report[key][std::to_string(frame)][std::to_string(s->eye)];
       body = {{"mask", body_mask}, {"pixels", body_pixels}};
@@ -1712,6 +1737,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
+        (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
@@ -2463,7 +2489,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66)) ||
-        (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
+        (shape_nodes_fixture() && frame == 23) || (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49)) ||
+        (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||

@@ -4,6 +4,7 @@
 #include "dome/material-visibility.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
+#include "dome/rig-edit.hpp"
 #include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
 #include "../src/sculpt-scene-chunks.hpp"
@@ -27,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, Expressions };
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -917,6 +918,10 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  click(object_node_tile(1));
  check(key_graph().active == 7 && doc.frame().state->morph_target == 7 && doc.copy_scene().encode() == base,
        "Selecting a key updates the shared sculpt target independently of the authored mesh");
+ click(projection_page_tile(false));
+ check(key_graph().material == "Key 8" && key_graph().active == 7,
+       "The weight slider identifies its key when the selected card is on another page");
+ click(projection_page_tile(true));
  control(2);
  check(doc.frame().state->controls.parameter == VrParameter::ShapeMirror && doc.frame().state->controls.value[3] == 7,
        "The existing Mirror panel captures the key picked by its name");
@@ -925,21 +930,77 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  check(doc.frame().state->controls.parameter == VrParameter::None && doc.copy_scene().encode() == base,
        "Losing the tray-side controller cancels the unaccepted Mirror controls");
  open();
- control(0);
- check(doc.frame().state->controls.parameter == VrParameter::MorphWeight && doc.frame().state->controls.title == "Key 8",
-       "The existing weight control targets the selected key");
- point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 300.f / 640.f); input.click(1);
- point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
+ check(doc.wait_mesh(), "The accepted shape surface is ready before changing the weight");
+ const auto authored_surface = doc.frame().surface;
+ const auto weight_depth = doc.frame().state->workspace->undo;
+ const auto vertex_z = [&](const std::shared_ptr<const MeshSnapshot> &surface) {
+   const auto range = std::ranges::find(surface->ranges, source.active().id, &SurfaceRange::object);
+   if (range == surface->ranges.end()) throw std::runtime_error("Missing shape surface range");
+   return surface->mesh.positions.at(range->first_vertex).z;
+ };
+ const auto aim_weight = [&](float value) {
+   const auto box = object_node_control_tile(Page::Shapes, 0);
+   const auto u = box.x + shape_weight_inset + (value + 1) * .5f * (box.width - 2 * shape_weight_inset);
+   point(doc.frame().state->workspace->panel, u, box.y + box.height / 2);
+ };
+ const auto press_weight = [&](float value) {
+   aim_weight(value); input.f.hands[1].tracked.trigger = 1; input.send();
+ };
+ const auto release_weight = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ press_weight(-.75f);
+ check(doc.wait_mesh(), "The mounted slider prepares a detached shape weight preview");
+ const auto negative = doc.frame();
+ check(negative.state->controls.parameter == VrParameter::None && negative.surface->shape_weight_preview &&
+       std::abs(negative.surface->shape_weight_preview->weight + .75f) < 1e-5f &&
+       std::abs(vertex_z(negative.surface) - vertex_z(authored_surface) + .012f) < 1e-5f &&
+       negative.state->revision == authored_surface->revision && negative.state->workspace->undo == weight_depth &&
+       doc.copy_scene().encode() == base, "Negative weight previews the native deformation without changing scene or History");
+ doc.save_async(project).get();
+ check(Scene::load(project).encode() == base, "Save during the slider gesture uses the authored weights");
+ aim_weight(1); input.send();
+ check(doc.wait_mesh() && std::abs(vertex_z(doc.frame().surface) - vertex_z(authored_surface) - .030f) < 1e-5f,
+       "Dragging from negative to positive weight updates the posed mesh on the worker");
+ aim(object_node_tile(0)); release_weight();
+ check(!key_graph().weight_drag && !doc.frame().surface->shape_weight_preview && doc.copy_scene().encode() == base,
+       "Releasing away from the slider restores the accepted mesh immediately");
+ press_weight(-1);
+ input.f.hands[1].tracked.valid = false; input.send();
+ input.f.hands[1].tracked.valid = true; release_weight();
+ check(!key_graph().weight_drag && !doc.frame().state->shape_weight_preview && doc.copy_scene().encode() == base,
+       "Losing the pointing controller discards the slider preview");
+ press_weight(.25f);
+ doc.select_shape_target(8);
+ release_weight();
+ check(!key_graph().weight_drag && !doc.frame().state->shape_weight_preview && doc.copy_scene().encode() == base,
+       "Changing the active key invalidates the previously armed slider");
+ doc.select_shape_target(7);
  input.send();
+ press_weight(.5f);
+ check(doc.wait_mesh(), "The final shape weight preview finishes before release");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ShapeWeight);
+   release_weight(); hold.wait_for_worker();
+   check(key_graph().edit_busy && doc.frame().state->can_save_after_asset,
+         "Released shape weight keeps Cancel work and Save when ready on the graph");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == base, "Queued shape weight Save waits for the worker result");
+ }
+ ready();
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ check(!doc.frame().state->dirty, "The ordered weight Save publishes the accepted project state");
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Shapes &&
        key_graph().page == 1 && key_graph().active == 7,
-       "Shape weight Apply returns to the original page and named key");
+       "Weight acceptance retains the original page and named key");
  const auto weighted = doc.copy_scene();
- check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f,
-       "Applying from the controller edits the actual native key weight");
- check(doc.frame().state->workspace->previous_edit == Edit::ShapeWeight &&
-       doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == weighted.encode(),
-       "The named shape weight edit round-trips through document Undo and Redo");
+ check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f &&
+       doc.frame().state->workspace->undo == weight_depth + 1 && Scene::load(project).encode() == weighted.encode(),
+       "One signed weight edit and ordered Save retain the accepted pose");
+ check(doc.frame().state->workspace->previous_edit == Edit::ShapeWeight, "History names the mounted weight edit");
+ doc.select_shape_target(8);
+ check(doc.undo() && doc.copy_scene().encode() == base && key_graph().active == 7 &&
+       doc.redo() && doc.copy_scene().encode() == weighted.encode() && key_graph().active == 7,
+       "Shape weight Undo and Redo restore both the pose and its exact key");
  doc.configure_selection(true);
  control(1);
  check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
@@ -983,7 +1044,7 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    check(key_graph().edit_busy && doc.frame().state->can_save_after_asset,
          "Duplicate keeps the shape graph mounted with Save when ready");
    click(asset_tray_save_tile);
-   check(Scene::load(project).encode() == source.encode(), "Queued shape Save waits for the authored result");
+   check(Scene::load(project).encode() == weighted.encode(), "Queued shape Save waits for the authored result");
  }
  ready();
  const auto duplicated = doc.copy_scene();
@@ -4590,6 +4651,14 @@ ShapeKeyResult wrap_shape_key(Scene &scene, uint64_t object, const ShapeKeyEdit 
  pause_authoring_worker(AuthoringWork::ShapeKey);
  return real_shape_key(scene, object, edit, cancelled);
 }
+void real_rig_edit(Scene &, uint64_t, const RigEdit &, const std::function<bool()> &)
+    asm("__real__ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE");
+void wrap_rig_edit(Scene &, uint64_t, const RigEdit &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE");
+void wrap_rig_edit(Scene &scene, uint64_t object, const RigEdit &edit, const std::function<bool()> &cancelled) {
+ if (edit.morph) pause_authoring_worker(AuthoringWork::ShapeWeight);
+ real_rig_edit(scene, object, edit, cancelled);
+}
 Scene real_expression_pose(const Scene &, uint64_t, const Vrm1ExpressionWeights &, const std::function<bool()> &)
     asm("__real__ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE");
 Scene wrap_expression_pose(const Scene &, uint64_t, const Vrm1ExpressionWeights &, const std::function<bool()> &)
@@ -4681,6 +4750,18 @@ int main(int argc,char **argv)try{
  }
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
+ if (argc == 3 && std::string_view(argv[1]) == "--shape-weight-fixture") {
+   auto scene = shape_node_scene();
+   auto &part = scene.active();
+   part.transform.position.x -= .12f;
+   part.material.color = {1, .02f, .02f, 1};
+   part.material.unlit = true;
+   auto deformation = *part.deformation;
+   deformation.morphs->targets[7].delta[0].z = .125f;
+   scene.set_deformation(part.id, std::move(deformation));
+   scene.save(argv[2]);
+   return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes"){spatial_joint_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes-fixture"){joint_node_scene().save(argv[2]);return 0;}
  if (argc == 4 && std::string_view(argv[1]) == "--expression-tray-expected") {

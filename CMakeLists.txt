@@ -2260,6 +2260,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome8Document19process_uv_transferERNS0_7FileJobE"
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
+    "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
@@ -2711,7 +2712,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes joint-nodes material-nodes skin-tray files-tray creator-tray node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer)
+  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes material-nodes skin-tray files-tray creator-tray node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

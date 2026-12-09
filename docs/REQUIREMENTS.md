@@ -5099,6 +5099,15 @@ Redo and alternate branches restore the recorded active key with the chosen
 authored state.
 [Shape graph evidence](validation/spatial-shape-nodes-20261209.json) · [Shape key History and Save evidence](validation/spatial-shape-history-20261209.json)
 
+The mounted Shape keys graph previews the selected key's signed weight on
+the mesh worker during a slider drag. The preview keeps the accepted scene
+and History intact and uses the same rig evaluation as the authored edit.
+Release over the slider queues one weight transaction. An off-target release,
+tracking loss or a changed key or source discards the draft. Ordinary Save
+uses the accepted scene during the drag. Save when ready waits for the
+released edit and Undo or Redo restores its exact key and weight.
+[Mounted shape weight evidence](validation/spatial-shape-weight-20261209.json)
+
 Rig joint nodes expose the authored bone hierarchy, including direct parent
 and child navigation across pages. Named targets drive pose rotation and
 weight painting through the same workers as the other editors. Locked rigs can

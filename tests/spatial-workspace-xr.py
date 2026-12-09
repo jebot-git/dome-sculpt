@@ -31,6 +31,7 @@ history_selection = mode == 'history-selection'
 layer_nodes = mode == 'layer-nodes'
 layer_opacity = mode == 'layer-opacity'
 shape_nodes = mode == 'shape-nodes'
+shape_weight = mode == 'shape-weight'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
@@ -53,7 +54,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
     paint_tools or polygon_tools or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
@@ -97,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
+        history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or shape_weight or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
@@ -397,6 +398,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         actual = dict(v1[0])
         assert actual[7] > dict(v0[0])[7] and abs(sum(actual.values()) - 1) < 1e-6
         assert set(actual) == {0, 7} and v1[1:] == v0[1:]
+    elif shape_weight:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (project.get('payload', project) for project in (source, saved))
+        weight = after['objects'][0]['deformation']['morph_weights'][7]
+        assert abs(weight - .5) < 1e-5, weight
+        before['objects'][0]['deformation']['morph_weights'][7] = weight
+        assert saved == source, 'Redo and Save must change only the selected shape weight'
     elif shape_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -588,6 +596,7 @@ samples = {
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 86, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 69, 74),
+    'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -667,6 +676,14 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['25'][eye]['backing_pixels'] == images['30'][eye]['backing_pixels']
         assert images['44'][eye]['hash'] != images['47'][eye]['hash'] != images['52'][eye]['hash']
+    elif shape_weight:
+        frames_to_compare = (6, 13, 18, 20, 26, 34, 47, 57, 62, 66, 75)
+        body = state['shape_weight_body']
+        initial, negative, cancelled, positive, committed, undone, redone = (
+            body[str(frame)][eye] for frame in (26, 34, 39, 47, 57, 66, 71))
+        assert all(pose['pixels'] > 500 for pose in (initial, negative, cancelled, positive, committed, undone, redone)), (eye, body)
+        assert initial == cancelled == undone and positive == committed == redone, (eye, body)
+        assert initial['mask'] != negative['mask'] != positive['mask'] != initial['mask'], (eye, body)
     elif shape_nodes:
         frames_to_compare = [frame for frame in samples if frame != 69]
         images = state['workspace_images']

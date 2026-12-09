@@ -161,6 +161,19 @@ void SpatialPalette::raster(const EditorState &s) {
     using namespace spatial_workspace;
     const auto &view = *s.workspace;
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
+    const auto scalar_slider = [&](Tile box, float inset, float fraction, const std::string &caption,
+                                   bool enabled, bool active, bool signed_range = false) {
+      tile(box, "", active, !enabled);
+      const Color ink = enabled ? fg : Color{140, 140, 140, 255};
+      text(int((box.x + box.width / 2) * width_), int((box.y + .025f) * height_), caption,
+           ink, int(box.width * width_) - 10 * unit_);
+      const int left = int((box.x + inset) * width_);
+      const int width = int((box.width - 2 * inset) * width_);
+      const int track = int((box.y + .048f) * height_);
+      rect(left, track, width, 2 * unit_, ink);
+      if (signed_range) rect(left + width / 2, track - 3 * unit_, 2 * unit_, 8 * unit_, ink);
+      rect(left + int(fraction * width) - 3 * unit_, track - 4 * unit_, 6 * unit_, 10 * unit_, ink);
+    };
     if (view.page == Page::Nodes && view.graph.values) {
       const auto &draft = *view.graph.values;
       const bool batch = !draft.selection.empty(), scale = draft.mode == TransformMode::Scale;
@@ -371,15 +384,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const bool radius = control.parameter == VrParameter::BrushRadius;
         const auto caption = control.title + " " + std::to_string(int(std::lround((radius ? 1000 : 100) * value))) +
             (radius ? " mm" : "%");
-        tile(box, "", hovered(brush_slider_first + int(i)) || dragging, !slider.enabled);
-        const Color ink = slider.enabled ? fg : Color{140, 140, 140, 255};
-        text(int((box.x + box.width / 2) * width_), int((box.y + .025f) * height_), caption,
-             ink, int(box.width * width_) - 10 * unit_);
-        const int left = int((box.x + brush_slider_inset) * width_);
-        const int width = int((box.width - 2 * brush_slider_inset) * width_);
-        const int track = int((box.y + .048f) * height_);
-        rect(left, track, width, 2 * unit_, ink);
-        rect(left + int(fraction * width) - 3 * unit_, track - 4 * unit_, 6 * unit_, 10 * unit_, ink);
+        scalar_slider(box, brush_slider_inset, fraction, caption, slider.enabled, hovered(brush_slider_first + int(i)) || dragging);
       }
       if (view.texture_sets.available) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit));
@@ -1148,8 +1153,9 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(box, "", current || hovered(id) || (nodes.press && nodes.press->hit == id));
         const int center = int((box.x + box.width / 2) * width_), room = int(box.width * width_) - 10 * unit_;
         text(center, int((box.y + .045f)*height_), node.name, fg, room);
+        const auto value = current && nodes.weight_drag ? nodes.weight_drag->value : node.value;
         auto detail = materials ? node.detail : joints ? (node.parent < 0 ? "Root" : "Parent " + node.parent_name)
-                             : (shapes ? "Weight " : "") + std::to_string(int(std::lround(100 * node.value))) + "%";
+                             : (shapes ? "Weight " : "") + std::to_string(int(std::lround(100 * value))) + "%";
         if (!node.visible) detail += " / Hidden";
         if (node.locked) detail += " / Locked";
         text(center, int((box.y + .084f)*height_), detail, fg, room);
@@ -1159,7 +1165,13 @@ void SpatialPalette::raster(const EditorState &s) {
       else if (!nodes.editable) text(320*unit_, 511*unit_, "Read only", fg);
       else for (size_t i = 0; i < nodes.control_count; ++i) {
         const auto &control = nodes.controls[i];
-        tile(object_node_control_tile(view.page, i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
+        const auto box = object_node_control_tile(view.page, i);
+        if (shapes && i == 0) {
+          const auto weight = nodes.weight_drag ? nodes.weight_drag->value : nodes.shape_weight;
+          const auto caption = "Weight " + std::to_string(int(std::lround(100 * weight))) + "%";
+          scalar_slider(box, shape_weight_inset, (weight + 1) / 2, caption, control.enabled,
+                        hovered(first_slot) || nodes.weight_drag.has_value(), true);
+        } else tile(box, control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
       if (nodes.pages > 1) {
         tile(projection_page_tile(false), "Previous", hovered(object_node_previous), !nodes.page || nodes.busy);
@@ -2206,6 +2218,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
       if (nodes.delete_review) signature += ":delete-layer:" + nodes.delete_review->name;
+      if (nodes.weight_drag) signature += ":shape-weight-drag:" + std::to_string(nodes.weight_drag->value);
       if (view.page == spatial_workspace::Page::Joints)
         signature += ":" + std::to_string(nodes.joints.scope.has_value()) + ":" +
             std::to_string(nodes.joints.scope.value_or(0)) + ":" + std::to_string(nodes.joints.parent) +

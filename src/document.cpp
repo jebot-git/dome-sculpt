@@ -82,6 +82,13 @@
 #include <limits>
 namespace dome {
 namespace {
+uint64_t mesh_draft_session(const auto &packet) {
+  if (packet.shape_weight_preview) return packet.shape_weight_preview->session;
+  return packet.sculpt_layer_preview ? packet.sculpt_layer_preview->session : 0;
+}
+bool same_mesh_draft(const auto &a, const auto &b) {
+  return a.shape_weight_preview == b.shape_weight_preview && a.sculpt_layer_preview == b.sculpt_layer_preview;
+}
 ob::Vec3 obv(Vec3 p) { return {p.x, p.y, p.z}; }
 Vec3 vec(ob::Vec3 p) { return {p.x, p.y, p.z}; }
 bool retained_avatar(const SculptObject &object) {
@@ -250,9 +257,9 @@ EditorSnapshot Document::frame() const {
   auto mesh = mesh_.load();
   // Keep the accepted surface available for synchronous cancellation and
   // native picking. Only the matching modal can display its draft surface.
-  if (state->sculpt_layer_preview) {
-    auto preview = sculpt_layer_mesh_.load();
-    if (preview && preview->sculpt_layer_preview->session == state->sculpt_layer_preview->session &&
+  if (const auto session = mesh_draft_session(*state)) {
+    auto preview = mesh_draft_.load();
+    if (preview && mesh_draft_session(*preview) == session &&
         preview->generation == state->generation && preview->revision == state->revision &&
         preview->view_epoch == state->view_epoch)
       mesh = std::move(preview);
@@ -1160,7 +1167,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
   }
   bool weight_preview = weight_stroking_ && !weight_samples_.empty() &&
       (weight_scheduled_epoch_ != state_.weight_gesture || weight_scheduled_samples_ != weight_samples_.size());
-  std::optional<MeshJob> mesh_job, sculpt_layer_job;
+  std::optional<MeshJob> mesh_job, draft_job;
   std::shared_ptr<const Scene> source;
   const auto previous_view=published_.load();
   const bool view_changed=!previous_view||previous_view->view_epoch!=state_.view_epoch;
@@ -1194,10 +1201,17 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       control_source_.generation != state_.generation || control_source_.revision != state_.revision ||
       control_source_.object != active.id || control_source_.edit_authority != state_.edit_authority))
     state_.sculpt_layer_preview.reset();
-  if (state_.sculpt_layer_preview &&
-      (!previous_view || previous_view->sculpt_layer_preview != state_.sculpt_layer_preview || view_changed)) {
-    sculpt_layer_job.emplace(make_mesh_job());
-    sculpt_layer_job->sculpt_layer_preview = state_.sculpt_layer_preview;
+  if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Shapes &&
+      view->object_nodes.weight_drag && view->object_nodes.weight_drag->value != view->object_nodes.weight_drag->before) {
+    const auto &drag = *view->object_nodes.weight_drag;
+    auto &preview = state_.shape_weight_preview;
+    if (!preview || preview->session != drag.session || preview->weight != drag.value)
+      preview = std::make_shared<const ShapeWeightPreview>(ShapeWeightPreview{drag.session, active.id, drag.target, drag.value});
+  } else state_.shape_weight_preview.reset();
+  if (mesh_draft_session(state_) && (!previous_view || !same_mesh_draft(*previous_view, state_) || view_changed)) {
+    draft_job.emplace(make_mesh_job());
+    draft_job->sculpt_layer_preview = state_.sculpt_layer_preview;
+    draft_job->shape_weight_preview = state_.shape_weight_preview;
   }
   auto publication=std::make_shared<EditorState>(state_);
   // No allocation or source validation after the first externally visible
@@ -1208,17 +1222,17 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       pending_mesh_=std::move(mesh_job);native_source_scene_=std::move(source);
       if(weight_preview){weight_scheduled_epoch_=state_.weight_gesture;weight_scheduled_samples_=weight_samples_.size();}
     }
-    if (sculpt_layer_job) pending_sculpt_layer_mesh_ = std::move(sculpt_layer_job);
-    else if (!state_.sculpt_layer_preview) {
-      pending_sculpt_layer_mesh_.reset();
-      sculpt_layer_mesh_.store({});
+    if (draft_job) pending_mesh_draft_ = std::move(draft_job);
+    else if (!mesh_draft_session(state_)) {
+      pending_mesh_draft_.reset();
+      mesh_draft_.store({});
     }
     if(uv_job){uv_job->request=++uv_request_;uv_scheduled_=uv_job->mesh;uv_validation_=std::move(uv_job);}
     else if(reset_uv){++uv_request_;uv_scheduled_.reset();uv_validation_.reset();}
     if(transaction_)transaction_->release_native();
     published_.store(std::move(publication));
   }
-  if (sculpt_layer_job || (previous_view && previous_view->sculpt_layer_preview))
+  if (draft_job || (previous_view && mesh_draft_session(*previous_view)))
     mesh_changed_.notify_all();
   else mesh_changed_.notify_one();
   uv_changed_.notify_all();
@@ -2330,7 +2344,7 @@ void Document::mesh_loop() {
     bool playback_due = false;
     {
       std::unique_lock lock(mesh_mutex_);
-      auto ready = [&] { return stopping_ || pending_mesh_ || pending_sculpt_layer_mesh_ || weight_ended(); };
+      auto ready = [&] { return stopping_ || pending_mesh_ || pending_mesh_draft_ || weight_ended(); };
       if (spring_frame) mesh_changed_.wait_until(lock, next_spring_frame, ready);
       else mesh_changed_.wait(lock, ready);
       if (stopping_)
@@ -2338,14 +2352,14 @@ void Document::mesh_loop() {
       if (pending_mesh_) {
         queued = std::move(pending_mesh_);
         pending_mesh_.reset();
-      } else if (pending_sculpt_layer_mesh_) {
-        queued = std::move(pending_sculpt_layer_mesh_);
-        pending_sculpt_layer_mesh_.reset();
+      } else if (pending_mesh_draft_) {
+        queued = std::move(pending_mesh_draft_);
+        pending_mesh_draft_.reset();
       } else if (spring_frame && std::chrono::steady_clock::now() >= next_spring_frame) {
         playback_due = true;
       }
     }
-    if (queued) {
+    if (queued && !mesh_draft_session(*queued)) {
       if (queued->spring_preview_instance) {
         if (!spring_frame || spring_frame->generation != queued->generation ||
             spring_frame->view_epoch != queued->view_epoch) springs.clear();
@@ -2363,7 +2377,8 @@ void Document::mesh_loop() {
       weight_stamp={};
     }
     if(!job)continue;
-    if (job->spring_preview_instance)
+    const auto draft_session = mesh_draft_session(*job);
+    if (job->spring_preview_instance && !draft_session)
       next_spring_frame = std::chrono::steady_clock::now() +
           std::chrono::duration_cast<std::chrono::steady_clock::duration>(spring_interval);
     auto cancelled = [&] {
@@ -2371,8 +2386,7 @@ void Document::mesh_loop() {
       return stopping_.load() || state->generation != job->generation || state->revision != job->revision || state->pbr_view!=job->pbr_view || state->view_epoch!=job->view_epoch ||
              (job->weight_gesture && weight_epoch_.load() != job->weight_gesture) ||
              (job->native_gesture && native_epoch_.load()!=job->native_gesture) ||
-             (job->sculpt_layer_preview && (!state->sculpt_layer_preview ||
-              state->sculpt_layer_preview->session != job->sculpt_layer_preview->session));
+             (draft_session && mesh_draft_session(*state) != draft_session);
     };
     std::shared_ptr<VrmExpressionView> expression_result;
     try {
@@ -2385,6 +2399,11 @@ void Document::mesh_loop() {
         if (layer == layers.end() || volume.active_layer() != preview->layer)
           throw std::logic_error("The sculpt layer preview target changed");
         volume.layer_properties(layer->id, layer->name, layer->visible, layer->locked, preview->opacity);
+      }
+      if (const auto &preview = job->shape_weight_preview) {
+        RigEdit edit;
+        edit.morph = MorphWeightEdit{preview->target, preview->weight};
+        edit_rig(job->scene, preview->object, edit, cancelled);
       }
       if(color_bounds_generation!=job->generation){
         color_bounds.clear();
@@ -2422,8 +2441,10 @@ void Document::mesh_loop() {
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
       if (!job->vrm_gaze) gaze_rig.reset();
+      std::optional<detail::VrmSpringScenePreview> draft_springs;
+      if (draft_session && job->spring_preview_instance) draft_springs.emplace(springs);
       const auto constraint_preview = job->spring_preview_instance
-          ? detail::vrm_spring_preview(job->scene, springs, spring_interval.count(), cancelled,
+          ? detail::vrm_spring_preview(job->scene, draft_springs ? *draft_springs : springs, spring_interval.count(), cancelled,
                                       job->spring_preview_instance)
           : job->vrm_gaze ? detail::vrm1_gaze_preview(job->scene, job->vrm_gaze->instance,
                                                     vec(job->vrm_gaze->target), cancelled, &gaze_rig)
@@ -2492,6 +2513,7 @@ void Document::mesh_loop() {
       snapshot->weight_samples = job->weight_samples.size();
       snapshot->native_gesture=job->native_gesture;snapshot->native_samples=job->native_samples;
       snapshot->sculpt_layer_preview=job->sculpt_layer_preview;
+      snapshot->shape_weight_preview=job->shape_weight_preview;
       auto weighted = job->weight_view ? weight_objects(job->scene, job->scene.active().id, job->linked_weights)
                                       : std::vector<uint64_t>{};
       std::unordered_set<uint64_t> frame_objects,texture_objects;
@@ -2778,7 +2800,7 @@ void Document::mesh_loop() {
       }else{
         std::lock_guard lock(mesh_mutex_);
         if (!cancelled()) {
-          if (job->sculpt_layer_preview) sculpt_layer_mesh_.store(std::move(snapshot));
+          if (draft_session) mesh_draft_.store(std::move(snapshot));
           else {
             geometry_identity=std::move(identity);
             sculpt_cache=snapshot->sculpt_chunks;
@@ -2790,9 +2812,9 @@ void Document::mesh_loop() {
       if (!cancelled()) {
         std::lock_guard lock(model_mutex_);
         if (cancelled()) continue;
-        if (job->sculpt_layer_preview && state_.sculpt_layer_preview != job->sculpt_layer_preview)
+        if (draft_session && !same_mesh_draft(*job, state_))
           continue;
-        if (job->spring_preview_instance)
+        if (job->spring_preview_instance && !draft_session)
           command_locked(SpatialCommand::PreviewVrmSprings);
         if (job->vrm_gaze) clear_vrm_gaze_locked();
         if(job->expressions&&state_.expressions&&state_.expressions->request==job->expressions->request){
@@ -2810,9 +2832,9 @@ bool Document::wait_mesh(std::chrono::milliseconds timeout) const {
   std::unique_lock lock(mesh_mutex_);
   auto ready = [&] {
     auto m = mesh_.load();
-    if (wanted->sculpt_layer_preview) {
-      m = sculpt_layer_mesh_.load();
-      if (!m || m->sculpt_layer_preview != wanted->sculpt_layer_preview) return false;
+    if (mesh_draft_session(*wanted)) {
+      m = mesh_draft_.load();
+      if (!m || !same_mesh_draft(*m, *wanted)) return false;
     }
     return m->generation == wanted->generation && m->revision >= wanted->revision && m->pbr_view==wanted->pbr_view && m->view_epoch==wanted->view_epoch &&
            (!wanted->cut || (m->cut_session==wanted->cut->session && m->cut_request>=wanted->cut->request)) &&
@@ -2823,7 +2845,7 @@ bool Document::wait_mesh(std::chrono::milliseconds timeout) const {
   return mesh_changed_.wait_for(lock, timeout, [&] {
     auto current=published_.load();
     return ready() || stopping_.load() || current->generation != wanted->generation || current->pbr_view!=wanted->pbr_view || current->view_epoch!=wanted->view_epoch ||
-           (wanted->sculpt_layer_preview && (current->sculpt_layer_preview != wanted->sculpt_layer_preview || !current->error.empty())) ||
+           (mesh_draft_session(*wanted) && (!same_mesh_draft(*current, *wanted) || !current->error.empty())) ||
            (wanted->cut && (!current->cut || current->cut->session!=wanted->cut->session ||
              (!current->cut->busy && !current->cut->error.empty()))) ||
            (wanted->expressions&&current->expressions&&current->expressions->request==wanted->expressions->request&&!current->expressions->error.empty()) ||
@@ -3426,16 +3448,10 @@ void Document::finish_control_locked(bool accept) {
       control_before_.reset();
       try {
         auto object = control_object_;
-        std::shared_ptr<AssetWork> work;
-        if (edit.morph) {
-          work = std::make_shared<AssetWork>();
-          work->scene_edit = spatial_workspace::Edit::ShapeWeight;
-          work->morph_target.store(uint32_t(control_rig_index_));
-          work->shape_before = mounted_shape_selection_locked();
-        }
-        queue_scene_operation_locked(edit.morph ? "Shape key weight" : "Edit rig and shapekeys",
+        if (edit.morph) queue_shape_weight_locked(edit.morph->target, edit.morph->weight, control_source_);
+        else queue_scene_operation_locked("Edit rig and shapekeys",
           [object, edit](Scene &scene, const auto &cancelled) { edit_rig(scene, object, edit, cancelled); },
-          control_source_, {}, std::move(work));
+          control_source_, {});
       } catch (...) {
         control_before_ = std::move(before);
         throw;
@@ -3921,9 +3937,9 @@ void Document::control_event_locked(VrControlEvent event, const ProceduralSculpt
     const auto original = std::ranges::find(layers, id, &Volume::Layer::id);
     control_changed_ = value != original->opacity;
     if (control_changed_) {
-      if (!state_.sculpt_layer_preview && next_sculpt_layer_preview_ == UINT64_MAX)
+      if (!state_.sculpt_layer_preview && next_mesh_draft_session_ == UINT64_MAX)
         throw std::overflow_error("Sculpt layer preview identity exhausted");
-      const auto session = state_.sculpt_layer_preview ? state_.sculpt_layer_preview->session : ++next_sculpt_layer_preview_;
+      const auto session = state_.sculpt_layer_preview ? state_.sculpt_layer_preview->session : ++next_mesh_draft_session_;
       state_.sculpt_layer_preview = std::make_shared<const SculptLayerPreview>(SculptLayerPreview{session, id, value});
     } else state_.sculpt_layer_preview.reset();
     state_.error.clear();

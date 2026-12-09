@@ -497,8 +497,8 @@ the field, object or scene authority changes during a draft.
 
 **Nodes → Shape keys** shows the mesh's named keys and signed weights. Press
 and release over a key card to make it the current editing target. The graph
-opens the existing weight and Mirror controls and can create, duplicate or
-capture keys. While the worker runs, the shape graph offers **Cancel work**
+has a signed weight slider and opens the existing Mirror controls. It can
+create, duplicate or capture keys. While the worker runs, the shape graph offers **Cancel work**
 and **Save when ready**. **Sculpt key** hands the controllers to the tracked
 shape brush with the current object selection still in effect. The stroke
 affects the chosen target, and the native workers publish its result through
@@ -510,6 +510,15 @@ scene on Undo, Redo and branch restoration for edits made from the mounted
 graph. Losing either controller involved in the mounted Mirror or weight
 controls cancels the draft.
 [Shape graph evidence](validation/spatial-shape-nodes-20261209.json) · [Shape key History and Save evidence](validation/spatial-shape-history-20261209.json)
+
+Hold and drag on **Weight** to preview the named key over its signed range.
+Release on the slider to accept one **Shape key weight** History entry.
+Leaving the slider restores the accepted pose while the gesture is held.
+Releasing away, losing tracking or selecting a different key discards the
+draft. The mesh worker keeps the latest pending preview sample. Save during
+the drag writes the accepted scene. After release, **Save when ready** waits
+for the worker to publish the final pose.
+[Mounted shape weight evidence](validation/spatial-shape-weight-20261209.json)
 
 **Nodes → Joints** displays the mesh's skeleton. Cards name their actual
 parents across pages. **Children**, **Parent** and **All joints** let the user

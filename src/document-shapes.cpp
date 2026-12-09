@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/rig-edit.hpp"
 #include "spatial-history-levels.hpp"
 #include "document-transaction.hpp"
 #include "texture-set-surface.hpp"
@@ -84,6 +85,20 @@ void Document::queue_shape_locked(ShapeKeyEdit edit,AssetSource expected,std::sh
 }
 void Document::author_shape(ShapeKeyEdit edit,AssetSource expected){
  std::lock_guard lock(model_mutex_);queue_shape_locked(std::move(edit),expected);
+}
+void Document::queue_shape_weight_locked(uint32_t target, float weight, AssetSource expected) {
+ auto work = std::make_shared<AssetWork>();
+ work->scene_edit = spatial_workspace::Edit::ShapeWeight;
+ work->morph_target.store(target);
+ work->shape_before = mounted_shape_selection_locked();
+ const auto object = scene_.active().id;
+ if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Shapes &&
+     view->object_nodes.object == object) view->object_nodes.edit_work = work;
+ RigEdit edit;
+ edit.morph = MorphWeightEdit{target, weight};
+ queue_scene_operation_locked("Shape key weight",
+     [object, edit](Scene &scene, const auto &cancelled) { edit_rig(scene, object, edit, cancelled); },
+     expected, {}, std::move(work));
 }
 void Document::process_shape_spatial_locked(const SpatialFrame &f){
  const bool valid=f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0;
