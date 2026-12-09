@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "8f1e321365d91a330fccd38a81f56da9c96e98b3",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "e2a8a8f3a33af9ee9a32122fd1e4018e305d9e673a47f8a6fb522439de25afc8",
+  "synthetic_runtime_sha256": "c656979e9df3643256ab97aed3125a57489f6a834d01059e6f6ef40f2d2cda93",
+  "native": {
+    "test": "spatial-selection-drawer",
+    "checks_passed": 42,
+    "coverage": "Enable and disable Direct Select on the tray, preview a ghosted mesh, require release on the same target, cancel on panel crossing even if the ray returns, cancel on aim loss or stale selection, and prevent a press started on the panel from picking a mesh. Verify grip-modified contact selection, Nodes handoff across pages, stable geometry and unchanged authored data and History.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 42,
+      "sources": ["src/object-selection.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "A suppression limited to Intel's Level Zero adapter was configured and matched no allocations."
+    }
+  },
+  "openxr": {
+    "test": "spatial-selection-drawer-openxr",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "balanced_image_cycles_per_device": 142,
+    "tray_backing_pixels_per_eye_after_enabling_direct_select": [23015, 28281],
+    "sample_rgb_sums_per_eye_for_selected_isolated_still_isolated_and_restored_panel": [392, 221, 221, 392],
+    "saved_project_sha256_both_devices": "56dad60c9480687c1a914724e6a4f7476e1f34adf7f6a148b9adcc6bd5316b43",
+    "coverage": "Select the first mesh by row and add the second by aiming past the tray with Multi-select enabled. Isolate that mesh, open its node, move it alone, end isolation, undo and redo the move, group both meshes and Save. Check both rendered eyes, retained paint, the hidden and locked references, and the reopened archive.",
+    "baseline_countercheck": "With the preceding application and the new gesture sequence on UHD 770, enabling Direct Select removed the tray from both eyes. The scripted controller Save did not update the open project."
+  },
+  "release_regression": {"device": "Intel Arc A770", "passed": 25, "synthetic_openxr_passed": 11},
+  "physical_headset_tested": false,
+  "remaining": "Qualify reach, visibility and the controller gesture in the live DomeD session."
+}

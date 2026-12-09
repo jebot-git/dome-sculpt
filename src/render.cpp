@@ -1614,8 +1614,10 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
     if (h.tracked.valid) {
       auto p = h.tracked.grip.position;
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
+      const bool mounted_pick = state.workspace && state.workspace->page == spatial_workspace::Page::Selection &&
+          state.selection_mode && state.selection_hover[hand];
       if (pointers) line(p, p + axis, {.9f, .75f, .2f});
-      if (pointers && (state.workspace || state.controls.parameter != VrParameter::None ||
+      if (pointers && !mounted_pick && (state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||
            (!state.menu && state.hierarchy_open)) && h.tracked.aimValid) {
         auto from = h.tracked.aim.position;
@@ -1644,7 +1646,8 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
         auto to=from+ob::rotate(h.tracked.aim.orientation,{0,0,-.6f});
         line(from,to,{float((state.accent>>16)&255)/255,float((state.accent>>8)&255)/255,float(state.accent&255)/255});
       }
-      if(scene&&!state.workspace&&state.selection_mode&&!state.menu&&state.hierarchy_hover[hand]<0){
+      if (scene && state.selection_mode && !state.menu &&
+          (mounted_pick || (!state.workspace && state.hierarchy_hover[hand] < 0))) {
         const bool hit=state.selection_hover[hand]!=0;
         auto from=h.tracked.aimValid?h.tracked.aim.position:p;
         auto point=state.selection_hit[hand];

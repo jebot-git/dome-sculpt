@@ -148,9 +148,9 @@ void workspace(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 0, "Grip and stick click reopen trays directly");
  click(tab(2));
  click(selection_control(SelectDirect));
- check(doc.frame().state->selection_mode && doc.frame().state->hierarchy_open && !doc.frame().state->workspace,
-       "The selection tray hands off to the existing hierarchy and multi-selection workflow");
- input.send(); input.send(); button(0, 1);
+ check(doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open &&
+       doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Selection,
+       "Direct Select keeps the mounted selection page and enables the shared picker");
  input.f.hands[0].tracked.valid = false; input.send();
  check(!doc.frame().state->workspace, "Losing the tray controller closes the workspace");
  input.f.hands[0].tracked.valid = true; input.send(); input.send(); button(0, 1);
@@ -4281,6 +4281,60 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{first, false}, "Removing an object hands off the remaining active mesh");
  click(tab(size_t(Page::Selection)));
+
+ click(selection_control(SelectDirect));
+ check(view().page == Page::Selection && doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open,
+       "Direct Select enables the shared picker and keeps the Selection tray mounted");
+ check(doc.wait_mesh(), "The current immutable picking snapshot is available to the tray");
+ const auto geometry = doc.frame().surface;
+ const auto point = [&](uint64_t id, bool near = false) {
+   const auto at = original.world_matrix(id).point({0, 0, 0});
+   input.point(1, {float(at[0]), float(at[1]), float(at[2])}, near);
+ };
+ point(second); input.send();
+ check(doc.frame().state->selection_hover[1] == second && info(doc, second).hovered && info(doc, second).ghost,
+       "A ray past the tray highlights the unselected mesh without hiding it");
+ pointer.trigger = 1; input.send();
+ check(selected() == std::vector<uint64_t>{first}, "Pressing on a mesh previews the choice until release");
+ aim(selection_control(SelectVisible)); input.send();
+ point(second); input.send();
+ pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first}, "Crossing the tray cancels a scene press even if it returns before release");
+ // A press on an inert part of the panel stays captured even after leaving it.
+ aim(Tile{.48f, .445f, .04f, .008f}); input.send();
+ pointer.trigger = 1; input.send();
+ point(second); input.send();
+ pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first}, "A press that begins on the tray cannot leak into a scene selection");
+ pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send();
+ pointer.aimValid = true; input.send();
+ pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first}, "Reacquiring the ray while held cannot accept the interrupted selection");
+ pointer.trigger = 1; input.send();
+ doc.select_objects(std::array{first, reserve}, ObjectSelection::Replace);
+ pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{first, reserve}, "An older scene press cannot replace a newer selection");
+ input.click(1);
+ check(selected() == std::vector<uint64_t>{second} && view().page == Page::Selection &&
+       info(doc, first).ghost && info(doc, second).active && doc.frame().surface == geometry,
+       "A fresh release selects the mesh and changes only the selection presentation");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{second, false} && view().graph.page == 1,
+       "Nodes opens the mesh picked directly by the controller, including across pages");
+ click(tab(size_t(Page::Selection)));
+ point(first, true); pointer.squeeze = 1; input.send();
+ pointer.trigger = 1; input.send();
+ pointer.squeeze = 0; pointer.trigger = 0; input.send();
+ check(selected() == std::vector<uint64_t>{second, first} && info(doc, first).active,
+       "A grip-modified touch extends selection even if grip releases before the trigger");
+ click(selection_control(SelectDirect));
+ check(view().page == Page::Selection && !doc.frame().state->selection_mode &&
+       selected() == std::vector<uint64_t>{second, first}, "Turning Direct Select off keeps the tray and selection");
+ point(second); input.click(1);
+ check(selected() == std::vector<uint64_t>{second, first} && !doc.frame().state->stroking,
+       "With Direct Select off, an off-tray press cannot change the scene or selection");
+
  click(selection_control(SelectVisible));
  check(selected() == std::vector<uint64_t>{first, second, reference}, "Select visible skips hidden rows across the entire hierarchy");
  click(selection_control(SelectClear));

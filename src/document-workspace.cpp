@@ -1731,6 +1731,7 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
   }
   if (state_.workspace->page == spatial_workspace::Page::Expressions && state_.expressions &&
       state_.workspace->expressions.session == state_.expressions->session) discard_expression_preview_locked();
+  state_.selection_hover = {};
   state_.workspace.reset();
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
@@ -2014,6 +2015,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return process_rig_fit_spatial_locked(frame);
   int action = -1;
   size_t pointer_owner = 0;
+  std::optional<size_t> selection_pointer;
   std::optional<size_t> face_pointer;
   std::optional<size_t> topology_pointer;
   std::optional<size_t> projection_pointer;
@@ -2029,6 +2031,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return tracked_controller(hand) && hand.tracked.aimValid && ob::finite(hand.tracked.aim);
   };
   std::array<std::optional<PanelRayHit>, 2> targets;
+  std::array<bool, 2> selection_query{};
+  state_.selection_hover = {};
+  const bool mounted_selection = !opening && view->page == Page::Selection && state_.selection_mode;
   for (size_t i = 0; i < frame.hands.size(); ++i) {
     const auto &pointer = frame.hands[i];
     auto &target = targets[i];
@@ -2042,6 +2047,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
     if (view->graph.drag && view->hover[i] != close_hit) view->hover[i] = -1;
+    if (mounted_selection && !target && tracked_aim(i) && !pointer.joystick)
+      selection_query[i] = update_object_selection_hover_locked(frame, i);
     if (!tracked_controller(pointer)) view->ready[i] = false;
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
@@ -2054,6 +2061,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           !pointer.joystick && pointer.tracked.squeeze <= .55f) topology_pointer = i;
       else if (!target && view->page == Page::Projection && view->projection.paint && !projection_pointer &&
           tracked_aim(i) && !pointer.joystick && pointer.tracked.squeeze <= .55f) projection_pointer = i;
+      else if (selection_query[i] && !selection_pointer) selection_pointer = i;
       else if (action < 0) {
         action = view->hover[i];
         pointer_owner = i;
@@ -2085,6 +2093,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto select_joint = [&](uint32_t joint) {
     if (view->object_nodes.editable) select_rig_joint_locked(joint);
     else view->object_nodes.joints.inspected = joint;
+  };
+  const auto toggle_selection = [&] {
+    return view->selection_tray.multi || std::ranges::any_of(frame.hands, [](const auto &pointer) {
+      return tracked_controller(pointer) && pointer.tracked.squeeze > .55f;
+    });
   };
   const auto select_material = [&](uint64_t object, uint32_t set) {
     TextureSetEdit edit;
@@ -2330,12 +2343,22 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &tray = view->selection_tray;
     const auto press = *tray.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || view->page != Page::Selection ||
-        press.source != spatial_workspace_source_locked()) tray.press.reset();
+    if (!tracked_aim(press.pointer) || view->page != Page::Selection ||
+        press.source != spatial_workspace_source_locked() || (!press.hit && !selection_query[press.pointer]))
+      tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       tray.press.reset();
       const auto on_target = view->hover[press.pointer] == press.hit;
-      if (press.hit == first_slot + SelectIsolate) {
+      if (!press.hit) {
+        const auto id = state_.selection_hover[press.pointer];
+        if (id == press.target.id && (id || !press.toggle)) {
+          const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
+          select_objects_locked(id ? std::span{&id, 1} : std::span<const uint64_t>{}, mode);
+          tray.node_target.reset();
+          if (!state_.selected_objects.empty())
+            tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(), {scene_.active().id, false}};
+        }
+      } else if (press.hit == first_slot + SelectIsolate) {
         const auto isolated = state_.isolate_held ? state_.held_object : 0;
         const auto target = isolated ? isolated : scene_.active().id;
         if (on_target && press.target.id == target && (isolated || object_editable_locked(target))) {
@@ -2352,8 +2375,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           transaction.commit(false);
         }
       } else if (on_target) {
-        const bool disclosure = press.hit >= selection_first_disclosure;
-        const auto at = size_t(press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
+        const bool disclosure = *press.hit >= selection_first_disclosure;
+        const auto at = size_t(*press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
         if (at < tray.count && press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
           const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
           if (disclosure) toggle_hierarchy_group_locked(press.target.id);
@@ -2369,6 +2392,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         }
       }
     }
+  }
+  else if (action < 0 && selection_pointer) {
+    const auto pointer = *selection_pointer;
+    view->selection_tray.press = SelectionPress{spatial_workspace_source_locked(),
+        {state_.selection_hover[pointer], false}, pointer, std::nullopt, toggle_selection()};
   }
   else if (view->creator.press) {
     auto &tray = view->creator;
@@ -2734,6 +2762,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
       else if (target && !state_.selected_objects.empty()) focus_spatial_graph_node_locked({scene_.active().id, false});
     }
+    if (view->page == Page::Selection) state_.selection_hover = {};
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }
@@ -3180,7 +3209,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Selection: {
       auto &tray = view->selection_tray;
-      if (slot == SelectDirect) command = SpatialCommand::SelectionMode;
+      if (slot == SelectDirect) configure_selection_locked(!state_.selection_mode, false);
       else if (slot == SelectGhost) command = SpatialCommand::SelectionFocus;
       else if (slot == SelectFloating) command = SpatialCommand::ObjectHierarchy;
       else if (slot == SelectMulti) tray.multi = !tray.multi;
@@ -3196,10 +3225,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto at = size_t(action - (disclosure ? selection_first_disclosure : selection_first_row));
         if (at >= tray.count) break;
         const auto &row = tray.rows[at];
-        const bool toggle = tray.multi || std::ranges::any_of(frame.hands, [](const auto &pointer) {
-          return tracked_controller(pointer) && pointer.tracked.squeeze > .55f;
-        });
-        tray.press = SelectionPress{spatial_workspace_source_locked(), {row.id, row.group}, pointer_owner, action, toggle};
+        tray.press = SelectionPress{spatial_workspace_source_locked(), {row.id, row.group}, pointer_owner, action, toggle_selection()};
       }
       break;
     }
@@ -3398,7 +3424,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     } else if (command && command_enabled_locked(*command)) {
       const auto panel = view->panel;
       RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);
-      if (resume_editing || *command == SpatialCommand::SelectionMode || *command == SpatialCommand::ObjectHierarchy)
+      if (resume_editing || *command == SpatialCommand::ObjectHierarchy)
         dismiss_spatial_workspace_locked();
       if (*command == SpatialCommand::PolygonBegin) {
         state_.panel = panel;

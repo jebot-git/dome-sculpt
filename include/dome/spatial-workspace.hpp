@@ -551,7 +551,7 @@ struct SelectionPress {
   std::array<uint64_t, 4> source{};
   NodeKey target;
   size_t pointer;
-  int hit;
+  std::optional<int> hit; // A scene pick has no tray control.
   bool toggle;
 };
 struct SelectionTray {

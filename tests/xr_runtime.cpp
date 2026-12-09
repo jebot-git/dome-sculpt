@@ -350,6 +350,8 @@ bool workspace_open_at(unsigned step) {
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
+  if (selection_drawer_fixture() && (frame == 26 || frame == 27))
+    return XrVector3f{.373f, 1.62f, -.40f}; // Panel B, beyond the right edge of the tray.
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
   if (joint_nodes_fixture() && frame >= 40 && frame <= 42) return XrVector3f{-.073f, 1.403f, -.846f};
   if (shape_nodes_fixture() && frame >= 31 && frame <= 33) return XrVector3f{-.073f, 1.403f, -.47f};
@@ -569,8 +571,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 12: return {{.503f, .22f}};           // Selection
     case 16: case 17: return {{.50f, .56f}};  // Panel A
     case 20: return {{.18f, .408f}};          // Multi-select
-    case 23: return {{.845f, .932f}};         // Next page
-    case 26: case 27: return {{.50f, .70f}};  // Panel B
+    case 23: return {{.18f, .332f}};          // Enable Direct Select while mounted
     case 30: case 31: return {{.645f, .075f}}; // Isolate Panel B from the rest of the selection
     case 33: return {{.887f, .22f}};          // Nodes
     case 36: return {{.26f, .78f}};           // Move the isolated Panel B
@@ -2690,7 +2691,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
-        (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||
+        ((workspace_target().has_value() || workspace_surface_point().has_value()) && !releasing_card) ||
         (cut_tray_fixture() && frame == 26) ||
         (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
@@ -3083,7 +3084,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     if (!s->action) p->pose.position = {0, 1.6f, 0};
     else if (right(s->hand)) p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
     else {
-      p->pose.position = {-.16f, 1.48f, -.83f};
+      // Keep the idle Selection pointer outside both meshes' touch range.
+      p->pose.position = {selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};
         if (mounted_projection_fixture()) {

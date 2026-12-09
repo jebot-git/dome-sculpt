@@ -2070,7 +2070,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":selection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
           std::to_string(tray.multi) + std::to_string(tray.can_select_visible) + std::to_string(tray.can_clear) + ":" +
           std::to_string(tray.isolated) + ":" + std::to_string(tray.can_toggle_isolation) + ":" +
-          std::to_string(tray.press ? tray.press->hit : -1);
+          std::to_string(tray.press ? tray.press->hit.value_or(-1) : -1);
       for (size_t i = 0; i < tray.count; ++i) {
         const auto &row = tray.rows[i];
         signature += ":" + std::to_string(row.id) + ":" + std::to_string(row.depth) + ":" +

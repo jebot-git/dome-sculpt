@@ -4843,6 +4843,14 @@ visible, Clear selection and ghosting work without leaving the tray. The
 floating hierarchy shares selection and expansion with the controller tray.
 [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+**Direct select** keeps the Selection tray mounted while either controller
+points at or touches a visible mesh. A scene pick previews on press and
+commits on release over the same target. Crossing the panel, losing the ray
+or invalidating selection authority cancels the gesture. Multi-select and
+grip modifiers apply to both scene picks and hierarchy rows. Nodes opens the
+matching mesh card even on another graph page.
+[Mounted Direct Select evidence](validation/spatial-selection-direct-20261209.json)
+
 **Isolate active** in the mounted Selection tray uses the native held-object
 permissions to keep just the active mesh editable. Other visible meshes
 remain partially transparent, including the rest of a multi-selection.

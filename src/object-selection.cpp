@@ -60,13 +60,17 @@ void Document::selection_hierarchy_locked(){
   state_.hierarchy_offset=std::min(state_.hierarchy_offset,last);
 }
 void Document::configure_selection(bool on){std::lock_guard lock(model_mutex_);configure_selection_locked(on);}
-void Document::configure_selection_locked(bool on){
+void Document::configure_selection_locked(bool on, bool open_hierarchy){
   if(state_.selection_mode==on)return;
   if(!selection_ready_locked())throw std::logic_error("Finish or cancel the current edit before changing selection mode");
   Transaction transaction(*this);invalidate_object_authority_locked();state_.held_object=0;
   state_.selection_mode=on;
   if(on){
-    state_.object_grab_mode=false;state_.selection_focus=true;state_.hierarchy_open=true;state_.hierarchy_anchored=false;
+    state_.object_grab_mode=false;state_.selection_focus=true;
+    if (open_hierarchy) {
+      state_.hierarchy_open=true;
+      state_.hierarchy_anchored=false;
+    }
     if(state_.selected_objects.empty())state_.selected_objects.push_back(scene_.active().id);
   }
   state_.selection_hover={};state_.selection_pressed={true,true};state_.selection_release={true,true};
@@ -145,6 +149,27 @@ void Document::focus_selection(bool on){
   Transaction transaction(*this);invalidate_object_authority_locked();state_.selection_focus=on;
   publish_locked(false,false);transaction.commit(false);
 }
+bool Document::update_object_selection_hover_locked(const SpatialFrame &frame, size_t pointer) {
+  const auto snapshot = mesh_.load();
+  if (!snapshot->picking || snapshot->generation != state_.generation || snapshot->revision != state_.revision)
+    return false;
+  const auto &tracked = frame.hands[pointer].tracked;
+  const auto &grip = tracked.grip.position;
+  const auto &canvas = state_.canvas;
+  const auto origin = world_to_model(canvas, {grip.x, grip.y, grip.z});
+  auto hit = snapshot->picking->nearby_target(origin, .04f / canvas.scale, frame.time);
+  if (!hit && tracked.aimValid) {
+    const auto &aim = tracked.aim;
+    const auto from = world_to_model(canvas, {aim.position.x, aim.position.y, aim.position.z});
+    const auto direction = ob::rotate(ob::conjugate(canvas.orientation), ob::rotate(aim.orientation, {0, 0, -1}));
+    hit = snapshot->picking->raycast_target(from, {direction.x, direction.y, direction.z}, 5 / canvas.scale, frame.time);
+  }
+  if (hit) {
+    state_.selection_hover[pointer] = hit->object;
+    state_.selection_hit[pointer] = hit->surface.position;
+  }
+  return true;
+}
 bool Document::process_object_selection_locked(const SpatialFrame &f){
   if(state_.hierarchy_open&&!state_.hierarchy_anchored){
     state_.hierarchy_panel={f.head.position+ob::rotate(f.head.orientation,{.35f,-.02f,-1.1f}),f.head.orientation,1};state_.hierarchy_anchored=true;
@@ -213,20 +238,7 @@ bool Document::process_object_selection_locked(const SpatialFrame &f){
       }
       if(captured)continue;
     }
-    if(menu||!state_.selection_mode||h.joystick)continue;
-    auto snapshot=mesh_.load();
-    if(!snapshot->picking||snapshot->generation!=state_.generation||snapshot->revision!=state_.revision)continue;
-    const auto origin=world_to_model(state_.canvas,{h.tracked.grip.position.x,h.tracked.grip.position.y,h.tracked.grip.position.z});
-    auto hit=snapshot->picking->nearby_target(origin,.04f/state_.canvas.scale,f.time);
-    if(!hit&&h.tracked.aimValid){
-      const auto &aim=h.tracked.aim;auto from=world_to_model(state_.canvas,{aim.position.x,aim.position.y,aim.position.z});
-      auto d=ob::rotate(ob::conjugate(state_.canvas.orientation),ob::rotate(aim.orientation,{0,0,-1}));
-      hit=snapshot->picking->raycast_target(from,{d.x,d.y,d.z},5/state_.canvas.scale,f.time);
-    }
-    if(hit){
-      state_.selection_hover[i]=hit->object;
-      state_.selection_hit[i]=hit->surface.position;
-    }
+    if(menu||!state_.selection_mode||h.joystick||!update_object_selection_hover_locked(f,i))continue;
     if(pressed&&selection_ready_locked()){
       if(auto id=state_.selection_hover[i])select_objects_locked(std::span<const uint64_t>(&id,1),additive?ObjectSelection::Toggle:ObjectSelection::Replace);
       else if(!additive)select_objects_locked({},ObjectSelection::Replace);

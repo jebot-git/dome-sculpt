@@ -46,8 +46,16 @@ with the separate disclosure buttons. The tray marks complete and partial
 group selection, the active object, and hidden and locked meshes. **Select
 visible**, **Clear selection**, and ghosting use the native selection model.
 **Floating hierarchy** opens the same hierarchy with the same expanded groups.
+Turn **Direct select** on to point past the tray or touch a mesh with the
+controller. The ray marks the surface, and release over the same mesh accepts
+the choice. Grip plus trigger and **Multi-select** work for scene picks as well
+as rows. A press that starts on the tray stays with the tray. Crossing onto it,
+losing tracking, or changing the selection elsewhere cancels a pending pick.
+Turn **Direct select** off from the same tray to stop scene picking.
+[Mounted Direct Select evidence](validation/spatial-selection-direct-20261209.json)
 Choose a row in **Selection**, then open **Nodes** to focus that mesh or group
-on its graph page. This preserves the viewport selection and opens the card's
+on its graph page. A mesh picked in the scene opens its card in the same way.
+This preserves the viewport selection and opens the card's
 individual controls. Locked objects remain available for inspection. Use
 **Select objects** in Nodes to enable edits across the selected set. If the
 selection changes before Nodes opens, the handoff follows the current active

@@ -793,6 +793,7 @@ for eye in ('0', '1'):
     elif selection_drawer:
         frames_to_compare = [frame for frame in samples if frame not in (44, 60)]
         images = state['workspace_images']
+        assert images['25'][eye]['backing_pixels'] > 1000, 'Direct Select must keep the selection tray mounted'
         assert images['29'][eye]['hash'] != images['32'][eye]['hash'], 'Isolate must change the mounted selection view'
         assert images['47'][eye]['hash'] != images['51'][eye]['hash'], 'End isolation must update the panel'
         assert images['54'][eye]['hash'] == images['60'][eye]['hash'] != images['57'][eye]['hash']
