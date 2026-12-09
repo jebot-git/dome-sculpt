@@ -2565,7 +2565,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-nodes-xr nodes)
   set_tests_properties(spatial-nodes-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

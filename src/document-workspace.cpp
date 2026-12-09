@@ -199,6 +199,7 @@ void Document::update_spatial_functions_locked() {
     add("Larger brush", Command::Larger);
     add("Edit polygons", Command::PolygonBegin, true);
     add("Retopology", Command::RetopoBegin, true);
+    if (scene_.active().mesh_active) parameter("Edit UVs", VrParameter::UvEdit);
   }
 }
 

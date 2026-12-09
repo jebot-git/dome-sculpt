@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import re
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,7 @@ sculpt_tools = mode == 'sculpt-tools'
 paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
+uv_tools = mode == 'uv-tools'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -33,11 +35,12 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = config / 'source.dsculpt'
-    fixture = '--node-fixture' if nodes else f'--{mode}-fixture' if mode != '1' else '--fixture'
+    fixture = ('--node-fixture' if nodes else '--retopo-tools-fixture' if uv_tools
+               else f'--{mode}-fixture' if mode != '1' else '--fixture')
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools or topology_tools:
+    if sculpt_tools or paint_tools or topology_tools or uv_tools:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -56,6 +59,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
         assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    elif uv_tools:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        initial, edited = (document['objects'][0] for document in (source, saved))
+        before_mesh, after_mesh = (obj['painted']['mesh'] for obj in (initial, edited))
+        assert before_mesh['positions'] == after_mesh['positions']
+        assert before_mesh['indices'] == after_mesh['indices']
+        before_uv, after_uv = (
+            struct.iter_unpack('<ff', bytes(mesh['uv']['bytes'])) for mesh in (before_mesh, after_mesh))
+        for (u, v), (s, t) in zip(before_uv, after_uv, strict=True):
+            assert abs(s - (1 - v)) < 1e-6 and abs(t - u) < 1e-6, (u, v, s, t)
     elif topology_tools:
         after = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial = source['objects'][0]
@@ -112,6 +125,7 @@ samples = {
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
+    'uv-tools': (6, 9, 13, 18, 20),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

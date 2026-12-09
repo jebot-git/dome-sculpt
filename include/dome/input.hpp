@@ -260,6 +260,7 @@ public:
     if (owner) {
       parameter_owner_ = owner;
       parent_page_ = parent_sector_ = 0;
+      if (parameter == VrParameter::UvEdit) uv_mode_ = 0;
     }
     parameter_ = parameter;
     page_ = 5;

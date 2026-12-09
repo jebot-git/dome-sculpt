@@ -31,6 +31,13 @@ a tray preserves the draft. The panel draws above scene guides in XR, and
 the pointing ray remains visible over the controls.
 [Topology tray evidence](validation/spatial-topology-trays-20261209.json)
 
+**Functions → Edit UVs** opens the selected mesh in the existing XR UV
+editor. The controller that chose the shortcut owns the editor's stick
+controls. Both controllers can point at the UV canvas and its controls.
+Apply, Cancel and draft Undo/Redo use the existing UV editor. Applied changes
+enter document history and are included in ordered Save.
+[UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

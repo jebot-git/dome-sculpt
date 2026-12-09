@@ -396,6 +396,51 @@ void topology_trays(const std::filesystem::path &directory) {
  open(); click(tab(1)); command("Discard draft");
  check(!doc.frame().state->retopology && !doc.frame().state->workspace && doc.copy_scene().encode() == reference,
        "Discard from the retopology tray returns to the exact accepted source");
+
+ const auto uv_panel = [&](float u, float v) {
+   const auto panel = doc.frame().state->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .32f}),
+                                 panel.orientation, 1};
+   input.click(1);
+ };
+ const auto uv_ready = [&] {
+   check(doc.wait_uv() && doc.frame().state->uv && doc.frame().state->uv->valid,
+         "The native UV draft is valid after its worker completes");
+ };
+ open(); click(tab(1)); command("Edit UVs"); uv_ready();
+ check(doc.frame().state->controls.parameter == VrParameter::UvEdit && !doc.frame().state->workspace &&
+       !doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
+       "The Functions shortcut opens the selected mesh in the native UV editor without modifying it");
+ uv_panel(366.f / 640, 85.f / 640); uv_ready();
+ check(doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
+       "A separate panel press can edit the UV draft without changing the saved mesh");
+ uv_panel(460.f / 640, 85.f / 640); uv_ready();
+ check(!doc.frame().state->uv->can_undo && doc.frame().state->uv->can_redo,
+       "UV history after a tray launch stays within its own draft");
+ uv_panel(554.f / 640, 85.f / 640); uv_ready();
+ check(doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
+       "UV Redo restores the draft while the accepted source stays exact");
+ uv_panel(170.f / 640, 609.f / 640);
+ check(!doc.frame().state->uv && doc.copy_scene().encode() == reference,
+       "The native UV Cancel discards the edited draft opened by the tray");
+ doc.cancel_spatial_menu();
+ open(); click(tab(1)); command("Edit UVs"); uv_ready();
+ uv_panel(366.f / 640, 85.f / 640); uv_ready();
+ uv_panel(470.f / 640, 609.f / 640);
+ doc.save_async(project).get();
+ check(doc.wait_asset() && !doc.frame().state->uv && doc.copy_scene().encode() != reference,
+       "Apply after tray entry commits the UVs through the existing worker");
+ check(Scene::load(project).encode() == doc.copy_scene().encode(), "Ordered Save includes the accepted UV change");
+ check(doc.undo() && doc.copy_scene().encode() == reference, "Document Undo restores the exact pre-UV scene");
+ doc.cancel_spatial_menu();
+ auto locked = doc.copy_scene();
+ locked.active().locked = true;
+ doc.replace(std::move(locked));
+ input.send(); input.send();
+ open(); click(tab(1));
+ check(!tile_named("Edit UVs").second.enabled, "A locked mesh disables the UV shortcut");
+ command("Edit UVs");
+ check(!doc.frame().state->uv && doc.frame().state->workspace, "Pressing the disabled UV shortcut leaves the tray open");
  doc.finish_spatial();
 }
 

@@ -287,11 +287,13 @@ bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
 bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
+bool uv_tools_fixture() { return workspace_mode() == "uv-tools"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
-      (retopo_tools_fixture() && (step == 32 || step == 60));
+      (retopo_tools_fixture() && (step == 32 || step == 60)) ||
+      (uv_tools_fixture() && step == 38);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (polygon_tools_fixture() && frame == 22) return XrVector3f{0, 1.48f, -.10f};
@@ -302,6 +304,18 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (uv_tools_fixture()) {
+    switch (frame) {
+    case 12: case 40: return {{.308f, .22f}};           // Functions
+    case 16: return {{.74f, .85f}};                    // Edit UVs
+    case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
+    case 23: return {{460.f / 640, 85.f / 640}};       // Undo
+    case 25: return {{554.f / 640, 85.f / 640}};       // Redo
+    case 30: return {{470.f / 640, 609.f / 640}};      // Apply
+    case 43: return {{.26f, .55f}};                   // Save
+    default: return {};
+    }
+  }
   if (polygon_tools_fixture()) {
     switch (frame) {
     case 12: case 44: case 57: return {{.308f, .22f}}; // Functions
@@ -640,7 +654,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
     const bool detailed = nodes_fixture() || sculpt_tools_fixture() || paint_tools_fixture() ||
-        polygon_tools_fixture() || retopo_tools_fixture() ||
+        polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -890,7 +904,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  const bool workspace_capture = polygon_tools_fixture()
+  const bool workspace_capture = uv_tools_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20
+      : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
       : retopo_tools_fixture()

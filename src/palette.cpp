@@ -161,7 +161,7 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(function_slot(view, i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
       if (view.draft.kind == Draft::None)
-        text(480*unit_, 550*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+        text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
       else text(320*unit_, 554*unit_, view.draft_status, fg);
       break;
     case Page::Selection:
