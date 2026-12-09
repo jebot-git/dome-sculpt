@@ -1547,10 +1547,10 @@ void native_mtoon(){
   const float angle=index*3.14159265359f/6;
   send(std::cos(angle),std::sin(angle));send(std::cos(angle),std::sin(angle),true);send();
  };
- send();send(0,0,true);send();sector(9);sector(9);
- check(spatial.frame().state->menu_page==26&&spatial_action(26,4)==SpatialCommand::TextureMToon,
-       "The actual joystick reaches the typed-set assignment in View options");
- sector(4);
+ send();send(0,0,true);send();sector(9);sector(3);sector(11);sector(10);
+ check(spatial.frame().state->menu_page==32&&spatial_action(32,2)==SpatialCommand::TextureMToon,
+       "The actual joystick reaches the typed-set assignment in Paint filters / controls");
+ sector(2);
  check(spatial.wait_asset()&&spatial.wait_mesh()&&spatial.frame().state->error.empty()&&
        active_texture_set(spatial.copy_scene().active()).material_bindings&&
        !spatial.copy_scene().active().material_bindings,

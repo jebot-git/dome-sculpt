@@ -3477,7 +3477,11 @@ void Document::control_event_locked(VrControlEvent event) {
     default:
       break;
     }
-    state_.message=o.texture_sets&&detail::texture_set_control(event.parameter)?"Texture-set changes are staged until Apply":std::string{};
+    state_.message.clear();
+    if (o.texture_sets && detail::texture_set_control(event.parameter)) {
+      c.title += " / " + active_texture_set(o).name;
+      state_.message = "Texture-set changes are staged until Apply";
+    }
     return;
   }
   if (!control_before_ || event.parameter != state_.controls.parameter)

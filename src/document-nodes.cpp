@@ -151,8 +151,10 @@ void Document::update_spatial_nodes_locked() {
   graph.editable = can_edit_spatial_node_locked(pick);
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
+  graph.has_material_nodes = false;
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
+    graph.has_material_nodes = object.mesh_active && object.painted;
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||
          (object.deformation && object.deformation->morphs && !object.deformation->morphs->targets.empty()));

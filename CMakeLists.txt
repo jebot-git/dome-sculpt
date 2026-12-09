@@ -2241,6 +2241,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-joint-nodes COMMAND dome-sculpt-object-selection-test --joint-nodes
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-joint-nodes)
   set_tests_properties(spatial-joint-nodes PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-material-nodes COMMAND dome-sculpt-object-selection-test --material-nodes
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-material-nodes)
+  set_tests_properties(spatial-material-nodes PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-node-drags COMMAND dome-sculpt-object-selection-test --node-drags
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-drags)
   set_tests_properties(spatial-node-drags PROPERTIES TIMEOUT 120)
@@ -2597,7 +2600,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes joint-nodes)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes joint-nodes material-nodes)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

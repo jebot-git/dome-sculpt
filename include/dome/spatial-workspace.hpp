@@ -7,7 +7,7 @@
 #include <variant>
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -72,7 +72,8 @@ struct NodeGraph {
   CanvasTransform transform;
   TransformMode transform_mode = TransformMode::Move;
   bool affine = false;
-  bool editable = false, can_add_group = false, has_children = false, has_shape_nodes = false, has_joint_nodes = false;
+  bool editable = false, can_add_group = false, has_children = false;
+  bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
 };
 
 struct ToolControl {
@@ -90,6 +91,7 @@ struct ObjectNode {
   bool visible = true, locked = false;
   int parent = -1;
   std::string parent_name;
+  std::string detail;
 };
 struct ObjectNodePress {
   std::array<uint64_t, 4> source;
@@ -110,6 +112,8 @@ struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
   bool paint = false, busy = false, editable = false, can_activate = false;
+  bool can_edit_faces = false;
+  std::optional<uint32_t> inspected_material;
   std::string name, material;
   size_t page = 0, pages = 1, count = 0;
   std::array<ObjectNode, object_node_page_size> nodes{};
@@ -184,6 +188,7 @@ struct TextureSetTray {
   uint32_t active = 0;
   size_t page = 0, pages = 1, count = 0;
   bool available = false, picking = false, owns_face_pick = false, busy = false, can_select = false;
+  bool return_to_materials = false;
   std::optional<TextureSetPress> press;
   std::array<ToolControl, texture_set_control_count> controls{};
   size_t control_count = 0;
@@ -225,9 +230,10 @@ inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr Tile projection_tab{.49f, .03f, .31f, .09f};
 inline constexpr Tile history_branches_tab{.49f, .03f, .31f, .09f};
-inline constexpr Tile layers_tab{.49f, .03f, .31f, .09f};
-inline constexpr Tile shapes_tab{.25f, .03f, .22f, .09f};
+inline constexpr Tile layers_tab{.615f, .03f, .185f, .09f};
+inline constexpr Tile shapes_tab{.248f, .03f, .207f, .09f};
 inline constexpr Tile joints_tab{.025f, .03f, .20f, .09f};
+inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
@@ -239,7 +245,9 @@ inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+
 inline constexpr Tile function_slot(const View &view, size_t i) {
   return view.draft.kind == Draft::None ? slot(i) : tool_slot(i);
 }
-inline bool object_nodes_page(Page page) { return page == Page::Layers || page == Page::Shapes || page == Page::Joints; }
+inline bool object_nodes_page(Page page) {
+  return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
+}
 inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
@@ -249,7 +257,7 @@ inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f,
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
-                     first_slot = joints_tab_hit + 1;
+                     materials_tab_hit = joints_tab_hit + 1, first_slot = materials_tab_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -305,14 +313,20 @@ inline bool show_shapes_tab(const View &view) {
 inline bool show_joints_tab(const View &view) {
   return view.page == Page::Nodes && view.graph.has_joint_nodes && show_layers_tab(view);
 }
+inline bool show_materials_tab(const View &view) {
+  return view.page == Page::Nodes && view.graph.has_material_nodes && show_layers_tab(view);
+}
 inline constexpr int object_node_first = first_slot + object_node_control_count;
 inline constexpr int object_node_previous = object_node_first + int(object_node_page_size), object_node_next = object_node_previous + 1,
                      object_node_activate = object_node_next + 1, joint_parent = object_node_activate + 1,
-                     joint_children = joint_parent + 1, joint_all = joint_children + 1;
+                     joint_children = joint_parent + 1, joint_all = joint_children + 1,
+                     material_layers = joint_all + 1, material_faces = material_layers + 1;
 inline constexpr Tile object_node_parent_tile{.24f, .295f, .52f, .09f};
 inline constexpr Tile joint_parent_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_children_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile joint_all_tile{.35f, .89f, .30f, .079f};
+inline constexpr Tile material_layers_tile{.03f, .30f, .18f, .079f};
+inline constexpr Tile material_faces_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -380,6 +394,7 @@ inline size_t action_count(const View &view) {
   case Page::Layers: return view.object_nodes.control_count;
   case Page::Shapes: return view.object_nodes.control_count;
   case Page::Joints: return view.object_nodes.control_count;
+  case Page::Materials: return view.object_nodes.control_count;
   }
   return 0;
 }
@@ -394,6 +409,7 @@ inline int hit(const View &view, float u, float v) {
   if (show_layers_tab(view) && layers_tab.contains(u, v)) return layers_tab_hit;
   if (show_shapes_tab(view) && shapes_tab.contains(u, v)) return shapes_tab_hit;
   if (show_joints_tab(view) && joints_tab.contains(u, v)) return joints_tab_hit;
+  if (show_materials_tab(view) && materials_tab.contains(u, v)) return materials_tab_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Nodes) {
@@ -426,6 +442,11 @@ inline int hit(const View &view, float u, float v) {
   }
   if (object_nodes_page(page)) {
     const auto &layers = view.object_nodes;
+    if (page == Page::Materials || (page == Page::Layers && layers.paint)) {
+      if (layers.busy) return -1;
+      if (material_layers_tile.contains(u, v)) return material_layers;
+      if (page == Page::Materials && layers.can_edit_faces && material_faces_tile.contains(u, v)) return material_faces;
+    }
     if (page == Page::Joints) {
       if (layers.busy) return -1;
       const auto &joints = layers.joints;

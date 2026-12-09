@@ -4898,3 +4898,11 @@ and child navigation across pages. Named targets drive pose rotation and
 weight painting through the same workers as the other editors. Locked rigs can
 be inspected without retargeting the editable mesh.
 [Joint graph evidence](validation/spatial-joint-nodes-20261209.json)
+
+Material nodes show the selected mesh's named fields, shader models,
+resolution and selected face membership count. The field graph opens
+material controls, the linked paint layers and native membership editing.
+Locked and inactive fields and their layers remain inspectable with the
+editable target intact. Material selection, numeric edits, MToon conversion
+and membership actions use the existing document workers.
+[Material graph evidence](validation/spatial-material-nodes-20261209.json)

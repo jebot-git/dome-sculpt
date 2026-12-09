@@ -276,6 +276,148 @@ void texture_set_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+Scene material_node_scene() {
+ auto scene = texture_tray_scene(true);
+ const auto primary = scene.active().id;
+ scene.active().name = "Painted parts";
+ edit_texture_set(scene, primary, 7, [](PaintedMesh &paint, Material &material) {
+   paint.add_layer("Accent");
+   PaintSettings ink;
+   ink.front_only = false;
+   ink.color = {.1f,.8f,.3f,1};
+   Brush brush;
+   brush.from = brush.to = {.6f,.2f,0};
+   brush.normal = {0,0,1};
+   brush.radius = .1f;
+   paint.begin_stroke();
+   paint.stamp(brush, ink);
+   material.roughness = .4f;
+   if (!paint.end_stroke()) throw std::runtime_error("Expected real paint on material field");
+   return true;
+ });
+ auto reference = texture_tray_scene(true);
+ edit_texture_set(reference, reference.active().id, 7, [](PaintedMesh &paint, Material &) {
+   paint.add_layer("Reference ink");
+   return true;
+ });
+ const auto id = scene.add("Locked materials", Volume{}, {{1.3f,0,0},{},1});
+ auto &locked = scene.object(id);
+ locked.material = reference.active().material;
+ locked.painted = reference.active().painted;
+ locked.texture_sets = reference.active().texture_sets;
+ locked.mesh_active = locked.locked = true;
+ scene.select(primary);
+ return scene;
+}
+
+void spatial_material_nodes(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "material-nodes.dsculpt";
+ const auto source = material_node_scene();
+ const auto primary = source.active().id, reference = source.objects().back().id;
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Material worker: " + doc.frame().state->error);
+ };
+ ready();
+ Controller input(doc);
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f,(.5f-v)*.6f,.32f}), panel.orientation, 1};
+ };
+ const auto aim = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected a mounted material graph");
+   point(state->workspace->panel, tile.x + tile.width/2, tile.y + tile.height/2);
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto mount = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   click(tab(4)); click(materials_tab);
+ };
+ const auto nodes = [&] { return doc.frame().state->workspace.value().object_nodes; };
+ const auto choose = [&](size_t row) { click(object_node_tile(row)); };
+ const auto control = [&](size_t row) { click(object_node_control_tile(Page::Materials, row)); };
+ mount();
+ check(doc.frame().state->workspace->page == Page::Materials && nodes().pages == 2 &&
+       nodes().object == primary && nodes().nodes[0].detail == "PBR / 64 px",
+       "The selected mesh opens the native material fields with their model and resolution");
+ click(projection_page_tile(true));
+ check(nodes().nodes[1].id == 7 && nodes().nodes[1].name == "Field 7",
+       "The second page contains the real named material slots");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(nodes().active == 0, "Off-card release cancels field selection");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.object_visibility(reference, false);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!nodes().press && nodes().active == 0, "An intervening edit rejects the pressed material card");
+ doc.object_visibility(reference, true);
+ choose(1); ready();
+ const auto selected = doc.copy_scene();
+ check(nodes().active == 7 && selected.active().texture_sets->active() == 7 &&
+       nodes().material.find("2 triangles") != std::string::npos, "Releasing on the field sets the native paint target");
+ click(material_layers_tile);
+ check(doc.frame().state->workspace->page == Page::Layers && nodes().field == 7 &&
+       nodes().nodes[1].name == "Accent", "Paint layers opens the selected material's own stack");
+ click(material_layers_tile);
+ check(doc.frame().state->workspace->page == Page::Materials && nodes().page == 1 && nodes().active == 7,
+       "Returning to Materials keeps the chosen field in view");
+ control(2);
+ check(doc.frame().state->controls.parameter == VrParameter::Roughness &&
+       doc.frame().state->controls.title.find("Field 7") != std::string::npos &&
+       doc.frame().state->controls.value[0] == .4f, "Roughness opens the shared control for the named field");
+ const auto slider = [&](float u, float v) { point(doc.frame().state->panel, u/640.f, v/640.f); input.click(1); };
+ slider(415, 300);
+ check(doc.copy_scene().encode() == selected.encode(), "The pending slider value preserves accepted paint and material");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ check(doc.copy_scene().encode() == selected.encode(), "Cancelling the material slider keeps the project exact");
+ mount(); control(2);
+ slider(415, 300); slider(470, 609); ready();
+ const auto edited = doc.copy_scene();
+ const auto roughness = edited.active().texture_sets->at(7).material.roughness;
+ auto expected = selected;
+ edit_texture_set(expected, primary, 7, [&](PaintedMesh &, Material &material) { material.roughness = roughness; return true; });
+ check(std::abs(roughness - .75f) < 1e-5f && edited.encode() == expected.encode(),
+       "Apply changes just the selected material's roughness and retains every paint field");
+ check(doc.undo() && doc.copy_scene().encode() == selected.encode() &&
+       doc.redo() && doc.copy_scene().encode() == edited.encode(), "Material edits support exact document Undo and Redo");
+ mount(); click(material_faces_tile);
+ check(doc.frame().state->workspace->page == Page::TextureSets && doc.frame().state->texture_face_select,
+       "Edit faces opens the existing native face picker");
+ input.point(1, {.03f,-.03f,0}, false); input.click(1);
+ check(doc.frame().state->texture_faces == std::vector<uint64_t>{1}, "The linked picker selects the actual logical face");
+ click(texture_set_control_tile(1)); click(texture_set_control_tile(0));
+ check(doc.frame().state->workspace->page == Page::Materials && !doc.frame().state->texture_face_select &&
+       nodes().active == 7 && doc.copy_scene().encode() == edited.encode(),
+       "Done picking returns to the same material and leaves its accepted content intact");
+ control(5); ready();
+ const auto converted = doc.copy_scene();
+ check(converted.active().texture_sets->at(7).material_bindings && nodes().nodes[1].detail == "MToon / 64 px" &&
+       !nodes().controls[5].enabled && converted.active().texture_sets->at(7).painted->has_paint_data(),
+       "Use MToon converts the selected field and reflects its native shader while retaining paint");
+ click(tab(4));
+ const auto state = doc.frame().state;
+ const auto &graph = state->workspace->graph;
+ const auto ref = std::ranges::find(graph.nodes, NodeKey{reference, false}, &Node::key);
+ if (ref == graph.nodes.end()) throw std::runtime_error("Expected the locked reference card");
+ click(node_tile(graph, *ref)); click(materials_tab);
+ check(!nodes().editable && !nodes().can_activate && !nodes().can_edit_faces && nodes().object == reference,
+       "A locked mesh exposes its material cards without editing controls");
+ click(projection_page_tile(true)); choose(1); click(material_layers_tile);
+ check(nodes().field == 7 && nodes().nodes[1].name == "Reference ink" && !nodes().editable &&
+       doc.copy_scene().encode() == converted.encode(), "Inspecting a locked field opens its own layers without retargeting the scene");
+ click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == converted.encode(), "Mounted Save writes the exact accepted material graph");
+ doc.finish_spatial();
+}
+
 Scene layer_node_scene() {
  auto scene = texture_tray_scene(true);
  const auto material_mesh = scene.active().id;
@@ -1757,6 +1899,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes"){spatial_joint_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes-fixture"){joint_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

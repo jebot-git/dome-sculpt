@@ -327,6 +327,11 @@ void Document::update_spatial_texture_sets_locked() {
   auto &tray = view.texture_sets;
   const auto &active = scene_.active();
   const bool picking = state_.texture_face_select;
+  if (tray.return_to_materials && (!picking || view.object_nodes.object != active.id)) {
+    tray.owns_face_pick = tray.return_to_materials = false;
+    if (view.page == Page::TextureSets && view.object_nodes.object == active.id)
+      view.page = Page::Materials;
+  }
   tray.available = view.draft.kind == Draft::None && !state_.texture_sets.empty() &&
       (picking || (!state_.weights.enabled && !state_.shape_sculpt)) && object_editable_locked(active.id);
   if (!tray.available && view.page == Page::TextureSets) view.page = Page::Tools;
@@ -372,8 +377,9 @@ void Document::update_spatial_object_nodes_locked() {
   }
   const bool shapes = view.page == Page::Shapes;
   const bool joints = view.page == Page::Joints;
+  const bool materials = view.page == Page::Materials;
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
-  if (object == scene_.objects().end() || ((shapes || joints) && (!object->mesh_active || !object->painted)) ||
+  if (object == scene_.objects().end() || ((shapes || joints || materials) && (!object->mesh_active || !object->painted)) ||
       (joints && (!object->deformation || !object->deformation->skeleton))) {
     nodes = {};
     view.page = Page::Nodes;
@@ -386,6 +392,7 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.can_activate = ready && !current && object->visible && !object->locked &&
       !(state_.isolate_held && state_.held_object && state_.held_object != object->id);
   nodes.editable = ready && current && object_editable_locked(object->id);
+  nodes.can_edit_faces = false;
   nodes.control_count = 0;
   const auto page_cards = [&](size_t count, size_t active, bool follow_active, const auto &card) {
     if (follow_active) {
@@ -406,6 +413,44 @@ void Document::update_spatial_object_nodes_locked() {
     nodes.controls.at(nodes.control_count++) = {label, control,
         nodes.editable && relevant && parameter_enabled_locked(control), false, false};
   };
+  if (materials) {
+    const auto &sets = object->texture_sets;
+    const auto actual = sets ? sets->active() : 0;
+    nodes.editable = nodes.editable && !state_.weights.enabled && !state_.shape_sculpt;
+    if (nodes.editable) nodes.inspected_material.reset();
+    auto active = nodes.inspected_material.value_or(actual);
+    const auto index_of = [&](uint32_t id) {
+      if (!id || !sets) return size_t(0);
+      const auto &fields = sets->additional();
+      const auto found = std::ranges::find(fields, id, &TextureSetRecord::id);
+      return found == fields.end() ? size_t(0) : size_t(found - fields.begin()) + 1;
+    };
+    const auto index = index_of(active);
+    if (!index) active = 0;
+    const auto chosen = texture_set_view(*object, active);
+    const auto triangles = chosen.domain ? chosen.domain->triangles().size() : chosen.painted->mesh().indices.size() / 3;
+    nodes.material = chosen.name + " / " + std::to_string(triangles) + (triangles == 1 ? " triangle" : " triangles");
+    page_cards(1 + (sets ? sets->additional().size() : 0), index, nodes.active != active || !nodes.paint, [&](size_t i) {
+      const auto field = texture_set_view(*object, i ? sets->additional()[i - 1].id : 0);
+      const char *shader = field.material_bindings ? "MToon" : field.material.unlit ? "Unlit" :
+          field.material.toon ? "Toon" : "PBR";
+      ObjectNode card{.id = field.id, .name = field.name};
+      card.detail = std::string(shader) + " / " + std::to_string(field.painted->resolution()) + " px";
+      return card;
+    });
+    nodes.active = active;
+    nodes.field = actual;
+    nodes.paint = true;
+    if (!current) return;
+    nodes.can_edit_faces = nodes.editable && command_enabled_locked(Command::TexturePickFaces);
+    parameter("Base color", VrParameter::BaseColor);
+    parameter("Metalness", VrParameter::Metallic);
+    parameter("Roughness", VrParameter::Roughness);
+    parameter("Emission", VrParameter::MaterialEmission);
+    parameter("Resolution", VrParameter::TextureResolution);
+    add("Use MToon", Command::TextureMToon, bool(chosen.material_bindings));
+    return;
+  }
   if (joints) {
     const auto &bones = object->deformation->skeleton->bones;
     auto &navigation = nodes.joints;
@@ -468,7 +513,17 @@ void Document::update_spatial_object_nodes_locked() {
     return;
   }
   const bool paint = object->mesh_active;
-  const auto field = paint ? std::optional(active_texture_set(*object)) : std::nullopt;
+  std::optional<TextureSetView> field;
+  if (paint) {
+    field = active_texture_set(*object);
+    if (nodes.editable) nodes.inspected_material.reset();
+    if (nodes.inspected_material && object->texture_sets) {
+      const auto id = *nodes.inspected_material;
+      const auto &sets = object->texture_sets->additional();
+      if (!id || std::ranges::find(sets, id, &TextureSetRecord::id) != sets.end())
+        field = texture_set_view(*object, id);
+    }
+  }
   const uint32_t field_id = field ? field->id : 0;
   const auto active = field ? field->painted->active_layer() : object->volume->active_layer();
   const auto refresh = [&](const auto &entries) {
@@ -617,6 +672,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (view->object_nodes.editable) select_rig_joint_locked(joint);
     else view->object_nodes.joints.inspected = joint;
   };
+  const auto select_material = [&](uint64_t object, uint32_t set) {
+    TextureSetEdit edit;
+    edit.action = TextureSetAction::Select;
+    edit.set = set;
+    queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
+  };
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
@@ -624,7 +685,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || (!nodes.editable && view->page != Page::Joints) ||
+    const bool inspectable = view->page == Page::Joints || view->page == Page::Materials;
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || nodes.busy || (!nodes.editable && !inspectable) ||
         press.page != view->page || press.object != nodes.object || press.field != nodes.field || press.paint != nodes.paint ||
         press.source != spatial_workspace_source_locked()) nodes.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
@@ -634,6 +696,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (press.page == Page::Shapes)
           select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
         else if (press.page == Page::Joints) select_joint(uint32_t(press.node));
+        else if (press.page == Page::Materials) {
+          if (nodes.editable && texture_set_command_enabled_locked(SpatialCommand::TextureNext))
+            select_material(press.object, uint32_t(press.node));
+          else if (!nodes.editable) nodes.inspected_material = uint32_t(press.node);
+        }
         else select_active_layer_locked(press.node);
       }
     }
@@ -648,12 +715,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       tray.press.reset();
       const auto slot = size_t(press.hit - texture_set_first);
       const auto index = tray.page * texture_set_page_size + slot;
-      if (view->hover[press.pointer] == press.hit && slot < tray.count && state_.texture_sets[index].id == press.set) {
-        TextureSetEdit edit;
-        edit.action = TextureSetAction::Select;
-        edit.set = press.set;
-        queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, press.object, state_.edit_authority});
-      }
+      if (view->hover[press.pointer] == press.hit && slot < tray.count && state_.texture_sets[index].id == press.set)
+        select_material(press.object, press.set);
     }
   }
   else if (view->projection.press) {
@@ -706,13 +769,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
     view->page = Page::TextureSets;
-  } else if (action == layers_tab_hit || action == shapes_tab_hit || action == joints_tab_hit) {
+  } else if (action == layers_tab_hit || action == shapes_tab_hit ||
+             action == joints_tab_hit || action == materials_tab_hit) {
     if (object_nodes_page(view->page)) {
       if (!view->object_nodes.busy) view->page = Page::Nodes;
     } else {
       view->object_nodes = {};
       view->object_nodes.object = view->graph.selected->id;
-      view->page = action == shapes_tab_hit ? Page::Shapes : action == joints_tab_hit ? Page::Joints : Page::Layers;
+      view->page = action == materials_tab_hit ? Page::Materials : action == shapes_tab_hit ? Page::Shapes :
+          action == joints_tab_hit ? Page::Joints : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
@@ -801,6 +866,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto control = tray.controls[slot];
         if (!control.enabled) break;
         if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
+          if (*candidate == SpatialCommand::TexturePickFaces && tray.return_to_materials && tray.picking) {
+            texture_set_command_locked(*candidate);
+            tray.owns_face_pick = tray.return_to_materials = false;
+            view->page = Page::Materials;
+            break;
+          }
           command = *candidate;
           if (*candidate == SpatialCommand::TexturePickFaces) tray.owns_face_pick = !state_.texture_face_select;
         } else parameter = std::get<VrParameter>(control.action);
@@ -817,7 +888,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Layers:
     case Page::Shapes:
-    case Page::Joints: {
+    case Page::Joints:
+    case Page::Materials: {
       auto &nodes = view->object_nodes;
       if (slot < nodes.control_count) {
         const auto control = nodes.controls[slot];
@@ -834,6 +906,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto object = nodes.object;
         if (state_.selection_focus) select_objects_locked(std::span<const uint64_t>(&object, 1), ObjectSelection::Extend);
         else select_object_locked(object);
+      } else if (action == material_layers) {
+        view->page = view->page == Page::Materials ? Page::Layers : Page::Materials;
+        nodes.active = UINT64_MAX;
+      } else if (action == material_faces && nodes.can_edit_faces) {
+        texture_set_command_locked(SpatialCommand::TexturePickFaces);
+        view->texture_sets.owns_face_pick = view->texture_sets.return_to_materials = true;
+        view->page = Page::TextureSets;
       } else if (action == joint_children) {
         nodes.joints.scope = uint32_t(nodes.active);
         nodes.page = 0;
@@ -844,7 +923,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto parent = uint32_t(nodes.joints.parent);
         nodes.joints.scope.reset();
         select_joint(parent);
-      } else if ((nodes.editable || view->page == Page::Joints) && action >= object_node_first &&
+      } else if ((nodes.editable || view->page == Page::Joints || view->page == Page::Materials) &&
+                 !nodes.busy && action >= object_node_first &&
                  size_t(action - object_node_first) < nodes.count) {
         const auto &node = nodes.nodes[size_t(action - object_node_first)];
         if (node.id != nodes.active)

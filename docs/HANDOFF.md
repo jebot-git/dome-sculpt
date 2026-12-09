@@ -103,6 +103,17 @@ toggles visibility and sculpt locks, and opens the existing opacity and paint
 order controls. Layer changes use the same Undo and Save workflow as the
 other editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
 
+**Nodes → Materials** lists the selected mesh's native material fields with
+shader model, texture resolution and the selected field's triangle count.
+Press and release on a field to make it the paint target. **Paint layers**
+opens that field's stack. **Edit faces** opens the texture-set face picker
+and returns to Materials when picking ends. The selected field opens the
+shared base color, metalness, roughness, emission and resolution controls.
+Eligible sets can be converted to MToon from the graph. Locked and inactive
+meshes support read-only field and layer inspection. The normal material
+worker handles accepted changes, Undo and ordered Save.
+[Material graph evidence](validation/spatial-material-nodes-20261209.json)
+
 **Nodes → Shape keys** shows the mesh's named keys and signed weights. Press
 and release over a key card to make it the current editing target. The graph
 opens the existing weight and Mirror controls and can create, duplicate or
