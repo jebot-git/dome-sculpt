@@ -1067,6 +1067,7 @@ void Document::update_spatial_files_locked() {
   tray.status = state_.message;
   tray.scanning = owned && import_view_->busy;
   if (tray.importing) return;
+  tray.creating_project = false;
   const auto page_entries = [&](size_t count) {
     tray.pages = std::max(size_t(1), (count + asset_source_page_size - 1) / asset_source_page_size);
     tray.page = std::min(tray.page, tray.pages - 1);
@@ -1093,6 +1094,7 @@ void Document::update_spatial_files_locked() {
   tray.apply = "Import";
   if (!owned) {
     tray.open_review.reset();
+    tray.new_review.reset();
     return;
   }
   const auto &browser = *import_view_;
@@ -1130,6 +1132,13 @@ void Document::update_spatial_files_locked() {
     tray.apply = "Review open";
     tray.can_review_open = !browser.busy && entry && entry->project && current &&
         !state_.dirty && spatial_workspace_ready_locked(true);
+    const bool can_create = !state_.dirty && spatial_workspace_ready_locked(true);
+    tray.controls[FilesTray::new_project_slot] = {"New project", can_create};
+    if (tray.new_review && (!can_create || tray.new_review->request != browser.request ||
+        tray.new_review->source != spatial_workspace_source_locked())) {
+      tray.new_review.reset();
+      tray.press.reset();
+    }
     if (tray.open_review && (!tray.can_review_open || tray.open_review->request != browser.request ||
         tray.open_review->entry != browser.selected || tray.open_review->source != spatial_workspace_source_locked())) {
       tray.open_review.reset();
@@ -1793,22 +1802,37 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         press.request != tray.request || press.source != spatial_workspace_source_locked()) tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       tray.press.reset();
-      if (view->hover[press.pointer] == press.hit && press.hit == files_confirm_open_hit && tray.open_review) {
-        const auto confirmation = *tray.open_review;
-        tray.open_review.reset();
-        open_spatial_project_locked(confirmation);
-      } else if (view->hover[press.pointer] == press.hit && press.hit == files_apply_hit && tray.can_review_open) {
-        tray.open_review = press;
-      } else if (view->hover[press.pointer] == press.hit && press.row < tray.count &&
-          tray.rows[press.row].object == press.entry && tray.rows[press.row].enabled) {
-        if (tray.mode == FileMode::Export) tray.format = press.entry;
-        else if (owns_spatial_import_locked(*view) && press.entry < import_view_->entries.size()) {
-          auto next = std::make_shared<ImportView>(*import_view_);
-          next->selected = press.entry;
-          Transaction transaction(*this);
-          import_view_ = std::move(next);
-          publish_locked(false, false);
-          transaction.commit(false);
+      if (view->hover[press.pointer] == press.hit) {
+        if (press.hit == files_confirm_open_hit && tray.open_review) {
+          const auto confirmation = *tray.open_review;
+          tray.open_review.reset();
+          open_spatial_project_locked(confirmation);
+        } else if (press.hit == files_apply_hit && tray.can_review_open) {
+          tray.open_review = press;
+        } else if (press.hit == first_slot + FilesTray::new_project_slot && tray.mode == FileMode::Projects &&
+                   tray.controls[FilesTray::new_project_slot].enabled) {
+          tray.new_review = press;
+        } else if ((press.hit == files_new_sphere_hit || press.hit == files_new_empty_hit) &&
+            tray.new_review && !state_.dirty && spatial_workspace_ready_locked(true)) {
+          FileJob job{};
+          job.project = press.hit == files_new_sphere_hit ? ProjectAction::Sphere : ProjectAction::Empty;
+          job.work = std::make_shared<AssetWork>();
+          job.operation_label = "New project";
+          tray.work = job.work;
+          tray.creating_project = true;
+          tray.new_review.reset();
+          queue_project_locked(std::move(job), "Creating untitled project");
+        } else if (press.row < tray.count &&
+            tray.rows[press.row].object == press.entry && tray.rows[press.row].enabled) {
+          if (tray.mode == FileMode::Export) tray.format = press.entry;
+          else if (owns_spatial_import_locked(*view) && press.entry < import_view_->entries.size()) {
+            auto next = std::make_shared<ImportView>(*import_view_);
+            next->selected = press.entry;
+            Transaction transaction(*this);
+            import_view_ = std::move(next);
+            publish_locked(false, false);
+            transaction.commit(false);
+          }
         }
       }
     }
@@ -2254,6 +2278,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           files.press->pointer = pointer_owner;
           files.press->hit = action;
         }
+      } else if (files.new_review) {
+        if (action == files_cancel_work_hit) files.new_review.reset();
+        else if (action == files_new_sphere_hit || action == files_new_empty_hit) {
+          files.press = *files.new_review;
+          files.press->pointer = pointer_owner;
+          files.press->hit = action;
+        }
       } else if (action == files_back_hit) {
         if (mode == FileMode::Options && owns_browser) {
           files.mode = FileMode::Import;
@@ -2297,7 +2328,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           else if (const auto work = files.export_work.lock(); work && work->cancel()) state_.message = "Cancelling export";
         } else if (owns_browser && mode == FileMode::Options) import_command_locked(import_options[slot]);
         else if (mode == FileMode::Projects && slot == 2) command = SpatialCommand::Save;
-        else if (owns_browser && slot == 2) {
+        else if (mode == FileMode::Projects && slot == FilesTray::new_project_slot) {
+          files.press = FilePress{spatial_workspace_source_locked(), files.request, pointer_owner, files.count,
+                                  0, mode, action};
+        } else if (owns_browser && slot == 2) {
           files.mode = FileMode::Options;
           files.page = 0;
         } else if (owns_browser) {

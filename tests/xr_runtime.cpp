@@ -328,7 +328,8 @@ bool workspace_open_at(unsigned step) {
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && (step == 32 || step == 60)) ||
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53) ||
-      ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68);
+      ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68) ||
+      (project_tray_fixture() && step == 128);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
@@ -345,18 +346,20 @@ std::optional<XrVector3f> workspace_surface_point() {
 std::optional<std::array<float, 2>> workspace_target() {
   if (project_tray_fixture()) {
     switch (frame) {
-    case 12: case 76: return {{.308f, .22f}};  // Functions
-    case 16: return {{.82f, .95f}};           // Files
-    case 20: return {{.262f, .075f}};         // Projects
+    case 12: case 76: case 136: return {{.308f, .22f}}; // Functions
+    case 16: case 86: return {{.82f, .95f}};          // Files
+    case 20: case 90: return {{.262f, .075f}};        // Projects
     case 24: return {{.50f, .927f}};          // Open Projects folder
     case 30: return {{.82f, .929f}};          // Next page
     case 34: case 35: return {{.18f, .495f}};  // Select target
     case 39: case 40: return {{.50f, .927f}};  // Review open
-    case 44: return {{.26f, .78f}};           // Cancel review
+    case 44: case 100: return {{.26f, .78f}}; // Cancel review
     case 48: case 49: return {{.50f, .927f}};  // Review again
     case 52: case 53: return {{.74f, .78f}};   // Confirm project open
-    case 72: return {{.889f, .22f}};          // Nodes of the opened project
-    case 80: return {{.26f, .55f}};           // Save to the adopted path
+    case 72: case 132: return {{.889f, .22f}}; // Nodes of each project
+    case 80: case 140: return {{.26f, .55f}};  // Save to the current path
+    case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
+    case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     default: return {};
     }
   }
@@ -1413,7 +1416,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73
       : project_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 31 ||
-        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73 || frame == 81
+        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73 || frame == 81 ||
+        frame == 99 || frame == 101 || frame == 107 || frame == 121 || frame == 134 || frame == 142
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
@@ -1797,6 +1801,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!resolution_mode().empty())focus_at=resolution_mode()=="focus"?20:90;
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
+  if (project_tray_fixture()) focus_at = 145;
   if(mixed_skin()||skin_mode()=="volume")focus_at=1000;
   if(!expression_mode().empty())focus_at=expression_mode()=="focus"?88:1000;
   if(!cage_mode().empty())focus_at=cage_mode()=="focus"?60:1000;
@@ -2215,6 +2220,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (detail_tray_fixture() && (frame == 43 || frame == 49)) ||
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
+        (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

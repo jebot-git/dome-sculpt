@@ -1249,15 +1249,21 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   if(recovery_)try{recovery_->set_source(recovery_source_);checkpoint_locked();}catch(...){}
   authority.commit();
 }
-void Document::seed() {
+namespace {
+Volume starter_sculpt(bool sphere, const std::function<bool()> &cancelled = {}) {
   Volume next(.03f);
+  if (!sphere) return next;
   next.begin_stroke();
   Brush b;
   b.radius = .4f;
   b.blend = 0;
-  next.stamp(b);
+  next.stamp(b, 4'000'000, cancelled);
   next.end_stroke();
-  replace(std::move(next));
+  return next;
+}
+}
+void Document::seed() {
+  replace(starter_sculpt(true));
 }
 bool Document::begin_desktop() {
   std::lock_guard lock(model_mutex_);
@@ -2750,20 +2756,28 @@ std::future<void> Document::open_async(const std::filesystem::path &path) {
 void Document::queue_open_locked(const std::filesystem::path &path, std::shared_ptr<AssetWork> work,
                                  std::shared_ptr<std::promise<void>> completion,
                                  std::optional<SceneFileIdentity> selected_project) {
-  if (state_.asset_busy || state_.recovery_busy)
-    throw std::logic_error("Wait for pending authoring work before opening a project");
   FileJob job{};
-  job.path = path; job.revision = state_.revision; job.generation = state_.generation;
-  job.content = content_; job.open_project = true; job.completion = completion;
-  job.work = work; job.operation_label = "Open project";
+  job.path = path;
+  job.project = ProjectAction::Open;
+  job.completion = std::move(completion);
+  job.work = std::move(work);
+  job.operation_label = "Open project";
+  job.selected_project = selected_project;
+  queue_project_locked(std::move(job), "Opening " + path.string());
+}
+void Document::queue_project_locked(FileJob job, std::string status) {
+  if (state_.asset_busy || state_.recovery_busy)
+    throw std::logic_error("Wait for pending authoring work before changing projects");
+  job.revision = state_.revision;
+  job.generation = state_.generation;
+  job.content = content_;
   job.object = scene_.active().id;
   job.edit_authority = state_.edit_authority;
-  job.selected_project = selected_project;
   std::lock_guard file_lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   Transaction transaction(*this);files_.push_back(std::move(job));
   try{
-    asset_work_.store(std::move(work));state_.asset_busy=true;state_.error.clear();state_.message="Opening "+path.string();
+    asset_work_.store(files_.back().work);state_.asset_busy=true;state_.error.clear();state_.message=std::move(status);
     publish_locked(false,false);transaction.commit();
   }catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
@@ -4757,22 +4771,33 @@ void Document::file_loop() {
       if(job->native_capture)capture_native_file(*job);
       if(job->polygon_capture)capture_polygon_file(*job);
       if(job->capture_scene){job->scene=job->capture_scene->snapshot();job->scene.select(job->object);job->capture_scene.reset();}
-      if (job->open_project) {
+      if (job->project != ProjectAction::None) {
+        const bool creating = job->project != ProjectAction::Open;
         auto cancelled = [&] {
           const auto state = published_.load();
           return stopping_.load() || job->work->cancelled.load() ||
                  state->generation != job->generation ||
-                 (job->selected_project && (state->revision != job->revision ||
+                 ((creating || job->selected_project) && (state->revision != job->revision ||
                   state->active_object != job->object || state->edit_authority != job->edit_authority));
         };
-        auto loaded = job->selected_project ? load_scene_file(job->path, *job->selected_project, cancelled) :
-            load_scene_file(job->path, cancelled);
+        auto loaded = [&]() -> LoadedSceneFile {
+          if (creating) {
+            if (cancelled()) throw std::runtime_error("Project creation cancelled or document changed");
+            Scene next;
+            next.active().volume = std::make_shared<Volume>(starter_sculpt(job->project == ProjectAction::Sphere, cancelled));
+            next.validate();
+            return {std::move(next)};
+          }
+          if (job->selected_project) return load_scene_file(job->path, *job->selected_project, cancelled);
+          return load_scene_file(job->path, cancelled);
+        }();
         std::lock_guard lock(model_mutex_);
         if (cancelled() || content_ != job->content || action_active_locked() || control_before_)
-          throw std::runtime_error("Project loading cancelled or document changed");
+          throw std::runtime_error(job->operation_label + " cancelled or document changed");
         const bool package = loaded.kind == SceneFileKind::AuthoringPackage;
         replace_locked(std::move(loaded.scene), !package,
                        package ? std::filesystem::path{} : job->path,
+                       creating ? "Created untitled project" :
                        package ? "Restored editable package as an unsaved project; save to a new project path"
                                : "Opened " + job->path.string());
         if (job->completion) job->completion->set_value();

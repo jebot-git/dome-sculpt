@@ -4885,6 +4885,14 @@ before opening another project over unsaved work. Successful opens adopt the
 selected path for ordinary Save and reset document history for the newly
 loaded scene. [Mounted project open evidence](validation/spatial-project-tray-20261209.json)
 
+The same Projects tray creates a fresh clay sphere or empty sculpt through
+the native project worker. Creation requires a clean source document and a
+trigger release over the chosen starter. Changes to source authority,
+tracking loss during selection and worker cancellation preserve the
+previous document. Each starter has fresh Nodes and history and a unique
+native Save destination.
+[Mounted project creation evidence](validation/spatial-new-project-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

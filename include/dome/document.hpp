@@ -931,6 +931,7 @@ private:
     std::shared_ptr<const CutView> draft, accepting;
   };
   void validate_cut_handoff(const Scene &, const Scene &, const CutHandoff &) const;
+  enum class ProjectAction { None, Open, Sphere, Empty };
   struct FileJob {
     Scene scene;
     std::filesystem::path path;
@@ -938,7 +939,7 @@ private:
     bool export_mesh;
     bool adopt_path = false;
     std::shared_ptr<std::promise<void>> completion{};
-    bool open_project = false;
+    ProjectAction project = ProjectAction::None;
     bool prepare_mesh = false;
     uint64_t object = 0, source_revision = 0;
     uint32_t resolution = 512;
@@ -1093,6 +1094,7 @@ private:
   void queue_open_locked(const std::filesystem::path &, std::shared_ptr<AssetWork>,
                          std::shared_ptr<std::promise<void>> = {},
                          std::optional<SceneFileIdentity> = {});
+  void queue_project_locked(FileJob, std::string status);
   void retire_export_locked(const std::shared_ptr<ExportWork> &) noexcept;
   void process_uv_transfer(FileJob &);
   void command_locked(SpatialCommand);

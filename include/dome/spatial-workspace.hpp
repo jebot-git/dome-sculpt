@@ -350,18 +350,20 @@ struct FileControl {
   bool enabled = false;
 };
 struct FilesTray {
+  static constexpr size_t new_project_slot = 3;
   FileMode mode = FileMode::Import;
   Page back = Page::Functions;
   uint64_t request = 0;
   size_t page = 0, pages = 1, count = 0, format = 0;
   bool available = false, scanning = false, importing = false, rebase = false, can_recover = false;
   bool exporting = false, can_cancel_export = false, can_apply = false;
-  bool can_review_open = false, can_save_before_open = false;
+  bool can_review_open = false, can_save_before_open = false, creating_project = false;
   std::string folder, selection, destination, status, error, apply, save_path;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::array<FileControl, 8> controls{};
   std::optional<FilePress> press;
   std::optional<FilePress> open_review;
+  std::optional<FilePress> new_review;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
 };
@@ -747,7 +749,10 @@ inline constexpr int files_import_hit = first_slot + 8, files_export_hit = files
                      files_previous_hit = files_apply_hit + 1, files_next_hit = files_previous_hit + 1,
                      files_cancel_work_hit = files_next_hit + 1, files_save_hit = files_cancel_work_hit + 1,
                      files_projects_hit = files_save_hit + 1, files_confirm_open_hit = files_projects_hit + 1,
-                     files_first_row = files_confirm_open_hit + 1;
+                     files_new_sphere_hit = files_confirm_open_hit + 1, files_new_empty_hit = files_new_sphere_hit + 1,
+                     files_first_row = files_new_empty_hit + 1;
+inline constexpr Tile files_new_sphere_tile{.03f, .47f, .46f, .1f};
+inline constexpr Tile files_new_empty_tile{.51f, .47f, .46f, .1f};
 inline constexpr Tile recovery_refresh_tile{.03f, .737f, .29f, .093f};
 inline constexpr Tile recovery_save_tile{.35f, .737f, .30f, .093f};
 inline constexpr Tile recovery_restore_tile{.68f, .737f, .29f, .093f};
@@ -1031,6 +1036,12 @@ inline int hit(const View &view, float u, float v) {
     if (files.open_review) {
       if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
       if (files.can_review_open && asset_tray_save_tile.contains(u, v)) return files_confirm_open_hit;
+      return -1;
+    }
+    if (files.new_review) {
+      if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
+      if (files_new_sphere_tile.contains(u, v)) return files_new_sphere_hit;
+      if (files_new_empty_tile.contains(u, v)) return files_new_empty_hit;
       return -1;
     }
     if (files.can_recover && files_recovery_tile.contains(u, v)) return recovery_entry_hit;

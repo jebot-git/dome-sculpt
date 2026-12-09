@@ -379,6 +379,114 @@ void mounted_projects(const std::filesystem::path &directory) {
   check(Scene::load(project).encode() == replacement.encode() && Scene::load(source).encode() == original,
         "Subsequent Save uses the adopted path and preserves the previous project");
 }
+
+void mounted_new_project(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto root = std::filesystem::absolute(directory) / new_recovery_id();
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path root;
+    ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+  } cleanup{root};
+  if (setenv("XDG_STATE_HOME", (root / "state").c_str(), 1))
+    throw std::runtime_error("Unable to isolate project test state");
+  const auto source = root / "Study.dsculpt";
+  painted_project("Current study").save(source);
+  Document doc;
+  doc.open(source);
+  doc.enable_recovery();
+  auto state = [&] { return doc.frame().state; };
+  Driver hand(doc);
+  const auto files = [&] { return state()->workspace.value().files; };
+  const auto open_projects = [&] {
+    hand.mount();
+    hand.click(tab(size_t(Page::Functions)));
+    hand.click(function_files_tile);
+    wait([&] { return !files().scanning; });
+    hand.click(files_projects_tile);
+    wait([&] { return !files().scanning; });
+  };
+  const auto new_project = asset_tray_control_tile(FilesTray::new_project_slot);
+  open_projects();
+  doc.object_visibility(doc.copy_scene().active().id, false);
+  hand.click(new_project);
+  check(state()->dirty && !files().new_review, "New project requires saving pending edits to the current document");
+  hand.click(asset_tray_control_tile(2));
+  wait([&] { return !state()->dirty; });
+  const auto original = Scene::load(source).encode();
+  const auto source_time = std::filesystem::last_write_time(source);
+  const auto generation = state()->generation;
+  hand.click(new_project);
+  check(files().new_review && state()->generation == generation, "New project opens the starter choices without replacing the scene");
+  hand.click(asset_tray_cancel_tile);
+  check(!files().new_review && !state()->asset_busy, "Cancel returns to Projects");
+  hand.click(new_project);
+  hand.aim(files_new_sphere_tile); hand.trigger(1);
+  hand.aim(files_new_empty_tile); hand.trigger(0);
+  check(files().new_review && !state()->asset_busy, "Release over the other starter never replaces the scene");
+  hand.aim(files_new_sphere_tile); hand.trigger(1);
+  hand.frame.hands[1].tracked.valid = false;
+  hand.send();
+  hand.frame.hands[1].tracked.valid = true;
+  hand.trigger(0);
+  check(files().new_review && !state()->asset_busy, "Pointer tracking loss cancels a held starter");
+  hand.aim(files_new_empty_tile); hand.trigger(1);
+  doc.object_visibility(doc.copy_scene().active().id, true);
+  hand.trigger(0);
+  check(!files().new_review && state()->dirty && state()->generation == generation,
+        "A document edit invalidates the pressed starter");
+  check(doc.undo() && !state()->dirty, "Undo returns to the saved scene");
+  hand.click(new_project);
+  {
+    HoldFileLoad gate;
+    hand.click(files_new_sphere_tile);
+    gate.wait_until_loading();
+    check(files().importing && files().creating_project && state()->can_cancel_asset &&
+          doc.copy_scene().encode() == original, "Sphere creation leaves current project authority intact while on the worker");
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "Cancel creation reaches the pending sphere job");
+  }
+  check(doc.wait_asset() && state()->generation == generation && doc.copy_scene().encode() == original,
+        "A canceled starter preserves the previous scene");
+  const auto new_copy = [&] {
+    hand.mount();
+    hand.click(tab(size_t(Page::Nodes)));
+    const auto nodes = state()->workspace->graph;
+    check(nodes.nodes.size() == 2 && nodes.nodes.back().key == nodes.selected &&
+          nodes.selected == NodeKey{doc.copy_scene().active().id, false},
+          "Nodes opens on the starter's only object");
+    hand.click(tab(size_t(Page::Functions)));
+    hand.click(slot(2));
+    constexpr std::string_view saved_prefix = "Saved ";
+    wait([&] { return state()->message.starts_with(saved_prefix); });
+    const std::filesystem::path saved = state()->message.substr(saved_prefix.size());
+    check(saved != source && Scene::load(saved).encode() == doc.copy_scene().encode(),
+          "Mounted Save gives the untitled project its own exact native copy");
+    return saved;
+  };
+  hand.click(new_project);
+  hand.click(files_new_empty_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+        state()->project_path.empty() && state()->generation == generation + 1 && !state()->can_undo &&
+        doc.copy_scene().encode() == Scene{}.encode(),
+        "Empty sculpt opens a clean untitled native scene with fresh node and history state");
+  const auto empty_path = new_copy();
+  hand.click(function_files_tile);
+  hand.click(files_projects_tile);
+  wait([&] { return !files().scanning; });
+  hand.click(new_project);
+  hand.click(files_new_sphere_tile);
+  Document reference;
+  reference.seed();
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+        state()->project_path.empty() && state()->generation == generation + 2 && !state()->can_undo &&
+        doc.copy_scene().encode() == reference.copy_scene().encode(),
+        "Clay sphere matches the standard starter exactly with a fresh project identity");
+  const auto sphere_path = new_copy();
+  check(sphere_path != empty_path && Scene::load(empty_path).encode() == Scene{}.encode() &&
+        std::filesystem::last_write_time(source) == source_time && Scene::load(source).encode() == original,
+        "Independent untitled Saves preserve each other and the previous painted project");
+}
 }
 extern "C" dome::Scene __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
     const dome::RecoveryCandidate &, dome::RecoveryOptions);
@@ -394,7 +502,18 @@ extern "C" dome::LoadedSceneFile __wrap__ZN4dome15load_scene_fileERKNSt10filesys
   wait_for_load_gate();
   return __real__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(path, identity, cancelled);
 }
+extern "C" void __real__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(
+    Volume *, Brush, size_t, const std::function<bool()> &);
+extern "C" void __wrap__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(
+    Volume *volume, Brush brush, size_t budget, const std::function<bool()> &cancelled) {
+  wait_for_load_gate();
+  __real__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(volume, brush, budget, cancelled);
+}
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "--new-project") {
+    mounted_new_project(argv[1]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[2]) == "--projects") {
     mounted_projects(argv[1]);
     return 0;

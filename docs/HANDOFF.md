@@ -13,7 +13,10 @@ Update this current summary at milestones rather than prepending more history.
 ## Immediate milestone — controller trays and spatial nodes
 
 Controller trays and spatial node editing and history are the immediate
-priority before the next live headset test.
+priority before the next live headset test. The next headset candidate
+needs a complete controller workflow from project setup through selection,
+node editing, history and Save. Native and synthetic OpenXR checks gate
+the headset session.
 
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
@@ -191,6 +194,15 @@ The loader uses the native worker and offers **Cancel open** before the new
 document is published. A successful open adopts the selected path, and the
 loaded scene is available in **Nodes** and ordinary Save.
 [Mounted project open evidence](validation/spatial-project-tray-20261209.json)
+
+**Projects → New project** offers **Clay sphere** and **Empty sculpt**.
+Choose a starter and release over it to create a clean untitled project.
+**Save current** preserves any pending edits before the starter choices
+become available. **Cancel** returns to the project list. **Cancel creation**
+keeps the previous scene while the worker is preparing the starter. Open
+**Nodes** to work on the starter object or use **Save project** to write
+its own native file to the user state directory.
+[Mounted project creation evidence](validation/spatial-new-project-20261209.json)
 
 **Functions → Files → Recovery** pages through verified checkpoints. Press
 and release over a card, then choose **Review restore** to confirm the copy.

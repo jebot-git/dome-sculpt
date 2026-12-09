@@ -214,7 +214,7 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
     if (!joint_switch && (view.page != Page::Files ||
-        (!view.files.open_review && (!view.files.can_recover || view.files.importing))))
+        (!view.files.open_review && !view.files.new_review && (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
@@ -500,10 +500,11 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto &files = view.files;
       const bool projects = files.mode == FileMode::Projects;
       if (files.importing) {
-        text(320*unit_, 100*unit_, files.selection, fg, 570*unit_);
+        if (!files.creating_project) text(320*unit_, 100*unit_, files.selection, fg, 570*unit_);
         if (projects) {
           text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
-          tile(asset_tray_cancel_tile, "Cancel open", hovered(files_cancel_work_hit), !s.can_cancel_asset);
+          tile(asset_tray_cancel_tile, files.creating_project ? "Cancel creation" : "Cancel open",
+               hovered(files_cancel_work_hit), !s.can_cancel_asset);
         } else asset_progress(files_cancel_work_hit, files_save_hit);
         return;
       }
@@ -515,6 +516,14 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(asset_tray_cancel_tile, "Cancel", true);
         tile(asset_tray_save_tile, "Open project", hovered(files_confirm_open_hit) ||
              (files.press && files.press->hit == files_confirm_open_hit));
+        return;
+      }
+      if (files.new_review) {
+        text(320*unit_, 61*unit_, "New project", fg);
+        const auto pressed = [&](int hit) { return hovered(hit) || (files.press && files.press->hit == hit); };
+        tile(files_new_sphere_tile, "Clay sphere", pressed(files_new_sphere_hit));
+        tile(files_new_empty_tile, "Empty sculpt", pressed(files_new_empty_hit));
+        tile(asset_tray_cancel_tile, "Cancel", true);
         return;
       }
       const bool exporting = files.mode == FileMode::Export;
@@ -1892,6 +1901,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           files.error + ":" + files.status + ":" + files.apply + ":" + files.save_path + ":" +
           std::to_string(int(files.mode)) + std::to_string(files.scanning) + std::to_string(files.importing) +
           std::to_string(files.can_recover) + std::to_string(files.open_review.has_value()) +
+          std::to_string(files.new_review.has_value()) + std::to_string(files.creating_project) +
           std::to_string(files.can_apply) + ":" + std::to_string(files.page) + ":" + std::to_string(files.pages) +
           ":" + std::to_string(files.press ? files.press->hit : -1) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +

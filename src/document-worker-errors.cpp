@@ -44,7 +44,7 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
   retire_export_locked(job.export_work);
   // Nonallocating bookkeeping happens before any diagnostic/view allocation.
   if(job.generation==state_.generation) {
-    if(job.open_project||job.prepare_mesh||job.uv_mesh||job.restore_recovery||job.scene_operation)state_.asset_busy=false;
+    if(job.project!=ProjectAction::None||job.prepare_mesh||job.uv_mesh||job.restore_recovery||job.scene_operation)state_.asset_busy=false;
     if(job.discover_recovery||job.restore_recovery)state_.recovery_busy=false;
     if(job.uv_mesh&&uv_&&uv_accept_pending_&&uv_session_==job.uv_session){
       uv_accept_pending_=false;invalidate_uv_locked();if(!job.uv_desktop)input_.resume_control(VrParameter::UvEdit);
@@ -54,7 +54,7 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
       restore_weight_view_locked(job.rollback_preview);
       if(job.retopo_session&&job.retopo_session==retopo_session_.load())retopo_accepting_=false;
     }
-    if((job.open_project||job.prepare_mesh||job.uv_mesh||job.restore_recovery)&&asset_work_.load()==job.work)asset_work_.store({});
+    if((job.project!=ProjectAction::None||job.prepare_mesh||job.uv_mesh||job.restore_recovery)&&asset_work_.load()==job.work)asset_work_.store({});
   }
   worker_notices_[1]=std::move(notice);retry_worker_notices_locked();
 }
