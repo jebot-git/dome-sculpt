@@ -4933,6 +4933,13 @@ preserve the source, publish a named history entry, and support cancellation
 and ordered native Save. Accepted results can open directly in Nodes.
 [Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
 
+**Nodes → Remesh** uses the same worker and settings for the active mesh.
+Back restores the card and group scope. Apply keeps the card for in-place
+resolution or focuses the derived mesh on its actual graph page. If the tray
+was closed, only its own accepted worker result can change the return card.
+Cancel leaves the staged dimension intact and retires its dependent Save.
+[Nodes remesh evidence](validation/spatial-node-remesh-20261209.json)
+
 Functions also mounts the native plane-cut draft. It exposes tracked hand
 placement, side and cap options, the shared parameter editors, local
 history, and guarded Apply and Discard. Cancelled work leaves the draft

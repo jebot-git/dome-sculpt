@@ -1106,6 +1106,7 @@ private:
   void update_spatial_rig_fit_locked();
   void update_spatial_remesh_locked();
   void apply_spatial_remesh_locked();
+  void finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void update_spatial_procedural_locked();
   void apply_spatial_procedural_locked();
   VrControlState remesh_control_locked(VrParameter) const;

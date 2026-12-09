@@ -15,7 +15,7 @@ Update this current summary at milestones rather than prepending more history.
 The immediate priority is the controller-mounted workflow from project setup
 through selection, spatial node editing, History, and Save. Finish integrating
 it and validate it in native and synthetic OpenXR before the next live headset
-test. The latest Arc Release sweep passed all 108 selected
+test. The broader Arc Release sweep passed all 108 selected
 checks, including 36 synthetic OpenXR cases, after serial retries of the
 remesh and Plane Cut Save tests. Both Intel GPUs saved byte-identical
 projects for the retopology and weight-paint workflows. Physical headset
@@ -188,6 +188,14 @@ original hidden in the scene. The tray exposes **Cancel work** and
 saved, or serve as the source for another remesh. Undo and Redo use the
 normal document history and restore selection with each derived result.
 [Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
+
+**Nodes → Remesh** opens those settings on the active editable mesh. Back
+returns to the same card and group scope. In-place resolution keeps the
+original card, and a derived remesh focuses its result on the correct page
+in the group. If Apply finishes with the tray closed, reopening it focuses
+the result.
+Cancel work keeps the staged settings and cancels any Save queued for that job.
+[Nodes remesh evidence](validation/spatial-node-remesh-20261209.json)
 
 **Functions → Plane cut** opens the native cut draft. Choose **Place with
 hand**, then point away from the tray and squeeze that hand's trigger to

@@ -108,8 +108,12 @@ struct Controller {
 
 void verify(const std::filesystem::path &directory) {
   std::filesystem::create_directories(directory);
-  const auto original = fixture();
+  auto original = fixture();
   const auto painted = original.active().id, sculpt = original.objects()[1].id;
+  const auto guides = original.add_group("Painted guides");
+  original.object(painted).group = guides;
+  for (size_t i = 1; i < graph_page_size; ++i) original.add_group("Guide parts " + std::to_string(i), {}, guides);
+  const auto sculpt_group = original.object(sculpt).group;
   const auto project = directory / "remesh.dsculpt";
   original.save(project);
   Document document;
@@ -125,9 +129,35 @@ void verify(const std::filesystem::path &directory) {
     input.click(view().page == Page::Remesh ? remesh_back_tile : tab(size_t(Page::Functions)));
     input.click(remesh_entry_tile);
   };
-  input.mount(); enter();
-  check(view().page == Page::Remesh && !tray().enabled[0] && tray().enabled[1] && tray().enabled[2],
-        "Functions opens remeshing with the two derived modes eligible for the selected mesh");
+  const auto focus = [&](NodeKey key) {
+    const auto graph = view().graph;
+    const auto card = std::ranges::find(graph.nodes, key, &Node::key);
+    if (card == graph.nodes.end()) throw std::runtime_error("Expected a visible mesh card");
+    input.click(node_tile(graph, *card));
+  };
+  const auto focus_grouped_mesh = [&](uint64_t object) {
+    input.click(graph_control(ShowParent));
+    check(!view().graph.can_remesh, "A group card cannot remesh its active mesh through Nodes");
+    input.click(graph_control(ShowChildren));
+    focus({object, false});
+    input.click(graph_control(RotateMode));
+  };
+  const auto on_node = [&](uint64_t object, uint64_t group, size_t page) {
+    const auto current = view();
+    return current.page == Page::Nodes && current.graph.selected == NodeKey{object, false} &&
+        current.graph.children_of == group && current.graph.page == page && current.graph.transform_mode == TransformMode::Rotate;
+  };
+  input.mount(); input.click(tab(size_t(Page::Nodes))); focus_grouped_mesh(painted);
+  check(on_node(painted, guides, 0) && view().graph.can_remesh, "Nodes offers Remesh on the active painted guide card");
+  input.click(node_remesh_tile);
+  check(view().page == Page::Remesh && tray().back == Page::Nodes && !tray().enabled[0] && tray().enabled[1] && tray().enabled[2],
+        "Nodes opens the same two eligible derived remesh modes for the painted mesh");
+  input.click(remesh_back_tile);
+  check(on_node(painted, guides, 0), "The settings tray returns to the original graph card and transform mode");
+  input.click(node_remesh_tile);
+  input.click(close_tab); input.mount();
+  check(on_node(painted, guides, 0), "Closing the settings tray restores its originating Nodes page on the next mount");
+  input.click(node_remesh_tile);
   input.click(remesh_mode_tile(2));
   input.dimension(45);
   check(std::abs(tray().dimension.value[0] - 45) < .001f && document.copy_scene().encode() == original.encode(),
@@ -136,17 +166,26 @@ void verify(const std::filesystem::path &directory) {
   input.aim(remesh_slider_tile); input.trigger(0);
   check(!document.asset_status().cancellable && document.copy_scene().encode() == original.encode(),
         "Releasing Apply away from its button never queues remeshing");
+  const auto cancelled_path = directory / "cancelled.dsculpt";
+  std::future<void> cancelled_save;
   {
     HoldTriangle gated;
     input.click(remesh_apply_tile);
     gated.wait();
     check(tray().busy && document.frame().state->can_cancel_asset && document.copy_scene().encode() == original.encode(),
           "The real worker keeps the accepted scene intact while the tray exposes Cancel");
+    input.click(asset_tray_save_tile);
+    cancelled_save = document.save_async(cancelled_path);
     input.click(asset_tray_cancel_tile);
     check(document.asset_status().cancelling, "Cancel reaches the exact mounted remesh job");
   }
   check(document.wait_asset() && !tray().busy && document.copy_scene().encode() == original.encode(),
         "Cancellation returns to the staged settings without publishing an edit");
+  bool save_cancelled = false;
+  try { cancelled_save.get(); } catch (const std::exception &) { save_cancelled = true; }
+  check(save_cancelled && !std::filesystem::exists(cancelled_path) && Scene::load(project).encode() == original.encode() &&
+        tray().back == Page::Nodes && std::abs(tray().dimension.value[0] - 45) < .001f,
+        "Cancel retires the ordered Save and keeps the originating card and staged settings for retry");
   std::future<void> save;
   {
     HoldTriangle gated;
@@ -160,19 +199,35 @@ void verify(const std::filesystem::path &directory) {
         "An accepted triangle result and its ordered Save complete");
   const auto triangle = document.copy_scene();
   const auto result = triangle.active().id;
-  check(tray().result == result && result != painted && triangle.active().mesh_active &&
+  check(result != painted && triangle.active().mesh_active && triangle.active().group == guides &&
         !triangle.object(painted).visible && triangle.object(painted).painted->encode() == original.object(painted).painted->encode() &&
         triangle.active().painted->layers().back().name == "Editable ink" && Scene::load(project).encode() == triangle.encode(),
         "The remesh returns a painted result, preserves the hidden source and saves the accepted scene");
-  input.click(remesh_result_nodes_tile);
-  check(view().page == Page::Nodes && view().graph.selected == NodeKey{result, false},
-        "Scene nodes opens with the derived mesh in focus");
+  check(on_node(result, guides, 1), "Apply focuses the derived mesh on its actual second page in the guide group");
   check(document.undo() && document.copy_scene().encode() == original.encode() && selected() == pair &&
         document.redo() && document.copy_scene().encode() == triangle.encode() && selected() == std::vector<uint64_t>{result},
         "Triangle remesh is one named edit and Undo and Redo restore its selections");
 
+  check(document.undo(), "The guide returns for a second remesh");
+  focus_grouped_mesh(painted);
+  input.click(node_remesh_tile);
+  input.click(remesh_mode_tile(2)); input.dimension(45);
+  {
+    HoldTriangle gated;
+    input.click(remesh_apply_tile);
+    gated.wait();
+    input.click(close_tab);
+    check(!document.frame().state->workspace, "The controller can close the tray during the accepted remesh job");
+  }
+  check(document.wait_asset() && document.copy_scene().encode() == triangle.encode(),
+        "The remesh completes with the tray closed and publishes the same accepted patch");
+  input.mount();
+  check(on_node(result, guides, 1), "Reopening after Apply focuses the accepted patch in the original group");
+
+  input.click(close_tab);
   document.select_objects(std::array{sculpt}, ObjectSelection::Replace);
-  enter();
+  input.mount(); focus_grouped_mesh(sculpt);
+  input.click(node_remesh_tile);
   const auto original_sculpt = document.copy_scene();
   check(tray().dimension.parameter == VrParameter::SculptResolution && std::abs(tray().dimension.value[0]-52.5f) < .001f &&
         !tray().can_apply, "The scaled sculpt shows its world resolution and disables unchanged Apply");
@@ -191,8 +246,8 @@ void verify(const std::filesystem::path &directory) {
   const auto finer = document.copy_scene();
   check(finer.active().id == sculpt && finer.objects().size() == prior.objects().size() &&
         std::abs(finer.active().volume->voxel_size() - .03f) < 1e-6f &&
-        finer.active().volume->mask_sample({}) > .29f && tray().result == sculpt,
-        "The sculpt keeps its identity and world placement while resampling the protected field");
+        finer.active().volume->mask_sample({}) > .29f && on_node(sculpt, sculpt_group, 0),
+        "The sculpt retains its identity, placement and scoped node card while resampling the protected field");
   check(document.undo() && document.copy_scene().encode() == prior.encode() &&
         document.redo() && document.copy_scene().encode() == finer.encode(),
         "Resolution Undo and Redo preserve the full sculpt and its paint references");
@@ -205,7 +260,7 @@ void verify(const std::filesystem::path &directory) {
   const auto voxel = document.copy_scene();
   check(tray().result == voxel.active().id && !voxel.active().mesh_active && !voxel.active().volume->voxels().empty() &&
         !voxel.object(sculpt).visible && voxel.object(sculpt).volume->encode() == finer.object(sculpt).volume->encode(),
-        "The voxel result retains the original sculpt and protection archive intact");
+        "The Functions voxel result retains the original sculpt and protection archive intact");
   input.click(remesh_result_again_tile);
   check(view().page == Page::Remesh && !tray().result && tray().available && tray().object == voxel.active().name,
         "Use as source starts a fresh draft on the accepted voxel result");

@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f43e3a9282d232be4639a26902ac019063e0d637",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "0cd212c3cd033ba29f86078fda749a6b1e73f76f191ea34ac9fdb9bfc9db2adc",
+  "native": {
+    "test": "spatial-remesh-tray",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 30,
+    "coverage": "Open from a grouped painted card. Back and close restore its browsing scope and transform mode. Off-button release leaves the project exact. Cancel invalidates the dependent Save while preserving the ordered source and staged dimensions. Retry commits a GPU remesh, queues Save and focuses the derived mesh on page two in the original group. Document Undo and Redo preserve the original paint and selections. After a second accepted job finishes with the tray closed, reopening focuses the derived card in the same scope. In-place sculpt resolution keeps the existing scoped card and mask. Functions still supports voxel remesh and Use as source.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 30,
+      "instrumented_sources": ["src/document.cpp", "src/document-assets.cpp", "src/document-nodes.cpp", "src/document-polygon.cpp", "src/document-sculpt.cpp", "src/document-worker-errors.cpp", "src/document-transaction.cpp", "src/document-workspace.cpp", "tests/spatial-remesh-tray.cpp"],
+      "leak_suppression": "16 process-exit allocations totaling 545236 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-remesh-tray-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "script_frames": 84,
+    "coverage": "Open Remesh directly from Nodes, stage an edge length, release away from Apply and then confirm with a new press. Wait for mesh-editing controls on the result card in the restored Nodes tray. Verify the History drawer changes on Undo and returns to the accepted state on Redo in both eyes. Save from the controller and verify the result card is still focused. Reopen the accepted project and verify the hidden painted guide, original sculpt, editable ink, grouping, and derived mesh selection.",
+    "devices": [
+      {"renderer": "Intel Arc A770", "frames_ended": 492, "stereo_submissions": 479, "balanced_image_cycles": 958, "fixture_wait_frames": 408},
+      {"renderer": "Intel UHD 770", "frames_ended": 437, "stereo_submissions": 424, "balanced_image_cycles": 848, "fixture_wait_frames": 353}
+    ],
+    "saved_project_sha256_both_devices": "0f6a4379afe92a0395dfe9f4a01b23fd59c1059d7fcf22cbb4d66d7391386df2",
+    "baseline_countercheck": "The preceding Release on Intel UHD 770 kept both original objects and failed the derived-mesh archive assertion."
+  },
+  "release_regressions_passed": {"arc_a770": 77, "uhd_770": 11},
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for the Nodes remesh and return workflow"]
+}

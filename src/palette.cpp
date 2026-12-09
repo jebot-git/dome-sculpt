@@ -309,7 +309,7 @@ void SpatialPalette::raster(const EditorState &s) {
       for (size_t i = 0; i < tabs.size(); ++i)
         tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
              ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
-             (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
+             (view.page == Page::Remesh && i == size_t(view.remesh.back)) ||
              (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
              ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
              view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
@@ -477,7 +477,7 @@ void SpatialPalette::raster(const EditorState &s) {
         asset_progress(remesh_cancel_work_hit, remesh_save_hit);
         return;
       }
-      tile(remesh_back_tile, "Functions", hovered(remesh_back_hit));
+      tile(remesh_back_tile, tray.back == Page::Nodes ? "Scene nodes" : "Functions", hovered(remesh_back_hit));
       if (tray.result) {
         tile(remesh_result_nodes_tile, "Scene nodes", hovered(remesh_result_nodes_hit));
         tile(remesh_result_again_tile, "Use as source", hovered(remesh_result_again_hit), !tray.available);
@@ -988,8 +988,11 @@ void SpatialPalette::raster(const EditorState &s) {
     case Page::Nodes: {
       const auto &graph = view.graph;
       if (!graph.link) {
-        tile(graph_control(SelectObjects), "Select objects", graph.selecting || hovered(first_slot + SelectObjects),
+        tile(graph_control(graph, SelectObjects), graph.can_remesh ? "Select" : "Select objects",
+             graph.selecting || hovered(first_slot + SelectObjects),
              graph.drag.has_value());
+        if (graph.can_remesh)
+          tile(node_remesh_tile, "Remesh", hovered(remesh_entry_hit));
         if (graph.selecting && graph.selection_count)
           tile(graph_control(ClearObjects), "Clear selection", hovered(first_slot + ClearObjects), graph.drag.has_value());
         if (graph.can_add_sculpt)
@@ -2188,7 +2191,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
           ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
-          ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize);
+          ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
+          ":" + std::to_string(graph.can_remesh);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

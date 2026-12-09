@@ -50,6 +50,14 @@ size_t node_page(const Scene &scene, NodeKey key) {
   return (scene.groups().size() + size_t(at - scene.objects().begin())) / graph_page_size;
 }
 
+size_t object_node_page(const Scene &scene, const SculptObject &object, std::optional<uint64_t> scope) {
+  if (scope != object.group) return node_page(scene, {object.id, false});
+  const auto at = std::ranges::find(scene.objects(), object.id, &SculptObject::id);
+  const auto index = std::ranges::count(scene.groups(), object.group, &SceneGroup::parent) +
+                     std::ranges::count(scene.objects().begin(), at, object.group, &SculptObject::group);
+  return size_t(index) / graph_page_size;
+}
+
 uint64_t parent_of(const Scene &scene, NodeKey key) {
   return key.group ? scene.group(key.id).parent : scene.object(key.id).group;
 }
@@ -352,8 +360,7 @@ void Document::update_spatial_nodes_locked() {
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
-  const bool active_card = !graph.selecting && !graph.link && !graph.drag && !graph.move &&
-      pick == NodeKey{scene_.active().id, false} && spatial_workspace_ready_locked() &&
+  const bool active_card = active_node_card(graph, scene_.active().id) && spatial_workspace_ready_locked() &&
       object_editable_locked(pick.id);
   graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
   graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
@@ -550,14 +557,31 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   if (!view.node_actions.selection.empty()) view.node_actions.selection = state_.selected_objects;
   view.graph.selected = active;
   if (return_to_nodes) view.page = Page::Nodes;
-  if (view.graph.children_of == object.group) {
-    const auto at = std::ranges::find(scene_.objects(), object.id, &SculptObject::id);
-    const auto index = std::ranges::count(scene_.groups(), object.group, &SceneGroup::parent) +
-                       std::ranges::count(scene_.objects().begin(), at, object.group, &SculptObject::group);
-    view.graph.page = size_t(index) / graph_page_size;
-  } else {
-    view.graph.children_of.reset();
-    view.graph.page = node_page(scene_, active);
+  if (view.graph.children_of != object.group) view.graph.children_of.reset();
+  view.graph.page = object_node_page(scene_, object, view.graph.children_of);
+}
+
+void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {
+  const auto &active = scene_.active();
+  if (auto &view = state_.workspace; view && view->page == Page::Remesh && view->remesh.work.lock() == work) {
+    if (view->remesh.back == Page::Nodes) {
+      if (active.id == previous) view->page = Page::Nodes;
+      else finish_spatial_node_operation_locked(true);
+      view->remesh = {};
+      state_.workspace_release = true;
+    } else {
+      view->remesh.result = active.id;
+      view->remesh.source = {};
+    }
+  } else if (auto &location = state_.workspace_location; location && location->generation == state_.generation &&
+             location->active_object == previous && location->remesh_work.lock() == work) {
+    location->remesh_work.reset();
+    if (active.id != previous) {
+      location->active_object = active.id;
+      location->node = NodeKey{active.id, false};
+      if (location->children_of != active.group) location->children_of.reset();
+      location->graph_page = object_node_page(scene_, active, location->children_of);
+    }
   }
 }
 

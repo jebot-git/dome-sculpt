@@ -121,8 +121,12 @@ struct NodeGraph {
   bool affine = false;
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
-  bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false;
+  bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false, can_remesh = false;
 };
+
+inline bool active_node_card(const NodeGraph &graph, uint64_t active) {
+  return !graph.selecting && !graph.link && !graph.drag && !graph.move && graph.selected == NodeKey{active, false};
+}
 
 struct ToolControl {
   const char *label = nullptr;
@@ -355,6 +359,7 @@ struct RemeshPress {
 struct RemeshTray {
   std::array<uint64_t, 4> source{};
   std::array<bool, remesh_modes.size()> enabled{};
+  Page back = Page::Functions;
   std::string object, error;
   VrControlState dimension;
   size_t mode = 0;
@@ -613,6 +618,7 @@ struct TrayLocation {
   uint64_t branch;
   TransformMode transform_mode;
   bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
+  std::weak_ptr<const AssetWork> remesh_work;
 };
 
 struct Resume {
@@ -843,6 +849,7 @@ inline constexpr int fit_mode_hit = first_slot + 8, fit_back_hit = fit_mode_hit 
                      fit_next_hit = fit_previous_hit + 1, fit_cancel_work_hit = fit_next_hit + 1,
                      fit_save_hit = fit_cancel_work_hit + 1, fit_first_row = fit_save_hit + 1;
 inline constexpr Tile remesh_entry_tile{.49f, .03f, .31f, .09f};
+inline constexpr Tile node_remesh_tile{.204f, .123f, .126f, .044f};
 inline constexpr Tile remesh_back_tile = remesh_entry_tile;
 inline constexpr Tile remesh_mode_tile(size_t i) { return {.03f + float(i) * .32f, .355f, .30f, .09f}; }
 inline constexpr Tile remesh_decrease_tile{.03f, .60f, .145f, .091f}, remesh_increase_tile{.825f, .60f, .145f, .091f};
@@ -979,6 +986,7 @@ inline constexpr Tile graph_control(int action) {
 }
 
 inline constexpr Tile graph_control(const NodeGraph &graph, int action) {
+  if (action == SelectObjects && graph.can_remesh) return {.03f, .123f, .165f, .044f};
   if (action == AddSculpt && graph.can_edit_polygons) return {.35f, .123f, .162f, .044f};
   return graph_control(action);
 }
@@ -1132,7 +1140,8 @@ inline int hit(const View &view, float u, float v) {
       (page == Page::Joints && view.object_nodes.editable && joint_fit_tile.contains(u, v)))) return fit_entry_hit;
   if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
-  if (view.remesh.available && page == Page::Functions && remesh_entry_tile.contains(u, v)) return remesh_entry_hit;
+  if ((page == Page::Functions && view.remesh.available && remesh_entry_tile.contains(u, v)) ||
+      (page == Page::Nodes && view.graph.can_remesh && node_remesh_tile.contains(u, v))) return remesh_entry_hit;
   if (view.cut_available && page == Page::Functions && function_cut_tile.contains(u, v)) return cut_entry_hit;
   if (view.procedural.available && ((page == Page::Functions && function_procedural_tile.contains(u, v)) ||
       (page == Page::Layers && view.object_nodes.editable && layer_procedural_tile.contains(u, v))))

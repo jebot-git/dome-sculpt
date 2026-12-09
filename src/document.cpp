@@ -5086,11 +5086,7 @@ void Document::file_loop() {
             state_.workspace->sculpt_creation = {};
             finish_spatial_node_operation_locked(true);
           }
-          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Remesh &&
-              job->work && state_.workspace->remesh.work.lock() == job->work) {
-            state_.workspace->remesh.result = scene_.active().id;
-            state_.workspace->remesh.source = {};
-          }
+          if (job->work) finish_spatial_remesh_locked(job->work, job->object);
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Procedural &&
               job->work && state_.workspace->procedural.work.lock() == job->work)
             state_.workspace->procedural.rebase = true;

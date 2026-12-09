@@ -35,7 +35,8 @@ shape_weight = mode == 'shape-weight'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
-remesh_tray = mode == 'remesh-tray'
+node_remesh = mode == 'node-remesh-tray'
+remesh_tray = mode == 'remesh-tray' or node_remesh
 cut_tray = mode == 'cut-tray'
 detail_tray = mode == 'detail-tray'
 recovery_tray = mode == 'recovery-tray'
@@ -76,6 +77,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
+               '--remesh-tray-fixture' if node_remesh else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
@@ -103,7 +105,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools else frames), '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh else frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -504,6 +506,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     elif remesh_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
+        assert len(after['objects']) == 3, 'The saved remesh should contain one derived mesh and both original objects'
         painted, sculpt, result = after['objects']
         # A polygon archive adds null slots to the existing objects.
         def authored(obj):
@@ -570,14 +573,16 @@ state = json.loads(report.read_text())
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
-wait_frames = state.get('retopo_tray_wait_frames', 0)
+wait_frames = state.get('retopo_tray_wait_frames', 0) + state.get('node_remesh_wait_frames', 0)
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
 assert state['frames_ended'] == physical_frames
 assert state['stereo_submissions'] == physical_frames - frames // 7 - 1
 assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
-if remesh_tray:
+if node_remesh:
+    assert state['node_remesh_result_ready'] and state['node_remesh_save_ready']
+elif remesh_tray:
     assert state['remesh_tray_ordered_save_ready']
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
@@ -606,6 +611,7 @@ samples = {
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
+    'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
@@ -705,6 +711,12 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['24'][eye]['hash'] != images['26'][eye]['hash'], (eye, images)
         assert images['36'][eye]['hash'] == images['41'][eye]['hash'], (eye, images)
+    elif node_remesh:
+        frames_to_compare = (6, 13, 18, 20, 24, 62, 65, 67, 74)
+        images = state['workspace_images']
+        applied, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('65', '67', '69'))
+        assert applied == redone != undone, 'Undo and Redo must update the document History drawer'
+        assert images['62'][eye]['backing_pixels'] == images['82'][eye]['backing_pixels'], 'Save must preserve the result card'
     elif remesh_tray:
         frames_to_compare = (6, 13, 18, 20, 24, 64, 71)
     elif cut_tray:

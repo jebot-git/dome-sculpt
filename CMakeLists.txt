@@ -2733,6 +2733,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-spatial-remesh-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-remesh-tray-xr remesh-tray)
   set_tests_properties(spatial-remesh-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-node-remesh-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-spatial-remesh-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-remesh-tray-xr node-remesh-tray)
+  set_tests_properties(spatial-node-remesh-tray-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-cut-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

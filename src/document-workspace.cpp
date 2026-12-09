@@ -36,7 +36,8 @@ spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
   case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: return Page::Nodes;
   case Page::Expressions: return view.expressions.back == Page::Shapes ? Page::Shapes : Page::Nodes;
   case Page::Files: return view.files.back == Page::Avatar ? Page::Nodes : Page::Functions;
-  case Page::Recovery: case Page::Creator: case Page::Remesh: return Page::Functions;
+  case Page::Recovery: case Page::Creator: return Page::Functions;
+  case Page::Remesh: return view.remesh.back;
   case Page::Bake: return view.bake.back;
   case Page::Skin: return view.skin.back;
   case Page::RigFit: return view.fit.back;
@@ -363,12 +364,14 @@ void Document::update_spatial_functions_locked() {
 void Document::update_spatial_remesh_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
-  if (view.page != Page::Functions && view.page != Page::Remesh) return;
+  const bool nodes = view.page == Page::Nodes;
+  if (view.page != Page::Functions && view.page != Page::Remesh && !nodes) return;
   auto &tray = view.remesh;
   const auto work = tray.work.lock();
   tray.busy = state_.asset_busy && work && work == asset_work_.load();
   if (tray.busy) return;
-  const bool ready = view.draft.kind == Draft::None && spatial_workspace_ready_locked();
+  const bool ready = view.draft.kind == Draft::None && spatial_workspace_ready_locked() &&
+      (!nodes || active_node_card(view.graph, scene_.active().id));
   const bool isolated = state_.isolate_held && state_.held_object;
   for (size_t i = 0; i < remesh_modes.size(); ++i) {
     const auto parameter = remesh_modes[i].parameter;
@@ -377,7 +380,8 @@ void Document::update_spatial_remesh_locked() {
   }
   const auto first = std::ranges::find(tray.enabled, true);
   tray.available = first != tray.enabled.end();
-  if (view.page == Page::Functions) return;
+  if (nodes) view.graph.can_remesh = tray.available;
+  if (view.page != Page::Remesh) return;
   const auto source = spatial_workspace_source_locked();
   if (tray.result && !tray.source[0]) tray.source = source;
   if (tray.source != source) {
@@ -1707,7 +1711,9 @@ void Document::dismiss_spatial_workspace_locked() {
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
-    .topology_return_to_nodes = view.topology_return_to_nodes
+    .topology_return_to_nodes = view.topology_return_to_nodes,
+    .remesh_work = view.page == Page::Remesh && view.remesh.back == Page::Nodes && view.remesh.busy
+        ? view.remesh.work : std::weak_ptr<const AssetWork>{}
   };
   close_spatial_workspace_locked();
   state_.workspace_location = location;
@@ -2592,6 +2598,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page::NodeActions;
   } else if (action == remesh_entry_hit) {
     view->remesh = {};
+    view->remesh.back = view->page;
     view->page = Page::Remesh;
   } else if (action == cut_entry_hit) {
     if (command_enabled_locked(SpatialCommand::CutBegin)) begin_cut_locked(true);
@@ -2693,10 +2700,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (tray.busy) {
         if (action == remesh_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
         if (action == remesh_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
-      } else if (action == remesh_back_hit) view->page = Page::Functions;
+      } else if (action == remesh_back_hit) view->page = tray.back;
       else if (action == remesh_result_nodes_hit) {
-        view->graph.selected.reset();
-        view->page = Page::Nodes;
+        finish_spatial_node_operation_locked(true);
       } else if (action == remesh_result_again_hit) {
         tray.result = 0;
         tray.dimension = {};
