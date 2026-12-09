@@ -339,8 +339,15 @@ background scene worker as deletion. The layer tray stays mounted while the
 GPU prepares the field and offers **Cancel work** or **Save when ready**.
 The last accepted geometry stays visible during the operation. History gives
 visibility and strength their own labels and restores their exact fields.
-The continuous opacity slider still previews synchronously.
 [Layer worker evidence](validation/spatial-layer-worker-20261209.json)
+
+The sculpt opacity slider sends the newest pending value to the mesh worker.
+The controller can keep moving while the GPU recomposes a detached field.
+The viewport shows the newest completed preview for that slider session.
+Cancel or tracking loss restores the accepted surface and retires outstanding
+previews. **Apply** returns to the same layer card and queues one named
+strength edit. **Save when ready** writes the accepted field.
+[Live opacity evidence](validation/spatial-opacity-preview-20261209.json)
 
 **Nodes → Materials** lists the selected mesh's native material fields with
 shader model, texture resolution and the selected field's triangle count.

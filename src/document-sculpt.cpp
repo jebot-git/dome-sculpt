@@ -85,7 +85,8 @@ void Document::sculpt_mask_invert(AssetSource expected) {
   std::lock_guard lock(model_mutex_); queue_sculpt_mask_locked({},expected);
 }
 
-void Document::queue_sculpt_layer_change_locked(SpatialCommand command, uint64_t id, AssetSource expected) {
+void Document::queue_sculpt_layer_change_locked(SpatialCommand command, uint64_t id, AssetSource expected,
+                                                std::optional<float> strength) {
   using spatial_workspace::Edit;
   using spatial_workspace::Page;
   const auto object = scene_.active().id;
@@ -99,7 +100,7 @@ void Document::queue_sculpt_layer_change_locked(SpatialCommand command, uint64_t
   work->scene_edit = deleting ? Edit::DeleteLayer : toggling ? Edit::SculptLayerVisibility : Edit::SculptLayerStrength;
   const bool visible = toggling ? !layer->visible : layer->visible;
   const float opacity = command == SpatialCommand::SculptOpacity
-      ? (layer->opacity >= 1 ? .25f : std::min(1.f, layer->opacity + .25f)) : layer->opacity;
+      ? strength.value_or(layer->opacity >= 1 ? .25f : std::min(1.f, layer->opacity + .25f)) : layer->opacity;
   if (state_.workspace && state_.workspace->page == Page::Layers &&
       state_.workspace->object_nodes.object == object) {
     auto &nodes = state_.workspace->object_nodes;

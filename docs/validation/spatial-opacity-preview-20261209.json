@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "d772f386660c36ad4d1fca7cc637d7e1d5965781",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native_controller": {
+    "test": "spatial-layer-nodes",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 59,
+    "coverage": "Hold computation of one preview, then change opacity again using controller input. Verify the newest requested value reaches the rendered field with no authoritative revision or scene change. Cancel restores the same surface owner. Losing tracking fences an in-flight preview. Hold Apply to check mounted Save and verify the accepted field equals the previously visible draft. Save invoked while the control is open drains the accepted edit, and Undo restores the original field."
+  },
+  "sanitizers": {
+    "device": "Intel UHD 770",
+    "tools": ["ASan", "UBSan"],
+    "instrumented_sources": ["src/document.cpp", "src/document-sculpt.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "checks": 59,
+    "lsan_suppression": "Existing oneAPI Level Zero adapter shutdown allocations, 416 bytes"
+  },
+  "release_regression_Arc_A770": {
+    "passed": 68,
+    "synthetic_openxr_passed": 15,
+    "coverage": "Controller trays, nodes, selection, History, native project operations, sculpt transactions and the accelerated layer paths."
+  },
+  "synthetic_openxr": {
+    "test": "spatial-layer-opacity-openxr",
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "frames_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "acquires_waits_releases_each": 142,
+    "coverage": "In each eye, the live preview silhouette differs from the original, Cancel restores the original mask exactly, and Apply matches the preview mask exactly. The saved field has zero strength on the selected layer with its samples retained. Other objects remain exact.",
+    "saved_project_sha256": "f572e90c7f72beac8ce5dc199d20e292afe78aa8344c57105e9496347c939537",
+    "physical_headset": false
+  }
+}

@@ -112,12 +112,17 @@ struct VrmGazePreview {
   VrmGazeViewer viewer;
   ob::Vec3 target;
 };
+struct SculptLayerPreview {
+  uint64_t session = 0, layer = 0;
+  float opacity = 1;
+};
 struct EditorState {
   uint64_t revision = 1, generation = 1, input_epoch = 1;
   bool dirty = false, stroking = false, menu = false;
   bool native_pending = false, native_accepting = false;
   uint64_t native_gesture = 0;
   size_t native_samples = 0;
+  std::shared_ptr<const SculptLayerPreview> sculpt_layer_preview;
   uint64_t active_object = 1;
   std::vector<ObjectInfo> objects;
   Tool tool = Tool::Clay;
@@ -295,6 +300,7 @@ struct MeshSnapshot {
   size_t weight_samples = 0;
   uint64_t native_gesture = 0;
   size_t native_samples = 0;
+  std::shared_ptr<const SculptLayerPreview> sculpt_layer_preview;
   std::shared_ptr<const MaterialSurfaceQuery> picking;
   std::vector<std::array<float,4>> tangents;
   SculptMeshingStats sculpt_meshing;
@@ -646,6 +652,7 @@ private:
   bool control_changed_ = false;
   uint64_t control_object_ = 0;
   AssetSource control_source_{};
+  uint64_t next_sculpt_layer_preview_ = 0;
   uint64_t rig_object_ = 0;
   size_t control_rig_index_ = 0;
   bool weight_stroking_ = false;
@@ -917,10 +924,13 @@ private:
     VrmVisibilityMode vrm_visibility = VrmVisibilityMode::Authored;
     uint64_t vrm_visibility_instance = 0;
     std::optional<VrmGazePreview> vrm_gaze;
+    std::shared_ptr<const SculptLayerPreview> sculpt_layer_preview;
   };
   mutable std::mutex mesh_mutex_;
   mutable std::condition_variable mesh_changed_;
   std::optional<MeshJob> pending_mesh_;
+  std::optional<MeshJob> pending_sculpt_layer_mesh_;
+  std::atomic<std::shared_ptr<const MeshSnapshot>> sculpt_layer_mesh_;
   mutable std::mutex input_mutex_;
   mutable std::condition_variable input_changed_;
   std::deque<std::pair<uint64_t, SpatialFrame>> inputs_;
@@ -1155,7 +1165,7 @@ private:
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});
-  void queue_sculpt_layer_change_locked(SpatialCommand, uint64_t layer, AssetSource);
+  void queue_sculpt_layer_change_locked(SpatialCommand, uint64_t layer, AssetSource, std::optional<float> strength = {});
   bool rig_fit_source_matches_locked() const;
   bool rig_fit_linked_targets_editable_locked(const RigFitView &) const;
   bool rig_fit_command_enabled_locked(SpatialCommand) const;

@@ -1451,8 +1451,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
     const bool avatar_editor = resume->avatar_editor;
     const bool procedural = resume->view->page == Page::Procedural;
+    const bool layer_opacity = resume->parameter == VrParameter::SculptOpacity;
     close_spatial_workspace_locked();
-    if (procedural && control_before_ && procedural_parameter(state_.controls.parameter)) {
+    if (control_before_ && ((procedural && procedural_parameter(state_.controls.parameter)) ||
+        (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity))) {
       finish_control_locked(false);
       input_.cancel();
       state_.workspace_release = true;
@@ -1497,12 +1499,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
-  if (resume && !control_before_ && spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view))) {
+  const bool layer_work = resume && resume->parameter == VrParameter::SculptOpacity && state_.asset_busy &&
+      spatial_workspace_owns_work_locked(asset_work_.load());
+  if (resume && !control_before_ &&
+      (layer_work || spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))) {
     if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
       auto &view = state_.workspace.emplace(*resume->view);
       view.panel = spatial_workspace_panel(frame, view.owner);
       view.hover.fill(-1);
       view.ready.fill(true);
+      if (layer_work) view.object_nodes.edit_work = resume->work;
       resume.reset();
       input_.cancel();
     }

@@ -6,6 +6,7 @@
 #include "dome/native-scene-append.hpp"
 #include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
+#include "../src/sculpt-scene-chunks.hpp"
 #include "../src/spatial-text-grid.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -584,19 +585,89 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        doc.frame().state->workspace->previous_edit == Edit::SelectLayer,
        "Selecting an exact sculpt node commits its native layer as a history entry");
  const auto selected_layer = doc.copy_scene().encode();
- click(object_node_control_tile(Page::Layers, 2));
+ ready();
+ const auto accepted_surface = doc.frame().surface;
+ const auto revision = doc.frame().state->revision;
+ const auto opacity = object_node_control_tile(Page::Layers, 2);
  const auto slider = [&](float u, float v) {
    const auto panel = doc.frame().state->panel;
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(u/640.f-.5f)*.6f,
        (.5f-v/640.f)*.6f,.32f}), panel.orientation, 1};
    input.click(1);
  };
- slider(310, 300); slider(470, 609); input.send();
+ click(opacity);
+ {
+   HoldLayerWorker hold(LayerWork::Properties);
+   slider(205, 300);
+   hold.wait_for_worker();
+   slider(310, 300);
+   const auto state = doc.frame().state;
+   check(state->sculpt_layer_preview && std::abs(state->sculpt_layer_preview->opacity - .5f) < 1e-5f &&
+         state->revision == revision && doc.copy_scene().encode() == selected_layer &&
+         doc.frame().surface == accepted_surface,
+         "The controller can change the requested opacity while recomposition is still running");
+ }
+ check(doc.wait_mesh(), "The latest requested opacity produces an immutable preview");
+ const auto preview = doc.frame();
+ const auto volume = [&](const std::shared_ptr<const MeshSnapshot> &surface) {
+   const auto *object = surface->sculpt_chunks->find(sculpt);
+   return object->geometry->source_owner();
+ };
+ check(preview.surface->sculpt_layer_preview == preview.state->sculpt_layer_preview &&
+       volume(preview.surface)->voxels() != volume(accepted_surface)->voxels() &&
+       doc.copy_scene().encode() == selected_layer, "Live opacity changes the rendered field without editing the accepted scene");
+ slider(170, 609); input.send();
+ check(doc.frame().surface == accepted_surface && doc.copy_scene().encode() == selected_layer &&
+       doc.frame().state->workspace && layers().active == wanted && doc.frame().state->revision == revision,
+       "Cancel restores the exact surface, active layer and revision");
+
+ click(opacity);
+ {
+   HoldLayerWorker hold(LayerWork::Properties);
+   slider(205, 300);
+   hold.wait_for_worker();
+   input.f.hands[0].tracked.valid = false; input.send();
+   check(!doc.frame().state->sculpt_layer_preview && doc.frame().surface == accepted_surface &&
+         doc.copy_scene().encode() == selected_layer, "Tracking loss cancels an outstanding opacity preview");
+ }
+ input.f.hands[0].tracked.valid = true; input.send(); input.send();
+ mount(); click(tab(4)); click(layers_tab);
+ check(doc.frame().surface == accepted_surface && layers().active == wanted,
+       "Retired opacity work cannot appear after returning to the layer tray");
+
+ click(opacity);
+ slider(310, 300);
+ check(doc.wait_mesh(), "Opacity preview is ready before Apply");
+ {
+   HoldLayerWorker hold(LayerWork::Properties);
+   slider(470, 609); input.send();
+   hold.wait_for_worker();
+   check(layers().edit_busy && doc.copy_scene().encode() == selected_layer,
+         "Apply returns to a responsive tray while the strength change is prepared");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "Mounted Save waits for the accepted strength change");
+ }
+ ready();
+ wait_saved();
+ const auto saved_opacity = doc.copy_scene().encode();
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Layers &&
-       layers().page == 1 && layers().active == wanted && std::abs(layers().nodes[1].value - .5f) < 1e-5f,
-       "A live sculpt opacity preview and Apply return to the same layer card");
+       layers().page == 1 && layers().active == wanted && std::abs(layers().nodes[1].value - .5f) < 1e-5f &&
+       doc.frame().state->workspace->previous_edit == Edit::SculptLayerStrength &&
+       doc.copy_volume().voxels() == volume(preview.surface)->voxels() &&
+       Scene::load(project).encode() == saved_opacity,
+       "Apply commits the exact preview as one named history and Save endpoint");
  check(doc.undo() && doc.copy_scene().encode() == selected_layer,
        "Undo restores the exact layer before the direct scalar edit");
+ click(opacity);
+ slider(205, 300);
+ doc.save_async(project).get();
+ ready(); input.send();
+ const auto saved_from_preview = doc.copy_scene().encode();
+ check(std::abs(doc.frame().state->sculpt_layer_opacity - .25f) < 1e-5f &&
+       Scene::load(project).encode() == saved_from_preview && saved_from_preview != saved_opacity,
+       "Save invoked during the preview drains the newly accepted strength to disk");
+ check(doc.undo() && doc.copy_scene().encode() == selected_layer,
+       "Undo after Save returns to the original strength and composed field");
  const auto visibility = object_node_control_tile(Page::Layers, 1);
  {
    HoldLayerWorker hold(LayerWork::Properties);
@@ -615,7 +686,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
    click(visibility);
    hold.wait_for_worker();
    click(asset_tray_save_tile);
-   check(Scene::load(project).encode() == source.encode(), "Mounted Save waits for layer visibility to commit");
+   check(Scene::load(project).encode() == saved_from_preview, "Mounted Save waits for layer visibility to commit");
  }
  ready();
  wait_saved();
@@ -3717,6 +3788,14 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--history-branches-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--layer-nodes"){spatial_layer_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--layer-nodes-fixture"){layer_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--layer-opacity-fixture"){
+   auto scene = layer_node_scene();
+   auto &material = scene.active().material;
+   material.color = {1, .02f, .02f, 1};
+   material.unlit = true;
+   scene.save(argv[2]);
+   return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes"){spatial_joint_nodes(argv[2]);return 0;}

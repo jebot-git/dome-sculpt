@@ -4975,9 +4975,16 @@ cancelled or failed device edit keeps the prior field and layer state.
 Visibility toggles, the strength shortcut and deletion queue a detached
 sculpt field on the document worker. The mounted layer graph continues to
 track the controller and offers cancellation and ordered Save. Successful
-edits publish one named history entry. Continuous opacity preview still
-recomposes on the controller input thread.
+edits publish one named history entry.
 [Layer worker evidence](validation/spatial-layer-worker-20261209.json)
+
+Continuous sculpt opacity previews run on the mesh worker, with one pending
+value per slider session and no change to the authoritative scene, revision or
+Undo history while dragging. The viewport can reuse the most recent complete
+preview from the current session. Cancel or tracking loss restores the
+accepted geometry. Apply publishes the chosen strength as one transaction
+and returns to the originating layer card. Physical pacing remains open.
+[Live opacity evidence](validation/spatial-opacity-preview-20261209.json)
 
 Shape-key nodes expose direct selection, signed weights, native weight and
 Mirror controls, and tracked sculpting on the named target. Create,
