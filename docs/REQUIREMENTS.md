@@ -35,6 +35,10 @@ Selection reveals the focused graph node on its hierarchy page, expands
 its ancestors, and marks the row while preserving native selection and
 edit authority.
 [Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
+Mounted Tools retains the chosen mask brush across Fill, Clear and Invert.
+It can cancel the detached job or save its accepted result in queue order,
+and History records the specific mask operation.
+[Mounted mask work evidence](validation/spatial-mask-work-20261210.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

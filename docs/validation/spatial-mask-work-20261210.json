@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-10",
+  "baseline": "a0031dcbe08a8c3dc891c535743f4df9a91412ae",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "9050d1f4fd9f34dfa2c19968e25cec98490bc85cfff808b7c8be33b20ac75c74",
+  "synthetic_runtime_sha256": "b340a6fae0a4853b53435f045b460182fcf680bcd343c9b885130a605e3ed1ad",
+  "arc_a770_release": {
+    "selected_ctest_passed": 60,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-mask-tray": 12,
+    "coverage": "Fill works on a detached scene while Tools stays mounted. Cancelling leaves the live mask intact and skips the queued Save. A later Fill saves the accepted mask, leaves geometry and the other painted and skinned object exact, and waits for released triggers before the brush can start again. Undo and Redo restore exact archives. Invert and Clear retain the mounted brush and have dedicated History entries."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 12,
+    "instrumented_sources": ["src/document.cpp", "src/document-sculpt.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The run matched four allocations totaling 72,672 bytes."
+  },
+  "openxr": {
+    "test": "spatial-sculpt-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "frames_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "The original brush stroke and its Undo and Redo play first. Fill completes while Tools stays mounted and Save is visible afterward. History undoes the Fill and both eyes show the original mounted brush view. Save writes a byte-identical archive on each GPU.",
+    "saved_sha256": "18a733a8c65432eb3c7ed0baa3a1ce6067c18c72ec166007defc357bb86b1d0e",
+    "baseline_countercheck": "The previous Release with the same controller input on UHD 770 reached the post-Fill stage but never showed the mounted brush Save control. The synthetic runtime reached its 20-second deadline at that stage."
+  },
+  "remaining_validation": "Physical controller tracking, reach, readability and pacing on both hands."
+}

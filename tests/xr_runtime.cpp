@@ -1074,7 +1074,11 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 34: return {{.18f, .525f}};   // Undo the mask stroke
     case 37: return {{.82f, .525f}};   // Restore the stroke
     case 40: return {{.115f, .22f}};   // Tools
-    case 43: return {{.82f, .926f}};   // Save directly from sculpt Tools
+    case 47: return {{.18f, .744f}};   // Fill mask through the mounted worker
+    case 54: return {{.694f, .22f}};   // History after Fill
+    case 58: return {{.18f, .525f}};   // Undo only the bulk mask edit
+    case 61: return {{.115f, .22f}};   // Return to the same mask brush
+    case 66: return {{.82f, .926f}};   // Save directly from sculpt Tools
     default: return {};
     }
   }
@@ -1648,7 +1652,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return backing;
   };
   if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
-       material_membership_fixture() || mounted_projection_fixture() || node_actions_fixture()) && s->eye == 0) {
+       material_membership_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
+       sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
       const int cx = int(std::lround(s->width * .5f * (1 + (.15f + .032f + (u - .5f) * .402f) / perspective)));
@@ -1665,6 +1670,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       report["shape_weight_undo_ready"] = true;
     if (shape_weight_fixture() && frame == 66 && tray_label_visible(.35f, .416f))
       report["shape_weight_redo_ready"] = true;
+    if (sculpt_tools_fixture() && frame == 50 && tray_label_visible(.50f, .375f) && tray_label_visible(.82f, .926f))
+      report["sculpt_mask_tools_restored"] = true;
     if (node_actions_fixture()) {
       if (frame == 57 && tray_label_visible(.74f, .78f))
         report["node_delete_review_preserved"] = true;
@@ -1838,7 +1845,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 46 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
-        frame == 36 || frame == 38 || frame == 45
+        frame == 36 || frame == 38 || frame == 45 || frame == 50 || frame == 55 || frame == 59 || frame == 64
       : brush_sliders_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
@@ -2227,7 +2234,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
       !retopo_mode().empty() && retopo_stage() >= 72;
   const bool workspace_complete = ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
                                     layer_detail_fixture() || shape_weight_fixture() || node_actions_fixture()) && frame >= 84) ||
-                                  (material_membership_fixture() && frame >= 72) ||
+                                  ((material_membership_fixture() || sculpt_tools_fixture()) && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
   if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || workspace_complete) && menu_completion_event < 2) {
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
@@ -2386,6 +2393,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_node_delete = node_actions_fixture() && (
       (frame == 61 && !report.value("node_delete_published", false)) ||
       (frame == 67 && !report.value("node_delete_undone", false)));
+  const bool wait_sculpt_mask = sculpt_tools_fixture() && frame == 50 &&
+      !report.value("sculpt_mask_tools_restored", false);
   const bool wait_cut_tray = cut_tray_fixture() && (
       (frame == 20 && !report.value("cut_tray_source_ready", false)) ||
       (frame == 30 && !report.value("cut_tray_preview_ready", false)) ||
@@ -2415,12 +2424,14 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
-  } else if (wait_shape_weight || wait_node_delete) {
+  } else if (wait_shape_weight || wait_node_delete || wait_sculpt_mask) {
     // Keep the trigger released while the accepted result or Undo publishes.
     static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    count(wait_node_delete ? "node_delete_wait_frames" : "shape_weight_wait_frames");
+    count(wait_sculpt_mask ? "sculpt_mask_wait_frames" :
+          wait_node_delete ? "node_delete_wait_frames" : "shape_weight_wait_frames");
     if (std::chrono::steady_clock::now() >= deadline) {
-      report[wait_node_delete ? "node_delete_waiting_for" : "shape_weight_waiting_for"] = frame;
+      report[wait_sculpt_mask ? "sculpt_mask_waiting_for" :
+             wait_node_delete ? "node_delete_waiting_for" : "shape_weight_waiting_for"] = frame;
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }

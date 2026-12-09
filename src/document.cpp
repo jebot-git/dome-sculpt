@@ -4399,7 +4399,7 @@ void Document::sculpt_command(SpatialCommand command) {
   command_locked(command);
   if(published_.load()==publication)publish_locked();
 }
-void Document::command_locked(SpatialCommand command) {
+void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
   if (state_.vrm_gaze && command == SpatialCommand::CancelWork) {
     toggle_vrm_gaze_locked(state_.vrm_gaze->viewer, {});
     return;
@@ -4538,7 +4538,8 @@ void Document::command_locked(SpatialCommand command) {
   if (sculpt_mask_command(command)) {
     if (!command_enabled_locked(command)) return;
     if (command == SpatialCommand::SculptMaskFill || command == SpatialCommand::SculptMaskClear || command == SpatialCommand::SculptMaskInvert) {
-      queue_sculpt_mask_locked(command == SpatialCommand::SculptMaskInvert ? std::optional<float>{} : command == SpatialCommand::SculptMaskFill ? 1.f : 0.f);
+      queue_sculpt_mask_locked(command == SpatialCommand::SculptMaskInvert ? std::optional<float>{} :
+                               command == SpatialCommand::SculptMaskFill ? 1.f : 0.f, {}, from_spatial_tools);
     } else {
       auto settings=volume().sculpt_settings();
       if(command==SpatialCommand::SculptMaskResume) settings.mask_edit=true;

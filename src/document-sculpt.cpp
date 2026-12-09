@@ -66,13 +66,16 @@ void Document::sculpt_settings_locked(Volume::SculptSettings settings, AssetSour
 void Document::sculpt_settings(Volume::SculptSettings settings, AssetSource expected) {
   std::lock_guard lock(model_mutex_); sculpt_settings_locked(settings,expected);
 }
-void Document::queue_sculpt_mask_locked(std::optional<float> fill, AssetSource expected) {
+void Document::queue_sculpt_mask_locked(std::optional<float> fill, AssetSource expected, bool mount_in_tools) {
   if (!sculpt_target_ready_locked()) throw std::logic_error("Sculpt mask operations are unavailable");
   if(fill && (!std::isfinite(*fill) || *fill<0 || *fill>1)) throw std::invalid_argument("Invalid mask fill");
   const auto object=scene_.active().id;
   auto changed=std::make_shared<bool>(false);
   auto work=std::make_shared<AssetWork>();
-  queue_scene_operation_locked(fill ? "Fill sculpt mask" : "Invert sculpt mask",
+  using spatial_workspace::Edit;
+  work->scene_edit = !fill ? Edit::InvertSculptMask : *fill == 0 ? Edit::ClearSculptMask : Edit::FillSculptMask;
+  if (mount_in_tools) state_.workspace->sculpt_mask_work = work;
+  queue_scene_operation_locked(spatial_workspace::edit_label(work->scene_edit),
       [object,fill,changed](Scene &scene,const auto &cancelled) {
         auto &volume=*scene.object(object).volume;
         *changed=fill?volume.fill_mask(*fill,cancelled):volume.invert_mask(cancelled);

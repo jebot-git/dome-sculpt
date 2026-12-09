@@ -1163,7 +1163,7 @@ private:
   void queue_project_locked(FileJob, std::string status);
   void retire_export_locked(const std::shared_ptr<ExportWork> &) noexcept;
   void process_uv_transfer(FileJob &);
-  void command_locked(SpatialCommand);
+  void command_locked(SpatialCommand, bool from_spatial_tools = false);
   bool command_enabled_locked(SpatialCommand) const;
   bool parameter_enabled_locked(VrParameter) const;
   void control_event_locked(VrControlEvent, const ProceduralSculptOptions * = nullptr);
@@ -1217,7 +1217,7 @@ private:
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
-  void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});
+  void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {}, bool mount_in_tools = false);
   void queue_sculpt_layer_change_locked(SpatialCommand, uint64_t layer, AssetSource, std::optional<float> strength = {});
   bool rig_fit_source_matches_locked() const;
   bool rig_fit_linked_targets_editable_locked(const RigFitView &) const;

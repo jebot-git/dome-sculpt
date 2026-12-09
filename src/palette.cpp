@@ -413,6 +413,10 @@ void SpatialPalette::raster(const EditorState &s) {
       return;
     }
     case Page::Tools:
+      if (view.sculpt_mask_busy) {
+        asset_progress(sculpt_mask_cancel_work_hit, sculpt_mask_save_work_hit);
+        return;
+      }
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
@@ -2088,6 +2092,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":sculpt-tray:" + std::to_string(view.sculpt_available) +
           std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value()) +
           std::to_string(view.sculpt_save_available) + std::to_string(view.tools_layers);
+      if (view.sculpt_mask_busy)
+        signature += ":mask-work:" + std::to_string(s.asset_progress) + ":" +
+            std::to_string(s.can_cancel_asset) + ":" + std::to_string(s.can_save_after_asset) + ":" + s.message;
       signature += ":paint-tray:" + std::to_string(view.paint_available) + std::to_string(view.paint_target.has_value()) +
           std::to_string(view.paint_save_available) + std::to_string(view.contact_paint_pointer.has_value()) +
           std::to_string(view.contact_paint_finishing);

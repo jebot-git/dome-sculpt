@@ -121,6 +121,13 @@ The setting stays on when returning from History and starts off after
 the tray is closed and reopened.
 [Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
 
+**Fill mask**, **Clear mask**, and **Invert mask** keep Tools mounted while
+the native worker prepares the edit. **Cancel work** keeps the original
+mask and clears a queued Save. **Save when ready** writes the accepted mask.
+The tray returns to the chosen brush after either outcome. Both hands
+release before another stroke can start. History names each bulk mask edit.
+[Mounted mask work evidence](validation/spatial-mask-work-20261210.json)
+
 Turn on **Paint with tray** in the texture Tools tray. Change channels or
 layers, point past the panel and paint with the controller tip. Release away
 from the panel to keep the stroke. Pointing back through the panel, losing

@@ -212,11 +212,18 @@ void Document::update_spatial_tools_locked() {
   const auto &mask = state_.sculpt_settings;
   const auto &weights = state_.weights;
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
+  const auto mask_work = view.sculpt_mask_work.lock();
+  const bool mask_busy = state_.asset_busy && mask_work && mask_work == asset_work_.load();
+  if (view.sculpt_mask_busy && !mask_busy) {
+    view.sculpt_mask_work.reset();
+    state_.workspace_release = true;
+  }
+  view.sculpt_mask_busy = mask_busy;
   view.sculpt_available = view.draft.kind == Draft::None && !state_.selection_mode && !weights.enabled &&
       !object.texture_sets && (mask.mask_edit || state_.sculpt_editable) &&
       (sculpt_target_ready_locked() || (view.sculpt_stroke && volume().in_stroke()));
-  if (!view.sculpt_available) view.sculpt_with_tray = false;
-  view.sculpt_save_available = view.sculpt_with_tray && !view.sculpt_stroke && command_enabled_locked(Command::Save);
+  if (!view.sculpt_available && !mask_busy) view.sculpt_with_tray = false;
+  view.sculpt_save_available = view.sculpt_with_tray && !mask_busy && !view.sculpt_stroke && command_enabled_locked(Command::Save);
   view.tools_layers = view.draft.kind == Draft::None && !state_.asset_busy && !state_.selection_mode &&
       !weights.enabled && !state_.shape_sculpt && !state_.texture_face_select;
   const bool texture_tools = view.projection.available && !state_.selection_mode;
@@ -2033,6 +2040,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::Tools && !view->paint_layer_work.expired() &&
         view->paint_layer_work.lock() == asset_work_.load()) ||
+       (view->page == Page::Tools && view->sculpt_mask_busy && view->sculpt_mask_work.lock() == asset_work_.load()) ||
        (view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
@@ -2975,6 +2983,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   } else if (action == sculpt_with_tray_hit) {
     view->sculpt_with_tray = !view->sculpt_with_tray;
     input_.cancel();
+  } else if (view->page == Page::Tools && view->sculpt_mask_busy) {
+    if (action == sculpt_mask_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+    if (action == sculpt_mask_save_work_hit && state_.can_save_after_asset) file_locked(false);
   } else if (action == paint_with_tray_hit) {
     if (view->paint_target) view->paint_target.reset();
     else view->paint_target = scene_.active().id;
@@ -3741,7 +3752,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         view->page = Page::Tools;
         view->shape_brush.object = scene_.active().id;
         command_locked(*command);
-      } else command_locked(*command);
+      } else command_locked(*command, view && view->page == Page::Tools);
       if (paint_layer_command && view) {
         const auto work = asset_work_.load();
         if (work && work != previous_work) view->paint_layer_work = work;

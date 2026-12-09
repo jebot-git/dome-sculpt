@@ -2275,6 +2275,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome8Document19process_uv_transferERNS0_7FileJobE"
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
     "-Wl,--wrap=_ZN4dome5Scene13erase_objectsESt4spanIKmLm18446744073709551615EE"
+    "-Wl,--wrap=_ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE"
@@ -2294,7 +2295,9 @@ if(BUILD_TESTING)
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-history)
   set_tests_properties(spatial-history PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-tool-trays COMMAND dome-sculpt-object-selection-test --tools)
-  set_tests_properties(spatial-tool-trays PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-mask-tray COMMAND dome-sculpt-object-selection-test --mask-tray
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-mask-tray)
+  set_tests_properties(spatial-tool-trays spatial-mask-tray PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-texture-set-tray COMMAND dome-sculpt-object-selection-test --texture-set-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-texture-set-tray)
   set_tests_properties(spatial-texture-set-tray PROPERTIES TIMEOUT 120)

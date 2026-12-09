@@ -23,7 +23,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
-                  CreateTextureSet, AssignMaterialFaces };
+                  CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -615,6 +615,8 @@ struct View {
   size_t brush_slider_count = 0;
   std::optional<BrushSliderPress> brush_slider_press;
   bool sculpt_available = false, sculpt_with_tray = false, sculpt_save_available = false;
+  std::weak_ptr<const AssetWork> sculpt_mask_work;
+  bool sculpt_mask_busy = false;
   bool tools_layers = false;
   struct SculptStroke {
     size_t pointer;
@@ -748,7 +750,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
-  if (view.contact_paint_pointer) return false;
+  if (view.contact_paint_pointer || view.sculpt_mask_busy) return false;
   if (view.cut_committing || view.functions_work) return false;
   if (view.page == Page::Projection && view.projection.paint) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
@@ -782,7 +784,9 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      tools_layers_hit = shape_brush_save_hit + 1,
                      layer_brush_hit = tools_layers_hit + 1,
                      sculpt_tray_save_hit = layer_brush_hit + 1,
-                     first_slot = sculpt_tray_save_hit + 1;
+                     sculpt_mask_cancel_work_hit = sculpt_tray_save_hit + 1,
+                     sculpt_mask_save_work_hit = sculpt_mask_cancel_work_hit + 1,
+                     first_slot = sculpt_mask_save_work_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -1135,6 +1139,9 @@ inline const char *edit_label(Edit edit) {
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";
   case Edit::AssignMaterialFaces: return "Assign material faces";
+  case Edit::FillSculptMask: return "Fill sculpt mask";
+  case Edit::ClearSculptMask: return "Clear sculpt mask";
+  case Edit::InvertSculptMask: return "Invert sculpt mask";
   case Edit::Parent: return "Connect parent";
   case Edit::Move: return "Move node";
   case Edit::Rotate: return "Rotate node";
@@ -1180,6 +1187,11 @@ inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   if (page == Page::Tools) {
+    if (view.sculpt_mask_busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return sculpt_mask_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return sculpt_mask_save_work_hit;
+      return -1;
+    }
     const auto &shape = view.shape_brush;
     if (shape.can_save && paint_tray_save_tile.contains(u, v)) return shape_brush_save_hit;
     if (shape.pointer) return -1;

@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces, FillMask };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -1682,6 +1682,91 @@ Scene tool_scene(bool paint) {
  scene.set_deformation(mesh, deform);
  scene.select(paint ? mesh : clay);
  return scene;
+}
+
+void spatial_mask_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "mask.dsculpt";
+ const auto source = tool_scene(false);
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The multi-object project with a partial sculpt mask opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile box) {
+   const auto panel = view().panel;
+   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto tool = [&](std::string_view label) {
+   const auto tray = view();
+   for (size_t i = 0; i < tray.tool_count; ++i) {
+     if (label != tray.tool_controls[i].label) continue;
+     click(tool_slot(i));
+     return;
+   }
+   throw std::runtime_error("Missing mask tool " + std::string(label));
+ };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(sculpt_with_tray_tile);
+ tool("Edit mask");
+ tool("Remove protection");
+ const auto masked = doc.copy_scene().encode();
+ const auto owner = view().owner;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::FillMask);
+   tool("Fill mask"); hold.wait_for_worker();
+   check(view().sculpt_mask_busy && view().sculpt_with_tray && view().owner == owner &&
+         doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == masked,
+         "Fill keeps Tools mounted while only the detached mask changes");
+   click(asset_tray_save_tile);
+   click(asset_tray_cancel_tile);
+ }
+ check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_with_tray &&
+       doc.copy_scene().encode() == masked, "Cancel returns to the same brush with the exact source mask");
+ input.send();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::FillMask);
+   tool("Fill mask"); hold.wait_for_worker();
+   check(Scene::load(project).encode() == source.encode(), "Cancellation skips its queued Save");
+   click(asset_tray_save_tile);
+   input.point(1, {.12f, 0, .18f}, true);
+   input.f.hands[1].tracked.trigger = .8f;
+   input.send();
+ }
+ check(doc.wait_asset() && doc.wait_mesh(), "Fill publishes its accepted mask");
+ input.send();
+ check(view().page == Page::Tools && view().owner == owner && view().sculpt_with_tray &&
+       !view().sculpt_stroke && !doc.frame().state->stroking && view().previous_edit == Edit::FillSculptMask,
+       "The mounted brush cannot start while a trigger is held across worker completion");
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ const auto filled = doc.copy_scene().encode();
+ check(doc.copy_volume().mask_sample({}) == 1 && filled["objects"][1] == masked["objects"][1] &&
+       filled["objects"][0]["volume"]["samples"] == masked["objects"][0]["volume"]["samples"],
+       "Fill changes only the intended object's protection");
+ const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ while (doc.frame().state->dirty && std::chrono::steady_clock::now() < deadline)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == filled, "Save when ready writes the exact accepted mask");
+ check(doc.undo() && doc.copy_scene().encode() == masked && doc.redo() && doc.copy_scene().encode() == filled,
+       "Undo and Redo restore the exact mask and both objects");
+ tool("Invert mask");
+ check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::InvertSculptMask &&
+       view().sculpt_with_tray, "Invert returns to the armed mask brush and records its own history entry");
+ input.send();
+ tool("Fill mask"); check(doc.wait_asset(), "A second Fill completes");
+ input.send();
+ tool("Clear mask");
+ check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::ClearSculptMask &&
+       view().sculpt_with_tray, "Clear returns to the same mounted brush");
+ doc.finish_spatial();
 }
 
 void tool_trays() {
@@ -5628,6 +5713,15 @@ void wrap_erase_objects(Scene &scene, std::span<const uint64_t> ids) {
  real_erase_objects(scene, ids);
  pause_authoring_worker(AuthoringWork::DeleteObjects);
 }
+bool real_fill_mask(Volume &, float, const std::function<bool()> &)
+    asm("__real__ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE");
+bool wrap_fill_mask(Volume &, float, const std::function<bool()> &)
+    asm("__wrap__ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE");
+bool wrap_fill_mask(Volume &volume, float value, const std::function<bool()> &cancelled) {
+ const bool changed = real_fill_mask(volume, value, cancelled);
+ pause_authoring_worker(AuthoringWork::FillMask);
+ return changed;
+}
 ShapeKeyResult real_shape_key(Scene &, uint64_t, const ShapeKeyEdit &, const std::function<bool()> &)
     asm("__real__ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE");
 ShapeKeyResult wrap_shape_key(Scene &, uint64_t, const ShapeKeyEdit &, const std::function<bool()> &)
@@ -5735,6 +5829,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--uv-tray-return"){uv_tray_return(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-uv-return"){uv_tray_return(argv[2],true);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--mask-tray"){spatial_mask_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
