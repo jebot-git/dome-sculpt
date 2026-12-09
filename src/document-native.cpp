@@ -378,7 +378,6 @@ void Document::native_loop(){
       if(shape){ShapeKeyEdit edit;edit.action=ShapeKeyAction::Replace;edit.target=*session->shape_target;edit.positions.assign(shape->positions().begin(),shape->positions().end());changed=author_shapekey(working,o.id,edit,cancelled).changed;}
       else changed=o.mesh_active?paint_target->end_stroke():o.volume->end_stroke();
       if(changed&&session->texture_set){TextureSetLimits limits;limits.cancelled=cancelled;detail::adopt_texture_set_stroke(working,session->texture_set,*paint_target,limits);}
-      std::deque<History> previous_redo;
       {std::lock_guard lock(model_mutex_);
         if(cancelled()||native_stroke_!=session||session->source.generation!=state_.generation||session->source.revision!=state_.revision||scene_.active().id!=session->source.object||scene_.active().deformation!=session->deformation||!same_placement(scene_,session->source.object,session->transform,session->affine_world))throw std::runtime_error("Desktop source or pose changed");
         if(session->texture_set)session->texture_set->authenticate_scene(scene_);
@@ -390,43 +389,28 @@ void Document::native_loop(){
           changed=changed||working.active().affine_edit!=scene_.active().affine_edit;
         }
         auto immutable=std::make_shared<const Scene>(working.snapshot());
-        const auto previous_held=held_affine_;const auto previous_navigation=object_navigation_;
-        // Stage every history/state allocation while authority is untouched.
-        // The old redo deque is swapped only after its replacement node exists.
-        Scene before=scene_;EditorState previous_state=state_;
-        auto previous_published=published_.load();auto previous_source=native_source_scene_;
-        auto previous_bound=bound_volume_;auto previous_volume=last_volume_,previous_paint=last_paint_;
-        auto previous_content=content_,previous_next=next_content_;
+        Transaction transaction(*this);
         session->recovery_source=recovery_source_;
+        native_stroke_.reset();desktop_=false;input_.cancel();++native_epoch_;
+        if(release_held){
+          state_.object_grabbing=false;state_.held_object=0;++state_.edit_authority;
+          held_affine_.reset();object_navigation_.reset();
+        }
         if(changed){
-          if(next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
-          History entry;entry.before=before;entry.after=working;entry.from=content_;entry.to=next_content_;
-          undo_.push_back(std::move(entry));previous_redo.swap(redo_);
+          using spatial_workspace::Edit;
+          const auto kind=working.active().mesh_active&&!shape ? Edit::Paint : Edit::Sculpt;
+          scene_=std::move(working);
+          record_locked({.before=transaction.before(),.after=scene_,.kind=kind});
+          bind_locked();
+        }else{
+          std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();
         }
-        try {
-          native_stroke_.reset();desktop_=false;input_.cancel();++native_epoch_;
-          if(release_held){state_.object_grabbing=false;state_.held_object=0;++state_.edit_authority;held_affine_.reset();object_navigation_.reset();}
-          if(changed){scene_=std::move(working);content_=next_content_++;bind_locked();}
-          else {std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();}
-          if(session->menu_after.load()&&session->spatial_owner&&state_.hands[session->spatial_owner-1].tracked.valid)input_.retain_page(session->menu_page,session->spatial_owner,session->menu_page==24?11:0);
-          state_.error.clear();state_.message=changed?"Stroke complete":"Stroke unchanged";
-          // Recovery cannot observe a candidate before all publication/model
-          // allocations succeed. It is enqueued after the commit below.
-          publish_locked(changed,false);
-        } catch(...) {
-          if(changed){scene_=std::move(before);undo_.pop_back();redo_.swap(previous_redo);}
-          content_=previous_content;next_content_=previous_next;state_=std::move(previous_state);
-          native_stroke_=session;desktop_=session->spatial_owner==0;held_affine_=previous_held;object_navigation_=previous_navigation;native_source_scene_=std::move(previous_source);
-          bound_volume_=std::move(previous_bound);input_.refresh_volume(volume());last_volume_=previous_volume;last_paint_=previous_paint;
-          published_.store(std::move(previous_published));
-          {std::lock_guard mesh(mesh_mutex_);pending_mesh_.reset();mesh_.store(session->original_preview);mesh_changed_.notify_all();}
-          throw;
-        }
-        if(changed)while(undo_.size()>128)undo_.pop_front();
+        if(session->menu_after.load()&&session->spatial_owner&&state_.hands[session->spatial_owner-1].tracked.valid)
+          input_.retain_page(session->menu_page,session->spatial_owner,session->menu_page==24?11:0);
+        state_.error.clear();state_.message=changed?"Stroke complete":"Stroke unchanged";
+        publish_locked(changed,false);
         session->completed=std::move(immutable);session->revision=state_.revision;session->content=content_;
-        // Recovery is best-effort persistence of an already committed endpoint,
-        // and its failure must not roll back a successful user transaction.
-        try{checkpoint_locked();}catch(...){}
+        transaction.commit();
 
       }
     }catch(...){failure=std::current_exception();std::lock_guard lock(model_mutex_);native_worker_error_locked(session,failure);}

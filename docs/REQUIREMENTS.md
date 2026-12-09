@@ -4939,10 +4939,12 @@ undoable edit. Partial Redo removes its accepted prefix from the discarded
 path. Branch tips retain the selection at the point it was abandoned.
 Intermediate batch-edit checkpoints retain the selected endpoints recorded
 by the edit. Restoration, Undo and Redo carry the active object and selection
-for the chosen edit, including an explicitly cleared selection. Ordinary
-Save and recovery write the accepted scene. Broader node
+for the chosen edit, including an explicitly cleared selection. Detached
+sculpt and paint strokes use the same history transaction and archive Redo
+when they diverge from an earlier state. Ordinary Save and recovery write
+the accepted scene. Broader node
 types and physical usability remain open.
-[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json)
+[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
 
 Nodes directly appends a native clay sphere or empty sculpt at the scene
 root or inside an ordinary group. The chosen destination and scene

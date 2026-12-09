@@ -71,7 +71,11 @@ When the checkpoint budget fills, older tips can remain after their
 intermediate states expire.
 When the stroke memory budget evicts an edit, the states that require that
 edit to undo expire from the accessible timeline.
-[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json)
+Detached strokes now record their active object and sculpt or paint edit
+through the same transaction. Repeated Undo can capture every reached
+endpoint, and a new detached stroke from an earlier state archives the former
+Redo path for browsing and exact restoration.
+[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
 
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and

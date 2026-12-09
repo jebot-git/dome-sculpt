@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "8e9ccdc6ecce170f4138eededcab0ff7dc14994c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release using the canonical DomeD FLTK 1.4.5 toolkit and bitmap runtime",
+  "baseline_failure": "After an ordered Save of a native stroke, the next Undo tried to capture an intermediate checkpoint with active object ID 0. A throw trace located the error in Document::undo_locked. Native stroke acceptance also cleared adjacent Redo without archiving it.",
+  "controller_history": {
+    "test": "spatial-native-history",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Use the mounted History tray to undo consecutive detached sculpt strokes, make a divergent stroke, browse both former sculpt endpoints, restore the intermediate state, undo the restoration, and restore the old tip. Each restored scene matches its captured native project data."
+  },
+  "native": {
+    "tests": ["native-strokes", "native-live-preview", "native-stroke-allocation"],
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Exact native Undo and Redo, ordered Save, concurrent replacement, evaluated paint, live preview ownership, and allocation failures with a retained Redo path.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "instrumented_production_sources": ["src/document-native.cpp", "src/document-transaction.cpp"],
+      "Arc_A770": "61 native stroke checks, with tests/native-strokes.cpp instrumented",
+      "UHD_770": "Mounted native History regression, with tests/object-selection.cpp instrumented",
+      "lsan_suppression": "Existing oneAPI Level Zero adapter shutdown allocations, 1248 bytes on Arc and 416 bytes on UHD"
+    }
+  },
+  "release_regression": {
+    "Arc_A770": "94 selected cases passed in the full sweep, including 23 synthetic OpenXR cases. The new native History fixture passed on retest after adding the neutral controller sample required to reopen the tray.",
+    "UHD_770": "Native History, native strokes, live preview, and stroke allocation all passed. The separate paged-volume continued-stamp fault check still fails at allocation boundary 755/943, as it did on the earlier baseline relink. It passes on Arc."
+  },
+  "synthetic_openxr_UHD_770": {
+    "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "tests": {
+      "spatial-history-branches-openxr": {"frames": 72, "acquires_waits_releases_each": 122},
+      "spatial-shape-nodes-openxr": {"frames": 72, "acquires_waits_releases_each": 122},
+      "spatial-project-tray-openxr": {"frames": 196, "acquires_waits_releases_each": 334}
+    },
+    "physical_headset": false
+  }
+}

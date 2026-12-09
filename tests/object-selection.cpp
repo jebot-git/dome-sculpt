@@ -2784,6 +2784,83 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+void spatial_native_history() {
+ using namespace spatial_workspace;
+ Document doc;
+ Volume field(.04f);
+ field.begin_stroke();
+ Brush seed;
+ seed.radius = .237f;
+ seed.blend = 0;
+ field.stamp(seed);
+ field.end_stroke();
+ doc.replace(field.geometry_snapshot());
+ const auto original = doc.copy_scene().encode();
+ const auto stroke = [&](float x) {
+   check(doc.wait_mesh(), "The current sculpt surface is ready for a detached gesture");
+   const auto before = doc.frame().state->revision;
+   NativeStrokeSample sample;
+   sample.origin = {x, 0, 1};
+   sample.direction = {0, 0, -1};
+   sample.brush.tool = Tool::Carve;
+   sample.brush.radius = .08f;
+   sample.brush.blend = 0;
+   check(doc.begin_native_stroke() && doc.sample_native_stroke(sample), "Detached sculpt gesture starts");
+   doc.end_native_stroke();
+   check(doc.wait_native_stroke() && doc.wait_mesh() && doc.frame().state->revision > before,
+         "Detached sculpt gesture publishes its authored endpoint");
+   return doc.copy_scene().encode();
+ };
+ const auto first = stroke(-.08f);
+ const auto second = stroke(.08f);
+ check(original != first && first != second, "The two accepted strokes have distinct geometry");
+
+ Controller input(doc);
+ const auto click = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   check(bool(state->workspace), "The controller tray is mounted before pointing");
+   const auto panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+       (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+   input.click(1);
+ };
+ const auto mount_history = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+   click(tab(3));
+ };
+ mount_history();
+ check(doc.frame().state->workspace->previous_edit == Edit::Sculpt, "History identifies the detached sculpt edit");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == first, "Controller Undo restores the first native stroke");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == original, "A second controller Undo restores the original native object");
+
+ doc.cancel_spatial_menu();
+ input.send();
+ const auto divergent = stroke(0);
+ check(divergent != first && divergent != second && !doc.frame().state->can_redo,
+       "A divergent detached sculpt gesture closes adjacent Redo");
+ mount_history();
+ click(history_branches_tab);
+ const auto branches = doc.frame().state->workspace->history;
+ check(branches.show_branches && branches.branch_count == 1 && branches.branches[0].states == 2,
+       "The mounted History tray retains both former native endpoints");
+ click(history_browse_tile(0));
+ const auto browsed = doc.frame().state->workspace->history;
+ check(browsed.count == 2 && browsed.cards[0].edit == Edit::Sculpt && browsed.cards[1].edit == Edit::Sculpt,
+       "Both archived native endpoints retain their sculpt labels");
+ click(history_card_tile(0));
+ check(doc.copy_scene().encode() == first, "The tray restores the intermediate native endpoint exactly");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == divergent, "Undo of branch restoration returns to the divergent sculpt exactly");
+ click(history_branches_tab);
+ click(history_branch_tile(0));
+ check(doc.copy_scene().encode() == second, "The archived native tip restores exactly");
+}
+
 void spatial_history_selection(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -3561,6 +3638,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--brush-sliders-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--selection-drawer"){spatial_selection_drawer(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--selection-drawer-fixture"){selection_drawer_scene().save(argv[2]);return 0;}
+ if(argc==2&&std::string_view(argv[1])=="--native-history"){spatial_native_history();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-selection"){spatial_history_selection(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-selection-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-batch-actions"){spatial_batch_node_actions(argv[2]);return 0;}

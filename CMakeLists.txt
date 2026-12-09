@@ -2305,6 +2305,8 @@ if(BUILD_TESTING)
   add_test(NAME spatial-history-selection COMMAND dome-sculpt-object-selection-test --history-selection
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-history-selection)
   set_tests_properties(spatial-history-selection PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-native-history COMMAND dome-sculpt-object-selection-test --native-history)
+  set_tests_properties(spatial-native-history PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-selection-drawer COMMAND dome-sculpt-object-selection-test --selection-drawer
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-selection-drawer)
   set_tests_properties(spatial-selection-drawer PROPERTIES TIMEOUT 120)
