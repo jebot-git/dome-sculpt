@@ -341,12 +341,16 @@ int avatar_tray_sector() {
   if (frame == 32 || frame == 33) return 11;   // Apply
   return -1;
 }
-bool workspace_open_at(unsigned step) {
+bool workspace_mount_at(unsigned step, bool right_hand) {
+  if (!right_hand) return node_navigation_fixture() && step == 35;
   return step == 8 || (paint_tools_fixture() && step == 26) ||
-      (node_navigation_fixture() && step == 29) ||
+      (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
+}
+bool workspace_right_pointer() {
+  return node_navigation_fixture() && frame >= 35 && frame < 48;
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (paint_tools_fixture() && frame >= 58 && frame <= 61)
@@ -1620,6 +1624,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       if(frame==27)report["editable_avatar_cancel_menu_seen"]=true;
     }
   }
+  const auto tray_backing_pixel = [&](size_t at) {
+    const int r = displayed(bytes[at]), g = displayed(bytes[at + 1]), b = displayed(bytes[at + 2]);
+    return r >= 25 && r <= 31 && g >= 35 && g <= 41 && b >= 43 && b <= 49;
+  };
   auto backing_pixels = [&](unsigned first_row = 0, unsigned end_row = 0) {
     if (!end_row) {
       first_row = s->height / 3;
@@ -1629,10 +1637,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (unsigned row = first_row; row < end_row; ++row)
       for (unsigned col = s->width / 3; col < s->width * 2 / 3; ++col) {
         const auto at = (size_t(row) * s->width + col) * 4;
-        const int r = displayed(bytes[at]), g = displayed(bytes[at+1]),
-                  b = displayed(bytes[at+2]);
-        if (r >= 25 && r <= 31 && g >= 35 && g <= 41 && b >= 43 && b <= 49)
-          ++backing;
+        if (tray_backing_pixel(at)) ++backing;
       }
     return backing;
   };
@@ -1688,7 +1693,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 37 || frame == 69
       : node_navigation_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 26 ||
-        frame == 31 || frame == 36 || frame == 38 || frame == 47 || frame == 55
+        frame == 31 || frame == 34 || frame == 36 || frame == 38 || frame == 47 || frame == 50 || frame == 55
       : node_values_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
         frame == 45 || frame == 51 || frame == 57 || frame == 62 || frame == 67 || frame == 71 || frame == 81
@@ -1830,6 +1835,16 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (node_navigation_fixture() && (frame == 34 || frame == 36 || frame == 47 || frame == 50)) {
+      uint64_t columns = 0, pixels = 0;
+      for (unsigned row = s->height / 3; row < s->height * 2 / 3; ++row)
+        for (unsigned col = 0; col < s->width; ++col)
+          if (tray_backing_pixel((size_t(row) * s->width + col) * 4)) {
+            columns += col;
+            ++pixels;
+          }
+      if (pixels) image["panel_center_x"] = double(columns) / pixels;
+    }
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66)) ||
@@ -2498,8 +2513,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
       out->changedSinceLastSync = out->currentState || frame == 26 || frame == 30 || frame == 34;
       return XR_SUCCESS;
     }
-    out->currentState = button && workspace_open_at(frame);
-    out->changedSinceLastSync = button && (workspace_open_at(frame) || (frame && workspace_open_at(frame - 1)));
+    const bool right_hand = right(p->subactionPath);
+    const bool stick = right_hand ? button : a->name == "mirror";
+    out->currentState = stick && workspace_mount_at(frame, right_hand);
+    out->changedSinceLastSync = stick &&
+        (workspace_mount_at(frame, right_hand) || (frame && workspace_mount_at(frame - 1, right_hand)));
     return XR_SUCCESS;
   }
   if (visibility_fixture() || head_camera_fixture() || gaze_fixture()) {
@@ -2662,7 +2680,9 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
   out->isActive = active;
   out->currentState = 0;
   if (workspace_fixture()) {
-    if (right(p->subactionPath) && a->name == "canvas_grab" && (workspace_open_at(frame) || workspace_open_at(frame + 1))) out->currentState = 1;
+    const bool right_hand = right(p->subactionPath);
+    if (a->name == "canvas_grab" && (workspace_mount_at(frame, right_hand) || workspace_mount_at(frame + 1, right_hand)))
+      out->currentState = 1;
     if (projection_tray_fixture() || mounted_projection_fixture()) {
       const bool placing = frame >= 32 && frame <= 34;
       const bool painting = mounted_projection_fixture() ?
@@ -2717,7 +2737,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (cut_tray_fixture() && frame == 26) ||
         (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
-    if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))
+    if (right_hand == workspace_right_pointer() && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))
       out->currentState = 1;
     return XR_SUCCESS;
   }
@@ -3104,10 +3124,16 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
   if (workspace_fixture()) {
     p->pose.orientation = {0, 0, 0, 1};
     if (!s->action) p->pose.position = {0, 1.6f, 0};
-    else if (right(s->hand)) p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
+    else if (right(s->hand)) {
+      p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
+      if (s->action->name == "aim_pose" && workspace_right_pointer())
+        if (const auto target = workspace_target())
+          p->pose.position = {-.15f + ((*target)[0] - .5f) * .402f, 1.52f + (.5f - (*target)[1]) * .402f, -.40f};
+    }
     else {
       // Keep the idle Selection pointer outside both meshes' touch range.
-      p->pose.position = {selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
+      p->pose.position = node_navigation_fixture() ? XrVector3f{-.10f, 1.36f, -.53f}
+          : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};
         if (mounted_projection_fixture()) {
@@ -3120,7 +3146,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
         if (frame >= 28 && frame <= 32) p->pose.orientation = {0, .38268343f, 0, .92387953f};
         if (frame >= 38 && frame <= 40) p->pose.position = {-.264f, 1.528f, -.950f};
       }
-      if (s->action->name == "aim_pose") {
+      if (s->action->name == "aim_pose" && !workspace_right_pointer()) {
         const auto target = workspace_target();
         if (target) p->pose.position = {(node_values_fixture() ? -.12f : .15f) + ((*target)[0] - .5f) * .402f,
                                         1.52f + (.5f - (*target)[1]) * .402f, -.40f};

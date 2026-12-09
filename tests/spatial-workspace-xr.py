@@ -623,7 +623,7 @@ assert 0 < counters['tracked_head'] <= counters['focused_frames'] <= physical_fr
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
-    'node-navigation': (6, 13, 18, 20, 24, 31, 36, 38, 47, 55),
+    'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 55),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
@@ -680,6 +680,8 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
         assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
+        x = [images[f][eye]['panel_center_x'] for f in ('34', '36', '47', '50')]
+        assert x[0] - x[1] > 100 and x[3] - x[2] > 100, (eye, x)
     elif node_values:
         frames_to_compare = (6, 13, 18, 24, 30, 41, 45, 57, 62, 67, 81)
         images = state['workspace_images']

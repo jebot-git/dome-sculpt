@@ -64,6 +64,12 @@ Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json) · [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
 
+With the tray open, grip plus stick click on the other controller moves
+the tray to that hand. The current page, selection, and armed tool or
+graph operation stay in place. Finish any held gesture before moving the
+tray. Release both hands to use the controls at their new position.
+[Tray handoff evidence](validation/spatial-tray-handoff-20261209.json)
+
 **Selection → Isolate active** holds the active editable mesh and exits
 direct selection so it is ready for editing. Other visible meshes stay
 ghosted and read-only, including other members of the selection. The tray

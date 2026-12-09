@@ -1131,11 +1131,14 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  doc.open(project);
  check(doc.wait_mesh(), "The shape graph opens an actual mesh with native morphs");
  Controller input(doc);
- const auto open = [&](bool shapes = true) {
-   auto &hand = input.f.hands[0];
+ const auto grip_click = [&](size_t owner) {
+   auto &hand = input.f.hands[owner];
    hand.tracked.squeeze = 1; input.send();
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto open = [&](bool shapes = true) {
+   grip_click(0);
    const auto at = [&](Tile tile) {
      const auto panel = doc.frame().state->workspace.value().panel;
      input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
@@ -1328,6 +1331,9 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    squeeze(1); input.send(); squeeze(0); hold.wait_for_worker();
    check(tools().page == Page::Tools && tools().shape_brush.finishing && tools().shape_brush.can_save,
          "Releasing while the native worker runs leaves Save when ready on mounted Tools");
+   grip_click(1);
+   check(tools().owner == 1 && tools().shape_brush.finishing && tools().shape_brush.can_save,
+         "Switching hands keeps the released native stroke and its ordered Save");
    input.f.hands[0].undo = true; input.send();
    check(tools().shape_brush.finishing && tools().undo == depth,
          "Undo leaves an already released shape stroke and its ordered Save available");
@@ -1476,8 +1482,8 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    point(doc.frame().state->workspace.value().panel, tile.x + tile.width/2, tile.y + tile.height/2);
  };
  const auto click = [&](Tile tile) { aim(tile); input.click(1); };
- const auto mount = [&] {
-   auto &hand = input.f.hands[0];
+ const auto mount = [&](size_t owner = 0) {
+   auto &hand = input.f.hands[owner];
    hand.tracked.squeeze = 1; input.send();
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
@@ -1614,6 +1620,10 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    check(tools().page == Page::Tools && tools().weight_paint.finishing && tools().weight_paint.can_save &&
          state->can_save_after_asset && doc.copy_scene().encode() == base,
          "The mounted Tools tray can queue Save while the released weight stroke prepares its result");
+   mount(1);
+   check(tools().owner == 1 && tools().page == Page::Tools && tools().weight_paint.finishing &&
+         tools().weight_paint.object == source.active().id && tools().weight_paint.can_save,
+         "The other controller receives the armed brush and its pending ordered Save");
    click(paint_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "Queued weight Save has not overwritten the accepted file early");
  }
@@ -3977,9 +3987,9 @@ void tray_location() {
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
  };
- const auto aim = [&](Tile tile) {
+ const auto aim = [&](Tile tile, size_t hand = 1) {
    const auto panel = view().panel;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+   input.f.hands[hand].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
        (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
  };
  const auto click = [&](Tile tile) { aim(tile); input.click(1); };
@@ -3997,6 +4007,34 @@ void tray_location() {
  const auto linking = view().graph;
  const auto destination = std::ranges::find(linking.nodes, "Delivery group", &Node::name);
  if (destination == linking.nodes.end()) throw std::runtime_error("Expected a visible parent choice");
+ const auto destination_tile = node_tile(linking, *destination);
+ const auto old_panel = view().panel.position;
+ auto &recipient = input.f.hands[1];
+ recipient.tracked.grip.position.x += .63f;
+ recipient.tracked.squeeze = 1; input.send();
+ recipient.joystick = true; input.send();
+ check(view().owner == 1 && view().page == Page::Nodes && view().graph.link &&
+       view().graph.page == linking.page && view().graph.selected == linking.selected &&
+       view().graph.transform_mode == TransformMode::Rotate &&
+       std::abs(view().panel.position.x - old_panel.x - .73f) < .001f,
+       "The other controller takes the live tray, including its graph page and pending parent mode");
+ aim(destination_tile, 0); input.f.hands[0].tracked.trigger = 1; input.send();
+ recipient.joystick = false; recipient.tracked.squeeze = 0; input.send();
+ check(doc.frame().state->workspace_release && !view().graph.card_press && doc.copy_scene().encode() == original.encode(),
+       "A trigger held across the handoff cannot choose a destination");
+ input.f.hands[0].tracked.trigger = 0; input.send();
+ aim(graph_control(PageBack), 0); input.click(0);
+ check(view().owner == 1 && view().graph.link && view().graph.page + 1 == linking.page,
+       "The previous tray hand can now point at and use the new panel");
+ aim(graph_control(PageForward), 0); input.click(0);
+ stick(0, 1);
+ check(view().owner == 0 && view().graph.link && view().graph.page == linking.page &&
+       doc.copy_scene().encode() == original.encode(), "The tray can move back without restarting the link");
+ aim(destination_tile, 0); input.f.hands[0].tracked.trigger = 1; input.send();
+ stick(1, 1);
+ check(view().owner == 0 && view().graph.card_press && doc.copy_scene().encode() == original.encode(),
+       "Moving the tray waits for an existing panel press to finish");
+ aim(close_tab, 0); input.f.hands[0].tracked.trigger = 0; input.send();
  aim(node_tile(linking, *destination));
  input.f.hands[1].tracked.trigger = 1; input.send();
  check(view().graph.card_press && view().graph.link, "Holding a destination arms the parent choice");

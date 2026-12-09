@@ -20,9 +20,17 @@ bool tracked_controller(const SpatialHand &hand) {
   return hand.kind == DeviceKind::Controller && hand.tracked.valid && ob::finite(hand.tracked.grip);
 }
 
+bool tray_buttons_released(const SpatialHand &hand) {
+  return !hand.joystick && !hand.undo && !hand.redo && hand.tracked.trigger <= .02f;
+}
+
 bool neutral(const SpatialHand &hand) {
-  return !hand.joystick && !hand.undo && !hand.redo &&
-         hand.tracked.trigger <= .02f && hand.tracked.squeeze <= .25f;
+  return tray_buttons_released(hand) && hand.tracked.squeeze <= .25f;
+}
+
+bool tray_chord(const SpatialHand &hand, const SpatialHand &previous) {
+  return tracked_controller(hand) && tracked_controller(previous) && hand.joystick && !previous.joystick &&
+      hand.tracked.squeeze > .65f && hand.tracked.trigger <= .02f;
 }
 
 std::optional<SpatialCommand> history_button(const SpatialFrame &frame, const std::array<SpatialHand, 2> &previous) {
@@ -2054,8 +2062,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     for (size_t i = 0; i < frame.hands.size(); ++i) {
       const auto &hand = frame.hands[i], &old = state_.hands[i];
       if (!tracked_controller(hand) || !tracked_controller(old)) continue;
-      if (!input_.menu_open() && hand.joystick && !old.joystick &&
-          hand.tracked.squeeze > .65f && hand.tracked.trigger <= .02f) owner = i;
+      if (!input_.menu_open() && tray_chord(hand, old)) owner = i;
       if (root && hand.tracked.aimValid && hand.tracked.trigger > .55f && old.tracked.trigger <= .25f) {
         const auto point = panel_ray(state_.panel, hand.tracked.aim);
         const auto menu_owner = input_.menu_device();
@@ -2080,6 +2087,25 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto driver = view->owner;
   const auto &hand = frame.hands[driver];
   const bool dismiss = !opening && hand.joystick && !state_.hands[driver].joystick;
+  const auto other = size_t(1) - driver;
+  const auto &recipient = frame.hands[other];
+  if (!opening && tray_chord(recipient, state_.hands[other]) && !recipient.undo && !recipient.redo &&
+      tray_buttons_released(hand) && std::ranges::all_of(state_.hands, tray_buttons_released) &&
+      !input_.menu_open() && !view->graph.move && !view->graph.drag && !view->cut_placing &&
+      !(mounted_fit && state_.rig_fit->placing) &&
+      (!action_active_locked() || (mounted_native && native_stroke_->accepted.load()))) {
+    // Keep the live tray and its source leases. Both hands have to release
+    // the mount chord before either can select something at its new position.
+    view->owner = other;
+    view->panel = spatial_workspace_panel(frame, other);
+    view->hover.fill(-1);
+    view->ready.fill(false);
+    state_.selection_hover = {};
+    state_.workspace_release = true;
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
   const auto history_shortcut = opening ? std::nullopt : history_button(frame, state_.hands);
   view->panel = spatial_workspace_panel(frame, driver);
   if (mounted_fit && state_.rig_fit->placing && (!dismiss || state_.rig_fit->owner == driver + 1))

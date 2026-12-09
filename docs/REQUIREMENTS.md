@@ -16,6 +16,9 @@ Controller Undo and Redo remain available in mounted authoring trays.
 Buttons follow the active document or topology draft and respect panel
 gestures and the acceptance of background work.
 [Mounted history button evidence](validation/spatial-history-buttons-20261209.json)
+A mounted tray can move to the other controller with its active page,
+graph operation and pending Save intact.
+[Tray handoff evidence](validation/spatial-tray-handoff-20261209.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27
