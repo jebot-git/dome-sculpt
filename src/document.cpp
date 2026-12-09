@@ -1023,7 +1023,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
   state_.dirty = content_ != saved_content_ || pending_locked() ||
                  control_changed_ || state_.asset_busy;
   state_.tool = input_.tool();
-  state_.menu = input_.menu_open();
+  state_.menu = input_.menu_open() && (!state_.workspace_resume || control_before_);
   state_.menu_index = input_.menu_index();
   state_.menu_page = input_.menu_page();
   state_.can_undo = command_enabled_locked(SpatialCommand::Undo);
@@ -1922,7 +1922,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
   }
   if(state_.polygon&&!menu_was)process_polygon_pointer_locked(f);
   for (auto event : input_.take_controls())
-    control_event_locked(event);
+    spatial_workspace_control_locked(event);
   if (control_before_ && !uv_accept_pending_ && !input_.menu_open())
     finish_control_locked(false);
   if (!menu_was && input_.menu_open()) {
@@ -4693,6 +4693,7 @@ void Document::file_loop() {
             throw std::runtime_error("Scene changed during " + job->operation_label);
           if(job->texture_set_source)job->texture_set_source->authenticate_scene(scene_);
           if(accepted_result)accepted_result->recovery=recovery_source_;
+          const bool resume_workspace = spatial_workspace_owns_work_locked(job->work);
           Transaction transaction(*this);
           state_.asset_busy=false;
           if(job->retopo_session&&job->retopo_session==retopo_session_.load())transaction.finish_retopo();
@@ -4718,6 +4719,7 @@ void Document::file_loop() {
           state_.error.clear();state_.message=job->operation_label+" complete";
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
           publish_locked(changed,false);transaction.commit();asset_work_.store({});
+          if (resume_workspace) advance_spatial_workspace_resume_locked();
           if(accepted_result) {
             accepted_result->revision=state_.revision;accepted_result->content=content_;
             job->work->completed=std::move(accepted_result);

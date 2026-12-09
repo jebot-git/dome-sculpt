@@ -47,8 +47,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = config / 'source.dsculpt'
-    fixture = ('--node-fixture' if nodes or node_drags else '--retopo-tools-fixture' if uv_tools
-               else f'--{mode}-fixture' if mode != '1' else '--fixture')
+    fixture = '--node-fixture' if nodes or node_drags else f'--{mode}-fixture' if mode != '1' else '--fixture'
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
@@ -201,6 +200,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             struct.iter_unpack('<ff', bytes(mesh['uv']['bytes'])) for mesh in (before_mesh, after_mesh))
         for (u, v), (s, t) in zip(before_uv, after_uv, strict=True):
             assert abs(s - (1 - v)) < 1e-6 and abs(t - u) < 1e-6, (u, v, s, t)
+        paint_before, paint_after = (obj['painted']['layers'] for obj in (initial, edited))
+        assert [layer['name'] for layer in paint_before] == [layer['name'] for layer in paint_after]
+        assert paint_after[1]['name'] == 'UV test ink' and paint_after[1] != paint_before[1]
     elif topology_tools:
         after = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial = source['objects'][0]
@@ -259,7 +261,7 @@ samples = {
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
-    'uv-tools': (6, 9, 13, 18, 20),
+    'uv-tools': (6, 9, 13, 18, 20, 41),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 52),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
@@ -277,6 +279,10 @@ for eye in ('0', '1'):
         frames_to_compare = (6, 13, 29, 36, 39, 46, 65)
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
+    elif uv_tools:
+        frames_to_compare = [frame for frame in samples if frame != 41]
+    elif material_nodes:
+        frames_to_compare = [frame for frame in samples if frame != 50]
     else:
         frames_to_compare = [frame for frame in samples if not paint_tools or frame != 51]
     distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]

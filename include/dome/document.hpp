@@ -187,7 +187,7 @@ struct EditorState {
   std::array<bool,2> selection_pressed{true,true}, selection_release{true,true};
   std::optional<spatial_workspace::View> workspace;
   bool workspace_release = false;
-  std::optional<spatial_workspace::BakeResume> bake_tray_resume;
+  std::optional<spatial_workspace::Resume> workspace_resume;
   std::shared_ptr<const PolygonView> polygon, polygon_handoff;
   uint64_t polygon_object = 0, polygon_handoff_object = 0,
       polygon_handoff_generation = 0, polygon_handoff_revision = 0;
@@ -1020,6 +1020,10 @@ private:
   bool spatial_workspace_ready_locked() const;
   void close_spatial_workspace_locked();
   bool process_spatial_workspace_locked(const SpatialFrame &);
+  bool spatial_workspace_resume_target_locked() const;
+  bool spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWork> &) const;
+  void advance_spatial_workspace_resume_locked();
+  void spatial_workspace_control_locked(VrControlEvent);
   void update_spatial_nodes_locked();
   void update_spatial_object_nodes_locked();
   void select_rig_joint_locked(uint32_t);

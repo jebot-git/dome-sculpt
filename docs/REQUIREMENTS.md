@@ -4914,3 +4914,11 @@ progress and cancellation, and Save ordered after acceptance. Numeric controls
 return to the originating tray page. Completed baking and clearing the baked
 base use native scene history and preserve editable paint and donor geometry.
 [Bake tray evidence](validation/spatial-bake-tray-20261209.json)
+
+Controller parameter editors return to the originating tray page and scope
+after Apply or Cancel. Worker-backed edits and UV paint transfer resume the
+tray only after the matching accepted transaction and both controllers'
+release. Document, target, draft and edit-authority changes cancel stale
+returns. Focus, controller tracking and reference-space changes use the
+existing workspace cancellation path.
+[Parameter return evidence](validation/spatial-tray-return-20261209.json)

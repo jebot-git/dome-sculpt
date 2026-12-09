@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-09",
+  "baseline": "474964f605d1bc43c04b7d27bdf6c1e36e50257e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "coverage": "Return to the selected material, sculpt layer, shape key, rig joint, Bake tab and polygon draft. Cover synchronous previews, Apply and Cancel, matching workers, the two-controller release gate without a radial menu, lost tray tracking, and document replacement. Painted UV test independently checks that blue pixels follow the rotated island, the layer count survives, and Undo, Redo and ordered Save preserve exact accepted states.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed_by_fixture": {
+        "uv-tray-return": 11,
+        "material-nodes": 23,
+        "layer-nodes": 20,
+        "shape-nodes": 23,
+        "joint-nodes": 23,
+        "topology": 65
+      },
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-workspace.cpp",
+        "src/document-uv-solve.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "runtime": "Synthetic stereo and tracked-controller runtime through the real OpenXR loader",
+    "physical_headset": false,
+    "fixtures": {
+      "material-nodes": {
+        "test": "spatial-material-nodes-openxr",
+        "renderers": [
+          "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+          "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+        ],
+        "eye_size": [
+          1024,
+          1024
+        ],
+        "frames_ended_per_run": 72,
+        "stereo_submissions_per_run": 61,
+        "sampled_states_per_eye": 11,
+        "coverage": "Apply roughness on a material from the second page and save from the restored tray path.",
+        "cross_device_saved_project_sha256": "6f72fe4658efec55265c275b1276b28a5305a3fc45419e6987ff7ce90c25b1ff"
+      },
+      "uv-tools": {
+        "test": "spatial-uv-tools-openxr",
+        "renderers": [
+          "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+          "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+        ],
+        "eye_size": [
+          1024,
+          1024
+        ],
+        "frames_ended_per_run": 54,
+        "stereo_submissions_per_run": 46,
+        "sampled_states_per_eye": 6,
+        "coverage": "Rotate a painted UV island, exercise draft Undo and Redo, apply through UV transfer and save from the automatically restored Functions tray.",
+        "cross_device_saved_project_sha256": "2e00bdc523d6c22855733d880f38f0393acf9a56b36a9b0570493a3d399ebf6d"
+      }
+    }
+  },
+  "release_regressions_passed": [
+    "bake-controls",
+    "dome-sculpt-texture-set-history",
+    "dome-sculpt-texture-set-native",
+    "object-selection",
+    "spatial-bake-tray",
+    "spatial-bake-tray-openxr",
+    "spatial-history",
+    "spatial-joint-nodes",
+    "spatial-joint-nodes-openxr",
+    "spatial-layer-nodes",
+    "spatial-layer-nodes-openxr",
+    "spatial-material-nodes",
+    "spatial-material-nodes-openxr",
+    "spatial-node-drags",
+    "spatial-node-navigation",
+    "spatial-nodes",
+    "spatial-polygon-tools-openxr",
+    "spatial-retopo-tools-openxr",
+    "spatial-shape-nodes",
+    "spatial-shape-nodes-openxr",
+    "spatial-texture-set-tray",
+    "spatial-texture-set-tray-openxr",
+    "spatial-tool-trays",
+    "spatial-topology-trays",
+    "spatial-uv-tools-openxr",
+    "spatial-uv-tray-return",
+    "spatial-workspace",
+    "spatial-workspace-openxr",
+    "transaction-asset",
+    "transaction-control",
+    "transaction-history-jump",
+    "transaction-history-restore",
+    "transaction-postcommit",
+    "transaction-restore",
+    "transaction-save",
+    "transaction-uv",
+    "transaction-uv-queue",
+    "uv-solve"
+  ],
+  "validation_retries": "The topology and material fixtures now follow the restored page after Apply or Cancel. The material tracking-loss case explicitly dismisses the remaining radial menu before a new mount. The painted native UV test uses the same Functions entry as the loader fixture.",
+  "remaining": "Physical controller ergonomics and broader production authoring evidence."
+}

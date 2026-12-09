@@ -620,13 +620,48 @@ CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, siz
 }
 
 void Document::close_spatial_workspace_locked() {
-  state_.bake_tray_resume.reset();
+  state_.workspace_resume.reset();
   if (!state_.workspace) return;
   if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
   state_.workspace.reset();
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
   state_.selection_release.fill(true);
+}
+
+bool Document::spatial_workspace_resume_target_locked() const {
+  const auto &resume = state_.workspace_resume;
+  const auto &object = scene_.active();
+  return resume && resume->object == object.id &&
+      resume->field == (object.texture_sets ? object.texture_sets->active() : 0) &&
+      resume->view->draft == spatial_workspace_draft_locked();
+}
+
+bool Document::spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWork> &work) const {
+  const auto &resume = state_.workspace_resume;
+  return work && spatial_workspace_resume_target_locked() && resume->work.lock() == work &&
+      resume->source == spatial_workspace_source_locked();
+}
+
+void Document::advance_spatial_workspace_resume_locked() {
+  auto &resume = state_.workspace_resume;
+  const auto current = spatial_workspace_source_locked();
+  if (spatial_workspace_resume_target_locked() && resume->source[0] == current[0] &&
+      resume->source[3] == current[3]) resume->source = current;
+  else resume.reset();
+}
+
+void Document::spatial_workspace_control_locked(VrControlEvent event) {
+  auto &resume = state_.workspace_resume;
+  const bool from_tray = spatial_workspace_resume_target_locked() && resume->parameter == event.parameter &&
+      resume->source == spatial_workspace_source_locked();
+  const auto previous_work = from_tray ? asset_work_.load() : nullptr;
+  control_event_locked(event);
+  if (!from_tray || !resume) return;
+  // Only a control event from the captured modal can move the return point
+  // to a new preview revision or attach the worker queued by its Apply.
+  advance_spatial_workspace_resume_locked();
+  if (const auto work = asset_work_.load(); resume && work != previous_work) resume->work = work;
 }
 
 bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
@@ -637,6 +672,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     close_spatial_workspace_locked();
     return false;
   }
+  auto &resume = state_.workspace_resume;
+  if (resume && (!tracked_controller(frame.hands[resume->view->owner]) ||
+      !tracked_controller(frame.hands[resume->pointer]) ||
+      !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked()))
+    resume.reset();
   if (state_.workspace_release) {
     // Both hands must release, including a hand that temporarily lost tracking.
     // A held input on reacquisition cannot fall through as a scene gesture.
@@ -661,27 +701,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
-  if (const auto resume = state_.bake_tray_resume) {
-    if (!tracked_controller(frame.hands[resume->owner]) || resume->source != spatial_workspace_source_locked())
-      state_.bake_tray_resume.reset();
-    else if (!control_before_ && spatial_workspace_ready_locked() && std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
-      auto &view = state_.workspace.emplace();
-      view.page = Page::Bake;
-      view.owner = resume->owner;
+  if (resume && !control_before_ && spatial_workspace_ready_locked()) {
+    if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
+      auto &view = state_.workspace.emplace(*resume->view);
       view.panel = spatial_workspace_panel(frame, view.owner);
-      view.bake.target = scene_.active().id;
-      view.bake.field = state_.active_texture_set;
-      view.bake.page = resume->page;
-      view.bake.cages = resume->cages;
-      view.bake.additive = resume->additive;
-      view.bake.back = resume->back;
+      view.hover.fill(-1);
       view.ready.fill(true);
-      state_.bake_tray_resume.reset();
-      state_.hands = frame.hands;
+      resume.reset();
       input_.cancel();
-      publish_locked(false, false);
-      return true;
     }
+    // A finish press from either hand belongs to the modal until both hands
+    // have released. It cannot close the restored tray or become a stroke.
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
   }
   auto &view = state_.workspace;
   const bool mounted_asset_update = view && state_.asset_busy &&
@@ -1101,15 +1134,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     }
     if (parameter && parameter_enabled_locked(*parameter)) {
+      Resume return_to{std::make_shared<const View>(*view), spatial_workspace_source_locked(),
+                       scene_.active().id, state_.active_texture_set, pointer_owner, *parameter, {}};
       state_.panel = view->panel;
-      std::optional<BakeResume> bake_resume;
-      if (view->page == Page::Bake)
-        bake_resume = BakeResume{spatial_workspace_source_locked(), view->owner, view->bake.page,
-                                 view->bake.cages, view->bake.additive, view->bake.back};
       close_spatial_workspace_locked();
       control_event_locked({VrControlEventType::Begin, *parameter});
       input_.resume_control(*parameter, uint32_t(pointer_owner + 1));
-      state_.bake_tray_resume = bake_resume;
+      if (control_before_) {
+        state_.workspace_resume = std::move(return_to);
+        advance_spatial_workspace_resume_locked();
+      }
     } else if (command && command_enabled_locked(*command)) {
       const auto panel = view->panel;
       RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);

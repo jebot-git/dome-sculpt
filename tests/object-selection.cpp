@@ -376,10 +376,22 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  const auto slider = [&](float u, float v) { point(doc.frame().state->panel, u/640.f, v/640.f); input.click(1); };
  slider(415, 300);
  check(doc.copy_scene().encode() == selected.encode(), "The pending slider value preserves accepted paint and material");
- doc.cancel_spatial_menu(); input.send(); input.send();
- check(doc.copy_scene().encode() == selected.encode(), "Cancelling the material slider keeps the project exact");
- mount(); control(2);
- slider(415, 300); slider(470, 609); ready();
+ slider(160, 609); input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Materials &&
+       nodes().page == 1 && nodes().active == 7 &&
+       doc.copy_scene().encode() == selected.encode(),
+       "Cancel returns to the same material page and leaves the project exact");
+ control(2);
+ slider(415, 300);
+ input.f.hands[0].tracked.trigger = 1; input.send();
+ slider(470, 609); ready(); input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->menu &&
+       doc.frame().state->controls.parameter == VrParameter::None,
+       "The accepted control waits for the other trigger before remounting");
+ input.f.hands[0].tracked.trigger = 0; input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Materials &&
+       nodes().page == 1 && nodes().active == 7,
+       "The material worker returns to the same paged field after release");
  const auto edited = doc.copy_scene();
  const auto roughness = edited.active().texture_sets->at(7).material.roughness;
  auto expected = selected;
@@ -388,7 +400,7 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
        "Apply changes just the selected material's roughness and retains every paint field");
  check(doc.undo() && doc.copy_scene().encode() == selected.encode() &&
        doc.redo() && doc.copy_scene().encode() == edited.encode(), "Material edits support exact document Undo and Redo");
- mount(); click(material_faces_tile);
+ click(material_faces_tile);
  check(doc.frame().state->workspace->page == Page::TextureSets && doc.frame().state->texture_face_select,
        "Edit faces opens the existing native face picker");
  input.point(1, {.03f,-.03f,0}, false); input.click(1);
@@ -415,6 +427,22 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
        doc.copy_scene().encode() == converted.encode(), "Inspecting a locked field opens its own layers without retargeting the scene");
  click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == converted.encode(), "Mounted Save writes the exact accepted material graph");
+ click(tab(4));
+ const auto scene_after_save = doc.frame().state;
+ const auto &after_save_graph = scene_after_save->workspace->graph;
+ const auto editable = std::ranges::find(after_save_graph.nodes, NodeKey{primary, false}, &Node::key);
+ if (editable == after_save_graph.nodes.end()) throw std::runtime_error("Expected the editable material card");
+ click(node_tile(after_save_graph, *editable)); click(materials_tab); control(2);
+ input.f.hands[0].tracked.valid = false; input.send();
+ slider(160, 609);
+ input.f.hands[0].tracked.valid = true; input.send(); input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == converted.encode(),
+       "Losing the tray hand while the other hand edits retires the return point");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ mount(); control(2);
+ doc.replace(source); input.send(); input.send();
+ check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::None &&
+       doc.copy_scene().encode() == source.encode(), "Replacing the document retires its suspended tray");
  doc.finish_spatial();
 }
 
@@ -507,6 +535,20 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(layers().active == wanted && doc.copy_scene().active().volume->active_layer() == wanted &&
        doc.frame().state->workspace->previous_edit == Edit::SelectLayer,
        "Selecting an exact sculpt node commits its native layer as a history entry");
+ const auto selected_layer = doc.copy_scene().encode();
+ click(object_node_control_tile(Page::Layers, 2));
+ const auto slider = [&](float u, float v) {
+   const auto panel = doc.frame().state->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u/640.f-.5f)*.6f,
+       (.5f-v/640.f)*.6f,.32f}), panel.orientation, 1};
+   input.click(1);
+ };
+ slider(310, 300); slider(470, 609); input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Layers &&
+       layers().page == 1 && layers().active == wanted && std::abs(layers().nodes[1].value - .5f) < 1e-5f,
+       "A live sculpt opacity preview and Apply return to the same layer card");
+ check(doc.undo() && doc.copy_scene().encode() == selected_layer,
+       "Undo restores the exact layer before the direct scalar edit");
  click(object_node_control_tile(Page::Layers, 1)); click(object_node_control_tile(Page::Layers, 3));
  check(!layers().nodes[1].visible && layers().nodes[1].locked,
        "The graph shows the real visibility and lock of the selected sculpt layer");
@@ -652,13 +694,17 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        "The existing weight control targets the selected key");
  point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 300.f / 640.f); input.click(1);
  point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
+ input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Shapes &&
+       key_graph().page == 1 && key_graph().active == 7,
+       "Shape weight Apply returns to the original page and named key");
  const auto weighted = doc.copy_scene();
  check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f,
        "Applying from the controller edits the actual native key weight");
  check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == weighted.encode(),
        "The weight edit round-trips exactly through document Undo and Redo");
  doc.configure_selection(true);
- open(); control(1);
+ control(1);
  check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
        !doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open && doc.frame().state->selection_focus,
        "Sculpt key closes the tray and hands off to the real tracked shape stroke");
@@ -797,6 +843,10 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        doc.frame().state->controls.title == "Wrist rotation delta", "Pose rotation binds the named joint to the shared control");
  point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 240.f / 640.f); input.click(1);
  point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
+ input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Joints &&
+       graph().page == 1 && graph().active == 7,
+       "Pose Apply returns to the original joint graph page");
  const auto posed = doc.copy_scene();
  const auto &pose = posed.active().deformation->pose;
  check(std::abs(pose.at(7).rotation.x - std::sqrt(.5f)) < 1e-4f && pose.at(3).rotation.x == 0,
@@ -804,7 +854,6 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == posed.encode(),
        "Joint pose changes have exact Undo and Redo");
  check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
- open();
  control(2);
  check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
        "The mounted lock control changes the actual weight lock for Wrist");
@@ -978,6 +1027,91 @@ Scene retopo_tool_source() {
  return scene;
 }
 
+Scene uv_tray_source() {
+ auto scene = retopo_tool_source();
+ auto &paint = *scene.active().painted;
+ paint.add_layer("UV test ink");
+ PaintSettings ink;
+ ink.color = {.05f, .14f, .95f, 1};
+ ink.front_only = false;
+ Brush brush;
+ brush.from = brush.to = {-.032f, .023f, 0};
+ brush.radius = .025f;
+ paint.begin_stroke();
+ paint.stamp(brush, ink);
+ if (!paint.end_stroke()) throw std::runtime_error("Expected real UV paint data");
+ return scene;
+}
+
+void uv_tray_return(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "uv-tray.dsculpt";
+ uv_tray_source().save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The UV tray opens a painted native mesh");
+ const auto original = doc.copy_scene();
+ Controller input(doc);
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f,(.5f-v)*.6f,.32f}), panel.orientation, 1};
+   input.click(1);
+ };
+ const auto click = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected Functions to be mounted");
+   point(state->workspace->panel, tile.x + tile.width/2, tile.y + tile.height/2);
+ };
+ const auto modal = [&](float x, float y) { point(doc.frame().state->panel, x/640.f, y/640.f); };
+ auto &hand = input.f.hands[0];
+ hand.tracked.squeeze = 1; input.send();
+ hand.joystick = true; input.send();
+ hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+ click(tab(1)); click(slot(7));
+ check(doc.frame().state->controls.parameter == VrParameter::UvEdit && doc.wait_uv(),
+       "Edit UVs uses the native UV worker and canvas");
+ modal(366, 85);
+ check(doc.wait_uv(), "The UV worker publishes the rotated draft");
+ modal(160, 609); input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
+       doc.copy_scene().encode() == original.encode(), "Cancel returns to Functions and keeps the original painted atlas exact");
+ click(slot(7));
+ check(doc.wait_uv(), "The same tray can reopen the UV editor directly");
+ modal(366, 85);
+ check(doc.wait_uv(), "The rotated draft validates before the second Apply");
+ modal(470, 609);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "The UV transfer worker accepts the rotated atlas");
+ input.send();
+ const auto edited = doc.copy_scene();
+ const auto &a = original.active(), &b = edited.active();
+ const auto &before_mesh = a.painted->mesh(), &after_mesh = b.painted->mesh();
+ bool rotated = before_mesh.indices == after_mesh.indices && before_mesh.positions.size() == after_mesh.positions.size();
+ for (size_t i = 0; i < before_mesh.uv.size() && rotated; ++i)
+   rotated = std::abs(after_mesh.uv[i][0] - (1 - before_mesh.uv[i][1])) < 1e-6f &&
+             std::abs(after_mesh.uv[i][1] - before_mesh.uv[i][0]) < 1e-6f;
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions && rotated,
+       "The accepted UV worker returns to Functions with the correct atlas rotation");
+ const auto first = a.painted->composite(a.material), second = b.painted->composite(b.material);
+ const auto blue = [](const Image &image, size_t x, size_t y) {
+   const auto px = (y*64+x)*4;
+   return image.rgba.at(px+2) > 160 && image.rgba.at(px+2) > 2*image.rgba.at(px);
+ };
+ size_t marked = 0, transferred = 0;
+ for (size_t y = 0; y < 64; ++y) for (size_t x = 0; x < 64; ++x)
+   if (blue(first->color, x, y)) {
+     ++marked;
+     transferred += blue(second->color, 63-y, x);
+   }
+ check(marked > 20 && transferred * 10 >= marked * 8 && a.painted->layers().size() == b.painted->layers().size(),
+       "The real painted mark follows the rotated UV island");
+ check(doc.undo() && doc.copy_scene().encode() == original.encode() && doc.redo() &&
+       doc.copy_scene().encode() == edited.encode(), "UV transfer remains one exact document edit");
+ click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == edited.encode(), "The restored Functions tray saves the accepted atlas");
+ doc.finish_spatial();
+}
+
 void topology_trays(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -1015,6 +1149,11 @@ void topology_trays(const std::filesystem::path &directory) {
    throw std::runtime_error("Missing topology control " + std::string(label));
  };
  const auto command = [&](std::string_view label) { click(tile_named(label).first); };
+ const auto modal = [&](float u, float v) {
+   const auto panel = doc.frame().state->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f,(.5f-v)*.6f,.32f}), panel.orientation, 1};
+   input.click(1);
+ };
  const auto polygon_ready = [&] { check(doc.wait_polygon() && doc.frame().state->error.empty(), "Polygon worker consumes the tray action"); };
  const auto retopo_ready = [&] { check(doc.wait_retopology() && doc.frame().state->error.empty(), "Retopology worker consumes the tray action"); };
 
@@ -1045,8 +1184,11 @@ void topology_trays(const std::filesystem::path &directory) {
  command("Operation distance");
  check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::PolygonDistance,
        "The tray hands off to the shared polygon distance control");
- doc.cancel_spatial_menu(); input.send(); input.send();
- open(); click(tab(1)); command("Apply polygons"); polygon_ready();
+ modal(170.f / 640, 609.f / 640); input.send();
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
+       doc.frame().state->workspace->draft == polygon_context && doc.frame().state->polygon->topology->encode() == extruded,
+       "Cancelling the polygon distance control returns to the same draft and Functions tray");
+ command("Apply polygons"); polygon_ready();
  const auto applied = doc.copy_scene().encode();
  check(!doc.frame().state->polygon && applied != original && doc.copy_scene().active().polygon->topology.faces().size() == 10,
        "Apply from the tray publishes the accepted topology as one scene edit");
@@ -1103,12 +1245,6 @@ void topology_trays(const std::filesystem::path &directory) {
  check(!doc.frame().state->retopology && !doc.frame().state->workspace && doc.copy_scene().encode() == reference,
        "Discard from the retopology tray returns to the exact accepted source");
 
- const auto uv_panel = [&](float u, float v) {
-   const auto panel = doc.frame().state->panel;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .32f}),
-                                 panel.orientation, 1};
-   input.click(1);
- };
  const auto uv_ready = [&] {
    check(doc.wait_uv() && doc.frame().state->uv && doc.frame().state->uv->valid,
          "The native UV draft is valid after its worker completes");
@@ -1117,22 +1253,22 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->controls.parameter == VrParameter::UvEdit && !doc.frame().state->workspace &&
        !doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
        "The Functions shortcut opens the selected mesh in the native UV editor without modifying it");
- uv_panel(366.f / 640, 85.f / 640); uv_ready();
+ modal(366.f / 640, 85.f / 640); uv_ready();
  check(doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
        "A separate panel press can edit the UV draft without changing the saved mesh");
- uv_panel(460.f / 640, 85.f / 640); uv_ready();
+ modal(460.f / 640, 85.f / 640); uv_ready();
  check(!doc.frame().state->uv->can_undo && doc.frame().state->uv->can_redo,
        "UV history after a tray launch stays within its own draft");
- uv_panel(554.f / 640, 85.f / 640); uv_ready();
+ modal(554.f / 640, 85.f / 640); uv_ready();
  check(doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
        "UV Redo restores the draft while the accepted source stays exact");
- uv_panel(170.f / 640, 609.f / 640);
- check(!doc.frame().state->uv && doc.copy_scene().encode() == reference,
-       "The native UV Cancel discards the edited draft opened by the tray");
- doc.cancel_spatial_menu();
- open(); click(tab(1)); command("Edit UVs"); uv_ready();
- uv_panel(366.f / 640, 85.f / 640); uv_ready();
- uv_panel(470.f / 640, 609.f / 640);
+ modal(170.f / 640, 609.f / 640); input.send();
+ check(!doc.frame().state->uv && doc.frame().state->workspace &&
+       doc.frame().state->workspace->page == Page::Functions && doc.copy_scene().encode() == reference,
+       "The native UV Cancel discards the edited draft and returns to Functions");
+ command("Edit UVs"); uv_ready();
+ modal(366.f / 640, 85.f / 640); uv_ready();
+ modal(470.f / 640, 609.f / 640);
  doc.save_async(project).get();
  check(doc.wait_asset() && !doc.frame().state->uv && doc.copy_scene().encode() != reference,
        "Apply after tray entry commits the UVs through the existing worker");
@@ -1884,6 +2020,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--topology-tools"){topology_trays(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--polygon-tools-fixture"){polygon_test::fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--retopo-tools-fixture"){retopo_tool_source().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--uv-tools-fixture"){uv_tray_source().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--uv-tray-return"){uv_tray_return(argv[2]);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}

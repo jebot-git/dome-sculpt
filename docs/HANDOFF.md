@@ -22,6 +22,14 @@ Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json)
 
+A parameter editor opened from a tray returns to that tray after Apply or
+Cancel. It keeps the tab, page, selected target and graph scope. When Apply
+queues an edit, the tray returns after the matching worker transaction.
+Both controllers must release before the tray accepts another action.
+Losing either the tray hand or the hand that opened the editor, or changing
+document authority, clears the return point.
+[Parameter return evidence](validation/spatial-tray-return-20261209.json)
+
 **History** shows the current state, adjacent Undo and Redo, and pages of
 retained states. The cards identify sculpt and paint strokes, node edits,
 other scene edits, and the saved state. Press a card and release over it to

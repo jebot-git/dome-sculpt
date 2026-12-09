@@ -304,8 +304,7 @@ bool workspace_open_at(unsigned step) {
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && (step == 32 || step == 60)) ||
-      (uv_tools_fixture() && step == 38) || (shape_nodes_fixture() && step == 46) ||
-      (joint_nodes_fixture() && step == 53) || (material_nodes_fixture() && step == 48);
+      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (joint_nodes_fixture() && frame >= 40 && frame <= 42) return XrVector3f{-.073f, 1.403f, -.846f};
@@ -455,13 +454,13 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (uv_tools_fixture()) {
     switch (frame) {
-    case 12: case 40: return {{.308f, .22f}};           // Functions
+    case 12: return {{.308f, .22f}};                    // Functions
     case 16: return {{.74f, .85f}};                    // Edit UVs
     case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
     case 25: return {{554.f / 640, 85.f / 640}};       // Redo
     case 30: return {{470.f / 640, 609.f / 640}};      // Apply
-    case 43: return {{.26f, .55f}};                   // Save
+    case 43: return {{.26f, .55f}};                    // Save from the restored Functions tray
     default: return {};
     }
   }
@@ -1066,7 +1065,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
       : uv_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 || frame == 41
       : texture_set_tray_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 ||
         frame == 31 || frame == 36 || frame == 41 || frame == 46
