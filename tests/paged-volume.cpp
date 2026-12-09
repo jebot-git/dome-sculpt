@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/volume.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <new>
 #include <nlohmann/json.hpp>
 #include <thread>
 #ifdef DOME_TEST_ONEAPI
@@ -16,11 +18,12 @@ namespace {
 thread_local int64_t fail = -1;
 thread_local size_t allocations = 0;
 thread_local bool injected = false;
-} // namespace
-void *operator new(size_t n) {
+thread_local bool injected_nothrow = false;
+void *allocate(size_t n, bool nothrow) {
   ++allocations;
   if (fail == 0) {
     injected = true;
+    injected_nothrow = nothrow;
 #ifdef DOME_TEST_ONEAPI
     fail = -1;
 #endif
@@ -32,9 +35,17 @@ void *operator new(size_t n) {
     return p;
   throw std::bad_alloc();
 }
+} // namespace
+void *operator new(size_t n) { return allocate(n, false); }
 void *operator new[](size_t n) { return ::operator new(n); }
+void *operator new(size_t n, const std::nothrow_t &) noexcept {
+  try { return allocate(n, true); } catch (const std::bad_alloc &) { return nullptr; }
+}
+void *operator new[](size_t n, const std::nothrow_t &tag) noexcept { return ::operator new(n, tag); }
 void operator delete(void *p) noexcept { std::free(p); }
 void operator delete[](void *p) noexcept { std::free(p); }
+void operator delete(void *p, const std::nothrow_t &) noexcept { std::free(p); }
+void operator delete[](void *p, const std::nothrow_t &) noexcept { std::free(p); }
 void operator delete(void *p, size_t) noexcept { std::free(p); }
 void operator delete[](void *p, size_t) noexcept { std::free(p); }
 using namespace dome;
@@ -59,6 +70,24 @@ void stroke(Volume &v, Brush b) {
   v.stamp(b);
   v.end_stroke();
 }
+bool exact_accepted_endpoint(Volume actual, Volume expected, const Volume::GeometryOwner &source) {
+  const auto same_field = [&] {
+    return actual.revision() == expected.revision() && actual.undo_count() == expected.undo_count() &&
+           actual.in_stroke() == expected.in_stroke() && actual.pending_changes() == expected.pending_changes() &&
+           nlohmann::json::to_cbor(actual.geometry_snapshot().encode()) ==
+               nlohmann::json::to_cbor(expected.geometry_snapshot().encode());
+  };
+  const auto got = actual.geometry_change(source);
+  const auto wanted = expected.geometry_change(source);
+  if (got.kind != wanted.kind || got.events != wanted.events ||
+      !std::ranges::equal(got.regions(), wanted.regions(), [](const auto &a, const auto &b) {
+        return a.minimum == b.minimum && a.maximum == b.maximum;
+      }) || !same_field()) return false;
+  if (actual.in_stroke() && (actual.end_stroke() != expected.end_stroke() || !same_field()))
+    return false;
+  return actual.undo() == expected.undo() && same_field() &&
+         actual.redo() == expected.redo() && same_field();
+}
 void faults(const Volume &source, const auto &operation, const char *label) {
 #ifdef DOME_TEST_ONEAPI
   auto prime = [&] {
@@ -76,8 +105,11 @@ void faults(const Volume &source, const auto &operation, const char *label) {
   allocations = 0;
   operation(probe);
   size_t count = allocations;
+  const auto originally_measured = count;
+  size_t optional_recoveries = 0;
+  size_t confirmed_warm_count = count;
   check(count > 0, "Operation exposes real allocation boundaries");
-  for (size_t i = 0; i < count; ++i) {
+  for (size_t i = 0, repeated = 0; i < count;) {
 #ifdef DOME_TEST_ONEAPI
     prime();
 #endif
@@ -91,6 +123,8 @@ void faults(const Volume &source, const auto &operation, const char *label) {
       layers.push_back(l.delta.owner());
     bool refused = false;
     injected = false;
+    injected_nothrow = false;
+    allocations = 0;
     fail = int64_t(i);
     try {
       operation(v);
@@ -119,20 +153,46 @@ void faults(const Volume &source, const auto &operation, const char *label) {
     }
 #endif
     fail = -1;
+    const auto observed = allocations;
+#ifdef DOME_TEST_ONEAPI
+    // Queue bookkeeping can retire two measured allocations during a warm
+    // replay. Confirm the shorter exact path before closing a sweep at its
+    // final reached boundary. A missed ordinal never counts as an injection.
+    if (i && !injected && !refused && observed <= i && exact_accepted_endpoint(v, probe, owner)) {
+      prime();
+      auto confirmation = source;
+      allocations = 0;
+      operation(confirmation);
+      const auto confirmed = allocations;
+      if (confirmed <= i && exact_accepted_endpoint(confirmation, probe, owner)) {
+        confirmed_warm_count = std::max(observed, confirmed);
+        count = i;
+        break;
+      }
+      if (++repeated < 3) continue;
+    }
+#endif
     bool same =
         v.geometry_owner() == owner && v.revision() == revision &&
         v.undo_count() == history && v.in_stroke() == source.in_stroke() &&
         v.mask_values().owner() == mask && v.layers().size() == layers.size();
     for (size_t j = 0; same && j < layers.size(); ++j)
       same = v.layers()[j].delta.owner() == layers[j];
-    if (!injected || !refused || !same)
+    if (injected && !refused && injected_nothrow && exact_accepted_endpoint(v, probe, owner))
+      ++optional_recoveries;
+    else if (!injected || !refused || !same)
       throw std::runtime_error(std::string(label) + " boundary " +
-                               std::to_string(i) + "/" + std::to_string(count));
+                               std::to_string(i) + "/" + std::to_string(count) +
+                               ", observed allocations " + std::to_string(observed) +
+                               ", injected " + std::to_string(injected) +
+                               ", refused " + std::to_string(refused));
     if (v.in_stroke()) {
       fail = 0;
       v.cancel_stroke();
       fail = -1;
     }
+    ++i;
+    repeated = 0;
   }
 #ifdef DOME_TEST_ONEAPI
   std::cout << "Typed resource rejections: SYCLmemory=" << resource_standard
@@ -140,7 +200,10 @@ void faults(const Volume &source, const auto &operation, const char *label) {
             << " runtime/URdevice39=" << resource_device << "\n";
 #endif
   std::cout << "PASS " << label << " (" << count
-            << " exact allocation boundaries)\n";
+            << " injected boundaries, " << optional_recoveries << " exact nothrow recoveries";
+  if (count != originally_measured)
+    std::cout << ", warm replay used at most " << confirmed_warm_count << " of " << originally_measured << " measured allocations";
+  std::cout << ")\n";
   ++checks;
 }
 #ifdef DOME_TEST_ONEAPI
@@ -189,25 +252,25 @@ int main() try {
   v.stamp(brush({.28f, 0, 0}, .09f, Tool::Carve));
   faults(
       v, [](Volume &w) { w.stamp(brush({-.28f, 0, 0}, .09f, Tool::Carve)); },
-      "Paged continued stamp fails atomically at every allocation");
+      "Paged continued stamp remains atomic at every allocation");
   faults(
       v, [](Volume &w) { w.end_stroke(); },
-      "Paged End fails atomically at every allocation");
+      "Paged End remains atomic at every allocation");
   v.end_stroke();
   faults(
       v, [](Volume &w) { w.undo(); },
-      "Paged Undo fails atomically at every allocation");
+      "Paged Undo remains atomic at every allocation");
   v.undo();
   faults(
       v, [](Volume &w) { w.redo(); },
-      "Paged Redo fails atomically at every allocation");
+      "Paged Redo remains atomic at every allocation");
   v.redo();
   faults(
       v,
       [&](Volume &w) {
         w.layer_properties(w.active_layer(), "Paged details", true, false, .5f);
       },
-      "Paged recomposition fails atomically at every allocation");
+      "Paged recomposition remains atomic at every allocation");
   auto owner = v.geometry_owner();
   auto settings = v.sculpt_settings();
   settings.symmetry_axes = 7;

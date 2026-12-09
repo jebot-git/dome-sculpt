@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "4cdf2c9da98e80d912034fade123fec7a959f2f0",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "compiler": "DPC++ 7.2.0, Intel LLVM 5680988bb38bd45f13081394fba43588c5f5e395",
+  "release": {
+    "toolkit": "DomeD FLTK 1.4.5 with bitmap runtime",
+    "Arc_A770": "80 selected tests pass, including 15 synthetic OpenXR cases and the brush, sparse resampling, layer composition and paged allocation checks.",
+    "UHD_770": "Brush, sparse resampling and layer composition pass on the selected GPU. The controller-mounted layer and live opacity OpenXR fixtures pass with hardware stereo and matching native saves."
+  },
+  "debug_backend": {
+    "device": "Intel UHD 770",
+    "construction": "Configure the oneAPI Debug build in CMake, compile its backend_sycl object and relink it into the native test executables. Compiler driver output confirms unoptimized host code and -O3 on SPIR device code.",
+    "baseline_failure": "A build with the GPU code at -O0 returned a wrong multi-batch layer field.",
+    "checks": ["13 bit-exact layer checks", "19662 sparse resampling checks", "184 brush endpoints and 224 CPU-reference batches", "Missing-GPU refusal for full and sparse layer edits"],
+    "sanitizers": "On UHD 770, the four instrumented host units for layer composition pass all 13 checks with the optimized GPU image. ASan and UBSan are host checks. The existing Level Zero shutdown leak suppression accounts for 416 bytes."
+  },
+  "allocation_sweeps": {
+    "device": "Intel UHD 770",
+    "complete_runs": 5,
+    "checks_per_run": 22,
+    "continued_stamp_injections_per_run": 943,
+    "continued_stamp_nothrow_recoveries_per_run": 1,
+    "recomposition_injections_per_run": [108, 108, 108, 109, 108],
+    "recomposition_nothrow_recoveries_per_run": 2,
+    "acceptance": "Rejected edits preserve root identities, revision, layer owners and stroke state. Each recoverable nothrow fault preserves the complete successful reference field and authenticated change regions, including finalizing the pending stroke and replaying Undo and Redo. A shorter warm trace needs two exact replays before the sweep ends, and missed ordinals are reported outside the injection count."
+  },
+  "cpu_reference": {
+    "construction": "A separate Release CPU build with the explicit headless opt-in and accelerator selection disabled.",
+    "tests_passed": ["sculpt-layer-compose", "compute-backend", "paged-volume", "cpu-reference-install-refused", "cpu-production-config-refused"],
+    "linkage": "The GPU backend test's CPU brush oracle exposes only the renamed brush, CSG and backend functions. The CPU layer composer is compiled by the headless reference profile."
+  },
+  "remaining": ["Physical headset latency and usability", "Positive CUDA and ROCm builds and hardware runs"]
+}

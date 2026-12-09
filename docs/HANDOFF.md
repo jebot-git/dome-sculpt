@@ -342,6 +342,14 @@ budget and trigger a full surface extraction. Resolution changes compose
 the complete resampled field.
 [Local composition evidence](validation/sculpt-layer-local-compose-20261209.json)
 
+The oneAPI sculpt backend now explicitly optimizes the GPU image at
+`-O3` in host Debug builds. Its generated Debug object passes the layer
+composition, sparse resampling and brush checks on UHD 770. The paged
+allocation sweep verifies exact geometry and Undo/Redo after recoverable
+`nothrow` faults and reports the number of faults it actually injects.
+The CPU layer composer is built only by the headless reference profile.
+[Backend and allocation evidence](validation/uhd-sculpt-verification-20261209.json)
+
 **Hide layer**, **Show layer**, and the strength shortcut use the same
 background scene worker as deletion. The layer tray stays mounted while the
 GPU prepares the field and offers **Cancel work** or **Save when ready**.

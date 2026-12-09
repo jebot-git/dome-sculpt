@@ -4978,6 +4978,13 @@ The authenticated geometry journal supplies changed regions to the local
 surface extractor. Resolution changes still compose the complete field.
 [Local composition evidence](validation/sculpt-layer-local-compose-20261209.json)
 
+The oneAPI sculpt backend explicitly optimizes the GPU image in every host
+build profile. On UHD 770 the host Debug object and the instrumented host
+build execute bit-exact layer composition with that GPU image. The paged
+fault test requires exact state after rejected edits and exact committed
+geometry and history after recoverable optional allocations.
+[Backend and allocation evidence](validation/uhd-sculpt-verification-20261209.json)
+
 Visibility toggles, the strength shortcut and deletion queue a detached
 sculpt field on the document worker. The mounted layer graph continues to
 track the controller and offers cancellation and ordered Save. Successful

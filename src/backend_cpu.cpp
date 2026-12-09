@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "brush_kernel.hpp"
 #include "csg-kernel.hpp"
-#include "sculpt-layer-compose.hpp"
 #include <vector>
 namespace dome {
 void apply_brush(std::span<Sample> samples, const Brush &b) {
@@ -21,14 +20,5 @@ void apply_csg(std::span<Sample> samples,std::span<const CsgBox> boxes,float ban
   for(size_t i=0;i<samples.size();++i)samples[i].distance=result[i];
 }
 std::string_view compute_backend() { return "CPU"; }
-
-struct sculpt_layers::Composer::Impl {};
-sculpt_layers::Composer::Composer(size_t, size_t) {}
-sculpt_layers::Composer::~Composer() = default;
-void sculpt_layers::Composer::evaluate(std::span<const uint32_t> rows,
-    std::span<const Contribution> terms, uint32_t band, std::span<uint32_t> values) {
-  for (size_t i = 0; i < values.size(); ++i)
-    values[i] = compose(terms.data(), rows[i], rows[i + 1], band);
-}
 
 } // namespace dome
