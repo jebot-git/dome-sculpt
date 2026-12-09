@@ -73,6 +73,18 @@ ordered Save. The tray also opens the existing resolution control and
 offers MToon conversion where the current field supports it.
 [Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json)
 
+**Functions → Bake surface** and **Materials → Bake surface** open the active
+mesh or material field's controller tray. The named source and cage cards
+include hidden objects and page through the scene. **Add or remove** stages
+an ordered group of donors. **Normal offset** returns to cage-free projection.
+Bounds, quality, projection, preparation and recipe controls use the shared
+Bake editor and return to the same tray page after Apply or Cancel. The
+background bake keeps editable paint above the baked color, normal and
+material maps. The tray displays progress and exposes cancellation and
+ordered Save during the job. Baking and clearing baked maps use document
+Undo and Redo.
+[Bake tray evidence](validation/spatial-bake-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

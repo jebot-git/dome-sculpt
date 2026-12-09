@@ -187,6 +187,7 @@ struct EditorState {
   std::array<bool,2> selection_pressed{true,true}, selection_release{true,true};
   std::optional<spatial_workspace::View> workspace;
   bool workspace_release = false;
+  std::optional<spatial_workspace::BakeResume> bake_tray_resume;
   std::shared_ptr<const PolygonView> polygon, polygon_handoff;
   uint64_t polygon_object = 0, polygon_handoff_object = 0,
       polygon_handoff_generation = 0, polygon_handoff_revision = 0;
@@ -1029,6 +1030,7 @@ private:
   void update_spatial_history_locked();
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
+  void update_spatial_bake_locked();
   void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;

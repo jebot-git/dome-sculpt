@@ -107,6 +107,7 @@ void SpatialPalette::raster(const EditorState &s) {
         fg = s.light ? Color{30, 37, 46, 255} : Color{231, 235, 241, 255};
   Color accent{uint8_t(s.accent >> 16), uint8_t(s.accent >> 8),
                uint8_t(s.accent), uint8_t(s.opacity)};
+  const Color button_background = s.light ? Color{200,209,220,uint8_t(s.opacity)} : Color{55,65,80,uint8_t(s.opacity)};
   auto rect = [&](int x, int y, int w, int h, Color c) {
     for (int row = std::max(0, y); row < std::min(height_, y + h); ++row)
       for (int col = std::max(0, x); col < std::min(width_, x + w); ++col)
@@ -133,7 +134,7 @@ void SpatialPalette::raster(const EditorState &s) {
   };
   rect(0, 0, width_, height_, bg);
   auto button=[&](float left,float top,float width,float height,const std::string &label,bool selected=false,bool disabled=false){
-    rect(int(left*width_),int(top*height_),int(width*width_),int(height*height_),selected?accent:(s.light?Color{200,209,220,uint8_t(s.opacity)}:Color{55,65,80,uint8_t(s.opacity)}));
+    rect(int(left*width_),int(top*height_),int(width*width_),int(height*height_),selected?accent:button_background);
     text(int((left+width*.5f)*width_),int((top+height*.5f)*height_)+pixels_/3,label,disabled?Color{140,140,140,255}:fg,int(width*width_)-12*unit_);
   };
   auto tile = [&](spatial_workspace::Tile box, const std::string &label, bool selected = false, bool disabled = false) {
@@ -158,11 +159,13 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, color);
       }
     };
-    if (!joint_switch) text((shape_switch ? 82 : (projection_switch || history_switch || layer_switch ? 160 : 270))*unit_, 61*unit_,
+    if (!joint_switch) text((shape_switch ? 82 : (projection_switch || history_switch || layer_switch ||
+         view.page == Page::Bake ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
          view.page == Page::Materials ? "Materials" :
+         view.page == Page::Bake ? "Bake surface" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -199,7 +202,49 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.draft.kind == Draft::None)
         text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
       else text(320*unit_, 554*unit_, view.draft_status, fg);
+      if (view.bake.available) tile(slot(6), "Bake surface", hovered(bake_entry_hit));
       break;
+    case Page::Bake: {
+      const auto &bake = view.bake;
+      text(300*unit_, 100*unit_, bake.recipient, fg, 560*unit_);
+      if (bake.busy) {
+        text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
+        rect(95*unit_, 328*unit_, 450*unit_, 10*unit_, button_background);
+        const auto progress = std::clamp(s.asset_progress, 0.f, 1.f);
+        rect(95*unit_, 328*unit_, int(450*unit_*progress), 10*unit_, accent);
+        text(320*unit_, 375*unit_, std::to_string(int(std::lround(100*progress))) + "%", fg);
+        tile(bake_cancel_tile, "Cancel work", hovered(bake_cancel_hit), !s.can_cancel_asset);
+        tile(bake_save_tile, "Save when ready", hovered(bake_save_hit), !s.can_save_after_asset);
+        return;
+      }
+      tile(bake_back_tile, "Back", hovered(bake_back_hit));
+      tile(bake_sources_tile, "Sources", !bake.cages || hovered(bake_sources_hit));
+      tile(bake_cages_tile, "Cage", bake.cages || hovered(bake_cages_hit));
+      if (!bake.cages)
+        tile(bake_additive_tile, bake.additive ? "Add or remove" : "Replace source",
+             bake.additive || hovered(bake_additive_hit));
+      const auto summary = bake.cages ? "Cage / " + bake.cage : "Source / " + bake.sources;
+      text(320*unit_, 269*unit_, summary, fg, 580*unit_);
+      for (size_t i = 0; i < bake.count; ++i) {
+        const auto &row = bake.rows[i];
+        tile(bake_row_tile(i), row.name, row.selected || hovered(bake_first_row + int(i)) ||
+             (bake.press && bake.press->row == i), !row.enabled);
+      }
+      if (bake.pages > 1) {
+        tile(projection_page_tile(false), "Previous", hovered(bake_back_page), !bake.page);
+        tile(projection_page_tile(true), "Next", hovered(bake_next_page), bake.page + 1 == bake.pages);
+        text(320*unit_, 599*unit_, std::to_string(bake.page + 1) + " / " + std::to_string(bake.pages), fg);
+      }
+      for (size_t i = 0; i < bake.controls.size(); ++i) {
+        const auto &control = bake.controls[i];
+        tile(bake_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
+      }
+      const std::weak_ptr<const AssetWork> empty_job;
+      const bool ran_job = bake.work.owner_before(empty_job) || empty_job.owner_before(bake.work);
+      if (!s.error.empty() || (ran_job && !s.message.empty()))
+        text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
+      return;
+    }
     case Page::Projection: {
       const auto &tray = view.projection;
       const auto *projection = s.projection.get();
@@ -452,6 +497,8 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(material_layers_tile, materials ? "Paint layers" : "Materials", hovered(material_layers), nodes.busy);
       if (materials && nodes.can_edit_faces)
         tile(material_faces_tile, "Edit faces", hovered(material_faces), nodes.busy);
+      const bool material_bake = materials && nodes.editable && view.bake.available;
+      if (material_bake) tile(material_bake_tile, "Bake surface", hovered(bake_entry_hit));
       if (joints) {
         if (nodes.joints.parent >= 0)
           tile(joint_parent_tile, "Parent", hovered(joint_parent), nodes.busy);
@@ -483,7 +530,8 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(projection_page_tile(false), "Previous", hovered(object_node_previous), !nodes.page || nodes.busy);
         tile(projection_page_tile(true), "Next", hovered(object_node_next), nodes.page + 1 == nodes.pages || nodes.busy);
         if (!joints || !nodes.joints.scope)
-          text(320*unit_, 599*unit_, std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
+          text(320*unit_, (material_bake ? 100 : 599)*unit_,
+               std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
       }
       if (joints && nodes.joints.scope) tile(joint_all_tile, "All joints", hovered(joint_all), nodes.busy);
       return;
@@ -1277,6 +1325,22 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         const auto &control = view.function_controls[i];
         signature += ":" + std::to_string(control.enabled) + control.label;
       }
+    }
+    if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Materials)
+      signature += view.bake.available ? ":bake-available" : ":bake-unavailable";
+    if (view.page == spatial_workspace::Page::Bake) {
+      const auto &bake = view.bake;
+      signature += ":bake:" + bake.recipient + ":" + bake.sources + ":" + bake.cage + ":" +
+          std::to_string(bake.cages) + std::to_string(bake.additive) + std::to_string(bake.busy) + ":" +
+          std::to_string(int(bake.back)) + ":" + std::to_string(bake.page) + ":" + std::to_string(bake.pages) + ":" +
+          std::to_string(bake.press ? int(bake.press->row) : -1) + ":" +
+          std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(s.can_save_after_asset) + ":" + s.message + ":" + s.error;
+      for (size_t i = 0; i < bake.count; ++i) {
+        const auto &row = bake.rows[i];
+        signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
+      }
+      for (const auto &control : bake.controls) signature += control.enabled ? '1' : '0';
     }
     if (view.page == spatial_workspace::Page::History) {
       const auto &history = view.history;

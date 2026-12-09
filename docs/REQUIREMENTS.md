@@ -4906,3 +4906,11 @@ Locked and inactive fields and their layers remain inspectable with the
 editable target intact. Material selection, numeric edits, MToon conversion
 and membership actions use the existing document workers.
 [Material graph evidence](validation/spatial-material-nodes-20261209.json)
+
+Controller-mounted Bake controls use the active mesh or material field and
+page through named donors and cages. The tray supports ordered source
+groups, normal offset, the existing projection and quality settings, job
+progress and cancellation, and Save ordered after acceptance. Numeric controls
+return to the originating tray page. Completed baking and clearing the baked
+base use native scene history and preserve editable paint and donor geometry.
+[Bake tray evidence](validation/spatial-bake-tray-20261209.json)

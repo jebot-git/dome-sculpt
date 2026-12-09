@@ -29,9 +29,11 @@ layer_nodes = mode == 'layer-nodes'
 shape_nodes = mode == 'shape-nodes'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
+bake_tray = mode == 'bake-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
-    paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes
+    paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
+    joint_nodes or material_nodes or bake_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -51,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes):
+        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -103,6 +105,26 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif bake_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'] for document in (source, saved))
+        # A first recipe upgrades the project schema and adds empty archive references.
+        empty_references = {'bake_recipe', 'material_bindings', 'polygon', 'retopology', 'shape_source'}
+        def compact(obj):
+            return {key: value for key, value in obj.items() if key not in empty_references or value is not None}
+        assert [compact(obj) for obj in after[1:]] == [compact(obj) for obj in before[1:]]
+        assert after[0]['painted']['layers'] == before[0]['painted']['layers']
+        assert after[0]['painted']['mesh'] == before[0]['painted']['mesh']
+        recipe = after[0]['bake_recipe']
+        assert recipe['source']['object'] == before[7]['id'] and recipe['source']['name'] == 'Green source'
+        assert recipe['cage']['object'] == before[8]['id'] and recipe['cage']['name'] == 'Raised cage'
+        assert recipe['settings']['ao_samples'] == 16
+        maps = after[0]['painted']['baked']
+        covered = maps['coverage']['bytes']
+        color = maps['color']['bytes']
+        assert sum(v != 0 for v in covered) > 8000
+        assert all(color[4*i+1] > 2*max(color[4*i], color[4*i+2]) for i, v in enumerate(covered) if v)
+        assert len(maps['normal']['bytes']) == len(maps['orm']['bytes']) == len(color) == 128*128*4
     elif material_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -244,6 +266,7 @@ samples = {
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
+    'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

@@ -1041,6 +1041,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
     update_spatial_object_nodes_locked();
+    update_spatial_bake_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();

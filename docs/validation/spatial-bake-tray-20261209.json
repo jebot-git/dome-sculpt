@@ -1,0 +1,78 @@
+{
+  "date": "2026-12-09",
+  "baseline": "ac9d131e14712ffe312305a22402ff789dac81c7",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-bake-tray",
+    "checks_passed": 24,
+    "coverage": "Materials entry and return, paged hidden donors and cages, off-card and stale source cancellation, ordered multi-source selection and bake, exact configuration Cancel, applied AO quality and return to the originating tray page, real worker cancellation, ordered Save while held at the Bake entry, exact paint and donor preservation, Undo and Redo, and undoable Clear.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 24,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-baking.cpp",
+        "src/document-workspace.cpp",
+        "tests/spatial-bake-tray.cpp"
+      ],
+      "leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-bake-tray-openxr",
+    "runtime": "Synthetic stereo and tracked-controller runtime through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [
+      1024,
+      1024
+    ],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "acquired_waited_released_per_run": 122,
+    "sampled_states_per_eye": 9,
+    "coverage": "Open Bake from Functions, select the hidden green donor and explicit raised cage across pages, bake and Save from the mounted tray. Inspect the accepted recipe, green output over covered texels, normal and packed occlusion/roughness/metalness maps, exact editable layer and mesh data, and unmodified sources. Ordered Save matches shutdown Save.",
+    "cross_device_saved_project_sha256": "a8824d725c276082b20a23977c7a6ecb9e5f91870b85fbd0018dc89e8edb6114"
+  },
+  "release_regressions_passed": [
+    "bake-cage-openxr",
+    "bake-controls",
+    "bake-custom-cage",
+    "object-selection",
+    "projection-tray-openxr",
+    "spatial-bake-tray",
+    "spatial-bake-tray-openxr",
+    "spatial-history",
+    "spatial-history-branches-openxr",
+    "spatial-joint-nodes",
+    "spatial-layer-nodes",
+    "spatial-material-nodes",
+    "spatial-material-nodes-openxr",
+    "spatial-nodes",
+    "spatial-polygon-tools-openxr",
+    "spatial-shape-nodes",
+    "spatial-texture-set-tray",
+    "spatial-texture-set-tray-openxr",
+    "spatial-tool-trays",
+    "spatial-topology-trays",
+    "spatial-workspace",
+    "spatial-workspace-openxr",
+    "transaction-asset",
+    "transaction-control",
+    "transaction-history-jump",
+    "transaction-history-restore",
+    "transaction-postcommit",
+    "transaction-restore",
+    "transaction-save"
+  ],
+  "validation_retries": "The first accepted recipe upgrades the project schema. Native comparisons encode the donor-only scenes, and the loader comparison normalizes only the new null archive slots. Both compare the unmodified donor and cage payloads exactly.",
+  "remaining": "Physical headset and controller usability and broader production authoring evidence."
+}
