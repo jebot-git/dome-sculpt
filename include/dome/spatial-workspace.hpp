@@ -490,8 +490,13 @@ struct SelectionPress {
   bool toggle;
 };
 struct SelectionTray {
+  struct NodeTarget {
+    std::array<uint64_t, 4> source;
+    NodeKey key;
+  };
   std::array<ObjectHierarchyRow, selection_page_size> rows;
   std::optional<SelectionPress> press;
+  std::optional<NodeTarget> node_target;
   size_t count = 0, page = 0, pages = 1;
   bool multi = false, can_select_visible = false, can_clear = false;
 };

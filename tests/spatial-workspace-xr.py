@@ -54,7 +54,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
+    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as or selection_drawer
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -231,8 +231,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             assert grouped == expected
             old_world = tuple(a + b for a, b in zip(original_obj['translation'],
                                                   prior_groups[original_obj['group']]['translation'], strict=True))
+            if original_obj['id'] == after['active']:
+                old_world = (old_world[0] + .05, old_world[1], old_world[2])
             new_world = tuple(a + b for a, b in zip(grouped['translation'], group['translation'], strict=True))
-            assert all(abs(a - b) < 1e-5 for a, b in zip(old_world, new_world, strict=True))
+            assert all(abs(a - b) < 1e-5 for a, b in zip(old_world, new_world, strict=True)), (
+                grouped['name'], old_world, new_world)
     elif node_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -561,7 +564,7 @@ samples = {
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
-    'selection-drawer': (6, 13, 18, 22, 25, 29, 34, 38, 41, 45),
+    'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 34, 38, 41, 45, 48, 51, 54, 57, 60),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
@@ -640,6 +643,11 @@ for eye in ('0', '1'):
         assert images['45'][eye]['hash'] != images['48'][eye]['hash'], 'A repeated key updates the keyboard with a stationary pointer'
         assert images['52'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
         assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
+    elif selection_drawer:
+        frames_to_compare = (6, 11, 13, 18, 22, 25, 29, 34, 38, 41, 45, 54, 57, 60)
+        images = state['workspace_images']
+        assert images['41'][eye]['hash'] == images['48'][eye]['hash'] != images['45'][eye]['hash']
+        assert images['38'][eye]['hash'] == images['51'][eye]['hash']
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

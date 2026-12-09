@@ -3181,12 +3181,35 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  check(selected() == std::vector<uint64_t>{first, reserve} && doc.frame().state->active_object == first &&
        view().selection_tray.rows[row({left, true})].selected,
        "Multi-select fills a partial collapsed group and keeps its hidden descendant selected");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{left, true} && view().graph.page == 0 && !view().graph.selecting &&
+       selected() == std::vector<uint64_t>{first, reserve},
+       "Nodes opens the collapsed group card without replacing its selection with an individual mesh");
+ click(tab(size_t(Page::Selection)));
  click(selection_page_tile(true));
  const auto lock_row = view().selection_tray.rows[row({reference, false})];
  check(view().selection_tray.page == 1 && lock_row.locked, "Paging reaches the other branch and reports the locked mesh");
  click(item({second, false}), 0);
  check(selected() == std::vector<uint64_t>{first, reserve, second} && doc.frame().state->active_object == second,
        "The tray hand can add another row without losing membership across pages");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{second, false} && view().graph.page == 1 &&
+       selected() == std::vector<uint64_t>{first, reserve, second},
+       "The second-page mesh opens on its graph page and keeps the full viewport selection");
+ click(tab(size_t(Page::Selection)));
+ click(item({reference, false}));
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{reference, false} && !view().graph.editable,
+       "The locked reference opens on its read-only card");
+ click(tab(size_t(Page::Selection)));
+ click(selection_control(SelectMulti));
+ click(item({second, false}));
+ click(selection_control(SelectMulti));
+ doc.select_objects(std::array{first, reserve, second}, ObjectSelection::Replace);
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{second, false} && selected() == std::vector<uint64_t>{first, reserve, second},
+       "A newer selection uses its active mesh instead of the stale row");
+ click(tab(size_t(Page::Selection)));
  aim(item({reference, false})); input.send();
  pointer.trigger = 1; input.send();
  pointer.aimValid = false; input.send();
@@ -3204,6 +3227,9 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  pointer.trigger = 1; input.send();
  pointer.squeeze = 0; pointer.trigger = 0; input.send();
  check(selected() == std::vector<uint64_t>{first}, "Grip and trigger toggles the row with the mode sampled on press");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{first, false}, "Removing an object hands off the remaining active mesh");
+ click(tab(size_t(Page::Selection)));
  click(selection_control(SelectVisible));
  check(selected() == std::vector<uint64_t>{first, second, reference}, "Select visible skips hidden rows across the entire hierarchy");
  click(selection_control(SelectClear));

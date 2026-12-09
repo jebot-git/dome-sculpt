@@ -268,6 +268,16 @@ void Document::restore_spatial_graph_location_locked(NodeGraph &graph, const Tra
   else graph.page = node_page(scene_, key);
 }
 
+void Document::focus_spatial_graph_node_locked(NodeKey key) {
+  if (!exists(scene_, key)) return;
+  auto &graph = state_.workspace->graph;
+  graph.selected = key;
+  graph.children_of.reset();
+  graph.page = node_page(scene_, key);
+  graph.selecting = false;
+  graph.notice.clear();
+}
+
 void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;

@@ -1889,8 +1889,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
         const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
         if (disclosure) toggle_hierarchy_group_locked(press.target.id);
-        else if (press.target.group) select_group_locked(press.target.id, mode);
-        else select_objects_locked(std::span{&press.target.id, 1}, mode);
+        else {
+          const bool removing = press.toggle && tray.rows[at].selected;
+          if (press.target.group) select_group_locked(press.target.id, mode);
+          else select_objects_locked(std::span{&press.target.id, 1}, mode);
+          tray.node_target.reset();
+          if (!removing || !state_.selected_objects.empty())
+            tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(),
+                removing ? NodeKey{scene_.active().id, false} : press.target};
+        }
       }
     }
   }
@@ -2235,6 +2242,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           action == joints_tab_hit ? Page::Joints : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
+    if (view->page == Page::Selection && Page(action) == Page::Nodes) {
+      const auto target = std::exchange(view->selection_tray.node_target, std::nullopt);
+      if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
+      else if (target && !state_.selected_objects.empty()) focus_spatial_graph_node_locked({scene_.active().id, false});
+    }
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }

@@ -4842,6 +4842,14 @@ visible, Clear selection and ghosting work without leaving the tray. The
 floating hierarchy shares selection and expansion with the controller tray.
 [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+A confirmed Selection row opens the matching object or group when the user
+switches to Nodes. The graph shows the card's page and keeps the existing
+viewport selection. Locked references open in inspection mode. A newer
+selection redirects the handoff to its active mesh. The hardware-rendered
+OpenXR fixture selects across pages, edits only the chosen mesh, undoes and
+redoes the move, groups the set and saves the authored result.
+[Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
+
 The Tools tray exposes the native logarithmic brush radius and the current
 mode's mask strength, paint flow, or weight strength and target weight. A
 tracked slider previews locally until release over the same control. Changes

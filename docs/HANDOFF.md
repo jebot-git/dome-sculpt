@@ -16,7 +16,10 @@ Controller trays and spatial node editing and history are the immediate
 priority before the next live headset test. The next headset candidate
 needs a complete controller workflow from project setup through selection,
 node editing, history and Save. Native and synthetic OpenXR checks gate
-the headset session.
+the headset session. The current Arc sweep passed 104 of 106 checks after
+serial retries. The mounted Save checks after retopology and weight painting
+still fail on the current and preceding builds.
+[Controller workflow regression results](validation/spatial-selection-node-handoff-20261209.json)
 
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
@@ -30,9 +33,15 @@ with the separate disclosure buttons. The tray marks complete and partial
 group selection, the active object, and hidden and locked meshes. **Select
 visible**, **Clear selection**, and ghosting use the native selection model.
 **Floating hierarchy** opens the same hierarchy with the same expanded groups.
+Choose a row in **Selection**, then open **Nodes** to focus that mesh or group
+on its graph page. This preserves the viewport selection and opens the card's
+individual controls. Locked objects remain available for inspection. Use
+**Select objects** in Nodes to enable edits across the selected set. If the
+selection changes before Nodes opens, the handoff follows the current active
+mesh.
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
-[Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
+[Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json) · [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
 
 Closing a tray to edit keeps its browsing location for the next open on
 either controller. Nodes remembers the focused branch, page and transform

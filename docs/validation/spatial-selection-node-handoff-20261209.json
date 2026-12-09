@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-09",
+  "baseline": "6524a3762a747c87431e541e0d53c19667a2b969",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-selection-drawer",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 21,
+    "coverage": "Open a collapsed group, a mesh on a later page and a locked reference in Nodes while preserving viewport membership. A newer selection redirects the handoff to its active mesh. Removing a mesh hands off the remaining active mesh. Off-target release and tracking loss cancel pending selection, and browsing preserves the archive and document history.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770 configuration",
+      "checks_passed": 21,
+      "instrumented_sources": ["src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "spatial-selection-drawer-openxr",
+    "runtime": "Synthetic controllers with hardware stereo through the OpenXR loader",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "physical_headset": false,
+    "frames_ended_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "image_acquires_waits_releases_per_device": 122,
+    "coverage": "Open Nodes on Panel A. Multi-select Panel A and Panel B across hierarchy pages. Return to Nodes, move Panel B exactly five centimetres on X, undo and redo in History, then group both meshes and save. In both eyes the Nodes panel matches the accepted move after Redo. On disk, Panel A retains its world pose and Panel B has only the intended placement change. Grouping preserves both paint payloads and leaves the hidden and locked objects unchanged.",
+    "baseline_countercheck": "With the previous Release application and the same synthetic controllers, the save shows Panel A moved from X=-0.25 to X=-0.2. The exact placement assertion fails before it reaches Panel B.",
+    "saved_project_sha256": "56dad60c9480687c1a914724e6a4f7476e1f34adf7f6a148b9adcc6bd5316b43"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 106,
+    "passed_initially": 103,
+    "passed_after_serial_retries": 104,
+    "synthetic_openxr_passed_after_serial_retries": 34,
+    "plane_cut": "The mounted Save assertion failed in the parallel sweep and passed in the serial Arc retry and UHD cross-check.",
+    "remaining_failures": ["spatial-retopo-tools-openxr", "spatial-joint-nodes-openxr"],
+    "failure_detail": "The original project file did not receive a mounted Save. Both failures also reproduced with the previous Release application and the same test runtime. The retopology comparison used Arc and the joint comparison used UHD."
+  },
+  "remaining": ["Resolve the outstanding mounted Save checks", "Physical headset reach and usability for the mounted Selection to Nodes workflow"]
+}
