@@ -340,7 +340,6 @@ bool workspace_open_at(unsigned step) {
       (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
-      (polygon_tools_fixture() && step == 26) ||
       (retopo_tools_fixture() && step == 32) ||
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
       (cut_tray_fixture() && step == 68);
@@ -350,7 +349,10 @@ std::optional<XrVector3f> workspace_surface_point() {
   if (joint_nodes_fixture() && frame >= 40 && frame <= 42) return XrVector3f{-.073f, 1.403f, -.846f};
   if (shape_nodes_fixture() && frame >= 31 && frame <= 33) return XrVector3f{-.073f, 1.403f, -.47f};
   if (texture_set_tray_fixture() && frame == 19) return XrVector3f{.03f, 1.45f, -.75f};
-  if (polygon_tools_fixture() && frame == 22) return XrVector3f{0, 1.48f, -.10f};
+  if (polygon_tools_fixture()) {
+    if (frame == 22 || frame == 26) return XrVector3f{-.20f, 1.48f, -.10f};
+    if (frame >= 27 && frame <= 29) return XrVector3f{-.12f, 1.48f, -.10f};
+  }
   if (!retopo_tools_fixture()) return {};
   if (frame == 20) return XrVector3f{-.053f, 1.422f, -.83f};
   if (frame == 23) return XrVector3f{.054f, 1.425f, -.83f};
@@ -963,9 +965,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 12: return {{.887f, .22f}};   // Nodes
     case 16: return {{.587f, .145f}};  // Polygons on the active card
     case 19: return {{.82f, .375f}};   // Faces in the mounted Tools tray
+    case 24: case 32: return {{.18f, .498f}}; // Toggle Move selection
+    case 30: return {{.18f, .621f}};   // Cross onto the tray while held
     case 44: case 64: return {{.308f, .22f}}; // Functions
-    case 30: return {{.18f, .621f}};   // Extrude the selected face
-    case 34: return {{.694f, .22f}};   // History
+    case 33: return {{.18f, .621f}};   // Hover Extrude while released
+    case 34: return {{.18f, .621f}};   // Extrude the selected face
+    case 36: return {{.694f, .22f}};   // History
     case 38: return {{.18f, .525f}};   // Undo
     case 40: return {{.82f, .525f}};   // Redo
     case 47: return {{.82f, .375f}};   // Apply polygons
@@ -1688,7 +1693,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
         frame == 38 || frame == 53 || frame == 62 || frame == 67
       : polygon_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 23 || frame == 25 || frame == 29 ||
+        frame == 31 || frame == 33 || frame == 37 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 51 || frame == 55 || frame == 59 || frame == 62 || frame == 65
       : retopo_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
@@ -1748,7 +1754,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
         (brush_sliders_fixture() && (frame == 13 || frame == 17 || frame == 24 || frame == 32)) ||
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
-        (polygon_tools_fixture() && (frame == 32 || frame == 36)) ||
+        (polygon_tools_fixture() && (frame == 29 || frame == 31)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 40 || frame == 43)) ||
@@ -2490,6 +2496,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
+        (polygon_tools_fixture() && frame == 33) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
         (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
         (detail_tray_fixture() && (frame == 43 || frame == 49)) ||

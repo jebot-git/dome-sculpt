@@ -132,12 +132,15 @@ returns to the document controls and adds **Apply polygons** to History.
 [Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
 
 **Nodes → Polygons** opens the active editable mesh directly in the mounted
-Tools tray. Use its component controls, then close the tray to pick on the
-mesh. The tray reopens with the same draft for operations, History and Apply.
+Tools tray. Choose **Vertices**, **Edges** or **Faces**, then aim past the tray
+and press the trigger to select on the mesh. With **Move selection** active,
+hold the trigger to preview a move and release away from the tray to commit it to
+draft History. Crossing the tray, closing it, or losing tracking cancels the
+preview. A press that starts on the panel stays with the panel until release.
 Apply or Discard returns to the same mesh card, group and transform mode in
 Nodes. If a retained source needs a choice first, the existing confirmation
 opens with Cancel selected. The choice requires both participating controllers
-to remain tracked. [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
+to remain tracked. [Mounted picking and move evidence](validation/spatial-mounted-polygon-picking-20261209.json) · [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
 
 **Apply patch** keeps Functions mounted while the worker accepts the
 retopology draft. **Save when ready** queues a native Save behind that

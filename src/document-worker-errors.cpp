@@ -120,7 +120,12 @@ void Document::retry_worker_notices_locked(bool input,bool native) noexcept {
       const bool same_held=notice.input&&same_actor;
       if(notice.input&&same_generation) {
         if(same_held)finish_object_grab_locked(false,true);
-        if(same_publication){finish_control_locked(false);if(!desktop_)input_.cancel();close_spatial_workspace_locked();}
+        if (same_publication) {
+          if (mounted_polygon_drag_locked()) cancel_action_locked();
+          finish_control_locked(false);
+          if (!desktop_) input_.cancel();
+          close_spatial_workspace_locked();
+        }
       }
       if(notice.held_weight&&same_actor&&!desktop_&&!object_navigation_.grabbing())finish_object_grab_locked(false,true);
       if(notice.discover_import) {

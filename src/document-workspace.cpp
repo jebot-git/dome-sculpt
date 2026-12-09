@@ -87,13 +87,21 @@ bool Document::spatial_workspace_ready_locked(bool allow_import) const {
       object_editable_locked(cut_source_.object);
   if (!state_.polygon && !state_.retopology) return selection_ready_locked(allow_import);
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
-      action_active_locked() || state_.cut || uv_ || control_before_ || import_view_) return false;
+      (action_active_locked() && !mounted_polygon_drag_locked()) || state_.cut || uv_ || control_before_ || import_view_) return false;
   if (state_.polygon)
     return state_.polygon->surface && !polygon_accepting_ && !polygon_closing_ &&
         polygon_source_.revision == state_.revision && polygon_source_matches_locked();
   return state_.retopology->source && !retopo_accepting_ && retopo_source_.generation == state_.generation &&
       retopo_source_.revision == state_.revision && retopo_source_.object == scene_.active().id &&
       retopo_source_.edit_authority == state_.edit_authority && object_editable_locked(retopo_source_.object);
+}
+
+bool Document::mounted_polygon_drag_locked() const {
+  using namespace spatial_workspace;
+  const auto &view = state_.workspace;
+  return polygon_stroking_ && polygon_owner_ && view && view->page == Page::Tools &&
+      view->draft.kind == Draft::Polygon && view->draft == spatial_workspace_draft_locked() &&
+      polygon_source_.revision == state_.revision && polygon_source_matches_locked();
 }
 
 bool Document::owns_spatial_import_locked(const spatial_workspace::View &view) const {
@@ -176,10 +184,10 @@ void Document::update_spatial_tools_locked() {
         " / " + std::to_string(count) + " selected";
     if (!draft.error.empty()) view.tool_context = draft.error;
     else if (draft.busy) view.tool_context = "Updating polygon draft…";
-    add("Vertices", Command::PolygonVertices, mode == PolygonSelectionMode::Vertex, true);
-    add("Edges", Command::PolygonEdges, mode == PolygonSelectionMode::Edge, true);
-    add("Faces", Command::PolygonFaces, mode == PolygonSelectionMode::Face, true);
-    add("Move selection", Command::PolygonMoveMode, state_.polygon_controls.move_mode, true);
+    add("Vertices", Command::PolygonVertices, mode == PolygonSelectionMode::Vertex);
+    add("Edges", Command::PolygonEdges, mode == PolygonSelectionMode::Edge);
+    add("Faces", Command::PolygonFaces, mode == PolygonSelectionMode::Face);
+    add("Move selection", Command::PolygonMoveMode, state_.polygon_controls.move_mode);
     add("Add to selection", Command::PolygonAdditive, state_.polygon_controls.additive);
     add("Select all / none", Command::PolygonSelectAll);
     add("Extrude faces", Command::PolygonExtrude, false, false, faces);
@@ -1753,6 +1761,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool valid = frame.focused && frame.head_valid && ob::finite(frame.head) &&
       std::isfinite(frame.time) && frame.time >= 0;
   if (!valid) {
+    if (mounted_polygon_drag_locked()) cancel_action_locked();
     close_spatial_workspace_locked();
     return false;
   }
@@ -1893,6 +1902,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !preparing_mounted_polygon &&
        !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
+    if (mounted_polygon_drag_locked()) cancel_action_locked();
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
     publish_locked(false, false);
@@ -1938,6 +1948,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   int action = -1;
   size_t pointer_owner = 0;
   std::optional<size_t> face_pointer;
+  std::optional<size_t> polygon_pick;
+  const bool polygon_tools = view->page == Page::Tools && view->draft.kind == Draft::Polygon &&
+      state_.polygon && state_.polygon->surface && !state_.polygon->busy;
   bool place_cut = false;
   const auto tracked_aim = [&](size_t i) {
     const auto &hand = frame.hands[i];
@@ -1965,6 +1978,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         place_cut = true;
       else if (!target && view->page == Page::TextureSets && state_.texture_face_select && !pointer.joystick &&
           pointer.tracked.aimValid && !face_pointer) face_pointer = i;
+      else if (!target && polygon_tools && !polygon_pick && tracked_aim(i) && !pointer.joystick &&
+          pointer.tracked.squeeze <= .55f) polygon_pick = i;
       else if (action < 0) {
         action = view->hover[i];
         pointer_owner = i;
@@ -1973,6 +1988,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   state_.hands = frame.hands;
   const auto before = published_.load();
+  const auto polygon_ray = [&](size_t owner, PolygonAction edit) {
+    const auto &aim = frame.hands[owner].tracked.aim;
+    const auto direction = ob::rotate(aim.orientation, {0, 0, -1});
+    polygon_pointer_locked({aim.position.x, aim.position.y, aim.position.z},
+        {direction.x, direction.y, direction.z}, edit, true, false, uint32_t(owner + 1));
+  };
   const auto select_joint = [&](uint32_t joint) {
     if (view->object_nodes.editable) select_rig_joint_locked(joint);
     else view->object_nodes.joints.inspected = joint;
@@ -1983,7 +2004,23 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     edit.set = set;
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
-  if (dismiss || action == close_hit) dismiss_spatial_workspace_locked();
+  if (dismiss || action == close_hit) {
+    if (mounted_polygon_drag_locked()) cancel_action_locked();
+    dismiss_spatial_workspace_locked();
+    publish_locked(false, false);
+    return true;
+  }
+  if (mounted_polygon_drag_locked()) {
+    const auto owner = size_t(polygon_owner_ - 1);
+    const auto &pointer = frame.hands[owner];
+    if (!tracked_aim(owner) || targets[owner] || !std::isfinite(pointer.tracked.trigger) ||
+        pointer.tracked.squeeze > .55f || pointer.joystick)
+      cancel_action_locked();
+    else polygon_ray(owner, pointer.tracked.trigger <= .25f ? PolygonAction::EndDrag : PolygonAction::Drag);
+  }
+  else if (action < 0 && polygon_pick && !opening) {
+    polygon_ray(*polygon_pick, state_.polygon_controls.move_mode ? PolygonAction::BeginDrag : PolygonAction::Pick);
+  }
   else if (view->page == Page::Shapes && view->object_nodes.weight_drag) {
     auto &nodes = view->object_nodes;
     const auto drag = *nodes.weight_drag;

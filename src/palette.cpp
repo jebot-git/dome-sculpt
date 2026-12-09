@@ -404,6 +404,11 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit));
         return;
       }
+      if (view.draft.kind == Draft::Polygon && s.polygon && s.polygon->surface) {
+        text(320*unit_, 609*unit_, s.polygon_controls.move_mode ?
+            "Aim past the tray and hold to move" : "Aim past the tray and press to select", fg);
+        return;
+      }
       break;
     case Page::Functions:
       if (view.cut_committing) {

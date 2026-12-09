@@ -4876,11 +4876,13 @@ the document controls. History names the accepted edit **Apply polygons**.
 [Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
 
 **Nodes → Polygons** opens the native polygon draft for the active editable
-mesh and keeps Tools mounted while it prepares. After scene picking, opening
-the tray restores the draft controls. Apply and Discard return to the same
+mesh and keeps Tools mounted while it prepares and during scene picking. Aim
+past the panel to select components and preview or commit moves on the mesh.
+Tray presses stay captured until release. A move preview cancels when the ray
+crosses the panel or tracking is lost. Apply and Discard return to the same
 card, group and transform mode. Retained-source choices reuse the existing
 confirmation and require both participating controllers through confirmation.
-[Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
+[Mounted picking and move evidence](validation/spatial-mounted-polygon-picking-20261209.json) · [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
 
 After **Functions → Edit UVs → Apply**, the mounted Functions tray offers
 ordered Save and Cancel work during the UV paint transfer. Cancellation

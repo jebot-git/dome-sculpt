@@ -2861,14 +2861,14 @@ void topology_trays(const std::filesystem::path &directory) {
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
    if (!doc.frame().state->workspace) throw std::runtime_error("Expected a mounted topology workspace");
  };
- const auto click = [&](Tile box) {
+ const auto aim = [&](Tile box) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected a mounted topology tray");
    const auto &panel = state->workspace->panel;
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
        (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
-   input.click(1);
  };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
  const auto tile_named = [&](std::string_view label) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected mounted topology controls");
@@ -2916,10 +2916,54 @@ void topology_trays(const std::filesystem::path &directory) {
  click(tab(2)); click(tab(4));
  check(doc.frame().state->workspace->page == Page::Tools && !doc.frame().state->selection_mode,
        "Selection and graph tabs respect the live polygon draft");
- command("Faces"); polygon_ready();
- input.point(1,{0,0,3},false); input.click(1); polygon_ready();
- check(doc.frame().state->polygon->selection->ids.size() == 1, "A released tray click cannot select until the next separate scene press");
- open(); command("Extrude faces"); polygon_ready();
+ auto &pointer = input.f.hands[1].tracked;
+ aim(tile_named("Faces").first); input.send();
+ pointer.trigger = 1; input.send(); polygon_ready();
+ input.point(1,{0,0,3},false); input.send();
+ check(doc.frame().state->workspace->page == Page::Tools && doc.frame().state->polygon->selection->ids.empty(),
+       "A held tray press cannot pick through to the mesh and the selected mode keeps Tools mounted");
+ pointer.trigger = 0; input.send();
+ click(tab(1)); input.point(1,{0,0,3},false); input.click(1);
+ check(doc.frame().state->polygon->selection->ids.empty(), "Only the Tools tab admits scene picks through the mounted tray");
+ click(tab(0)); input.point(1,{0,0,3},false); input.click(1); polygon_ready();
+ check(doc.frame().state->polygon->selection->ids.size() == 1 && doc.frame().state->workspace->draft == polygon_context,
+       "A fresh off-panel press picks a real face on the mounted draft");
+ const auto before_move = doc.frame().state->polygon->topology->encode();
+ command("Move selection");
+ const auto start_move = [&] {
+   input.point(1,{0,0,3},false); input.send();
+   pointer.trigger = 1; input.send(); polygon_ready();
+   input.point(1,{.10f,0,3},false); input.send(); polygon_ready();
+   check(doc.frame().state->workspace->page == Page::Tools && doc.frame().state->polygon->moving &&
+         doc.frame().state->polygon->move_delta.x > .09f && doc.copy_scene().encode() == original,
+         "A mesh drag previews the move while Tools stays mounted");
+ };
+ start_move();
+ aim(tile_named("Extrude faces").first); input.send(); polygon_ready();
+ pointer.trigger = 0; input.send();
+ check(!doc.frame().state->stroking && !doc.frame().state->polygon->moving &&
+       doc.frame().state->polygon->topology->encode() == before_move && doc.frame().state->workspace->draft == polygon_context,
+       "Crossing the tray cancels the move without invoking the control beneath the pointer");
+ start_move();
+ pointer.aimValid = false; input.send(); polygon_ready();
+ pointer.aimValid = true; input.send();
+ check(!doc.frame().state->polygon->moving && doc.frame().state->polygon->topology->encode() == before_move,
+       "Tracking loss cancels the move and reacquisition while held cannot start another");
+ pointer.trigger = 0; input.send();
+ start_move();
+ input.f.hands[0].joystick = true; input.send(); polygon_ready();
+ input.f.hands[0].joystick = false; input.send();
+ check(!doc.frame().state->workspace && doc.frame().state->workspace_release && !doc.frame().state->polygon->moving &&
+       doc.frame().state->polygon->topology->encode() == before_move,
+       "Closing Tools cancels its preview and captures the held trigger until release");
+ pointer.trigger = 0; input.send(); open();
+ start_move(); pointer.trigger = 0; input.send(); polygon_ready();
+ check(!doc.frame().state->polygon->moving && doc.frame().state->polygon->topology->encode() != before_move,
+       "Releasing off the panel commits one move to the polygon draft");
+ click(tab(3)); click(history_node(0)); polygon_ready();
+ check(doc.frame().state->polygon->topology->encode() == before_move && doc.copy_scene().encode() == original,
+       "Draft History restores the exact vertices without changing the document");
+ click(tab(0)); command("Move selection"); command("Extrude faces"); polygon_ready();
  const auto extruded = doc.frame().state->polygon->topology->encode();
  check(doc.frame().state->polygon->topology->faces().size() == 10 && doc.copy_scene().encode() == original,
        "Mounted extrusion changes the worker-owned draft and preserves the exact accepted project");

@@ -1058,6 +1058,7 @@ private:
   void shading_locked(bool pbr, bool toon);
   bool selection_ready_locked(bool allow_import = false) const;
   bool spatial_workspace_ready_locked(bool allow_import = false) const;
+  bool mounted_polygon_drag_locked() const;
   bool spatial_weight_work_locked() const;
   bool spatial_uv_work_locked() const;
   std::optional<size_t> mounted_shape_selection_locked() const;

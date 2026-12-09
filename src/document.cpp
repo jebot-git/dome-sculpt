@@ -412,7 +412,14 @@ bool Document::end_action_locked() {
                                      : volume().end_stroke();
 }
 void Document::cancel_action_locked() {
-  if(polygon_stroking_){PolygonJob job;job.action=PolygonAction::CancelDrag;queue_polygon_locked(std::move(job));polygon_stroking_=false;return;}
+  if (polygon_stroking_) {
+    PolygonJob job;
+    job.action = PolygonAction::CancelDrag;
+    polygon_stroking_ = false;
+    try { queue_polygon_locked(std::move(job)); }
+    catch (...) { polygon_stroking_ = true; throw; }
+    return;
+  }
   if (retopo_stroking_) {
     queue_retopology_locked(RetopoAction::CancelGesture);
     retopo_stroking_ = retopo_sampled_ = false; return;
@@ -1868,6 +1875,7 @@ void Document::rebase_space(std::optional<CanvasTransform> old_from_new) {
   rebase_space_locked(old_from_new,admission);publish_locked();admission.commit();
 }
 void Document::rebase_space_locked(std::optional<CanvasTransform> old_from_new,RetopoInputScope &admission) {
+  if (mounted_polygon_drag_locked()) cancel_action_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
   if (!desktop_) {
@@ -1903,6 +1911,7 @@ void Document::finish_spatial() {
   if (!wait_input())
     throw std::runtime_error("Spatial edit worker did not finish");
   std::lock_guard lock(model_mutex_);
+  if (mounted_polygon_drag_locked()) cancel_action_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
   const bool end_gaze = state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset;
@@ -2182,6 +2191,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
 }
 void Document::cancel_spatial_menu() {
   std::lock_guard lock(model_mutex_);
+  if (mounted_polygon_drag_locked()) cancel_action_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
@@ -2219,7 +2229,14 @@ void Document::input_loop() {
         if (generation == state_.input_epoch) {
           // Resume only after this worker has cancelled/reported its failed
           // control. Recovery is independent of long file/authoring jobs.
-          if(!worker_notices_[0]){if(reset&&!desktop_){input_.cancel();close_spatial_workspace_locked();}process_locked(f);}
+          if (!worker_notices_[0]) {
+            if (reset && !desktop_) {
+              if (mounted_polygon_drag_locked()) cancel_action_locked();
+              input_.cancel();
+              close_spatial_workspace_locked();
+            }
+            process_locked(f);
+          }
         }
         admission.commit();
       } catch (...) {
