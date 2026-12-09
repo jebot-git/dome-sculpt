@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-09",
+  "baseline": "b88d30ec150b146b89344570cca3c7e0223706c2",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-history",
+    "checks_passed": 30,
+    "coverage": "The controller pages to the marked saved state and jumps back across seven scene, sculpt and paint edits with a single revision. It restores the exact authored intermediate and final states on forward jumps. Tracking loss, releasing outside the selected card and an intervening scene mutation cancel the pending choice. Editing from an earlier state clears redo and ordered Save reopens the exact chosen endpoint. Both directions also preserve the endpoints across all 128 retained entries. An independently capped sculpt history evicts its oldest stroke and the timeline expires the unreachable prefix. The surviving endpoints retain the exact sculpt geometry.",
+    "fault_injection": {
+      "test": "transaction-history-jump",
+      "allocation_boundaries": 162,
+      "coverage": "All measured allocation failures retain the exact scene, history, editor publication, cached source and mesh. Each retried five-edit jump succeeds, jumping forward restores the original exactly, and the previous redo entry remains available."
+    },
+    "scoped_host_sanitizers": "ASan and UBSan passed 30 checks on Intel UHD 770 with document.cpp, document-transaction.cpp, document-workspace.cpp, document-nodes.cpp and object-selection.cpp instrumented. LeakSanitizer suppressed three Level Zero adapter allocations totalling 416 bytes."
+  },
+  "openxr": {
+    "test": "spatial-nodes-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "eye_size": [1024, 1024],
+    "frames_ended": 84,
+    "stereo_submissions": 71,
+    "acquired_waited_released": 142,
+    "sampled_states_per_eye": 13,
+    "coverage": "Tracked controller presses and releases on history cards jump back and forward across five graph edits. The unlit red body's pixel mask differs at the earlier endpoint and exactly repeats after the forward jump in both eyes. The ordered save recovers the authored group, parent, transform and card layout.",
+    "saved_project_sha256": "988e06aecd00a830205e2b5c5dab2254f77a8c249467d43e0044f69994763b74"
+  },
+  "release_regressions_passed": [
+    "polygon-document", "shared-document", "transaction-undo", "transaction-paint-undo",
+    "transaction-sculpt-undo", "transaction-history-jump", "transactions-paged-state",
+    "object-selection", "spatial-workspace", "spatial-history", "spatial-tool-trays",
+    "spatial-topology-trays", "spatial-nodes", "normal-uv-document", "object-selection-openxr",
+    "spatial-workspace-openxr", "spatial-nodes-openxr", "spatial-sculpt-tools-openxr",
+    "spatial-paint-tools-openxr", "spatial-polygon-tools-openxr", "spatial-retopo-tools-openxr",
+    "spatial-uv-tools-openxr"
+  ],
+  "remaining": "Physical controller and headset usability remain open."
+}

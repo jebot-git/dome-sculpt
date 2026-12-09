@@ -18,8 +18,8 @@ void Document::Transaction::commit(bool checkpoint) noexcept {
       d_.projection_request_.store(projection_request_+1);
       if(projection_load_&&projection_load_!=d_.projection_load_)projection_load_->cancelled=true;
     }
-    if(undo_source_)undo_source_->pop_back();
-    if(recorded_)while(d_.undo_.size()>128)d_.undo_.pop_front();
+    for (size_t i = 0; i < history_moved_; ++i) undo_source_->pop_back();
+    for (size_t retired = trimmed_history(false); retired > 0; --retired) d_.undo_.pop_front();
     if(rebind_){
       std::lock_guard lock(d_.input_mutex_);
       // publish_locked already exposed this epoch. Producers may have queued
@@ -47,7 +47,7 @@ Document::Transaction::~Transaction() noexcept {
     if(committed_)return;
     if(recorded_){d_.undo_.pop_back();d_.redo_.swap(redo_);}
     if(replaced_){d_.undo_.swap(undo_);d_.redo_.swap(redo_);}
-    if(undo_destination_)undo_destination_->pop_back();
+    for (size_t i = 0; i < history_moved_; ++i) undo_destination_->pop_back();
     d_.scene_=std::move(before_);d_.state_=std::move(state_);d_.input_=std::move(input_);
     d_.control_before_=std::move(control_before_);d_.control_changed_=control_changed_;d_.control_source_=control_source_;
     if(finish_uv_)d_.uv_=std::move(removed_uv_);

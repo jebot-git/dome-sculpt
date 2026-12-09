@@ -453,6 +453,152 @@ Scene node_scene() {
  return scene;
 }
 
+void history_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "history.dsculpt";
+ Document doc;
+ auto scene = retopo_tool_source();
+ const auto mesh = scene.active().id;
+ const auto clay = scene.add("Clay", Volume(.03f));
+ scene.select(clay);
+ doc.replace(std::move(scene));
+ doc.save_async(project).get();
+ const auto original = doc.copy_scene().encode();
+ const auto stroke = [&](uint64_t id, Vec3 point, float radius) {
+   doc.select_object(id);
+   const auto before = doc.frame().state->revision;
+   check(doc.begin_desktop(), "History fixture begins the real stroke");
+   Brush brush;
+   brush.from = brush.to = point;
+   brush.radius = radius;
+   brush.normal = {0, 0, 1};
+   doc.stamp_desktop(brush);
+   doc.end_desktop();
+   check(doc.wait_mesh() && doc.frame().state->revision > before, "History fixture publishes the authored stroke");
+ };
+ stroke(clay, {}, .12f);
+ stroke(mesh, {-.04f, 0, 0}, .04f);
+ doc.paint_command(SpatialCommand::AddLayer);
+ stroke(mesh, {.04f, 0, 0}, .04f);
+ stroke(clay, {.12f, 0, 0}, .08f);
+ const auto intermediate = doc.copy_scene().encode();
+ doc.add_object(false);
+ const auto hidden = doc.add_object(false);
+ const auto latest = doc.copy_scene().encode();
+ check(original != intermediate && latest != intermediate, "History fixture contains sculpt, paint and scene changes");
+
+ Controller input(doc);
+ const auto mount = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+ };
+ const auto aim = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   const auto &panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+       (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto card_index = [&](int steps) {
+   const auto state = doc.frame().state;
+   const auto &timeline = state->workspace->history;
+   for (size_t i = 0; i < timeline.count; ++i)
+     if (timeline.cards[i].steps == steps) return i;
+   throw std::runtime_error("Expected a visible history endpoint");
+ };
+ const auto card = [&](int steps) { return history_card_tile(card_index(steps)); };
+ const auto press = [&](Tile tile) {
+   aim(tile); input.send();
+   input.f.hands[1].tracked.trigger = 1; input.send();
+ };
+ const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ mount(); click(tab(3));
+ check(doc.frame().state->workspace->undo == 7 && doc.frame().state->workspace->history.page == 1,
+       "History opens at the latest retained page");
+ click(history_page_tile(false));
+ auto view = doc.frame().state->workspace;
+ check(view->history.page == 0 && view->history.cards[card_index(-7)].saved &&
+       view->history.cards[card_index(-6)].edit == Edit::Paint &&
+       view->history.cards[card_index(-5)].edit == Edit::Scene,
+       "Paging exposes the saved state and real types of older edits without changing the scene");
+ const auto revision = doc.frame().state->revision;
+ press(card(-7));
+ check(doc.copy_scene().encode() == latest, "Pressing a history card preserves the current state until release");
+ release();
+ check(doc.frame().state->revision == revision + 1 && doc.copy_scene().encode() == original &&
+       !doc.frame().state->dirty, "A seven-edit jump publishes one exact saved endpoint");
+ click(card(5));
+ check(doc.copy_scene().encode() == intermediate && doc.frame().state->dirty,
+       "Redo to a chosen intermediate state restores both stroke owners and the new paint layer");
+ click(history_page_tile(true)); click(card(2));
+ check(doc.copy_scene().encode() == latest, "Redo across pages restores the final scene byte for byte");
+
+ click(history_page_tile(false));
+ press(card(-7)); input.f.hands[1].tracked.aimValid = false; input.send(); release();
+ check(doc.copy_scene().encode() == latest, "Tracking loss cancels a held history choice");
+ input.f.hands[1].tracked.aimValid = true; input.send();
+ press(card(-7)); aim(history_page_tile(false)); release();
+ check(doc.copy_scene().encode() == latest, "Releasing away from the destination cancels the history choice");
+ press(card(-7));
+ doc.object_visibility(hidden, false);
+ const auto newer = doc.copy_scene().encode();
+ release();
+ check(doc.copy_scene().encode() == newer && !doc.frame().state->workspace->redo,
+       "An intervening authoring transaction cancels a stale history choice");
+ click(card(-5));
+ const auto branch_point = doc.copy_scene().encode();
+ doc.add_object(false);
+ check(doc.copy_scene().encode() != branch_point && !doc.frame().state->can_redo,
+       "Editing after a jump branches from the chosen state and invalidates the abandoned redo chain");
+ doc.save_async(project).get();
+ check(Scene::load(project).encode() == doc.copy_scene().encode(),
+       "Ordered Save and cold Open use the chosen branch endpoint");
+
+ const auto object = doc.copy_scene().active();
+ for (size_t edit = 0; edit < 130; ++edit) {
+   doc.object_properties(object.id, "History edit " + std::to_string(edit), object.visible, object.locked,
+                         object.transform, object.material);
+   if (doc.frame().state->workspace->undo > 128)
+     throw std::runtime_error("A history publication exposed an already pruned entry");
+ }
+ check(doc.frame().state->workspace->undo == 128 && doc.frame().state->workspace->history.pages == 22,
+       "History stays within its retained limit across transactional publication");
+ const auto full_history = doc.copy_scene().encode();
+ const auto initial_page = doc.frame().state->workspace->history.page;
+ for (size_t page = 0; page < initial_page; ++page) click(history_page_tile(false));
+ click(card(-128));
+ check(doc.copy_scene().active().name == "History edit 1" && doc.frame().state->workspace->redo == 128,
+       "The oldest displayed card is the exact endpoint of all retained edits");
+ for (size_t page = 1; page < 22; ++page) click(history_page_tile(true));
+ click(card(128));
+ check(doc.copy_scene().encode() == full_history,
+       "One forward jump restores the exact state across all 128 retained edits");
+
+ Scene small_budget;
+ small_budget.active().volume = std::make_shared<Volume>(.03f, 1);
+ const auto bounded = small_budget.active().id;
+ doc.replace(std::move(small_budget));
+ doc.add_object(false);
+ stroke(bounded, {}, .12f);
+ const auto after_first_stroke = doc.copy_scene().encode();
+ const auto bounded_object = doc.copy_scene().active();
+ doc.object_properties(bounded, "Retained rename", true, false, bounded_object.transform, bounded_object.material);
+ stroke(bounded, {.12f, 0, 0}, .08f);
+ const auto after_eviction = doc.copy_scene().encode();
+ input.send(); input.send();
+ mount(); click(tab(3));
+ check(doc.frame().state->workspace->undo == 2,
+       "Stroke-budget eviction retires the unreachable history prefix");
+ click(card(-2));
+ check(doc.copy_scene().encode() == after_first_stroke,
+       "The earliest reachable state retains the exact geometry of the evicted stroke");
+ click(card(2));
+ check(doc.copy_scene().encode() == after_eviction, "Redo after eviction restores the exact final scene");
+}
+
 void nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -646,6 +792,7 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--history"){history_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--topology-tools"){topology_trays(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--polygon-tools-fixture"){polygon_test::fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--retopo-tools-fixture"){retopo_tool_source().save(argv[2]);return 0;}

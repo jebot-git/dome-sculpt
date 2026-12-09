@@ -71,6 +71,10 @@ namespace dome {struct DocumentTransactionTestAccess {
  static bool control(const Document &d){std::lock_guard lock(d.model_mutex_);return bool(d.control_before_);}
  static void begin_control(Document &d){std::lock_guard lock(d.model_mutex_);d.control_event_locked({VrControlEventType::Begin,VrParameter::BaseColor});d.control_event_locked({VrControlEventType::Absolute,VrParameter::BaseColor,0,.2f});d.publish_locked();}
  static void finish_control(Document &d){std::lock_guard lock(d.model_mutex_);d.finish_control_locked(true);}
+ static bool jump_history(Document &d, bool redo, size_t count) {
+   std::lock_guard lock(d.model_mutex_);
+   return d.undo_locked(redo, count);
+ }
 };}
 namespace {
 Scene fixture(){
@@ -98,6 +102,26 @@ std::unique_ptr<Document> setup(const std::string &mode){
  if(mode=="paint-undo"||mode=="sculpt-undo"){
   for(int i=0;i<2;++i){require(d->begin_desktop(),"Paint history fixture starts");Brush b;b.from=b.to={.04f*i,0,0};b.radius=.12f;b.normal={0,0,1};if(mode=="sculpt-undo"){b.from=b.to=i?Vec3{.22f,0,0}:Vec3{0,0,.22f};b.tool=Tool::Carve;}d->stamp_desktop(b);d->end_desktop();}
   require(d->undo(),"Retained paint redo");require(d->wait_mesh(),"Paint history baseline ready");
+ }
+ if (mode == "history-jump") {
+  const auto paint = d->copy_scene().active().id;
+  const auto stroke = [&](Vec3 center, float radius) {
+    require(d->begin_desktop(), "History gesture begins");
+    Brush brush;
+    brush.from = brush.to = center;
+    brush.radius = radius;
+    brush.normal = {0, 0, 1};
+    d->stamp_desktop(brush);
+    d->end_desktop();
+  };
+  stroke({-.10f, 0, 0}, .07f);
+  const auto clay = d->add_object(false);
+  const auto center = d->copy_scene().world_transform(clay).position;
+  stroke({center.x, center.y, center.z}, .06f);
+  d->select_object(paint);
+  stroke({.10f, 0, 0}, .07f);
+  properties("Retained after both stroke roles");
+  require(d->undo() && d->wait_mesh(), "Mixed history has an existing redo destination");
  }
  if(mode=="prepare-queue"){
   auto s=d->copy_scene();s.add("Prepared target",coarse_sculpt(),{{.6f,0,0},{},1});d->replace(s);
@@ -137,6 +161,7 @@ void execute(Document &d,const std::string &mode){
    else if(mode=="scalar"||mode=="recovery"||mode=="postcommit"){auto o=d.copy_scene().active();d.object_properties(o.id,"Accepted scalar",o.visible,o.locked,o.transform,o.material);}
    else if(mode=="control")DocumentTransactionTestAccess::finish_control(d);
    else if(mode=="undo"||mode=="paint-undo"||mode=="sculpt-undo")require(d.undo(),"Undo fixture changes authority");
+   else if(mode=="history-jump")require(DocumentTransactionTestAccess::jump_history(d, false, 5), "Jump crosses paint, clay and structural history");
    else throw std::runtime_error("Unknown fixture mode");
   }catch(...){whole=permitted=inside=false;throw;}
   whole=permitted=inside=false;
@@ -219,6 +244,12 @@ int main(int argc,char **argv)try{
   }else if(mode=="asset"||mode=="asset-queue"){
    require(!d->frame().state->asset_busy&&!d->asset_status().cancellable,"Failed asset releases busy lease and remains retryable");
    d->edit_scene("Retry asset",[](Scene &s,const auto &){s.active().name="Accepted asset";});require(d->wait_asset()&&d->frame().state->error.empty(),"Actual failed asset can retry");
+  }else if (mode == "history-jump") {
+   execute(*d, mode);
+   require(d->copy_scene().encode() == expected, "History jump retries to the exact earlier endpoint");
+   require(DocumentTransactionTestAccess::jump_history(*d, true, 5) && d->copy_scene().encode() == original,
+           "Jump back and forth preserves the entire mixed history exactly");
+   require(d->redo(), "Redo that existed before the failed jump is still available");
   }else require(d->redo(),"Earlier redo remains available after allocation failure");
  }
  std::filesystem::remove(fixture_path());std::filesystem::remove(import_path());std::filesystem::remove_all(recovery_path());auto exported=fixture_path();exported.replace_extension(".glb");std::filesystem::remove(exported);

@@ -517,12 +517,17 @@ private:
   Volume &volume() { return *scene_.active().volume; }
   const Volume &volume() const { return *scene_.active().volume; }
   struct History {
-    std::shared_ptr<Volume> sculpt;
+    std::shared_ptr<Volume> sculpt{};
     std::optional<Scene> before, after;
     uint64_t from = 0, to = 0;
     std::shared_ptr<PaintedMesh> paint{};
     // Only a sealed structural cut may move the corresponding held endpoint.
     uint64_t held_before=0, held_after=0;
+    spatial_workspace::Edit kind = spatial_workspace::Edit::None;
+    spatial_workspace::Edit edit() const {
+      using spatial_workspace::Edit;
+      return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
+    }
   };
   class AuthorityTransition;
   class Transaction;
@@ -977,8 +982,8 @@ private:
   void publish_locked(bool force_geometry = false, bool checkpoint = true);
   void record_locked(History);
   void record_stroke_locked();
-  void scene_changed_locked(Scene before);
-  bool undo_locked(bool redo);
+  void scene_changed_locked(Scene before, spatial_workspace::Edit edit = spatial_workspace::Edit::None);
+  bool undo_locked(bool redo, size_t count = 1);
   void bind_locked(bool preserve_menu = false);
   bool action_active_locked() const;
   bool pending_locked() const;
@@ -997,10 +1002,11 @@ private:
   void update_spatial_nodes_locked();
   void update_spatial_tools_locked();
   void update_spatial_functions_locked();
+  void update_spatial_history_locked();
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);
-  std::array<uint64_t, 4> spatial_node_source_locked() const;
+  std::array<uint64_t, 4> spatial_workspace_source_locked() const;
   bool can_edit_spatial_node_locked(spatial_workspace::NodeKey) const;
   void configure_selection_locked(bool);
   void select_objects_locked(std::span<const uint64_t>,ObjectSelection,AssetSource={});

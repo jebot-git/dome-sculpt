@@ -69,7 +69,7 @@ void reparent(Scene &scene, NodeKey key, uint64_t parent) {
 }
 }
 
-std::array<uint64_t, 4> Document::spatial_node_source_locked() const {
+std::array<uint64_t, 4> Document::spatial_workspace_source_locked() const {
   return {state_.generation, state_.revision, content_, state_.edit_authority};
 }
 
@@ -95,7 +95,7 @@ bool Document::can_edit_spatial_node_locked(spatial_workspace::NodeKey key) cons
 void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
-  const auto source = spatial_node_source_locked();
+  const auto source = spatial_workspace_source_locked();
   if ((graph.move && graph.move->source != source) || (graph.link && *graph.link != source)) {
     graph.move.reset();
     graph.link.reset();
@@ -158,7 +158,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
         graph.notice = "Choose an eligible parent group or Scene root.";
         return;
       }
-      if (*graph.link != spatial_node_source_locked() || !can_edit_spatial_node_locked(key)) {
+      if (*graph.link != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(key)) {
         graph.link.reset();
         graph.notice = "Scene or edit authority changed.";
         return;
@@ -169,7 +169,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
       try {
         reparent(draft, key, node.key.id);
         auto before = std::exchange(scene_, std::move(draft));
-        scene_changed_locked(std::move(before));
+        scene_changed_locked(std::move(before), Edit::Parent);
       } catch (const std::invalid_argument &) {
         state_.workspace->graph.notice = "The new parent would exceed the placement limits.";
       }
@@ -177,7 +177,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     }
     graph.selected = node.key;
     if (node.key.id) {
-      graph.move = NodeGesture{spatial_node_source_locked(), node.key, pointer, node.position,
+      graph.move = NodeGesture{spatial_workspace_source_locked(), node.key, pointer, node.position,
           {hit.u, hit.v}, node.position};
     }
     return;
@@ -190,7 +190,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     graph.selected = NodeKey{id, true};
     graph.page = (draft.groups().size() - 1) / graph_page_size;
     auto before = std::exchange(scene_, std::move(draft));
-    scene_changed_locked(std::move(before));
+    scene_changed_locked(std::move(before), Edit::Group);
     return;
   }
   if (action >= MoveMode && action <= ScaleMode) {
@@ -200,7 +200,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   if (!graph.selected || !can_edit_spatial_node_locked(*graph.selected)) return;
   if (action == Parent) {
     if (graph.link) graph.link.reset();
-    else graph.link = spatial_node_source_locked();
+    else graph.link = spatial_workspace_source_locked();
     return;
   }
   if (graph.link) return;
@@ -232,7 +232,8 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   try {
     auto before = std::exchange(scene_, std::move(draft));
-    scene_changed_locked(std::move(before));
+    constexpr std::array edits{Edit::Move, Edit::Rotate, Edit::Scale};
+    scene_changed_locked(std::move(before), edits[size_t(graph.transform_mode)]);
   } catch (const std::invalid_argument &) {
     state_.workspace->graph.notice = "The transform would exceed the placement limits.";
   }
@@ -242,7 +243,7 @@ void Document::spatial_node_move_locked(const SpatialFrame &frame, const std::op
   auto &graph = state_.workspace->graph;
   auto &move = *graph.move;
   const auto &hand = frame.hands[move.pointer];
-  if (!hand.tracked.valid || !hand.tracked.aimValid || move.source != spatial_node_source_locked()) {
+  if (!hand.tracked.valid || !hand.tracked.aimValid || move.source != spatial_workspace_source_locked()) {
     graph.move.reset();
     graph.notice = "Node move cancelled.";
     return;
@@ -257,7 +258,7 @@ void Document::spatial_node_move_locked(const SpatialFrame &frame, const std::op
   Transaction transaction(*this);
   auto &position = finished.key.group ? scene_.group(finished.key.id).node_position : scene_.object(finished.key.id).node_position;
   position = finished.preview;
-  record_locked({{}, transaction.before(), scene_});
+  record_locked({.before = transaction.before(), .after = scene_, .kind = Edit::Arrange});
   publish_locked(false, false);
   transaction.commit();
 }

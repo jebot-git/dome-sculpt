@@ -140,6 +140,10 @@ for eye in ('0', '1'):
         frames_to_compare = [frame for frame in samples if not paint_tools or frame != 51]
     distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]
     assert len(set(distinct)) == len(distinct), (eye, state['workspace_images'])
+    if nodes:
+        transformed, earlier, restored = (state['history_body'][str(frame)][eye] for frame in (48, 55, 59))
+        assert all(image['pixels'] > 500 for image in (transformed, earlier, restored)), state['history_body']
+        assert transformed == restored and earlier != transformed, (eye, state['history_body'])
     if retopo_tools:
         version, size, maximum, rgb = (output / f'runtime.json.tools-38-{eye}.ppm').read_bytes().split(b'\n', 3)
         assert version == b'P6' and size == b'1024 1024' and maximum == b'255'

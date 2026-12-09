@@ -2,6 +2,7 @@
 #include "dome/document.hpp"
 #include "dome/texture-sets.hpp"
 #include "document-retopo-input.hpp"
+#include "document-transaction.hpp"
 
 namespace dome {
 namespace {
@@ -203,6 +204,32 @@ void Document::update_spatial_functions_locked() {
   }
 }
 
+void Document::update_spatial_history_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  auto &timeline = view.history;
+  if (view.draft.kind != Draft::None) return;
+  const auto total = view.undo + view.redo + 1;
+  timeline.pages = (total + history_page_size - 1) / history_page_size;
+  if (timeline.page == history_follow_current)
+    timeline.page = (view.undo ? view.undo - 1 : 0) / history_page_size;
+  timeline.page = std::min(timeline.page, timeline.pages - 1);
+  const auto start = timeline.page * history_page_size;
+  timeline.count = std::min(history_page_size, total - start);
+  for (size_t i = 0; i < timeline.count; ++i) {
+    const auto index = start + i;
+    const auto steps = int(index) - int(view.undo);
+    auto &card = timeline.cards[i];
+    if (steps < 0) {
+      const auto &entry = transaction_ ? transaction_->history_at(false, index) : undo_[index];
+      card = {entry.from, steps, entry.edit(), entry.from == saved_content_};
+    } else if (steps > 0) {
+      const auto &entry = redo_[view.redo - size_t(steps)];
+      card = {entry.to, steps, entry.edit(), entry.to == saved_content_};
+    } else card = {content_, 0, Edit::None, content_ == saved_content_};
+  }
+}
+
 void Document::close_spatial_workspace_locked() {
   if (!state_.workspace) return;
   state_.workspace.reset();
@@ -306,6 +333,21 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto before = published_.load();
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
+  else if (view->history.press) {
+    const auto pressed = *view->history.press;
+    const auto &pointer = frame.hands[pressed.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid ||
+        pressed.source != spatial_workspace_source_locked()) view->history.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      view->history.press.reset();
+      const auto index = size_t(pressed.hit - first_slot) - history_first_card;
+      if (view->hover[pressed.pointer] == pressed.hit && index < view->history.count &&
+          view->history.cards[index].content == pressed.card.content) {
+        view->history.page = history_follow_current;
+        undo_locked(pressed.card.steps > 0, size_t(std::abs(pressed.card.steps)));
+      }
+    }
+  }
   else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
     if (view->page != Page::Nodes) view->graph.link.reset();
@@ -330,10 +372,23 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     case Page::Selection: command = selection[slot]; break;
-    case Page::History:
-      if (slot != 1 && (!state_.retopology || !state_.retopology->busy))
-        command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
+    case Page::History: {
+      auto &timeline = view->history;
+      if (slot < history_first_card) {
+        timeline.page = history_follow_current;
+        if (slot != 1 && (!state_.retopology || !state_.retopology->busy))
+          command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
+      } else if (slot == history_older) {
+        if (timeline.page) --timeline.page;
+      } else if (slot == history_newer) {
+        if (timeline.page + 1 < timeline.pages) ++timeline.page;
+      } else if (slot - history_first_card < timeline.count) {
+        const auto card = timeline.cards[slot - history_first_card];
+        if (card.steps)
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action};
+      }
       break;
+    }
     case Page::Nodes:
       spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;

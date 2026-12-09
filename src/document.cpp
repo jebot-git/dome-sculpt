@@ -429,7 +429,7 @@ void Document::record_locked(History entry) {
   undo_.push_back(std::move(entry));
   content_ = next_content_++;
   redo_.clear();
-  while (undo_.size() > 128)undo_.pop_front();
+  while (undo_.size() > Transaction::history_limit) undo_.pop_front();
 }
 
 void Document::record_stroke_locked() {
@@ -447,13 +447,17 @@ void Document::record_stroke_locked() {
   };
   size_t available =
       paint_target ? paint_target->undo_count() : volume_target->undo_count();
-  size_t count = std::count_if(undo_.begin(), undo_.end(), matches);
-  for (auto it = undo_.begin(); count > available && it != undo_.end();) {
-    if (matches(*it)) {
-      it = undo_.erase(it);
-      --count;
-    } else
-      ++it;
+  const size_t count = std::count_if(undo_.begin(), undo_.end(), matches);
+  if (count > available) {
+    // An evicted stroke is a gap in document history. Retire the earlier
+    // prefix as well so older scene records cannot name an inexact state.
+    size_t lost = count - available, prefix = 0;
+    for (const auto &entry : undo_) {
+      ++prefix;
+      if (matches(entry) && !--lost) break;
+    }
+    if (transaction_) transaction_->retire_history_prefix(prefix);
+    else for (size_t i = 0; i < prefix; ++i) undo_.pop_front();
   }
 }
 void Document::bind_locked(bool preserve_menu) {
@@ -469,7 +473,7 @@ void Document::bind_locked(bool preserve_menu) {
   reset_input_ = false;
   input_changed_.notify_all();
 }
-void Document::scene_changed_locked(Scene before) {
+void Document::scene_changed_locked(Scene before, spatial_workspace::Edit edit) {
   // Put authority back before constructing any allocating rollback/history
   // state. A failure even in the Transaction constructor retains the source.
   Scene candidate=std::move(scene_);scene_=std::move(before);
@@ -479,49 +483,85 @@ void Document::scene_changed_locked(Scene before) {
   detail::require_trusted_polygon_transition(transaction.before(),scene_);
   scene_.validate(false);
   if(state_.selection_focus&&scene_.active().id!=transaction.before().active().id)state_.selected_objects={scene_.active().id};
-  record_locked({{},transaction.before(),scene_});
+  record_locked({.before = transaction.before(), .after = scene_, .kind = edit});
   bind_locked();publish_locked(true,false);transaction.commit();
 }
-bool Document::undo_locked(bool redo) {
+bool Document::undo_locked(bool redo, size_t count) {
   if (state_.avatar_read_only()) return false;
+  auto &source = redo ? redo_ : undo_;
+  auto &destination = redo ? undo_ : redo_;
+  if (!count || count > source.size()) return false;
   AuthorityTransition authority(*this);
-  auto &source=redo?redo_:undo_,&dest=redo?undo_:redo_;
-  if(source.empty())return false;
-  const auto &h=source.back();
-  const bool cut_held=h.held_before&&h.held_after&&state_.held_object==(redo?h.held_before:h.held_after);
-  if(state_.held_object){invalidate_object_authority_locked();state_.held_object=0;}
+  auto held = state_.held_object;
+  if (held) {
+    invalidate_object_authority_locked();
+    state_.held_object = 0;
+  }
   Transaction transaction(*this);
-  std::shared_ptr<Volume> sculpt;
-  std::shared_ptr<PaintedMesh> paint;
-  if(h.paint){
-    paint=std::make_shared<PaintedMesh>(*h.paint);
-    if(!(redo?paint->redo():paint->undo()))return false;
-    bool found=false;
-    for(const auto &o:scene_.objects())if(o.painted==h.paint){auto &target=scene_.object(o.id);target.painted=paint;target.mesh_active=true;scene_.select(o.id);found=true;}
-    if(!found)throw std::logic_error("Paint history target is unavailable");
-  }else if(h.sculpt){
-    sculpt=std::make_shared<Volume>(*h.sculpt);
-    if(!(redo?sculpt->redo():sculpt->undo()))return false;
-    bool found=false;
-    for(const auto &o:scene_.objects())if(o.volume==h.sculpt){auto &target=scene_.object(o.id);target.volume=sculpt;target.mesh_active=false;scene_.select(o.id);found=true;}
-    if(!found)throw std::logic_error("Sculpt history target is unavailable");
-  }else scene_=redo?*h.after:*h.before;
-  if(cut_held){state_.held_object=redo?h.held_after:h.held_before;state_.selected_objects={state_.held_object};}
-  if(state_.selection_focus&&scene_.active().id!=transaction.before().active().id)state_.selected_objects={scene_.active().id};
-  transaction.move_history(source,dest);
-  content_=redo?h.to:h.from;bind_locked();publish_locked(true,false);
-  // Preserve the target identities referenced by all older history commands.
-  // No throwing work remains, and meshing owns its detached immutable copy.
-  if(paint){
-    h.paint->swap_state(*paint);
-    for(const auto &o:scene_.objects())if(o.painted==paint)scene_.object(o.id).painted=h.paint;
+  using PaintOwner = std::shared_ptr<PaintedMesh>;
+  using SculptOwner = std::shared_ptr<Volume>;
+  std::unordered_map<PaintOwner, PaintOwner> paints;
+  std::unordered_map<SculptOwner, SculptOwner> sculpts;
+  // Structural entries share these owners with older strokes. Keep canonical
+  // pointers on all intermediate scenes and edit one detached copy per owner.
+  const auto step = [&]<class T>(const std::shared_ptr<T> &owner, auto &copies,
+                                  std::shared_ptr<T> SculptObject::*member, bool mesh_active) {
+    auto &copy = copies[owner];
+    if (!copy) copy = std::make_shared<T>(*owner);
+    if (!(redo ? copy->redo() : copy->undo())) return false;
+    bool found = false;
+    for (const auto &object : scene_.objects()) {
+      if (object.*member != owner) continue;
+      scene_.object(object.id).mesh_active = mesh_active;
+      scene_.select(object.id);
+      found = true;
+    }
+    if (!found) throw std::logic_error("Stroke history target is unavailable");
+    return true;
+  };
+  for (size_t i = 0; i < count; ++i) {
+    const auto &entry = source[source.size() - 1 - i];
+    const auto active = scene_.active().id;
+    const bool cut_held = entry.held_before && entry.held_after &&
+                          held == (redo ? entry.held_before : entry.held_after);
+    held = cut_held ? (redo ? entry.held_after : entry.held_before) : 0;
+    if (entry.paint) {
+      if (!step(entry.paint, paints, &SculptObject::painted, true)) return false;
+    } else if (entry.sculpt) {
+      if (!step(entry.sculpt, sculpts, &SculptObject::volume, false)) return false;
+    } else scene_ = redo ? *entry.after : *entry.before;
+    if (held) state_.selected_objects = {held};
+    if (state_.selection_focus && scene_.active().id != active) state_.selected_objects = {scene_.active().id};
+    content_ = redo ? entry.to : entry.from;
   }
-  if(sculpt){
-    h.sculpt->swap_state(*sculpt);
-    for(const auto &o:scene_.objects())if(o.volume==sculpt)scene_.object(o.id).volume=h.sculpt;
-    input_.refresh_volume(volume());bound_volume_=scene_.active().volume;
-  }
-  transaction.commit();authority.commit();return true;
+  state_.held_object = held;
+  const auto insert_copies = [&](auto member, const auto &copies) {
+    if (copies.empty()) return;
+    for (const auto &object : scene_.objects())
+      if (const auto it = copies.find(object.*member); it != copies.end())
+        scene_.object(object.id).*member = it->second;
+  };
+  insert_copies(&SculptObject::painted, paints);
+  insert_copies(&SculptObject::volume, sculpts);
+  transaction.move_history(source, destination, count);
+  bind_locked();
+  publish_locked(true, false);
+  // Workers now own a detached snapshot of the destination. Preserve the
+  // canonical mutable owners referenced by every live history entry.
+  const auto restore_owners = [&](auto member, const auto &copies) {
+    for (const auto &[owner, copy] : copies) {
+      owner->swap_state(*copy);
+      for (const auto &object : scene_.objects())
+        if (object.*member == copy) scene_.object(object.id).*member = owner;
+    }
+  };
+  restore_owners(&SculptObject::painted, paints);
+  restore_owners(&SculptObject::volume, sculpts);
+  input_.refresh_volume(volume());
+  bound_volume_ = scene_.active().volume;
+  transaction.commit();
+  authority.commit();
+  return true;
 }
 void Document::replace(Volume next, bool clean) {
   Scene scene;
@@ -911,17 +951,14 @@ void Document::publish_locked(bool force,bool checkpoint) {
     auto &view = *state_.workspace;
     view.undo = transaction_ ? transaction_->history_size(false) : undo_.size();
     view.redo = transaction_ ? transaction_->history_size(true) : redo_.size();
-    const auto kind = [](const auto &entries, size_t count) {
-      using spatial_workspace::Edit;
-      if (!count) return Edit::None;
-      const auto &entry = entries[count - 1];
-      return entry.sculpt ? Edit::Sculpt : entry.paint ? Edit::Paint : Edit::Scene;
-    };
-    view.previous_edit = kind(undo_, view.undo);
-    view.next_edit = kind(redo_, view.redo);
+    view.previous_edit = view.undo
+        ? (transaction_ ? transaction_->history_at(false, view.undo - 1) : undo_[view.undo - 1]).edit()
+        : spatial_workspace::Edit::None;
+    view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
+    if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {

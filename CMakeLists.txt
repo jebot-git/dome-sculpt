@@ -1105,7 +1105,7 @@ if(BUILD_TESTING)
     -Wl,--wrap=_ZN4dome5Scene4loadERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE)
-  foreach(endpoint structural scalar control undo paint-undo sculpt-undo asset import procedural uv open open-decode save recovery asset-queue uv-queue open-queue save-queue export-queue native-begin-queue native-save-queue prepare-queue refresh-queue restore-queue restore postcommit)
+  foreach(endpoint structural scalar control undo paint-undo sculpt-undo history-jump asset import procedural uv open open-decode save recovery asset-queue uv-queue open-queue save-queue export-queue native-begin-queue native-save-queue prepare-queue refresh-queue restore-queue restore postcommit)
     add_test(NAME transaction-${endpoint} COMMAND dome-sculpt-document-transactions-test ${endpoint})
   endforeach()
   add_library(dome-sculpt-native-gui-gate SHARED tests/native-gui-gate.cpp)
@@ -2218,6 +2218,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-workspace COMMAND dome-sculpt-object-selection-test --workspace
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-workspace)
   set_tests_properties(spatial-workspace PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-history COMMAND dome-sculpt-object-selection-test --history
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-history)
+  set_tests_properties(spatial-history PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-tool-trays COMMAND dome-sculpt-object-selection-test --tools)
   set_tests_properties(spatial-tool-trays PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-topology-trays COMMAND dome-sculpt-object-selection-test --topology-tools

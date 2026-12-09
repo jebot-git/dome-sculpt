@@ -18,10 +18,20 @@ paint or weight-paint mode. It gives direct access to brushes and symmetry,
 mask operations and overlay, paint channels and layers, and weight brushes,
 joint selection and locks. **Functions** provides brush size, Save, Undo and
 Redo. **Selection** provides selection mode, ghosting and the hierarchy.
-The History tab exposes the active document state and adjacent Undo/Redo
-entries. Both hands can point. The workspace captures their scene input until
+Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json)
+
+**History** shows the current state, adjacent Undo and Redo, and pages of
+retained states. The cards identify sculpt and paint strokes, node edits,
+other scene edits, and the saved state. Press a card and release over it to
+jump to that state. It publishes the destination as one transaction across
+scene, sculpt and paint edits. Releasing off the card, tracking loss, or a scene
+change cancels the pending choice. Editing from an earlier state clears the
+later Redo entries, following the document's normal history behavior.
+When the stroke memory budget evicts an edit, the states that require that
+edit to undo expire from the accessible timeline.
+[History timeline evidence](validation/spatial-history-timeline-20261209.json)
 
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and

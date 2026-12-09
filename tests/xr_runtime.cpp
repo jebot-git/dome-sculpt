@@ -384,8 +384,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 43: return {{.82f, .86f}};    // Scale
     case 46: return {{.64f, .777f}};   // Scale up
     case 50: return {{.694f, .22f}};   // History
-    case 53: return {{.18f, .525f}};   // Undo
-    case 57: return {{.82f, .525f}};   // Redo
+    case 53: case 54: return {{.18f, .694f}};   // Jump back to the original scene
+    case 57: case 58: return {{.82f, .799f}};   // Jump forward to all five node edits
     case 61: return {{.887f, .22f}};   // Nodes
     case 64: return {{.16f, .315f}};   // New group
     case 67: return {{.308f, .22f}};   // Functions
@@ -926,6 +926,20 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)] = {
         {"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (nodes_fixture() && (frame == 48 || frame == 55 || frame == 59)) {
+      uint64_t body_mask = 14695981039346656037ull;
+      unsigned body_pixels = 0;
+      // The unlit red body is the only red object. Its silhouette tests
+      // the authored viewport separately from the visible History labels.
+      for (size_t i = 0; i < bytes.size(); i += 4) {
+        const bool red = displayed(bytes[i]) > 160 && displayed(bytes[i + 1]) < 110 &&
+                         displayed(bytes[i + 2]) < 110;
+        body_mask = (body_mask ^ red) * 1099511628211ull;
+        body_pixels += red;
+      }
+      report["history_body"][std::to_string(frame)][std::to_string(s->eye)] =
+          {{"mask", body_mask}, {"pixels", body_pixels}};
+    }
     const bool capture_nodes = nodes_fixture() && (frame == 41 || frame == 48);
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
@@ -1597,7 +1611,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
   out->currentState = 0;
   if (workspace_fixture()) {
     if (right(p->subactionPath) && a->name == "canvas_grab" && (workspace_open_at(frame) || workspace_open_at(frame + 1))) out->currentState = 1;
-    const bool trigger = nodes_fixture() ? frame != 19 && workspace_target().has_value() :
+    const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         workspace_target().has_value() || workspace_surface_point().has_value() ||
         (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;

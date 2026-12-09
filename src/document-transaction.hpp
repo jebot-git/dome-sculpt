@@ -33,9 +33,16 @@ class Document::Transaction {
   CanvasNavigation object_navigation_;
   bool native_end_=false;
   std::deque<History> *undo_source_=nullptr,*undo_destination_=nullptr;
+  size_t history_moved_ = 0, history_retired_ = 0;
   std::optional<UvWorkspace> removed_uv_;
   bool replaced_=false,recorded_=false,committed_=false,rebind_=false,finish_uv_=false,finish_retopo_=false,finish_cut_=false,advance_import_=false,finish_polygon_=false,cancel_polygon_=false;
+  size_t trimmed_history(bool redo) const {
+    if (redo || !recorded_) return 0;
+    const auto size = d_.undo_.size();
+    return std::max(history_retired_, size - std::min(size, history_limit));
+  }
 public:
+  static constexpr size_t history_limit = 128;
   explicit Transaction(Document &);
   Transaction(const Transaction &)=delete;
   const Scene &before()const{return before_;}
@@ -47,7 +54,14 @@ public:
     {std::lock_guard lock(d_.native_mutex_);native_->accepting=false;native_->accepted=true;}
     d_.native_changed_.notify_all();
   }
-  size_t history_size(bool redo)const {const auto &history=redo?d_.redo_:d_.undo_;return history.size()-(undo_source_==&history?1:0);}
+  size_t history_size(bool redo) const {
+    const auto &history = redo ? d_.redo_ : d_.undo_;
+    return history.size() - (undo_source_ == &history ? history_moved_ : 0) - trimmed_history(redo);
+  }
+  const History &history_at(bool redo, size_t index) const {
+    return (redo ? d_.redo_ : d_.undo_)[index + trimmed_history(redo)];
+  }
+  void retire_history_prefix(size_t count) { history_retired_ = count; }
   void clear_history(){d_.undo_.swap(undo_);d_.redo_.swap(redo_);replaced_=true;}
   void record(History entry){
     if(recorded_||undo_source_)throw std::logic_error("Multiple history changes in one transaction");
@@ -57,10 +71,15 @@ public:
     recorded_=true;redo_.swap(d_.redo_);
     d_.content_=d_.next_content_++;
   }
-  void move_history(std::deque<History> &source,std::deque<History> &destination){
-    if(recorded_||undo_source_)throw std::logic_error("Multiple history changes in one transaction");
-    destination.push_back(source.back()); // Source stays exact until commit.
-    undo_source_=&source;undo_destination_=&destination;
+  void move_history(std::deque<History> &source, std::deque<History> &destination, size_t count) {
+    if (recorded_ || undo_source_) throw std::logic_error("Multiple history changes in one transaction");
+    undo_source_ = &source;
+    undo_destination_ = &destination;
+    // Keep the source exact until commit. Roll back even a partial append.
+    while (history_moved_ < count) {
+      destination.push_back(source[source.size() - 1 - history_moved_]);
+      ++history_moved_;
+    }
   }
   void finish_uv(){
     static_assert(std::is_nothrow_move_constructible_v<UvWorkspace>);

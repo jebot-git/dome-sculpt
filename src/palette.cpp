@@ -180,9 +180,29 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(history_node(1), "Current", true);
       tile(history_node(2), "Next", hovered(first_slot + 2), !ready || !s.can_redo);
       if (!draft) {
-        text(115*unit_, 417*unit_, edit_label(view.previous_edit), fg, 185*unit_);
-        text(525*unit_, 417*unit_, edit_label(view.next_edit), fg, 185*unit_);
-        text(320*unit_, 449*unit_, std::to_string(view.undo) + " earlier / " + std::to_string(view.redo) + " later", fg);
+        text(115*unit_, 407*unit_, edit_label(view.previous_edit), fg, 185*unit_);
+        text(525*unit_, 407*unit_, edit_label(view.next_edit), fg, 185*unit_);
+        const auto &history = view.history;
+        if (history.press) text(320*unit_, 407*unit_, "Release on card", fg, 185*unit_);
+        if (history.count > 1 || history.pages > 1) {
+          for (size_t i = 0; i < history.count; ++i) {
+            const auto &card = history.cards[i];
+            const auto box = history_card_tile(i);
+            const auto label = !card.steps ? std::string("Current")
+                : (card.steps < 0 ? "Before " : "After ") + std::string(edit_label(card.edit));
+            tile(box, label, !card.steps || hovered(first_slot + int(history_first_card + i)));
+            if (card.saved)
+              text(int((box.x + box.width - .044f)*width_),
+                   int((box.y + box.height - .010f)*height_), "Saved", fg, int(.080f*width_));
+          }
+          if (history.pages > 1) {
+            tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.page);
+            tile(history_page_tile(true), "Newer", hovered(first_slot + int(history_newer)), history.page + 1 == history.pages);
+            text(320*unit_, 605*unit_, std::to_string(history.page + 1) + " / " + std::to_string(history.pages), fg);
+          }
+        } else {
+          text(320*unit_, 449*unit_, history.cards[0].saved ? "Saved" : "No recorded edits", fg);
+        }
       }
       break;
     }
@@ -1017,6 +1037,16 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       for (size_t i = 0; i < view.function_count; ++i) {
         const auto &control = view.function_controls[i];
         signature += ":" + std::to_string(control.enabled) + control.label;
+      }
+    }
+    if (view.page == spatial_workspace::Page::History) {
+      const auto &history = view.history;
+      signature += ":history:" + std::to_string(history.page) + ":" + std::to_string(history.pages) +
+          ":" + std::to_string(bool(history.press));
+      for (size_t i = 0; i < history.count; ++i) {
+        const auto &card = history.cards[i];
+        signature += ":" + std::to_string(card.content) + ":" + std::to_string(card.steps) + ":" +
+            std::to_string(int(card.edit)) + ":" + std::to_string(card.saved);
       }
     }
     if (view.page == spatial_workspace::Page::Nodes) {

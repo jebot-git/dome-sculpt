@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "input.hpp"
+#include <limits>
 #include <variant>
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes };
-enum class Edit { None, Sculpt, Paint, Scene };
+enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -54,6 +55,27 @@ struct ToolControl {
   bool enabled = false, active = false, resume_editing = false;
 };
 
+inline constexpr size_t history_page_size = 6;
+inline constexpr size_t history_follow_current = std::numeric_limits<size_t>::max();
+struct HistoryCard {
+  uint64_t content = 0;
+  int steps = 0; // Negative jumps undo and positive jumps redo.
+  Edit edit = Edit::None;
+  bool saved = false;
+};
+struct HistoryPress {
+  std::array<uint64_t, 4> source;
+  HistoryCard card;
+  size_t pointer;
+  int hit;
+};
+struct HistoryTimeline {
+  std::array<HistoryCard, history_page_size> cards{};
+  size_t count = 0;
+  size_t page = history_follow_current, pages = 1;
+  std::optional<HistoryPress> press;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -62,6 +84,7 @@ struct View {
   std::array<bool, 2> ready{};
   size_t undo = 0, redo = 0;
   Edit previous_edit = Edit::None, next_edit = Edit::None;
+  HistoryTimeline history;
   NodeGraph graph;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
@@ -99,6 +122,14 @@ inline bool tab_enabled(const View &view, Page page) {
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), first_slot = close_hit + 1;
+inline constexpr size_t history_first_card = 3, history_older = history_first_card + history_page_size,
+                        history_newer = history_older + 1;
+inline constexpr Tile history_card_tile(size_t i) {
+  return {.03f + float(i % 3) * .32f, .648f + float(i / 3) * .105f, .30f, .092f};
+}
+inline constexpr Tile history_page_tile(bool newer) {
+  return {newer ? .67f : .03f, .89f, .30f, .079f};
+}
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp };
@@ -127,6 +158,12 @@ inline const char *edit_label(Edit edit) {
   case Edit::Sculpt: return "Sculpt stroke";
   case Edit::Paint: return "Paint stroke";
   case Edit::Scene: return "Scene edit";
+  case Edit::Group: return "New group";
+  case Edit::Parent: return "Connect parent";
+  case Edit::Move: return "Move node";
+  case Edit::Rotate: return "Rotate node";
+  case Edit::Scale: return "Scale node";
+  case Edit::Arrange: return "Arrange card";
   case Edit::None: return "";
   }
   return "";
@@ -155,6 +192,15 @@ inline int hit(const View &view, float u, float v) {
       const auto scaled = view.graph.transform_mode == TransformMode::Scale;
       if ((scaled && action >= XDown && action <= ZUp) || (!scaled && action >= ScaleDown)) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
+    }
+  }
+  if (page == Page::History && view.draft.kind == Draft::None &&
+      (view.history.count > 1 || view.history.pages > 1)) {
+    for (size_t i = 0; i < view.history.count; ++i)
+      if (history_card_tile(i).contains(u, v)) return first_slot + int(history_first_card + i);
+    if (view.history.pages > 1) {
+      if (history_page_tile(false).contains(u, v)) return first_slot + int(history_older);
+      if (history_page_tile(true).contains(u, v)) return first_slot + int(history_newer);
     }
   }
   for (size_t i = 0; i < action_count(view); ++i) {
