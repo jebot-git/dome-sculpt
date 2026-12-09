@@ -424,8 +424,12 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  edit_texture_set(expected, primary, 7, [&](PaintedMesh &, Material &material) { material.roughness = roughness; return true; });
  check(std::abs(roughness - .75f) < 1e-5f && edited.encode() == expected.encode(),
        "Apply changes just the selected material's roughness and retains every paint field");
- check(doc.undo() && doc.copy_scene().encode() == selected.encode() &&
-       doc.redo() && doc.copy_scene().encode() == edited.encode(), "Material edits support exact document Undo and Redo");
+ click(node_document_tile(Page::Materials, 0));
+ check(doc.copy_scene().encode() == selected.encode() && nodes().active == 7 && nodes().page == 1,
+       "Undo in Materials restores the edited field without leaving its page");
+ click(node_document_tile(Page::Materials, 1));
+ check(doc.copy_scene().encode() == edited.encode() && doc.frame().state->workspace->page == Page::Materials && nodes().active == 7,
+       "Redo in Materials restores the exact field and keeps it focused");
  click(material_faces_tile);
  check(doc.frame().state->workspace->page == Page::TextureSets && doc.frame().state->texture_face_select,
        "Edit faces opens the existing native face picker");
@@ -451,8 +455,9 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  click(projection_page_tile(true)); choose(1); click(material_layers_tile);
  check(nodes().field == 7 && nodes().nodes[1].name == "Reference ink" && !nodes().editable &&
        doc.copy_scene().encode() == converted.encode(), "Inspecting a locked field opens its own layers without retargeting the scene");
- click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
- check(Scene::load(project).encode() == converted.encode(), "Mounted Save writes the exact accepted material graph");
+ click(node_document_tile(Page::Layers, 2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == converted.encode() && doc.frame().state->workspace->page == Page::Layers &&
+       nodes().object == reference && !nodes().editable, "Save in Layers writes the project without redirecting the locked inspector");
  click(tab(4));
  const auto scene_after_save = doc.frame().state;
  const auto &after_save_graph = scene_after_save->workspace->graph;
@@ -696,8 +701,12 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        doc.frame().state->workspace->previous_edit == Edit::SculptLayerVisibility &&
        Scene::load(project).encode() == hidden_layer.encode(),
        "One named visibility edit removes the visible detail and saves its hidden layer");
- check(doc.undo() && doc.copy_scene().encode() == selected_layer && doc.redo() &&
-       doc.copy_scene().encode() == hidden_layer.encode(), "Visibility Undo and Redo restore the exact fields");
+ click(node_document_tile(Page::Layers, 0));
+ check(doc.copy_scene().encode() == selected_layer && layers().active == wanted && layers().page == 1,
+       "Undo in Layers restores the exact visible field and keeps its page");
+ click(node_document_tile(Page::Layers, 1));
+ check(doc.copy_scene().encode() == hidden_layer.encode() && doc.frame().state->workspace->page == Page::Layers,
+       "Redo in Layers restores the exact hidden field with the tray mounted");
  click(object_node_control_tile(Page::Layers, 3));
  check(!layers().nodes[1].visible && layers().nodes[1].locked,
        "The graph shows the real visibility and lock of the selected sculpt layer");
@@ -816,8 +825,16 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == painted.encode(), "Field deletion Undo restores the complete field");
  click(history_node(2));
  check(doc.copy_scene().encode() == field_deleted.encode(), "Field deletion Redo removes the same active layer");
- click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ click(tab(4)); click(layers_tab);
+ click(node_document_tile(Page::Layers, 2)); doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == field_deleted.encode(), "Ordered Save preserves layer deletion and sculpt flags");
+ click(tab(4)); pick_object(plain); click(object_node_activate_tile);
+ click(node_document_tile(Page::Layers, 0));
+ check(doc.copy_scene().encode() == painted.encode() && doc.frame().state->workspace->page == Page::Nodes &&
+       doc.frame().state->workspace->graph.selected == NodeKey{split, false},
+       "Undo from another active mesh's Layers follows the restored mesh back to its scene card");
+ click(node_document_tiles[1]);
+ check(doc.copy_scene().encode() == field_deleted.encode(), "Redo from the focused mesh restores the exact field deletion");
  click(tab(4)); pick_object(source.objects().back().id);
  check(!layers().editable && !layers().can_activate && !layers().can_delete && layers().count == 1,
        "Locked objects keep their layer graph available for read-only inspection");
@@ -1109,9 +1126,12 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        "The accepted shape weight publishes a pickable mesh");
  check(doc.frame().state->workspace->previous_edit == Edit::ShapeWeight, "History names the mounted weight edit");
  doc.select_shape_target(8);
- check(doc.undo() && doc.copy_scene().encode() == base && key_graph().active == 7 &&
-       doc.redo() && doc.copy_scene().encode() == weighted.encode() && key_graph().active == 7,
-       "Shape weight Undo and Redo restore both the pose and its exact key");
+ click(node_document_tile(Page::Shapes, 0));
+ check(doc.copy_scene().encode() == base && key_graph().active == 7 && key_graph().page == 1,
+       "Undo in Shape keys restores the original pose and its exact key");
+ click(node_document_tile(Page::Shapes, 1));
+ check(doc.copy_scene().encode() == weighted.encode() && key_graph().active == 7 &&
+       doc.frame().state->workspace->page == Page::Shapes, "Redo in Shape keys restores the pose without leaving the graph");
  doc.configure_selection(true);
  control(1);
  check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
@@ -1306,8 +1326,12 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  const auto &pose = posed.active().deformation->pose;
  check(std::abs(pose.at(7).rotation.x - std::sqrt(.5f)) < 1e-4f && pose.at(3).rotation.x == 0,
        "The pose worker rotates Wrist around its local axis and preserves the child's local rotation");
- check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == posed.encode(),
-       "Joint pose changes have exact Undo and Redo");
+ click(node_document_tile(Page::Joints, 0));
+ check(doc.copy_scene().encode() == base && graph().active == 7 && graph().page == 1,
+       "Undo in Rig joints restores the exact pose and retains the selected joint's page");
+ click(node_document_tile(Page::Joints, 1));
+ check(doc.copy_scene().encode() == posed.encode() && doc.frame().state->workspace->page == Page::Joints,
+       "Redo in Rig joints keeps the pose controls in reach");
  check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
  control(2);
  check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
@@ -2658,8 +2682,13 @@ void spatial_skin_tray(const std::filesystem::path &directory) {
  click(skin_back_tile);
  check(view().page == Page::Joints && view().object_nodes.object == target && view().object_nodes.joints.scope == 0,
        "Binding can return to the originating joint branch");
- check(doc.undo() && doc.copy_scene().encode() == source.encode() && doc.redo() &&
-       doc.copy_scene().encode() == transferred.encode(), "Transfer is one exact Undo and Redo step");
+ click(node_document_tile(Page::Joints, 0));
+ check(doc.copy_scene().encode() == source.encode() && view().page == Page::Nodes &&
+       view().graph.selected == NodeKey{target, false} && !view().graph.has_joint_nodes,
+       "Undo of a first binding returns to the restored mesh card when its joint graph no longer exists");
+ click(node_document_tiles[1]);
+ check(doc.copy_scene().encode() == transferred.encode() && view().graph.has_joint_nodes,
+       "Redo from that card restores the complete binding in one step");
  click(close_tab);
  doc.configure_selection(true);
  doc.select_objects(std::array{sibling, target});
@@ -4994,7 +5023,7 @@ void nodes(const std::filesystem::path &directory) {
  doc.object_visibility(target, true);
  const auto changed = doc.copy_scene().encode();
  release();
- check(doc.copy_scene().encode() == changed && !doc.frame().state->workspace->graph.document_press,
+ check(doc.copy_scene().encode() == changed && !doc.frame().state->workspace->document_press,
        "An intervening document edit invalidates a held Undo before release");
  click(node_document_tiles[0]);
  check(doc.copy_scene().encode() == newer.encode(), "A fresh press can undo that intervening edit");

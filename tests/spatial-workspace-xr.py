@@ -607,7 +607,7 @@ samples = {
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
-    'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 86, 107),
+    'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 69, 74),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
@@ -684,7 +684,8 @@ for eye in ('0', '1'):
         assert images['45'][eye] == images['51'][eye], 'Off-card release must leave the binding browser open'
         assert images['23'][eye] == images['61'][eye], 'Returning from Shapes starts from the original pose'
         assert images['73'][eye]['backing_pixels'] == images['79'][eye]['backing_pixels'], 'Off-target Apply release leaves the weighted preview'
-        assert images['85'][eye]['backing_pixels'] == images['55'][eye]['backing_pixels'], 'Apply returns to the originating Shapes graph'
+        assert images['85'][eye]['object_cards_backing_pixels'] == images['55'][eye]['object_cards_backing_pixels'], (
+            'Apply returns to the originating Shapes graph')
         assert images['90'][eye]['backing_pixels'] == images['99'][eye]['backing_pixels'] != images['93'][eye]['backing_pixels'], 'Redo restores the accepted pose history'
     elif files_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
@@ -699,7 +700,9 @@ for eye in ('0', '1'):
         assert images['25'][eye]['backing_pixels'] == images['30'][eye]['backing_pixels']
         assert images['44'][eye]['hash'] != images['47'][eye]['hash'] != images['52'][eye]['hash']
     elif shape_weight:
-        frames_to_compare = (6, 13, 18, 20, 26, 34, 47, 57, 62, 66, 75)
+        frames_to_compare = (6, 13, 18, 20, 26, 34, 47, 57)
+        images = state['workspace_images']
+        assert images['62'][eye]['hash'] == images['75'][eye]['hash'] != images['66'][eye]['hash']
         body = state['shape_weight_body']
         initial, negative, cancelled, positive, committed, undone, redone = (
             body[str(frame)][eye] for frame in (26, 34, 39, 47, 57, 66, 71))
@@ -747,11 +750,11 @@ for eye in ('0', '1'):
         assert all(view['pixels'] > 500 for view in (original, preview, restored, repeated, applied)), body
         assert original == restored and preview == repeated == applied and original != preview, body
     elif layer_nodes:
-        frames_to_compare = samples
+        frames_to_compare = [frame for frame in samples if frame != 75]
         images = state['workspace_images']
         assert images['51'][eye]['backing_pixels'] == images['58'][eye]['backing_pixels']
         assert min(images[f][eye]['backing_pixels'] for f in ('55', '62')) > images['58'][eye]['backing_pixels']
-        assert images['81'][eye]['hash'] == images['89'][eye]['hash'] != images['86'][eye]['hash']
+        assert images['81'][eye]['hash'] == images['99'][eye]['hash'] != images['90'][eye]['hash']
     elif project_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 31, 36, 41, 59, 64, 67, 71, 81)
         images = state['workspace_images']

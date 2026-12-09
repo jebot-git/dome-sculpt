@@ -667,6 +667,8 @@ void Document::update_spatial_object_nodes_locked() {
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
   if (object == scene_.objects().end() || ((shapes || joints || materials) && (!object->mesh_active || !object->painted)) ||
       (joints && (!object->deformation || !object->deformation->skeleton))) {
+    if (object != scene_.objects().end() && view.graph.selected != NodeKey{object->id, false})
+      focus_spatial_graph_node_locked({object->id, false});
     nodes = {};
     view.page = Page::Nodes;
     return;
@@ -2182,13 +2184,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.card_press) spatial_node_card_locked(frame);
-  else if (view->graph.document_press) {
-    auto &graph = view->graph;
-    const auto press = *graph.document_press;
-    if (view->page != Page::Nodes || !tracked_aim(press.pointer) || press.source != spatial_workspace_source_locked() ||
-        !graph.document_enabled[press.control]) graph.document_press.reset();
+  else if (view->document_press) {
+    const auto press = *view->document_press;
+    if (view->page != press.page || !tracked_aim(press.pointer) || press.source != spatial_workspace_source_locked() ||
+        !view->document_enabled[press.control]) view->document_press.reset();
     else if (frame.hands[press.pointer].tracked.trigger <= .25f) {
-      graph.document_press.reset();
+      view->document_press.reset();
       const auto command = node_document_commands[press.control];
       if (view->hover[press.pointer] == node_document_first + int(press.control) && command_enabled_locked(command))
         command_locked(command);
@@ -2665,6 +2666,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (action == functions_save_work_hit && state_.can_save_after_asset &&
         command_enabled_locked(SpatialCommand::Save)) command_locked(SpatialCommand::Save);
     if (action == functions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+  } else if (node_document_page(view->page) && action >= node_document_first &&
+             size_t(action - node_document_first) < node_document_commands.size()) {
+    view->document_press = NodeDocumentPress{spatial_workspace_source_locked(), pointer_owner,
+                                             size_t(action - node_document_first), view->page};
   } else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
     std::optional<SpatialCommand> command;
@@ -3164,10 +3169,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     case Page::Nodes:
-      if (action >= node_document_first && size_t(action - node_document_first) < node_document_commands.size())
-        view->graph.document_press = NodeDocumentPress{spatial_workspace_source_locked(), pointer_owner,
-                                                       size_t(action - node_document_first)};
-      else if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
+      if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
       else if (slot == EditPolygons && view->graph.can_edit_polygons) {
         if (parameter_enabled_locked(VrParameter::PolygonConversion)) parameter = VrParameter::PolygonConversion;
         else command = SpatialCommand::PolygonBegin;

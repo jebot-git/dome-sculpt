@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-09",
+  "baseline": "d2968ad9a3a702b789f46339ac79572740aaeb97",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "d7d7fcd2c28effe9567f93293ac8d1581aa5b222702cbfeb94c7f4e8f9557038",
+  "native": {
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": {"spatial-layer-nodes": 62, "spatial-shape-nodes": 51, "spatial-joint-nodes": 26, "spatial-material-nodes": 24, "spatial-skin-tray": 24},
+    "coverage": "Use Undo and Redo on the layer, key, joint and material graphs without losing their current target or page. Save from a read-only inspector and preserve that inspector and the active edit target. Undo an edit affecting a different active mesh from a Layers panel and open its restored scene card. Undo the first rig binding from Joints and return to the mesh card when its joint graph disappears. The native fixtures compare exact scene archives through both transitions.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 187,
+      "instrumented_sources": ["tests/object-selection.cpp", "src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "src/document-transaction.cpp"],
+      "driver_leak_suppressions": {"library": "libur_adapter_level_zero.so", "layer_nodes": [4, 72672], "shape_nodes": [16, 334356], "joint_nodes": [12, 312460], "skin_tray": [12, 374992]},
+      "suppression_value_order": ["allocation_count", "bytes"]
+    }
+  },
+  "openxr": {
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "spatial-layer-nodes-openxr": {
+      "coverage": "Delete a named texture-set paint layer, use Undo and Redo within Layers, and save there. Reopen the result and verify the accepted deletion and retained paint and sculpt layers.",
+      "frames_ended_per_device": 120,
+      "stereo_submissions_per_device": 102,
+      "balanced_swapchain_cycles_per_device": 204,
+      "saved_project_sha256_both_devices": "642975377cecb06c4614b60d8805517f0839d2dec352ab37ce43ee66ff6db07a"
+    },
+    "spatial-shape-weight-openxr": {
+      "coverage": "Preview, cancel and apply a signed weight on the second key page. Use Undo, Redo and Save from Shape keys. Compare both eyes' viewport deformation with the rendered card page and reopen the saved native project to verify the edited weight and the rest of the scene.",
+      "frames_ended_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_swapchain_cycles_per_device": 142,
+      "saved_project_sha256_both_devices": "b218557e75a35874b31e10284f95c9be768f8a699eb41b3fae216ff3fbb6c3ea"
+    },
+    "spatial-material-nodes-openxr": {
+      "coverage": "Open a paged material field, inspect its layers, edit roughness using the shared parameter control, and save directly from Materials. Reopening retains the correct field, painted layers and unchanged objects.",
+      "frames_ended_per_device": 72,
+      "stereo_submissions_per_device": 61,
+      "balanced_swapchain_cycles_per_device": 122,
+      "saved_project_sha256_both_devices": "6f72fe4658efec55265c275b1276b28a5305a3fc45419e6987ff7ce90c25b1ff",
+      "baseline_countercheck": "With the preceding Release on UHD, the same controller input left the original project's write timestamp unchanged and failed the direct Save assertion."
+    }
+  },
+  "arc_release_regressions": {
+    "distinct_tests_passed": 90,
+    "synthetic_openxr_passed": 42,
+    "coverage": "20 tests passed before the initial run was interrupted. The remaining 70 passed in three batches on the same application binary with the settled Layers frames and the Shape keys card-region comparison for Expression Apply."
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for the document controls and focus transitions in the object graphs"]
+}

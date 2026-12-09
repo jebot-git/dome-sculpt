@@ -4868,6 +4868,14 @@ destination for an untitled project. History retains full state and branch
 browsing.
 [Nodes document controls evidence](validation/spatial-node-document-20261209.json)
 
+The layer, shape-key, joint and material graphs expose the same guarded
+document commands. History restores the appropriate active card and page in
+the current graph. When editing the active mesh, history that changes it
+opens the restored scene card. If an inspected graph disappears, its mesh
+opens as a scene card. Save from a read-only inspector
+preserves the current edit target and uses the same native ordered writer.
+[Object graph document controls evidence](validation/spatial-object-node-document-20261209.json)
+
 Functions stays mounted for an accepted retopology Apply and can open
 while a released weight-paint stroke prepares its result. Save when ready
 uses the native ordered queue for that exact result. Cancelling retopology

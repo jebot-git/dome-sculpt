@@ -1148,6 +1148,14 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     update_spatial_bake_locked();
     update_spatial_skin_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
+    const auto &graph = view.graph;
+    const auto &nodes = view.object_nodes;
+    const bool document_actions = spatial_workspace::node_document_page(view.page) &&
+        view.draft.kind == spatial_workspace::Draft::None && !graph.link && !graph.drag && !graph.move &&
+        !graph.values && !graph.card_press && !nodes.press && !nodes.weight_drag && !nodes.delete_review &&
+        !spatial_workspace::workspace_keyboard(view) && spatial_workspace_ready_locked();
+    for (size_t i = 0; i < view.document_enabled.size(); ++i)
+      view.document_enabled[i] = document_actions && command_enabled_locked(spatial_workspace::node_document_commands[i]);
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
     else view.functions_work = view.page == spatial_workspace::Page::Nodes && spatial_uv_work_locked();

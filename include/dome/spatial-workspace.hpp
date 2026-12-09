@@ -69,6 +69,7 @@ inline constexpr std::array node_document_commands{SpatialCommand::Undo, Spatial
 struct NodeDocumentPress {
   std::array<uint64_t, 4> source;
   size_t pointer, control;
+  Page page;
 };
 
 struct NodeTransformDrag {
@@ -115,8 +116,6 @@ struct NodeGraph {
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
   std::optional<NodeCardPress> card_press;
-  std::optional<NodeDocumentPress> document_press;
-  std::array<bool, node_document_commands.size()> document_enabled{};
   std::optional<NodeTransformDrag> drag;
   std::optional<NodeTransformValues> values;
   std::optional<NodeLink> link;
@@ -579,6 +578,8 @@ struct View {
   SelectionTray selection_tray;
   NodeGraph graph;
   ObjectNodeGraph object_nodes;
+  std::optional<NodeDocumentPress> document_press;
+  std::array<bool, node_document_commands.size()> document_enabled{};
   ProjectionTray projection;
   TextureSetTray texture_sets;
   BakeTray bake;
@@ -693,6 +694,7 @@ inline constexpr Tile function_slot(const View &view, size_t i) {
 inline bool object_nodes_page(Page page) {
   return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
 }
+inline bool node_document_page(Page page) { return page == Page::Nodes || object_nodes_page(page); }
 inline const detail::SpatialText *workspace_keyboard(const View &view) {
   if (view.page == Page::Files && !view.files.importing && view.files.save_as &&
       view.files.save_as->destination.empty())
@@ -814,6 +816,11 @@ inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile node_cut_tile{.265f, .695f, .173f, .045f};
 inline constexpr std::array<Tile, node_document_commands.size()> node_document_tiles{{
     {.03f, .64f, .20f, .048f}, {.25f, .64f, .20f, .048f}, {.74f, .64f, .23f, .048f}}};
+inline constexpr Tile node_document_tile(Page page, size_t i) {
+  auto tile = node_document_tiles[i];
+  if (page != Page::Nodes) tile.y = .392f;
+  return tile;
+}
 inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
 inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
@@ -1416,9 +1423,11 @@ inline int hit(const View &view, float u, float v) {
     }
     return -1;
   }
-  if (page == Page::Nodes) {
+  if (node_document_page(page)) {
     for (size_t i = 0; i < node_document_tiles.size(); ++i)
-      if (view.graph.document_enabled[i] && node_document_tiles[i].contains(u, v)) return node_document_first + int(i);
+      if (view.document_enabled[i] && node_document_tile(page, i).contains(u, v)) return node_document_first + int(i);
+  }
+  if (page == Page::Nodes) {
     for (size_t i = view.graph.nodes.size(); i > 0; --i)
       if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
     for (int action = PageBack; action < graph_first_node; ++action) {

@@ -127,6 +127,14 @@ project has a named path. Opening the History tab still gives access to
 earlier states and branches.
 [Nodes document controls evidence](validation/spatial-node-document-20261209.json)
 
+**Layers**, **Shape keys**, **Rig joints**, and **Materials** offer the same
+document controls above their cards. Undo and Redo keep the corresponding
+layer, key, joint, or field in view when the edited mesh stays active. When
+editing the active mesh, restoring a different one opens its scene card. Undo
+of a first bind also returns to the mesh card when its joint graph disappears.
+Save works while inspecting a read-only mesh and keeps that inspector open.
+[Object graph document controls evidence](validation/spatial-object-node-document-20261209.json)
+
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and
 Apply or Discard. History follows the active draft. Scene Selection and

@@ -366,10 +366,6 @@ void Document::update_spatial_nodes_locked() {
     graph.values.reset();
     graph.notice = "Scene changed. Open Set values again.";
   }
-  const bool stable = !graph.link && !graph.drag && !graph.move && !graph.values && !graph.card_press &&
-      spatial_workspace_ready_locked();
-  for (size_t i = 0; i < graph.document_enabled.size(); ++i)
-    graph.document_enabled[i] = stable && command_enabled_locked(node_document_commands[i]);
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
@@ -577,16 +573,21 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
 
 void Document::focus_spatial_history_result_locked(uint64_t previous) {
   auto &view = state_.workspace;
-  if (!view || view->page != Page::Nodes) return;
-  auto &graph = view->graph;
-  if (!graph.selected) return;
+  if (!view || !node_document_page(view->page)) return;
   const auto &active = scene_.active();
-  const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();
-  if (exists(scene_, *graph.selected) &&
-      (*graph.selected != NodeKey{previous, false} || (!focused && active.id == previous))) return;
+  auto &graph = view->graph;
+  if (view->page == Page::Nodes) {
+    if (!graph.selected) return;
+    const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();
+    if (exists(scene_, *graph.selected) &&
+        (*graph.selected != NodeKey{previous, false} || (!focused && active.id == previous))) return;
+  } else {
+    if (view->object_nodes.object != previous || active.id == previous) return;
+    view->object_nodes = {};
+  }
   if (graph.children_of && graph.children_of != active.group)
     graph.children_of = active.group ? std::optional{active.group} : std::nullopt;
-  finish_spatial_node_operation_locked(false);
+  finish_spatial_node_operation_locked(true);
 }
 
 void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {

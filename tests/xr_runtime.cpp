@@ -806,8 +806,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 34: return {{.82f, .753f}};           // Roughness
     case 39: return {{415.f/640, 300.f/640}};  // Set roughness
     case 42: return {{470.f/640, 609.f/640}};  // Apply
-    case 52: return {{.308f, .22f}};           // Functions
-    case 56: return {{.26f, .55f}};            // Save
+    case 55: case 56: return {{.85f, .416f}};  // Save from Materials
     default: return {};
     }
   }
@@ -835,11 +834,9 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{.82f, .928f}};          // Next page of keys
     case 22: case 23: return {{.50f, .498f}}; // Key 8
     case 36: return {{.50f, .498f}};          // Release away from the slider
-    case 60: return {{.692f, .22f}};          // History
-    case 64: return {{.18f, .525f}};          // Undo the weight
-    case 68: return {{.82f, .525f}};          // Redo the weight
-    case 74: return {{.308f, .22f}};          // Functions
-    case 78: return {{.26f, .55f}};           // Save project
+    case 64: case 65: return {{.13f, .416f}}; // Undo the weight from Shape keys
+    case 68: case 69: return {{.35f, .416f}}; // Redo the weight
+    case 77: case 78: return {{.85f, .416f}}; // Save project
     default: return {};
     }
   }
@@ -889,11 +886,9 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 53: case 61: return {{.50f, .145f}}; // Review deletion of Highlights
     case 57: return {{.26f, .78f}};   // Cancel review
     case 65: case 66: return {{.74f, .78f}}; // Confirm deletion
-    case 79: return {{.692f, .22f}};  // History
-    case 84: return {{.18f, .525f}};  // Previous
-    case 87: return {{.82f, .525f}};  // Next
-    case 96: return {{.308f, .22f}};  // Functions
-    case 104: return {{.26f, .55f}};  // Save
+    case 84: case 85: return {{.13f, .416f}};   // Undo layer deletion in Layers
+    case 92: case 93: return {{.35f, .416f}};   // Redo layer deletion
+    case 103: case 104: return {{.85f, .416f}}; // Save from Layers
     default: return {};
     }
   }
@@ -1657,7 +1652,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 37 || frame == 41 || frame == 51 || frame == 55 || frame == 58 ||
-        frame == 62 || frame == 75 || frame == 81 || frame == 86 || frame == 89 || frame == 107
+        frame == 62 || frame == 75 || frame == 81 || frame == 90 || frame == 99 || frame == 107
       : layer_opacity_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 38 || frame == 46 || frame == 58 || frame == 65 || frame == 73
@@ -1769,6 +1764,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
       // Sample the projected graph cards above the document status row.
       image["node_cards_backing_pixels"] = backing_pixels(s->height * 37 / 100, s->height / 2);
+    }
+    if (expression_tray_fixture() && (frame == 55 || frame == 85)) {
+      // The Shape keys cards are below the document controls and status row.
+      image["object_cards_backing_pixels"] = backing_pixels(s->height * 35 / 100, s->height * 43 / 100);
     }
     if ((nodes_fixture() && (frame == 48 || frame == 55 || frame == 59)) ||
         (node_drag_fixture() && (frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
@@ -2577,10 +2576,11 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (selection_drawer_fixture() && (frame == 17 || frame == 27 || frame == 31 || frame == 49)) ||
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||
-        (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66)) ||
-        (shape_nodes_fixture() && frame == 23) || (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49)) ||
+        (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
+        (shape_nodes_fixture() && frame == 23) ||
+        (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
         (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
-        (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
+        (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||

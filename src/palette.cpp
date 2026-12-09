@@ -267,6 +267,14 @@ void SpatialPalette::raster(const EditorState &s) {
       if (!s.error.empty() || (ran_job && !s.message.empty()))
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
+    const auto node_document_controls = [&] {
+      const std::array labels{"Undo", "Redo", s.project_path.empty() ? "Save recovery" : "Save"};
+      for (size_t i = 0; i < labels.size(); ++i)
+        tile(node_document_tile(view.page, i), labels[i], hovered(node_document_first + int(i)) ||
+             (view.document_press && view.document_press->control == i), !view.document_enabled[i]);
+      const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
+      text(381 * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_), status, fg, 164 * unit_);
+    };
     if (!joint_switch && (view.page != Page::Files ||
         (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
          (!view.files.can_recover || view.files.importing))))
@@ -1037,12 +1045,7 @@ void SpatialPalette::raster(const EditorState &s) {
                "Parent page " + std::to_string(*node.parent_page + 1), fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
-      const std::array labels{"Undo", "Redo", s.project_path.empty() ? "Save recovery" : "Save"};
-      for (size_t i = 0; i < labels.size(); ++i)
-        tile(node_document_tiles[i], labels[i], hovered(node_document_first + int(i)) ||
-             (graph.document_press && graph.document_press->control == i), !graph.document_enabled[i]);
-      const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
-      text(381 * unit_, 430 * unit_, status, fg, 164 * unit_);
+      node_document_controls();
       const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
       const auto pending_parent = graph.card_press && graph.card_press->linking &&
           view.hover[graph.card_press->pointer] == first_slot + graph.card_press->action
@@ -1155,6 +1158,7 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 215*unit_, nodes.name, fg, room);
         text(320*unit_, 236*unit_, nodes.material, fg, room);
       }
+      node_document_controls();
       if (shapes && !nodes.count) text(320*unit_, 348*unit_, "No shape keys", fg);
       if (shapes && nodes.can_open_expressions)
         tile(shape_expressions_tile, "Expressions", hovered(shape_expressions_hit));
@@ -1965,6 +1969,11 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size()) + ":" +
         std::to_string(int(view.draft.kind)) + ":" + std::to_string(view.projection.available) + ":" +
         std::to_string(view.texture_sets.available);
+    if (spatial_workspace::node_document_page(view.page)) {
+      signature += ":node-document:" + std::to_string(s.dirty) + std::to_string(s.project_path.empty()) +
+          ":" + std::to_string(view.document_press ? int(view.document_press->control) : -1);
+      for (const bool enabled : view.document_enabled) signature += enabled ? '1' : '0';
+    }
     if (const auto *entry = spatial_workspace::workspace_keyboard(view)) {
       signature += ":keyboard:" + std::to_string(entry->entering_scalar) + ":" +
           std::to_string(entry->keyboard_layout) + ":" + std::to_string(entry->cursor) + ":" +
@@ -2207,9 +2216,6 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
           ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object);
-      signature += ":node-document:" + std::to_string(s.dirty) + std::to_string(s.project_path.empty()) +
-          ":" + std::to_string(graph.document_press ? int(graph.document_press->control) : -1);
-      for (const bool enabled : graph.document_enabled) signature += enabled ? '1' : '0';
       if (graph.values) {
         const auto &draft = *graph.values;
         signature += ":transform-values:" + std::to_string(draft.component) + ":" + draft.error + ":" +
