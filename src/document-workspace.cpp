@@ -204,6 +204,16 @@ spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const
   return {};
 }
 
+bool Document::mounted_paint_field_editable_locked(const SculptObject &object) const {
+  if (!object.mesh_active || !object.painted || state_.selection_mode || state_.weights.enabled ||
+      state_.shape_sculpt || state_.texture_face_select || !object_editable_locked(object.id)) return false;
+  const auto field = active_texture_set(object);
+  const auto &layers = field.painted->layers();
+  const auto layer = std::ranges::find(layers, field.painted->active_layer(), &PaintLayer::id);
+  return layer != layers.end() && layer->visible &&
+      (!object.texture_sets || detail::texture_set_layer_editable(field));
+}
+
 void Document::update_spatial_tools_locked() {
   using namespace spatial_workspace;
   using Command = SpatialCommand;
@@ -227,9 +237,8 @@ void Document::update_spatial_tools_locked() {
   view.tools_layers = view.draft.kind == Draft::None && !state_.asset_busy && !state_.selection_mode &&
       !weights.enabled && !state_.shape_sculpt && !state_.texture_face_select;
   const bool texture_tools = view.projection.available && !state_.selection_mode;
-  if (!texture_tools || view.paint_target != object.id) view.paint_target.reset();
-  view.paint_available = texture_tools && !state_.asset_busy && state_.layer_visible &&
-      (!object.texture_sets || detail::texture_set_layer_editable(active_texture_set(object)));
+  if (!texture_tools) view.paint_target.reset();
+  view.paint_available = texture_tools && !state_.asset_busy && mounted_paint_field_editable_locked(object);
   view.paint_save_available = view.paint_target && command_enabled_locked(Command::Save);
   auto &shape = view.shape_brush;
   shape.available = view.draft.kind == Draft::None && state_.shape_sculpt &&
@@ -344,6 +353,7 @@ void Document::update_spatial_tools_locked() {
     view.tool_context = "Texture paint";
     if (object.painted) {
       const auto set = active_texture_set(object);
+      if (view.paint_target) view.tool_context += " / " + object.name;
       if (object.texture_sets) view.tool_context += " / " + set.name;
       const auto &layers = set.painted->layers();
       const auto layer = std::ranges::find(layers, state_.active_layer, &PaintLayer::id);
@@ -858,6 +868,7 @@ void Document::update_spatial_object_nodes_locked() {
     nodes.field = actual;
     nodes.paint = true;
     if (!current) return;
+    nodes.can_brush_layer = nodes.editable && active == actual && mounted_paint_field_editable_locked(*object);
     if (nodes.editable) nodes.rename_name = chosen.name;
     nodes.can_edit_faces = nodes.editable && command_enabled_locked(Command::TexturePickFaces);
     parameter("Base color", VrParameter::BaseColor);
@@ -993,9 +1004,9 @@ void Document::update_spatial_object_nodes_locked() {
     }
   }
   const bool visible = paint ? state_.layer_visible : state_.sculpt_layer_visible;
-  nodes.can_brush_layer = nodes.editable && !state_.selection_mode && !state_.weights.enabled &&
-      !state_.shape_sculpt && !state_.texture_face_select &&
-      (paint ? visible : sculpt_target_ready_locked() && (state_.sculpt_editable || state_.sculpt_settings.mask_edit));
+  nodes.can_brush_layer = nodes.editable && (paint ? mounted_paint_field_editable_locked(*object) :
+      !state_.selection_mode && !state_.weights.enabled && !state_.shape_sculpt && !state_.texture_face_select &&
+      sculpt_target_ready_locked() && (state_.sculpt_editable || state_.sculpt_settings.mask_edit));
   add("Add layer", paint ? Command::AddLayer : Command::SculptAdd);
   add(visible ? "Hide layer" : "Show layer", paint ? Command::LayerVisible : Command::SculptVisible, visible);
   parameter("Opacity", paint ? VrParameter::LayerOpacity : VrParameter::SculptOpacity);
@@ -2984,14 +2995,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (view->sculpt_target) view->sculpt_target.reset();
     else view->sculpt_target = scene_.active().id;
     input_.cancel();
-  } else if (action == node_sculpt_hit) {
+  } else if (action == node_sculpt_hit || action == node_paint_hit) {
     const auto target = view->graph.selected->id;
     if (target != scene_.active().id) {
       if (state_.selection_focus) select_objects_locked(std::span{&target, 1}, ObjectSelection::Extend);
       else select_object_locked(target);
     }
     view->page = Page::Tools;
-    view->sculpt_target = target;
+    if (action == node_paint_hit) view->paint_target = target;
+    else view->sculpt_target = target;
     input_.cancel();
     state_.workspace_release = true;
   } else if (view->page == Page::Tools && view->sculpt_mask_busy) {
@@ -3010,7 +3022,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->object_nodes = {};
     view->object_nodes.object = object;
     view->page = Page::Layers;
-  } else if (view->page == Page::Layers && view->object_nodes.can_brush_layer && action == layer_brush_hit) {
+  } else if (action == layer_brush_hit) {
+    if (view->page == Page::Materials) state_.workspace_release = true;
     view->page = Page::Tools;
     if (view->object_nodes.paint) view->paint_target = scene_.active().id;
     else view->sculpt_target = scene_.active().id;

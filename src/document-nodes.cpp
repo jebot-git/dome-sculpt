@@ -387,11 +387,14 @@ void Document::update_spatial_nodes_locked() {
   graph.can_retopologize = active_card && command_enabled_locked(SpatialCommand::RetopoBegin);
   graph.can_cut = active_card && command_enabled_locked(SpatialCommand::CutBegin);
   graph.can_sculpt = false;
+  graph.can_paint = false;
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.can_sculpt = !graph.selecting && !graph.link && !graph.drag && !graph.move && ready &&
         !state_.selection_mode && !state_.weights.enabled && !object.texture_sets &&
         sculpt_volume_editable_locked(object) && (object.volume->sculpt_settings().mask_edit || object.volume->editable_layer());
+    graph.can_paint = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
+        !graph.drag && !graph.move && !graph.card_press && !graph.values && mounted_paint_field_editable_locked(object);
     graph.has_material_nodes = object.mesh_active && object.painted;
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||

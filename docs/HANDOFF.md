@@ -142,6 +142,18 @@ place, and **Save when ready** queues a write for the released stroke while
 the worker finishes. The stroke appears in History as one paint edit.
 [Mounted texture paint evidence](validation/spatial-mounted-texture-paint-20261209.json)
 
+Choose **Paint** on an eligible mesh in **Nodes** to open Tools with that
+mesh's active material field and visible layer armed. Other selected
+objects remain selected. In **Materials**, choose a field, wait for the
+selection to finish, then choose **Paint field** to open that field's active
+layer. Tools names the paint target. Both hands release before the next
+stroke. Changing the active object disarms the previous brush, including
+when the active tab is Nodes or Materials.
+The oneAPI Release run passed 61 checks on Arc A770, including 30
+hardware-rendered synthetic OpenXR cases. The paint replay saved identical
+archives on Arc and UHD 770.
+[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json)
+
 **Tools → Layers** shows the current object's named layers. On a painted
 mesh it opens the layer stack for the active material field. Choose a layer
 card, then use **Paint layer**, **Sculpt layer**, or **Edit mask** to open

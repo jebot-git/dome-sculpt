@@ -38,6 +38,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  using namespace spatial_workspace;
  const auto project = root / (sets ? "texture-sets.dsculpt" : "texture-paint.dsculpt");
  auto scene = fixture();
+ uint64_t sibling = 0;
  if (sets) {
    auto mesh = scene.active().painted->mesh();
    const auto plane = mesh;
@@ -55,8 +56,13 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    select_texture_set(scene, scene.active().id, 1);
  }
  const auto object = scene.active().id;
+ if (sets) {
+   sibling = scene.add("Clay reference", Volume{}, CanvasTransform{{3, 0, 0}, {}, 1});
+   scene.select(object);
+ }
  Document doc;
  doc.replace(std::move(scene));
+ if (sets) doc.select_objects(std::array{sibling, object}, ObjectSelection::Replace);
  settled(doc);
  ImportDriver driver(doc);
  auto &wrist = driver.frame.hands[0];
@@ -85,7 +91,26 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  mount();
  mesh(); press(); driver.send();
  check(view().paint_available && !doc.frame().state->native_pending, "An off-tray press respects the disabled paint mode");
- click(paint_with_tray_tile);
+ click(tab(size_t(Page::Nodes)));
+ if (sets) {
+   doc.select_objects(std::array{object, sibling}, ObjectSelection::Replace);
+   settled(doc);
+   check(doc.frame().state->active_object == sibling,
+         "The focused paint card stays in view while the selected clay object becomes active");
+ }
+ check(view().graph.selected == NodeKey{object, false} && view().graph.can_paint,
+       "Nodes offers a mounted brush for the focused painted card");
+ click(node_paint_tile);
+ settled(doc);
+ check(view().page == Page::Tools && view().paint_target == object &&
+       doc.frame().state->active_object == object && !doc.frame().state->native_pending,
+       "Paint opens Tools on the exact object without starting a stroke");
+ if (sets) {
+   const auto state = doc.frame().state;
+   check(state->active_texture_set == 1 && state->selected_objects.size() == 2 &&
+         std::ranges::find(state->selected_objects, sibling) != state->selected_objects.end(),
+         "Nodes keeps the active texture field and the other selection member");
+ }
  click(tool_slot(6));
  check(doc.wait_asset(), "The authored paint layer finishes");
  settled(doc);
@@ -111,6 +136,33 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  check(view().page == Page::Tools && view().paint_target == object &&
        doc.frame().state->active_texture_set == field_id && doc.frame().state->active_layer == added,
        "Paint layer opens the mounted brush on the chosen overlay");
+ click(tab(size_t(Page::Nodes)));
+ if (sets) {
+   doc.select_objects(std::array{object, sibling}, ObjectSelection::Replace);
+   doc.select_objects(std::array{sibling, object}, ObjectSelection::Replace);
+   settled(doc);
+   check(!view().paint_target, "Changing the active object in Nodes disarms the previous brush");
+ }
+ click(materials_tab);
+ check(view().page == Page::Materials && view().object_nodes.can_brush_layer &&
+       view().object_nodes.active == field_id && view().object_nodes.field == field_id,
+       "Materials offers Paint field for its committed texture set");
+ if (sets) {
+   click(object_node_tile(0));
+   check(doc.wait_asset(), "The other material field selection finishes");
+   settled(doc);
+   check(view().object_nodes.can_brush_layer && view().object_nodes.active == 0 &&
+         view().object_nodes.field == 0 && doc.frame().state->active_layer != added,
+         "Paint field follows the committed field and its own active layer");
+   click(object_node_tile(1));
+   check(doc.wait_asset(), "The overlay material field selection finishes");
+   settled(doc);
+ }
+ click(layer_brush_tile);
+ check(view().page == Page::Tools && view().paint_target == object &&
+       doc.frame().state->active_texture_set == field_id && doc.frame().state->active_layer == added &&
+       !doc.frame().state->native_pending,
+       "Paint field reopens the exact overlay and waits for a new brush press");
  click(tool_slot(2));
  check(view().page == Page::Tools && doc.frame().state->paint.channel == PaintChannel::Roughness,
        "Changing the paint channel preserves the mounted Tools mode");

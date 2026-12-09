@@ -228,7 +228,9 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
     const bool tools_layers = view.page == Page::Tools && view.tools_layers;
-    const bool layer_brush = view.page == Page::Layers && view.object_nodes.can_brush_layer;
+    const bool paint_field = view.page == Page::Materials && view.object_nodes.can_brush_layer;
+    const bool layer_brush = (view.page == Page::Layers && view.object_nodes.can_brush_layer) || paint_field;
+    const bool node_paint = view.page == Page::Nodes && view.graph.can_paint;
     const bool shape_switch = layer_switch && show_shapes_tab(view);
     const bool weight_tools = view.page == Page::Tools && view.weight_paint.available;
     const bool shape_tools = view.page == Page::Tools && view.shape_brush.available;
@@ -279,7 +281,8 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(node_document_tile(view.page, i), labels[i], hovered(node_document_first + int(i)) ||
              (view.document_press && view.document_press->control == i), !view.document_enabled[i]);
       const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
-      text(381 * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_), status, fg, 164 * unit_);
+      text((node_paint ? 429 : 381) * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_),
+           status, fg, (node_paint ? 75 : 164) * unit_);
     };
     const bool node_sculpt = view.page == Page::Nodes && view.graph.can_sculpt;
     if (!joint_switch && !shape_tools && !tools_layers && !node_sculpt && (view.page != Page::Files ||
@@ -323,7 +326,8 @@ void SpatialPalette::raster(const EditorState &s) {
     if (tools_layers)
       tile(layer_brush_tile, "Layers", hovered(tools_layers_hit), view.sculpt_stroke || view.contact_paint_pointer);
     if (layer_brush)
-      tile(layer_brush_tile, view.object_nodes.paint ? "Paint layer" : s.sculpt_settings.mask_edit ? "Edit mask" : "Sculpt layer",
+      tile(layer_brush_tile, paint_field ? "Paint field" : view.object_nodes.paint ? "Paint layer" :
+           s.sculpt_settings.mask_edit ? "Edit mask" : "Sculpt layer",
            hovered(layer_brush_hit));
     if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
     if (joint_switch)
@@ -1137,6 +1141,7 @@ void SpatialPalette::raster(const EditorState &s) {
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
       node_document_controls();
+      if (node_paint) tile(node_paint_tile, "Paint", hovered(node_paint_hit));
       const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
       const auto pending_parent = graph.card_press && graph.card_press->linking &&
           view.hover[graph.card_press->pointer] == first_slot + graph.card_press->action
@@ -2326,7 +2331,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
           ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
           ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut) +
-          ":" + std::to_string(graph.can_sculpt);
+          ":" + std::to_string(graph.can_sculpt) + ":" + std::to_string(graph.can_paint);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

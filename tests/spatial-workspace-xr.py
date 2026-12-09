@@ -893,6 +893,8 @@ for eye in ('0', '1'):
     elif paint_tools:
         frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71)
         images = state['workspace_images']
+        assert not images['9'][eye]['paint_with_tray_accent'] and images['13'][eye]['paint_with_tray_accent'], (
+            'Paint on the scene node must open Tools with the texture brush armed')
         selected = [images[str(frame)][eye]['layer_card_accent'] for frame in (53, 57, 61)]
         assert selected == [[False, True], [True, False], [False, True]], (eye, selected)
         assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (68, 71, 81)), (

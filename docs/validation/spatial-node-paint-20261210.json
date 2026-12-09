@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-10",
+  "baseline": "fcca3de90f34269926b57bc14160a74d6bf5459f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "1e16063b1cb88d70541248c850320cfc9002133bc08d01b571fa24623d867827",
+  "synthetic_runtime_sha256": "fa82674442591fc7f786f73a7cf7233be2553a5b9430faf09c8458673b0bf53a",
+  "arc_a770_release": {
+    "selected_ctest_passed": 61,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "texture-paint-mounted-controller_checks_passed": 75,
+    "coverage": "Nodes arms the focused painted object from a multi-selection and keeps the selected sibling. Changing the active object in Nodes disarms paint. Materials follows the committed texture field and its active layer. Contact paint on the mounted overlay preserves the other field, cancels on tracking loss or on crossing the panel, and round-trips through ordered Save and Undo/Redo."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 75,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/projection-controller.cpp"],
+    "executable_sha256": "a112e1feafbca0175e1196fd49bffdd8e0483d366a29f1f4836e5c33a035bb41",
+    "leak_suppression": "Limited to the Intel Level Zero adapter."
+  },
+  "openxr": {
+    "test": "spatial-paint-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142
+    },
+    "arc_a770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142
+    },
+    "coverage": "Both eye images show the mounted paint control disarmed initially and armed after choosing Paint on the mesh's Nodes card. The subsequent workflow still switches paint channels, weight tools and named paint layers and saves the released overlay stroke.",
+    "saved_sha256": "24d290674b5d722ae3d8f2901a6e1bd038e92f2dbfe5fa90b7ffa075dac420ab",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive from the previous paint replay.",
+    "baseline_countercheck": "The previous application completed the same 84 frames, but both eyes still showed the paint control disarmed after the attempted Nodes handoff and the run never wrote the test project."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}

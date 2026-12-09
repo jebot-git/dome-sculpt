@@ -44,6 +44,12 @@ card opens Tools and arms its current layer while preserving the native
 multi-selection. An ordinary active-object change disarms the previous
 brush.
 [Nodes to sculpt evidence](validation/spatial-node-sculpt-20261210.json)
+Mounted **Paint** in Nodes opens Tools on the focused mesh's active material
+field and visible paint layer while preserving the native multi-selection.
+**Paint field** in Materials uses the committed field and its active layer.
+Tools names the object, field and layer. Changing the active object disarms
+the previous brush.
+[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

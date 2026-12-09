@@ -130,7 +130,7 @@ struct NodeGraph {
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
   bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false, can_remesh = false;
-  bool can_cut = false, can_sculpt = false;
+  bool can_cut = false, can_sculpt = false, can_paint = false;
 };
 
 inline bool active_node_card(const NodeGraph &graph, uint64_t active) {
@@ -789,7 +789,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      sculpt_mask_cancel_work_hit = sculpt_tray_save_hit + 1,
                      sculpt_mask_save_work_hit = sculpt_mask_cancel_work_hit + 1,
                      node_sculpt_hit = sculpt_mask_save_work_hit + 1,
-                     first_slot = node_sculpt_hit + 1;
+                     node_paint_hit = node_sculpt_hit + 1,
+                     first_slot = node_paint_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -884,6 +885,7 @@ inline constexpr Tile shape_expressions_tile{.77f, .30f, .20f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile node_cut_tile{.265f, .695f, .173f, .045f};
+inline constexpr Tile node_paint_tile{.47f, .64f, .13f, .048f};
 inline constexpr std::array<Tile, node_document_commands.size()> node_document_tiles{{
     {.03f, .64f, .20f, .048f}, {.25f, .64f, .20f, .048f}, {.74f, .64f, .23f, .048f}}};
 inline constexpr Tile node_document_tile(Page page, size_t i) {
@@ -1266,8 +1268,10 @@ inline int hit(const View &view, float u, float v) {
     if (view.tools_layers && !view.sculpt_stroke && layer_brush_tile.contains(u, v)) return tools_layers_hit;
     if (view.sculpt_save_available && paint_tray_save_tile.contains(u, v)) return sculpt_tray_save_hit;
   }
-  if (page == Page::Layers && view.object_nodes.can_brush_layer && layer_brush_tile.contains(u, v)) return layer_brush_hit;
+  if ((page == Page::Layers || page == Page::Materials) &&
+      view.object_nodes.can_brush_layer && layer_brush_tile.contains(u, v)) return layer_brush_hit;
   if (page == Page::Nodes && view.graph.can_sculpt && node_sculpt_tile.contains(u, v)) return node_sculpt_hit;
+  if (page == Page::Nodes && view.graph.can_paint && node_paint_tile.contains(u, v)) return node_paint_hit;
   if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
     return texture_sets_tab_hit;
   if (show_layers_tab(view) && layers_tab.contains(u, v)) return layers_tab_hit;

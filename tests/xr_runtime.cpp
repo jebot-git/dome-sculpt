@@ -1084,8 +1084,11 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (paint_tools_fixture()) {
     switch (frame) {
-    case 11: return {{.18f, .621f}};   // Add paint layer
+    case 10: return {{.887f, .22f}};   // Nodes
+    case 12: return {{.535f, .664f}};  // Paint from the mesh card
+    case 14: return {{.18f, .621f}};   // Add paint layer
     case 16: return {{.82f, .498f}};   // Eraser
+    case 18: return {{.18f, .926f}};   // Disarm before testing the ordinary channel shortcut
     case 20: return {{.82f, .375f}};   // Roughness
     case 29: case 30: case 31: case 32: return {{.18f, .744f}}; // Point at Flow -, click, and hold the aim
     case 33: return {{.82f, .744f}};   // Weight paint
@@ -1868,13 +1871,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
-    if (paint_tools_fixture() && (frame == 53 || frame == 57 || frame == 61)) {
-      // Check the upper interior of each layer card, away from the text and
-      // pointing ray. The accent fill belongs to the active layer only.
+    if (paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 || frame == 57 || frame == 61)) {
+      // Sample the accent fill away from labels and the pointing ray.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
-      const int y = int(std::lround(s->height * .5f * (1 + (-.08f + (.5f - .465f) * .402f) / perspective)));
-      for (float u : {.18f, .50f}) {
+      const auto accent_fill = [&](float u, float v) {
+        const int y = int(std::lround(s->height * .5f * (1 + (-.08f + (.5f - v) * .402f) / perspective)));
         const int x = int(std::lround(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)));
         unsigned accent = 0;
         for (int row = y - 5; row <= y + 5; ++row)
@@ -1883,7 +1885,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
             if (displayed(bytes[at]) < 150 && displayed(bytes[at + 1]) > 130 && displayed(bytes[at + 2]) > 220)
               ++accent;
           }
-        image["layer_card_accent"].push_back(accent > 60);
+        return accent > 60;
+      };
+      if (frame == 9 || frame == 13) {
+        image["paint_with_tray_accent"] = accent_fill(.18f, .902f);
+      } else {
+        for (float u : {.18f, .50f}) image["layer_card_accent"].push_back(accent_fill(u, .465f));
       }
     }
     if (node_navigation_fixture() && (frame == 34 || frame == 36 || frame == 47 || frame == 50)) {
