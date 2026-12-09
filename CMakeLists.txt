@@ -2235,6 +2235,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-layer-nodes COMMAND dome-sculpt-object-selection-test --layer-nodes
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-layer-nodes)
   set_tests_properties(spatial-layer-nodes PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-shape-nodes COMMAND dome-sculpt-object-selection-test --shape-nodes
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-shape-nodes)
+  set_tests_properties(spatial-shape-nodes PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-node-drags COMMAND dome-sculpt-object-selection-test --node-drags
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-drags)
   set_tests_properties(spatial-node-drags PROPERTIES TIMEOUT 120)
@@ -2505,6 +2508,7 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-shapekey-faults-test tests/shapekey-faults.cpp)
   target_include_directories(dome-sculpt-shapekey-faults-test PRIVATE src third_party/cgltf)
   target_link_libraries(dome-sculpt-shapekey-faults-test PRIVATE dome-sculpt-core)
+  target_link_options(dome-sculpt-shapekey-faults-test PRIVATE -Wl,--wrap=_Znwm -Wl,--wrap=_Znam)
   add_test(NAME shapekey-allocation COMMAND dome-sculpt-shapekey-faults-test)
   add_executable(dome-sculpt-shapekey-document-test tests/shapekey-document.cpp)
   target_include_directories(dome-sculpt-shapekey-document-test PRIVATE src third_party/cgltf)
@@ -2590,7 +2594,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

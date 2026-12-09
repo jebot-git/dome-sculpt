@@ -146,6 +146,7 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = show_layers_tab(view);
+    const bool shape_switch = show_shapes_tab(view);
     const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
       const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height * (vertical ? 1 : .5f)) * height_;
       const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height * (vertical ? 0 : .5f)) * height_;
@@ -155,20 +156,22 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, color);
       }
     };
-    text((projection_switch || history_switch || layer_switch ? 160 : 270)*unit_, 61*unit_,
+    text((shape_switch ? 82 : (projection_switch || history_switch || layer_switch ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
-         view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Layers ?
-         (view.layers.paint ? "Paint layers" : "Sculpt layers") : "Controller trays", fg);
+         view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
+         view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
+         shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
       tile(projection_tab, view.page == Page::Projection ? "Paint tools" : "Image projection", hovered(projection_tab_hit));
     if (layer_switch)
-      tile(layers_tab, view.page == Page::Layers ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
-           view.page == Page::Layers && view.layers.busy);
+      tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
+           object_nodes_page(view.page) && view.object_nodes.busy);
+    if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
            ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
-           (view.page == Page::Layers && i == size_t(Page::Nodes)),
+           (object_nodes_page(view.page) && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
     case Page::Tools:
@@ -387,40 +390,43 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
       return;
     }
-    case Page::Layers: {
-      const auto &layers = view.layers;
-      for (size_t i = 0; i < layers.count; ++i)
-        connection(layer_parent_tile, layer_node_tile(i), layers.nodes[i].id == layers.active ? accent : fg, true);
-      tile(layer_parent_tile, layers.material.empty() ? layers.name : "");
-      if (!layers.material.empty()) {
-        const int room = int(layer_parent_tile.width * width_) - 10 * unit_;
-        text(320*unit_, 215*unit_, layers.name, fg, room);
-        text(320*unit_, 236*unit_, layers.material, fg, room);
+    case Page::Layers:
+    case Page::Shapes: {
+      const auto &nodes = view.object_nodes;
+      const bool shapes = view.page == Page::Shapes;
+      for (size_t i = 0; i < nodes.count; ++i)
+        connection(object_node_parent_tile, object_node_tile(i), nodes.nodes[i].id == nodes.active ? accent : fg, true);
+      tile(object_node_parent_tile, nodes.material.empty() ? nodes.name : "");
+      if (!nodes.material.empty()) {
+        const int room = int(object_node_parent_tile.width * width_) - 10 * unit_;
+        text(320*unit_, 215*unit_, nodes.name, fg, room);
+        text(320*unit_, 236*unit_, nodes.material, fg, room);
       }
-      for (size_t i = 0; i < layers.count; ++i) {
-        const auto &node = layers.nodes[i];
-        const auto box = layer_node_tile(i);
-        const auto id = layer_first_node + int(i);
-        const bool current = node.id == layers.active;
-        tile(box, "", current || hovered(id) || (layers.press && layers.press->hit == id));
+      if (shapes && !nodes.count) text(320*unit_, 348*unit_, "No shape keys", fg);
+      for (size_t i = 0; i < nodes.count; ++i) {
+        const auto &node = nodes.nodes[i];
+        const auto box = object_node_tile(i);
+        const auto id = object_node_first + int(i);
+        const bool current = node.id == nodes.active;
+        tile(box, "", current || hovered(id) || (nodes.press && nodes.press->hit == id));
         const int center = int((box.x + box.width / 2) * width_), room = int(box.width * width_) - 10 * unit_;
         text(center, int((box.y + .045f)*height_), node.name, fg, room);
-        auto detail = std::to_string(int(std::lround(100 * node.opacity))) + "%";
+        auto detail = (shapes ? "Weight " : "") + std::to_string(int(std::lround(100 * node.value))) + "%";
         if (!node.visible) detail += " / Hidden";
         if (node.locked) detail += " / Locked";
         text(center, int((box.y + .084f)*height_), detail, fg, room);
       }
-      if (layers.busy) text(320*unit_, 511*unit_, s.message, fg);
-      else if (layers.can_activate) tile(layer_activate_tile, "Make active", hovered(layer_activate));
-      else if (!layers.editable) text(320*unit_, 511*unit_, "Read only", fg);
-      else for (size_t i = 0; i < layers.control_count; ++i) {
-        const auto &control = layers.controls[i];
-        tile(layer_control_tile(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
+      if (nodes.busy) text(320*unit_, 511*unit_, s.message, fg);
+      else if (nodes.can_activate) tile(object_node_activate_tile, "Make active", hovered(object_node_activate));
+      else if (!nodes.editable) text(320*unit_, 511*unit_, "Read only", fg);
+      else for (size_t i = 0; i < nodes.control_count; ++i) {
+        const auto &control = nodes.controls[i];
+        tile(object_node_control_tile(view.page, i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      if (layers.pages > 1) {
-        tile(projection_page_tile(false), "Previous", hovered(layer_previous), !layers.page);
-        tile(projection_page_tile(true), "Next", hovered(layer_next), layers.page + 1 == layers.pages);
-        text(320*unit_, 599*unit_, std::to_string(layers.page + 1) + " / " + std::to_string(layers.pages), fg);
+      if (nodes.pages > 1) {
+        tile(projection_page_tile(false), "Previous", hovered(object_node_previous), !nodes.page);
+        tile(projection_page_tile(true), "Next", hovered(object_node_next), nodes.page + 1 == nodes.pages);
+        text(320*unit_, 599*unit_, std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
       }
       return;
     }
@@ -1236,7 +1242,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
           std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
           ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag)) +
-          ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children);
+          ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
+          ":" + std::to_string(graph.has_shape_nodes);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
@@ -1246,20 +1253,20 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor);
       }
     }
-    if (view.page == spatial_workspace::Page::Layers) {
-      const auto &layers = view.layers;
-      signature += ":layer-nodes:" + std::to_string(layers.object) + ":" + std::to_string(layers.field) + ":" +
-          std::to_string(layers.active) + ":" + std::to_string(layers.page) + ":" + std::to_string(layers.pages) + ":" +
-          std::to_string(layers.paint) + std::to_string(layers.busy) + std::to_string(layers.editable) +
-          std::to_string(layers.can_activate) + ":" + std::to_string(layers.press ? layers.press->hit : -1) +
-          ":" + std::to_string(layers.name.size()) + ":" + layers.name + ":" + layers.material;
-      for (size_t i = 0; i < layers.count; ++i) {
-        const auto &node = layers.nodes[i];
+    if (spatial_workspace::object_nodes_page(view.page)) {
+      const auto &nodes = view.object_nodes;
+      signature += ":object-nodes:" + std::to_string(nodes.object) + ":" + std::to_string(nodes.field) + ":" +
+          std::to_string(nodes.active) + ":" + std::to_string(nodes.page) + ":" + std::to_string(nodes.pages) + ":" +
+          std::to_string(nodes.paint) + std::to_string(nodes.busy) + std::to_string(nodes.editable) +
+          std::to_string(nodes.can_activate) + ":" + std::to_string(nodes.press ? nodes.press->hit : -1) +
+          ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
+      for (size_t i = 0; i < nodes.count; ++i) {
+        const auto &node = nodes.nodes[i];
         signature += ":" + std::to_string(node.id) + ":" + std::to_string(node.visible) + std::to_string(node.locked) +
-            ":" + std::to_string(node.opacity) + ":" + std::to_string(node.name.size()) + ":" + node.name;
+            ":" + std::to_string(node.value) + ":" + std::to_string(node.name.size()) + ":" + node.name;
       }
-      for (size_t i = 0; i < layers.control_count; ++i) {
-        const auto &control = layers.controls[i];
+      for (size_t i = 0; i < nodes.control_count; ++i) {
+        const auto &control = nodes.controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
       }
     }

@@ -1004,7 +1004,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
     update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
-    update_spatial_layers_locked();
+    update_spatial_object_nodes_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();

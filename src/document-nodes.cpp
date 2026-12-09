@@ -149,6 +149,13 @@ void Document::update_spatial_nodes_locked() {
   graph.page = std::min(graph.page, graph.pages - 1);
   const auto pick = *graph.selected;
   graph.editable = can_edit_spatial_node_locked(pick);
+  graph.has_shape_nodes = false;
+  if (!pick.group) {
+    const auto &object = scene_.object(pick.id);
+    graph.has_shape_nodes = object.mesh_active && object.painted &&
+        ((object.visible && !object.locked) ||
+         (object.deformation && object.deformation->morphs && !object.deformation->morphs->targets.empty()));
+  }
   graph.has_children = pick.id && pick.group &&
       (std::ranges::find(groups, pick.id, &SceneGroup::parent) != groups.end() ||
        std::ranges::find(objects, pick.id, &SculptObject::group) != objects.end());

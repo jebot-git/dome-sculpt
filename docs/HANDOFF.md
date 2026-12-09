@@ -99,6 +99,15 @@ toggles visibility and sculpt locks, and opens the existing opacity and paint
 order controls. Layer changes use the same Undo and Save workflow as the
 other editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
 
+**Nodes → Shape keys** shows the mesh's named keys and signed weights. Press
+and release over a key card to make it the current editing target. The graph
+opens the existing weight and Mirror controls and can create, duplicate or
+capture keys. **Sculpt key** hands the controllers to the tracked shape brush
+with the current object selection still in effect. The stroke affects the
+chosen target, and the native workers publish its result through Undo and
+ordered Save. **Finish sculpting** returns to the regular mesh view.
+[Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
+
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing
 controller for translation or rotation. Start scale with both controllers

@@ -2,21 +2,20 @@
 #define main existing_shapekey_kernel_test
 #include "shapekey-authoring.cpp"
 #undef main
-#include <cstdlib>
 #include <new>
 namespace allocation {
 thread_local bool armed=false,hit=false;
 thread_local size_t calls=0,failure=0;
+void observe() {
+ if(armed&&++calls>=failure&&failure){hit=true;throw std::bad_alloc();}
 }
-void *operator new(size_t n){
- if(allocation::armed&&++allocation::calls>=allocation::failure&&allocation::failure){allocation::hit=true;throw std::bad_alloc();}
- if(auto p=std::malloc(n?n:1))return p;throw std::bad_alloc();
 }
-void *operator new[](size_t n){return ::operator new(n);}
-void operator delete(void*p)noexcept{std::free(p);}
-void operator delete[](void*p)noexcept{std::free(p);}
-void operator delete(void*p,size_t)noexcept{std::free(p);}
-void operator delete[](void*p,size_t)noexcept{std::free(p);}
+// Linker wrapping scopes persistent faults to the test and linked authoring
+// code. The loaded compute driver keeps its own allocation and error paths.
+extern "C" void *__real__Znwm(size_t);
+extern "C" void *__real__Znam(size_t);
+extern "C" void *__wrap__Znwm(size_t n){allocation::observe();return __real__Znwm(n);}
+extern "C" void *__wrap__Znam(size_t n){allocation::observe();return __real__Znam(n);}
 int main()try{
  auto source=fixture();author_shapekey(source,source.active().id,{});
  source.duplicate(source.active().id);auto before=source.encode();auto wire=nlohmann::json::to_cbor(before);

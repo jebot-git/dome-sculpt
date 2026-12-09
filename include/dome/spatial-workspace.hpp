@@ -7,7 +7,7 @@
 #include <variant>
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -72,7 +72,7 @@ struct NodeGraph {
   CanvasTransform transform;
   TransformMode transform_mode = TransformMode::Move;
   bool affine = false;
-  bool editable = false, can_add_group = false, has_children = false;
+  bool editable = false, can_add_group = false, has_children = false, has_shape_nodes = false;
 };
 
 struct ToolControl {
@@ -81,30 +81,32 @@ struct ToolControl {
   bool enabled = false, active = false, resume_editing = false;
 };
 
-inline constexpr size_t layer_page_size = 6;
-struct LayerNode {
+inline constexpr size_t object_node_page_size = 6;
+inline constexpr int object_node_control_count = 6;
+struct ObjectNode {
   uint64_t id = 0;
   std::string name;
-  float opacity = 1;
+  float value = 0;
   bool visible = true, locked = false;
 };
-struct LayerPress {
+struct ObjectNodePress {
   std::array<uint64_t, 4> source;
-  uint64_t object, layer;
+  uint64_t object, node;
   uint32_t field;
   bool paint;
   size_t pointer;
   int hit;
+  Page page;
 };
-struct LayerGraph {
+struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
   bool paint = false, busy = false, editable = false, can_activate = false;
   std::string name, material;
   size_t page = 0, pages = 1, count = 0;
-  std::array<LayerNode, layer_page_size> nodes{};
-  std::optional<LayerPress> press;
-  std::array<ToolControl, 4> controls{};
+  std::array<ObjectNode, object_node_page_size> nodes{};
+  std::optional<ObjectNodePress> press;
+  std::array<ToolControl, object_node_control_count> controls{};
   size_t control_count = 0;
 };
 
@@ -185,7 +187,7 @@ struct View {
   Edit previous_edit = Edit::None, next_edit = Edit::None;
   HistoryTimeline history;
   NodeGraph graph;
-  LayerGraph layers;
+  ObjectNodeGraph object_nodes;
   ProjectionTray projection;
   TextureSetTray texture_sets;
   std::array<ToolControl, 12> tool_controls;
@@ -212,6 +214,7 @@ inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr Tile projection_tab{.49f, .03f, .31f, .09f};
 inline constexpr Tile history_branches_tab{.49f, .03f, .31f, .09f};
 inline constexpr Tile layers_tab{.49f, .03f, .31f, .09f};
+inline constexpr Tile shapes_tab{.25f, .03f, .22f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
@@ -223,15 +226,16 @@ inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+
 inline constexpr Tile function_slot(const View &view, size_t i) {
   return view.draft.kind == Draft::None ? slot(i) : tool_slot(i);
 }
+inline bool object_nodes_page(Page page) { return page == Page::Layers || page == Page::Shapes; }
 inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
-  if (view.page == Page::Layers && view.layers.busy) return false;
+  if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
-                     first_slot = layers_tab_hit + 1;
+                     shapes_tab_hit = layers_tab_hit + 1, first_slot = shapes_tab_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -273,20 +277,25 @@ enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown,
 inline constexpr int graph_first_node = ShowParent + 1;
 
 inline bool show_layers_tab(const View &view) {
-  return view.page == Page::Layers || (view.page == Page::Nodes && view.graph.selected &&
+  return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
       !view.graph.selected->group && !view.graph.link && !view.graph.drag);
 }
-inline constexpr int layer_first_node = first_slot + 4;
-inline constexpr int layer_previous = layer_first_node + int(layer_page_size), layer_next = layer_previous + 1,
-                     layer_activate = layer_next + 1;
-inline constexpr Tile layer_parent_tile{.24f, .295f, .52f, .09f};
-inline constexpr Tile layer_node_tile(size_t i) {
+inline bool show_shapes_tab(const View &view) {
+  return view.page == Page::Nodes && view.graph.has_shape_nodes && show_layers_tab(view);
+}
+inline constexpr int object_node_first = first_slot + object_node_control_count;
+inline constexpr int object_node_previous = object_node_first + int(object_node_page_size), object_node_next = object_node_previous + 1,
+                     object_node_activate = object_node_next + 1;
+inline constexpr Tile object_node_parent_tile{.24f, .295f, .52f, .09f};
+inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
-inline constexpr Tile layer_control_tile(size_t i) {
+inline constexpr Tile object_node_control_tile(Page page, size_t i) {
+  if (page == Page::Shapes)
+    return {.03f + float(i % 3) * .32f, .719f + float(i / 3) * .083f, .30f, .069f};
   return {.03f + float(i) * .241f, .743f, .225f, .10f};
 }
-inline constexpr Tile layer_activate_tile{.35f, .743f, .30f, .10f};
+inline constexpr Tile object_node_activate_tile{.35f, .743f, .30f, .10f};
 
 inline bool show_node_navigation(const NodeGraph &graph, int action) {
   if (graph.link || graph.drag) return false;
@@ -342,7 +351,8 @@ inline size_t action_count(const View &view) {
   case Page::Nodes: return 0;
   case Page::Projection: return view.projection.control_count;
   case Page::TextureSets: return view.texture_sets.control_count;
-  case Page::Layers: return view.layers.control_count;
+  case Page::Layers: return view.object_nodes.control_count;
+  case Page::Shapes: return view.object_nodes.control_count;
   }
   return 0;
 }
@@ -355,6 +365,7 @@ inline int hit(const View &view, float u, float v) {
   if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
     return texture_sets_tab_hit;
   if (show_layers_tab(view) && layers_tab.contains(u, v)) return layers_tab_hit;
+  if (show_shapes_tab(view) && shapes_tab.contains(u, v)) return shapes_tab_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Nodes) {
@@ -385,14 +396,14 @@ inline int hit(const View &view, float u, float v) {
       if (projection_page_tile(true).contains(u, v)) return texture_set_next;
     }
   }
-  if (page == Page::Layers) {
-    const auto &layers = view.layers;
-    if (layers.can_activate && layer_activate_tile.contains(u, v)) return layer_activate;
+  if (object_nodes_page(page)) {
+    const auto &layers = view.object_nodes;
+    if (layers.can_activate && object_node_activate_tile.contains(u, v)) return object_node_activate;
     for (size_t i = 0; i < layers.count; ++i)
-      if (layer_node_tile(i).contains(u, v)) return layer_first_node + int(i);
+      if (object_node_tile(i).contains(u, v)) return object_node_first + int(i);
     if (layers.pages > 1) {
-      if (projection_page_tile(false).contains(u, v)) return layer_previous;
-      if (projection_page_tile(true).contains(u, v)) return layer_next;
+      if (projection_page_tile(false).contains(u, v)) return object_node_previous;
+      if (projection_page_tile(true).contains(u, v)) return object_node_next;
     }
   }
   if (page == Page::History && view.draft.kind == Draft::None && view.history.branch_count) {
@@ -417,7 +428,7 @@ inline int hit(const View &view, float u, float v) {
                       page == Page::History ? history_node(i) :
                       page == Page::Projection ? projection_control_tile(view.projection, i) :
                       page == Page::TextureSets ? texture_set_control_tile(i) :
-                      page == Page::Layers ? layer_control_tile(i) : slot(i);
+                      object_nodes_page(page) ? object_node_control_tile(page, i) : slot(i);
     if (tile.contains(u, v)) return first_slot + int(i);
   }
   return -1;

@@ -4884,3 +4884,9 @@ the active field of a texture-set mesh. Named cards expose stable layer
 selection, visibility, opacity and sculpt locks through native commands.
 Layer and field ownership, held isolation and tracking changes are checked
 before edits. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
+
+Shape-key nodes expose direct selection, signed weights, native weight and
+Mirror controls, and tracked sculpting on the named target. Create,
+Duplicate and Capture mix use the existing document worker. Inactive and
+locked meshes remain inspectable through their object cards.
+[Shape graph evidence](validation/spatial-shape-nodes-20261209.json)

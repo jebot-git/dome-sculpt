@@ -1014,7 +1014,7 @@ private:
   void close_spatial_workspace_locked();
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
-  void update_spatial_layers_locked();
+  void update_spatial_object_nodes_locked();
   void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
@@ -1085,6 +1085,7 @@ private:
   void cancel_asset_work_locked();
   void cancel_background_work_locked();
   bool shape_target_ready_locked() const;
+  void select_shape_target_locked(uint32_t, AssetSource);
   void queue_shape_locked(ShapeKeyEdit,AssetSource expected={});
   bool sculpt_target_ready_locked() const;
   bool resolution_target_ready_locked() const;

@@ -341,7 +341,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
    click(node_tile(graph, *node));
    click(layers_tab);
  };
- const auto layers = [&] { return doc.frame().state->workspace.value().layers; };
+ const auto layers = [&] { return doc.frame().state->workspace.value().object_nodes; };
  const auto ready = [&] {
    if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
      throw std::runtime_error("Layer worker: " + doc.frame().state->error);
@@ -352,23 +352,23 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  click(projection_page_tile(true));
  const auto wanted = source.active().volume->layers()[7].id;
  check(layers().page == 1 && layers().nodes[1].id == wanted, "The second page exposes the real sculpt layer IDs");
- aim(layer_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
- check(layers().press && layers().press->layer == wanted, "The card press captures its stable layer ID");
- aim(layer_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ check(layers().press && layers().press->node == wanted, "The card press captures its stable layer ID");
+ aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
  check(layers().active == source.active().volume->active_layer(), "Off-card release leaves the active layer untouched");
- aim(layer_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
  doc.object_visibility(plain, false);
  input.f.hands[1].tracked.trigger = 0; input.send();
  check(!layers().press && layers().active == source.active().volume->active_layer(),
        "A newer scene revision rejects an outstanding layer choice");
- click(layer_node_tile(1));
+ click(object_node_tile(1));
  check(layers().active == wanted && doc.copy_scene().active().volume->active_layer() == wanted &&
        doc.frame().state->workspace->previous_edit == Edit::SelectLayer,
        "Selecting an exact sculpt node commits its native layer as a history entry");
- click(layer_control_tile(1)); click(layer_control_tile(3));
+ click(object_node_control_tile(Page::Layers, 1)); click(object_node_control_tile(Page::Layers, 3));
  check(!layers().nodes[1].visible && layers().nodes[1].locked,
        "The graph shows the real visibility and lock of the selected sculpt layer");
- click(layer_control_tile(2));
+ click(object_node_control_tile(Page::Layers, 2));
  check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::SculptOpacity,
        "Opacity opens the existing native scalar control");
  doc.cancel_spatial_menu(); input.send(); input.send();
@@ -376,16 +376,16 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  mount(); click(tab(4)); pick_object(plain);
  check(layers().paint && layers().can_activate && !layers().editable && doc.copy_scene().active().id == sculpt,
        "Inactive objects can be inspected without redirecting the edit target");
- click(layer_activate_tile);
+ click(object_node_activate_tile);
  check(layers().editable && doc.copy_scene().active().id == plain, "Make active invokes native object selection");
- click(layer_node_tile(1));
+ click(object_node_tile(1));
  check(doc.copy_scene().active().painted->active_layer() == layers().nodes[1].id,
        "A plain painted mesh selects the exact named paint layer");
- click(layers_tab); pick_object(split); click(layer_activate_tile);
+ click(layers_tab); pick_object(split); click(object_node_activate_tile);
  check(layers().material == "Field 1" && layers().field == 1 && layers().nodes[2].name == "Highlights",
        "The material child graph shows layers of the actual active texture set");
  const auto before_set_edit = doc.copy_scene().encode();
- click(layer_node_tile(2)); ready();
+ click(object_node_tile(2)); ready();
  const auto painted = doc.copy_scene();
  const auto field = active_texture_set(painted.active());
  const auto after_set_edit = painted.encode();
@@ -402,6 +402,160 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  click(tab(4)); pick_object(source.objects().back().id);
  check(!layers().editable && !layers().can_activate && layers().count == 1,
        "Locked objects keep their layer graph available for read-only inspection");
+ doc.finish_spatial();
+}
+
+Scene shape_node_scene() {
+ Scene scene;
+ const auto mesh = face();
+ const auto primary = scene.active().id;
+ scene.active().name = "Expression mesh";
+ scene.active().mesh_active = true;
+ scene.active().painted = std::make_shared<PaintedMesh>(mesh, 64);
+ const auto &rest = scene.active().painted->mesh();
+ DeformationState deformation(rest);
+ deformation.morphs.emplace(rest);
+ for (size_t i = 0; i < 9; ++i) {
+   auto posed = rest.positions;
+   posed[0].z += float(i + 1) * .003f;
+   deformation.morphs->set_target(rest, "Key " + std::to_string(i + 1), posed);
+ }
+ deformation.morph_weights.resize(9);
+ deformation.morph_weights[7] = -.25f;
+ scene.set_deformation(primary, deformation);
+ const auto blank = scene.add("Unshaped mesh", Volume{}, {{.30f, 0, 0}, {}, 1});
+ scene.object(blank).mesh_active = true;
+ scene.object(blank).painted = std::make_shared<PaintedMesh>(mesh, 64);
+ const auto reference = scene.add("Locked shapes", Volume{}, {{-.30f, 0, 0}, {}, 1});
+ scene.object(reference).mesh_active = true;
+ scene.object(reference).painted = std::make_shared<PaintedMesh>(mesh, 64);
+ scene.set_deformation(reference, std::move(deformation));
+ scene.object(reference).locked = true;
+ scene.select(primary);
+ return scene;
+}
+
+void spatial_shape_nodes(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "shape-nodes.dsculpt";
+ const auto source = shape_node_scene();
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The shape graph opens an actual mesh with native morphs");
+ Controller input(doc);
+ const auto open = [&](bool shapes = true) {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   const auto at = [&](Tile tile) {
+     const auto panel = doc.frame().state->workspace.value().panel;
+     input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+         (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+     input.click(1);
+   };
+   at(tab(4));
+   if (shapes) at(shapes_tab);
+ };
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto aim = [&](Tile tile) {
+   point(doc.frame().state->workspace.value().panel, tile.x + tile.width/2, tile.y + tile.height/2);
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto control = [&](size_t i) { click(object_node_control_tile(Page::Shapes, i)); };
+ const auto key_graph = [&] { return doc.frame().state->workspace.value().object_nodes; };
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Shape worker: " + doc.frame().state->error);
+ };
+ const auto pick_mesh = [&](uint64_t object) {
+   const auto state = doc.frame().state;
+   const auto &graph = state->workspace.value().graph;
+   const auto node = std::ranges::find(graph.nodes, NodeKey{object, false}, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected a mesh card");
+   click(node_tile(graph, *node));
+   click(shapes_tab);
+ };
+ open();
+ check(doc.frame().state->workspace->page == Page::Shapes && key_graph().pages == 2,
+       "The object node opens its paged shape keys");
+ click(projection_page_tile(true));
+ check(key_graph().nodes[1].name == "Key 8" && key_graph().nodes[1].value == -.25f,
+       "The second page names keys and displays their signed authored weights");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(doc.frame().state->morph_target == 0, "An off-card release does not change the selected shape");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.object_visibility(source.objects()[1].id, false);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!key_graph().press && doc.frame().state->morph_target == 0, "A changed scene rejects a held shape card");
+ doc.object_visibility(source.objects()[1].id, true);
+ const auto base = doc.copy_scene().encode();
+ click(object_node_tile(1));
+ check(key_graph().active == 7 && doc.frame().state->morph_target == 7 && doc.copy_scene().encode() == base,
+       "Selecting a key updates the shared sculpt target independently of the authored mesh");
+ control(2);
+ check(doc.frame().state->controls.parameter == VrParameter::ShapeMirror && doc.frame().state->controls.value[3] == 7,
+       "The existing Mirror panel captures the key picked by its name");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ check(doc.copy_scene().encode() == base, "Mirror cancellation leaves the authored scene exact");
+ open();
+ control(0);
+ check(doc.frame().state->controls.parameter == VrParameter::MorphWeight && doc.frame().state->controls.title == "Key 8",
+       "The existing weight control targets the selected key");
+ point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 300.f / 640.f); input.click(1);
+ point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
+ const auto weighted = doc.copy_scene();
+ check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f,
+       "Applying from the controller edits the actual native key weight");
+ check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == weighted.encode(),
+       "The weight edit round-trips exactly through document Undo and Redo");
+ doc.configure_selection(true);
+ open(); control(1);
+ check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
+       !doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open && doc.frame().state->selection_focus,
+       "Sculpt key closes the tray and hands off to the real tracked shape stroke");
+ check(doc.wait_mesh(), "The selected key's immutable sculpt surface is ready");
+ input.point(1, {-.073f, -.077f, 0}, false); input.send(); input.send();
+ input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
+ check(doc.frame().state->native_pending, "A separate tracked trigger starts the native shape stroke");
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(doc.wait_native_stroke(), "The tracked shape stroke reaches its accepted endpoint");
+ ready();
+ const auto sculpted = doc.copy_scene();
+ const auto &old_keys = weighted.active().deformation->morphs->targets;
+ const auto &new_keys = sculpted.active().deformation->morphs->targets;
+ const auto same_deltas = [](const MorphTarget &a, const MorphTarget &b) {
+   return std::ranges::equal(a.delta, b.delta, [](Vec3 u, Vec3 v) { return u.x == v.x && u.y == v.y && u.z == v.z; });
+ };
+ check(new_keys[7].delta[0].z > old_keys[7].delta[0].z && same_deltas(new_keys[6], old_keys[6]) &&
+       sculpted.active().painted->encode() == weighted.active().painted->encode() &&
+       sculpted.active().deformation->morph_weights == weighted.active().deformation->morph_weights,
+       "The tracked stroke alters the selected key and preserves paint, saved weight and its neighbor");
+ open(); control(1);
+ check(!doc.frame().state->shape_sculpt && doc.frame().state->workspace->page == Page::Shapes,
+       "Finish sculpting restores the regular view with the key graph in reach");
+ control(4); ready();
+ const auto duplicated = doc.copy_scene();
+ check(duplicated.active().deformation->morphs->targets.size() == 10 && key_graph().active == 9 &&
+       same_deltas(duplicated.active().deformation->morphs->targets[9], new_keys[7]),
+       "Native Duplicate creates a new key from the named sculpted target");
+ click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == duplicated.encode(), "Ordered Save preserves the accepted key changes exactly");
+ click(tab(4)); pick_mesh(source.objects().back().id);
+ check(!key_graph().editable && !key_graph().can_activate && key_graph().count == 6,
+       "A locked mesh exposes its real keys for inspection");
+ click(layers_tab); pick_mesh(source.objects()[1].id); click(object_node_activate_tile);
+ check(key_graph().count == 0 && key_graph().controls[3].enabled && !key_graph().controls[0].enabled,
+       "An active blank mesh can create its first key and guards selection-only actions");
+ control(3); ready();
+ check(key_graph().count == 1 && key_graph().active == 0,
+       "New key publishes its actual first target to the graph");
  doc.finish_spatial();
 }
 
@@ -1418,6 +1572,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--history-branches-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--layer-nodes"){spatial_layer_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--layer-nodes-fixture"){layer_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

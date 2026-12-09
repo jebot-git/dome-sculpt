@@ -26,8 +26,9 @@ uv_tools = mode == 'uv-tools'
 texture_set_tray = mode == 'texture-set-tray'
 history_branches = mode == 'history-branches'
 layer_nodes = mode == 'layer-nodes'
+shape_nodes = mode == 'shape-nodes'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools or layer_nodes else 54
+frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools or layer_nodes or shape_nodes else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -45,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or history_branches or layer_nodes:
+    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or history_branches or layer_nodes or shape_nodes:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -97,6 +98,21 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif shape_nodes:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'] for document in (source, saved))
+        # Native shape sculpting admits a provenance archive, which adds nullable
+        # references to otherwise unchanged objects in the scene codec.
+        for original_object, saved_object in zip(before[1:], after[1:], strict=True):
+            assert {k: v for k, v in original_object.items() if v is not None} == {
+                k: v for k, v in saved_object.items() if v is not None}
+        assert after[0].get('shape_source') is not None
+        assert after[0]['painted'] == before[0]['painted'] and after[0]['material'] == before[0]['material']
+        initial, edited = (objs[0]['deformation'] for objs in (before, after))
+        assert initial['morph_weights'] == edited['morph_weights']
+        a, b = (deformation['morphs']['targets'] for deformation in (initial, edited))
+        assert len(a) == len(b) == 9 and a[:7] == b[:7] and a[8:] == b[8:]
+        assert a[7]['name'] == b[7]['name'] == 'Key 8' and b[7]['delta'][0][2] > a[7]['delta'][0][2] + .001
     elif layer_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -199,6 +215,7 @@ samples = {
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 31, 34, 37, 41, 46),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
+    'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

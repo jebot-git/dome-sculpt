@@ -6,6 +6,9 @@
 namespace dome {
 void Document::select_shape_target(uint32_t target,AssetSource expected){
  std::lock_guard lock(model_mutex_);
+ select_shape_target_locked(target,expected);
+}
+void Document::select_shape_target_locked(uint32_t target,AssetSource expected){
  const bool leased=expected.generation||expected.revision||expected.object||expected.edit_authority;
  if(leased&&(expected.generation!=state_.generation||expected.revision!=state_.revision||
      expected.object!=scene_.active().id||expected.edit_authority!=state_.edit_authority))
@@ -39,7 +42,12 @@ void Document::configure_shape_sculpt_locked(bool enabled){
  if(enabled&&scene_.active().texture_sets&&!detail::texture_set_shape_editable(scene_.active()))
   throw std::logic_error("Shapekey sculpting needs supported texture-set fields");
  Transaction transaction(*this);input_.cancel();state_.shape_sculpt=enabled;state_.shape_sculpt_object=enabled?scene_.active().id:0;
- if(enabled)state_.weights.enabled=false;
+ if(enabled){
+  state_.weights.enabled=false;
+  state_.selection_mode=false;
+  state_.hierarchy_open=state_.hierarchy_anchored=false;
+  state_.selection_hover={};
+ }
  state_.message=enabled?"Sculpt selected shapekey":"Shapekey sculpt finished";
  shape_rearmed_={};publish_locked(true,false);transaction.commit();
 }

@@ -100,6 +100,8 @@ void Document::update_spatial_tools_locked() {
     add("Clear selection", Command::RetopoClearSelection, false, false, ready);
   } else if (state_.shape_sculpt) {
     view.tool_context = "Shape sculpt";
+    if (object.deformation && object.deformation->morphs && state_.morph_target < object.deformation->morphs->targets.size())
+      view.tool_context += " / " + object.deformation->morphs->targets[state_.morph_target].name;
     brushes(editable);
     add("Texture paint", Command::ShapeSculpt);
   } else if (weights.enabled) {
@@ -341,19 +343,69 @@ void Document::update_spatial_texture_sets_locked() {
       !picking && parameter_enabled_locked(VrParameter::TextureResolution), false, false};
 }
 
-void Document::update_spatial_layers_locked() {
+void Document::update_spatial_object_nodes_locked() {
   using namespace spatial_workspace;
   using Command = SpatialCommand;
   auto &view = *state_.workspace;
-  auto &layers = view.layers;
-  if (view.page != Page::Layers) {
-    layers.press.reset();
+  auto &nodes = view.object_nodes;
+  if (!object_nodes_page(view.page)) {
+    nodes.press.reset();
     return;
   }
-  const auto object = std::ranges::find(scene_.objects(), layers.object, &SculptObject::id);
-  if (object == scene_.objects().end()) {
-    layers = {};
+  const bool shapes = view.page == Page::Shapes;
+  const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
+  if (object == scene_.objects().end() || (shapes && (!object->mesh_active || !object->painted))) {
+    nodes = {};
     view.page = Page::Nodes;
+    return;
+  }
+  nodes.name = object->name;
+  nodes.busy = state_.asset_busy;
+  const bool current = object->id == scene_.active().id;
+  const bool ready = spatial_workspace_ready_locked();
+  nodes.can_activate = ready && !current && object->visible && !object->locked &&
+      !(state_.isolate_held && state_.held_object && state_.held_object != object->id);
+  nodes.editable = ready && current && object_editable_locked(object->id);
+  nodes.control_count = 0;
+  const auto page_cards = [&](size_t count, size_t active, bool follow_active, const auto &card) {
+    if (follow_active) {
+      nodes.page = active < count ? active / object_node_page_size : 0;
+      nodes.press.reset();
+    }
+    nodes.pages = std::max(size_t(1), (count + object_node_page_size - 1) / object_node_page_size);
+    nodes.page = std::min(nodes.page, nodes.pages - 1);
+    const auto first = nodes.page * object_node_page_size;
+    nodes.count = std::min(object_node_page_size, count - first);
+    for (size_t i = 0; i < nodes.count; ++i) nodes.nodes[i] = card(first + i);
+  };
+  const auto add = [&](const char *label, Command command, bool active = false, bool resume = false, bool relevant = true) {
+    nodes.controls.at(nodes.control_count++) = {label, command,
+        nodes.editable && relevant && command_enabled_locked(command), active, resume};
+  };
+  const auto parameter = [&](const char *label, VrParameter control, bool relevant = true) {
+    nodes.controls.at(nodes.control_count++) = {label, control,
+        nodes.editable && relevant && parameter_enabled_locked(control), false, false};
+  };
+  if (shapes) {
+    const auto &deformation = object->deformation;
+    const auto *keys = deformation && deformation->morphs ? &*deformation->morphs : nullptr;
+    const auto count = keys ? keys->targets.size() : 0;
+    const auto active = current && count ? state_.morph_target : std::numeric_limits<size_t>::max();
+    page_cards(count, active, nodes.active != active, [&](size_t i) {
+      const float weight = deformation->morph_weights.empty() ? 0.f : deformation->morph_weights.at(i);
+      return ObjectNode{uint64_t(i), keys->targets[i].name, weight};
+    });
+    nodes.active = active;
+    nodes.editable = nodes.editable && shape_target_ready_locked();
+    if (!current) return;
+    const bool selected = active < count;
+    parameter("Weight", VrParameter::MorphWeight, selected);
+    add(state_.shape_sculpt ? "Finish sculpting" : "Sculpt key", Command::ShapeSculpt,
+        state_.shape_sculpt, !state_.shape_sculpt, selected);
+    parameter("Mirror key", VrParameter::ShapeMirror, selected && state_.can_author_shapes);
+    add("New key", Command::ShapeNew);
+    add("Duplicate key", Command::ShapeDuplicate, false, false, selected);
+    add("Capture mix", Command::ShapeCapture);
     return;
   }
   const bool paint = object->mesh_active;
@@ -361,44 +413,23 @@ void Document::update_spatial_layers_locked() {
   const uint32_t field_id = field ? field->id : 0;
   const auto active = field ? field->painted->active_layer() : object->volume->active_layer();
   const auto refresh = [&](const auto &entries) {
-    if (layers.active != active || layers.paint != paint || layers.field != field_id) {
-      const auto at = std::ranges::find(entries, active, [](const auto &entry) { return entry.id; });
-      layers.page = size_t(at - entries.begin()) / layer_page_size;
-      layers.press.reset();
-    }
-    layers.pages = (entries.size() + layer_page_size - 1) / layer_page_size;
-    layers.page = std::min(layers.page, layers.pages - 1);
-    const auto first = layers.page * layer_page_size;
-    layers.count = std::min(layer_page_size, entries.size() - first);
-    for (size_t i = 0; i < layers.count; ++i) {
-      const auto &entry = entries[first + i];
-      auto &card = layers.nodes[i];
-      card = {entry.id, entry.name, entry.opacity, entry.visible};
+    const auto at = std::ranges::find(entries, active, [](const auto &entry) { return entry.id; });
+    page_cards(entries.size(), size_t(at - entries.begin()),
+        nodes.active != active || nodes.paint != paint || nodes.field != field_id, [&](size_t i) {
+      const auto &entry = entries[i];
+      ObjectNode card{entry.id, entry.name, entry.opacity, entry.visible};
       if constexpr (requires { entry.locked; }) card.locked = entry.locked;
-    }
+      return card;
+    });
   };
   if (field) refresh(field->painted->layers());
   else refresh(object->volume->layers());
-  layers.active = active;
-  layers.paint = paint;
-  layers.field = field_id;
-  layers.name = object->name;
-  layers.material = field && object->texture_sets ? field->name : std::string{};
-  layers.busy = state_.asset_busy;
-  const bool current = object->id == scene_.active().id;
-  const bool ready = spatial_workspace_ready_locked();
-  layers.can_activate = ready && !current && object->visible && !object->locked &&
-      !(state_.isolate_held && state_.held_object && state_.held_object != object->id);
-  layers.editable = ready && current && object_editable_locked(object->id) &&
-      (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
-  layers.control_count = 0;
+  nodes.active = active;
+  nodes.paint = paint;
+  nodes.field = field_id;
+  nodes.material = field && object->texture_sets ? field->name : std::string{};
+  nodes.editable = nodes.editable && (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
   if (!current) return;
-  const auto add = [&](const char *label, Command command, bool active = false) {
-    layers.controls.at(layers.control_count++) = {label, command, layers.editable && command_enabled_locked(command), active, false};
-  };
-  const auto parameter = [&](const char *label, VrParameter control) {
-    layers.controls.at(layers.control_count++) = {label, control, layers.editable && parameter_enabled_locked(control), false, false};
-  };
   const bool visible = paint ? state_.layer_visible : state_.sculpt_layer_visible;
   add("Add layer", paint ? Command::AddLayer : Command::SculptAdd);
   add(visible ? "Hide layer" : "Show layer", paint ? Command::LayerVisible : Command::SculptVisible, visible);
@@ -457,7 +488,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   auto &view = state_.workspace;
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
-       (view->page == Page::Layers && view->layers.object == scene_.active().id));
+       (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id));
   if (view && (view->draft != spatial_workspace_draft_locked() || (!mounted_asset_update && !spatial_workspace_ready_locked()) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
@@ -526,18 +557,21 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
-  else if (view->layers.press) {
-    auto &layers = view->layers;
-    const auto press = *layers.press;
+  else if (view->object_nodes.press) {
+    auto &nodes = view->object_nodes;
+    const auto press = *nodes.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !layers.editable ||
-        press.object != layers.object || press.field != layers.field || press.paint != layers.paint ||
-        press.source != spatial_workspace_source_locked()) layers.press.reset();
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !nodes.editable ||
+        press.page != view->page || press.object != nodes.object || press.field != nodes.field || press.paint != nodes.paint ||
+        press.source != spatial_workspace_source_locked()) nodes.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
-      layers.press.reset();
-      const auto i = size_t(press.hit - layer_first_node);
-      if (view->hover[press.pointer] == press.hit && i < layers.count && layers.nodes[i].id == press.layer)
-        select_active_layer_locked(press.layer);
+      nodes.press.reset();
+      const auto i = size_t(press.hit - object_node_first);
+      if (view->hover[press.pointer] == press.hit && i < nodes.count && nodes.nodes[i].id == press.node) {
+        if (press.page == Page::Shapes)
+          select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
+        else select_active_layer_locked(press.node);
+      }
     }
   }
   else if (view->texture_sets.press) {
@@ -603,13 +637,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
     view->page = Page::TextureSets;
-  } else if (action == layers_tab_hit) {
-    if (view->page == Page::Layers) {
-      if (!view->layers.busy) view->page = Page::Nodes;
+  } else if (action == layers_tab_hit || action == shapes_tab_hit) {
+    if (object_nodes_page(view->page)) {
+      if (!view->object_nodes.busy) view->page = Page::Nodes;
     } else {
-      view->layers = {};
-      view->layers.object = view->graph.selected->id;
-      view->page = Page::Layers;
+      view->object_nodes = {};
+      view->object_nodes.object = view->graph.selected->id;
+      view->page = action == shapes_tab_hit ? Page::Shapes : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
@@ -699,26 +733,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
       break;
     }
-    case Page::Layers: {
-      auto &layers = view->layers;
-      if (slot < layers.control_count) {
-        const auto control = layers.controls[slot];
+    case Page::Layers:
+    case Page::Shapes: {
+      auto &nodes = view->object_nodes;
+      if (slot < nodes.control_count) {
+        const auto control = nodes.controls[slot];
         if (!control.enabled) break;
-        if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) command = *candidate;
-        else parameter = std::get<VrParameter>(control.action);
-      } else if (action == layer_previous) {
-        if (layers.page) --layers.page;
-      } else if (action == layer_next) {
-        if (layers.page + 1 < layers.pages) ++layers.page;
-      } else if (action == layer_activate && layers.can_activate) {
-        const auto object = layers.object;
+        if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
+          command = *candidate;
+          resume_editing = control.resume_editing;
+        } else parameter = std::get<VrParameter>(control.action);
+      } else if (action == object_node_previous) {
+        if (nodes.page) --nodes.page;
+      } else if (action == object_node_next) {
+        if (nodes.page + 1 < nodes.pages) ++nodes.page;
+      } else if (action == object_node_activate && nodes.can_activate) {
+        const auto object = nodes.object;
         if (state_.selection_focus) select_objects_locked(std::span<const uint64_t>(&object, 1), ObjectSelection::Extend);
         else select_object_locked(object);
-      } else if (layers.editable && action >= layer_first_node && size_t(action - layer_first_node) < layers.count) {
-        const auto &node = layers.nodes[size_t(action - layer_first_node)];
-        if (node.id != layers.active)
-          layers.press = LayerPress{spatial_workspace_source_locked(), layers.object, node.id, layers.field,
-                                    layers.paint, pointer_owner, action};
+      } else if (nodes.editable && action >= object_node_first && size_t(action - object_node_first) < nodes.count) {
+        const auto &node = nodes.nodes[size_t(action - object_node_first)];
+        if (node.id != nodes.active)
+          nodes.press = ObjectNodePress{spatial_workspace_source_locked(), nodes.object, node.id, nodes.field,
+                                       nodes.paint, pointer_owner, action, view->page};
       }
       break;
     }
