@@ -1,0 +1,64 @@
+{
+  "date": "2026-12-09",
+  "baseline": "363fa1ca4c72a5c6c2654c4718b3351c7c25e854",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "history_scope": "Active-key checkpoints are recorded for edits started from the mounted shape graph. The standalone shapekey-selection regression verifies existing desktop Undo clamping and ephemeral Redo selection.",
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 64,
+    "synthetic_openxr_passed": 14,
+    "coverage": "Mounted nodes, History, selection, tray reopening, UV return, native scene transactions, ordered project saves, and standalone shape-key authoring, strokes and selection."
+  },
+  "native": {
+    "test": "spatial-shape-nodes",
+    "device": "Intel Arc A770",
+    "checks": 35,
+    "coverage": "Lose the tray controller during Mirror controls. Hold an accepted Mirror on the worker, then cancel from the returning shape graph. Duplicate the sculpted target, queue Save while work is held, and verify exact native Save. Undo restores the original active key after an intervening selection, and Redo restores the new key. Capture mix and restore the fork and abandoned tip to check their distinct authored states and active keys. Apply Mirror and compare the displacement against the opposite source vertex.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 35,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-native.cpp",
+        "src/document-workspace.cpp",
+        "src/document-shapes.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "leak_suppression": "16 process-exit allocations totaling 334356 bytes attributed to libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-shape-nodes-openxr",
+    "runtime": "Synthetic controllers and stereo rendering through the OpenXR loader on both GPUs",
+    "physical_headset": false,
+    "runs": [
+      {
+        "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames_ended": 84,
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "image_waits": 142,
+        "releases": 142
+      },
+      {
+        "gl_renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "frames_ended": 84,
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "image_waits": 142,
+        "releases": 142
+      }
+    ],
+    "coverage": "Pick Key 8 on the second page, sculpt it with a separate tracked trigger, finish sculpting, duplicate the edited key and use mounted History to undo and redo the duplicate. Both eyes show the accepted shape graph and History. Save preserves the other keys, paint, materials and weights along with the edited key and exact duplicate, and matches shutdown Save.",
+    "sequential_recheck_saved_project_sha256_on_both_devices": "444511d4b919314226daaa63cae529ef847f92e4229ad86861b6445aa3c8caba",
+    "repeatability": "An earlier run on the same Arc build and the Arc CTest case both yielded SHA-256 11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa. Decoded differences were limited to the sculpted and duplicated keys and their derived normal-frame and source data. Every run matched its own tray Save to shutdown Save byte for byte and verified the duplicated deltas exactly. These runs establish preservation of the accepted edit, with variation in the stroke between runs."
+  },
+  "remaining": [
+    "Physical headset reach and usability for mounted shape editing and History"
+  ]
+}

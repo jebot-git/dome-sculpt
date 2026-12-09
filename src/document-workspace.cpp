@@ -108,6 +108,16 @@ bool Document::spatial_uv_work_locked() const {
       spatial_workspace_owns_work_locked(asset_work_.load());
 }
 
+std::optional<size_t> Document::mounted_shape_selection_locked() const {
+  using spatial_workspace::Page;
+  if (state_.workspace && state_.workspace->page == Page::Shapes &&
+      state_.workspace->object_nodes.object == scene_.active().id) return state_.morph_target;
+  const auto &resume = state_.workspace_resume;
+  if (resume && resume->view->page == Page::Shapes && spatial_workspace_resume_target_locked() &&
+      resume->source == spatial_workspace_source_locked()) return state_.morph_target;
+  return {};
+}
+
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
   using namespace spatial_workspace;
   if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
@@ -1624,10 +1634,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool avatar_editor = resume->avatar_editor;
     const bool procedural = resume->view->page == Page::Procedural;
     const bool layer_opacity = resume->parameter == VrParameter::SculptOpacity;
+    const bool shape_control = resume->parameter == VrParameter::ShapeMirror || resume->parameter == VrParameter::MorphWeight;
+    const auto shape_parameter = resume->parameter;
     const bool uv_draft = resume->parameter == VrParameter::UvEdit && !uv_accept_pending_;
     close_spatial_workspace_locked();
     if (control_before_ && ((procedural && procedural_parameter(state_.controls.parameter)) ||
         (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity) ||
+        (shape_control && state_.controls.parameter == shape_parameter) ||
         (uv_draft && state_.controls.parameter == VrParameter::UvEdit))) {
       finish_control_locked(false);
       input_.cancel();
@@ -1673,7 +1686,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
-  const bool layer_work = resume && resume->parameter == VrParameter::SculptOpacity && state_.asset_busy &&
+  const bool object_node_work = resume &&
+      (resume->parameter == VrParameter::SculptOpacity || resume->parameter == VrParameter::ShapeMirror ||
+       resume->parameter == VrParameter::MorphWeight) &&
+      state_.asset_busy &&
       spatial_workspace_owns_work_locked(asset_work_.load());
   const bool uv_work = spatial_uv_work_locked();
   if (uv_work && !state_.workspace) {
@@ -1695,13 +1711,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     // Keep its trigger latches so the first press after completion can Save.
     resume.reset();
   } else if (resume && !control_before_ &&
-      (layer_work || spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))) {
+      (object_node_work || spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))) {
     if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
       auto &view = state_.workspace.emplace(*resume->view);
       view.panel = spatial_workspace_panel(frame, view.owner);
       view.hover.fill(-1);
       view.ready.fill(true);
-      if (layer_work) view.object_nodes.edit_work = resume->work;
+      if (object_node_work) view.object_nodes.edit_work = resume->work;
       resume.reset();
       input_.cancel();
     }

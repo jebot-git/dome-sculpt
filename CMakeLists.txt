@@ -2259,6 +2259,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome6Volume11erase_layerEm"
     "-Wl,--wrap=_ZN4dome8Document19process_uv_transferERNS0_7FileJobE"
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
+    "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE")

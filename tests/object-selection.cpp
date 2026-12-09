@@ -27,7 +27,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup };
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -920,8 +920,10 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  control(2);
  check(doc.frame().state->controls.parameter == VrParameter::ShapeMirror && doc.frame().state->controls.value[3] == 7,
        "The existing Mirror panel captures the key picked by its name");
- doc.cancel_spatial_menu(); input.send(); input.send();
- check(doc.copy_scene().encode() == base, "Mirror cancellation leaves the authored scene exact");
+ input.f.hands[0].tracked.valid = false; input.send();
+ input.f.hands[0].tracked.valid = true; input.send();
+ check(doc.frame().state->controls.parameter == VrParameter::None && doc.copy_scene().encode() == base,
+       "Losing the tray-side controller cancels the unaccepted Mirror controls");
  open();
  control(0);
  check(doc.frame().state->controls.parameter == VrParameter::MorphWeight && doc.frame().state->controls.title == "Key 8",
@@ -935,8 +937,9 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  const auto weighted = doc.copy_scene();
  check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f,
        "Applying from the controller edits the actual native key weight");
- check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == weighted.encode(),
-       "The weight edit round-trips exactly through document Undo and Redo");
+ check(doc.frame().state->workspace->previous_edit == Edit::ShapeWeight &&
+       doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == weighted.encode(),
+       "The named shape weight edit round-trips through document Undo and Redo");
  doc.configure_selection(true);
  control(1);
  check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
@@ -962,13 +965,59 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  open(); control(1);
  check(!doc.frame().state->shape_sculpt && doc.frame().state->workspace->page == Page::Shapes,
        "Finish sculpting restores the regular view with the key graph in reach");
- control(4); ready();
+ check(doc.frame().state->workspace->previous_edit == Edit::SculptShape,
+       "The accepted tracked stroke appears as Sculpt shape key in History");
+ control(2);
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
+   point(doc.frame().state->panel, 470.f / 640, 609.f / 640); input.click(1); hold.wait_for_worker();
+   check(doc.frame().state->workspace && key_graph().edit_busy && doc.copy_scene().encode() == sculpted.encode(),
+         "Mirror Apply returns to Shape keys while its worker prepares the mirrored key");
+   click(asset_tray_cancel_tile);
+ }
+ check(doc.wait_asset() && key_graph().active == 7 && doc.copy_scene().encode() == sculpted.encode(),
+       "Cancel work restores the prior key and authored geometry");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
+   control(4); hold.wait_for_worker();
+   check(key_graph().edit_busy && doc.frame().state->can_save_after_asset,
+         "Duplicate keeps the shape graph mounted with Save when ready");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "Queued shape Save waits for the authored result");
+ }
+ ready();
  const auto duplicated = doc.copy_scene();
  check(duplicated.active().deformation->morphs->targets.size() == 10 && key_graph().active == 9 &&
-       same_deltas(duplicated.active().deformation->morphs->targets[9], new_keys[7]),
+       same_deltas(duplicated.active().deformation->morphs->targets[9], new_keys[7]) &&
+       doc.frame().state->workspace->previous_edit == Edit::DuplicateShape,
        "Native Duplicate creates a new key from the named sculpted target");
- click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == duplicated.encode(), "Ordered Save preserves the accepted key changes exactly");
+ check(doc.undo() && doc.copy_scene().encode() == sculpted.encode() && key_graph().active == 7 &&
+       doc.redo() && doc.copy_scene().encode() == duplicated.encode() && key_graph().active == 9,
+       "Undo and Redo restore the exact original and duplicated key selections");
+ doc.select_shape_target(1);
+ check(doc.undo() && key_graph().active == 7, "The edit restores its original target after an intervening key selection");
+ control(5); ready();
+ const auto captured = doc.copy_scene();
+ check(key_graph().active == 9 && doc.frame().state->workspace->previous_edit == Edit::CaptureShapeMix,
+       "Capture mix publishes its resulting key and named edit");
+ click(tab(size_t(Page::History))); click(history_branches_tab); click(history_browse_tile(0)); click(history_fork_tile);
+ check(doc.copy_scene().encode() == sculpted.encode() && doc.frame().state->morph_target == 7,
+       "The branch fork restores the original key selection with its exact scene");
+ check(doc.undo() && doc.copy_scene().encode() == captured.encode() && doc.frame().state->morph_target == 9,
+       "Undo of a fork restore returns to the capture and its active key");
+ click(history_branches_tab); click(history_branch_tile(0));
+ check(doc.copy_scene().encode() == duplicated.encode() && doc.frame().state->morph_target == 1,
+       "The branch tip restores the key selected when that path was abandoned");
+ click(tab(4)); click(shapes_tab);
+ doc.select_shape_target(7);
+ control(2);
+ point(doc.frame().state->panel, 470.f / 640, 609.f / 640); input.click(1); ready(); input.send();
+ const auto mirrored = doc.copy_scene();
+ check(key_graph().active == 10 && doc.frame().state->workspace->previous_edit == Edit::MirrorShape &&
+       std::abs(mirrored.active().deformation->morphs->targets[10].delta[1].z - new_keys[7].delta[0].z) < 1e-5f,
+       "Mirror publishes a named key with the sculpted displacement on the opposite side");
  click(tab(4)); pick_mesh(source.objects().back().id);
  check(!key_graph().editable && !key_graph().can_activate && key_graph().count == 6,
        "A locked mesh exposes its real keys for inspection");
@@ -4429,6 +4478,14 @@ extern "C" void wrap_erase_group(Scene *, uint64_t, bool) asm("__wrap__ZN4dome5S
 extern "C" void wrap_erase_group(Scene *scene, uint64_t id, bool erase_objects) {
  pause_authoring_worker(AuthoringWork::Ungroup);
  real_erase_group(scene, id, erase_objects);
+}
+ShapeKeyResult real_shape_key(Scene &, uint64_t, const ShapeKeyEdit &, const std::function<bool()> &)
+    asm("__real__ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE");
+ShapeKeyResult wrap_shape_key(Scene &, uint64_t, const ShapeKeyEdit &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE");
+ShapeKeyResult wrap_shape_key(Scene &scene, uint64_t object, const ShapeKeyEdit &edit, const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::ShapeKey);
+ return real_shape_key(scene, object, edit, cancelled);
 }
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");

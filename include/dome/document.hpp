@@ -83,6 +83,7 @@ struct AssetWork {
   spatial_workspace::Edit scene_edit = spatial_workspace::Edit::None;
   std::atomic_bool save_requested{false};
   std::atomic<uint32_t> morph_target{UINT32_MAX};
+  std::optional<size_t> shape_before;
   // Written/read only by the ordered file worker. Shutdown observes done,
   // published with file_mutex_, even if diagnostic allocation fails.
   std::shared_ptr<const AssetAcceptedSnapshot> completed;
@@ -545,6 +546,7 @@ private:
   Volume &volume() { return *scene_.active().volume; }
   const Volume &volume() const { return *scene_.active().volume; }
   struct HistorySelection { std::vector<uint64_t> before, after; };
+  struct HistoryShapeSelection { size_t before, after; };
   struct History {
     std::shared_ptr<Volume> sculpt{};
     std::optional<Scene> before, after;
@@ -555,6 +557,7 @@ private:
     uint64_t held_before=0, held_after=0;
     spatial_workspace::Edit kind = spatial_workspace::Edit::None;
     std::shared_ptr<const HistorySelection> selection{};
+    std::optional<HistoryShapeSelection> shape_selection{};
     spatial_workspace::Edit edit() const {
       using spatial_workspace::Edit;
       return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
@@ -569,6 +572,7 @@ private:
     uint64_t content = 0;
     spatial_workspace::Edit edit = spatial_workspace::Edit::None;
     std::shared_ptr<const std::vector<uint64_t>> selection;
+    size_t shape = 0;
     size_t selected_count() const { return selection ? selection->size() : 1; }
   };
   struct HistoryBranch {
@@ -1023,7 +1027,8 @@ private:
   void discover_import_file(const FileJob &);
   void import_listing_error(const FileJob &,const std::exception &);
   void request_worker_stop();
-  void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false);
+  void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false,
+                      std::optional<size_t> selected_shape = {});
   void record_locked(History);
   void archive_redo_tip_locked() noexcept;
   void restore_history_branch_locked(uint64_t tip, uint64_t content);
@@ -1045,6 +1050,7 @@ private:
   bool spatial_workspace_ready_locked(bool allow_import = false) const;
   bool spatial_weight_work_locked() const;
   bool spatial_uv_work_locked() const;
+  std::optional<size_t> mounted_shape_selection_locked() const;
   void close_spatial_workspace_locked(bool keep_import = false);
   void dismiss_spatial_workspace_locked();
   void restore_spatial_tray_location_locked(spatial_workspace::View &);

@@ -475,13 +475,18 @@ the field, object or scene authority changes during a draft.
 **Nodes → Shape keys** shows the mesh's named keys and signed weights. Press
 and release over a key card to make it the current editing target. The graph
 opens the existing weight and Mirror controls and can create, duplicate or
-capture keys. **Sculpt key** hands the controllers to the tracked shape brush
-with the current object selection still in effect. The stroke affects the
-chosen target, and the native workers publish its result through Undo and
-ordered Save. **Finish sculpting** returns to the regular mesh view.
+capture keys. While the worker runs, the shape graph offers **Cancel work**
+and **Save when ready**. **Sculpt key** hands the controllers to the tracked
+shape brush with the current object selection still in effect. The stroke
+affects the chosen target, and the native workers publish its result through
+Undo and ordered Save. **Finish sculpting** returns to the regular mesh view.
 **Rename key** keeps the chosen key's deltas, weight and card page intact.
 Shape key names must be unique within the mesh.
-[Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
+History names the shape-key operation and restores the active key with its
+scene on Undo, Redo and branch restoration for edits made from the mounted
+graph. Losing either controller involved in the mounted Mirror or weight
+controls cancels the draft.
+[Shape graph evidence](validation/spatial-shape-nodes-20261209.json) · [Shape key History and Save evidence](validation/spatial-shape-history-20261209.json)
 
 **Nodes → Joints** displays the mesh's skeleton. Cards name their actual
 parents across pages. **Children**, **Parent** and **All joints** let the user

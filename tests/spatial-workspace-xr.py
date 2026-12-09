@@ -52,8 +52,8 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer else 72 if (
-    paint_tools or polygon_tools or shape_nodes or uv_tools or
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes else 72 if (
+    paint_tools or polygon_tools or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
@@ -402,10 +402,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after[0].get('shape_source') is not None
         assert after[0]['painted'] == before[0]['painted'] and after[0]['material'] == before[0]['material']
         initial, edited = (objs[0]['deformation'] for objs in (before, after))
-        assert initial['morph_weights'] == edited['morph_weights']
+        assert initial['morph_weights'] + [0.] == edited['morph_weights']
         a, b = (deformation['morphs']['targets'] for deformation in (initial, edited))
-        assert len(a) == len(b) == 9 and a[:7] == b[:7] and a[8:] == b[8:]
+        assert len(a) == 9 and len(b) == 10 and a[:7] == b[:7] and a[8:] == b[8:9]
         assert a[7]['name'] == b[7]['name'] == 'Key 8' and b[7]['delta'][0][2] > a[7]['delta'][0][2] + .001
+        assert b[9]['delta'] == b[7]['delta'], 'Redo must restore the duplicate of the edited key'
     elif layer_nodes or layer_opacity:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -580,7 +581,7 @@ samples = {
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 86, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
-    'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
+    'shape-nodes': (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 69, 74),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
@@ -650,6 +651,10 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['25'][eye]['backing_pixels'] == images['30'][eye]['backing_pixels']
         assert images['44'][eye]['hash'] != images['47'][eye]['hash'] != images['52'][eye]['hash']
+    elif shape_nodes:
+        frames_to_compare = [frame for frame in samples if frame != 69]
+        images = state['workspace_images']
+        assert images['64'][eye]['backing_pixels'] == images['69'][eye]['backing_pixels'] != images['66'][eye]['backing_pixels']
     elif node_batch_actions:
         frames_to_compare = [frame for frame in samples if frame != 38]
     elif brush_sliders:

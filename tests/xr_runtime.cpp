@@ -775,8 +775,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{.82f, .928f}};   // Next page of keys
     case 22: case 23: return {{.50f, .498f}}; // Key 8
     case 26: return {{.50f, .753f}};  // Sculpt key
-    case 50: return {{.308f, .22f}};  // Functions
-    case 54: return {{.26f, .55f}};   // Save the accepted stroke
+    case 50: return {{.50f, .753f}};  // Finish sculpting
+    case 54: return {{.50f, .836f}};  // Duplicate the sculpted key
+    case 62: return {{.692f, .22f}};  // History
+    case 65: return {{.18f, .525f}};  // Undo the duplicate
+    case 68: return {{.82f, .525f}};  // Redo the duplicate
+    case 73: return {{.308f, .22f}};  // Functions
+    case 78: return {{.26f, .55f}};   // Save both shape edits
     default: return {};
     }
   }
@@ -1553,7 +1558,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 38 || frame == 46 || frame == 58 || frame == 65 || frame == 73
       : shape_nodes_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 47 || frame == 51
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 47 || frame == 51 ||
+        frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74
       : joint_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 54 || frame == 58
@@ -1677,7 +1683,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
         (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
-        (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
+        (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 66 || frame == 69)) ||

@@ -156,6 +156,11 @@ bool in_group(const Scene &scene, const SculptObject &object, uint64_t group) {
   auto path = scene.group_path(object.group);
   return group && std::any_of(path.begin(), path.end(), [group](const auto &g) { return g.id == group; });
 }
+size_t shape_slot(const SculptObject &object, size_t requested) {
+  const auto &deform = object.deformation;
+  return deform && deform->morphs && !deform->morphs->targets.empty()
+      ? std::min(requested, deform->morphs->targets.size() - 1) : 0;
+}
 } // namespace
 Document::Document() : input_(volume()) {
   input_.radius = state_.radius;
@@ -484,6 +489,7 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   // The endpoint was sealed from an accepted scene before its mutable stroke
   // owners were rewound. Reuse its immutable geometry with independent owners.
   auto restored = state->scene->snapshot();
+  const auto shape = state->shape;
   auto selection = std::make_shared<const HistorySelection>(HistorySelection{
       state_.selected_objects, state->selection ? *state->selection : std::vector<uint64_t>{restored.active().id}});
   AuthorityTransition authority(*this);
@@ -496,9 +502,9 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   state_.selection_hover = {};
   state_.hierarchy_hover = {-1, -1};
   record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch,
-                 .selection = std::move(selection)});
+                 .selection = std::move(selection), .shape_selection = HistoryShapeSelection{state_.morph_target, shape}});
   bind_locked();
-  publish_locked(true, false, true);
+  publish_locked(true, false, true, shape);
   transaction.commit();
   authority.commit();
 }
@@ -604,6 +610,8 @@ bool Document::undo_locked(bool redo, size_t count) {
   };
   const bool selecting = state_.selection_focus || state_.selection_mode ||
       (state_.workspace && state_.workspace->graph.selecting);
+  auto shape = state_.morph_target;
+  bool recorded_shape = false;
   bool exact_selection = false;
   for (size_t i = 0; i < count; ++i) {
     const auto &entry = source[source.size() - 1 - i];
@@ -630,8 +638,10 @@ bool Document::undo_locked(bool redo, size_t count) {
           ids = {active};
         selection = std::make_shared<const std::vector<uint64_t>>(std::move(ids));
       }
+      const auto checkpoint_shape = intermediate && entry.shape_selection ? entry.shape_selection->after :
+          checkpoint.active().id == scene_.active().id ? shape : 0;
       HistoryBranchState state{std::make_shared<const Scene>(checkpoint.snapshot()), content_, entry.edit(),
-                               std::move(selection)};
+                               std::move(selection), shape_slot(checkpoint.active(), checkpoint_shape)};
       if (!branch.tip.scene) branch.tip = std::move(state);
       else earlier.push_back(std::move(state));
     }
@@ -644,6 +654,11 @@ bool Document::undo_locked(bool redo, size_t count) {
     } else if (entry.sculpt) {
       if (!step(entry.sculpt, sculpts, &SculptObject::volume, false)) return false;
     } else scene_ = redo ? *entry.after : *entry.before;
+    if (entry.shape_selection) {
+      shape = redo ? entry.shape_selection->after : entry.shape_selection->before;
+      recorded_shape = true;
+    } else if (active != scene_.active().id) shape = 0;
+    shape = shape_slot(scene_.active(), shape);
     exact_selection = bool(entry.selection);
     if (exact_selection) state_.selected_objects = redo ? entry.selection->after : entry.selection->before;
     else {
@@ -671,11 +686,13 @@ bool Document::undo_locked(bool redo, size_t count) {
     std::erase_if(ids, [&](uint64_t id) {
       return std::ranges::find(scene_.objects(), id, &SculptObject::id) == scene_.objects().end();
     });
+    const auto fork_shape = recorded_shape ? shape :
+        shape_slot(scene_.active(), rig_object_ == active ? state_.morph_target : 0);
     branch.fork = {std::make_shared<const Scene>(scene_.snapshot()), content_, spatial_workspace::Edit::None,
-                   std::make_shared<const std::vector<uint64_t>>(std::move(ids))};
+                   std::make_shared<const std::vector<uint64_t>>(std::move(ids)), fork_shape};
   }
   bind_locked();
-  publish_locked(true, false, exact_selection);
+  publish_locked(true, false, exact_selection, recorded_shape ? std::optional<size_t>{shape} : std::nullopt);
   // Workers now own a detached snapshot of the destination. Preserve the
   // canonical mutable owners referenced by every live history entry.
   const auto restore_owners = [&](auto member, const auto &copies) {
@@ -783,7 +800,7 @@ void Document::object_properties(uint64_t id, std::string name, bool visible,
   o.material = std::move(material);
   scene_changed_locked(std::move(before));authority.commit();
 }
-void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection) {
+void Document::publish_locked(bool force, bool checkpoint, bool preserve_selection, std::optional<size_t> selected_shape) {
   auto previous_state=state_;
   const auto previous_volume=last_volume_,previous_paint=last_paint_,previous_rig=rig_object_;
   const auto previous_control_changed=control_changed_,previous_solving=uv_solving_;
@@ -926,9 +943,8 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
   if (active.deformation) {
     auto &d = *active.deformation;
     if (d.skeleton) state_.rig_joint = std::min(state_.rig_joint, d.skeleton->bones.size() - 1);
-    if (d.morphs && !d.morphs->targets.empty())
-      state_.morph_target = std::min(state_.morph_target, d.morphs->targets.size() - 1);
   }
+  state_.morph_target = shape_slot(active, selected_shape.value_or(state_.morph_target));
   state_.mesh_active = active.mesh_active;
   const bool shape_ready=shape_target_ready_locked();
   state_.can_author_shapes=shape_ready&&(!active.texture_sets||detail::texture_set_shape_editable(active));
@@ -3409,9 +3425,16 @@ void Document::finish_control_locked(bool accept) {
       control_before_.reset();
       try {
         auto object = control_object_;
-        queue_scene_operation_locked("Edit rig and shapekeys",
+        std::shared_ptr<AssetWork> work;
+        if (edit.morph) {
+          work = std::make_shared<AssetWork>();
+          work->scene_edit = spatial_workspace::Edit::ShapeWeight;
+          work->morph_target.store(uint32_t(control_rig_index_));
+          work->shape_before = mounted_shape_selection_locked();
+        }
+        queue_scene_operation_locked(edit.morph ? "Shape key weight" : "Edit rig and shapekeys",
           [object, edit](Scene &scene, const auto &cancelled) { edit_rig(scene, object, edit, cancelled); },
-          control_source_, {});
+          control_source_, {}, std::move(work));
       } catch (...) {
         control_before_ = std::move(before);
         throw;
@@ -4951,12 +4974,15 @@ void Document::file_loop() {
           // Preserve a still-open tools page and its observed button latches.
           // Clearing devices here would consume the next real selection as a
           // first sample. Closed/focus-lost menus retain ordinary cancellation.
-          const bool keep_shapes=job->work&&job->work->morph_target.load()!=UINT32_MAX&&
-            input_.menu_open()&&input_.menu_page()==24;
+          const auto morph = job->work ? job->work->morph_target.load() : UINT32_MAX;
+          const auto selected_shape = morph != UINT32_MAX ? std::optional<size_t>{morph} : std::nullopt;
+          const bool keep_shapes = selected_shape && input_.menu_open() && input_.menu_page() == 24;
           if(changed){
             History history{{},transaction.before(),prepared};
             if (job->work) {
               history.kind = job->work->scene_edit;
+              if (selected_shape && job->work->shape_before)
+                history.shape_selection = HistoryShapeSelection{*job->work->shape_before, *selected_shape};
               if (const auto &selected = job->work->selection_after) {
                 history.selection = std::make_shared<const HistorySelection>(
                     HistorySelection{state_.selected_objects, *selected});
@@ -4972,7 +4998,6 @@ void Document::file_loop() {
             }
             scene_=std::move(prepared);record_locked(std::move(history));bind_locked(keep_shapes);
           }
-          if(job->work&&job->work->morph_target.load()!=UINT32_MAX)state_.morph_target=job->work->morph_target.load();
           state_.error.clear();state_.message=job->operation_label+" complete";
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
               job->work && state_.workspace->fit.work.lock() == job->work)
@@ -5008,7 +5033,7 @@ void Document::file_loop() {
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
-          publish_locked(changed,false);transaction.commit();asset_work_.store({});
+          publish_locked(changed, false, false, selected_shape);transaction.commit();asset_work_.store({});
           if (resume_workspace) advance_spatial_workspace_resume_locked();
           if(accepted_result) {
             accepted_result->revision=state_.revision;accepted_result->content=content_;

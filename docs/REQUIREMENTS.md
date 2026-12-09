@@ -5092,7 +5092,12 @@ Shape-key nodes expose direct selection, signed weights, native weight and
 Mirror controls, and tracked sculpting on the named target. Create,
 Duplicate and Capture mix use the existing document worker. Inactive and
 locked meshes remain inspectable through their object cards.
-[Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
+Shape-key creation, duplication, capture and Mirror keep worker cancellation
+and ordered Save available on the mounted shape graph. Shape-key operations
+use named History entries. For edits made from the mounted graph, Undo,
+Redo and alternate branches restore the recorded active key with the chosen
+authored state.
+[Shape graph evidence](validation/spatial-shape-nodes-20261209.json) · [Shape key History and Save evidence](validation/spatial-shape-history-20261209.json)
 
 Rig joint nodes expose the authored bone hierarchy, including direct parent
 and child navigation across pages. Named targets drive pose rotation and

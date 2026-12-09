@@ -60,10 +60,25 @@ void Document::queue_shape_locked(ShapeKeyEdit edit,AssetSource expected,std::sh
  if(!shape_target_ready_locked())throw std::logic_error("Finish current editing or object motion, then choose an editable mesh");
  if(edit.action!=ShapeKeyAction::Restore&&scene_.active().texture_sets&&!detail::texture_set_shape_editable(scene_.active()))
   throw std::logic_error("Shapekey authoring needs supported texture-set fields");
- auto object=scene_.active().id;if(!work)work=std::make_shared<AssetWork>();auto changed=std::make_shared<bool>(false);
- const bool rename = edit.action == ShapeKeyAction::Rename;
- if(rename)work->scene_edit=spatial_workspace::Edit::RenameShape;
- queue_scene_operation_locked(rename?"Rename shape key":"Author shapekey",[object,edit=std::move(edit),work,changed](Scene &scene,const auto &cancelled){
+ const auto object = scene_.active().id;
+ if (!work) work = std::make_shared<AssetWork>();
+ const auto changed = std::make_shared<bool>(false);
+ using spatial_workspace::Edit;
+ switch (edit.action) {
+ case ShapeKeyAction::Create: work->scene_edit = Edit::CreateShape; break;
+ case ShapeKeyAction::CaptureMix: work->scene_edit = Edit::CaptureShapeMix; break;
+ case ShapeKeyAction::Duplicate: work->scene_edit = Edit::DuplicateShape; break;
+ case ShapeKeyAction::Mirror: work->scene_edit = Edit::MirrorShape; break;
+ case ShapeKeyAction::Replace: work->scene_edit = Edit::SculptShape; break;
+ case ShapeKeyAction::Rename: work->scene_edit = Edit::RenameShape; break;
+ case ShapeKeyAction::Restore: work->scene_edit = Edit::RestoreShape; break;
+ default: throw std::invalid_argument("Unknown shape key action");
+ }
+ work->shape_before = mounted_shape_selection_locked();
+ if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Shapes &&
+     view->object_nodes.object == object) view->object_nodes.edit_work = work;
+ queue_scene_operation_locked(spatial_workspace::edit_label(work->scene_edit),
+     [object,edit=std::move(edit),work,changed](Scene &scene,const auto &cancelled){
   auto result=author_shapekey(scene,object,edit,cancelled);*changed=result.changed;work->morph_target.store(uint32_t(result.target));
  },expected,{},work,changed);
 }

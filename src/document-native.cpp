@@ -398,9 +398,15 @@ void Document::native_loop(){
         }
         if(changed){
           using spatial_workspace::Edit;
-          const auto kind=working.active().mesh_active&&!shape ? Edit::Paint : Edit::Sculpt;
+          const auto kind = shape ? Edit::SculptShape : working.active().mesh_active ? Edit::Paint : Edit::Sculpt;
           scene_=std::move(working);
-          record_locked({.before=transaction.before(),.after=scene_,.kind=kind});
+          History history{.before = transaction.before(), .after = scene_, .kind = kind};
+          const auto &location = state_.workspace_location;
+          if (session->shape_target && session->spatial_owner && location &&
+              location->page == spatial_workspace::Page::Shapes && location->generation == session->source.generation &&
+              location->active_object == session->source.object)
+            history.shape_selection = HistoryShapeSelection{*session->shape_target, *session->shape_target};
+          record_locked(std::move(history));
           bind_locked();
         }else{
           std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();
