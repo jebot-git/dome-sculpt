@@ -4810,7 +4810,7 @@ editing and history, ahead of live headset tests.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Controller-mounted spatial tool/function/selection drawers | Immediate implementation priority before live headset tests | Interactive spatial trays on the controllers; discoverable opening/closing and direct tool, function and selection interactions; fewer nested-menu steps in representative XR workflows; visible active/selected state; no unintended scene stroke when entering/leaving a tray; preserved cancellation, focus/tracking-loss handling and edit authority; native/controller and physical-headset usability evidence |
+| Controller-mounted spatial tool/function/selection drawers | Mounted Tools, Functions and Selection trays integrated. Native controller and hardware-rendered synthetic OpenXR tests exercise both direct access and selection handoff. Physical usability is pending. [Evidence](validation/spatial-workspace-20261209.json) | Interactive spatial trays on the controllers; discoverable opening/closing and direct tool, function and selection interactions; fewer nested-menu steps in representative XR workflows; visible active/selected state; no unintended scene stroke when entering/leaving a tray; preserved cancellation, focus/tracking-loss handling and edit authority; native/controller and physical-headset usability evidence |
 
 The trays must use the existing shared document commands and respect DomeD
 appearance, bitmap text, universal-menu and keybinding conventions where viable.
@@ -4841,7 +4841,7 @@ controller trays, ahead of live headset tests.
 
 | Additional requirement | Current status | Required completion evidence |
 | --- | --- | --- |
-| Spatial node-based editing/history | Immediate implementation priority before live headset tests | Interactive spatial editing nodes and history inspection/navigation using controllers; clear connections/parameters and active state; native persistence and exact Undo/Redo/cancel/save/source-authority safeguards; no unintended scene edits during graph focus; native/controller and physical-headset usability evidence |
+| Spatial node-based editing/history | The controller History tab shows the current state and adjacent real edit entries. It navigates existing Undo and Redo. Movable editing nodes, parameter and connection editing, and physical usability are pending. [Evidence](validation/spatial-workspace-20261209.json) | Interactive spatial editing nodes and history inspection/navigation using controllers; clear connections/parameters and active state; native persistence and exact Undo/Redo/cancel/save/source-authority safeguards; no unintended scene edits during graph focus; native/controller and physical-headset usability evidence |
 
 Graph semantics, exact node types, layout and history branching remain design
 work. The application remains native FLTK/OpenXR and the full original objective

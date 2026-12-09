@@ -599,10 +599,11 @@ void XrSculpt::run(unsigned frameLimit) {
                          e.height, overlayMode, content.state->toon,
                          content.state->light,content.state->objects,polygon_preview.object);
           detail::draw_polygon_preview(*polygons,polygon_preview,model,vp,content.state->accent);
-          if (content.state->controls.parameter == VrParameter::None)
+          const bool pointer_overlay = content.state->workspace || content.state->controls.parameter != VrParameter::None;
+          if (!pointer_overlay)
             cursors->draw(*content.state, vp);
           palette->draw(*content.state, vp);
-          if (content.state->controls.parameter != VrParameter::None)
+          if (pointer_overlay)
             cursors->draw(*content.state, vp);
           renderer->resolve();
           glFlush();
@@ -624,7 +625,7 @@ void XrSculpt::run(unsigned frameLimit) {
     end.layerCount = submit ? 1 : 0;
     end.layers = submit ? &base : nullptr;
     XR(xrEndFrame(session, &end));
-    if (submit && content.state->menu)
+    if (submit && (content.state->menu || content.state->workspace))
       ++paletteFrames;
     if (submit)
       ++rendered;

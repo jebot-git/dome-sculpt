@@ -123,6 +123,48 @@ void SpatialPalette::raster(const EditorState &s) {
     rect(int(left*width_),int(top*height_),int(width*width_),int(height*height_),selected?accent:(s.light?Color{200,209,220,uint8_t(s.opacity)}:Color{55,65,80,uint8_t(s.opacity)}));
     text(int((left+width*.5f)*width_),int((top+height*.5f)*height_)+pixels_/3,label,disabled?Color{140,140,140,255}:fg,int(width*width_)-12*unit_);
   };
+  auto tile = [&](spatial_workspace::Tile box, const std::string &label, bool selected = false, bool disabled = false) {
+    button(box.x, box.y, box.width, box.height, label, selected, disabled);
+  };
+  if (s.workspace) {
+    using namespace spatial_workspace;
+    const auto &view = *s.workspace;
+    const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
+    text(270*unit_, 61*unit_, "Controller trays", fg);
+    tile(close_tab, "Close", hovered(close_hit));
+    for (size_t i = 0; i < tabs.size(); ++i)
+      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)));
+    switch (view.page) {
+    case Page::Tools:
+      for (size_t i = 0; i < tools.size(); ++i)
+        tile(slot(i), tools[i], int(s.tool) == int(i) || hovered(first_slot + int(i)));
+      break;
+    case Page::Functions:
+      for (size_t i = 0; i < functions.size(); ++i)
+        tile(slot(i), function_labels[i], hovered(first_slot + int(i)),
+             (i == 0 && !s.can_undo) || (i == 1 && !s.can_redo));
+      text(320*unit_, 567*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+      break;
+    case Page::Selection:
+      tile(slot(0), s.selection_mode ? "Selection on" : "Selection off", s.selection_mode || hovered(first_slot));
+      tile(slot(1), "Ghost unselected", s.selection_focus || hovered(first_slot + 1));
+      tile(slot(2), "Scene hierarchy", hovered(first_slot + 2));
+      text(320*unit_, 567*unit_, std::to_string(s.selected_objects.size()) + " selected", fg);
+      break;
+    case Page::History:
+      text(320*unit_, 233*unit_, "Document history", fg);
+      rect(170*unit_, 335*unit_, 300*unit_, 3*unit_, accent);
+      tile(history_node(0), "Previous", hovered(first_slot), !s.can_undo);
+      tile(history_node(1), "Current", true);
+      tile(history_node(2), "Next", hovered(first_slot + 2), !s.can_redo);
+      text(115*unit_, 417*unit_, edit_label(view.previous_edit), fg, 185*unit_);
+      text(525*unit_, 417*unit_, edit_label(view.next_edit), fg, 185*unit_);
+      text(320*unit_, 449*unit_, std::to_string(view.undo) + " earlier / " + std::to_string(view.redo) + " later", fg);
+      break;
+    }
+    text(320*unit_, 609*unit_, "Grip + stick click opens trays", fg);
+    return;
+  }
   if (s.menu && s.menu_page == vrm_meta_keyboard_page && s.vrm_metadata) {
     using namespace detail;
     const auto &meta = *s.vrm_metadata;
@@ -171,9 +213,10 @@ void SpatialPalette::raster(const EditorState &s) {
     return;
   }
   if(s.menu_page==0&&s.controls.parameter==VrParameter::None){
-    button(.02f,.02f,.30f,.08f,s.selection_mode?"Selection ON":"Selection OFF",s.selection_mode,!s.can_select_objects);
-    button(.35f,.02f,.30f,.08f,"View");
-    button(.68f,.02f,.30f,.08f,"Hierarchy",s.hierarchy_open);
+    tile(spatial_workspace::root_selection,s.selection_mode?"Selection ON":"Selection OFF",s.selection_mode,!s.can_select_objects);
+    tile(spatial_workspace::root_view,"View");
+    tile(spatial_workspace::root_tab,"Trays");
+    tile(spatial_workspace::root_hierarchy,"Hierarchy",s.hierarchy_open);
   }
   if (s.controls.parameter == VrParameter::UvEdit && s.uv) {
     auto &v = *s.uv;
@@ -836,7 +879,7 @@ void SpatialPalette::raster(const EditorState &s) {
     text(320 * unit_, 610 * unit_, s.message, fg);
 }
 void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
-  if (!s.menu&&!s.hierarchy_open)
+  if (!s.menu&&!s.hierarchy_open&&!s.workspace)
     return;
   std::string signature =
       s.font_file + std::to_string(s.font_pixels) +
@@ -870,6 +913,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
   }
   signature+=":control-domain:"+std::to_string(s.controls.minimum)+":"+std::to_string(s.controls.maximum)+":"+std::to_string(s.controls.components)+":"+std::to_string(s.controls.logarithmic);
   signature+=":selection:"+std::to_string(s.can_select_objects)+":"+std::to_string(s.selection_mode)+":"+std::to_string(s.selection_focus)+":"+std::to_string(s.menu)+":"+std::to_string(s.hierarchy_open)+":"+std::to_string(s.hierarchy_offset)+":"+std::to_string(s.hierarchy_hover[0])+":"+std::to_string(s.hierarchy_hover[1]);
+  if (s.workspace) {
+    const auto &view = *s.workspace;
+    signature += ":workspace:" + std::to_string(int(view.page)) + ":" + std::to_string(view.hover[0]) + ":" +
+        std::to_string(view.hover[1]) + ":" + std::to_string(view.undo) + ":" + std::to_string(view.redo) + ":" +
+        std::to_string(int(view.previous_edit)) + ":" + std::to_string(int(view.next_edit)) + ":" +
+        std::to_string(s.can_undo) + ":" + std::to_string(s.can_redo) + ":" + std::to_string(int(s.tool)) + ":" +
+        std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size());
+  }
   for(const auto &row:s.hierarchy)signature+=":"+std::to_string(row.id)+":"+std::to_string(row.group)+":"+std::to_string(row.depth)+":"+std::to_string(row.expanded)+":"+std::to_string(row.selected)+":"+std::to_string(row.partial)+":"+std::to_string(row.active)+":"+std::to_string(row.visible)+":"+std::to_string(row.locked)+":"+std::to_string(row.name.size())+":"+row.name;
   signature+=":polygon:"+std::to_string(s.polygon_requires_conversion)+":"+std::to_string(s.polygon_has_source)+":"+std::to_string(s.polygon_controls.move_mode)+":"+std::to_string(s.polygon_controls.additive)+":"+std::to_string(s.polygon_controls.distance_mm)+":"+std::to_string(s.polygon_controls.cuts);
   if(s.polygon)signature+=":"+std::to_string(s.polygon->revision)+":"+std::to_string(s.polygon->busy)+":"+std::to_string(s.polygon->committing)+s.polygon->error;
@@ -944,7 +995,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
                       GL_ONE_MINUS_SRC_ALPHA);
   glUseProgram(program_);
   glUniform1i(glGetUniformLocation(program_, "linearOutput"), linear_output_);
-  auto m = multiply(vp, model_matrix(!s.menu&&s.hierarchy_open?s.hierarchy_panel:s.panel));
+  auto m = multiply(vp, model_matrix(s.workspace ? s.workspace->panel : !s.menu&&s.hierarchy_open ? s.hierarchy_panel : s.panel));
   glUniformMatrix4fv(glGetUniformLocation(program_, "matrix"), 1, GL_FALSE,
                      m.data());
   glUniform1i(glGetUniformLocation(program_, "image"), 0);

@@ -178,7 +178,7 @@ target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
 target_sources(dome-sculpt-core PRIVATE src/retopo-authoring.cpp src/document-retopo.cpp src/document-sculpt.cpp src/document-native.cpp src/document-contact.cpp src/document-transaction.cpp src/texture-sets.cpp src/texture-set-graph.cpp
   src/texture-set-archive.cpp src/texture-set-surface.cpp src/texture-set-range.cpp src/texture-set-packed.cpp src/texture-set-resample.cpp src/texture-set-worker.cpp src/texture-set-stroke.cpp src/document-texture-sets.cpp src/texture-set-export.cpp src/texture-set-field-source.cpp src/texture-set-field-codec.cpp src/texture-set-portable-field.cpp)
 target_sources(dome-sculpt-core PRIVATE src/cut-authoring.cpp src/cut-color.cpp src/document-cut.cpp src/document-worker-errors.cpp)
-target_sources(dome-sculpt-core PRIVATE src/object-selection.cpp)
+target_sources(dome-sculpt-core PRIVATE src/object-selection.cpp src/document-workspace.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-sampling-transport.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-placement.cpp src/source-placement-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-skin-link.cpp)
@@ -2215,6 +2215,9 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-object-selection-test PRIVATE dome-sculpt-core)
   add_test(NAME object-selection COMMAND dome-sculpt-object-selection-test)
   set_tests_properties(object-selection PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-workspace COMMAND dome-sculpt-object-selection-test --workspace
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-workspace)
+  set_tests_properties(spatial-workspace PROPERTIES TIMEOUT 120)
   add_executable(dome-sculpt-object-isolation-test tests/object-isolation.cpp)
   target_link_libraries(dome-sculpt-object-isolation-test PRIVATE dome-sculpt-core)
   add_test(NAME object-isolation COMMAND dome-sculpt-object-isolation-test)
@@ -2544,6 +2547,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/object-selection-xr)
   set_tests_properties(object-selection-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-workspace-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-workspace-xr)
+  set_tests_properties(spatial-workspace-openxr PROPERTIES TIMEOUT 120)
 endif()
 
 if(BUILD_TESTING)

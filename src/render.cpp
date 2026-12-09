@@ -1611,11 +1611,12 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
       auto p = h.tracked.grip.position;
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
       line(p, p + axis, {.9f, .75f, .2f});
-      if ((state.controls.parameter != VrParameter::None ||
+      if ((state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||
            (!state.menu && state.hierarchy_open)) && h.tracked.aimValid) {
         auto from = h.tracked.aim.position;
-        const auto &panel=!state.menu&&state.hierarchy_open?state.hierarchy_panel:state.panel;
+        const auto &panel = state.workspace ? state.workspace->panel :
+            !state.menu&&state.hierarchy_open ? state.hierarchy_panel : state.panel;
         auto hit = panel_ray(panel, h.tracked.aim);
         auto to =
             hit ? hit->point
@@ -1639,7 +1640,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
         auto to=from+ob::rotate(h.tracked.aim.orientation,{0,0,-.6f});
         line(from,to,{float((state.accent>>16)&255)/255,float((state.accent>>8)&255)/255,float(state.accent&255)/255});
       }
-      if(state.selection_mode&&!state.menu&&state.hierarchy_hover[hand]<0){
+      if(!state.workspace&&state.selection_mode&&!state.menu&&state.hierarchy_hover[hand]<0){
         const bool hit=state.selection_hover[hand]!=0;
         auto from=h.tracked.aimValid?h.tracked.aim.position:p;
         auto point=state.selection_hit[hand];
@@ -1648,7 +1649,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
         line(from,to,hit?accent:Vec3{.45f,.5f,.55f});
         if(hit)for(int axis=0;axis<3;++axis){ob::Vec3 d=axis==0?ob::Vec3{.008f,0,0}:axis==1?ob::Vec3{0,.008f,0}:ob::Vec3{0,0,.008f};line(to-d,to+d,accent);}
       }
-      if (!state.selection_mode && !state.menu && !state.cut && !state.polygon) {
+      if (!state.workspace && !state.selection_mode && !state.menu && !state.cut && !state.polygon) {
         float r =
             state.radius * (h.tracked.trigger > .02f
                                 ? .25f + .75f * std::sqrt(h.tracked.trigger)
@@ -1718,7 +1719,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
   }
   if(vertices.empty())return;
   glDepthFunc(GLenum(previous.depth_function));
-  if(state.controls.parameter==VrParameter::None&&!state.hierarchy_open)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
+  if(state.controls.parameter==VrParameter::None&&!state.hierarchy_open&&!state.workspace)glEnable(GL_DEPTH_TEST);else glDisable(GL_DEPTH_TEST);
   glUniform1i(glGetUniformLocation(program_,"local_overlay"),0);
   glUniform1f(glGetUniformLocation(program_,"depth_bias"),(state.retopology||state.cut)?.0001f:0);
   glBindVertexArray(vao_);glBindBuffer(GL_ARRAY_BUFFER,buffer_);

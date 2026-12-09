@@ -38,8 +38,103 @@ struct Controller {
  void click(size_t hand,bool additive=false){f.hands[hand].tracked.squeeze=additive?1:0;f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.trigger=1;send();f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.squeeze=0;}
  void panel(float u,float v,size_t hand=1){auto p=d.frame().state->hierarchy_panel;f.hands[hand].tracked.grip={ob::transform(p,{(u-.5f)*.6f,(.5f-v)*.6f,.4f}),p.orientation,1};f.hands[hand].tracked.aim=f.hands[hand].tracked.grip;}
 };
+
+void workspace(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "workspace.dsculpt";
+ fixture().save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The workspace opens on the normal document mesh");
+ const auto original = doc.copy_scene().encode();
+ doc.add_object(false);
+ const auto edited = doc.copy_scene().encode();
+ Controller input(doc);
+ const auto button = [&](size_t hand, float squeeze = 0.f) {
+   auto &h = input.f.hands[hand];
+   h.tracked.squeeze = squeeze; input.send();
+   h.joystick = true; input.send();
+   h.tracked.squeeze = 0; h.joystick = false; input.send();
+ };
+ const auto aim = [&](CanvasTransform panel, Tile tile) {
+   const auto at = ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+                                         (.5f - tile.y - tile.height/2) * .6f, .32f});
+   input.f.hands[1].tracked.aim = {at, panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) {
+   check(bool(doc.frame().state->workspace), "The workspace owns the pointer");
+   aim(doc.frame().state->workspace->panel, tile);
+   input.click(1);
+ };
+
+ button(0);
+ check(doc.frame().state->menu && !doc.frame().state->workspace, "Ordinary stick click still opens the radial menu");
+ aim(doc.frame().state->panel, root_tab);
+ input.click(1);
+ check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 0 && !doc.frame().state->menu,
+       "The radial Trays tab opens on the menu controller");
+ const auto anchor = doc.frame().state->workspace->panel.position;
+ input.f.hands[0].tracked.grip.position.x += .2f;
+ input.send();
+ check(std::abs(doc.frame().state->workspace->panel.position.x - anchor.x - .2f) < .001f,
+       "The panel follows its controller");
+
+ click(tab(3));
+ check(doc.frame().state->workspace->page == Page::History && doc.frame().state->workspace->undo == 1 &&
+       doc.frame().state->workspace->previous_edit == Edit::Scene, "History shows the actual adjacent scene edit");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == original && doc.frame().state->workspace->redo == 1 &&
+       doc.frame().state->workspace->next_edit == Edit::Scene, "The earlier node undoes the exact authored entry");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == edited && doc.frame().state->workspace->undo == 1 &&
+       !doc.frame().state->workspace->redo, "The later node redoes the exact authored entry");
+ click(tab(1));
+ const auto radius = doc.frame().state->radius;
+ click(slot(4));
+ check(doc.frame().state->radius > radius && doc.copy_scene().encode() == edited,
+       "The functions tray adjusts brush size without modifying the project");
+ click(slot(2));
+ doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == edited, "Tray Save goes through the ordered project writer");
+ click(tab(0));
+ aim(doc.frame().state->workspace->panel, slot(1));
+ input.f.hands[1].tracked.trigger = 1;
+ input.send();
+ check(!doc.frame().state->workspace && doc.frame().state->tool == Tool::Carve, "The tool tray selects Carve and returns to the scene");
+ input.point(1,{-.16f,0,0},true);
+ input.send(); input.send();
+ check(!doc.frame().state->stroking && !doc.frame().state->native_pending && doc.copy_scene().encode() == edited,
+       "A held tray trigger cannot leak into a stroke after dismissing the tray");
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ input.f.hands[0].joystick = true; input.send();
+ check(doc.frame().state->menu, "One neutral frame rearms ordinary controller input after dismissing the tray");
+ input.f.hands[0].joystick = false; input.send();
+ doc.cancel_spatial_menu();
+
+ button(0, 1);
+ check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 0, "Grip and stick click reopen trays directly");
+ click(tab(2));
+ click(slot(0));
+ check(doc.frame().state->selection_mode && doc.frame().state->hierarchy_open && !doc.frame().state->workspace,
+       "The selection tray hands off to the existing hierarchy and multi-selection workflow");
+ input.send(); input.send(); button(0, 1);
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace, "Losing the tray controller closes the workspace");
+ input.f.hands[0].tracked.valid = true; input.send(); input.send(); button(0, 1);
+ check(bool(doc.frame().state->workspace), "The tray can open again after neutral tracking returns");
+ doc.rebase_space({});
+ check(!doc.frame().state->workspace, "A change of tracking space dismisses controller UI");
+ input.send(); input.send(); button(0, 1);
+ check(bool(doc.frame().state->workspace), "A released controller can reopen the tray after rebasing");
+ input.f.focused = false; input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == edited,
+       "Focus loss dismisses the tray and preserves accepted document state");
+ doc.finish_spatial();
+}
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

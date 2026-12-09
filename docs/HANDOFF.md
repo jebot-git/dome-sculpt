@@ -10,16 +10,20 @@ replaces the accumulated checkpoint diary; all previous text is preserved,
 byte-for-byte, in [the historical handoff](HANDOFF-HISTORY-20261117.md).
 Update this current summary at milestones rather than prepending more history.
 
-## Next milestone — controller trays and spatial nodes
+## Immediate milestone — controller trays and spatial nodes
 
-When work resumes, implement controller-mounted trays for tools, functions and
-selection, plus spatial node editing and document history navigation. These are
-the immediate priorities before the next live headset tests. Use the existing
-controller selection and edit authority, shared document commands and DomeD
-interface conventions. Verify direct access to frequent actions, scene input
-isolation while using the trays or graph, and exact Undo, Redo, Cancel and Save
-in native and synthetic OpenXR tests before the live test. The complete
-production scope remains open. See the [current XR priorities](REQUIREMENTS.md#xr-implementation-priority).
+Controller-mounted trays now provide direct access to the four sculpt brushes,
+brush size, Save, Undo and Redo, selection mode, ghosting and the hierarchy.
+Grip plus stick click or the radial menu's **Trays** button opens the panel.
+The History tab exposes the active document state and adjacent Undo/Redo
+entries. Both hands can point. The workspace captures their scene input until
+they release, and closes on focus, owner tracking or reference-space loss.
+[Controller tray and history evidence](validation/spatial-workspace-20261209.json)
+
+Implement the spatial editing graph next, with movable nodes, editable
+parameters and applicable connections. Verify its commands, focus isolation,
+native persistence and history in native and synthetic OpenXR tests before
+the next live headset tests. See the [current XR priorities](REQUIREMENTS.md#xr-implementation-priority).
 
 ## Current stage — November 27–December 8
 

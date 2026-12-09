@@ -3,6 +3,7 @@
 #include "rig-fit-tool.hpp"
 #include "vrm-expression-tool.hpp"
 #include "input.hpp"
+#include "spatial-workspace.hpp"
 #include "import-browser.hpp"
 #include "navigation.hpp"
 #include "recovery.hpp"
@@ -184,6 +185,8 @@ struct EditorState {
   std::array<Vec3,2> selection_hit{}; // Canvas coordinates; immutable input result.
   std::array<int,2> hierarchy_hover{-1,-1};
   std::array<bool,2> selection_pressed{true,true}, selection_release{true,true};
+  std::optional<spatial_workspace::View> workspace;
+  bool workspace_release = false;
   std::shared_ptr<const PolygonView> polygon, polygon_handoff;
   uint64_t polygon_object = 0, polygon_handoff_object = 0,
       polygon_handoff_generation = 0, polygon_handoff_revision = 0;
@@ -988,6 +991,9 @@ private:
   void process_locked(const SpatialFrame &);
   void shading_locked(bool pbr, bool toon);
   bool selection_ready_locked() const;
+  bool spatial_workspace_ready_locked() const;
+  void close_spatial_workspace_locked();
+  bool process_spatial_workspace_locked(const SpatialFrame &);
   void configure_selection_locked(bool);
   void select_objects_locked(std::span<const uint64_t>,ObjectSelection,AssetSource={});
   void select_group_locked(uint64_t,ObjectSelection,AssetSource={});

@@ -905,6 +905,19 @@ void Document::publish_locked(bool force,bool checkpoint) {
   state_.menu_page = input_.menu_page();
   state_.can_undo = command_enabled_locked(SpatialCommand::Undo);
   state_.can_redo = command_enabled_locked(SpatialCommand::Redo);
+  if (state_.workspace) {
+    auto &view = *state_.workspace;
+    view.undo = transaction_ ? transaction_->history_size(false) : undo_.size();
+    view.redo = transaction_ ? transaction_->history_size(true) : redo_.size();
+    const auto kind = [](const auto &entries, size_t count) {
+      using spatial_workspace::Edit;
+      if (!count) return Edit::None;
+      const auto &entry = entries[count - 1];
+      return entry.sculpt ? Edit::Sculpt : entry.paint ? Edit::Paint : Edit::Scene;
+    };
+    view.previous_edit = kind(undo_, view.undo);
+    view.next_edit = kind(redo_, view.redo);
+  }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {
     auto command = spatial_action(state_.menu_page, i);
@@ -1035,6 +1048,7 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   if(next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
   scene_=std::move(next);
   state_.selection_mode=state_.selection_focus=state_.hierarchy_open=state_.hierarchy_anchored=false;
+  close_spatial_workspace_locked();
   state_.selected_objects.clear();state_.collapsed_groups.clear();state_.selection_hover={};
   state_.selection_pressed={true,true};state_.selection_release={true,true};
   bind_locked();transaction.clear_history();path_=std::move(adopted_path);
@@ -1560,6 +1574,7 @@ void Document::rebase_space(std::optional<CanvasTransform> old_from_new) {
   rebase_space_locked(old_from_new,admission);publish_locked();admission.commit();
 }
 void Document::rebase_space_locked(std::optional<CanvasTransform> old_from_new,RetopoInputScope &admission) {
+  close_spatial_workspace_locked();
   if (!desktop_) {
     if(state_.expressions)end_expression_preview_locked(false);
     bool accepted_uv = uv_accept_pending_;
@@ -1593,6 +1608,7 @@ void Document::finish_spatial() {
   if (!wait_input())
     throw std::runtime_error("Spatial edit worker did not finish");
   std::lock_guard lock(model_mutex_);
+  close_spatial_workspace_locked();
   const bool end_gaze = state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset;
   if (end_gaze) clear_vrm_gaze_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
@@ -1617,6 +1633,7 @@ void Document::finish_spatial() {
 }
 void Document::process_locked(const SpatialFrame &incoming) {
   SpatialFrame f=incoming;
+  if (process_spatial_workspace_locked(f)) return;
   // History is a press event. In particular a terminal modal command consumes
   // simultaneous buttons; holding one cannot undo a different namespace on
   // the following frame. The existing published hands provide the latches.
@@ -1870,6 +1887,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
 }
 void Document::cancel_spatial_menu() {
   std::lock_guard lock(model_mutex_);
+  close_spatial_workspace_locked();
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   finish_control_locked(false);
   if (!desktop_)
@@ -1905,7 +1923,7 @@ void Document::input_loop() {
         if (generation == state_.input_epoch) {
           // Resume only after this worker has cancelled/reported its failed
           // control. Recovery is independent of long file/authoring jobs.
-          if(!worker_notices_[0]){if(reset&&!desktop_)input_.cancel();process_locked(f);}
+          if(!worker_notices_[0]){if(reset&&!desktop_){input_.cancel();close_spatial_workspace_locked();}process_locked(f);}
         }
         admission.commit();
       } catch (...) {
