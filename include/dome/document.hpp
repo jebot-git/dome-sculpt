@@ -1036,6 +1036,7 @@ private:
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();
   void update_spatial_skin_locked();
+  void update_spatial_rig_fit_locked();
   void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
@@ -1108,8 +1109,9 @@ private:
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});
   bool rig_fit_source_matches_locked() const;
+  bool rig_fit_linked_targets_editable_locked(const RigFitView &) const;
   bool rig_fit_command_enabled_locked(SpatialCommand) const;
-  void rig_fit_command_locked(SpatialCommand);
+  void rig_fit_command_locked(SpatialCommand, uint32_t pointer = 0);
   void begin_rig_fit_locked();
   void accept_rig_fit_locked();
   bool process_rig_fit_spatial_locked(const SpatialFrame &);

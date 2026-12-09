@@ -175,6 +175,12 @@ void validate_view(const RigFitView &view){
 bool Document::rig_fit_source_matches_locked() const {
  const auto &v=state_.rig_fit;return v&&v->generation==state_.generation&&v->revision==state_.revision&&v->object==scene_.active().id&&v->edit_authority==state_.edit_authority&&object_editable_locked(v->object);
 }
+bool Document::rig_fit_linked_targets_editable_locked(const RigFitView &view) const {
+ return !view.linked_rest || std::ranges::all_of(view.linked_objects, [&](uint64_t id) {
+   return !scene_.object(id).locked && !(state_.isolate_held && state_.held_object && state_.held_object != id) &&
+       (!state_.selection_focus || std::ranges::find(state_.selected_objects, id) != state_.selected_objects.end());
+ });
+}
 void Document::begin_rig_fit(){std::lock_guard lock(model_mutex_);begin_rig_fit_locked();}
 void Document::begin_rig_fit_locked(){
  if(rig_fit_source_matches_locked())return;
@@ -204,7 +210,7 @@ void Document::accept_rig_fit_locked(){
  const auto report=std::make_shared<std::string>();const AssetSource expected{view->generation,view->revision,view->object,view->edit_authority};
  if(view->rest_source){
   const auto edits=rig_fit_rest_edits(*view);const auto linked=view->linked_rest;
-  if(linked)for(auto id:view->linked_objects){if(scene_.object(id).locked||(state_.isolate_held&&state_.held_object&&state_.held_object!=id)||(state_.selection_focus&&std::find(state_.selected_objects.begin(),state_.selected_objects.end(),id)==state_.selected_objects.end()))throw std::logic_error("A linked rig part is read-only; release isolation or select all affected parts");}
+  if(!rig_fit_linked_targets_editable_locked(*view))throw std::logic_error("A linked rig part is read-only; release isolation or select all affected parts");
 
   queue_scene_operation_locked(view->restore_source?"Restore original source":"Fit existing rig",[view,edits,linked,report](Scene &scene,const auto &cancelled){RigRestOptions options;options.linked=linked;options.linked_objects=view->linked_objects;if(view->restore_source)restore_rig_source(scene,view->object,options,cancelled);else author_rig_rest(scene,view->object,edits,options,cancelled);*report=view->restore_source?"Original source restored":"Existing rig fitted; skin pose and first source retained";},expected,report);return;
  }
@@ -223,21 +229,21 @@ bool Document::rig_fit_command_enabled_locked(SpatialCommand c) const {
  return true;
 }
 void Document::rig_fit_action(SpatialCommand c){if(!rig_fit_command(c))throw std::invalid_argument("Expected humanoid fitting command");std::lock_guard lock(model_mutex_);rig_fit_command_locked(c);}
-void Document::rig_fit_command_locked(SpatialCommand c){
+void Document::rig_fit_command_locked(SpatialCommand c,uint32_t pointer){
  if(!rig_fit_command_enabled_locked(c))return;
  if(c==SpatialCommand::RigFitBegin){begin_rig_fit_locked();input_.retain_page(rig_fit_page,input_.command_device()?input_.command_device():1,0);publish_locked(false,false);return;}
  if(c==SpatialCommand::RigFitApply){accept_rig_fit_locked();return;}
  Transaction transaction(*this);
  if(c==SpatialCommand::RigFitCancel){state_.rig_fit.reset();contact_rearmed_={};input_.cancel();}
- else {auto next=std::make_shared<RigFitView>(*state_.rig_fit);const auto name=rig_fit_selection_label(*next);
+ else {auto next=std::make_shared<RigFitView>(*state_.rig_fit);
   if(c==SpatialCommand::RigFitPrevious||c==SpatialCommand::RigFitNext){if(next->settings)next->parameter=(next->parameter+rig_fit_options_count(*next)+(c==SpatialCommand::RigFitNext?1:-1))%rig_fit_options_count(*next);else next->role=(next->role+rig_fit_selection_count(*next)+(c==SpatialCommand::RigFitNext?1:-1))%rig_fit_selection_count(*next);}
   else if(c==SpatialCommand::RigFitOptions)next->settings=!next->settings;
   else if(next->settings&&(c==SpatialCommand::RigFitXDown||c==SpatialCommand::RigFitXUp))adjust_rig_fit_parameter(*next,c==SpatialCommand::RigFitXUp?1:-1);
-  else if(c==SpatialCommand::RigFitRemove){if(human_roles()[next->role].required)state_.message="Required landmark removed; place it again before applying";next->landmarks.points.erase(name);}
+  else if(c==SpatialCommand::RigFitRemove){const auto &role=human_roles()[next->role];if(role.required)state_.message="Required landmark removed; place it again before applying";next->landmarks.points.erase(role.name);}
   else if(c==SpatialCommand::RigFitPlace){
    if(next->settings)next->settings=false;
    else if(next->placing){next->placing=false;next->before_placement.reset();}
-   else {next->before_placement=rig_fit_selection_point(*next);next->placing=true;next->armed=next->pressed=false;next->owner=input_.command_device()?input_.command_device():1;input_.cancel();contact_rearmed_={};}
+   else {next->before_placement=rig_fit_selection_point(*next);next->placing=true;next->armed=next->pressed=false;const auto owner=pointer?pointer:input_.command_device();next->owner=owner?owner:1;input_.cancel();contact_rearmed_={};}
   }else {auto point=rig_fit_selection_point(*next);if(!point)throw std::logic_error("Place this landmark first");Vec3 delta{};const int axis=(int(c)-int(SpatialCommand::RigFitXDown))/2;const float sign=(int(c)-int(SpatialCommand::RigFitXDown))%2?1:-1;if(axis<0||axis>2)throw std::logic_error("Unknown landmark adjustment");if(axis==0)delta.x=sign*next->step;else if(axis==1)delta.y=sign*next->step;else delta.z=sign*next->step;
    auto v=next->world.inverse().direction({delta.x,delta.y,delta.z});rig_fit_selection_point(*next,*point+Vec3{float(v[0]),float(v[1]),float(v[2])});}
   validate_view(*next);state_.rig_fit=std::move(next);
@@ -249,9 +255,16 @@ bool Document::process_rig_fit_spatial_locked(const SpatialFrame &f){
  auto next=std::make_shared<RigFitView>(*state_.rig_fit);const size_t hand=next->owner?next->owner-1:0;const auto &h=f.hands.at(hand);
  const bool valid=rig_fit_source_matches_locked()&&f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0&&h.tracked.valid&&ob::finite(h.tracked.grip)&&std::isfinite(h.tracked.trigger);
  bool finish=false,cancel=!valid||h.joystick;
- const auto name=rig_fit_selection_label(*next);
  if(valid&&!cancel){if(h.tracked.trigger<=.02f){if(next->pressed)finish=true;else next->armed=true;}else if(next->armed){next->pressed=true;auto p=ob::transform(ob::inverse(state_.canvas),h.tracked.grip.position);rig_fit_selection_point(*next,local_point(next->world,{p.x,p.y,p.z}));}}
- if(cancel||finish){if(cancel){rig_fit_selection_point(*next,next->before_placement);}next->placing=false;next->before_placement.reset();contact_rearmed_={};state_.selection_release={true,true};if(valid){input_.retain_page(rig_fit_page,uint32_t(hand+1),2);state_.panel={h.tracked.grip.position,f.head.orientation,1};state_.panel.position=state_.panel.position+ob::rotate(f.head.orientation,{0,.08f,-.18f});}else input_.cancel();}
- Transaction transaction(*this);state_.rig_fit=std::move(next);state_.hands=valid?f.hands:detail::history_only_hands(state_.hands);publish_locked(false,false);transaction.commit(false);return true;
+ const bool mounted=state_.workspace&&state_.workspace->page==spatial_workspace::Page::RigFit;
+ Transaction transaction(*this);
+ if(cancel||finish){
+  if(cancel)rig_fit_selection_point(*next,next->before_placement);
+  next->placing=false;next->before_placement.reset();contact_rearmed_={};state_.selection_release={true,true};
+  if(mounted){state_.workspace_release=true;state_.workspace->hover.fill(-1);}
+  else if(valid){input_.retain_page(rig_fit_page,uint32_t(hand+1),2);state_.panel={h.tracked.grip.position,f.head.orientation,1};state_.panel.position=state_.panel.position+ob::rotate(f.head.orientation,{0,.08f,-.18f});}
+  else input_.cancel();
+ }
+ state_.rig_fit=std::move(next);state_.hands=valid?f.hands:detail::history_only_hands(state_.hands);publish_locked(false,false);transaction.commit(false);return true;
 }
 } // namespace dome

@@ -6,6 +6,7 @@
 #include "document-transaction.hpp"
 #include "skin-methods.hpp"
 #include "texture-set-surface.hpp"
+#include <cstdio>
 
 namespace dome {
 namespace {
@@ -674,6 +675,87 @@ void Document::update_spatial_skin_locked() {
   };
 }
 
+void Document::update_spatial_rig_fit_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.fit;
+  const auto &target = scene_.active();
+  tray.available = view.draft.kind == Draft::None && !state_.rig_fit &&
+      command_enabled_locked(Command::RigFitBegin);
+  if (view.page != Page::RigFit) return;
+  tray.busy = state_.asset_busy;
+  tray.can_save = command_enabled_locked(Command::Save);
+  const auto source = spatial_workspace_source_locked();
+  if (tray.target != target.id || tray.generation != state_.generation ||
+      (tray.result_source && *tray.result_source != source) ||
+      (!state_.rig_fit && !tray.finished && !tray.busy)) {
+    close_spatial_workspace_locked();
+    return;
+  }
+  tray.name = target.name;
+  if (tray.finished) {
+    tray.result_source = source;
+    return;
+  }
+  if (tray.busy) return;
+  const auto &fit = *state_.rig_fit;
+  tray.placing = fit.placing;
+  tray.settings = fit.settings;
+  const bool rest = bool(fit.rest_source);
+  const auto required = std::ranges::count_if(human_roles(), [](const auto &role) { return role.required; });
+  const auto placed = std::ranges::count_if(human_roles(), [&](const auto &role) {
+    return role.required && fit.landmarks.points.contains(role.name);
+  });
+  const bool present = rig_fit_selection_point(fit).has_value();
+  const bool linked_editable = !rest || rig_fit_linked_targets_editable_locked(fit);
+  tray.can_apply = !fit.placing && linked_editable &&
+      (rest ? !fit.restore_source || bool(target.rig_source) : placed == required);
+  tray.apply = rig_fit_tool_label(&fit, 10);
+  tray.progress = !linked_editable ? "A linked rig part is read-only" :
+      rest ? std::to_string(fit.bone_heads.size()) + " original bones" :
+      std::to_string(placed) + " / " + std::to_string(required) + " required landmarks";
+  tray.summary = fit.settings ? rig_fit_parameter_text(fit) : rig_fit_selection_label(fit);
+  if (!fit.settings) {
+    char step[32];
+    std::snprintf(step, sizeof(step), "%.4g mm step", double(fit.step) * 1000);
+    tray.summary += std::string(" / ") + step;
+  }
+  static constexpr std::array rest_options{"World step", "Parent", "Bone length", "Linked parts", "Original source"};
+  static constexpr std::array<const char *, rig_fit_parameter_count> new_options{
+      "World step", "Bind weights", "Surface distance", "Minimum segment", "Terminal length",
+      "Skin seed distance", "Skin seed margin", "Skin falloff", "Skin influences",
+      "Remove landmark", "Rotate frame X", "Rotate frame Y", "Rotate frame Z", "Reset body frame"};
+  const auto count = fit.settings ? rig_fit_options_count(fit) : rig_fit_selection_count(fit);
+  tray.pages = std::max(size_t(1), (count + asset_source_page_size - 1) / asset_source_page_size);
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto start = tray.page * asset_source_page_size;
+  tray.count = std::min(asset_source_page_size, count - start);
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto index = start + i;
+    if (fit.settings) tray.rows[i] = {index, rest ? rest_options[index] : new_options[index],
+                                    index == fit.parameter, true};
+    else if (rest) tray.rows[i] = {index, fit.rest_source->skeleton->bones[index].name, index == fit.role, true};
+    else {
+      const auto &role = human_roles()[index];
+      tray.rows[i] = {index, role.name + (fit.landmarks.points.contains(role.name) ? " [set]" :
+          role.required ? " [required]" : ""), index == fit.role, true};
+    }
+  }
+  if (fit.settings) {
+    tray.controls = {};
+    const bool adjustable = rest ? fit.parameter != 4 || bool(target.rig_source) : fit.parameter != 9 || present;
+    tray.controls[0] = {"Decrease", Command::RigFitXDown, adjustable};
+    tray.controls[1] = {"Increase", Command::RigFitXUp, adjustable};
+  } else {
+    tray.controls = {{{"X −", Command::RigFitXDown, present}, {"X +", Command::RigFitXUp, present},
+                      {"Y −", Command::RigFitYDown, present}, {"Y +", Command::RigFitYUp, present},
+                      {"Z −", Command::RigFitZDown, present}, {"Z +", Command::RigFitZUp, present},
+                      {rest ? "Place bone head" : "Place landmark", Command::RigFitPlace, true},
+                      {"Remove landmark", Command::RigFitRemove, !rest && present}}};
+  }
+}
+
 CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
   const float away = owner == 0 ? -.05f : .05f;
   return {frame.hands[owner].tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
@@ -684,6 +766,12 @@ void Document::close_spatial_workspace_locked() {
   state_.workspace_resume.reset();
   if (!state_.workspace) return;
   if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
+  if (state_.workspace->page == spatial_workspace::Page::RigFit && state_.rig_fit &&
+      state_.rig_fit->object == state_.workspace->fit.target &&
+      state_.rig_fit->generation == state_.workspace->fit.generation) {
+    state_.rig_fit.reset();
+    contact_rearmed_ = {};
+  }
   state_.workspace.reset();
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
@@ -782,8 +870,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
-       (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()));
-  if (view && (view->draft != spatial_workspace_draft_locked() || (!mounted_asset_update && !spatial_workspace_ready_locked()) ||
+       (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
+       (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()));
+  const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
+  if (view && (view->draft != spatial_workspace_draft_locked() ||
+      (!mounted_fit && !mounted_asset_update && !spatial_workspace_ready_locked()) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
@@ -823,6 +914,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto &hand = frame.hands[driver];
   const bool dismiss = !opening && hand.joystick && !state_.hands[driver].joystick;
   view->panel = spatial_workspace_panel(frame, driver);
+  if (mounted_fit && state_.rig_fit->placing && (!dismiss || state_.rig_fit->owner == driver + 1))
+    return process_rig_fit_spatial_locked(frame);
   int action = -1;
   size_t pointer_owner = 0;
   std::optional<size_t> face_pointer;
@@ -909,6 +1002,26 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           tray.rows[press.row].object == press.reference && tray.rows[press.row].enabled) {
         Transaction transaction(*this);
         state_.skin_options.reference = press.reference;
+        publish_locked(false, false);
+        transaction.commit(false);
+      }
+    }
+  }
+  else if (view->fit.press) {
+    auto &tray = view->fit;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !mounted_fit ||
+        press.settings != tray.settings || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      if (view->hover[press.pointer] == fit_first_row + int(press.row) && press.row < tray.count &&
+          tray.rows[press.row].object == press.entry) {
+        auto next = std::make_shared<RigFitView>(*state_.rig_fit);
+        if (next->settings) next->parameter = press.entry;
+        else next->role = press.entry;
+        Transaction transaction(*this);
+        state_.rig_fit = std::move(next);
         publish_locked(false, false);
         transaction.commit(false);
       }
@@ -1006,6 +1119,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->skin.back = view->page;
     view->skin.batch = false;
     view->page = Page::Skin;
+  } else if (action == fit_entry_hit) {
+    view->fit = {};
+    view->fit.target = scene_.active().id;
+    view->fit.generation = state_.generation;
+    view->fit.back = view->page;
+    view->page = Page::RigFit;
+    begin_rig_fit_locked();
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
@@ -1108,6 +1228,42 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto row = size_t(action - skin_first_row);
         skin.press = SkinSourcePress{spatial_workspace_source_locked(), skin.target, skin.rows[row].object,
                                     pointer_owner, row, skin.method};
+      }
+      break;
+    }
+    case Page::RigFit: {
+      auto &fit = view->fit;
+      if (fit.busy) {
+        if (const auto work = fit.work.lock(); work && work == asset_work_.load()) {
+          if (action == fit_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+          if (action == fit_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        }
+      } else if (action == fit_back_hit || (action == fit_apply_hit && fit.finished)) {
+        const auto page = action == fit_apply_hit ? Page::Joints : fit.back;
+        view->page = page;
+        if (page == Page::Joints) {
+          if (action == fit_apply_hit || view->object_nodes.object != fit.target) {
+            view->object_nodes = {};
+            view->object_nodes.object = fit.target;
+          }
+          view->graph.selected = NodeKey{fit.target, false};
+        }
+        if (!fit.finished) rig_fit_command_locked(SpatialCommand::RigFitCancel);
+      } else if (action == fit_save_hit && fit.finished) command = SpatialCommand::Save;
+      else if (action == fit_apply_hit && fit.can_apply) {
+        accept_rig_fit_locked();
+        view->fit.work = asset_work_.load();
+      } else if (action == fit_mode_hit && mounted_fit) {
+        fit.page = (fit.settings ? state_.rig_fit->role : state_.rig_fit->parameter) / asset_source_page_size;
+        rig_fit_command_locked(SpatialCommand::RigFitOptions);
+      } else if (slot < fit.controls.size() && fit.controls[slot].enabled) {
+        rig_fit_command_locked(std::get<SpatialCommand>(fit.controls[slot].action), uint32_t(pointer_owner + 1));
+      } else if (action == fit_previous_hit) --fit.page;
+      else if (action == fit_next_hit) ++fit.page;
+      else if (action >= fit_first_row && size_t(action - fit_first_row) < fit.count) {
+        const auto row = size_t(action - fit_first_row);
+        fit.press = RigFitPress{spatial_workspace_source_locked(), pointer_owner, row,
+                               size_t(fit.rows[row].object), fit.settings};
       }
       break;
     }

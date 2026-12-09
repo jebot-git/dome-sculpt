@@ -31,10 +31,11 @@ joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
 skin_tray = mode == 'skin-tray'
+rig_fit_tray = mode == 'rig-fit-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -53,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray):
+        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -105,6 +106,17 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif rig_fit_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        assert not source['fitted'] and saved['fitted'] and saved['bound']
+        before, after = (document['scene']['objects'][0] for document in (source, saved))
+        a, b = before['deformation'], after['deformation']
+        assert a['morphs'] == b['morphs'] and a['morph_weights'] == b['morph_weights']
+        points = b['landmarks']['points']
+        assert all(abs(actual - wanted) < 1e-5 for actual, wanted in zip(points['hips'], (.01, 1, 0), strict=True))
+        assert all(points[name] == point for name, point in a['landmarks']['points'].items() if name != 'hips')
+        after['deformation'] = a
+        assert before == after, 'Fitting may only change the recipient deformation'
     elif skin_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -282,6 +294,7 @@ samples = {
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
+    'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

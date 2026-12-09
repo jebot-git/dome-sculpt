@@ -186,7 +186,7 @@ void SpatialPalette::raster(const EditorState &s) {
       if (!s.error.empty() || (ran_job && !s.message.empty()))
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
-    if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints) ? 100 : shape_switch ? 82 :
+    if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch ||
          view.page == Page::Bake ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
@@ -195,6 +195,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Materials ? "Materials" :
          view.page == Page::Bake ? "Bake surface" :
          view.page == Page::Skin ? "Skin binding" :
+         view.page == Page::RigFit ? "Rig fitting" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -232,10 +233,9 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
       else text(320*unit_, 554*unit_, view.draft_status, fg);
       if (view.bake.available) tile(slot(6), "Bake surface", hovered(bake_entry_hit));
-      if (view.skin.available) {
-        tile(function_skin_tile, "Bind / transfer skin", hovered(skin_entry_hit));
-        return;
-      }
+      if (view.fit.available) tile(function_fit_tile, "Fit rig", hovered(fit_entry_hit));
+      if (view.skin.available) tile(function_skin_tile, "Bind / transfer skin", hovered(skin_entry_hit));
+      if (view.fit.available || view.skin.available) return;
       break;
     case Page::Bake: {
       const auto &bake = view.bake;
@@ -278,6 +278,38 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(asset_tray_control_tile(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
       asset_notice(skin.work);
+      return;
+    }
+    case Page::RigFit: {
+      const auto &fit = view.fit;
+      text(300*unit_, 100*unit_, fit.name, fg, 560*unit_);
+      if (fit.busy) {
+        asset_progress(fit_cancel_work_hit, fit_save_hit);
+        return;
+      }
+      if (fit.placing) {
+        text(320*unit_, 257*unit_, fit.summary, fg, 580*unit_);
+        text(320*unit_, 313*unit_, "Place with grip position and trigger", fg);
+        text(320*unit_, 365*unit_, "Stick click cancels placement", fg);
+        return;
+      }
+      tile(fit_back_tile, fit.finished ? "Back" : "Cancel fitting", hovered(fit_back_hit));
+      if (fit.finished) {
+        text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
+        tile(asset_tray_save_tile, "Save", hovered(fit_save_hit), !fit.can_save);
+        tile(fit_apply_tile, "Rig joints", hovered(fit_apply_hit));
+        return;
+      }
+      tile(fit_mode_tile, fit.settings ? "Markers" : "Fitting options", hovered(fit_mode_hit));
+      text(320*unit_, 223*unit_, fit.summary, fg, 580*unit_);
+      text(320*unit_, 267*unit_, fit.progress, fg, 580*unit_);
+      asset_sources(fit, fit_first_row, fit_previous_hit, fit_next_hit);
+      for (size_t i = 0; i < fit.controls.size(); ++i) {
+        const auto &control = fit.controls[i];
+        if (control.label) tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
+      }
+      tile(fit_apply_tile, fit.apply, hovered(fit_apply_hit), !fit.can_apply);
+      if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
       return;
     }
     case Page::Projection: {
@@ -535,6 +567,8 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool material_bake = materials && nodes.editable && view.bake.available;
       if (material_bake) tile(material_bake_tile, "Bake surface", hovered(bake_entry_hit));
       if (joints) {
+        if (nodes.editable && view.fit.available)
+          tile(joint_fit_tile, "Fit rest", hovered(fit_entry_hit));
         if (nodes.editable && view.skin.available)
           tile(joint_skin_tile, "Bind / transfer", hovered(skin_entry_hit));
         if (nodes.joints.parent >= 0)
@@ -1367,6 +1401,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += view.bake.available ? ":bake-available" : ":bake-unavailable";
     if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Joints)
       signature += view.skin.available ? ":skin-available" : ":skin-unavailable";
+    if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Joints)
+      signature += view.fit.available ? ":fit-available" : ":fit-unavailable";
     if (view.page == spatial_workspace::Page::Bake) {
       const auto &bake = view.bake;
       signature += ":bake:" + bake.recipient + ":" + bake.sources + ":" + bake.cage + ":" +
@@ -1395,6 +1431,22 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       }
       for (const auto &control : skin.controls)
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
+    }
+    if (view.page == spatial_workspace::Page::RigFit) {
+      const auto &fit = view.fit;
+      signature += ":fit:" + fit.name + ":" + fit.summary + ":" + fit.progress + ":" + fit.apply + ":" +
+          std::to_string(fit.settings) + std::to_string(fit.placing) + std::to_string(fit.busy) +
+          std::to_string(fit.finished) + std::to_string(fit.can_apply) + std::to_string(fit.can_save) + ":" +
+          std::to_string(fit.page) + ":" + std::to_string(fit.pages) + ":" +
+          std::to_string(fit.press ? int(fit.press->row) : -1) + ":" +
+          std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(s.can_save_after_asset) + ":" + s.message + ":" + s.error;
+      for (size_t i = 0; i < fit.count; ++i) {
+        const auto &row = fit.rows[i];
+        signature += ":" + row.name + ":" + std::to_string(row.selected);
+      }
+      for (const auto &control : fit.controls)
+        if (control.label) signature += ":" + std::to_string(control.enabled) + control.label;
     }
     if (view.page == spatial_workspace::Page::History) {
       const auto &history = view.history;

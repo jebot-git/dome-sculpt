@@ -106,6 +106,18 @@ progress, cancellation and ordered Save during work. An accepted rig opens
 directly in the joint graph. Back returns to the originating joint branch.
 [Skin tray evidence](validation/spatial-skin-tray-20261209.json)
 
+**Functions → Fit rig** opens the active mesh's fitting tray. The named cards
+select landmarks on an unrigged mesh and bone heads on an existing rig.
+**Rig joints → Fit rest** opens the same tray for rest editing. Both hands
+can select cards. The controller that chooses **Place** owns the tracked
+placement until trigger release. Stick click cancels the gesture and restores
+the previous marker. Direct world-axis adjustments use the configured step.
+The options pages expose the existing binding, body-frame and rest settings.
+Apply is available when required landmarks are placed and affected linked
+parts are editable. A completed fit opens directly in Rig Joints or can be
+saved from the tray. Apply uses the native worker and ordinary document history.
+[Rig fitting tray evidence](validation/spatial-rig-fit-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

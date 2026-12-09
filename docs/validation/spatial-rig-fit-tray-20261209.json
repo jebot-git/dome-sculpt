@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-09",
+  "baseline": "cc07fcad19d1f3d9f703c2a49e1fca9ea550e183",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-rig-fit-tray",
+    "checks": 22,
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Choose a named landmark on a later page, reject off-card release, adjust the world step, and restore the same marker page. Removing a required marker disables Apply. Controller placement uses the reflected and sheared mesh transform. Cancelling placement restores the prior marker. New and rest fitting preserve paint and morphs, retain the first rig source on rest edits, and make separate undoable changes. Save, joint graph navigation, stale result dismissal on Undo, and tray controller tracking loss are covered.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 22,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-rig-fit.cpp",
+        "src/document-workspace.cpp",
+        "tests/rig-fit-controller.cpp"
+      ],
+      "leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-rig-fit-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 8,
+    "coverage": "Open Fit from Functions, select a named fitting option and return to markers, place the hips marker directly with the controller, apply fitting and binding, save the exact fitted mesh, and open the joint graph.",
+    "cross_device_saved_project_sha256": "d6508ef284c3052eb768d11d9af873cdab5a2b9efa2258279454cf233286320f"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 26,
+    "native": 19,
+    "synthetic_openxr": 7,
+    "coverage": "Workspace, scene history, tools, texture sets, topology, layers, shape keys, joints, materials, UV return, skin and Bake trays, node transforms and navigation, new and rest fitting from the mounted tray, and the original fitting controller path."
+  },
+  "remaining": [
+    "Physical headset fitting ergonomics and controller tracking",
+    "Representative multi-part humanoid fitting workloads through the mounted path",
+    "Positive ROCm and CUDA device qualification"
+  ]
+}

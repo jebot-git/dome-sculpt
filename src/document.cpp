@@ -1047,6 +1047,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
     if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
+    update_spatial_rig_fit_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {
@@ -4713,6 +4714,9 @@ void Document::file_loop() {
           }
           if(job->work&&job->work->morph_target.load()!=UINT32_MAX)state_.morph_target=job->work->morph_target.load();
           state_.error.clear();state_.message=job->operation_label+" complete";
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
+              job->work && state_.workspace->fit.work.lock() == job->work)
+            state_.workspace->fit.finished = true;
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
           publish_locked(changed,false);transaction.commit();asset_work_.store({});
           if (resume_workspace) advance_spatial_workspace_resume_locked();

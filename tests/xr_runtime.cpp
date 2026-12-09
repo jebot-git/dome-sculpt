@@ -299,6 +299,7 @@ bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
 bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
+bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
       (projection_tray_fixture() && step == 65) ||
@@ -308,6 +309,7 @@ bool workspace_open_at(unsigned step) {
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53);
 }
 std::optional<XrVector3f> workspace_surface_point() {
+  if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
   if (joint_nodes_fixture() && frame >= 40 && frame <= 42) return XrVector3f{-.073f, 1.403f, -.846f};
   if (shape_nodes_fixture() && frame >= 31 && frame <= 33) return XrVector3f{-.073f, 1.403f, -.47f};
   if (texture_set_tray_fixture() && frame == 19) return XrVector3f{.03f, 1.45f, -.75f};
@@ -319,6 +321,19 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (rig_fit_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.308f, .22f}};           // Functions
+    case 16: return {{.18f, .951f}};           // Fit rig
+    case 19: case 26: return {{.435f, .075f}}; // Options and back to landmarks
+    case 22: case 23: return {{.50f, .496f}};  // Select Bind weights
+    case 29: return {{.623f, .820f}};          // Arm tracked placement
+    case 38: return {{.50f, .927f}};           // Fit and bind
+    case 52: return {{.74f, .775f}};           // Save accepted result
+    case 57: return {{.50f, .927f}};           // Rig joints
+    default: return {};
+    }
+  }
   if (skin_tray_fixture()) {
     switch (frame) {
     case 12: return {{.308f, .22f}};           // Functions
@@ -819,7 +834,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         sculpt_tools_fixture() || paint_tools_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
-        material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() ||
+        material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -1103,6 +1118,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
+      : rig_fit_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 31 ||
+        frame == 45 || frame == 59
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
@@ -1833,7 +1851,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
-        (skin_tray_fixture() && frame == 26);
+        (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||

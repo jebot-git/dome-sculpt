@@ -4929,3 +4929,10 @@ graph. Its settings use the native parameter editors. A transfer preserves
 accepted geometry, paint and the donor rig. The native worker publishes a
 batch bind as one document edit.
 [Skin tray evidence](validation/spatial-skin-tray-20261209.json)
+
+The mounted Rig Fit tray provides named landmark and bone-head selection,
+tracked placement, world-space adjustment and fitting settings. It opens
+from Functions or the active joint graph. The native worker fits a new
+humanoid rig or edits the existing rest skeleton while retaining paint and
+morphs. Acceptance enters document history and supports ordered Save.
+[Rig fitting tray evidence](validation/spatial-rig-fit-tray-20261209.json)

@@ -2624,6 +2624,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-spatial-bake-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-bake-tray-xr bake-tray)
   set_tests_properties(spatial-bake-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-rig-fit-controller-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-rig-fit-tray-xr rig-fit-tray)
+  set_tests_properties(spatial-rig-fit-tray-openxr PROPERTIES TIMEOUT 120)
 endif()
 
 if(BUILD_TESTING)
@@ -3120,7 +3125,8 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-rig-fit-controller-test tests/rig-fit-controller.cpp)
   target_link_libraries(dome-sculpt-rig-fit-controller-test PRIVATE dome-sculpt-core)
   add_test(NAME rig-fit-controller COMMAND dome-sculpt-rig-fit-controller-test)
-  set_tests_properties(rig-fit-controller PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-rig-fit-tray COMMAND dome-sculpt-rig-fit-controller-test --tray)
+  set_tests_properties(rig-fit-controller spatial-rig-fit-tray PROPERTIES TIMEOUT 120)
 endif()
 
 if(BUILD_TESTING)

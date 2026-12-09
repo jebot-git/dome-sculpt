@@ -10,7 +10,7 @@
 namespace dome { struct AssetWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -242,6 +242,25 @@ struct SkinTray {
   std::weak_ptr<const AssetWork> work;
 };
 
+struct RigFitPress {
+  std::array<uint64_t, 4> source;
+  size_t pointer, row, entry;
+  bool settings;
+};
+struct RigFitTray {
+  uint64_t target = 0, generation = 0;
+  Page back = Page::Functions;
+  size_t page = 0, pages = 1, count = 0;
+  bool available = false, settings = false, placing = false, busy = false, finished = false;
+  bool can_apply = false, can_save = false;
+  std::string name, summary, progress, apply;
+  std::array<AssetSourceRow, asset_source_page_size> rows{};
+  std::array<ToolControl, 8> controls{};
+  std::optional<RigFitPress> press;
+  std::optional<std::array<uint64_t, 4>> result_source;
+  std::weak_ptr<const AssetWork> work;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -257,6 +276,7 @@ struct View {
   TextureSetTray texture_sets;
   BakeTray bake;
   SkinTray skin;
+  RigFitTray fit;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -312,6 +332,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
+  if (view.page == Page::RigFit) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
@@ -320,7 +341,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
                      materials_tab_hit = joints_tab_hit + 1, bake_entry_hit = materials_tab_hit + 1,
-                     skin_entry_hit = bake_entry_hit + 1, first_slot = skin_entry_hit + 1;
+                     skin_entry_hit = bake_entry_hit + 1, fit_entry_hit = skin_entry_hit + 1,
+                     first_slot = fit_entry_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -419,6 +441,15 @@ inline constexpr int skin_first_method = first_slot + 8, skin_back_hit = skin_fi
                      skin_joints_hit = skin_back_hit + 1, skin_back_page = skin_joints_hit + 1,
                      skin_next_page = skin_back_page + 1, skin_cancel_hit = skin_next_page + 1,
                      skin_save_hit = skin_cancel_hit + 1, skin_first_row = skin_save_hit + 1;
+inline constexpr Tile function_fit_tile{.03f, .919f, .30f, .065f};
+inline constexpr Tile joint_fit_tile{.23f, .03f, .16f, .09f};
+inline constexpr Tile fit_mode_tile{.32f, .03f, .23f, .09f};
+inline constexpr Tile fit_back_tile{.57f, .03f, .23f, .09f};
+inline constexpr Tile fit_apply_tile{.35f, .887f, .30f, .079f};
+inline constexpr int fit_mode_hit = first_slot + 8, fit_back_hit = fit_mode_hit + 1,
+                     fit_apply_hit = fit_back_hit + 1, fit_previous_hit = fit_apply_hit + 1,
+                     fit_next_hit = fit_previous_hit + 1, fit_cancel_work_hit = fit_next_hit + 1,
+                     fit_save_hit = fit_cancel_work_hit + 1, fit_first_row = fit_save_hit + 1;
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -489,6 +520,7 @@ inline size_t action_count(const View &view) {
   case Page::Materials: return view.object_nodes.control_count;
   case Page::Bake: return 0;
   case Page::Skin: return 0;
+  case Page::RigFit: return 0;
   }
   return 0;
 }
@@ -508,6 +540,8 @@ inline int hit(const View &view, float u, float v) {
       (page == Page::Materials && view.object_nodes.editable && material_bake_tile.contains(u, v)))) return bake_entry_hit;
   if (view.skin.available && ((page == Page::Functions && function_skin_tile.contains(u, v)) ||
       (page == Page::Joints && view.object_nodes.editable && joint_skin_tile.contains(u, v)))) return skin_entry_hit;
+  if (view.fit.available && ((page == Page::Functions && function_fit_tile.contains(u, v)) ||
+      (page == Page::Joints && view.object_nodes.editable && joint_fit_tile.contains(u, v)))) return fit_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Bake) {
@@ -546,6 +580,26 @@ inline int hit(const View &view, float u, float v) {
       if (skin.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
     if (skin.page && projection_page_tile(false).contains(u, v)) return skin_back_page;
     if (skin.page + 1 < skin.pages && projection_page_tile(true).contains(u, v)) return skin_next_page;
+    return -1;
+  }
+  if (page == Page::RigFit) {
+    const auto &fit = view.fit;
+    if (fit.placing) return -1;
+    if (fit.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return fit_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return fit_save_hit;
+      return -1;
+    }
+    if (fit_back_tile.contains(u, v)) return fit_back_hit;
+    if (fit_apply_tile.contains(u, v) && (fit.can_apply || fit.finished)) return fit_apply_hit;
+    if (fit.finished) return fit.can_save && asset_tray_save_tile.contains(u, v) ? fit_save_hit : -1;
+    if (fit_mode_tile.contains(u, v)) return fit_mode_hit;
+    for (size_t i = 0; i < fit.count; ++i)
+      if (asset_source_tile(i).contains(u, v)) return fit_first_row + int(i);
+    for (size_t i = 0; i < fit.controls.size(); ++i)
+      if (fit.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
+    if (fit.page && projection_page_tile(false).contains(u, v)) return fit_previous_hit;
+    if (fit.page + 1 < fit.pages && projection_page_tile(true).contains(u, v)) return fit_next_hit;
     return -1;
   }
   if (page == Page::Nodes) {
