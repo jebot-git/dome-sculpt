@@ -107,6 +107,17 @@ derived shell. Reopen the trays and choose Nodes to inspect the result.
 Document History records the scene and selection as one Plane cut edit.
 [Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
 
+**Functions → Sculpt detail** and **Sculpt layers → Detail** open the
+procedural detail tray on the active sculpt object. Pattern, face, grid,
+coverage, depth and seed use the shared controls. A confirmed value returns
+to the tray for the same source. **Next seed** changes the staged seed
+without editing the scene. Release over **Apply detail** to create a new
+sculpt layer using the selected GPU. The tray offers cancellation and
+ordered Save during work. **Sculpt layers** opens on the generated layer.
+The source layers and masks stay editable, and document History records
+the operation as one Sculpt detail edit.
+[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json)
+
 **Tools → Image projection** opens a mounted projection tray on editable
 painted meshes. Folder and PNG rows are directly selectable across pages.
 The tray provides image and stencil modes, the guide and projection

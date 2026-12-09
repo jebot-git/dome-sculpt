@@ -775,6 +775,9 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-procedural-document-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-procedural-document-test PRIVATE -Wl,--wrap=fsync)
   add_test(NAME procedural-document COMMAND dome-sculpt-procedural-document-test)
+  add_test(NAME spatial-detail-tray COMMAND dome-sculpt-procedural-document-test
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-detail-tray --mounted)
+  set_tests_properties(spatial-detail-tray PROPERTIES TIMEOUT 120)
   add_executable(dome-sculpt-import-admission-test tests/import-admission.cpp)
   target_link_libraries(dome-sculpt-import-admission-test PRIVATE dome-sculpt-core)
   add_test(NAME import-admission-atomicity COMMAND dome-sculpt-import-admission-test)
@@ -2671,6 +2674,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt-cut-authoring-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-cut-tray-xr cut-tray
     $<TARGET_FILE:dome-sculpt-cut-color-test>)
   set_tests_properties(spatial-cut-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-detail-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-procedural-document-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-detail-tray-xr detail-tray)
+  set_tests_properties(spatial-detail-tray-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

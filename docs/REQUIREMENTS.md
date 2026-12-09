@@ -4864,6 +4864,14 @@ editable. Ordered Save follows the accepted cut. The result retains the
 original source and selects the derived shell for further work in Nodes.
 [Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
 
+The mounted Functions and sculpt-layer node trays expose the native
+procedural detail tool. A source-scoped draft stages the projection face,
+pattern, grid, coverage, world depth and seed. A guarded Apply generates a
+new sculpt layer through the selected GPU backend. Cancellation leaves the
+original sculpt intact, ordered Save follows the accepted result, and the
+layer graph exposes the generated layer for ordinary edits.
+[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

@@ -1092,6 +1092,7 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
     update_spatial_rig_fit_locked();
     if (state_.workspace) {
       update_spatial_remesh_locked();
+      update_spatial_procedural_locked();
       update_spatial_files_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
@@ -3152,14 +3153,24 @@ void Document::finish_control_locked(bool accept) {
   if(procedural_parameter(state_.controls.parameter)) {
     const auto c=state_.controls;
     if(accept) {
-      auto options=state_.procedural_options;
+      auto &resume = state_.workspace_resume;
+      const bool mounted = resume && resume->view->page == spatial_workspace::Page::Procedural;
+      if (mounted && (!spatial_workspace_resume_target_locked() || resume->parameter != c.parameter ||
+          resume->source != spatial_workspace_source_locked()))
+        throw std::logic_error("Sculpt detail source changed");
+      auto options = mounted ? resume->view->procedural.options : state_.procedural_options;
       if(c.parameter==VrParameter::ProceduralPattern)options.pattern=ProceduralSculptOptions::Pattern(unsigned(std::lround(c.value[0])));
       else if(c.parameter==VrParameter::ProceduralFace){auto face=unsigned(std::lround(c.value[0]));options.axis=face/2;options.reverse=(face%2)!=0;}
       else if(c.parameter==VrParameter::ProceduralGrid){options.rows=unsigned(std::lround(c.value[0]));options.columns=unsigned(std::lround(c.value[1]));}
       else if(c.parameter==VrParameter::ProceduralCoverage){options.density=c.value[0];options.gap=c.value[1]*.9f;options.rounding=c.value[2];}
       else if(c.parameter==VrParameter::ProceduralDepth)options.depth=std::clamp(float(double(c.value[0])/(double(scene_.world_transform(control_object_).scale)*1000)),.00001f,10.f);
       else options.seed=uint32_t(std::lround(c.value[0]));
-      options.validate();state_.procedural_options=std::move(options);
+      options.validate();
+      if (mounted) {
+        auto view = std::make_shared<spatial_workspace::View>(*resume->view);
+        view->procedural.options = std::move(options);
+        resume->view = std::move(view);
+      } else state_.procedural_options = std::move(options);
     }
     control_before_.reset();control_changed_=false;state_.controls={};return;
   }
@@ -3332,7 +3343,7 @@ void Document::finish_control_locked(bool accept) {
   publish_locked(changed,false);transaction.commit();
 }
 
-void Document::control_event_locked(VrControlEvent event) {
+void Document::control_event_locked(VrControlEvent event, const ProceduralSculptOptions *mounted_detail) {
   if(event.type==VrControlEventType::Begin&&event.parameter==VrParameter::ShapeMirror){
     finish_control_locked(false);
     if(!parameter_enabled_locked(event.parameter))throw std::logic_error("Choose an editable shapekey before mirroring");
@@ -3360,6 +3371,7 @@ void Document::control_event_locked(VrControlEvent event) {
     auto &c = state_.controls;
     c = {};
     c.parameter = event.parameter;
+    const auto &detail_options = mounted_detail ? *mounted_detail : state_.procedural_options;
     if (auto brush = brush_control_locked(event.parameter); brush.parameter != VrParameter::None) {
       c = std::move(brush);
       state_.message.clear();
@@ -3403,22 +3415,22 @@ void Document::control_event_locked(VrControlEvent event) {
     case VrParameter::CutCapColor:
       control_cut_settings_=cut_settings_;c.title="Cut cap RGBA";c.components=4;c.value=cut_settings_.cap_material.color;break;
     case VrParameter::ProceduralPattern:
-      c.title="Detail: panels / recesses / mixed";c.maximum=2;c.value[0]=unsigned(state_.procedural_options.pattern);break;
+      c.title="Detail: panels / recesses / mixed";c.maximum=2;c.value[0]=unsigned(detail_options.pattern);break;
     case VrParameter::ProceduralFace:
-      c.title="Object-local projection face";c.maximum=5;c.value[0]=state_.procedural_options.axis*2+state_.procedural_options.reverse;break;
+      c.title="Object-local projection face";c.maximum=5;c.value[0]=detail_options.axis*2+detail_options.reverse;break;
     case VrParameter::ProceduralGrid:
       c.title="Detail grid: rows / columns";c.minimum=1;c.maximum=32;c.components=2;
-      c.value={float(state_.procedural_options.rows),float(state_.procedural_options.columns),0,0};break;
+      c.value={float(detail_options.rows),float(detail_options.columns),0,0};break;
     case VrParameter::ProceduralCoverage:
       c.title="Density / gap / rounding";c.components=3;
-      c.value={state_.procedural_options.density,state_.procedural_options.gap/.9f,state_.procedural_options.rounding,0};break;
+      c.value={detail_options.density,detail_options.gap/.9f,detail_options.rounding,0};break;
     case VrParameter::ProceduralDepth: {
       const double factor=double(scene_.world_transform(o.id).scale)*1000;
       c.title="Detail depth (world mm)";c.minimum=float(.00001*factor);c.maximum=float(10*factor);c.logarithmic=true;
-      c.value[0]=float(state_.procedural_options.depth*factor);break;
+      c.value[0]=float(detail_options.depth*factor);break;
     }
     case VrParameter::ProceduralSeed:
-      c.title="Detail random seed";c.maximum=65535;c.value[0]=float(state_.procedural_options.seed&65535);break;
+      c.title="Detail random seed";c.maximum=65535;c.value[0]=float(detail_options.seed&65535);break;
     case VrParameter::SculptResolution:
       control_resolution_voxel_=volume().voxel_size();
       c = remesh_control_locked(event.parameter);
@@ -4837,6 +4849,9 @@ void Document::file_loop() {
             state_.workspace->remesh.result = scene_.active().id;
             state_.workspace->remesh.source = {};
           }
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Procedural &&
+              job->work && state_.workspace->procedural.work.lock() == job->work)
+            state_.workspace->procedural.rebase = true;
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;

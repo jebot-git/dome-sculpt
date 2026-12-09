@@ -216,7 +216,8 @@ void SpatialPalette::raster(const EditorState &s) {
     if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
-         view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
+         view.page == Page::Procedural ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -225,6 +226,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Skin ? "Skin binding" :
          view.page == Page::RigFit ? "Rig fitting" :
          view.page == Page::Remesh ? "Remesh" :
+         view.page == Page::Procedural ? "Sculpt detail" :
          view.page == Page::Files ? "Files" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
@@ -246,6 +248,7 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
            ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
            (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
+           (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
            (object_nodes_page(view.page) && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
@@ -324,8 +327,11 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(function_slot(view, i), control.label,
              hovered(id) || (view.cut_press && view.cut_press->hit == id), !control.enabled);
       }
-      if (view.draft.kind == Draft::None)
-        text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+      if (view.draft.kind == Draft::None) {
+        if (view.procedural.available)
+          tile(function_procedural_tile, "Sculpt detail", hovered(procedural_entry_hit));
+        else text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+      }
       else text(320*unit_, 554*unit_, view.draft_status, fg);
       if (view.bake.available) tile(slot(6), "Bake surface", hovered(bake_entry_hit));
       if (view.fit.available) tile(function_fit_tile, "Fit rig", hovered(fit_entry_hit));
@@ -335,6 +341,37 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.cut_available) tile(function_cut_tile, "Plane cut", hovered(cut_entry_hit));
       if (view.fit.available || view.skin.available || view.files.available || view.creator.available) return;
       break;
+    case Page::Procedural: {
+      const auto &tray = view.procedural;
+      const auto source = std::ranges::find(s.objects, tray.object, &ObjectInfo::id);
+      if (source != s.objects.end()) text(320*unit_, 201*unit_, source->name, fg, 574*unit_);
+      if (tray.busy) {
+        asset_progress(procedural_cancel_work_hit, procedural_save_hit);
+        return;
+      }
+      tile(asset_tray_back_tile, tray.back == Page::Layers ? "Sculpt layers" : "Functions",
+           hovered(procedural_back_hit));
+      const auto &options = tray.options;
+      constexpr std::array patterns{"Panels", "Recesses", "Mixed"};
+      constexpr std::array faces{"+X", "−X", "+Y", "−Y", "+Z", "−Z"};
+      char depth[64];
+      std::snprintf(depth, sizeof(depth), "Depth %.4g mm", tray.depth_mm);
+      const std::array<std::string, procedural_controls.size()> labels{
+          patterns[size_t(options.pattern)], std::string("Face ") + faces[options.axis * 2 + options.reverse],
+          std::to_string(options.rows) + " × " + std::to_string(options.columns) + " grid",
+          "Coverage " + std::to_string(int(std::lround(options.density * 100))) + "%",
+          depth, "Seed " + std::to_string(options.seed)};
+      for (size_t i = 0; i < labels.size(); ++i)
+        tile(tool_slot(i), labels[i], hovered(first_slot + int(i)), !tray.available);
+      tile(tool_slot(labels.size()), "Next seed", hovered(procedural_next_seed_hit), !tray.available);
+      tile(procedural_apply_tile, "Apply detail", hovered(procedural_apply_hit) || tray.applying.has_value(),
+           !tray.can_apply);
+      if (tray.back != Page::Layers)
+        tile(procedural_layers_tile, "Sculpt layers", hovered(procedural_layers_hit));
+      tile(procedural_save_tile, "Save project", hovered(procedural_save_hit));
+      asset_notice(tray.work);
+      return;
+    }
     case Page::Remesh: {
       const auto &tray = view.remesh;
       text(320*unit_, 197*unit_, tray.object, fg, 574*unit_);
@@ -870,6 +907,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (shapes && !nodes.count) text(320*unit_, 348*unit_, "No shape keys", fg);
       if (materials || (view.page == Page::Layers && nodes.paint))
         tile(material_layers_tile, materials ? "Paint layers" : "Materials", hovered(material_layers), nodes.busy);
+      if (view.page == Page::Layers && view.procedural.available)
+        tile(layer_procedural_tile, "Detail", hovered(procedural_entry_hit));
       if (materials && nodes.can_edit_faces)
         tile(material_faces_tile, "Edit faces", hovered(material_faces), nodes.busy);
       const bool material_bake = materials && nodes.editable && view.bake.available;
@@ -1705,6 +1744,18 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         const auto &control = view.function_controls[i];
         signature += ":" + std::to_string(control.enabled) + control.label;
       }
+    }
+    if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Layers)
+      signature += view.procedural.available ? ":detail-available" : ":detail-unavailable";
+    if (view.page == spatial_workspace::Page::Procedural) {
+      const auto &tray = view.procedural;
+      const auto &options = tray.options;
+      signature += ":detail:" + std::to_string(tray.object) + ":" + std::to_string(int(tray.back)) + ":" +
+          std::to_string(int(options.pattern)) + ":" + std::to_string(options.axis) + std::to_string(options.reverse) + ":" +
+          std::to_string(options.rows) + ":" + std::to_string(options.columns) + ":" + std::to_string(options.density) + ":" +
+          std::to_string(tray.depth_mm) + ":" + std::to_string(options.seed) + ":" +
+          std::to_string(tray.available) + std::to_string(tray.busy) + std::to_string(tray.can_apply) +
+          std::to_string(tray.applying.has_value()) + std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
     }
     if (view.page == spatial_workspace::Page::Selection) {
       const auto &tray = view.selection_tray;

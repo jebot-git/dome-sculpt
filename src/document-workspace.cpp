@@ -342,6 +342,44 @@ void Document::apply_spatial_remesh_locked() {
   }
 }
 
+void Document::update_spatial_procedural_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  auto &tray = view.procedural;
+  if (view.page != Page::Functions && view.page != Page::Layers && view.page != Page::Procedural) {
+    tray.available = false;
+    return;
+  }
+  const auto &object = scene_.active();
+  tray.available = view.draft.kind == Draft::None && spatial_workspace_ready_locked() &&
+      command_enabled_locked(SpatialCommand::ProceduralApply) && !volume().voxels().empty() &&
+      (view.page != Page::Layers || (view.object_nodes.editable && view.object_nodes.object == object.id));
+  if (view.page != Page::Procedural) return;
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load();
+  if (tray.busy) return;
+  const auto source = spatial_workspace_source_locked();
+  if (tray.rebase && tray.object == object.id && tray.source[0] == source[0] && tray.source[3] == source[3])
+    tray.source = source;
+  tray.rebase = false;
+  if (tray.source != source) {
+    tray = {};
+    view.page = Page::Functions;
+    return;
+  }
+  if (tray.available) tray.depth_mm = double(scene_.world_transform(object.id).scale) * tray.options.depth * 1000;
+  tray.can_apply = tray.available && tray.options.density > 0;
+}
+
+void Document::apply_spatial_procedural_locked() {
+  auto &tray = state_.workspace->procedural;
+  if (!tray.can_apply || tray.source != spatial_workspace_source_locked() || tray.object != scene_.active().id)
+    return;
+  auto work = std::make_shared<AssetWork>();
+  tray.work = work;
+  queue_procedural_locked(tray.options, {tray.source[0], tray.source[1], tray.object, tray.source[3]}, work);
+}
+
 void Document::update_spatial_selection_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
@@ -1276,7 +1314,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       !tracked_controller(frame.hands[resume->pointer]) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
     const bool avatar_editor = resume->avatar_editor;
+    const bool procedural = resume->view->page == Page::Procedural;
     close_spatial_workspace_locked();
+    if (procedural && control_before_ && procedural_parameter(state_.controls.parameter)) {
+      finish_control_locked(false);
+      input_.cancel();
+      state_.workspace_release = true;
+      state_.hands = frame.hands;
+      publish_locked(false, false);
+      return true;
+    }
     if (avatar_editor && (state_.vrm_authoring() || state_.expressions)) {
       state_.workspace_release = true;
       state_.hands = frame.hands;
@@ -1337,6 +1384,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
@@ -1470,6 +1518,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->procedural.applying) {
+    auto &tray = view->procedural;
+    const auto pointer = *tray.applying;
+    if (!tracked_aim(pointer) || view->page != Page::Procedural || !tray.can_apply ||
+        tray.source != spatial_workspace_source_locked()) tray.applying.reset();
+    else if (frame.hands[pointer].tracked.trigger <= .25f) {
+      tray.applying.reset();
+      if (view->hover[pointer] == procedural_apply_hit) apply_spatial_procedural_locked();
+    }
+  }
   else if (view->remesh.press) {
     auto &tray = view->remesh;
     const auto press = *tray.press;
@@ -1786,6 +1844,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page::Remesh;
   } else if (action == cut_entry_hit) {
     if (command_enabled_locked(SpatialCommand::CutBegin)) begin_cut_locked(true);
+  } else if (action == procedural_entry_hit) {
+    auto &tray = view->procedural;
+    const auto source = spatial_workspace_source_locked();
+    const auto object = scene_.active().id;
+    if (tray.source != source || tray.object != object) {
+      tray = {};
+      tray.source = source;
+      tray.object = object;
+      tray.options = state_.procedural_options;
+    }
+    tray.back = view->page;
+    view->page = Page::Procedural;
   } else if (action == creator_entry_hit || (view->page == Page::Avatar && action == avatar_copy_hit)) {
     auto &tray = view->creator;
     tray = {};
@@ -1822,6 +1892,23 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     std::optional<VrParameter> parameter;
     bool resume_editing = false;
     switch (view->page) {
+    case Page::Procedural: {
+      auto &tray = view->procedural;
+      if (tray.busy) {
+        if (action == procedural_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == procedural_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == procedural_back_hit) view->page = tray.back;
+      else if (action == procedural_layers_hit) {
+        view->graph.selected = NodeKey{tray.object, false};
+        view->object_nodes = {};
+        view->object_nodes.object = tray.object;
+        view->page = Page::Layers;
+      } else if (action == procedural_save_hit) command = SpatialCommand::Save;
+      else if (action == procedural_apply_hit) tray.applying = pointer_owner;
+      else if (action == procedural_next_seed_hit) ++tray.options.seed;
+      else if (slot < procedural_controls.size()) parameter = procedural_controls[slot];
+      break;
+    }
     case Page::NodeActions:
       if (view->node_actions.busy) {
         if (action == node_actions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
@@ -2303,7 +2390,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
                        scene_.active().id, state_.active_texture_set, pointer_owner, *parameter, {}};
       state_.panel = view->panel;
       close_spatial_workspace_locked(*parameter == VrParameter::ImportUnitScale && owns_spatial_import_locked(*view));
-      control_event_locked({VrControlEventType::Begin, *parameter});
+      const auto &origin = *return_to.view;
+      control_event_locked({VrControlEventType::Begin, *parameter},
+                           origin.page == Page::Procedural ? &origin.procedural.options : nullptr);
       input_.resume_control(*parameter, uint32_t(pointer_owner + 1));
       if (control_before_) {
         state_.workspace_resume = std::move(return_to);

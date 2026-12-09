@@ -302,6 +302,7 @@ bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
 bool remesh_tray_fixture() { return workspace_mode() == "remesh-tray"; }
 bool cut_tray_fixture() { return workspace_mode() == "cut-tray"; }
+bool detail_tray_fixture() { return workspace_mode() == "detail-tray"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
@@ -340,6 +341,25 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (detail_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.308f, .22f}};           // Functions
+    case 16: return {{.50f, .305f}};           // Sculpt detail
+    case 22: return {{.82f, .375f}};           // Grid
+    case 25: return {{.15625f, .375f}};        // One row
+    case 29: return {{.15625f, .50f}};         // One column
+    case 33: return {{.734375f, .9515625f}};   // Confirm grid
+    case 37: return {{.18f, .622f}};           // Next seed
+    case 42: return {{.50f, .797f}};           // Press Apply
+    case 43: return {{.18f, .797f}};           // Release away
+    case 48: case 49: return {{.50f, .797f}};   // Apply on release
+    case 77: return {{.82f, .925f}};           // Save accepted scene
+    case 80: return {{.18f, .925f}};           // Sculpt layer nodes
+    case 83: return {{.12f, .34f}};            // Detail from layer nodes
+    case 86: return {{.645f, .075f}};          // Back to sculpt layers
+    default: return {};
+    }
+  }
   if (cut_tray_fixture()) {
     switch (frame) {
     case 12: case 72: return {{.308f, .22f}}; // Functions
@@ -1054,7 +1074,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         sculpt_tools_fixture() || paint_tools_fixture() || brush_sliders_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
-        material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
+        material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || detail_tray_fixture() ||
         skin_tray_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
@@ -1350,6 +1370,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 34 || frame == 73 || frame == 81
+      : detail_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 34 ||
+        frame == 38 || frame == 44 || frame == 75 || frame == 81 || frame == 85 || frame == 87
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
@@ -1437,6 +1460,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_selection_fixture() && (frame == 22 || frame == 25 || frame == 55)) ||
         (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 60 || frame == 71)) ||
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
+        (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {
@@ -2145,6 +2169,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
         (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
+        (detail_tray_fixture() && (frame == 43 || frame == 49)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

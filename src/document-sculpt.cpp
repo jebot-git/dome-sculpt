@@ -16,11 +16,13 @@ bool Document::resolution_target_ready_locked() const {
 void Document::apply_procedural_sculpt(ProceduralSculptOptions options,AssetSource expected) {
   std::lock_guard lock(model_mutex_);queue_procedural_locked(std::move(options),expected);
 }
-void Document::queue_procedural_locked(ProceduralSculptOptions options,AssetSource expected) {
+void Document::queue_procedural_locked(ProceduralSculptOptions options, AssetSource expected, std::shared_ptr<AssetWork> work) {
   options.validate();
   if(!resolution_target_ready_locked())throw std::logic_error("Select an unlocked visible sculpt source for procedural detail");
   options.cancelled={};options.progress={};
-  auto work=std::make_shared<AssetWork>();auto changed=std::make_shared<bool>(false);
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::ProceduralDetail;
+  auto changed=std::make_shared<bool>(false);
   auto report=std::make_shared<std::string>();const auto object=scene_.active().id;
   queue_scene_operation_locked("Procedural sculpt detail",
     [options=std::move(options),object,work,changed,report](Scene &scene,const auto &cancelled) mutable {

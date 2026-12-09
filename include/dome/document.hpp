@@ -1057,6 +1057,8 @@ private:
   void update_spatial_rig_fit_locked();
   void update_spatial_remesh_locked();
   void apply_spatial_remesh_locked();
+  void update_spatial_procedural_locked();
+  void apply_spatial_procedural_locked();
   VrControlState remesh_control_locked(VrParameter) const;
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
@@ -1088,7 +1090,7 @@ private:
   void command_locked(SpatialCommand);
   bool command_enabled_locked(SpatialCommand) const;
   bool parameter_enabled_locked(VrParameter) const;
-  void control_event_locked(VrControlEvent);
+  void control_event_locked(VrControlEvent, const ProceduralSculptOptions * = nullptr);
   void finish_control_locked(bool accept);
   void mesh_loop();
   void input_loop();
@@ -1135,7 +1137,7 @@ private:
   void queue_shape_locked(ShapeKeyEdit,AssetSource expected={},std::shared_ptr<AssetWork> = {});
   bool sculpt_target_ready_locked() const;
   bool resolution_target_ready_locked() const;
-  void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {});
+  void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});

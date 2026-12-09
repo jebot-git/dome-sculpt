@@ -4,6 +4,7 @@
 #include "humanoid-creator.hpp"
 #include "input.hpp"
 #include "object-selection.hpp"
+#include "procedural-sculpt.hpp"
 #include "spatial-text.hpp"
 #include <bitset>
 #include <limits>
@@ -13,10 +14,11 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
-                  RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut };
+                  RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
+                  ProceduralDetail };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -321,6 +323,20 @@ struct RemeshTray {
   std::optional<RemeshPress> press;
 };
 
+inline constexpr std::array procedural_controls{
+    VrParameter::ProceduralPattern, VrParameter::ProceduralFace, VrParameter::ProceduralGrid,
+    VrParameter::ProceduralCoverage, VrParameter::ProceduralDepth, VrParameter::ProceduralSeed};
+struct ProceduralTray {
+  std::array<uint64_t, 4> source{};
+  uint64_t object = 0;
+  Page back = Page::Functions;
+  ProceduralSculptOptions options;
+  double depth_mm = 0;
+  bool available = false, busy = false, can_apply = false, rebase = false;
+  std::weak_ptr<const AssetWork> work;
+  std::optional<size_t> applying;
+};
+
 enum class FileMode { Import, Options, Export };
 struct FilePress {
   std::array<uint64_t, 4> source;
@@ -441,6 +457,7 @@ struct View {
   SkinTray skin;
   RigFitTray fit;
   RemeshTray remesh;
+  ProceduralTray procedural;
   FilesTray files;
   AvatarTray avatar;
   CreatorTray creator;
@@ -537,7 +554,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
-  if (view.page == Page::RigFit || view.page == Page::Remesh) return false;
+  if (view.page == Page::RigFit || view.page == Page::Remesh || view.page == Page::Procedural) return false;
   if (view.page == Page::Files || view.page == Page::Creator || view.page == Page::NodeActions) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
@@ -551,7 +568,7 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
                      remesh_entry_hit = node_actions_entry_hit + 1, cut_entry_hit = remesh_entry_hit + 1,
-                     first_slot = cut_entry_hit + 1;
+                     procedural_entry_hit = cut_entry_hit + 1, first_slot = procedural_entry_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -632,6 +649,8 @@ inline constexpr Tile material_faces_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile material_bake_tile{.35f, .89f, .30f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
+inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
+inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
 inline constexpr Tile skin_joints_tile{.49f, .03f, .31f, .09f};
 inline constexpr Tile skin_back_tile{.31f, .03f, .17f, .09f};
@@ -644,6 +663,13 @@ inline constexpr Tile bake_additive_tile{.68f, .295f, .29f, .08f};
 inline constexpr Tile asset_tray_cancel_tile{.03f, .73f, .46f, .10f};
 inline constexpr Tile asset_tray_save_tile{.51f, .73f, .46f, .10f};
 inline constexpr int cut_cancel_work_hit = first_slot, cut_save_hit = first_slot + 1;
+inline constexpr Tile procedural_apply_tile{.35f, .75f, .30f, .093f};
+inline constexpr Tile procedural_layers_tile{.03f, .887f, .30f, .079f};
+inline constexpr Tile procedural_save_tile{.67f, .887f, .30f, .079f};
+inline constexpr int procedural_next_seed_hit = first_slot + int(procedural_controls.size()),
+                     procedural_back_hit = procedural_next_seed_hit + 1, procedural_apply_hit = procedural_back_hit + 1,
+                     procedural_layers_hit = procedural_apply_hit + 1, procedural_save_hit = procedural_layers_hit + 1,
+                     procedural_cancel_work_hit = procedural_save_hit + 1;
 inline constexpr Tile asset_source_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .451f + float(i / 3) * .107f, .30f, .09f};
 }
@@ -777,6 +803,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::VoxelRemesh: return "Voxel remesh";
   case Edit::IsotropicRemesh: return "Isotropic remesh";
   case Edit::PlaneCut: return "Plane cut";
+  case Edit::ProceduralDetail: return "Sculpt detail";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -818,6 +845,7 @@ inline size_t action_count(const View &view) {
   case Page::Creator: return 0;
   case Page::NodeActions: return 0;
   case Page::Remesh: return 0;
+  case Page::Procedural: return 0;
   }
   return 0;
 }
@@ -854,11 +882,30 @@ inline int hit(const View &view, float u, float v) {
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
   if (view.remesh.available && page == Page::Functions && remesh_entry_tile.contains(u, v)) return remesh_entry_hit;
   if (view.cut_available && page == Page::Functions && function_cut_tile.contains(u, v)) return cut_entry_hit;
+  if (view.procedural.available && ((page == Page::Functions && function_procedural_tile.contains(u, v)) ||
+      (page == Page::Layers && view.object_nodes.editable && layer_procedural_tile.contains(u, v))))
+    return procedural_entry_hit;
   if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
   if (page == Page::Nodes && view.node_actions.available && node_actions_entry_tile.contains(u, v))
     return node_actions_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
+  if (page == Page::Procedural) {
+    const auto &tray = view.procedural;
+    if (tray.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return procedural_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return procedural_save_hit;
+      return -1;
+    }
+    if (asset_tray_back_tile.contains(u, v)) return procedural_back_hit;
+    if (tray.back != Page::Layers && procedural_layers_tile.contains(u, v)) return procedural_layers_hit;
+    if (procedural_save_tile.contains(u, v)) return procedural_save_hit;
+    if (tray.can_apply && procedural_apply_tile.contains(u, v)) return procedural_apply_hit;
+    if (!tray.available) return -1;
+    for (size_t i = 0; i <= procedural_controls.size(); ++i)
+      if (tool_slot(i).contains(u, v)) return first_slot + int(i);
+    return -1;
+  }
   if (page == Page::Remesh) {
     const auto &tray = view.remesh;
     if (tray.busy) {

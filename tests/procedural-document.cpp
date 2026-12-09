@@ -25,13 +25,140 @@ struct Driver {
   void sector(int i){float a=i*3.14159265358979323846f/6;send(std::cos(a),std::sin(a));send(std::cos(a),std::sin(a),true);send();}
   void point(float x,float y,float pressure=.8f){auto s=doc.frame().state;auto &h=frame.hands[1];h.tracked.aimValid=true;h.tracked.aim.position=ob::transform(s->panel,{(x/640-.5f)*.6f,(.5f-y/640)*.6f,.25f});h.tracked.aim.orientation=s->panel.orientation;send(0,0,false,pressure);send();}
   void confirm(bool accept){point(accept?470:170,609);}
+  void mount() {
+    auto &left = frame.hands[0];
+    left.tracked.valid = true;
+    left.tracked.grip.position = {-.55f, 1.4f, -.40f};
+    send();
+    left.tracked.squeeze = 1; send();
+    left.joystick = true; send();
+    left.tracked.squeeze = 0; left.joystick = false; send();
+  }
+  void aim(spatial_workspace::Tile tile) {
+    const auto panel = doc.frame().state->workspace.value().panel;
+    auto &hand = frame.hands[1].tracked;
+    hand.aimValid = true;
+    const float u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+    hand.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+  }
+  void click(spatial_workspace::Tile tile) {
+    aim(tile); send(0, 0, false, 1); send();
+  }
 };
+
+void mounted(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  std::filesystem::create_directories(directory);
+  Scene source;
+  auto sculpt = sphere();
+  sculpt.fill_mask(.25f);
+  auto base = archive(sculpt);
+  source.active().volume = std::make_shared<Volume>(std::move(sculpt));
+  source.add("Empty comparison", Volume(.04f));
+  source.select(source.objects().front().id);
+  const auto project = directory / "mounted-detail.dsculpt";
+  source.save(project);
+  Document doc;
+  doc.open(project);
+  ready(doc);
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto tray = [&] { return state()->workspace.value().procedural; };
+  const auto open = [&] { hand.click(function_procedural_tile); };
+  hand.mount(); hand.click(tab(size_t(Page::Functions)));
+  open();
+  check(state()->workspace->page == Page::Procedural && tray().object == source.active().id && tray().can_apply,
+        "Functions opens detail for the active sculpt object");
+  hand.click(tool_slot(0));
+  check(state()->controls.parameter == VrParameter::ProceduralPattern, "The pattern uses the shared native control");
+  hand.point(520, 300); hand.confirm(false); hand.send();
+  check(tray().options.pattern == ProceduralSculptOptions::Pattern::Panels,
+        "Cancel returns to the mounted tray with its original pattern");
+  hand.click(tool_slot(2)); hand.point(100, 240); hand.point(100, 320); hand.confirm(true); hand.send();
+  hand.click(tool_slot(6));
+  check(tray().options.rows == 1 && tray().options.columns == 1 && tray().options.seed == 2 &&
+        state()->procedural_options.rows == 4 && state()->procedural_options.seed == 1 &&
+        !state()->can_undo && archive(doc.copy_volume()) == base,
+        "Grid and seed stage only for this source and leave scene and radial settings intact");
+  hand.aim(procedural_apply_tile); hand.send(0, 0, false, 1);
+  hand.aim(tool_slot(0)); hand.send();
+  check(!state()->asset_busy && archive(doc.copy_volume()) == base,
+        "Release away from Apply does not queue an operation");
+  {
+    struct Release { ~Release() { release(); } } guard;
+    arm(); auto blocker = doc.save_async(project); await();
+    hand.click(procedural_apply_tile);
+    check(tray().busy && state()->can_cancel_asset && state()->can_save_after_asset,
+          "The mounted operation offers Cancel and ordered Save while queued");
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "Cancel reaches the exact mounted detail job");
+    release(); blocker.get();
+  }
+  ready(doc);
+  check(!tray().busy && tray().options.seed == 2 && archive(doc.copy_volume()) == base && !state()->can_undo,
+        "Cancelled work returns to the staged tray and retains the source");
+  {
+    struct Release { ~Release() { release(); } } guard;
+    arm(); auto blocker = doc.save_async(project); await();
+    hand.click(procedural_apply_tile);
+    hand.click(asset_tray_save_tile);
+    release(); blocker.get();
+  }
+  ready(doc);
+  check(state()->error.empty() && tray().source[1] == state()->revision && tray().options.seed == 2,
+        "Only the accepted detail worker rebases the staged tray onto the result");
+  const auto result = archive(doc.copy_volume());
+  const auto layer = doc.copy_volume().layers().back();
+  check(layer.name == "Panels seed 2" && result["sculpt_layers"].size() == 2 &&
+        result["sculpt_layers"][0] == base["sculpt_layers"][0] && result["sculpt_mask"] == base["sculpt_mask"],
+        "Apply adds the chosen procedural layer and preserves the original layer and mask");
+  hand.click(procedural_layers_tile);
+  check(state()->workspace->page == Page::Layers && state()->workspace->object_nodes.active == layer.id,
+        "Sculpt layer nodes open on the generated layer");
+  hand.click(layer_procedural_tile);
+  check(state()->workspace->page == Page::Procedural && tray().back == Page::Layers &&
+        tray().options.rows == 1 && tray().options.seed == 2,
+        "Editable sculpt nodes reopen detail with the current source settings");
+  hand.click(tool_slot(2));
+  hand.frame.hands[0].tracked.valid = false; hand.send();
+  hand.frame.hands[0].tracked.valid = true; hand.send();
+  check(!state()->workspace && !state()->workspace_resume && state()->controls.parameter == VrParameter::None,
+        "Losing the tray hand cancels the scoped parameter editor");
+  hand.mount(); hand.click(tab(size_t(Page::History)));
+  check(state()->workspace->previous_edit == Edit::ProceduralDetail, "History names the applied detail");
+  check(doc.undo() && archive(doc.copy_volume()) == base &&
+        doc.redo() && archive(doc.copy_volume()) == result, "History restores exact endpoints");
+  doc.save_async(directory / "ordered-drained.dsculpt").get();
+  check(archive(*Scene::load(project).active().volume) == result, "The mounted Save writes the accepted detail layer");
+  hand.click(tab(size_t(Page::Functions))); open();
+  hand.aim(procedural_apply_tile); hand.send(0, 0, false, 1);
+  doc.select_object(source.objects().back().id);
+  hand.send();
+  check(!state()->asset_busy && doc.copy_volume().voxels().empty() &&
+        archive(*doc.copy_scene().object(source.active().id).volume) == result,
+        "Changing the source while Apply is held never edits either sculpt");
+}
 }
 extern "C" int __real_fsync(int);
 extern "C" int __wrap_fsync(int fd){if(gate.exchange(false)){std::unique_lock lock(mutex);entered=true;changed.notify_all();if(!changed.wait_for(lock,std::chrono::seconds(20),[]{return released;}))return -1;}return __real_fsync(fd);}
 int main(int argc,char **argv)try {
+  if (argc == 3 && std::string_view(argv[2]) == "--mounted") {
+    mounted(argv[1]);
+    std::cout << checks << " mounted detail checks passed\n";
+    return 0;
+  }
   if(argc==3&&std::string(argv[1])=="--ui-fixture"){Scene s;s.active().volume=std::make_shared<Volume>(sphere());s.save(argv[2]);return 0;}
   if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
+  if (argc == 3 && std::string_view(argv[1]) == "--detail-oracle") {
+    auto scene = Scene::load(argv[2]);
+    ProceduralSculptOptions options;
+    options.rows = options.columns = 1;
+    options.seed = 2;
+    check(procedural_sculpt_object(scene, scene.active().id, options), "The fixed detail oracle produces geometry");
+    // The test runner parses the scene on the last line.
+    std::cout << archive(*scene.active().volume).dump() << '\n';
+    return 0;
+  }
   Document d;d.replace(sphere());ready(d);auto before=archive(d.copy_volume());auto revision=d.frame().state->revision;
   ProceduralSculptOptions options;options.rows=options.columns=3;options.density=1;options.depth=.12f;
   d.apply_procedural_sculpt(options,lease(d));ready(d);check(d.frame().state->error.empty()&&d.copy_volume().layers().size()==2,"Native Document publishes background-generated detail in a separate layer");
