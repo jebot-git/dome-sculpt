@@ -255,6 +255,66 @@ void Document::update_spatial_functions_locked() {
   }
 }
 
+void Document::update_spatial_remesh_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  if (view.page != Page::Functions && view.page != Page::Remesh) return;
+  auto &tray = view.remesh;
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load();
+  if (tray.busy) return;
+  const bool ready = view.draft.kind == Draft::None && spatial_workspace_ready_locked();
+  const bool isolated = state_.isolate_held && state_.held_object;
+  for (size_t i = 0; i < remesh_modes.size(); ++i) {
+    const auto parameter = remesh_modes[i].parameter;
+    tray.enabled[i] = ready && (!isolated || parameter == VrParameter::SculptResolution) &&
+        parameter_enabled_locked(parameter);
+  }
+  const auto first = std::ranges::find(tray.enabled, true);
+  tray.available = first != tray.enabled.end();
+  if (view.page == Page::Functions) return;
+  const auto source = spatial_workspace_source_locked();
+  if (tray.result && !tray.source[0]) tray.source = source;
+  if (tray.source != source) {
+    tray.source = source;
+    tray.result = 0;
+    tray.error.clear();
+    tray.dimension = {};
+    tray.press.reset();
+    tray.work.reset();
+  }
+  tray.object = scene_.active().name;
+  tray.can_apply = false;
+  if (!tray.available || tray.result) return;
+  if (!tray.enabled[tray.mode]) tray.mode = size_t(first - tray.enabled.begin());
+  const auto parameter = remesh_modes[tray.mode].parameter;
+  if (tray.dimension.parameter != parameter) tray.dimension = remesh_control_locked(parameter);
+  tray.can_apply = parameter != VrParameter::SculptResolution ||
+      resolution_voxel_locked(scene_.active().id, tray.dimension.value[0], volume().voxel_size()) != volume().voxel_size();
+}
+
+void Document::apply_spatial_remesh_locked() {
+  auto &tray = state_.workspace->remesh;
+  if (!tray.can_apply || tray.source != spatial_workspace_source_locked()) return;
+  const auto &mode = spatial_workspace::remesh_modes[tray.mode];
+  const auto mm = tray.dimension.value[0];
+  const auto work = std::make_shared<AssetWork>();
+  work->scene_edit = mode.edit;
+  tray.work = work;
+  tray.error.clear();
+  const AssetSource source{tray.source[0], tray.source[1], scene_.active().id, tray.source[3]};
+  try {
+    if (mode.parameter == VrParameter::SculptResolution) {
+      SculptResolutionOptions options;
+      options.voxel_size = resolution_voxel_locked(source.object, mm, volume().voxel_size());
+      queue_resolution_locked(options, source, work);
+    } else if (mode.parameter == VrParameter::VoxelSize) queue_voxel_sculpt_locked(mm, source, work);
+    else queue_triangle_remesh_locked(mm, source, work);
+  } catch (const std::exception &error) {
+    if (state_.workspace) state_.workspace->remesh.error = error.what();
+  }
+}
+
 void Document::update_spatial_selection_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
@@ -1249,6 +1309,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
@@ -1355,6 +1416,26 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->remesh.press) {
+    auto &tray = view->remesh;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    const auto &target = targets[press.pointer];
+    const bool released = pointer.tracked.trigger <= .25f;
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || view->page != Page::Remesh ||
+        !tray.available || tray.busy || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (target && view->hover[press.pointer] == press.hit) {
+      if (press.hit == remesh_slider_hit) {
+        const auto value = tray.dimension.scalar_at(remesh_slider_fraction(target->u));
+        if (released) tray.dimension.value[0] = value;
+        else tray.press->value = value;
+      }
+      if (released) {
+        tray.press.reset();
+        if (press.hit == remesh_apply_hit) apply_spatial_remesh_locked();
+      }
+    } else if (released) tray.press.reset();
+  }
   else if (view->brush_slider_press) {
     const auto press = *view->brush_slider_press;
     const auto &pointer = frame.hands[press.pointer];
@@ -1646,6 +1727,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page::Avatar;
   } else if (action == node_actions_entry_hit) {
     view->page = Page::NodeActions;
+  } else if (action == remesh_entry_hit) {
+    view->remesh = {};
+    view->page = Page::Remesh;
   } else if (action == creator_entry_hit || (view->page == Page::Avatar && action == avatar_copy_hit)) {
     auto &tray = view->creator;
     tray = {};
@@ -1688,6 +1772,33 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (action == node_actions_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
       } else spatial_node_manage_locked(action, pointer_owner);
       break;
+    case Page::Remesh: {
+      auto &tray = view->remesh;
+      if (tray.busy) {
+        if (action == remesh_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == remesh_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == remesh_back_hit) view->page = Page::Functions;
+      else if (action == remesh_result_nodes_hit) {
+        view->graph.selected.reset();
+        view->page = Page::Nodes;
+      } else if (action == remesh_result_again_hit) {
+        tray.result = 0;
+        tray.dimension = {};
+      } else if (action == remesh_save_hit) command = SpatialCommand::Save;
+      else if (action >= remesh_first_mode && size_t(action - remesh_first_mode) < remesh_modes.size()) {
+        tray.mode = size_t(action - remesh_first_mode);
+      } else if (action == remesh_increase_hit || action == remesh_decrease_hit) {
+        auto &control = tray.dimension;
+        const auto value = action == remesh_increase_hit ? control.value[0] * 1.1f : control.value[0] / 1.1f;
+        control.value[0] = std::clamp(value, control.minimum, control.maximum);
+      } else if (action == remesh_slider_hit || action == remesh_apply_hit) {
+        float value = tray.dimension.value[0];
+        if (action == remesh_slider_hit)
+          value = tray.dimension.scalar_at(remesh_slider_fraction(targets[pointer_owner]->u));
+        tray.press = RemeshPress{tray.source, pointer_owner, action, value};
+      }
+      break;
+    }
     case Page::Creator: {
       auto &tray = view->creator;
       if (tray.busy) {

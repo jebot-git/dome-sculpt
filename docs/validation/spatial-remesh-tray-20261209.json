@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-09",
+  "baseline": "8e8edd954ca989f4796bb51a6698bca799163528",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-remesh-tray",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 19,
+    "coverage": "Stage world dimensions, reject an off-button release and stale source, cancel the real worker, order Save behind an accepted worker, and verify exact selection and retained paint through Undo and Redo. Resample a scaled sculpt in place with protection intact and create a derived voxel sculpt. Open a derived mesh in Nodes and reuse a result as the source.",
+    "ordered_native_project_sha256": "e92f94bbee11faf9a645a2d2b6c942156599a5d235dc5689cc4b7099b72f35d3",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 19,
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-assets.cpp", "src/document-sculpt.cpp", "tests/spatial-remesh-tray.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-remesh-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 84,
+    "stereo_submissions_per_run": 71,
+    "sampled_states_per_eye": 10,
+    "coverage": "Open Remesh from Functions, select Isotropic remesh, change edge length, cancel and then accept Apply, save the resulting mesh, and open it in Nodes. The resulting polygon archive retains unchanged authored fields on the original objects.",
+    "cross_device_project_sha256": "0f6a4379afe92a0395dfe9f4a01b23fd59c1059d7fcf22cbb4d66d7391386df2"
+  },
+  "standard_glb": {
+    "device": "Intel Arc A770",
+    "coverage": "Parse Standard GLB from the ordered native save. The remeshed material has UVs and a base color texture. The hidden painted source remains in the native project.",
+    "sha256": "8b4bc4823fb7d7b9975ec732dcb7ef9982c72b73a2692823582653ded075c0b6"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 70,
+    "native_and_fixture_setup": 40,
+    "synthetic_openxr": 30,
+    "coverage": "Controller trays and the original radial resolution controls, scene selection, topology, history and selected texture and VRM authoring suites"
+  },
+  "remaining": ["Physical headset reach and precision, and production-scale remesh pacing"]
+}

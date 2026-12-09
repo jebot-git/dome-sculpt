@@ -4850,6 +4850,13 @@ strength uses native sculpt history and project persistence. The other
 sliders use shared tool settings.
 [Mounted brush slider evidence](validation/spatial-brush-sliders-20261209.json)
 
+The mounted Functions tray opens the remesh controls for in-place sculpt
+resolution, voxel creation and isotropic remeshing. Source changes discard
+staged dimensions and pressed Apply gestures. The existing GPU workers
+preserve the source, publish a named history entry, and support cancellation
+and ordered native Save. Accepted results can open directly in Nodes.
+[Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

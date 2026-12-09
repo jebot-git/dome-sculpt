@@ -1091,6 +1091,7 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
     if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
     update_spatial_rig_fit_locked();
     if (state_.workspace) {
+      update_spatial_remesh_locked();
       update_spatial_files_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
@@ -2951,6 +2952,42 @@ void Document::set_brush_scalar_locked(VrParameter parameter, float value) {
   }
 }
 
+VrControlState Document::remesh_control_locked(VrParameter parameter) const {
+  VrControlState control;
+  control.parameter = parameter;
+  control.logarithmic = true;
+  switch (parameter) {
+  case VrParameter::SculptResolution: {
+    const double factor = double(scene_.world_transform(scene_.active().id).scale) * 1000;
+    control.title = "Sculpt resolution (world mm)";
+    control.minimum = float(double(.00001f) * factor);
+    control.maximum = float(factor);
+    control.value[0] = float(double(volume().voxel_size()) * factor);
+    break;
+  }
+  case VrParameter::VoxelSize:
+    control.title = "Voxel remesh size (mm)";
+    control.minimum = std::max(.01f, .01f * scene_.active().transform.scale);
+    control.maximum = std::min(1000.f, 1000.f * scene_.active().transform.scale);
+    control.value[0] = std::clamp(state_.voxel_size_mm, control.minimum, control.maximum);
+    break;
+  case VrParameter::TriangleEdge:
+    control.title = "Isotropic remesh edge (mm)";
+    control.minimum = .01f;
+    control.maximum = 1000;
+    control.value[0] = 50;
+    break;
+  default: return {};
+  }
+  return control;
+}
+
+float Document::resolution_voxel_locked(uint64_t object, float world_mm, float original) const {
+  const double factor = double(scene_.world_transform(object).scale) * 1000;
+  return world_mm == float(double(original) * factor) ? original
+      : std::clamp(float(double(world_mm) / factor), .00001f, 1.f);
+}
+
 bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if(parameter==VrParameter::ShapeMirror){const auto &o=scene_.active();return shape_target_ready_locked()&&o.deformation&&o.deformation->morphs&&state_.morph_target<o.deformation->morphs->targets.size();}
   if(parameter==VrParameter::MorphWeight&&state_.shape_sculpt)return false;
@@ -3130,10 +3167,11 @@ void Document::finish_control_locked(bool accept) {
     const float mm=state_.controls.value[0];
     auto before=std::move(control_before_);control_before_.reset();
     if(accept) {
-      SculptResolutionOptions options;const double factor=double(scene_.world_transform(control_object_).scale)*1000;
-      options.voxel_size=mm==float(double(control_resolution_voxel_)*factor)?control_resolution_voxel_:
-          std::clamp(float(double(mm)/factor),.00001f,1.f);
-      try {queue_resolution_locked(options,control_source_);}
+      try {
+        SculptResolutionOptions options;
+        options.voxel_size = resolution_voxel_locked(control_object_, mm, control_resolution_voxel_);
+        queue_resolution_locked(options, control_source_);
+      }
       catch(...) {control_before_=std::move(before);throw;}
     }
     control_changed_=false;state_.controls={};return;
@@ -3381,12 +3419,10 @@ void Document::control_event_locked(VrControlEvent event) {
     }
     case VrParameter::ProceduralSeed:
       c.title="Detail random seed";c.maximum=65535;c.value[0]=float(state_.procedural_options.seed&65535);break;
-    case VrParameter::SculptResolution: {
-      const double factor=double(scene_.world_transform(o.id).scale)*1000;
+    case VrParameter::SculptResolution:
       control_resolution_voxel_=volume().voxel_size();
-      c.title="Sculpt resolution (world mm)";c.minimum=float(double(.00001f)*factor);
-      c.maximum=float(factor);c.value[0]=float(double(control_resolution_voxel_)*factor);c.logarithmic=true;break;
-    }
+      c = remesh_control_locked(event.parameter);
+      break;
     case VrParameter::SculptMaskMode:
       c.title="Sculpt mask tool"; c.maximum=2; c.value[0]=int(volume().sculpt_settings().mask_tool); break;
     case VrParameter::SculptPlanes: {
@@ -3470,16 +3506,12 @@ void Document::control_event_locked(VrControlEvent event) {
       c.value[0] = o.deformation->morph_weights.empty() ? 0 : o.deformation->morph_weights.at(control_rig_index_);
       break;
     case VrParameter::TriangleEdge:
-      c.title="Isotropic remesh edge (mm)";c.minimum=.01f;c.maximum=1000;
-      c.logarithmic=true;c.value[0]=50;break;
+      c = remesh_control_locked(event.parameter);
+      break;
     case VrParameter::VoxelSize:
       control_voxel_mm_ = state_.voxel_size_mm;
-      c.title = "Voxel remesh size (mm)";
-      c.minimum = std::max(.01f, .01f * o.transform.scale);
-      c.maximum = std::min(1000.f, 1000.f * o.transform.scale);
-      c.logarithmic = true;
-      c.value[0] = state_.voxel_size_mm =
-          std::clamp(state_.voxel_size_mm, c.minimum, c.maximum);
+      c = remesh_control_locked(event.parameter);
+      state_.voxel_size_mm = c.value[0];
       break;
     case VrParameter::Metallic:
       c.title = "Material metalness";
@@ -4800,6 +4832,11 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::NodeActions &&
               job->work && state_.workspace->node_actions.work.lock() == job->work)
             finish_spatial_node_operation_locked(job->work->scene_edit == spatial_workspace::Edit::DeleteObject);
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Remesh &&
+              job->work && state_.workspace->remesh.work.lock() == job->work) {
+            state_.workspace->remesh.result = scene_.active().id;
+            state_.workspace->remesh.source = {};
+          }
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;

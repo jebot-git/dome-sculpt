@@ -29,7 +29,7 @@ void Document::queue_procedural_locked(ProceduralSculptOptions options,AssetSour
       *report=std::to_string(result.primitives)+" details, "+std::to_string(result.changed_samples)+" changed samples";
     },expected,report,work,changed);
 }
-void Document::queue_resolution_locked(SculptResolutionOptions options,AssetSource expected) {
+void Document::queue_resolution_locked(SculptResolutionOptions options,AssetSource expected,std::shared_ptr<AssetWork> work) {
   options.validate();
   if(!resolution_target_ready_locked())throw std::logic_error("Select an unlocked visible sculpt source to change resolution");
   if((expected.generation && expected.generation!=state_.generation) ||
@@ -38,7 +38,8 @@ void Document::queue_resolution_locked(SculptResolutionOptions options,AssetSour
     throw std::logic_error("Sculpt target changed; reopen resolution controls");
   if(options.voxel_size==volume().voxel_size())return;
   options.cancelled={};options.progress={};
-  auto work=std::make_shared<AssetWork>();auto changed=std::make_shared<bool>(false);
+  if (!work) work = std::make_shared<AssetWork>();
+  auto changed=std::make_shared<bool>(false);
   auto report=std::make_shared<std::string>();const auto object=scene_.active().id;
   queue_scene_operation_locked("Change sculpt resolution",
       [options=std::move(options),work,changed,report,object](Scene &scene,const auto &cancelled) mutable {

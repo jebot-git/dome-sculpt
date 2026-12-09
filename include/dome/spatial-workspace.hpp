@@ -13,10 +13,10 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
-                  RenameMaterial, RenameShape, GroupSelection };
+                  RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -294,6 +294,33 @@ struct RigFitTray {
   std::weak_ptr<const AssetWork> work;
 };
 
+struct RemeshMode {
+  VrParameter parameter;
+  Edit edit;
+  const char *label;
+};
+inline constexpr std::array remesh_modes{
+    RemeshMode{VrParameter::SculptResolution, Edit::SculptResolution, "Sculpt resolution"},
+    RemeshMode{VrParameter::VoxelSize, Edit::VoxelRemesh, "Voxel remesh"},
+    RemeshMode{VrParameter::TriangleEdge, Edit::IsotropicRemesh, "Isotropic remesh"}};
+struct RemeshPress {
+  std::array<uint64_t, 4> source{};
+  size_t pointer;
+  int hit;
+  float value;
+};
+struct RemeshTray {
+  std::array<uint64_t, 4> source{};
+  std::array<bool, remesh_modes.size()> enabled{};
+  std::string object, error;
+  VrControlState dimension;
+  size_t mode = 0;
+  uint64_t result = 0;
+  bool available = false, busy = false, can_apply = false;
+  std::weak_ptr<const AssetWork> work;
+  std::optional<RemeshPress> press;
+};
+
 enum class FileMode { Import, Options, Export };
 struct FilePress {
   std::array<uint64_t, 4> source;
@@ -413,6 +440,7 @@ struct View {
   BakeTray bake;
   SkinTray skin;
   RigFitTray fit;
+  RemeshTray remesh;
   FilesTray files;
   AvatarTray avatar;
   CreatorTray creator;
@@ -500,7 +528,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
-  if (view.page == Page::RigFit) return false;
+  if (view.page == Page::RigFit || view.page == Page::Remesh) return false;
   if (view.page == Page::Files || view.page == Page::Creator || view.page == Page::NodeActions) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
@@ -513,7 +541,7 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      skin_entry_hit = bake_entry_hit + 1, fit_entry_hit = skin_entry_hit + 1,
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
-                     first_slot = node_actions_entry_hit + 1;
+                     remesh_entry_hit = node_actions_entry_hit + 1, first_slot = remesh_entry_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -629,6 +657,25 @@ inline constexpr int fit_mode_hit = first_slot + 8, fit_back_hit = fit_mode_hit 
                      fit_apply_hit = fit_back_hit + 1, fit_previous_hit = fit_apply_hit + 1,
                      fit_next_hit = fit_previous_hit + 1, fit_cancel_work_hit = fit_next_hit + 1,
                      fit_save_hit = fit_cancel_work_hit + 1, fit_first_row = fit_save_hit + 1;
+inline constexpr Tile remesh_entry_tile{.49f, .03f, .31f, .09f};
+inline constexpr Tile remesh_back_tile = remesh_entry_tile;
+inline constexpr Tile remesh_mode_tile(size_t i) { return {.03f + float(i) * .32f, .355f, .30f, .09f}; }
+inline constexpr Tile remesh_decrease_tile{.03f, .60f, .145f, .091f}, remesh_increase_tile{.825f, .60f, .145f, .091f};
+inline constexpr Tile remesh_slider_tile{.195f, .60f, .61f, .091f};
+inline constexpr float remesh_slider_inset = .02f;
+inline float remesh_slider_fraction(float u) {
+  return (u - remesh_slider_tile.x - remesh_slider_inset) / (remesh_slider_tile.width - 2 * remesh_slider_inset);
+}
+inline constexpr Tile remesh_apply_tile{.35f, .775f, .30f, .09f};
+inline constexpr Tile remesh_result_nodes_tile = slot(0);
+inline constexpr Tile remesh_result_again_tile = slot(1);
+inline constexpr Tile remesh_result_save_tile = slot(2);
+inline constexpr int remesh_back_hit = first_slot, remesh_decrease_hit = remesh_back_hit + 1,
+                     remesh_increase_hit = remesh_decrease_hit + 1, remesh_slider_hit = remesh_increase_hit + 1,
+                     remesh_apply_hit = remesh_slider_hit + 1, remesh_cancel_work_hit = remesh_apply_hit + 1,
+                     remesh_save_hit = remesh_cancel_work_hit + 1, remesh_result_nodes_hit = remesh_save_hit + 1,
+                     remesh_result_again_hit = remesh_result_nodes_hit + 1,
+                     remesh_first_mode = remesh_result_again_hit + 1;
 inline constexpr Tile function_files_tile{.67f, .919f, .30f, .065f};
 inline constexpr Tile files_import_tile{.26f, .03f, .17f, .09f};
 inline constexpr Tile files_export_tile{.45f, .03f, .17f, .09f};
@@ -714,6 +761,9 @@ inline const char *edit_label(Edit edit) {
   case Edit::Scene: return "Scene edit";
   case Edit::Group: return "New group";
   case Edit::GroupSelection: return "Group selection";
+  case Edit::SculptResolution: return "Sculpt resolution";
+  case Edit::VoxelRemesh: return "Voxel remesh";
+  case Edit::IsotropicRemesh: return "Isotropic remesh";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -754,6 +804,7 @@ inline size_t action_count(const View &view) {
   case Page::Avatar: return 0;
   case Page::Creator: return 0;
   case Page::NodeActions: return 0;
+  case Page::Remesh: return 0;
   }
   return 0;
 }
@@ -783,11 +834,34 @@ inline int hit(const View &view, float u, float v) {
       (page == Page::Joints && view.object_nodes.editable && joint_fit_tile.contains(u, v)))) return fit_entry_hit;
   if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
+  if (view.remesh.available && page == Page::Functions && remesh_entry_tile.contains(u, v)) return remesh_entry_hit;
   if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
   if (page == Page::Nodes && view.node_actions.available && node_actions_entry_tile.contains(u, v))
     return node_actions_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
+  if (page == Page::Remesh) {
+    const auto &tray = view.remesh;
+    if (tray.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return remesh_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return remesh_save_hit;
+      return -1;
+    }
+    if (remesh_back_tile.contains(u, v)) return remesh_back_hit;
+    if (tray.result) {
+      if (remesh_result_nodes_tile.contains(u, v)) return remesh_result_nodes_hit;
+      if (tray.available && remesh_result_again_tile.contains(u, v)) return remesh_result_again_hit;
+      if (remesh_result_save_tile.contains(u, v)) return remesh_save_hit;
+      return -1;
+    }
+    for (size_t i = 0; i < remesh_modes.size(); ++i)
+      if (tray.enabled[i] && remesh_mode_tile(i).contains(u, v)) return remesh_first_mode + int(i);
+    if (!tray.available) return -1;
+    if (remesh_decrease_tile.contains(u, v)) return remesh_decrease_hit;
+    if (remesh_increase_tile.contains(u, v)) return remesh_increase_hit;
+    if (remesh_slider_tile.contains(u, v)) return remesh_slider_hit;
+    return tray.can_apply && remesh_apply_tile.contains(u, v) ? remesh_apply_hit : -1;
+  }
   if (page == Page::Bake) {
     const auto &bake = view.bake;
     if (bake.busy) {

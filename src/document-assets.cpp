@@ -124,23 +124,25 @@ void Document::remesh_to_sculpt(float world_voxel_mm, AssetSource expected) {
   std::lock_guard lock(model_mutex_);
   queue_voxel_sculpt_locked(world_voxel_mm, expected);
 }
-void Document::queue_voxel_sculpt_locked(float world_voxel_mm, AssetSource expected) {
+void Document::queue_voxel_sculpt_locked(float world_voxel_mm, AssetSource expected, std::shared_ptr<AssetWork> work) {
   if (!std::isfinite(world_voxel_mm) || world_voxel_mm < .01f || world_voxel_mm > 1000)
     throw std::invalid_argument("Voxel size must be between 0.01 and 1000 mm");
-  queue_scene_operation_locked("Voxel remesh", [world_voxel_mm](Scene &scene, const auto &cancelled) {
-    create_voxel_sculpt(scene, world_voxel_mm, cancelled);
-  }, expected, {});
+  queue_scene_operation_locked("Voxel remesh", [world_voxel_mm, work](Scene &scene, const auto &cancelled) {
+    const auto result = create_voxel_sculpt(scene, world_voxel_mm, cancelled);
+    if (work) work->selection_after = std::vector<uint64_t>{result};
+  }, expected, {}, work);
 }
 void Document::remesh_to_triangles(float world_edge_mm,AssetSource expected) {
   std::lock_guard lock(model_mutex_);
   queue_triangle_remesh_locked(world_edge_mm,expected);
 }
-void Document::queue_triangle_remesh_locked(float world_edge_mm,AssetSource expected) {
+void Document::queue_triangle_remesh_locked(float world_edge_mm,AssetSource expected,std::shared_ptr<AssetWork> work) {
   if(!std::isfinite(world_edge_mm)||world_edge_mm<.01f||world_edge_mm>1000)
     throw std::invalid_argument("Edge length must be between 0.01 and 1000 mm");
-  queue_scene_operation_locked("Isotropic remesh",[world_edge_mm](Scene &scene,const auto &cancelled){
-    create_triangle_remesh(scene,world_edge_mm,cancelled);
-  },expected,{});
+  queue_scene_operation_locked("Isotropic remesh",[world_edge_mm,work](Scene &scene,const auto &cancelled){
+    const auto result = create_triangle_remesh(scene, world_edge_mm, cancelled);
+    if (work) work->selection_after = std::vector<uint64_t>{result};
+  }, expected, {}, work);
 }
 void Document::import_asset(const std::filesystem::path &path,uint32_t resolution) {
   ImportSettings settings;settings.paint_resolution=resolution;import_asset(path,settings);

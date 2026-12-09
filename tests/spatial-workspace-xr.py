@@ -32,6 +32,7 @@ shape_nodes = mode == 'shape-nodes'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
+remesh_tray = mode == 'remesh-tray'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
@@ -43,7 +44,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 96 if history_selection else 84 if nodes or retopo_tools else 72 if (
+frames = 96 if history_selection else 84 if nodes or retopo_tools or remesh_tray else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
@@ -74,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
-        node_selection or node_batch_actions or selection_drawer):
+        node_selection or node_batch_actions or selection_drawer or remesh_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -380,6 +381,19 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             expected = ((-.053, -.058, 0), (.054, -.055, 0), (0, .061, 0))
             for vertex, position in zip(topology['vertices'], expected, strict=True):
                 assert all(abs(a - b) < 1e-6 for a, b in zip(vertex[1], position, strict=True)), vertex
+    elif remesh_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        painted, sculpt, result = after['objects']
+        # A polygon archive adds null slots to the existing objects.
+        def authored(obj):
+            return {key: value for key, value in obj.items() if value is not None}
+        assert authored(painted) == authored(dict(before['objects'][0], visible=False))
+        assert authored(sculpt) == authored(before['objects'][1])
+        assert result['name'] == 'Painted reference remesh' and after['active'] == result['id']
+        assert result['group'] == painted['group'] and result['translation'] == painted['translation']
+        paint = result['painted'].get('payload', result['painted'])
+        assert any(layer['name'] == 'Editable ink' for layer in paint['layers'])
     elif brush_sliders:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -436,6 +450,7 @@ samples = {
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
+    'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 60, 67, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -469,6 +484,8 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['24'][eye]['hash'] != images['26'][eye]['hash'], (eye, images)
         assert images['36'][eye]['hash'] == images['41'][eye]['hash'], (eye, images)
+    elif remesh_tray:
+        frames_to_compare = (6, 13, 18, 20, 24, 60, 71)
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

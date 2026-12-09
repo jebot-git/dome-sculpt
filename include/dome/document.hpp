@@ -1055,6 +1055,10 @@ private:
   void update_spatial_bake_locked();
   void update_spatial_skin_locked();
   void update_spatial_rig_fit_locked();
+  void update_spatial_remesh_locked();
+  void apply_spatial_remesh_locked();
+  VrControlState remesh_control_locked(VrParameter) const;
+  float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
@@ -1132,7 +1136,7 @@ private:
   bool sculpt_target_ready_locked() const;
   bool resolution_target_ready_locked() const;
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {});
-  void queue_resolution_locked(SculptResolutionOptions, AssetSource = {});
+  void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});
   bool rig_fit_source_matches_locked() const;
@@ -1148,7 +1152,7 @@ private:
   void queue_bind_skin_locked(SkinAuthoringOptions, AssetSource = {},
                               bool selected=false,std::vector<uint64_t> expected_selection={});
   void queue_current_skin_locked(bool selected, AssetSource = {});
-  void queue_voxel_sculpt_locked(float, AssetSource);
-  void queue_triangle_remesh_locked(float, AssetSource);
+  void queue_voxel_sculpt_locked(float, AssetSource, std::shared_ptr<AssetWork> = {});
+  void queue_triangle_remesh_locked(float, AssetSource, std::shared_ptr<AssetWork> = {});
 };
 } // namespace dome

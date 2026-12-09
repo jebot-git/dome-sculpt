@@ -2282,6 +2282,13 @@ if(BUILD_TESTING)
   add_test(NAME spatial-bake-tray COMMAND dome-sculpt-spatial-bake-tray-test
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-bake-tray)
   set_tests_properties(spatial-bake-tray PROPERTIES TIMEOUT 120)
+  add_executable(dome-sculpt-spatial-remesh-tray-test tests/spatial-remesh-tray.cpp)
+  target_link_libraries(dome-sculpt-spatial-remesh-tray-test PRIVATE dome-sculpt-core)
+  target_link_options(dome-sculpt-spatial-remesh-tray-test PRIVATE
+    -Wl,--wrap=_ZN4dome22create_triangle_remeshERNS_5SceneEfRKSt8functionIFbvEE)
+  add_test(NAME spatial-remesh-tray COMMAND dome-sculpt-spatial-remesh-tray-test
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-remesh-tray)
+  set_tests_properties(spatial-remesh-tray PROPERTIES TIMEOUT 180)
   add_test(NAME spatial-node-drags COMMAND dome-sculpt-object-selection-test --node-drags
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-drags)
   set_tests_properties(spatial-node-drags PROPERTIES TIMEOUT 120)
@@ -2650,6 +2657,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-spatial-bake-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-bake-tray-xr bake-tray)
   set_tests_properties(spatial-bake-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-remesh-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-spatial-remesh-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-remesh-tray-xr remesh-tray)
+  set_tests_properties(spatial-remesh-tray-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

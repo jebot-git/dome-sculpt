@@ -176,6 +176,7 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool shape_switch = show_shapes_tab(view);
     const bool joint_switch = show_joints_tab(view);
     const bool material_switch = show_materials_tab(view);
+    const bool remesh_switch = view.page == Page::Functions && view.draft.kind == Draft::None;
     const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
       const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height * (vertical ? 1 : .5f)) * height_;
       const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height * (vertical ? 0 : .5f)) * height_;
@@ -214,7 +215,7 @@ void SpatialPalette::raster(const EditorState &s) {
     };
     if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
-         (projection_switch || history_switch || layer_switch ||
+         (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
@@ -223,6 +224,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Bake ? "Bake surface" :
          view.page == Page::Skin ? "Skin binding" :
          view.page == Page::RigFit ? "Rig fitting" :
+         view.page == Page::Remesh ? "Remesh" :
          view.page == Page::Files ? "Files" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
@@ -238,10 +240,12 @@ void SpatialPalette::raster(const EditorState &s) {
     if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
     if (joint_switch) tile(joints_tab, "Joints", hovered(joints_tab_hit));
     if (material_switch) tile(materials_tab, "Materials", hovered(materials_tab_hit));
+    if (remesh_switch) tile(remesh_entry_tile, "Remesh", hovered(remesh_entry_hit), !view.remesh.available);
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
            ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
+           (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
            (object_nodes_page(view.page) && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
@@ -324,6 +328,52 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.creator.available) tile(function_creator_tile, "Create avatar", hovered(creator_entry_hit));
       if (view.fit.available || view.skin.available || view.files.available || view.creator.available) return;
       break;
+    case Page::Remesh: {
+      const auto &tray = view.remesh;
+      text(320*unit_, 197*unit_, tray.object, fg, 574*unit_);
+      if (tray.busy) {
+        asset_progress(remesh_cancel_work_hit, remesh_save_hit);
+        return;
+      }
+      tile(remesh_back_tile, "Functions", hovered(remesh_back_hit));
+      if (tray.result) {
+        tile(remesh_result_nodes_tile, "Scene nodes", hovered(remesh_result_nodes_hit));
+        tile(remesh_result_again_tile, "Use as source", hovered(remesh_result_again_hit), !tray.available);
+        tile(remesh_result_save_tile, "Save project", hovered(remesh_save_hit));
+        if (!s.message.empty()) text(320*unit_, 437*unit_, s.message, fg, 574*unit_);
+        if (!s.error.empty()) text(320*unit_, 572*unit_, s.error, fg, 574*unit_);
+        return;
+      }
+      for (size_t i = 0; i < remesh_modes.size(); ++i) {
+        const auto id = remesh_first_mode + int(i);
+        tile(remesh_mode_tile(i), remesh_modes[i].label, (tray.available && i == tray.mode) || hovered(id), !tray.enabled[i]);
+      }
+      if (tray.available) {
+        constexpr std::array effects{"Resamples this sculpt object in place", "Creates a sculpt from a closed surface and hides the source",
+                                     "Creates a triangle mesh and hides its source"};
+        text(320*unit_, 320*unit_, effects[tray.mode], fg);
+        const auto &dimension = tray.dimension;
+        const bool sliding = tray.press && tray.press->hit == remesh_slider_hit;
+        const auto value = sliding ? tray.press->value : dimension.value[0];
+        const auto fraction = dimension.scalar_fraction(value);
+        char caption[80];
+        std::snprintf(caption, sizeof(caption), "%s   %.4g mm",
+                      dimension.parameter == VrParameter::TriangleEdge ? "Edge length" : "Voxel size", double(value));
+        text(320*unit_, 371*unit_, caption, fg);
+        tile(remesh_decrease_tile, "-", hovered(remesh_decrease_hit), value <= dimension.minimum);
+        tile(remesh_increase_tile, "+", hovered(remesh_increase_hit), value >= dimension.maximum);
+        tile(remesh_slider_tile, "", hovered(remesh_slider_hit) || sliding);
+        const int left = int((remesh_slider_tile.x + remesh_slider_inset) * width_);
+        const int length = int((remesh_slider_tile.width - 2 * remesh_slider_inset) * width_);
+        rect(left, 411*unit_, length, 2*unit_, fg);
+        rect(left + int(fraction * length) - 3*unit_, 403*unit_, 6*unit_, 18*unit_, fg);
+        tile(remesh_apply_tile, "Apply", hovered(remesh_apply_hit) || (tray.press && tray.press->hit == remesh_apply_hit),
+             !tray.can_apply);
+      }
+      const auto &error = tray.error.empty() ? s.error : tray.error;
+      if (!error.empty()) text(320*unit_, 585*unit_, error, fg, 574*unit_);
+      return;
+    }
     case Page::Bake: {
       const auto &bake = view.bake;
       text(300*unit_, 100*unit_, bake.recipient, fg, 560*unit_);
@@ -1666,6 +1716,16 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Functions) {
       signature += view.files.available ? ":files-available" : ":files-unavailable";
       signature += view.creator.available ? ":creator-available" : ":creator-unavailable";
+      signature += view.remesh.available ? ":remesh-available" : ":remesh-unavailable";
+    }
+    if (view.page == spatial_workspace::Page::Remesh) {
+      const auto &tray = view.remesh;
+      signature += ":remesh:" + tray.object + ":" + tray.error + ":" + s.error + ":" + s.message + ":" +
+          std::to_string(tray.mode) + ":" + std::to_string(tray.result) + ":" +
+          std::to_string(tray.dimension.value[0]) + ":" + std::to_string(tray.can_apply) +
+          std::to_string(tray.busy) + std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
+      for (bool enabled : tray.enabled) signature += enabled ? '1' : '0';
+      if (tray.press) signature += ":" + std::to_string(tray.press->hit) + ":" + std::to_string(tray.press->value);
     }
     if (view.page == spatial_workspace::Page::Bake) {
       const auto &bake = view.bake;

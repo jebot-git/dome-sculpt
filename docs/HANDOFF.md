@@ -85,6 +85,17 @@ Apply, Cancel and draft Undo/Redo use the existing UV editor. Applied changes
 enter document history and are included in ordered Save.
 [UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json)
 
+**Functions → Remesh** stages sculpt resolution, voxel remesh, or isotropic
+remesh on the mounted controller. Set the world-space voxel size or edge
+length with the logarithmic slider or the step buttons. Release over
+**Apply** to start the native worker. Sculpt resolution updates the original
+object. Voxel and isotropic remesh select a derived object and keep the
+original hidden in the scene. The tray exposes **Cancel work** and
+**Save when ready** during the operation. The result can open in Nodes, be
+saved, or serve as the source for another remesh. Undo and Redo use the
+normal document history and restore selection with each derived result.
+[Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
+
 **Tools → Image projection** opens a mounted projection tray on editable
 painted meshes. Folder and PNG rows are directly selectable across pages.
 The tray provides image and stencil modes, the guide and projection
