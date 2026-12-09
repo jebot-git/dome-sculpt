@@ -44,5 +44,5 @@ GltfDocument make_vrm1_authoring_gltf(const Vrm1AuthoringCompilation &,const Emi
 void write_glb(GltfDocument, const std::filesystem::path &);
 void write_glb(GltfDocument, const std::filesystem::path &,
                const std::function<bool()> &cancelled,
-               const std::function<void()> &before_commit);
+               const std::function<void()> &before_commit, int create_in_directory = -1);
 } // namespace dome::detail

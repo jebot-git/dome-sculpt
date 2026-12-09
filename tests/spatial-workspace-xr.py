@@ -51,9 +51,9 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as or selection_drawer
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -190,7 +190,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         settings = saved['view_edits'][0]['settings']
         assert any(row['node'] == 1 and row['type'] == 'firstPersonOnly'
                    for row in settings['firstPerson']['meshAnnotations'])
-        vrm = project.with_suffix('.vrm').read_bytes()
+        assert not project.with_suffix('.vrm').exists()
+        vrm = (project.parent / 'a.vrm').read_bytes()
         assert struct.unpack_from('<4sII', vrm) == (b'glTF', 2, len(vrm))
         json_size, chunk_type = struct.unpack_from('<I4s', vrm, 12)
         document = json.loads(vrm[20:20 + json_size])
@@ -289,7 +290,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert struct.unpack('<3I', bytes(mesh['indices']['bytes'])) == (0, 1, 2)
         vertices = struct.unpack('<9f', bytes(mesh['positions']['bytes']))
         assert all(abs(a - b) < 1e-6 for a, b in zip(vertices, (0, 0, 0, .3, 0, 0, 0, .4, 0), strict=True))
-        glb = project.with_suffix('.glb').read_bytes()
+        assert not project.with_suffix('.glb').exists()
+        glb = (project.parent / 'Models' / 'é.glb').read_bytes()
         assert struct.unpack_from('<4sII', glb) == (b'glTF', 2, len(glb))
         json_size, chunk_type = struct.unpack_from('<I4s', glb, 12)
         document = json.loads(glb[20:20 + json_size])
@@ -575,8 +577,8 @@ samples = {
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
-    'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
-    'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 55),
+    'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
+    'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
@@ -615,7 +617,12 @@ for eye in ('0', '1'):
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame != 41]
     elif avatar_tray:
-        frames_to_compare = [frame for frame in samples if frame != 37]
+        frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
+    elif files_tray:
+        frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
+        images = state['workspace_images']
+        assert images['65'][eye]['backing_pixels'] == images['71'][eye]['backing_pixels'], (
+            'Off-target release must leave the named export in review')
     elif node_actions:
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif node_batch_actions:

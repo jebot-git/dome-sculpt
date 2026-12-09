@@ -217,6 +217,15 @@ commits the chosen format. Eligibility follows the active scene. The tray
 also offers native Save, ordered Save behind an import, and cancellation of
 its own export. [Files tray evidence](validation/spatial-files-tray-20261209.json)
 
+**Export as new** opens the mounted Unicode keyboard for the selected
+GLB or VRM format. Browse to the destination with **Import** or **Projects**,
+then switch to Export. **Use** reviews the filename and folder. Press and
+release over **Export new file** to queue the worker. The extension follows
+the format. A file already using the name stays intact. If the browsed
+folder changes identity, refresh it before retrying. **Save project** writes
+to the native project path. Avatar export opens the same controls.
+[Named export evidence](validation/spatial-named-export-20261209.json)
+
 **Functions → Files → Projects** lists native .dsculpt files in the
 mounted file browser. Choose a file, then use **Review open** and confirm
 its path. **Save current** is available while the workspace has

@@ -64,7 +64,7 @@ const ObjectInfo &info(const Document &d,uint64_t id){static ObjectInfo copy;aut
 struct Controller {
  Document &d;SpatialFrame f;
  Controller(Document &doc):d(doc){f.focused=f.head_valid=true;f.head.position={0,1.6f,0};for(auto &h:f.hands){h.tracked.valid=h.tracked.aimValid=true;h.tracked.grip.position={-.8f,1.4f,-.4f};h.tracked.aim=h.tracked.grip;}send();}
- void send(){++f.sequence;f.time+=.04;d.submit(f);if(!d.wait_input())throw std::runtime_error("Controller input timeout");if(!d.frame().state->error.empty())throw std::runtime_error(d.frame().state->error);}
+ void send(bool check_error=true){++f.sequence;f.time+=.04;d.submit(f);if(!d.wait_input())throw std::runtime_error("Controller input timeout");if(check_error&&!d.frame().state->error.empty())throw std::runtime_error(d.frame().state->error);}
  void point(size_t hand,Vec3 local,bool near){auto canvas=d.frame().state->canvas;auto p=ob::transform(canvas,{local.x,local.y,local.z});auto &h=f.hands[hand].tracked;h.grip={p+ob::rotate(canvas.orientation,{0,0,near?.02f:.6f}),canvas.orientation,1};h.aim=h.grip;}
  void click(size_t hand,bool additive=false){f.hands[hand].tracked.squeeze=additive?1:0;f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.trigger=1;send();f.hands[hand].tracked.trigger=0;send();f.hands[hand].tracked.squeeze=0;}
  void panel(float u,float v,size_t hand=1){auto p=d.frame().state->hierarchy_panel;f.hands[hand].tracked.grip={ob::transform(p,{(u-.5f)*.6f,(.5f-v)*.6f,.4f}),p.orientation,1};f.hands[hand].tracked.aim=f.hands[hand].tracked.grip;}
@@ -1971,12 +1971,17 @@ void spatial_files_tray(const std::filesystem::path &directory) {
      std::this_thread::sleep_for(std::chrono::milliseconds(2));
    if (view().files.scanning || !doc.frame().state->importing) throw std::runtime_error("Folder scan timed out");
  };
- const auto wait_export = [&] {
+ const auto wait_export = [&](std::string_view expected_error = {}) {
    for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
      std::this_thread::sleep_for(std::chrono::milliseconds(2));
    const auto state = doc.frame().state;
+   if (state->pending_exports) throw std::runtime_error("Mounted export did not finish");
+   if (!expected_error.empty()) {
+     check(state->error.find(expected_error) != std::string::npos, "The named export reports the expected refusal");
+     return;
+   }
    if (!state->error.empty()) throw std::runtime_error(state->error);
-   if (state->pending_exports || !state->message.starts_with("Exported "))
+   if (!state->message.starts_with("Exported "))
      throw std::runtime_error("Expected the mounted export to finish");
    input.send();
  };
@@ -2043,13 +2048,64 @@ void spatial_files_tray(const std::filesystem::path &directory) {
  glb.read(magic.data(), magic.size());
  check(glb && magic == "glTF" && std::filesystem::file_size(output) > 1024 &&
        doc.copy_scene().encode() == imported.encode(), "The worker writes a standard GLB and preserves the accepted scene");
+ glb.seekg(0);
+ const std::vector<uint8_t> original_standard(std::istreambuf_iterator<char>{glb}, std::istreambuf_iterator<char>{});
  click(asset_source_tile(1));
  check(view().files.selection == "Editable GLB · 256", "The mounted export exposes the native editable format");
- click(fit_apply_tile); wait_export();
- std::ifstream editable(output, std::ios::binary);
+ const auto models = std::filesystem::canonical(directory / "Models");
+ const auto named = models / "é.glb";
+ std::filesystem::remove(named);
+ const auto key = [&](int index) {
+   using namespace detail;
+   click({spatial_text_left + index % spatial_text_columns * spatial_text_cell_w,
+          spatial_text_top + index / spatial_text_columns * spatial_text_cell_h,
+          spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
+ };
+ const auto review_name = [&] {
+   click(asset_tray_control_tile(FilesTray::save_as_slot));
+   key(47); key(14); key(8); key(49); key(49);
+   check(view().files.save_as && view().files.save_as->destination == named.string(),
+         "Export review names the Unicode file in the browsed folder and adds the selected extension");
+ };
+ const auto refresh_output_folder = [&] {
+   tile_aim(asset_tray_control_tile(1)); trigger = 1; input.send(false);
+   trigger = 0; input.send(); wait_folder();
+   check(view().files.controls[FilesTray::save_as_slot].enabled && view().files.error.empty(),
+         "Refreshing the export folder restores named export after a refusal");
+ };
+ review_name();
+ tile_aim(asset_tray_save_tile); trigger = 1; input.send();
+ tile_aim(asset_tray_cancel_tile); trigger = 0; input.send();
+ check(view().files.save_as && !std::filesystem::exists(named), "An off-target release leaves the named export unwritten");
+ tile_aim(asset_tray_save_tile); trigger = 1; input.send();
+ std::filesystem::create_symlink("unrelated.glb", named);
+ trigger = 0; input.send(false); wait_export("already exists");
+ check(std::filesystem::read_symlink(named) == "unrelated.glb" && !std::filesystem::exists(models / "unrelated.glb"),
+       "An entry created during review survives and the export leaves its target absent");
+ std::filesystem::remove(named);
+ refresh_output_folder();
+ review_name(); click(asset_tray_save_tile); wait_export();
+ std::ifstream editable(named, std::ios::binary);
  const std::vector<uint8_t> package(std::istreambuf_iterator<char>{editable}, std::istreambuf_iterator<char>{});
  const auto restored = extract_native_authoring(package);
- check(restored && restored->encode() == imported.encode(), "Editable GLB embeds the exact authored project");
+ check(restored && restored->encode() == imported.encode() && doc.frame().state->project_path == project &&
+       doc.copy_scene().encode() == imported.encode(), "The named Editable GLB embeds the exact authored project and retains its native path");
+ std::ifstream standard(output, std::ios::binary);
+ const std::vector<uint8_t> standard_bytes(std::istreambuf_iterator<char>{standard}, std::istreambuf_iterator<char>{});
+ check(standard_bytes == original_standard, "The previously exported Standard GLB remains byte-identical");
+ review_name();
+ const auto renamed_folder = models.parent_path() / "Moved models";
+ tile_aim(asset_tray_save_tile); trigger = 1; input.send();
+ std::filesystem::rename(models, renamed_folder);
+ std::filesystem::create_directory(models);
+ trigger = 0; input.send(false); wait_export("Refresh the folder");
+ check(std::filesystem::is_empty(models) && std::filesystem::is_regular_file(renamed_folder / named.filename()) &&
+       std::ranges::none_of(std::filesystem::directory_iterator(renamed_folder), [](const auto &entry) {
+         return entry.path().filename().string().starts_with(".dome-sculpt-");
+       }), "Replacing the reviewed directory leaves the new folder empty and no staging files");
+ std::filesystem::remove(models);
+ std::filesystem::rename(renamed_folder, models);
+ refresh_output_folder();
  click(asset_tray_control_tile(0)); doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == imported.encode(), "Files Save writes the exact accepted project");
  click(files_back_tile);

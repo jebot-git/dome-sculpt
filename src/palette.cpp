@@ -188,7 +188,7 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if (const auto *entry = workspace_keyboard(view)) {
       const auto title = view.page == Page::NodeActions ? (view.node_actions.target.group ? "Rename group" : "Rename object") :
-          view.page == Page::Files ? "Save new project" :
+          view.page == Page::Files ? (view.files.mode == FileMode::Export ? "Export filename" : "Save new project") :
           view.page == Page::Materials ? "Rename material field" : view.page == Page::Shapes ? "Rename shape key" :
           view.object_nodes.paint ? "Rename paint layer" : "Rename sculpt layer";
       const auto &error = view.page == Page::NodeActions ? view.node_actions.error :
@@ -578,13 +578,14 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       if (files.save_as) {
-        text(320*unit_, 61*unit_, "Save new project", fg);
+        const bool exporting = files.mode == FileMode::Export;
+        text(320*unit_, 61*unit_, exporting ? files.selection : "Save new project", fg);
         const auto &destination = files.save_as->destination;
         text(320*unit_, 250*unit_, destination.substr(destination.find_last_of('/') + 1), fg, 574*unit_);
         text(320*unit_, 303*unit_, files.folder, fg, 574*unit_);
         if (!files.error.empty()) text(320*unit_, 437*unit_, files.error, fg, 574*unit_);
         tile(asset_tray_cancel_tile, "Edit name", true);
-        tile(asset_tray_save_tile, "Save project", hovered(files_confirm_save_hit) ||
+        tile(asset_tray_save_tile, exporting ? "Export new file" : "Save project", hovered(files_confirm_save_hit) ||
              (files.press && files.press->hit == files_confirm_save_hit));
         return;
       }

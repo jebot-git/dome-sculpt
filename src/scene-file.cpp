@@ -3,6 +3,7 @@
 #include "dome/emission-native.hpp"
 #include "dome/native-authoring.hpp"
 #include "io.hpp"
+#include "named-output-directory.hpp"
 #include "native-read-scope.hpp"
 #include "native-scene-write.hpp"
 #include <algorithm>
@@ -120,22 +121,27 @@ SceneDirectoryIdentity scene_directory_identity(const std::filesystem::path &pat
   return directory_identity(metadata);
 }
 
-void save_new_scene_file(const Scene &scene, const std::filesystem::path &path, SceneDirectoryIdentity expected) {
-  const auto parent = path.parent_path();
-  struct Folder {
-    int fd;
-    ~Folder() { if (fd >= 0) close(fd); }
-  } folder{open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+detail::NamedOutputDirectory::NamedOutputDirectory(const std::filesystem::path &path, SceneDirectoryIdentity expected)
+    : path_(path), identity_(expected), fd_(open(path_.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) {
   struct stat metadata{};
-  if (folder.fd < 0 || fstat(folder.fd, &metadata) || directory_identity(metadata) != expected)
-    throw std::runtime_error("Project folder changed. Refresh the folder and try again.");
-  const auto verify = [&] {
-    if (scene_directory_identity(parent) != expected)
-      throw std::runtime_error("Project folder changed. Refresh the folder and try again.");
-  };
+  if (fd_ >= 0 && !fstat(fd_, &metadata) && directory_identity(metadata) == expected) return;
+  if (fd_ >= 0) close(fd_);
+  throw std::runtime_error("Output folder changed. Refresh the folder and try again.");
+}
+
+detail::NamedOutputDirectory::~NamedOutputDirectory() { close(fd_); }
+
+void detail::NamedOutputDirectory::verify() const {
+  struct stat metadata{};
+  if (lstat(path_.c_str(), &metadata) || !S_ISDIR(metadata.st_mode) || directory_identity(metadata) != identity_)
+    throw std::runtime_error("Output folder changed. Refresh the folder and try again.");
+}
+
+void save_new_scene_file(const Scene &scene, const std::filesystem::path &path, SceneDirectoryIdentity expected) {
+  const detail::NamedOutputDirectory folder(path.parent_path(), expected);
   (void)write_scene(scene, path, detail::maximum_native_scene_bytes, false,
-                    {.before_commit = verify, .create_in_directory = folder.fd});
-  verify();
+                    {.before_commit = [&] { folder.verify(); }, .create_in_directory = folder.fd()});
+  folder.verify();
 }
 
 void Scene::save(const std::filesystem::path &path) const {

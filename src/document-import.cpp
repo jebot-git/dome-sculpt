@@ -38,7 +38,8 @@ void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
   try {
     import_source_={state_.generation,state_.revision,scene_.active().id,state_.edit_authority};
     if(mounted)state_.workspace->files.request=view->request;
-    if (view->filter == BrowserFilter::Projects) state_.error.clear();
+    if (view->filter == BrowserFilter::Projects ||
+        (mounted && state_.workspace->files.mode == spatial_workspace::FileMode::Export)) state_.error.clear();
     import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
   }catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();

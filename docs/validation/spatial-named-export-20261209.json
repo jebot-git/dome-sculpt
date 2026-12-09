@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-09",
+  "baseline": "804f5101073de78f6667353efb4741cf057c38e2",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-files-tray",
+    "checks": 33,
+    "coverage": "Import OBJ and FBX, retain texture paint, and publish Standard GLB. Open Export as new for Editable GLB, enter a Unicode basename and review the browsed folder. Confirm that releasing away leaves it unwritten. A symlink created during review survives collision handling and its target is absent. Refresh and retry, then reopen the exact authoring package. The prior Standard GLB and native project path remain intact. Replacing the reviewed directory writes nothing into the new folder and leaves no staging file. Folder refresh restores the workflow. Native Save and exact document Undo still work.",
+    "scope": "The project creation and named export workers share directory authentication and atomic no-replace publication. The Export action uses the project-derived destination.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 33,
+      "instrumented_sources": ["src/document.cpp", "src/document-import.cpp", "src/document-workspace.cpp", "src/export.cpp", "src/scene-file.cpp", "tests/object-selection.cpp"]
+    }
+  },
+  "openxr": {
+    "runtime": "Synthetic controllers with hardware stereo through the OpenXR loader",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "physical_headset": false,
+    "files": {
+      "test": "spatial-files-tray-openxr",
+      "coverage": "Import a triangle from the Models folder, open the export keyboard and review é.glb, release away from confirmation, and confirm from the same review. Inspect both rendered eyes, reopen the native Save, and check that the named GLB contains the source and imported triangle.",
+      "frames_per_device": 96,
+      "stereo_submissions_per_device": 82,
+      "balanced_image_cycles_per_device": 164,
+      "sha256": "8a1b5c7ad01a111f3fe6a3518ab6efd51dde6e282b5a566d4199a14c9ed9ce8b"
+    },
+    "avatar": {
+      "test": "spatial-avatar-tray-openxr",
+      "coverage": "Apply the named avatar's first-person edit, export a.vrm, save the project and return to the avatar tray. Verify the first-person annotation in the native scene and published VRM 1.0 file.",
+      "frames_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_image_cycles_per_device": 142,
+      "sha256": "89c27a1d36d6e07eed912fbd8f635573d77cba836ce9348e875856de1c0a5669"
+    },
+    "baseline_countercheck": "With the preceding application and the same Files script on UHD 770, Models/é.glb is absent after the triangle import and native Save succeed."
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 108,
+    "passed_initially": 106,
+    "passed_after_serial_retries": 108,
+    "synthetic_openxr_passed_after_serial_retries": 36,
+    "files_fixture": "The first run compared entire rendered frames for the off-target release. Comparing the review panel's backing pixels accommodates the changing controller ray. The corrected test passed on both GPUs.",
+    "plane_cut_fixture": "The existing fixed-frame mounted Save check missed its input in the parallel run and passed in the serial retry.",
+    "additional_tests": ["project-files", "vrm1-source-export", "transaction-export-queue"]
+  },
+  "remaining": ["Physical headset reach and usability for mounted filename entry, review and export"]
+}

@@ -38,7 +38,7 @@ void atomic_write_generated(const std::filesystem::path &path,
   const auto filename = create ? path.filename() : std::filesystem::path{};
   if (create) {
     directory.value = fcntl(options.create_in_directory, F_DUPFD_CLOEXEC, 0);
-    if (directory.value < 0) throw std::runtime_error("Cannot retain the project folder");
+    if (directory.value < 0) throw std::runtime_error("Cannot retain the output folder");
   }
   auto name = create ? "/proc/self/fd/" + std::to_string(directory.value) + "/.dome-sculpt-XXXXXX"
                      : path.string() + ".tmp-XXXXXX";
@@ -75,8 +75,8 @@ void atomic_write_generated(const std::filesystem::path &path,
     if(options.before_commit)options.before_commit();
     if (create) {
       if (renameat2(directory.value, temporary_name.c_str(), directory.value, filename.c_str(), RENAME_NOREPLACE)) {
-        if (errno == EEXIST) throw std::runtime_error("That project name already exists. Choose a new name.");
-        throw std::runtime_error("Cannot create the named project");
+        if (errno == EEXIST) throw std::runtime_error("That filename already exists. Choose a new name.");
+        throw std::runtime_error("Cannot create the named output file");
       }
     } else std::filesystem::rename(temporary_path, path);
     int synced = fsync(directory.value);

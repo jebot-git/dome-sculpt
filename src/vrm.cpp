@@ -1388,7 +1388,7 @@ static VrmExportReport export_vrm_impl(const std::vector<ObjectSurface> &origina
                                ((uint64_t(binary.size()) + 3) & ~uint64_t(3));
   if (output_size > options.max_output_bytes)
     throw std::length_error("VRM metadata output budget exceeded");
-  detail::write_glb(std::move(document), path,options.cancelled,options.before_commit);
+  detail::write_glb(std::move(document), path,options.cancelled,options.before_commit,options.create_in_directory);
   return report;
 }
 

@@ -1616,7 +1616,7 @@ static VrmExportReport export_vrm1_impl(const std::vector<ObjectSurface> &object
               json_bytes + binary.size() + 28 <= options.max_output_bytes,
           "complete GLB output bound exceeded");
   write_glb(std::move(document), path, options.cancelled,
-            options.before_commit);
+            options.before_commit, options.create_in_directory);
   return report;
 }
 VrmExportReport export_vrm1(const std::vector<ObjectSurface> &objects,

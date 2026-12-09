@@ -33,6 +33,8 @@ struct VrmExportOptions {
   std::shared_ptr<const NativeEmissionExport> emission;
   // Explicit conversion of the authenticated CC0 VRoid creator recipe.
   bool creator_vrm1 = false;
+  // Borrowed directory descriptor. Atomically create a new filename there.
+  int create_in_directory = -1;
 };
 struct VrmExportReport {
   size_t meshes = 0, joints = 0, normal_targets_recomputed = 0;

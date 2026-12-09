@@ -10,6 +10,8 @@ struct GltfExportOptions {
   // Optional cancellation/commit arbitration, after durable temporary output.
   std::function<void()> before_commit;
   std::shared_ptr<const NativeEmissionExport> emission;
+  // Borrowed directory descriptor. Atomically create a new filename there.
+  int create_in_directory = -1;
 };
 struct GltfExportReport {
   size_t meshes = 0, normal_targets_recomputed = 0;

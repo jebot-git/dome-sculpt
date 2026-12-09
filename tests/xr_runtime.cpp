@@ -648,9 +648,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 16: return {{.50f, .945f}};           // Avatar
     case 20: return {{.623f, .733f}};          // First-person / look-at
     case 40: return {{.864f, .820f}};          // Export avatar
-    case 46: return {{.50f, .927f}};           // Write standard VRM
-    case 54: return {{.14f, .733f}};           // Save project
-    case 58: return {{.72f, .075f}};           // Return to avatar
+    case 46: case 47: return {{.14f, .82f}};   // Export as new
+    case 50: return key(20);                  // a
+    case 53: return key(49);                  // Review a.vrm
+    case 58: case 59: return {{.74f, .78f}};   // Publish named VRM
+    case 65: return {{.14f, .733f}};           // Save project
+    case 69: return {{.72f, .075f}};           // Return to avatar
     default: return {};
     }
   }
@@ -663,8 +666,15 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 29: case 30: return {{.18f, .496f}};  // Choose Target triangle.obj
     case 34: return {{.50f, .927f}};           // Import
     case 48: return {{.535f, .075f}};          // Export formats
-    case 52: return {{.50f, .927f}};           // Write Standard GLB
-    case 58: return {{.14f, .733f}};           // Save native project
+    case 52: case 53: return {{.14f, .82f}};    // Export as new
+    case 56: return key(47);                   // U+
+    case 58: return key(14);                   // e
+    case 60: return key(8);                    // 9
+    case 62: return key(49);                   // Insert é
+    case 64: return key(49);                   // Review é.glb
+    case 68: case 73: case 74: return {{.74f, .78f}};
+    case 69: return {{.26f, .78f}};            // Release away from confirmation
+    case 82: return {{.14f, .733f}};           // Save native project
     default: return {};
     }
   }
@@ -1552,10 +1562,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 45 || frame == 59
       : files_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 32 ||
-        frame == 45 || frame == 50
+        frame == 45 || frame == 50 || frame == 54 || frame == 61 || frame == 65 || frame == 71 || frame == 78
       : avatar_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 37 ||
-        frame == 44 || frame == 55
+        frame == 44 || frame == 48 || frame == 54 || frame == 62 || frame == 71
       : creator_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 36 || frame == 62 || frame == 66 || frame == 69
@@ -2386,7 +2396,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
-        (files_tray_fixture() && frame == 30) || (creator_tray_fixture() && frame == 26) ||
+        (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
+        (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
         ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||

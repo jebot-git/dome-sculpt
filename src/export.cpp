@@ -70,7 +70,7 @@ GltfExportReport export_glb(const std::vector<ObjectSurface> &objects,
         std::to_string(entry.erased_nonzero_samples));
   if(report.normal_targets_recomputed)report.diagnostics.push_back(
     "Source NORMAL deltas recomputed from edited geometry; original authoring data remains unchanged");
-  stop();detail::write_glb(std::move(document),path,options.cancelled,options.before_commit);return report;
+  stop();detail::write_glb(std::move(document),path,options.cancelled,options.before_commit,options.create_in_directory);return report;
 }
 namespace detail {
 struct EditableMToonExport {
@@ -1792,7 +1792,7 @@ void detail::write_glb(GltfDocument document,const std::filesystem::path &path) 
   write_glb(std::move(document),path,{},{});
 }
 void detail::write_glb(GltfDocument document,const std::filesystem::path &path,
-    const std::function<bool()> &cancelled,const std::function<void()> &before_commit) {
+    const std::function<bool()> &cancelled,const std::function<void()> &before_commit,int create_in_directory) {
   auto stop=[&]{if(cancelled && cancelled())throw std::runtime_error("glTF export cancelled");};
   stop();
   auto &j=document.json; auto &data=document.binary;
@@ -1823,6 +1823,6 @@ void detail::write_glb(GltfDocument document,const std::filesystem::path &path,
   append(output, uint32_t(data.size()));
   append(output, 0x004e4942);
   copy(data);
-  atomic_write(path, output,AtomicWriteOptions{cancelled,before_commit});
+  atomic_write(path, output,AtomicWriteOptions{cancelled,before_commit,create_in_directory});
 }
 } // namespace dome

@@ -16,6 +16,7 @@
 #include "native-paint-sampling.hpp"
 #include "native-paint-bake.hpp"
 #include "dome/scene-file.hpp"
+#include "named-output-directory.hpp"
 #include "native-read-scope.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/source-uv-bake.hpp"
@@ -5108,8 +5109,14 @@ void Document::file_loop() {
         // Accepted snapshots drain on close and survive document replacement.
         // Only the explicit Cancel command changes this per-export token.
         auto work=job->export_work;
+        std::optional<detail::NamedOutputDirectory> folder;
+        if (job->named_export_directory) folder.emplace(job->path.parent_path(), *job->named_export_directory);
+        const int create_in_directory = folder ? folder->fd() : -1;
         auto cancelled=[work]{return work && work->cancelled();};
-        auto before_commit=[work]{if(work)work->begin_commit();};
+        auto before_commit=[&]{
+          if (folder) folder->verify();
+          if (work) work->begin_commit();
+        };
         if (editable_avatar_export(job->export_format)) {
           auto group=avatar_group(job->scene,job->object);
           if(!group)throw std::runtime_error("Select a grouped avatar to export");
@@ -5120,6 +5127,7 @@ void Document::file_loop() {
           for(const auto &object:job->scene.objects())
             if(object.visible&&in_group(job->scene,object,group))owner.objects.push_back(object.id);
           VrmExportOptions options;options.cancelled=cancelled;options.before_commit=before_commit;
+          options.create_in_directory = create_in_directory;
           options.creator_vrm1 = creator_vrm1_export(job->export_format);
           options.paint_resolution=job->export_format==AssetExportFormat::EditableAvatar256?256:
               job->export_format==AssetExportFormat::EditableAvatar1024?1024:512;
@@ -5140,6 +5148,7 @@ void Document::file_loop() {
           auto native_owner=physical?std::make_shared<const Scene>(std::move(subject)):nullptr;
           auto surfaces=physical?emission_export_surfaces(*native_owner,cancelled):job->scene.export_surfaces(cancelled);
           VrmExportOptions options;options.cancelled=cancelled;options.before_commit=before_commit;
+          options.create_in_directory = create_in_directory;
           options.creator_vrm1 = creator_vrm1_export(job->export_format);
           if(physical){auto emission=std::make_shared<NativeEmissionExport>();emission->scene=std::move(native_owner);emission->scope=NativeEmissionExport::Scope::ExportedObjects;emission->allow_measured_core_fallback=true;options.emission=std::move(emission);}
           auto report = export_vrm(surfaces, job->path,options);
@@ -5159,6 +5168,7 @@ void Document::file_loop() {
           options.recompute_changed_normals = true;
           options.cancelled = cancelled;
           options.before_commit = before_commit;
+          options.create_in_directory = create_in_directory;
           auto report = export_glb_authoring(owner,job->path,options,policy);
           for (size_t i=0;i<std::min<size_t>(8,report.diagnostics.size());++i)
             export_diagnostics += " | " + report.diagnostics[i].substr(0,200);
@@ -5173,11 +5183,13 @@ void Document::file_loop() {
             if (!surface.texture_set_surface && surface.mesh.uv.empty()) unwrap(surface.mesh,1024,4,cancelled);
           GltfExportOptions options; options.recompute_changed_normals = true;
           options.cancelled=cancelled;options.before_commit=before_commit;
+          options.create_in_directory = create_in_directory;
           if(physical){auto emission=std::make_shared<NativeEmissionExport>();emission->scene=std::move(native_owner);emission->scope=NativeEmissionExport::Scope::WholeScene;emission->allow_measured_core_fallback=true;options.emission=std::move(emission);}
           auto report = export_glb(surfaces, job->path, options);
           for (size_t i = 0; i < std::min<size_t>(8, report.diagnostics.size()); ++i)
             export_diagnostics += " | " + report.diagnostics[i].substr(0, 200);
         }
+        if (folder) folder->verify();
       } else if (job->new_project_directory)
         save_new_scene_file(job->scene,job->path,*job->new_project_directory);
       else

@@ -175,7 +175,7 @@ GltfExportReport export_glb_authoring(const NativeAuthoringExport &owner,const s
    return encode(nullptr);
   }
  }();
- GltfExportReport report{capture->ids().size(),document.normal_targets_recomputed,{"Exact native authoring Scene retained; portable core view is not declared lossless"}};report.diagnostics.insert(report.diagnostics.end(),compiled.diagnostics.begin(),compiled.diagnostics.end());stop(options.cancelled);detail::write_glb(std::move(document),path,options.cancelled,options.before_commit);return report;
+ GltfExportReport report{capture->ids().size(),document.normal_targets_recomputed,{"Exact native authoring Scene retained; portable core view is not declared lossless"}};report.diagnostics.insert(report.diagnostics.end(),compiled.diagnostics.begin(),compiled.diagnostics.end());stop(options.cancelled);detail::write_glb(std::move(document),path,options.cancelled,options.before_commit,options.create_in_directory);return report;
 }
 std::optional<Scene> extract_native_authoring(std::span<const uint8_t> bytes,const NativeAuthoringReadLimits &limits){
  stop(limits.cancelled);if(!limits.max_container_bytes||limits.max_container_bytes>container_cap||!limits.max_json_bytes||limits.max_json_bytes>json_cap||!limits.max_native_bytes||limits.max_native_bytes>stored_cap||!limits.max_decoded_native_bytes||limits.max_decoded_native_bytes>decoded_cap||!limits.max_objects||limits.max_objects>256||bytes.size()>limits.max_container_bytes)throw std::length_error("Invalid native authoring read limits");

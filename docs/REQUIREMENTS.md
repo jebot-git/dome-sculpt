@@ -4860,6 +4860,14 @@ waits for the rendered draft controls through Face, Undo, Redo and Apply,
 then verifies the actual native patch and retained painted source on disk.
 [Controller authoring and Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
+Mounted Files supports a named GLB or VRM export to the browsed folder.
+The shared Unicode keyboard reviews the destination with the selected
+format's suffix. Trigger release over the confirmation queues the accepted
+scene on the native export worker. Atomic creation preserves occupied names
+and verifies the scanned folder. The native project path and History stay
+available for continued authoring and Save.
+[Named export evidence](validation/spatial-named-export-20261209.json)
+
 The Tools tray exposes the native logarithmic brush radius and the current
 mode's mask strength, paint flow, or weight strength and target weight. A
 tracked slider previews locally until release over the same control. Changes

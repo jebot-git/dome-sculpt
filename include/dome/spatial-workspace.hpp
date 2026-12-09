@@ -376,7 +376,7 @@ struct FileControl {
   std::string label;
   bool enabled = false;
 };
-struct ProjectSaveDraft {
+struct FileNameDraft {
   std::array<uint64_t, 4> source;
   uint64_t request;
   size_t pointer;
@@ -400,7 +400,7 @@ struct FilesTray {
   std::optional<FilePress> press;
   std::optional<FilePress> open_review;
   std::optional<FilePress> new_review;
-  std::optional<ProjectSaveDraft> save_as;
+  std::optional<FileNameDraft> save_as;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
 };
