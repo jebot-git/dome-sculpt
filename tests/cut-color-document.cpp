@@ -244,6 +244,13 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   doc.save_async(directory / "cut-save-drained.dsculpt").get();
   check(Scene::load(project).encode() == accepted.encode(), "The mounted ordered Save stored the accepted cut");
   if (from_nodes) {
+    input.click(tab(size_t(Page::Nodes)));
+    input.click(node_document_tiles[0]);
+    check(focused(original, source_group) && doc.copy_scene().encode() == baseline,
+          "Undo from Nodes follows the restored source card into its original group");
+    input.click(node_document_tiles[1]);
+    check(focused(accepted.active().id, accepted.active().group) && doc.copy_scene().encode() == accepted.encode(),
+          "Redo from Nodes follows the restored shell into the cut group");
     check(doc.undo(), "The painted guide is available for a second cut");
     {
       gate.arm();

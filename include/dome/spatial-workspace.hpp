@@ -65,6 +65,12 @@ struct NodeCardPress {
   bool linking;
 };
 
+inline constexpr std::array node_document_commands{SpatialCommand::Undo, SpatialCommand::Redo, SpatialCommand::Save};
+struct NodeDocumentPress {
+  std::array<uint64_t, 4> source;
+  size_t pointer, control;
+};
+
 struct NodeTransformDrag {
   std::array<uint64_t, 4> source;
   NodeKey key;
@@ -109,6 +115,8 @@ struct NodeGraph {
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
   std::optional<NodeCardPress> card_press;
+  std::optional<NodeDocumentPress> document_press;
+  std::array<bool, node_document_commands.size()> document_enabled{};
   std::optional<NodeTransformDrag> drag;
   std::optional<NodeTransformValues> values;
   std::optional<NodeLink> link;
@@ -767,6 +775,7 @@ enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown,
                    ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs, EditPolygons,
                    Retopologize };
 inline constexpr int graph_first_node = Retopologize + 1;
+inline constexpr int node_document_first = first_slot + graph_first_node + int(graph_page_size) + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -803,6 +812,8 @@ inline constexpr Tile shape_expressions_tile{.77f, .30f, .20f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile node_cut_tile{.265f, .695f, .173f, .045f};
+inline constexpr std::array<Tile, node_document_commands.size()> node_document_tiles{{
+    {.03f, .64f, .20f, .048f}, {.25f, .64f, .20f, .048f}, {.74f, .64f, .23f, .048f}}};
 inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
 inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
@@ -1008,10 +1019,11 @@ inline constexpr Tile transform_value_key_tile(size_t key) {
 inline constexpr Tile transform_value_cancel_tile{.03f, .888f, .46f, .08f};
 inline constexpr Tile transform_value_apply_tile{.51f, .888f, .46f, .08f};
 
+inline constexpr float node_card_vertical_travel = .17f;
 inline constexpr Tile node_tile(const NodeGraph &graph, const Node &node) {
   if (node.anchor) return graph.can_edit_uv ? Tile{.35f, .285f, .144f, .064f} : Tile{.36f, .285f, .28f, .064f};
   const auto pos = graph.move && graph.move->key == node.key ? graph.move->preview : node.position;
-  return {.025f + pos[0] * .69f, .365f + pos[1] * .23f, .26f, .097f};
+  return {.025f + pos[0] * .69f, .365f + pos[1] * node_card_vertical_travel, .26f, .097f};
 }
 
 inline const char *edit_label(Edit edit) {
@@ -1405,6 +1417,8 @@ inline int hit(const View &view, float u, float v) {
     return -1;
   }
   if (page == Page::Nodes) {
+    for (size_t i = 0; i < node_document_tiles.size(); ++i)
+      if (view.graph.document_enabled[i] && node_document_tiles[i].contains(u, v)) return node_document_first + int(i);
     for (size_t i = view.graph.nodes.size(); i > 0; --i)
       if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
     for (int action = PageBack; action < graph_first_node; ++action) {

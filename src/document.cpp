@@ -584,6 +584,7 @@ bool Document::undo_locked(bool redo, size_t count) {
   auto &source = redo ? redo_ : undo_;
   auto &destination = redo ? undo_ : redo_;
   if (!count || count > source.size()) return false;
+  const auto previous_active = scene_.active().id;
   AuthorityTransition authority(*this);
   auto held = state_.held_object;
   if (held) {
@@ -707,6 +708,7 @@ bool Document::undo_locked(bool redo, size_t count) {
     branch.fork = {std::make_shared<const Scene>(scene_.snapshot()), content_, spatial_workspace::Edit::None,
                    std::make_shared<const std::vector<uint64_t>>(std::move(ids)), fork_shape};
   }
+  focus_spatial_history_result_locked(previous_active);
   bind_locked();
   publish_locked(true, false, exact_selection, recorded_shape ? std::optional<size_t>{shape} : std::nullopt);
   // Workers now own a detached snapshot of the destination. Preserve the

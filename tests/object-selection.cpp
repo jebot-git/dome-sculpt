@@ -4873,8 +4873,9 @@ void nodes(const std::filesystem::path &directory) {
  hold(tile_for(body)); aim(.78f, .54f); input.send();
  check(doc.frame().state->workspace->graph.move.has_value() && doc.copy_scene().encode() == initial.encode(),
        "Dragging a card previews its location while the accepted project stays exact");
- doc.save_async(directory / "during-drag.dsculpt").get();
- check(Scene::load(directory / "during-drag.dsculpt").encode() == initial.encode(), "Ordered Save excludes an unconfirmed layout drag");
+ const auto drag_save = directory / "during-drag.dsculpt";
+ doc.save_async(drag_save).get();
+ check(Scene::load(drag_save).encode() == initial.encode(), "Ordered Save excludes an unconfirmed layout drag");
  release();
  auto arranged = doc.copy_scene();
  check(arranged.object(body.id).node_position.has_value() && doc.frame().surface == geometry,
@@ -4913,6 +4914,30 @@ void nodes(const std::filesystem::path &directory) {
        ob::length(ob::rotate(scaled.orientation, {1, 0, 0}) - ob::rotate(rotated_transform.orientation, {1, 0, 0})) == 0 &&
        transformed.encode()["payload"]["objects"][0]["painted"] == initial.encode()["objects"][0]["painted"],
        "Uniform scale preserves orientation, origin and the exact paint archive");
+ hold(node_document_tiles[0]);
+ check(doc.copy_scene().encode() == transformed.encode(), "Holding Undo keeps the accepted scene intact");
+ aim(.6f, .66f); release();
+ check(doc.copy_scene().encode() == transformed.encode(), "Releasing away from Undo leaves the edit intact");
+ hold(node_document_tiles[0]); input.f.hands[1].tracked.aimValid = false; input.send();
+ input.f.hands[1].tracked.aimValid = true; release();
+ check(doc.copy_scene().encode() == transformed.encode(), "Tracking loss cancels a held document action");
+ click(node_document_tiles[0]);
+ check(doc.copy_scene().encode() == rotated.encode() && doc.frame().state->workspace->page == Page::Nodes &&
+       doc.frame().state->workspace->graph.selected == body, "Nodes undoes the last edit and keeps the selected card");
+ click(node_document_tiles[1]);
+ check(doc.copy_scene().encode() == transformed.encode() &&
+       doc.frame().state->workspace->graph.transform_mode == TransformMode::Scale,
+       "Nodes redoes the edit and keeps the transform mode");
+ hold(node_document_tiles[2]); aim(.6f, .66f); release();
+ doc.save_async(directory / "after-save-cancel.dsculpt").get();
+ check(Scene::load(drag_save).encode() == initial.encode(), "Releasing away from Save leaves the project file untouched");
+ click(node_document_tiles[0]);
+ doc.save_async(project).get();
+ click(node_document_tiles[1]);
+ click(node_document_tiles[2]);
+ doc.save_async(directory / "after-node-save.dsculpt").get();
+ check(Scene::load(project).encode() == transformed.encode() && doc.frame().state->workspace->page == Page::Nodes,
+       "Nodes saves the exact accepted project without switching trays");
  click(tab(3)); click(history_node(0));
  check(doc.copy_scene().encode() == rotated.encode(), "Undo restores the exact state before scaling");
  click(history_node(0));
@@ -4965,6 +4990,14 @@ void nodes(const std::filesystem::path &directory) {
  auto newer = doc.copy_scene();
  release();
  check(doc.copy_scene().encode() == newer.encode(), "A stale drag cannot replace a newer scene publication");
+ hold(node_document_tiles[0]);
+ doc.object_visibility(target, true);
+ const auto changed = doc.copy_scene().encode();
+ release();
+ check(doc.copy_scene().encode() == changed && !doc.frame().state->workspace->graph.document_press,
+       "An intervening document edit invalidates a held Undo before release");
+ click(node_document_tiles[0]);
+ check(doc.copy_scene().encode() == newer.encode(), "A fresh press can undo that intervening edit");
  doc.save_async(directory / "arranged.dsculpt").get();
  check(Scene::load(directory / "arranged.dsculpt").encode() == newer.encode(), "Cold Open restores the layout and operation results");
  const auto package = directory / "arranged.glb";

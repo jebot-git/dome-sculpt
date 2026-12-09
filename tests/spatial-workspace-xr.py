@@ -617,7 +617,7 @@ samples = {
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
-    'node-cut-tray': (6, 13, 18, 24, 29, 34, 60, 64, 66, 71, 73, 81),
+    'node-cut-tray': (6, 13, 18, 24, 29, 34, 60, 65, 69, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
     'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
@@ -644,7 +644,7 @@ for eye in ('0', '1'):
     if polygon_tools:
         frames_to_compare = (6, 13, 18, 23, 29, 37, 39, 46, 55, 59, 65)
         images = state['workspace_images']
-        assert images['13'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels']
+        assert images['13'][eye]['node_cards_backing_pixels'] == images['51'][eye]['node_cards_backing_pixels']
         assert images['55'][eye]['backing_pixels'] == images['62'][eye]['backing_pixels'] != images['59'][eye]['backing_pixels']
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 55)
@@ -670,7 +670,8 @@ for eye in ('0', '1'):
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']
-        assert images['13'][eye]['backing_pixels'] == images['41'][eye]['backing_pixels'] != images['18'][eye]['backing_pixels']
+        assert images['13'][eye]['node_cards_backing_pixels'] == images['41'][eye]['node_cards_backing_pixels'] != (
+            images['18'][eye]['node_cards_backing_pixels'])
         assert images['44'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'] != images['47'][eye]['backing_pixels']
     elif history_branches:
         frames_to_compare = [frame for frame in samples if frame != 57]
@@ -721,15 +722,17 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         applied, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('65', '67', '69'))
         assert applied == redone != undone, 'Undo and Redo must update the document History drawer'
-        assert images['62'][eye]['backing_pixels'] == images['82'][eye]['backing_pixels'], 'Save must preserve the result card'
+        assert images['62'][eye]['node_cards_backing_pixels'] == images['82'][eye]['node_cards_backing_pixels'], (
+            'Save must preserve the result card')
     elif remesh_tray:
         frames_to_compare = (6, 13, 18, 20, 24, 64, 71)
     elif node_cut:
-        frames_to_compare = (6, 13, 18, 24, 29, 60, 64, 66, 73)
+        frames_to_compare = (6, 13, 18, 24, 29, 60, 69, 81)
         images = state['workspace_images']
-        applied, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('64', '66', '71'))
-        assert applied == redone != undone, 'Undo and Redo must update the document History drawer'
-        assert images['60'][eye]['backing_pixels'] == images['81'][eye]['backing_pixels'], 'Save must preserve the shell card'
+        applied, cancelled, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('60', '65', '69', '73'))
+        # The ray can cover a few pixels after moving off the button.
+        assert abs(applied - cancelled) < 16, 'Releasing off Undo must leave the shell card focused'
+        assert applied == redone and abs(undone - applied) > 1000, 'Nodes must follow the restored card on Undo and Redo'
     elif cut_tray:
         frames_to_compare = (6, 13, 18, 24, 29, 81)
     elif detail_tray:

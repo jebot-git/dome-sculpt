@@ -4859,6 +4859,15 @@ OpenXR fixture selects across pages, edits only the chosen mesh, undoes and
 redoes the move, groups the set and saves the authored result.
 [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
 
+Nodes exposes document Undo, Redo and Save beside the graph. The controls
+use trigger-release confirmation against the captured document state and
+cancel on tracking loss or an intervening edit. Undo and Redo keep the tray
+mounted and focus the restored mesh and group when the active card changes.
+Save uses the existing ordered native queue and identifies the recovery
+destination for an untitled project. History retains full state and branch
+browsing.
+[Nodes document controls evidence](validation/spatial-node-document-20261209.json)
+
 Functions stays mounted for an accepted retopology Apply and can open
 while a released weight-paint stroke prepares its result. Save when ready
 uses the native ordered queue for that exact result. Cancelling retopology

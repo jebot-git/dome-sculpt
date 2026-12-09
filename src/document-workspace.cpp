@@ -2182,6 +2182,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.card_press) spatial_node_card_locked(frame);
+  else if (view->graph.document_press) {
+    auto &graph = view->graph;
+    const auto press = *graph.document_press;
+    if (view->page != Page::Nodes || !tracked_aim(press.pointer) || press.source != spatial_workspace_source_locked() ||
+        !graph.document_enabled[press.control]) graph.document_press.reset();
+    else if (frame.hands[press.pointer].tracked.trigger <= .25f) {
+      graph.document_press.reset();
+      const auto command = node_document_commands[press.control];
+      if (view->hover[press.pointer] == node_document_first + int(press.control) && command_enabled_locked(command))
+        command_locked(command);
+    }
+  }
   else if (view->page == Page::AddSculpt && view->sculpt_creation.press) {
     auto &creation = view->sculpt_creation;
     const auto press = *creation.press;
@@ -3152,7 +3164,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     case Page::Nodes:
-      if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
+      if (action >= node_document_first && size_t(action - node_document_first) < node_document_commands.size())
+        view->graph.document_press = NodeDocumentPress{spatial_workspace_source_locked(), pointer_owner,
+                                                       size_t(action - node_document_first)};
+      else if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
       else if (slot == EditPolygons && view->graph.can_edit_polygons) {
         if (parameter_enabled_locked(VrParameter::PolygonConversion)) parameter = VrParameter::PolygonConversion;
         else command = SpatialCommand::PolygonBegin;

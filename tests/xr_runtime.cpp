@@ -418,14 +418,15 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 62: return {{.26f, .78f}};           // Move the loaded object's node
     case 65: return {{.692f, .22f}};          // History
     case 69: return {{.18f, .525f}};          // Undo the move before saving
-    case 76: return {{.308f, .22f}};          // Functions
-    case 80: return {{.26f, .55f}};           // Save the loaded project or recovered copy
+    case 76: return project_tray_fixture() ? std::array{.889f, .22f} : std::array{.308f, .22f};
+    case 80: return project_tray_fixture() ? std::array{.85f, .664f} : std::array{.26f, .55f};
+    case 81: if (project_tray_fixture()) return {{.85f, .664f}}; break; // Save the opened project
     default: break;
     }
   }
   if (project_tray_fixture()) {
     switch (frame) {
-    case 12: case 192: return {{.308f, .22f}}; // Functions
+    case 12: case 83: return {{.308f, .22f}};  // Functions
     case 16: case 86: return {{.82f, .95f}};          // Files
     case 20: case 90: return {{.262f, .075f}};        // Projects
     case 24: return {{.50f, .927f}};          // Open Projects folder
@@ -436,7 +437,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 48: case 49: return {{.50f, .927f}};  // Review again
     case 52: case 53: return {{.74f, .78f}};   // Confirm project open
     case 163: return {{.889f, .22f}};        // Nodes from Selection
-    case 197: return {{.26f, .55f}};         // Save to the current path
+    case 196: case 197: return {{.85f, .664f}}; // Save recovery for the untitled project
     case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
     case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     case 136: return {{.50f, .145f}};         // Add sculpt from Nodes
@@ -444,9 +445,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 154: return {{.503f, .22f}};         // Selection
     case 158: case 159: return {{.50f, .489f}}; // Select the original sphere
     case 168: return {{.26f, .78f}};          // Move its focused node +X
-    case 172: return {{.692f, .22f}};         // History
-    case 177: return {{.18f, .525f}};         // Undo the move
-    case 184: return {{.82f, .525f}};         // Redo the move
+    case 177: case 178: return {{.13f, .664f}}; // Undo the move from Nodes
+    case 184: case 185: return {{.35f, .664f}}; // Redo the move from Nodes
     default: return {};
     }
   }
@@ -484,6 +484,16 @@ std::optional<std::array<float, 2>> workspace_target() {
     }
   }
   if (cut_tray_fixture()) {
+    if (node_cut_fixture() && frame >= 60) {
+      switch (frame) {
+      case 62: case 63: return {{.13f, .664f}};  // Press Undo
+      case 64: return {{.60f, .664f}};           // Release outside the button
+      case 66: case 67: return {{.13f, .664f}};  // Undo on release
+      case 70: case 71: return {{.35f, .664f}};  // Redo on release
+      case 75: case 76: return {{.85f, .664f}};  // Save from Nodes
+      default: return {};
+      }
+    }
     switch (frame) {
     case 12: return node_cut_fixture() ? std::array{.889f, .22f} : std::array{.308f, .22f};
     case 16: return node_cut_fixture() ? std::array{.3515f, .7175f} : std::array{.18f, .305f}; // Plane cut
@@ -491,9 +501,6 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 31: case 32: return {{.82f, .62f}};  // Press Apply
     case 33: return {{.18f, .62f}};          // Release away
     case 39: case 40: return {{.82f, .62f}};  // Press and release Apply
-    case 62: if (node_cut_fixture()) return {{.694f, .22f}}; break; // History
-    case 65: if (node_cut_fixture()) return {{.18f, .525f}}; break; // Undo
-    case 68: if (node_cut_fixture()) return {{.82f, .525f}}; break; // Redo
     case 72: return {{.308f, .22f}};        // Functions
     case 76: return {{.26f, .55f}};          // Save accepted scene
     case 80: return {{.89f, .22f}};          // Nodes
@@ -571,7 +578,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: case 53: case 72: return {{.887f, .22f}}; // Nodes
     case 16: return {{.18f, .145f}};                  // Select objects
-    case 19: case 20: return {{.155f, .644f}};         // Add panel B
+    case 19: case 20: return {{.155f, .584f}};         // Add panel B
     case 24: case 75: return {{.82f, .145f}};          // Manage selected
     case 29: return {{.26f, .70f}};                    // Duplicate
     case 41: case 81: return {{.65f, .08f}};           // Scene nodes
@@ -591,7 +598,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
     case 16: return {{.18f, .145f}};           // Select objects
-    case 19: case 20: return {{.155f, .644f}}; // Add panel B
+    case 19: case 20: return {{.155f, .584f}}; // Add panel B
     case 24: return {{.82f, .145f}};           // Manage selected
     case 29: return {{.26f, .40f}};            // Hide
     case 36: return {{.74f, .40f}};            // Show
@@ -609,7 +616,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
     case 16: return {{.18f, .145f}};           // Enter Select objects
-    case 19: case 20: return {{.155f, .644f}}; // Add panel B beside active panel A
+    case 19: case 20: return {{.155f, .584f}}; // Add panel B beside active panel A
     case 24: return {{.18f, .318f}};           // Group selected
     case 30: return {{.261f, .778f}};          // Move +X
     case 34: return {{.50f, .86f}};            // Rotate
@@ -1045,7 +1052,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 11: return {{.887f, .22f}};   // Nodes
     case 16: return {{.845f, .4135f}}; // Pick Body
-    case 17: case 18: case 19: return {{.780f, .54f}}; // Drag and release Body
+    case 17: case 18: case 19: return {{.780f, .507f}}; // Drag and release Body
     case 25: return {{.82f, .315f}};   // Connect parent
     case 29: case 30: return {{.50f, .4135f}};  // Press and release over Parts
     case 33: return {{.261f, .777f}};  // X+
@@ -1571,9 +1578,13 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       if(frame==27)report["editable_avatar_cancel_menu_seen"]=true;
     }
   }
-  auto backing_pixels = [&] {
+  auto backing_pixels = [&](unsigned first_row = 0, unsigned end_row = 0) {
+    if (!end_row) {
+      first_row = s->height / 3;
+      end_row = s->height * 2 / 3;
+    }
     int backing = 0;
-    for (unsigned row = s->height / 3; row < s->height * 2 / 3; ++row)
+    for (unsigned row = first_row; row < end_row; ++row)
       for (unsigned col = s->width / 3; col < s->width * 2 / 3; ++col) {
         const auto at = (size_t(row) * s->width + col) * 4;
         const int r = displayed(bytes[at]), g = displayed(bytes[at+1]),
@@ -1673,7 +1684,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 29 || frame == 33 || frame == 64 || frame == 67 || frame == 71
       : node_cut_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 || frame == 34 ||
-        frame == 60 || frame == 64 || frame == 66 || frame == 71 || frame == 73 || frame == 81
+        frame == 60 || frame == 65 || frame == 69 || frame == 73 || frame == 81
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 34 || frame == 73 || frame == 81
@@ -1751,8 +1762,14 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
   if (workspace_fixture() && workspace_capture) {
     uint64_t hash = 14695981039346656037ull;
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
-    report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)] = {
-        {"hash", hash}, {"backing_pixels", backing_pixels()}};
+    auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
+    image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
+        (polygon_tools_fixture() && (frame == 13 || frame == 51)) ||
+        (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
+      // Sample the projected graph cards above the document status row.
+      image["node_cards_backing_pixels"] = backing_pixels(s->height * 37 / 100, s->height / 2);
+    }
     if ((nodes_fixture() && (frame == 48 || frame == 55 || frame == 59)) ||
         (node_drag_fixture() && (frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
                                  frame == 33 || frame == 39 || frame == 41)) ||
@@ -2543,10 +2560,12 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (polygon_tools_fixture() && frame == 33) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
         (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
+        (node_cut_fixture() && (frame == 64 || frame == 67 || frame == 71 || frame == 76)) ||
         (detail_tray_fixture() && (frame == 43 || frame == 49)) ||
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
-        (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142 || frame == 159)) ||
+        (project_tray_fixture() && (frame == 81 || frame == 97 || frame == 105 || frame == 111 ||
+                                    frame == 142 || frame == 159 || frame == 178 || frame == 185 || frame == 197)) ||
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||

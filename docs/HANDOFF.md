@@ -23,10 +23,11 @@ usability remains to be verified.
 [Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
 
 A continuous OpenXR test opens a painted project, uses Nodes and History,
-and saves it. It then creates a clay starter, adds an object, selects the sphere
-from Selection, edits its placement in Nodes, and checks Undo and Redo before
-Save. Open and New both continue in Nodes on the same controller. The test
-reopens the saved archive and checks the active object and both placements.
+and saves it from Nodes. It then creates a clay starter, adds an object, and
+selects the sphere from Selection. Nodes edits its placement, checks Undo
+and Redo, and saves the untitled project to recovery. Open and New both
+continue in Nodes on the same controller. The test reopens the saved archive
+and checks the active object and both placements.
 [Continuous controller session](validation/spatial-continuous-project-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
 
 Grip plus stick click or the radial menu's **Trays** button opens the
@@ -117,6 +118,14 @@ through the same transaction. Repeated Undo can capture every reached
 endpoint, and a new detached stroke from an earlier state archives the former
 Redo path for browsing and exact restoration.
 [History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Fork restoration evidence](validation/spatial-history-forks-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
+
+**Nodes** provides **Undo**, **Redo**, and **Save** just below the cards.
+Release over the same button to run its document command. Undo and Redo
+follow the restored active card and its group when the focused mesh changes.
+Save uses the ordered project writer. It displays **Save recovery** until a
+project has a named path. Opening the History tab still gives access to
+earlier states and branches.
+[Nodes document controls evidence](validation/spatial-node-document-20261209.json)
 
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and

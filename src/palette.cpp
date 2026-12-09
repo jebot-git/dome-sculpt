@@ -1037,6 +1037,12 @@ void SpatialPalette::raster(const EditorState &s) {
                "Parent page " + std::to_string(*node.parent_page + 1), fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
+      const std::array labels{"Undo", "Redo", s.project_path.empty() ? "Save recovery" : "Save"};
+      for (size_t i = 0; i < labels.size(); ++i)
+        tile(node_document_tiles[i], labels[i], hovered(node_document_first + int(i)) ||
+             (graph.document_press && graph.document_press->control == i), !graph.document_enabled[i]);
+      const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
+      text(381 * unit_, 430 * unit_, status, fg, 164 * unit_);
       const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
       const auto pending_parent = graph.card_press && graph.card_press->linking &&
           view.hover[graph.card_press->pointer] == first_slot + graph.card_press->action
@@ -2201,6 +2207,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
           ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object);
+      signature += ":node-document:" + std::to_string(s.dirty) + std::to_string(s.project_path.empty()) +
+          ":" + std::to_string(graph.document_press ? int(graph.document_press->control) : -1);
+      for (const bool enabled : graph.document_enabled) signature += enabled ? '1' : '0';
       if (graph.values) {
         const auto &draft = *graph.values;
         signature += ":transform-values:" + std::to_string(draft.component) + ":" + draft.error + ":" +

@@ -366,6 +366,10 @@ void Document::update_spatial_nodes_locked() {
     graph.values.reset();
     graph.notice = "Scene changed. Open Set values again.";
   }
+  const bool stable = !graph.link && !graph.drag && !graph.move && !graph.values && !graph.card_press &&
+      spatial_workspace_ready_locked();
+  for (size_t i = 0; i < graph.document_enabled.size(); ++i)
+    graph.document_enabled[i] = stable && command_enabled_locked(node_document_commands[i]);
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
@@ -569,6 +573,20 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   if (return_to_nodes) view.page = Page::Nodes;
   if (view.graph.children_of != object.group) view.graph.children_of.reset();
   view.graph.page = object_node_page(scene_, object, view.graph.children_of);
+}
+
+void Document::focus_spatial_history_result_locked(uint64_t previous) {
+  auto &view = state_.workspace;
+  if (!view || view->page != Page::Nodes) return;
+  auto &graph = view->graph;
+  if (!graph.selected) return;
+  const auto &active = scene_.active();
+  const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();
+  if (exists(scene_, *graph.selected) &&
+      (*graph.selected != NodeKey{previous, false} || (!focused && active.id == previous))) return;
+  if (graph.children_of && graph.children_of != active.group)
+    graph.children_of = active.group ? std::optional{active.group} : std::nullopt;
+  finish_spatial_node_operation_locked(false);
 }
 
 void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {
@@ -1194,7 +1212,7 @@ void Document::spatial_node_move_locked(const SpatialFrame &frame, const std::op
   }
   if (hit)
     move.preview = {std::clamp(move.start[0] + (hit->u - move.offset[0]) / .69f, 0.f, 1.f),
-                    std::clamp(move.start[1] + (hit->v - move.offset[1]) / .23f, 0.f, 1.f)};
+                    std::clamp(move.start[1] + (hit->v - move.offset[1]) / node_card_vertical_travel, 0.f, 1.f)};
   if (hand.tracked.trigger > .25f) return;
   const auto finished = move;
   graph.move.reset();
