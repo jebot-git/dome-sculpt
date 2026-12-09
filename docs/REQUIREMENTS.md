@@ -4976,3 +4976,13 @@ selection, material field or scene authority discards a pending rename.
 Native persistence retains the selected field, face assignments, paint
 layers, sculpt samples, shape deltas and weights.
 [Node naming evidence](validation/spatial-node-names-20261209.json)
+
+The spatial graph shares its selected objects with native viewport selection
+and ghosting. Object and group cards use same-card trigger release, show
+complete and partial membership, and retain selection across graph pages.
+The graph groups and reparents editable selections without changing world
+placements. World-space step and tracked transforms apply about the mean of
+the selected object origins, including native affine placements. Each edit
+publishes atomically as one history entry. A change of selection or edit
+authority discards pending gestures and parent choices.
+[Spatial selection evidence](validation/spatial-node-selection-20261209.json)

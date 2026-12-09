@@ -174,6 +174,22 @@ and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
 
+**Select objects** lets the same graph edit the viewport selection. Press and
+release over an object or group card to toggle its membership. Group cards
+show partial selections. The root card toggles visible objects, and
+**Clear selection** clears the whole set. The marked active object and
+ghosted viewport objects follow the existing selection controls.
+
+**Group selected** makes a native group around the selected object origins.
+**Connect parent** can reparent the entire selection, including across pages.
+Both preserve world placement. Move, Rotate and Scale apply world-space edits
+to the entire editable selection around its shared center. Steps and tracked
+gestures each publish one document history entry. Changing the selection
+cancels a pending link or transform, and an invalid placement rejects the
+entire edit. The selection remains active when returning to other controller
+tools.
+[Spatial selection evidence](validation/spatial-node-selection-20261209.json)
+
 **Nodes → Manage node** opens actions for the selected card. Rename an
 editable object or native group using the shared XR keyboard, including
 Unicode entry. Hide, show, lock, and unlock act on the card's object without

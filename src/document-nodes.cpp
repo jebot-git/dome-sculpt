@@ -71,31 +71,85 @@ ob::Vec3 vector(AffineVector p) {
 
 constexpr std::array transform_edits{Edit::Move, Edit::Rotate, Edit::Scale};
 
+bool has_affine_group(const std::vector<SceneGroup> &path) {
+  return std::ranges::any_of(path, [](const auto &group) { return bool(group.affine_edit); });
+}
+
+AffineTransform group_matrix(const std::vector<SceneGroup> &path) {
+  AffineTransform result;
+  for (const auto &group : path) result = result * group_local_matrix(group);
+  return result;
+}
+
+CanvasTransform group_pose(const std::vector<SceneGroup> &path) {
+  CanvasTransform result;
+  for (const auto &group : path) result = ob::compose(result, group.transform);
+  return result;
+}
+
 void reparent(Scene &scene, NodeKey key, uint64_t parent) {
   auto old_path = scene.group_path(parent_of(scene, key));
   auto new_path = scene.group_path(parent);
   auto &edit = affine_edit(scene, key);
   auto &transform = local(scene, key);
-  const auto affine_group = [](const auto &group) { return bool(group.affine_edit); };
-  if (edit || std::ranges::any_of(old_path, affine_group) || std::ranges::any_of(new_path, affine_group)) {
-    const auto matrix = [](const auto &path) {
-      AffineTransform result;
-      for (const auto &group : path) result = result * group_local_matrix(group);
-      return result;
-    };
-    const auto prefix = matrix(new_path).inverse() * matrix(old_path);
+  if (edit || has_affine_group(old_path) || has_affine_group(new_path)) {
+    const auto prefix = group_matrix(new_path).inverse() * group_matrix(old_path);
     edit = std::make_shared<const NativeAffineEdit>(edit ? prefix * edit->matrix() : prefix);
   } else {
-    const auto similarity = [](const auto &path) {
-      CanvasTransform result;
-      for (const auto &group : path) result = ob::compose(result, group.transform);
-      return result;
-    };
-    transform = ob::compose(ob::compose(ob::inverse(similarity(new_path)), similarity(old_path)), transform);
+    transform = ob::compose(ob::compose(ob::inverse(group_pose(new_path)), group_pose(old_path)), transform);
     validate_transform(transform);
   }
   if (key.group) scene.group(key.id).parent = parent;
   else scene.object(key.id).group = parent;
+}
+
+ob::Vec3 selection_pivot(const Scene &scene, std::span<const uint64_t> ids) {
+  AffineVector sum{};
+  for (const auto id : ids) {
+    const auto at = scene.world_matrix(id).point({});
+    for (size_t i = 0; i < sum.size(); ++i) sum[i] += at[i];
+  }
+  for (auto &value : sum) value /= double(ids.size());
+  return vector(sum);
+}
+
+void transform_selection(Scene &draft, std::span<const uint64_t> ids, CanvasTransform delta) {
+  const auto matrix = affine_similarity(delta);
+  for (const auto id : ids) {
+    auto &object = draft.object(id);
+    const auto path = draft.group_path(object.group);
+    if (object.affine_edit || has_affine_group(path)) {
+      const auto parent = group_matrix(path);
+      auto prefix = parent.inverse() * matrix * parent;
+      if (object.affine_edit) prefix = prefix * object.affine_edit->matrix();
+      object.affine_edit = std::make_shared<const NativeAffineEdit>(prefix);
+    } else {
+      const auto parent = group_pose(path);
+      object.transform = ob::compose(ob::inverse(parent), ob::compose(delta, ob::compose(parent, object.transform)));
+      validate_transform(object.transform);
+    }
+  }
+}
+
+CanvasTransform selection_step(int action, TransformMode mode, ob::Vec3 pivot) {
+  CanvasTransform delta;
+  if (mode == TransformMode::Scale) {
+    delta.scale = action == ScaleUp ? 1.1f : 1.f / 1.1f;
+  } else {
+    const auto axis = (action - XDown) / 2;
+    const float direction = (action - XDown) % 2 ? 1.f : -1.f;
+    if (mode == TransformMode::Move) {
+      const std::array axes{&delta.position.x, &delta.position.y, &delta.position.z};
+      *axes[axis] = direction * .05f;
+      return delta;
+    }
+    constexpr float half_step = std::numbers::pi_v<float> / 24.f;
+    delta.orientation.w = std::cos(half_step);
+    const std::array axes{&delta.orientation.x, &delta.orientation.y, &delta.orientation.z};
+    *axes[axis] = direction * std::sin(half_step);
+  }
+  delta.position = pivot - ob::rotate(delta.orientation, pivot * delta.scale);
+  return delta;
 }
 }
 
@@ -126,6 +180,7 @@ void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   const auto source = spatial_workspace_source_locked();
+  if (graph.selection_press && graph.selection_press->source != source) graph.selection_press.reset();
   if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
     graph.move.reset();
     cancel_spatial_node_link_locked();
@@ -149,7 +204,12 @@ void Document::update_spatial_nodes_locked() {
   graph.pages = std::max(size_t(1), (count + graph_page_size - 1) / graph_page_size);
   graph.page = std::min(graph.page, graph.pages - 1);
   const auto pick = *graph.selected;
-  graph.editable = can_edit_spatial_node_locked(pick);
+  graph.selection_count = graph.selecting ? state_.selected_objects.size() : 0;
+  graph.editable = graph.selecting ? graph.selection_count &&
+      std::ranges::all_of(state_.selected_objects, [&](uint64_t id) {
+        return can_edit_spatial_node_locked({id, false});
+      }) : can_edit_spatial_node_locked(pick);
+  if (graph.selecting && !graph.editable) graph.can_add_group = false;
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
@@ -209,7 +269,8 @@ void Document::update_spatial_nodes_locked() {
     const auto slot = index - start;
     const std::array<float, 2> defaults{float(slot % 3) * .5f, float(slot / 3)};
     Node node{key, parent, name, position.value_or(defaults)};
-    if (graph.link) node.parent_candidate = eligible_parent(scene_, pick, key);
+    if (graph.link)
+      node.parent_candidate = graph.selecting ? key.group && ordinary_path(scene_, key.id) : eligible_parent(scene_, pick, key);
     else if (!scope && parent) {
       const auto page = node_page(scene_, {parent, true});
       if (page != graph.page) node.parent_page = page;
@@ -219,6 +280,26 @@ void Document::update_spatial_nodes_locked() {
   for (const auto &group : groups) append({group.id, true}, group.parent, group.name, group.node_position);
   if (!graph.link) {
     for (const auto &object : objects) append({object.id, false}, object.group, object.name, object.node_position);
+  }
+  if (graph.selecting && !graph.link) {
+    std::array<uint64_t, 256> sorted_ids;
+    const auto end = std::ranges::copy(state_.selected_objects, sorted_ids.begin()).out;
+    std::sort(sorted_ids.begin(), end);
+    const auto selected = [&](uint64_t id) { return std::binary_search(sorted_ids.begin(), end, id); };
+    for (auto &node : graph.nodes) {
+      if (!node.key.group) {
+        if (selected(node.key.id)) node.membership = NodeMembership::Selected;
+        continue;
+      }
+      size_t count = 0, marked = 0;
+      for (const auto &object : objects) {
+        const bool member = node.key.id ? descends_from(scene_, object.group, node.key.id) : object.visible;
+        if (!member) continue;
+        ++count;
+        marked += selected(object.id);
+      }
+      if (marked) node.membership = marked == count ? NodeMembership::Selected : NodeMembership::Partial;
+    }
   }
 }
 
@@ -236,7 +317,8 @@ void Document::update_spatial_node_actions_locked() {
   if (view.page != Page::Nodes && view.page != Page::NodeActions) return;
   if (view.page == Page::Nodes) {
     actions = {};
-    if (!view.graph.selected || !view.graph.selected->id || view.graph.link || view.graph.drag) return;
+    if (view.graph.selecting || !view.graph.selected || !view.graph.selected->id ||
+        view.graph.link || view.graph.drag) return;
     actions.target = *view.graph.selected;
   }
   const auto target = actions.target;
@@ -386,6 +468,20 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
 void Document::spatial_node_action_locked(int action, size_t pointer, const PanelRayHit &hit) {
   auto &graph = state_.workspace->graph;
   graph.notice.clear();
+  if (action == SelectObjects) {
+    if (graph.link || !spatial_workspace_ready_locked()) return;
+    graph.selecting = !graph.selecting;
+    if (graph.selecting && !state_.selection_focus) {
+      const auto active = scene_.active().id;
+      if (state_.selected_objects.empty()) select_objects_locked(std::span<const uint64_t>(&active, 1), ObjectSelection::Replace);
+      else select_objects_locked(state_.selected_objects, ObjectSelection::Replace);
+    }
+    return;
+  }
+  if (action == ClearObjects) {
+    if (graph.selecting && !graph.link) select_objects_locked({}, ObjectSelection::Replace);
+    return;
+  }
   if (action == PageBack || action == PageForward) {
     if (action == PageBack && graph.page) --graph.page;
     if (action == PageForward && graph.page + 1 < graph.pages) ++graph.page;
@@ -395,16 +491,21 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     const auto node = graph.nodes.at(size_t(action - graph_first_node));
     if (graph.link) {
       const auto key = *graph.selected;
-      if (!node.parent_candidate || !eligible_parent(scene_, key, node.key)) {
+      if (!node.parent_candidate || (!graph.selecting && !eligible_parent(scene_, key, node.key))) {
         graph.notice = "Choose an eligible parent group or Scene root.";
         return;
       }
-      if (graph.link->source != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(key)) {
+      if (graph.link->source != spatial_workspace_source_locked() || !graph.editable) {
         cancel_spatial_node_link_locked();
         graph.notice = "Scene or edit authority changed.";
         return;
       }
-      if (parent_of(scene_, key) == node.key.id) {
+      const auto already_attached = [&] {
+        if (!graph.selecting) return parent_of(scene_, key) == node.key.id;
+        return std::ranges::all_of(state_.selected_objects,
+            [&](uint64_t id) { return scene_.object(id).group == node.key.id; });
+      };
+      if (already_attached()) {
         cancel_spatial_node_link_locked();
         return;
       }
@@ -412,17 +513,26 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
       const auto targets_page = graph.page;
       Scene draft = scene_;
       try {
-        reparent(draft, key, node.key.id);
+        if (graph.selecting) {
+          for (const auto id : state_.selected_objects)
+            if (draft.object(id).group != node.key.id) reparent(draft, {id, false}, node.key.id);
+          graph.selected = NodeKey{scene_.active().id, false};
+        } else reparent(draft, key, node.key.id);
         graph.link.reset();
-        graph.page = node_page(draft, key);
+        graph.page = node_page(draft, *graph.selected);
         auto before = std::exchange(scene_, std::move(draft));
         scene_changed_locked(std::move(before), Edit::Parent);
       } catch (const std::invalid_argument &) {
         auto &restored = state_.workspace->graph;
+        restored.selected = key;
         restored.link = link;
         restored.page = targets_page;
         restored.notice = "The new parent would exceed the placement limits.";
       }
+      return;
+    }
+    if (graph.selecting) {
+      graph.selection_press = NodeSelectionPress{spatial_workspace_source_locked(), node.key, pointer, action};
       return;
     }
     graph.selected = node.key;
@@ -452,34 +562,67 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   if (action == AddGroup) {
     if (graph.link || !graph.can_add_group) return;
-    Scene draft = scene_;
-    const auto id = draft.add_group("Group", {}, graph.children_of.value_or(0));
-    draft.group(id).name += " " + std::to_string(id);
-    graph.selected = NodeKey{id, true};
-    graph.page = graph.children_of
-        ? size_t(std::ranges::count(draft.groups(), *graph.children_of, &SceneGroup::parent) - 1) / graph_page_size
-        : node_page(draft, {id, true});
-    auto before = std::exchange(scene_, std::move(draft));
-    scene_changed_locked(std::move(before), Edit::Group);
+    const auto prior = graph.selected;
+    const auto prior_page = graph.page;
+    try {
+      Scene draft = scene_;
+      const auto parent = graph.children_of.value_or(0);
+      CanvasTransform pose;
+      if (graph.selecting) {
+        const auto pivot = selection_pivot(scene_, state_.selected_objects);
+        pose.position = vector(group_matrix(scene_.group_path(parent)).inverse().point({pivot.x, pivot.y, pivot.z}));
+      }
+      const auto id = draft.add_group("Group", pose, parent);
+      draft.group(id).name += " " + std::to_string(id);
+      if (graph.selecting)
+        for (const auto object : state_.selected_objects) reparent(draft, {object, false}, id);
+      graph.selected = NodeKey{id, true};
+      graph.page = graph.children_of
+          ? size_t(std::ranges::count(draft.groups(), *graph.children_of, &SceneGroup::parent) - 1) / graph_page_size
+          : node_page(draft, {id, true});
+      auto before = std::exchange(scene_, std::move(draft));
+      scene_changed_locked(std::move(before), graph.selecting ? Edit::GroupSelection : Edit::Group);
+    } catch (const std::invalid_argument &) {
+      auto &restored = state_.workspace->graph;
+      restored.selected = prior;
+      restored.page = prior_page;
+      restored.notice = "The new group would exceed the placement limits.";
+    }
     return;
   }
   if (action >= MoveMode && action <= ScaleMode) {
     if (!graph.link) graph.transform_mode = TransformMode(action - MoveMode);
     return;
   }
-  if (!graph.selected || !can_edit_spatial_node_locked(*graph.selected)) return;
+  if (!graph.selected || !graph.editable) return;
   if (action == Parent) {
     if (graph.link) cancel_spatial_node_link_locked();
     else {
       graph.link = NodeLink{spatial_workspace_source_locked(), graph.page, graph.children_of};
       graph.children_of.reset();
-      graph.page = node_page(scene_, {parent_of(scene_, *graph.selected), true});
+      const auto parent = graph.selecting ? scene_.active().group : parent_of(scene_, *graph.selected);
+      graph.page = node_page(scene_, {parent, true});
     }
     return;
   }
   if (graph.link) return;
   if (action == DragTransform) {
     begin_spatial_node_drag_locked(pointer);
+    return;
+  }
+  if (graph.selecting) {
+    const bool step = graph.transform_mode == TransformMode::Scale ? action == ScaleUp || action == ScaleDown :
+        action >= XDown && action <= ZUp;
+    if (!step) return;
+    try {
+      Scene draft = scene_;
+      const auto pivot = selection_pivot(scene_, state_.selected_objects);
+      transform_selection(draft, state_.selected_objects, selection_step(action, graph.transform_mode, pivot));
+      auto before = std::exchange(scene_, std::move(draft));
+      scene_changed_locked(std::move(before), transform_edits[size_t(graph.transform_mode)]);
+    } catch (const std::invalid_argument &) {
+      state_.workspace->graph.notice = "The selection would exceed the placement limits.";
+    }
     return;
   }
   const auto key = *graph.selected;
@@ -513,6 +656,36 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     scene_changed_locked(std::move(before), transform_edits[size_t(graph.transform_mode)]);
   } catch (const std::invalid_argument &) {
     state_.workspace->graph.notice = "The transform would exceed the placement limits.";
+  }
+}
+
+void Document::spatial_node_select_locked(const SpatialFrame &frame) {
+  auto &view = *state_.workspace;
+  auto &graph = view.graph;
+  const auto press = *graph.selection_press;
+  const auto &hand = frame.hands[press.pointer];
+  if (!valid_grip(hand) || !hand.tracked.aimValid ||
+      press.source != spatial_workspace_source_locked()) {
+    graph.selection_press.reset();
+    return;
+  }
+  if (hand.tracked.trigger > .25f) return;
+  graph.selection_press.reset();
+  if (view.hover[press.pointer] != first_slot + press.action) return;
+  const auto index = size_t(press.action - graph_first_node);
+  if (index >= graph.nodes.size() || graph.nodes[index].key != press.key) return;
+  graph.selected = press.key;
+  if (!press.key.group) {
+    select_objects_locked(std::span<const uint64_t>(&press.key.id, 1), ObjectSelection::Toggle);
+  } else if (press.key.id) {
+    select_group_locked(press.key.id, ObjectSelection::Toggle);
+  } else {
+    std::vector<uint64_t> visible;
+    for (const auto &object : scene_.objects())
+      if (object.visible) visible.push_back(object.id);
+    const auto operation = graph.nodes[index].membership == NodeMembership::Selected ?
+        ObjectSelection::Toggle : ObjectSelection::Extend;
+    select_objects_locked(visible, operation);
   }
 }
 
@@ -552,7 +725,6 @@ void Document::begin_spatial_node_drag_locked(size_t pointer) {
   drag.pointer = pointer;
   drag.mode = graph.transform_mode;
   drag.grip = hand.tracked.grip;
-  drag.start = drag.preview = local(scene_, key);
   if (drag.mode == TransformMode::Scale) {
     const auto separation = ob::length(hand.tracked.grip.position - other.tracked.grip.position);
     if (!valid_grip(other) || !std::isfinite(separation) || separation < .06f) {
@@ -561,15 +733,21 @@ void Document::begin_spatial_node_drag_locked(size_t pointer) {
     }
     drag.separation = separation;
   }
+  if (graph.selecting) {
+    drag.selection = state_.selected_objects;
+    drag.pivot = selection_pivot(scene_, drag.selection);
+    drag.start.position = drag.pivot;
+    drag.preview = drag.start;
+    for (size_t i = 0; i < scene_.objects().size(); ++i)
+      drag.objects.set(i, std::ranges::find(drag.selection, scene_.objects()[i].id) != drag.selection.end());
+    graph.drag = std::move(drag);
+    return;
+  }
+  drag.start = drag.preview = local(scene_, key);
   const auto path = scene_.group_path(parent_of(scene_, key));
   const auto &edit = affine_edit(scene_, key);
-  const bool affine = edit || std::ranges::any_of(path, [](const auto &group) { return bool(group.affine_edit); });
-  CanvasTransform simple;
-  for (const auto &group : path) {
-    drag.parent = drag.parent * group_local_matrix(group);
-    if (!affine) simple = ob::compose(simple, group.transform);
-  }
-  if (!affine) drag.parent_rotation = simple.orientation;
+  drag.parent = group_matrix(path);
+  if (!edit && !has_affine_group(path)) drag.parent_rotation = group_pose(path).orientation;
   const auto prefix = edit ? drag.parent * edit->matrix() : drag.parent;
   drag.local_from_model = prefix.inverse();
   drag.pivot = vector(prefix.point({drag.start.position.x, drag.start.position.y, drag.start.position.z}));
@@ -587,7 +765,7 @@ void Document::spatial_node_drag_locked(const SpatialFrame &frame) {
   const auto &other = frame.hands[1 - drag.pointer];
   if (!valid_grip(hand) || !std::isfinite(hand.tracked.trigger) ||
       (drag.mode == TransformMode::Scale && !valid_grip(other)) ||
-      drag.source != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(drag.key)) {
+      drag.source != spatial_workspace_source_locked() || !graph.editable) {
     graph.drag.reset();
     graph.notice = "Node transform cancelled.";
     return;
@@ -639,17 +817,19 @@ void Document::spatial_node_drag_locked(const SpatialFrame &frame) {
     validate_transform(drag.preview);
     if (!ob::finite(drag.delta)) throw std::invalid_argument("Invalid tracking transform");
     if (hand.tracked.trigger > .25f) return;
-    const auto finished = drag;
+    auto finished = std::move(drag);
     graph.drag.reset();
     if (!finished.moved) return;
     Scene draft = scene_;
-    local(draft, finished.key) = finished.preview;
-    if (finished.mode == TransformMode::Rotate && !finished.parent_rotation) {
-      // Conjugate the rigid gesture into the native affine placement. A
-      // world rotation of a sheared frame is not a parent-local TRS.
-      auto &edit = affine_edit(draft, finished.key);
-      const auto matrix = finished.parent.inverse() * affine_similarity(finished.delta) * finished.parent;
-      edit = std::make_shared<const NativeAffineEdit>(edit ? matrix * edit->matrix() : matrix);
+    if (!finished.selection.empty()) transform_selection(draft, finished.selection, finished.delta);
+    else {
+      local(draft, finished.key) = finished.preview;
+      if (finished.mode == TransformMode::Rotate && !finished.parent_rotation) {
+        // Conjugate the rigid gesture into the native affine placement.
+        auto &edit = affine_edit(draft, finished.key);
+        const auto matrix = finished.parent.inverse() * affine_similarity(finished.delta) * finished.parent;
+        edit = std::make_shared<const NativeAffineEdit>(edit ? matrix * edit->matrix() : matrix);
+      }
     }
     auto before = std::exchange(scene_, std::move(draft));
     scene_changed_locked(std::move(before), transform_edits[size_t(finished.mode)]);

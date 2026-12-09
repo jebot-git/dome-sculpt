@@ -989,7 +989,8 @@ void Document::update_spatial_avatar_locked() {
   auto &view = *state_.workspace;
   auto &tray = view.avatar;
   tray.available = false;
-  if (view.page == Page::Nodes && !view.graph.editable && !view.graph.link && !view.graph.drag && view.graph.selected) {
+  if (view.page == Page::Nodes && !view.graph.selecting && !view.graph.editable &&
+      !view.graph.link && !view.graph.drag && view.graph.selected) {
     const auto pick = *view.graph.selected;
     if (pick.group) {
       if (pick.id && std::ranges::any_of(scene_.objects(), [&](const auto &part) {
@@ -1322,6 +1323,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
+  else if (view->graph.selection_press) spatial_node_select_locked(frame);
   else if (view->creator.press) {
     auto &tray = view->creator;
     const auto press = *tray.press;

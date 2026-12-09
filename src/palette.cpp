@@ -606,20 +606,34 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::Nodes: {
       const auto &graph = view.graph;
+      if (!graph.link) {
+        tile(graph_control(SelectObjects), "Select objects", graph.selecting || hovered(first_slot + SelectObjects),
+             graph.drag.has_value());
+        if (graph.selecting && graph.selection_count)
+          tile(graph_control(ClearObjects), "Clear selection", hovered(first_slot + ClearObjects), graph.drag.has_value());
+      }
       if (view.node_actions.available)
         tile(node_actions_entry_tile, "Manage node", hovered(node_actions_entry_hit));
+      const auto marked = [&](const Node &node) {
+        return graph.selecting && !graph.link ? node.membership == NodeMembership::Selected : graph.selected == node.key;
+      };
       // Draw the same parent edges as the model, behind the movable cards.
       for (const auto &node : graph.nodes) {
         if (!node.key.id) continue;
         const auto parent = std::ranges::find(graph.nodes, NodeKey{node.parent, true}, &Node::key);
         if (parent == graph.nodes.end()) continue;
-        connection(node_tile(graph, *parent), node_tile(graph, node), graph.selected == node.key ? accent : fg);
+        connection(node_tile(graph, *parent), node_tile(graph, node), marked(node) ? accent : fg);
       }
       for (size_t i = 0; i < graph.nodes.size(); ++i) {
         const auto &node = graph.nodes[i];
-        const bool current = graph.selected == node.key;
+        const bool current = marked(node);
         const auto box = node_tile(graph, node);
-        const auto name = node.key.id && node.key.group ? "+ " + node.name : node.name;
+        auto name = node.key.id && node.key.group ? "+ " + node.name : node.name;
+        if (graph.selecting && !graph.link) {
+          if (!node.key.id) name = current ? "Deselect visible" : "Select visible";
+          else if (node.membership == NodeMembership::Partial) name = "Some · " + node.name;
+          else if (current && !node.key.group && node.key.id == s.active_object) name = "* " + name;
+        }
         const bool highlighted = current || hovered(first_slot + graph_first_node + int(i));
         if (node.parent_page) {
           tile(box, "", highlighted);
@@ -630,7 +644,11 @@ void SpatialPalette::raster(const EditorState &s) {
                "Parent page " + std::to_string(*node.parent_page + 1), fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
-      const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a parent for " + graph.name :
+      const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
+      const auto label = !graph.notice.empty() ? graph.notice : graph.selecting ?
+          (graph.link ? "Choose a parent for " + count : count + " selected" +
+           (graph.selection_count && !graph.editable ? " / Read only" : "")) :
+          graph.link ? "Choose a parent for " + graph.name :
            graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) +
            (!view.node_actions.visible ? " / Hidden" : view.node_actions.locked ? " / Locked" :
             !graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
@@ -648,7 +666,8 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320 * unit_, 512 * unit_, instructions[size_t(graph.drag->mode)], fg);
       } else if (graph.transform_mode == TransformMode::Scale) {
         char scale[32];
-        std::snprintf(scale, sizeof scale, "+ %.3g×", double(graph.transform.scale));
+        if (graph.selecting) std::snprintf(scale, sizeof scale, "Scale +");
+        else std::snprintf(scale, sizeof scale, "+ %.3g×", double(graph.transform.scale));
         tile(graph_control(ScaleDown), "Scale -", hovered(first_slot + ScaleDown), disabled);
         tile(graph_control(ScaleUp), scale, hovered(first_slot + ScaleUp), disabled);
       } else {
@@ -658,7 +677,8 @@ void SpatialPalette::raster(const EditorState &s) {
         for (int axis = 0; axis < 3; ++axis) {
           char down[36], up[36];
           std::snprintf(down, sizeof down, "%c-", "XYZ"[axis]);
-          if (rotating) std::snprintf(up, sizeof up, "%c+ %ld°", "XYZ"[axis], std::lround(values[axis]));
+          if (graph.selecting) std::snprintf(up, sizeof up, "%c+ %s", "XYZ"[axis], rotating ? "15°" : "5 cm");
+          else if (rotating) std::snprintf(up, sizeof up, "%c+ %ld°", "XYZ"[axis], std::lround(values[axis]));
           else std::snprintf(up, sizeof up, "%c+ %.2f", "XYZ"[axis], double(values[axis]));
           const int action = XDown + axis * 2;
           tile(graph_control(action), down, hovered(first_slot + action), disabled);
@@ -673,15 +693,17 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       tile(graph_control(Parent), graph.link ? "Cancel link" : "Connect parent", hovered(first_slot + Parent),
            !graph.editable || graph.drag.has_value());
-      tile(graph_control(AddGroup), "New group", hovered(first_slot + AddGroup),
+      tile(graph_control(AddGroup), graph.selecting ? "Group selected" : "New group", hovered(first_slot + AddGroup),
            !graph.can_add_group || graph.link.has_value() || graph.drag.has_value());
       tile(graph_control(PageBack), "Previous", hovered(first_slot + PageBack), graph.page == 0 || graph.drag.has_value());
       tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward),
            graph.page + 1 == graph.pages || graph.drag.has_value());
       constexpr std::array drag_labels{"Hold to move", "Hold to rotate", "Hold to scale"};
+      constexpr std::array selection_drag_labels{"Hold to move selection", "Hold to rotate selection", "Hold to scale selection"};
       if (view.avatar.available)
         tile(graph_control(DragTransform), "Avatar", hovered(avatar_entry_hit));
-      else tile(graph_control(DragTransform), graph.drag ? "Release to apply" : drag_labels[size_t(graph.transform_mode)],
+      else tile(graph_control(DragTransform), graph.drag ? "Release to apply" :
+                (graph.selecting ? selection_drag_labels : drag_labels)[size_t(graph.transform_mode)],
                 graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
       if (graph.pages > 1)
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
@@ -1667,7 +1689,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag)) +
           ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
-          ":" + std::to_string(graph.has_material_nodes);
+          ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
+          ":" + std::to_string(graph.selection_count);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
@@ -1676,7 +1699,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + std::to_string(node.key.id) + ":" + std::to_string(node.key.group) + ":" +
             std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y) +
             ":" + std::to_string(node.parent_page ? *node.parent_page + 1 : 0) +
-            ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor);
+            ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor) +
+            ":" + std::to_string(int(node.membership));
       }
     }
     if (view.page == spatial_workspace::Page::NodeActions) {

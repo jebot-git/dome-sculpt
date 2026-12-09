@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f1dd5340cf98b224ab394286cd62a32b845a3058",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with the installed DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-node-selection",
+    "checks": 23,
+    "device": "Intel UHD 770",
+    "coverage": "Use native selection and ghosting from the graph. Verify partial group membership, same-card release, changes across pages, whole-selection read-only behavior, atomic grouping and reparenting, world step and tracked transformations of reflected affine placements, tracking and selection cancellation, rejection at transform bounds, exact paint, Undo, Redo and cold project save.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 23,
+      "additional_regression_checks": {
+        "spatial-node-drags": 22,
+        "spatial-nodes": 38
+      },
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-nodes.cpp",
+        "src/document-workspace.cpp",
+        "src/object-selection.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-selection-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 12,
+    "coverage": "Select two painted objects, group them, apply translation, rotation and scale steps, choose a parent across graph pages, and save through Functions. Verify both world placements, both paint stacks, the untouched objects and matching native files.",
+    "cross_device_project_sha256": "376c44b73dd383b512e45d033c5ede267123206de9c03bbd9c284b74cb6b7c7f"
+  },
+  "standard_glb": {
+    "command": "dome-sculpt --export-project <project> <output.glb>",
+    "device": "Intel Arc A770",
+    "coverage": "Export the native mixed-affine result. Reconstruct the exported world transforms from the GLB hierarchy and compare them to independently calculated batch edits. Both panels remain under Destination, including the reflected and sheared panel.",
+    "maximum_world_matrix_component_error": 8.7e-8,
+    "sha256": "3a2e493232ac56ae76f6ac4ea7b572ba8afcacda0fab1a72fd21866a8e34b03f"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 42,
+    "native_and_fixture_setup": 32,
+    "synthetic_openxr": 10,
+    "coverage": "Controller trays and graph history, single-node and batch tracked transforms, native material ownership, and VRM metadata and authoring paths."
+  },
+  "remaining": [
+    "Physical headset usability with representative complex hierarchies"
+  ]
+}

@@ -12,6 +12,7 @@
 #include <iostream>
 #include <cstdlib>
 #include <new>
+#include <numbers>
 #include <ranges>
 thread_local int64_t allocation_budget=-1;
 void *operator new(std::size_t size){if(allocation_budget==0)throw std::bad_alloc();if(allocation_budget>0)--allocation_budget;if(auto p=std::malloc(size?size:1))return p;throw std::bad_alloc();}
@@ -2432,6 +2433,218 @@ void history_tray(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == after_eviction, "Redo after eviction restores the exact final scene");
 }
 
+Scene node_selection_scene(bool affine) {
+ auto scene = uv_tray_source();
+ const auto first = scene.active().id;
+ const auto left = scene.add_group("Left branch", {{-.25f, .05f, 0}, {}, 1});
+ scene.add_group("Destination", {{.1f, -.2f, 0}, {}, 1});
+ for (size_t i = 3; i <= 6; ++i) scene.add_group("Folder " + std::to_string(i));
+ const auto right = scene.add_group("Right branch", {{.28f, .1f, .03f}, {}, 1});
+ const auto locked = scene.add_group("Locked branch");
+ if (affine)
+   scene.group(right).affine_edit = std::make_shared<const NativeAffineEdit>(
+       AffineTransform(std::array<double, 16>{-1, 0, 0, 0, .23, 1.3, 0, 0, .09, .12, .8, 0, .1, -.2, .15, 1}));
+ scene.active().name = "Painted panel A";
+ scene.active().group = left;
+ const auto second = scene.duplicate(first);
+ scene.object(second).name = "Painted panel B";
+ scene.object(second).group = right;
+ scene.object(second).transform.position = {.04f, .06f, .02f};
+ const auto reserve = scene.add("Reserve", Volume{}, {{.4f, -.12f, .1f}, {}, 1});
+ scene.object(reserve).group = left;
+ const auto reference = scene.add("Locked reference", Volume{}, {{.5f, .05f, .13f}, {}, 1});
+ scene.object(reference).group = locked;
+ scene.object(reference).locked = true;
+ scene.select(first);
+ return scene;
+}
+
+void spatial_node_selection(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "node-selection.dsculpt";
+ const auto original = node_selection_scene(true);
+ const auto first = original.objects()[0].id, second = original.objects()[1].id, reserve = original.objects()[2].id;
+ const auto locked = original.objects()[3].id;
+ const auto left = original.groups()[0].id, destination = original.groups()[1].id;
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A mixed-affine project with objects on a second graph page opens");
+ Controller input(doc);
+ const auto graph = [&] { return doc.frame().state->workspace->graph; };
+ const auto aim = [&](Tile box) {
+   const auto panel = doc.frame().state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .35f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto action = [&](int id) { click(graph_control(id)); };
+ const auto tile_for = [&](NodeKey key) {
+   const auto view = graph();
+   const auto at = std::ranges::find(view.nodes, key, &Node::key);
+   if (at == view.nodes.end()) throw std::runtime_error("Expected a visible node for selection");
+   return node_tile(view, *at);
+ };
+ const auto selected = [&](std::initializer_list<uint64_t> ids) {
+   const auto state = doc.frame().state;
+   const auto &objects = state->selected_objects;
+   return objects.size() == ids.size() &&
+       std::ranges::all_of(ids, [&](uint64_t id) { return std::ranges::find(objects, id) != objects.end(); });
+ };
+ const auto matrix_close = [](const AffineTransform &a, const AffineTransform &b) {
+   for (size_t i = 0; i < 16; ++i)
+     if (std::abs(a.matrix()[i] - b.matrix()[i]) > 2e-5) return false;
+   return true;
+ };
+ const auto same_pair = [&](const Scene &before, const Scene &after, AffineTransform delta = {}) {
+   return matrix_close(after.world_matrix(first), delta * before.world_matrix(first)) &&
+          matrix_close(after.world_matrix(second), delta * before.world_matrix(second));
+ };
+ const auto center = [&](const Scene &scene) {
+   const auto a = scene.world_matrix(first).point({}), b = scene.world_matrix(second).point({});
+   return ob::Vec3{float((a[0]+b[0])*.5), float((a[1]+b[1])*.5), float((a[2]+b[2])*.5)};
+ };
+ const auto about = [](ob::Vec3 pivot, ob::Quat turn, float scale = 1.f) {
+   return affine_similarity({pivot - ob::rotate(turn, pivot * scale), turn, scale});
+ };
+ const auto begin = [&] {
+   aim(graph_control(DragTransform));
+   input.f.hands[1].tracked.trigger = 1; input.send();
+ };
+ const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ const auto displayed = [&](uint64_t id) {
+   const auto state = doc.frame().state;
+   const auto object = std::ranges::find(state->objects, id, &ObjectInfo::id);
+   if (object == state->objects.end()) throw std::runtime_error("Expected an object in the draw snapshot");
+   return object->affine_world ? *object->affine_world : affine_similarity(object->world_transform);
+ };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ driver.tracked.grip.position = {-.2f, 1.4f, -.5f};
+ pointer.grip.position = {.2f, 1.4f, -.5f};
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ action(SelectObjects);
+ check(graph().selecting && graph().page == 1 && selected({first}) && info(doc,second).ghost,
+       "Select objects begins with the native active object and ghosts other meshes");
+ aim(tile_for({second, false})); pointer.trigger = 1; input.send();
+ aim(tile_for({reserve, false})); release();
+ check(selected({first}) && !doc.frame().state->can_undo,
+       "Releasing over a different card leaves native selection and history exact");
+ action(PageBack);
+ const auto front = graph();
+ const auto branch = std::ranges::find(front.nodes, NodeKey{left, true}, &Node::key);
+ check(branch != front.nodes.end() && branch->membership == NodeMembership::Partial,
+       "A group card indicates that some of its descendants are selected");
+ click(tile_for({left, true}));
+ check(selected({first, reserve}), "The group card extends selection to its full subtree");
+ click(tile_for({left, true}));
+ check(selected({}), "Toggling a fully selected group clears its descendants together");
+ action(PageForward);
+ click(tile_for({first, false})); click(tile_for({second, false}));
+ check(selected({first, second}) && doc.frame().state->active_object == second &&
+       !info(doc,first).ghost && !info(doc,second).ghost && info(doc,reserve).ghost,
+       "Object cards build the same selection and active editing target used in the scene");
+ click(tile_for({locked, false}));
+ check(selected({first, second, locked}) && !graph().editable && !graph().can_add_group,
+       "A read-only member disables transforms and grouping for the whole selection");
+ click(tile_for({locked, false}));
+ const auto before_group = doc.copy_scene();
+ action(AddGroup);
+ const auto grouped = doc.copy_scene();
+ const auto new_group = grouped.object(first).group;
+ check(grouped.groups().size() == original.groups().size() + 1 && new_group == grouped.object(second).group &&
+       grouped.object(reserve).group == original.object(reserve).group &&
+       same_pair(before_group, grouped) && doc.frame().state->workspace->previous_edit == Edit::GroupSelection,
+       "Group selected preserves both world placements and leaves nonmembers in their original group");
+ check(doc.undo() && doc.copy_scene().encode() == before_group.encode() &&
+       doc.redo() && doc.copy_scene().encode() == grouped.encode() && selected({first, second}),
+       "Grouping remains one exact document edit with the native selection retained");
+ action(XUp);
+ const auto moved = doc.copy_scene();
+ check(same_pair(grouped, moved, affine_similarity({{.05f, 0, 0}, {}, 1})),
+       "A move step offsets both world transforms by 5 cm");
+ action(RotateMode);
+ action(ZUp);
+ const auto rotated = doc.copy_scene();
+ const auto half = std::numbers::pi_v<float> / 24.f;
+ check(same_pair(moved, rotated, about(center(moved), {0, 0, std::sin(half), std::cos(half)})),
+       "The rotation step turns both objects around their common center and retains shear");
+ action(ScaleMode);
+ begin();
+ pointer.grip.position.x += .2f;
+ input.send();
+ const auto scale = about(center(rotated), {}, 1.5f);
+ check(graph().drag && graph().drag->selection.size() == 2 &&
+       matrix_close(displayed(first), scale * rotated.world_matrix(first)) &&
+       matrix_close(displayed(second), scale * rotated.world_matrix(second)) &&
+       doc.copy_scene().encode() == rotated.encode(),
+       "Two-hand scale previews the whole selection without changing the saved scene");
+ release();
+ const auto scaled = doc.copy_scene();
+ check(same_pair(rotated, scaled, scale) && doc.frame().state->workspace->previous_edit == Edit::Scale &&
+       doc.undo() && doc.copy_scene().encode() == rotated.encode() &&
+       doc.redo() && doc.copy_scene().encode() == scaled.encode(),
+       "Releasing the scale gesture commits one exact, reversible batch edit");
+ action(MoveMode);
+ begin();
+ pointer.grip.position.y += .10f;
+ input.send();
+ pointer.valid = false; input.send();
+ pointer.valid = true; release();
+ check(!graph().drag && doc.copy_scene().encode() == scaled.encode(),
+       "Tracking loss clears the selection preview without moving either object");
+ action(Parent);
+ check(graph().link.has_value(), "Connect parent opens the group targets for the batch");
+ while (graph().page) action(PageBack);
+ click(tile_for({destination, true}));
+ const auto reparented = doc.copy_scene();
+ check(reparented.object(first).group == destination && reparented.object(second).group == destination &&
+       same_pair(scaled, reparented) && reparented.object(locked).locked &&
+       reparented.object(first).painted->encode() == original.object(first).painted->encode() &&
+       reparented.object(second).painted->encode() == original.object(second).painted->encode(),
+       "Batch reparenting preserves both world placements, paint, and unrelated locks");
+ check(doc.undo() && doc.copy_scene().encode() == scaled.encode() &&
+       doc.redo() && doc.copy_scene().encode() == reparented.encode(),
+       "Batch reparenting is exactly reversible as one history entry");
+ action(ClearObjects);
+ check(selected({}) && graph().selection_count == 0 && !graph().editable,
+       "Clear selection disables the batch controls");
+ click(tab(size_t(Page::Functions))); click(slot(2));
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == reparented.encode(),
+       "Saving from the tray retains the exact accepted batch edits");
+
+ auto limited = original;
+ auto &edge = limited.object(second);
+ edge.group = 0;
+ edge.transform.position = {99.99f, 0, 0};
+ edge.transform.scale = .05f;
+ doc.replace(std::move(limited));
+ input.send(); input.send();
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ action(SelectObjects);
+ click(tile_for({second, false}));
+ const auto before_limit = doc.copy_scene().encode();
+ action(XUp);
+ check(selected({first, second}) && doc.copy_scene().encode() == before_limit && !doc.frame().state->can_undo &&
+       graph().notice == "The selection would exceed the placement limits.",
+       "One out-of-range placement rejects the entire batch before history publication");
+ action(Parent);
+ check(graph().link.has_value(), "The valid selection can still open parent targets after a rejected step");
+ doc.select_objects(std::span<const uint64_t>(&first, 1));
+ check(!graph().link && selected({first}),
+       "Changing the shared selection cancels a stale batch parent choice");
+ doc.finish_spatial();
+}
+
 void node_drags(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -2798,6 +3011,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-selection"){spatial_node_selection(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-selection-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-names"){spatial_object_node_names(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-names-fixture"){auto scene=material_node_scene();select_texture_set(scene,scene.active().id,7);scene.save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-actions"){spatial_node_actions(argv[2]);return 0;}

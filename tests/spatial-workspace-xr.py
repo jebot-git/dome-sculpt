@@ -37,11 +37,12 @@ avatar_tray = mode == 'avatar-tray'
 creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
 node_names = mode == 'node-names'
+node_selection = mode == 'node-selection'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names
+    or node_actions or node_names or node_selection
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -68,7 +69,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names):
+        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or node_selection):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -143,6 +144,30 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
         assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
+    elif node_selection:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        assert after['objects'][2:] == before['objects'][2:], 'Unselected objects must remain unchanged'
+        assert after['groups'][:-1] == before['groups'] and after['groups'][-1]['name'] == 'Group 9'
+        parents = {group['id']: group for group in before['groups']}
+        destination_group = parents[2]
+        assert destination_group['name'] == 'Destination'
+        old_positions = [
+            [a + b for a, b in zip(obj['translation'], parents[obj['group']]['translation'], strict=True)]
+            for obj in before['objects'][:2]
+        ]
+        center = [(a + b) * .5 for a, b in zip(*old_positions, strict=True)]
+        angle = math.pi / 12
+        expected_turn = (0, 0, math.sin(angle / 2), math.cos(angle / 2))
+        for old_pos, old, obj in zip(old_positions, before['objects'][:2], after['objects'][:2], strict=True):
+            assert obj['group'] == destination_group['id'] and obj['painted'] == old['painted']
+            assert abs(obj['scale'] - 1.1) < 1e-5
+            assert all(abs(a - b) < 1e-5 for a, b in zip(obj['rotation'], expected_turn, strict=True))
+            x, y, z = ((p - c) * 1.1 for p, c in zip(old_pos, center, strict=True))
+            expected = (center[0] + .05 + math.cos(angle) * x - math.sin(angle) * y,
+                        center[1] + math.sin(angle) * x + math.cos(angle) * y, center[2] + z)
+            actual = (a + b for a, b in zip(obj['translation'], destination_group['translation'], strict=True))
+            assert all(abs(a - b) < 1e-5 for a, b in zip(actual, expected, strict=True))
     elif node_names:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -375,6 +400,7 @@ samples = {
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
+    'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

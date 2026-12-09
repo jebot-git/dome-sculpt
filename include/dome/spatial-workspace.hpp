@@ -15,7 +15,7 @@ namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
-                  RenameMaterial, RenameShape };
+                  RenameMaterial, RenameShape, GroupSelection };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -31,6 +31,8 @@ struct NodeKey {
   bool operator==(const NodeKey &) const = default;
 };
 
+enum class NodeMembership { None, Partial, Selected };
+
 struct Node {
   NodeKey key;
   uint64_t parent = 0;
@@ -38,6 +40,7 @@ struct Node {
   std::array<float, 2> position{};
   std::optional<size_t> parent_page{};
   bool anchor = false, parent_candidate = true;
+  NodeMembership membership = NodeMembership::None;
 };
 
 struct NodeGesture {
@@ -45,6 +48,13 @@ struct NodeGesture {
   NodeKey key;
   size_t pointer = 0;
   std::array<float, 2> start{}, offset{}, preview{};
+};
+
+struct NodeSelectionPress {
+  std::array<uint64_t, 4> source;
+  NodeKey key;
+  size_t pointer;
+  int action;
 };
 
 struct NodeTransformDrag {
@@ -58,6 +68,7 @@ struct NodeTransformDrag {
   ob::Vec3 pivot;
   float separation = 0;
   std::bitset<256> objects; // Indices in the captured, ordered scene.
+  std::vector<uint64_t> selection;
   bool moved = false;
 };
 
@@ -72,12 +83,15 @@ struct NodeGraph {
   size_t page = 0, pages = 1;
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
+  std::optional<NodeSelectionPress> selection_press;
   std::optional<NodeTransformDrag> drag;
   std::optional<NodeLink> link;
   std::optional<uint64_t> children_of;
   std::string name, parent, notice;
   CanvasTransform transform;
   TransformMode transform_mode = TransformMode::Move;
+  size_t selection_count = 0;
+  bool selecting = false;
   bool affine = false;
   bool editable = false, can_add_group = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
@@ -487,12 +501,12 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent };
-inline constexpr int graph_first_node = ShowParent + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects };
+inline constexpr int graph_first_node = ClearObjects + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
-      !view.graph.selected->group && !view.graph.link && !view.graph.drag);
+      !view.graph.selecting && !view.graph.selected->group && !view.graph.link && !view.graph.drag);
 }
 inline bool show_shapes_tab(const View &view) {
   return view.page == Page::Nodes && view.graph.has_shape_nodes && show_layers_tab(view);
@@ -616,6 +630,8 @@ inline constexpr Tile graph_control(int action) {
   if (action == DragTransform) return {.25f, .91f, .50f, .07f};
   if (action == ShowChildren) return {.03f, .695f, .23f, .045f};
   if (action == ShowParent) return {.74f, .695f, .23f, .045f};
+  if (action == SelectObjects) return {.03f, .123f, .30f, .044f};
+  if (action == ClearObjects) return {.67f, .123f, .30f, .044f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
@@ -637,6 +653,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::Paint: return "Paint stroke";
   case Edit::Scene: return "Scene edit";
   case Edit::Group: return "New group";
+  case Edit::GroupSelection: return "Group selection";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -848,7 +865,9 @@ inline int hit(const View &view, float u, float v) {
       const auto scaled = view.graph.transform_mode == TransformMode::Scale;
       if ((scaled && action >= XDown && action <= ZUp) ||
           (!scaled && (action == ScaleUp || action == ScaleDown))) continue;
-      if (action >= ShowChildren && !show_node_navigation(view.graph, action)) continue;
+      if ((action == ShowChildren || action == ShowParent) && !show_node_navigation(view.graph, action)) continue;
+      if ((action == SelectObjects || action == ClearObjects) && view.graph.link) continue;
+      if (action == ClearObjects && (!view.graph.selecting || !view.graph.selection_count)) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }
