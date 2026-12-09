@@ -3,8 +3,39 @@
 #include "input.hpp"
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History };
+enum class Page { Tools, Functions, Selection, History, Nodes };
 enum class Edit { None, Sculpt, Paint, Scene };
+
+struct NodeKey {
+  uint64_t id = 0;
+  bool group = true;
+  bool operator==(const NodeKey &) const = default;
+};
+
+struct Node {
+  NodeKey key;
+  uint64_t parent = 0;
+  std::string name;
+  std::array<float, 2> position{};
+};
+
+struct NodeGesture {
+  std::array<uint64_t, 4> source{};
+  NodeKey key;
+  size_t pointer = 0;
+  std::array<float, 2> start{}, offset{}, preview{};
+};
+
+struct NodeGraph {
+  std::vector<Node> nodes;
+  size_t page = 0, pages = 1;
+  std::optional<NodeKey> selected;
+  std::optional<NodeGesture> move;
+  std::optional<std::array<uint64_t, 4>> link;
+  std::string name, parent, notice;
+  Vec3 translation{};
+  bool editable = false, can_add_group = false;
+};
 
 struct View {
   CanvasTransform panel;
@@ -14,6 +45,7 @@ struct View {
   std::array<bool, 2> ready{};
   size_t undo = 0, redo = 0;
   Edit previous_edit = Edit::None, next_edit = Edit::None;
+  NodeGraph graph;
 };
 
 struct Tile {
@@ -28,7 +60,7 @@ inline constexpr Tile root_view{.34f, .02f, .20f, .08f};
 inline constexpr Tile root_tab{.56f, .02f, .17f, .08f};
 inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
-inline constexpr std::array<const char *, 4> tabs{"Tools", "Functions", "Selection", "History"};
+inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
 inline constexpr std::array functions{SpatialCommand::Undo, SpatialCommand::Redo, SpatialCommand::Save,
                                       SpatialCommand::Smaller, SpatialCommand::Larger};
@@ -36,10 +68,27 @@ inline constexpr std::array<const char *, functions.size()> function_labels{
     "Undo", "Redo", "Save project", "Smaller brush", "Larger brush"};
 inline constexpr std::array selection{SpatialCommand::SelectionMode, SpatialCommand::SelectionFocus,
                                       SpatialCommand::ObjectHierarchy};
-inline constexpr Tile tab(size_t i) { return {.03f + float(i) * .235f, .17f, .22f, .1f}; }
+inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .18f, .1f}; }
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
-inline constexpr int close_hit = 4, first_slot = 5;
+inline constexpr int close_hit = int(tabs.size()), first_slot = close_hit + 1;
+inline constexpr int graph_first_node = 16;
+inline constexpr size_t graph_page_size = 6;
+enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup };
+
+inline constexpr Tile graph_control(int action) {
+  if (action == PageBack) return {.03f, .91f, .18f, .07f};
+  if (action == PageForward) return {.79f, .91f, .18f, .07f};
+  if (action == Parent) return {.31f, .824f, .38f, .071f};
+  if (action == AddGroup) return {.03f, .824f, .26f, .071f};
+  return {.027f + float(action - XDown) * .159f, .747f, .151f, .063f};
+}
+
+inline constexpr Tile node_tile(const NodeGraph &graph, const Node &node) {
+  if (!node.key.id) return {.36f, .285f, .28f, .064f};
+  const auto pos = graph.move && graph.move->key == node.key ? graph.move->preview : node.position;
+  return {.025f + pos[0] * .69f, .365f + pos[1] * .23f, .26f, .097f};
+}
 
 inline const char *edit_label(Edit edit) {
   switch (edit) {
@@ -57,14 +106,22 @@ inline size_t action_count(Page page) {
   case Page::Functions: return functions.size();
   case Page::Selection: return selection.size();
   case Page::History: return 3;
+  case Page::Nodes: return 0;
   }
   return 0;
 }
 
-inline int hit(Page page, float u, float v) {
+inline int hit(const View &view, float u, float v) {
+  const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab(i).contains(u, v)) return int(i);
+  if (page == Page::Nodes) {
+    for (size_t i = view.graph.nodes.size(); i > 0; --i)
+      if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
+    for (int action = PageBack; action <= AddGroup; ++action)
+      if (graph_control(action).contains(u, v)) return first_slot + action;
+  }
   for (size_t i = 0; i < action_count(page); ++i)
     if ((page == Page::History ? history_node(i) : slot(i)).contains(u, v)) return first_slot + int(i);
   return -1;

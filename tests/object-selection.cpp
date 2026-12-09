@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/material-visibility.hpp"
+#include "dome/native-authoring.hpp"
+#include "dome/native-scene-append.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <cstdlib>
@@ -132,8 +134,156 @@ void workspace(const std::filesystem::path &directory) {
        "Focus loss dismisses the tray and preserves accepted document state");
  doc.finish_spatial();
 }
+
+Scene node_scene() {
+ auto scene = fixture();
+ auto &parent = scene.group(scene.groups()[0].id);
+ parent.transform = {{.13f, -.04f, .08f}, {0, 0, .25881905f, .96592583f}, 1.1f};
+ scene.group(scene.groups()[1].id).transform.position = {.17f, .02f, .06f};
+ scene.object(scene.objects()[3].id).visible = true;
+ return scene;
+}
+
+void nodes(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "original.dsculpt";
+ const auto initial = node_scene();
+ initial.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The node graph opens the native document");
+ const auto body = NodeKey{initial.objects()[0].id, false};
+ const auto reference = NodeKey{initial.objects()[2].id, false};
+ const auto avatar = NodeKey{initial.groups()[0].id, true};
+ const auto parts = NodeKey{initial.groups()[1].id, true};
+ Controller input(doc);
+ const auto enable = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto aim = [&](float u, float v) {
+   const auto &panel = doc.frame().state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .35f}), panel.orientation, 1};
+ };
+ const auto tile_for = [&](NodeKey key) {
+   const auto state = doc.frame().state;
+   const auto &graph = state->workspace->graph;
+   const auto pos = std::ranges::find(graph.nodes, key, &Node::key);
+   if (pos == graph.nodes.end()) throw std::runtime_error("Expected a visible scene node");
+   return node_tile(graph, *pos);
+ };
+ const auto click = [&](Tile box) { aim(box.x + box.width/2, box.y + box.height/2); input.click(1); };
+ const auto hold = [&](Tile box) {
+   aim(box.x + box.width/2, box.y + box.height/2);
+   input.f.hands[1].tracked.trigger = 1; input.send();
+ };
+ const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ const auto world_close = [](const AffineTransform &a, const AffineTransform &b) {
+   for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > 1e-6) return false;
+   return true;
+ };
+
+ enable(); click(tab(4));
+ check(doc.frame().state->workspace->graph.selected == body && doc.frame().state->workspace->graph.parent == "Avatar",
+       "The graph shows the active object and its actual parent");
+ auto geometry = doc.frame().surface;
+ hold(tile_for(body)); aim(.78f, .54f); input.send();
+ check(doc.frame().state->workspace->graph.move.has_value() && doc.copy_scene().encode() == initial.encode(),
+       "Dragging a card previews its location while the accepted project stays exact");
+ doc.save_async(directory / "during-drag.dsculpt").get();
+ check(Scene::load(directory / "during-drag.dsculpt").encode() == initial.encode(), "Ordered Save excludes an unconfirmed layout drag");
+ release();
+ auto arranged = doc.copy_scene();
+ check(arranged.object(body.id).node_position.has_value() && doc.frame().surface == geometry,
+       "Releasing commits the card placement without re-extracting geometry");
+ check(!arranged.object(reference.id).node_position, "Moving one object card leaves other placements unset");
+
+ click(graph_control(Parent)); click(tile_for(parts));
+ const auto rewired = doc.copy_scene();
+ check(rewired.object(body.id).group == parts.id && world_close(arranged.world_matrix(body.id), rewired.world_matrix(body.id)),
+       "Reconnecting the parent changes the true hierarchy and keeps world placement");
+ click(graph_control(XUp));
+ auto translated = doc.copy_scene();
+ check(std::abs(translated.object(body.id).transform.position.x - rewired.object(body.id).transform.position.x - .05f) < 1e-6,
+       "The X control makes one authored parent-local translation edit");
+ check(translated.encode()["payload"]["objects"][0]["painted"] == initial.encode()["objects"][0]["painted"],
+       "Graph transform editing preserves the paint archive byte for byte");
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == rewired.encode(), "Spatial history restores the exact state before the transform edit");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == arranged.encode(), "Second Undo restores the previous link and keeps the card layout");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == initial.encode(), "Undo of a card drag restores the legacy archive exactly");
+ for (int step = 0; step < 3; ++step) click(history_node(2));
+ check(doc.copy_scene().encode() == translated.encode(), "Redo restores layout, connection and transform exactly");
+
+ click(tab(4)); click(tile_for(avatar)); click(graph_control(Parent)); click(tile_for(parts));
+ check(doc.copy_scene().encode() == translated.encode() && doc.frame().state->workspace->graph.link.has_value(),
+       "The graph refuses a parent cycle without creating history");
+ click(graph_control(Parent)); click(tile_for(parts)); click(graph_control(Parent)); click(tile_for({}));
+ auto linked = doc.copy_scene();
+ check(linked.group(parts.id).parent == 0 && world_close(linked.world_matrix(body.id), translated.world_matrix(body.id)),
+       "The scene root socket detaches a real group while preserving descendant placement");
+ hold(tile_for(parts)); aim(.49f, .52f); input.send(); release();
+ linked = doc.copy_scene();
+ check(linked.group(parts.id).node_position.has_value(), "Group cards use their own persistent positions");
+ click(tile_for(reference)); click(graph_control(XUp));
+ check(doc.copy_scene().encode() == linked.encode() && !doc.frame().state->workspace->graph.editable,
+       "Locked nodes remain visible with disabled authored parameters");
+ click(graph_control(PageForward));
+ check(doc.frame().state->workspace->graph.page == 1, "Paging reaches objects beyond the initial graph page");
+ click(graph_control(PageBack));
+
+ hold(tile_for(body)); aim(.99f, .60f); input.send();
+ input.f.hands[1].tracked.aimValid = false; input.send(); release();
+ check(doc.copy_scene().encode() == linked.encode(), "Losing the dragging pointer discards its unconfirmed layout");
+ input.f.hands[1].tracked.aimValid = true; input.send();
+ hold(tile_for(body)); aim(.99f, .60f); input.send();
+ const auto target = doc.copy_scene().objects().back().id;
+ doc.object_visibility(target, false);
+ auto newer = doc.copy_scene();
+ release();
+ check(doc.copy_scene().encode() == newer.encode(), "A stale drag cannot replace a newer scene publication");
+ doc.save_async(directory / "arranged.dsculpt").get();
+ check(Scene::load(directory / "arranged.dsculpt").encode() == newer.encode(), "Cold Open restores the layout and operation results");
+ const auto package = directory / "arranged.glb";
+ NativeAuthoringExport capture{std::make_shared<const Scene>(newer.snapshot())};
+ capture.allow_portable_fallback = true;
+ export_glb_authoring(capture, package);
+ check(Scene::load(package).encode() == newer.encode(), "Editable GLB recovers the full native node layout");
+ const auto appended = append_native_scene(Scene(), newer);
+ check(appended.scene.object(appended.objects.front()).node_position == newer.object(body.id).node_position &&
+       std::ranges::any_of(appended.scene.groups(), [&](const auto &group) {
+         return group.name == newer.group(parts.id).name && group.node_position == newer.group(parts.id).node_position;
+       }), "Append preserves layouts with remapped object and group IDs");
+ auto duplicate = newer;
+ const auto duplicate_id = duplicate.duplicate(body.id);
+ check(!duplicate.object(duplicate_id).node_position && duplicate.object(body.id).node_position == newer.object(body.id).node_position,
+       "A newly duplicated object uses its own default graph location");
+ auto malformed = newer.encode();
+ malformed["node_layout"].push_back(malformed["node_layout"].front());
+ check(rejects([&] { (void)Scene::decode(malformed); }), "The node-layout archive refuses duplicate identities");
+ malformed = newer.encode(); malformed["node_layout"][0][2][0] = 2.;
+ check(rejects([&] { (void)Scene::decode(malformed); }), "The node-layout archive refuses positions outside the graph");
+ doc.replace(Scene{}); input.send(); input.send(); enable(); click(tab(4));
+ click(graph_control(AddGroup));
+ const auto created = doc.copy_scene();
+ check(created.groups().size() == 1, "A blank project can create a native group in the graph");
+ const auto new_group = NodeKey{created.groups().front().id, true};
+ check(doc.frame().state->workspace->graph.selected == new_group, "The new group becomes the active graph card");
+ click(tile_for({created.active().id, false})); click(graph_control(Parent)); click(tile_for(new_group));
+ check(doc.copy_scene().active().group == new_group.id, "A new graph group is a real parent socket for scene objects");
+ click(tab(3)); click(history_node(0)); click(history_node(0));
+ check(doc.copy_scene().groups().empty() && !doc.copy_scene().active().group, "Group creation and linking undo back to the blank project");
+ doc.finish_spatial();
+}
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-fixture"){node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}

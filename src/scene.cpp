@@ -77,6 +77,18 @@
 #include <set>
 namespace dome {
 namespace {
+constexpr unsigned node_layout_scene_version = 55;
+uint64_t id(const nlohmann::json &value) {
+  if (!value.is_number_unsigned() && (!value.is_number_integer() || value.get<int64_t>() <= 0))
+    throw std::runtime_error("Invalid scene ID");
+  const auto number = value.get<uint64_t>();
+  if (!number) throw std::runtime_error("Invalid scene ID");
+  return number;
+}
+void validate_node_position(const std::array<float, 2> &position) {
+  if (!std::ranges::all_of(position, [](float value) { return std::isfinite(value) && value >= 0 && value <= 1; }))
+    throw std::invalid_argument("Invalid scene node position");
+}
 void name_valid(const std::string &s) {
   if (s.empty() || s.size() > 256 || s.find('\0') != std::string::npos || !text::valid_utf8(s))
     throw std::invalid_argument(
@@ -167,6 +179,7 @@ uint64_t Scene::duplicate(uint64_t id) {
   source.locked=false; // A duplicate starts editable, matching add().
   if(objects_.size()>=256||next_==UINT64_MAX)throw std::length_error("Scene object limit reached");
   source.name=text::utf8_prefix(source.name,240)+" copy";
+  source.node_position.reset();
   source.volume=std::make_shared<Volume>(source.volume->geometry_snapshot());
   if(source.painted)source.painted=source.painted->snapshot();
   source.id=next_;
@@ -224,6 +237,7 @@ void Scene::validate(bool deep_sources) const {
     if (!g.id || g.id >= next_group_ || !group_ids.insert(g.id).second)
       throw std::invalid_argument("Invalid scene group identity");
     name_valid(g.name);
+    if (g.node_position) validate_node_position(*g.node_position);
     validate_transform(g.transform);
     if (g.humanoid) g.humanoid->validate();
     auto path=group_path(g.id);
@@ -388,6 +402,7 @@ void Scene::validate(bool deep_sources) const {
       throw std::invalid_argument(
           "Invalid scene object identity or unfinished stroke");
     name_valid(o.name);
+    if (o.node_position) validate_node_position(*o.node_position);
     if(o.texture_sets)o.texture_sets->validate(o,deep_sources);
     detail::validate_polygon_surface_model(o.mesh_active,o.painted.get(),o.polygon.get(),
         o.material_bindings.get(),o.deformation.get(),o.appearance.get(),
@@ -776,10 +791,42 @@ nlohmann::json Scene::encode() const {
   j = detail::encode_vrm_view_edits(*this, std::move(j));
   j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm0_spring_scene_version);
   j = detail::encode_vrm_spring_edits(*this, std::move(j), detail::vrm_spring_endpoint_scene_version);
-  return detail::encode_vrm_meta_edits(*this, std::move(j));
+  j = detail::encode_vrm_meta_edits(*this, std::move(j));
+  nlohmann::json layout = nlohmann::json::array();
+  for (const auto &group : groups_)
+    if (group.node_position) layout.push_back({true, group.id, *group.node_position});
+  for (const auto &object : objects_)
+    if (object.node_position) layout.push_back({false, object.id, *object.node_position});
+  if (!layout.empty())
+    return {{"format", "dome-sculpt"}, {"version", node_layout_scene_version},
+            {"node_layout", std::move(layout)}, {"payload", std::move(j)}};
+  return j;
 }
 Scene Scene::decode(const nlohmann::json &j) {
   detail::NativeReadScope::check();
+  if (j.is_object() && j.contains("version") && j.at("version") == node_layout_scene_version) {
+    const auto &payload = j.at("payload");
+    const auto &layout = j.at("node_layout");
+    if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
+        !payload.is_object() || !payload.at("version").is_number_integer() ||
+        payload.at("version") >= node_layout_scene_version || !layout.is_array() ||
+        layout.empty() || layout.size() > 384)
+      throw std::invalid_argument("Invalid scene node layout envelope");
+    auto scene = decode(payload);
+    for (const auto &entry : layout) {
+      detail::NativeReadScope::check();
+      if (!entry.is_array() || entry.size() != 3 || !entry[0].is_boolean() ||
+          !entry[2].is_array() || entry[2].size() != 2 || !entry[2][0].is_number() || !entry[2][1].is_number())
+        throw std::invalid_argument("Invalid scene node layout entry");
+      const auto position = entry[2].get<std::array<float, 2>>();
+      validate_node_position(position);
+      const auto key = id(entry[1]);
+      auto &stored = entry[0] == true ? scene.group(key).node_position : scene.object(key).node_position;
+      if (stored) throw std::invalid_argument("Duplicate scene node layout entry");
+      stored = position;
+    }
+    return scene;
+  }
   if (j.is_object() && j.contains("version") &&
       detail::is_vrm_meta_scene_version(j.at("version"))) {
     if (j.size() != 4 || !j.at("version").is_number_integer() || j.at("format") != "dome-sculpt" ||
@@ -1247,15 +1294,6 @@ Scene Scene::decode_owning(const nlohmann::json &j,
   // Aggregate paint/deformation/sculpt preflight precedes all current geometry
   // reconstruction as well as every SurfaceMap allocation.
   if(version==40)texture_archive=detail::TextureSetArchive::decode_geometry(j.at("texture_set_geometry"));
-  auto id = [](const nlohmann::json &v) {
-    if (!v.is_number_unsigned() &&
-        (!v.is_number_integer() || v.get<int64_t>() <= 0))
-      throw std::runtime_error("Invalid scene ID");
-    auto n = v.get<uint64_t>();
-    if (!n)
-      throw std::runtime_error("Invalid scene ID");
-    return n;
-  };
   const auto next_id=id(j.at("next_id"));
   std::set<uint64_t> scene_ids;
   for(const auto &object:objects) {

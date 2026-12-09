@@ -53,6 +53,7 @@ struct SculptObject {
   std::shared_ptr<const ObjectBakeRecipe> bake_recipe{};
   // Scene40: persistent material-slot paint resources on this one mesh.
   std::shared_ptr<const TextureSetCollection> texture_sets{};
+  std::optional<std::array<float, 2>> node_position;
 };
 bool source_is_dormant(const SculptObject &);
 class PaintSamplingAttachment;

@@ -161,6 +161,48 @@ void SpatialPalette::raster(const EditorState &s) {
       text(525*unit_, 417*unit_, edit_label(view.next_edit), fg, 185*unit_);
       text(320*unit_, 449*unit_, std::to_string(view.undo) + " earlier / " + std::to_string(view.redo) + " later", fg);
       break;
+    case Page::Nodes: {
+      const auto &graph = view.graph;
+      // Draw the same parent edges as the model, behind the movable cards.
+      for (const auto &node : graph.nodes) {
+        if (!node.key.id) continue;
+        const auto parent = std::ranges::find(graph.nodes, NodeKey{node.parent, true}, &Node::key);
+        if (parent == graph.nodes.end()) continue;
+        const auto a = node_tile(graph, *parent), b = node_tile(graph, node);
+        const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height / 2) * height_;
+        const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height / 2) * height_;
+        const auto steps = std::max(1, int(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
+        auto wire = graph.selected == node.key ? accent : fg;
+        for (int step = 0; step <= steps; ++step) {
+          const auto t = float(step) / float(steps);
+          rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, wire);
+        }
+      }
+      for (size_t i = 0; i < graph.nodes.size(); ++i) {
+        const auto &node = graph.nodes[i];
+        const bool current = graph.selected == node.key;
+        tile(node_tile(graph, node), node.key.id && node.key.group ? "+ " + node.name : node.name,
+             current || hovered(first_slot + graph_first_node + int(i)), graph.link && !node.key.group);
+      }
+      const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a group or the scene root" :
+           graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) + (graph.editable ? "" : " / Read only");
+      text(320 * unit_, 463 * unit_, label, fg);
+      const float values[] = {graph.translation.x, graph.translation.y, graph.translation.z};
+      for (int axis = 0; axis < 3; ++axis) {
+        char down[36], up[36];
+        std::snprintf(down, sizeof down, "%c-", "XYZ"[axis]);
+        std::snprintf(up, sizeof up, "%c+ %.2f", "XYZ"[axis], double(values[axis]));
+        const int action = XDown + axis * 2;
+        tile(graph_control(action), down, hovered(first_slot + action), !graph.editable || graph.link.has_value());
+        tile(graph_control(action + 1), up, hovered(first_slot + action + 1), !graph.editable || graph.link.has_value());
+      }
+      tile(graph_control(Parent), graph.link ? "Cancel link" : "Connect parent", hovered(first_slot + Parent), !graph.editable);
+      tile(graph_control(AddGroup), "New group", hovered(first_slot + AddGroup), !graph.can_add_group || graph.link.has_value());
+      tile(graph_control(PageBack), "Previous", hovered(first_slot + PageBack), graph.page == 0);
+      tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward), graph.page + 1 == graph.pages);
+      text(320 * unit_, 609 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
+      return;
+    }
     }
     text(320*unit_, 609*unit_, "Grip + stick click opens trays", fg);
     return;
@@ -920,6 +962,18 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(int(view.previous_edit)) + ":" + std::to_string(int(view.next_edit)) + ":" +
         std::to_string(s.can_undo) + ":" + std::to_string(s.can_redo) + ":" + std::to_string(int(s.tool)) + ":" +
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size());
+    if (view.page == spatial_workspace::Page::Nodes) {
+      const auto &graph = view.graph;
+      signature += ":nodes:" + std::to_string(graph.page) + ":" + std::to_string(graph.pages) + ":" + graph.notice +
+          ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
+          std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link));
+      if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
+      for (const auto &node : graph.nodes) {
+        const auto box = spatial_workspace::node_tile(graph, node);
+        signature += ":" + std::to_string(node.key.id) + ":" + std::to_string(node.key.group) + ":" +
+            std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y);
+      }
+    }
   }
   for(const auto &row:s.hierarchy)signature+=":"+std::to_string(row.id)+":"+std::to_string(row.group)+":"+std::to_string(row.depth)+":"+std::to_string(row.expanded)+":"+std::to_string(row.selected)+":"+std::to_string(row.partial)+":"+std::to_string(row.active)+":"+std::to_string(row.visible)+":"+std::to_string(row.locked)+":"+std::to_string(row.name.size())+":"+row.name;
   signature+=":polygon:"+std::to_string(s.polygon_requires_conversion)+":"+std::to_string(s.polygon_has_source)+":"+std::to_string(s.polygon_controls.move_mode)+":"+std::to_string(s.polygon_controls.additive)+":"+std::to_string(s.polygon_controls.distance_mm)+":"+std::to_string(s.polygon_controls.cuts);
@@ -985,7 +1039,10 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
                  GL_UNSIGNED_BYTE, rgba_.data());
     signature_ = signature;
   }
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  // The graph uses closely spaced bitmap labels and thin connections.
+  // Keep them visible when a controller panel projects below texture size.
+  const bool graph = s.workspace && s.workspace->page == spatial_workspace::Page::Nodes;
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, graph ? GL_LINEAR : GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

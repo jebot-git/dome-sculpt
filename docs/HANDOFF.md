@@ -20,10 +20,16 @@ entries. Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json)
 
-Implement the spatial editing graph next, with movable nodes, editable
-parameters and applicable connections. Verify its commands, focus isolation,
-native persistence and history in native and synthetic OpenXR tests before
-the next live headset tests. See the [current XR priorities](REQUIREMENTS.md#xr-implementation-priority).
+The **Nodes** tab opens the scene graph on the controller. Drag object and
+group cards to arrange the layout. **New group** creates a native group even
+in a blank project. Use the X/Y/Z controls for 5 cm offsets in the node's
+parent frame. **Connect parent** lets an eligible card attach to a group or the
+scene root while preserving world placement. The graph shows the
+current links and pages through larger scenes. History uses the same scene
+transactions for layout, transforms and connections. Native projects and
+Editable GLB preserve the accepted layout. Locked and source-owned graphs
+remain available for inspection. Live headset usability remains to be tested.
+[Spatial graph evidence](validation/spatial-nodes-20261209.json)
 
 ## Current stage — November 27–December 8
 

@@ -917,6 +917,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     };
     view.previous_edit = kind(undo_, view.undo);
     view.next_edit = kind(redo_, view.redo);
+    if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {

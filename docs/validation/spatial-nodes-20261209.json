@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f434beb3938cf14064992f104642f33ae424ce15",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with the canonical DomeD FLTK toolkit and bitmap runtime",
+  "native": {
+    "test": "spatial-nodes",
+    "checks_passed": 30,
+    "coverage": "Object and group card drags publish an unconfirmed layout without altering the accepted document. Save during the drag retains the exact accepted project. Release records placement without re-extracting geometry. Object and group connections use the real hierarchy and preserve descendant world matrices within 1e-6 in the rotated and scaled fixture. Translation edits preserve paint. Undo and Redo replay layout, link and parameter endpoints byte for byte. The blank project can create a group, link an object and undo both operations. Tracking loss and stale scene changes discard drafts. Parent cycles, locked edits and malformed layout entries are refused. Native Open, Editable GLB and native append retain the layout, with live object and group IDs remapped for append.",
+    "scoped_host_sanitizers": "ASan and UBSan passed all 30 checks on Intel UHD 770 with document-nodes.cpp, document-workspace.cpp, scene.cpp and the native test instrumented. Native and Editable GLB archives match the Arc Release outputs byte for byte.",
+    "sha256": {
+      "arranged.dsculpt": "a471875a0f748d9abbb12354d26538e7fadf92a6f5cd73bb369e176ec660969b",
+      "arranged.glb": "e2cfd51ccb054bf3b705fe7e7691b15e2b71e574555b39e209fa744c2d8e2dff"
+    }
+  },
+  "openxr": {
+    "test": "spatial-nodes-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "graphics": "Mesa Intel Arc A770 (DG2)",
+    "frames_ended": 72,
+    "stereo_submissions": 62,
+    "eye_size": [1024, 1024],
+    "acquired_waited_released": 124,
+    "coverage": "The synthetic controller drives the mounted Nodes tab, drags the Body card, connects it to Parts, edits X, navigates History with Undo and Redo, creates a group and saves through Functions. Both eye captures distinguish each sampled workspace state. The saved project carries the expected card location, parent, X value and new group. The tray Save and shutdown Save match byte for byte.",
+    "saved_project_sha256": "5969071e772af6c8561713fbe86dae3b30f2c11b2bc40a16a9ee97d28d8ad840"
+  },
+  "release_regressions_passed": ["native-scene-append", "native-authoring", "authoring-save", "object-selection", "spatial-workspace", "spatial-nodes", "object-selection-openxr", "spatial-workspace-openxr", "spatial-nodes-openxr"],
+  "remaining": "Physical headset usability and sustained performance remain to be verified. The current graph edits native scene hierarchy and translation. Source-linked or protected nodes expose inspection and layout only."
+}

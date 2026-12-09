@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "navigation.hpp"
+#include <array>
+#include <optional>
 #include <memory>
 #include <cstdint>
 #include <string>
@@ -24,5 +26,6 @@ struct SceneGroup {
   std::shared_ptr<const VrmViewEdit> vrm_view{};
   std::shared_ptr<const VrmMetaEdit> vrm_meta{};
   std::shared_ptr<const VrmMetaEdit> creator_vrm1_meta{};
+  std::optional<std::array<float, 2>> node_position;
 };
 } // namespace dome

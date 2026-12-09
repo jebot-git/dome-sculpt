@@ -99,22 +99,32 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   view->panel = {hand.tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
                  frame.head.orientation, .67f};
   int action = -1;
+  size_t pointer_owner = 0;
+  std::array<std::optional<PanelRayHit>, 2> targets;
   for (size_t i = 0; i < frame.hands.size(); ++i) {
     const auto &pointer = frame.hands[i];
-    const auto target = tracked_controller(pointer) && pointer.tracked.aimValid
+    auto &target = targets[i];
+    target = tracked_controller(pointer) && pointer.tracked.aimValid
         ? panel_ray(view->panel, pointer.tracked.aim) : std::nullopt;
-    view->hover[i] = target ? hit(view->page, target->u, target->v) : -1;
+    view->hover[i] = target ? hit(*view, target->u, target->v) : -1;
     if (!tracked_controller(pointer)) view->ready[i] = false;
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
       view->ready[i] = false;
-      if (action < 0) action = view->hover[i];
+      if (action < 0) {
+        action = view->hover[i];
+        pointer_owner = i;
+      }
     }
   }
   state_.hands = frame.hands;
   const auto before = published_.load();
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
-  else if (action >= 0 && action < int(tabs.size())) view->page = Page(action);
+  else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
+  else if (action >= 0 && action < int(tabs.size())) {
+    view->page = Page(action);
+    if (view->page != Page::Nodes) view->graph.link.reset();
+  }
   else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
     std::optional<SpatialCommand> command;
@@ -127,6 +137,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Selection: command = selection[slot]; break;
     case Page::History:
       if (slot != 1) command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
+      break;
+    case Page::Nodes:
+      spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
     }
     if (command && command_enabled_locked(*command)) {

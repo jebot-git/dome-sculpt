@@ -10,7 +10,9 @@ import tempfile
 from xr_test_graphics import hardware_environment, hardware_renderer
 
 signal.pthread_sigmask(signal.SIG_SETMASK, [])
-app, runtime, helper, output = (Path(arg).resolve() for arg in sys.argv[1:])
+app, runtime, helper, output = (Path(arg).resolve() for arg in sys.argv[1:5])
+nodes = sys.argv[5:] == ['nodes']
+frames = 72 if nodes else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -18,28 +20,38 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     config = Path(home)
     manifest = config / 'runtime.json'
     manifest.write_text(json.dumps({'file_format_version': '1.0.0', 'runtime': {'library_path': str(runtime)}}))
-    env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest), 'DOME_XR_FIXTURE_WORKSPACE': '1',
+    env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest), 'DOME_XR_FIXTURE_WORKSPACE': 'nodes' if nodes else '1',
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = config / 'source.dsculpt'
-    subprocess.run([str(helper), '--fixture', str(project)], env=env, check=True)
+    subprocess.run([str(helper), '--node-fixture' if nodes else '--fixture', str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     with (output / 'application.log').open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', '54', '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
-    assert project.read_bytes() == destination.read_bytes() == original, 'The tray gestures must preserve the project'
+    assert project.read_bytes() == destination.read_bytes(), 'Tray Save and shutdown Save must agree'
+    if nodes:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        assert saved['version'] == 55 and len(saved['node_layout']) == 1, saved.get('node_layout')
+        is_group, key, position = saved['node_layout'][0]
+        assert not is_group and abs(position[0] - .9058) < .02 and abs(position[1] - .55) < .02, position
+        body = next(obj for obj in saved['payload']['objects'] if obj['id'] == key)
+        assert body['name'] == 'Body' and body['group'] == 2, (body['name'], body['group'])
+        assert abs(body['translation'][0] - (-.16 - .17 + .05)) < 1e-6, body['translation']
+        assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    else:
+        assert destination.read_bytes() == original, 'Tray gestures must preserve the project'
 
 state = json.loads(report.read_text())
 assert hardware_renderer(state), state.get('gl_renderer')
-assert state['frames_ended'] == 54 and state['stereo_submissions'] == 47
-assert state['acquires'] == state['image_waits'] == state['releases'] == 94
+assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7
+assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
 for eye in ('0', '1'):
-    before, tools, functions, history, selection, hierarchy = (
-        state['workspace_images'][str(frame)][eye] for frame in (6, 12, 20, 30, 38, 46))
-    assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in
-               (tools, functions, history, selection, hierarchy)), (eye, state['workspace_images'])
-    assert len({view['hash'] for view in (before, tools, functions, history, selection, hierarchy)}) == 6
-    print(f'PASS eye {eye} shows the tools, functions, history, selection and hierarchy views', flush=True)
-print('PASS hardware stereo and balanced swapchains, ordered Save, and exact project bytes', flush=True)
+    samples = (6, 13, 20, 31, 36, 41, 46, 54, 66) if nodes else (6, 12, 20, 30, 38, 46)
+    before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
+    assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
+    assert len({view['hash'] for view in [before, *views]}) == len(samples), (eye, state['workspace_images'])
+    print(f'PASS eye {eye} shows each distinct workspace state', flush=True)
+print('PASS hardware stereo, balanced swapchains and matching ordered saves', flush=True)
