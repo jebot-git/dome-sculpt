@@ -381,7 +381,9 @@ bool Document::end_action_locked() {
     auto object = weight_source_.object;
     auto report = std::make_shared<std::string>(); auto changed = std::make_shared<bool>(false);
     try {
-    auto held_work=std::make_shared<AssetWork>();held_work->held_weight=state_.object_grabbing;
+    auto work = std::make_shared<AssetWork>();
+    work->held_weight = state_.object_grabbing;
+    work->scene_edit = spatial_workspace::Edit::PaintWeights;
     queue_scene_operation_locked("Paint skin weights",
       [samples = std::move(samples), settings, object, report, changed](Scene &scene, const auto &cancelled) {
         auto result = paint_scene_weights(scene, object, samples, settings, cancelled);
@@ -389,7 +391,7 @@ bool Document::end_action_locked() {
         *report = std::to_string(result.changed) + " vertices changed, " +
                   std::to_string(result.constrained) + " constrained";
         for (const auto &message : result.diagnostics) *report += "; " + message;
-      }, weight_source_, report, held_work, changed, base);
+      }, weight_source_, report, std::move(work), changed, base);
     } catch (...) { restore_weight_view_locked(base); throw; }
     return false;
   }
@@ -4923,7 +4925,15 @@ void Document::file_loop() {
           const bool resume_workspace = spatial_workspace_owns_work_locked(job->work);
           Transaction transaction(*this);
           state_.asset_busy=false;
-          if(job->retopo_session&&job->retopo_session==retopo_session_.load())transaction.finish_retopo();
+          if (job->retopo_session && job->retopo_session == retopo_session_.load()) {
+            using namespace spatial_workspace;
+            transaction.finish_retopo();
+            if (auto &view = state_.workspace; view && view->page == Page::Functions && view->functions_work &&
+                view->draft == DraftContext{Draft::Retopology, job->retopo_session}) {
+              view->draft = {};
+              view->hover.fill(-1);
+            }
+          }
           if(job->cut_session&&job->cut_session==cut_session_.load())transaction.finish_cut();
           bool changed=!job->operation_changed||*job->operation_changed;
           // Preserve a still-open tools page and its observed button latches.

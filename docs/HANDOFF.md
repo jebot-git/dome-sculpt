@@ -16,10 +16,11 @@ Controller trays and spatial node editing and history are the immediate
 priority before the next live headset test. The next headset candidate
 needs a complete controller workflow from project setup through selection,
 node editing, history and Save. Native and synthetic OpenXR checks gate
-the headset session. The current Arc sweep passed 104 of 106 checks after
-serial retries. The mounted Save checks after retopology and weight painting
-still fail on the current and preceding builds.
-[Controller workflow regression results](validation/spatial-selection-node-handoff-20261209.json)
+the headset session. The Arc Release sweep passed all 106 selected checks,
+including 36 synthetic OpenXR cases. Both Intel GPUs saved byte-identical
+projects for the retopology and weight-paint workflows. Physical headset
+usability remains to be verified.
+[Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
 
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
@@ -104,7 +105,12 @@ Apply or Discard. History follows the active draft. Scene Selection and
 Nodes become available again after the draft closes. Opening or dismissing
 a tray preserves the draft. The panel draws above scene guides in XR, and
 the pointing ray remains visible over the controls.
-[Topology tray evidence](validation/spatial-topology-trays-20261209.json)
+**Apply patch** keeps Functions mounted while the worker accepts the
+retopology draft. **Save when ready** queues a native Save behind that
+specific patch. **Cancel work** keeps the draft open with its topology intact.
+On success the tray switches to the document controls, with **Save project**
+in the same place and an **Apply retopology** entry in History.
+[Topology tray evidence](validation/spatial-topology-trays-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
 **Functions → Edit UVs** opens the selected mesh in the existing XR UV
 editor. The controller that chose the shortcut owns the editor's stick
@@ -449,7 +455,11 @@ influence locks and the tracked weight brush. Brush strength, target weight and
 linked-part painting use the existing controls. Entering weight painting leaves
 the object selection in effect and transfers trigger input to the weight brush.
 The worker publishes edits through the regular Undo and Save workflow.
-[Joint graph evidence](validation/spatial-joint-nodes-20261209.json)
+After releasing a weight stroke, grip plus stick click can open Functions
+while the worker is preparing the result. **Save when ready** waits for
+the accepted weights. **Paint skin weights** identifies the stroke in
+document History.
+[Joint graph evidence](validation/spatial-joint-nodes-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing

@@ -379,6 +379,16 @@ void SpatialPalette::raster(const EditorState &s) {
         asset_progress(cut_cancel_work_hit, cut_save_hit);
         return;
       }
+      if (view.functions_work) {
+        const auto status = s.message.empty() ? (view.draft.kind == Draft::Retopology ? "Applying retopology" :
+            "Painting skin weights") : s.message;
+        text(320*unit_, 211*unit_, status, fg, 574*unit_);
+        rect(95*unit_, 236*unit_, 450*unit_, 10*unit_, button_background);
+        rect(95*unit_, 236*unit_, int(450*unit_*std::clamp(s.asset_progress, 0.f, 1.f)), 10*unit_, accent);
+        tile(slot(2), "Save when ready", hovered(functions_save_work_hit), !s.can_save_after_asset);
+        tile(slot(3), "Cancel work", hovered(functions_cancel_work_hit), !s.can_cancel_asset);
+        return;
+      }
       for (size_t i = 0; i < view.function_count; ++i) {
         const auto &control = view.function_controls[i];
         const auto id = first_slot + int(i);
@@ -1883,6 +1893,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Functions) {
       signature += ":functions:" + std::to_string(view.draft_status.size()) + ":" + view.draft_status;
       signature += ":" + std::to_string(view.cut_available) + std::to_string(view.cut_committing) +
+          std::to_string(view.functions_work) +
           std::to_string(view.cut_press ? view.cut_press->hit : -1) +
           std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (size_t i = 0; i < view.function_count; ++i) {

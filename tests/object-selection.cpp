@@ -27,24 +27,24 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class LayerWork { None, Delete, Properties };
-std::atomic<LayerWork> layer_work = LayerWork::None;
-std::binary_semaphore layer_worker_entered{0}, layer_worker_released{0};
-struct HoldLayerWorker {
- explicit HoldLayerWorker(LayerWork operation) { layer_work = operation; }
- ~HoldLayerWorker() {
-   if (layer_work.exchange(LayerWork::None) == LayerWork::None) layer_worker_released.release();
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights };
+std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
+std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
+struct HoldAuthoringWorker {
+ explicit HoldAuthoringWorker(AuthoringWork operation) { authoring_work = operation; }
+ ~HoldAuthoringWorker() {
+   if (authoring_work.exchange(AuthoringWork::None) == AuthoringWork::None) authoring_worker_released.release();
  }
  void wait_for_worker() {
-   if (!layer_worker_entered.try_acquire_for(std::chrono::seconds(10)))
-     throw std::runtime_error("Layer worker did not start");
+   if (!authoring_worker_entered.try_acquire_for(std::chrono::seconds(10)))
+     throw std::runtime_error("Authoring worker did not start");
  }
 };
-void pause_layer_worker(LayerWork operation) {
- if (!layer_work.compare_exchange_strong(operation, LayerWork::None)) return;
- layer_worker_entered.release();
- if (!layer_worker_released.try_acquire_for(std::chrono::seconds(20)))
-   throw std::runtime_error("Layer worker test gate timed out");
+void pause_authoring_worker(AuthoringWork operation) {
+ if (!authoring_work.compare_exchange_strong(operation, AuthoringWork::None)) return;
+ authoring_worker_entered.release();
+ if (!authoring_worker_released.try_acquire_for(std::chrono::seconds(20)))
+   throw std::runtime_error("Authoring worker test gate timed out");
 }
 int checks=0;
 void check(bool ok,const char*label){if(!ok)throw std::runtime_error(label);++checks;std::cout<<"PASS "<<label<<'\n';}
@@ -557,7 +557,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  const auto layers = [&] { return doc.frame().state->workspace.value().object_nodes; };
  const auto ready = [&] {
    if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
-     throw std::runtime_error("Layer worker: " + doc.frame().state->error);
+     throw std::runtime_error("Authoring worker: " + doc.frame().state->error);
  };
  const auto wait_saved = [&] {
    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -597,7 +597,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  };
  click(opacity);
  {
-   HoldLayerWorker hold(LayerWork::Properties);
+   HoldAuthoringWorker hold(AuthoringWork::Properties);
    slider(205, 300);
    hold.wait_for_worker();
    slider(310, 300);
@@ -623,7 +623,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
 
  click(opacity);
  {
-   HoldLayerWorker hold(LayerWork::Properties);
+   HoldAuthoringWorker hold(AuthoringWork::Properties);
    slider(205, 300);
    hold.wait_for_worker();
    input.f.hands[0].tracked.valid = false; input.send();
@@ -639,7 +639,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  slider(310, 300);
  check(doc.wait_mesh(), "Opacity preview is ready before Apply");
  {
-   HoldLayerWorker hold(LayerWork::Properties);
+   HoldAuthoringWorker hold(AuthoringWork::Properties);
    slider(470, 609); input.send();
    hold.wait_for_worker();
    check(layers().edit_busy && doc.copy_scene().encode() == selected_layer,
@@ -670,7 +670,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "Undo after Save returns to the original strength and composed field");
  const auto visibility = object_node_control_tile(Page::Layers, 1);
  {
-   HoldLayerWorker hold(LayerWork::Properties);
+   HoldAuthoringWorker hold(AuthoringWork::Properties);
    click(visibility);
    hold.wait_for_worker();
    check(layers().edit_busy && doc.copy_scene().encode() == selected_layer,
@@ -682,7 +682,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == selected_layer && layers().nodes[1].visible,
        "Cancel preserves the original selected layer and composed field");
  {
-   HoldLayerWorker hold(LayerWork::Properties);
+   HoldAuthoringWorker hold(AuthoringWork::Properties);
    click(visibility);
    hold.wait_for_worker();
    click(asset_tray_save_tile);
@@ -737,7 +737,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "Changing scene authority clears the pressed confirmation");
  check(doc.undo() && doc.copy_scene().encode() == sculpt_before_delete.encode(), "Undo returns to the exact sculpt source");
  {
-   HoldLayerWorker hold(LayerWork::Delete);
+   HoldAuthoringWorker hold(AuthoringWork::Delete);
    delete_layer();
    hold.wait_for_worker();
    check(layers().edit_busy && doc.frame().state->can_cancel_asset &&
@@ -750,7 +750,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == sculpt_before_delete.encode() && layers().can_delete,
        "Canceled recomposition never publishes partial geometry or removes the layer");
  {
-   HoldLayerWorker hold(LayerWork::Delete);
+   HoldAuthoringWorker hold(AuthoringWork::Delete);
    delete_layer();
    hold.wait_for_worker();
    check(doc.frame().state->can_save_after_asset, "The layer worker offers ordered Save");
@@ -1104,7 +1104,18 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  input.send(); input.send();
  input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
  check(doc.frame().state->weight_samples > 0, "A separate tracked trigger contributes an actual weight sample");
- input.f.hands[1].tracked.trigger = 0; input.send(); ready();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PaintWeights);
+   input.f.hands[1].tracked.trigger = 0; input.send(); hold.wait_for_worker();
+   mount();
+   const auto state = doc.frame().state;
+   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+         state->can_save_after_asset && doc.copy_scene().encode() == base,
+         "Grip and stick opens Functions while the released stroke prepares its result");
+   click(slot(2));
+   check(Scene::load(project).encode() == source.encode(), "Queued weight Save has not overwritten the accepted file early");
+ }
+ ready();
  const auto painted = doc.copy_scene();
  const auto &row = painted.active().deformation->skin->vertices[0];
  const auto wrist = std::ranges::find(row, 7u, &Influence::joint);
@@ -1113,8 +1124,10 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
        "The tracked weight stroke increases Wrist's real influence and preserves texture paint");
  check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == painted.encode(),
        "The worker records the weight stroke as one exact undoable edit");
- mount(); click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
- check(Scene::load(project).encode() == painted.encode(), "Ordered Save preserves the accepted wrist weights");
+ doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == painted.encode() && doc.frame().state->workspace &&
+       !doc.frame().state->workspace->functions_work && doc.frame().state->workspace->previous_edit == Edit::PaintWeights,
+       "Ordered Save preserves the accepted wrist weights and the mounted History records the stroke by name");
  click(tab(4));
  const auto state = doc.frame().state;
  const auto &object_nodes = state->workspace->graph;
@@ -2334,6 +2347,8 @@ void topology_trays(const std::filesystem::path &directory) {
 
  const auto reference = retopo_tool_source().encode();
  doc.replace(Scene::decode(reference)); check(doc.wait_mesh(), "The retopology tray has a current surface");
+ const auto retopo_project = directory / "retopology.dsculpt";
+ doc.save_async(retopo_project).get();
  input.send(); input.send(); open(); click(tab(1)); command("Retopology"); retopo_ready();
  check(doc.frame().state->retopology && !doc.frame().state->workspace, "Functions starts the admitted retopology worker");
  open();
@@ -2354,13 +2369,39 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->retopology->topology->faces().empty(), "Retopology tray History undoes its own face");
  click(history_node(2)); retopo_ready();
  check(doc.frame().state->retopology->topology->encode() == patch, "Retopology tray History redoes the exact patch");
- click(tab(1)); command("Apply patch");
+ click(tab(1));
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Retopology);
+   command("Apply patch"); hold.wait_for_worker();
+   click(slot(3));
+   check(!doc.frame().state->can_save_after_asset, "Cancelling from Functions disarms the pending patch Save");
+ }
+ check(doc.wait_asset() && doc.frame().state->workspace && doc.frame().state->retopology &&
+       doc.frame().state->retopology->topology->encode() == patch && doc.copy_scene().encode() == reference,
+       "Cancellation keeps the exact draft mounted and preserves the accepted scene");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Retopology);
+   command("Apply patch"); hold.wait_for_worker();
+   const auto state = doc.frame().state;
+   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+         state->workspace->draft.kind == Draft::Retopology && state->can_save_after_asset,
+         "Apply keeps Functions mounted with Save while the retopology worker prepares the patch");
+   click(slot(2));
+   check(Scene::load(retopo_project).encode() == reference, "Queued retopology Save preserves the file until acceptance");
+ }
  check(doc.wait_asset() && !doc.frame().state->retopology && doc.frame().state->error.empty(),
        "Retopology tray Apply completes the real publication worker");
  const auto accepted = doc.copy_scene();
  check(accepted.objects().size() == 2 && accepted.active().retopology->topology.encode() == patch &&
        accepted.objects().front().painted->encode() == Scene::decode(reference).active().painted->encode(),
        "The applied patch retains the editable topology and exact original source");
+ doc.save_async(directory / "retopology-barrier.dsculpt").get();
+ const auto finished = doc.frame().state;
+ check(Scene::load(retopo_project).encode() == accepted.encode() && finished->workspace &&
+       finished->workspace->draft.kind == Draft::None && !finished->workspace->functions_work &&
+       finished->workspace->previous_edit == Edit::Retopology,
+       "Ordered Save writes the exact patch while the mounted tray transfers to named document History");
+ click(close_tab);
  check(doc.undo() && doc.copy_scene().encode() == reference, "One document Undo removes the accepted patch exactly");
  open(); click(tab(1)); command("Retopology"); retopo_ready();
  open(); click(tab(1)); command("Discard draft");
@@ -4094,7 +4135,7 @@ void nodes(const std::filesystem::path &directory) {
 extern "C" void real_erase_layer(Volume *, uint64_t) asm("__real__ZN4dome6Volume11erase_layerEm");
 extern "C" void wrap_erase_layer(Volume *, uint64_t) asm("__wrap__ZN4dome6Volume11erase_layerEm");
 extern "C" void wrap_erase_layer(Volume *volume, uint64_t id) {
- pause_layer_worker(LayerWork::Delete);
+ pause_authoring_worker(AuthoringWork::Delete);
  real_erase_layer(volume, id);
 }
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
@@ -4102,8 +4143,28 @@ extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, boo
 extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__wrap__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
 extern "C" void wrap_layer_properties(Volume *volume, uint64_t id, std::string name, bool visible, bool locked, float opacity) {
- pause_layer_worker(LayerWork::Properties);
+ pause_authoring_worker(AuthoringWork::Properties);
  real_layer_properties(volume, id, std::move(name), visible, locked, opacity);
+}
+extern "C" uint64_t real_publish_retopology(Scene &, const RetopoMesh &, uint64_t, CanvasTransform, const std::function<bool()> &)
+    asm("__real__ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE");
+extern "C" uint64_t wrap_publish_retopology(Scene &, const RetopoMesh &, uint64_t, CanvasTransform, const std::function<bool()> &)
+    asm("__wrap__ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE");
+extern "C" uint64_t wrap_publish_retopology(Scene &scene, const RetopoMesh &patch, uint64_t source,
+                                            CanvasTransform transform, const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::Retopology);
+ return real_publish_retopology(scene, patch, source, transform, cancelled);
+}
+WeightEditResult real_paint_scene_weights(Scene &, uint64_t, std::span<const WeightBrush>, const WeightToolSettings &,
+                                         const std::function<bool()> &)
+    asm("__real__ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE");
+WeightEditResult wrap_paint_scene_weights(Scene &, uint64_t, std::span<const WeightBrush>, const WeightToolSettings &,
+                                         const std::function<bool()> &)
+    asm("__wrap__ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE");
+WeightEditResult wrap_paint_scene_weights(Scene &scene, uint64_t object, std::span<const WeightBrush> samples,
+                                         const WeightToolSettings &settings, const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::PaintWeights);
+ return real_paint_scene_weights(scene, object, samples, settings, cancelled);
 }
 int main(int argc,char **argv)try{
  if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}

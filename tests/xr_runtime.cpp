@@ -318,6 +318,14 @@ bool node_names_fixture() { return workspace_mode() == "node-names"; }
 bool node_selection_fixture() { return workspace_mode() == "node-selection"; }
 bool selection_drawer_fixture() { return workspace_mode() == "selection-drawer"; }
 bool node_batch_actions_fixture() { return workspace_mode() == "node-batch-actions"; }
+// Let each background draft edit reach the mounted controls before the next
+// controller press. These locations are the labels of Make face, Previous,
+// Next, and Apply patch, respectively, in the dark fixture appearance.
+struct RetopoControlSample { unsigned step; float u, v; };
+constexpr std::array<RetopoControlSample, 4> retopo_tray_gates{{
+    {34, .18f, .498f}, {41, .18f, .525f}, {44, .82f, .525f}, {50, .82f, .375f}}};
+unsigned retopo_tray_ready = 0;
+unsigned retopo_tray_wait = 0;
 int avatar_tray_sector() {
   if (frame == 24 || frame == 25) return 0;    // Mesh visibility
   if (frame == 28 || frame == 29) return 7;    // First person
@@ -330,8 +338,8 @@ bool workspace_open_at(unsigned step) {
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
-      (retopo_tools_fixture() && (step == 32 || step == 60)) ||
-      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53) ||
+      (retopo_tools_fixture() && step == 32) ||
+      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
       ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68) ||
       (project_tray_fixture() && step == 128);
 }
@@ -871,14 +879,14 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (retopo_tools_fixture()) {
     switch (frame) {
-    case 12: case 48: case 63: return {{.308f, .22f}}; // Functions
+    case 12: case 48: return {{.308f, .22f}}; // Functions
     case 16: return {{.26f, .85f}};    // Retopology
     case 36: return {{.18f, .498f}};   // Make face
     case 39: return {{.694f, .22f}};   // History
-    case 42: return {{.18f, .525f}};   // Undo
+    case 43: return {{.18f, .525f}};   // Undo
     case 45: return {{.82f, .525f}};   // Redo
     case 51: return {{.82f, .375f}};   // Apply patch
-    case 67: return {{.26f, .55f}};    // Save
+    case 53: return {{.26f, .55f}};    // Save in the mounted Functions tray, during or after Apply
     default: return {};
     }
   }
@@ -1453,6 +1461,24 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
+  if (retopo_tools_fixture() && s->eye == 0) {
+    for (const auto &[step, u, v] : retopo_tray_gates) {
+      if (frame != step) continue;
+      const auto perspective = .69f * std::tan(.6f);
+      const int cx = int(std::lround(s->width * .5f * (1 + (.15f + .032f + (u - .5f) * .402f) / perspective)));
+      const int cy = int(std::lround(s->height * .5f * (1 + (1.52f - 1.6f + (.5f - v) * .402f) / perspective)));
+      unsigned label = 0;
+      for (int y = std::max(0, cy - 9); y <= std::min(int(s->height) - 1, cy + 10); ++y)
+        for (int x = std::max(0, cx - 31); x <= std::min(int(s->width) - 1, cx + 31); ++x) {
+          const auto at = (size_t(y) * s->width + x) * 4;
+          if (displayed(bytes[at]) > 170 && displayed(bytes[at+1]) > 170 && displayed(bytes[at+2]) > 170) ++label;
+        }
+      if (label >= 10 && backing_pixels() > 1000) {
+        retopo_tray_ready = frame;
+        report["retopo_tray_ready"][std::to_string(frame)] = true;
+      }
+    }
+  }
   const bool workspace_capture = projection_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 33 ||
         frame == 37 || frame == 69
@@ -1879,7 +1905,8 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   const bool uv_complete = getenv("DOME_XR_FIXTURE_UV") && frame >= 45;
   const bool retopo_complete = getenv("DOME_XR_FIXTURE_RETOPO_EXIT_AFTER_RESUME") &&
       !retopo_mode().empty() && retopo_stage() >= 72;
-  if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete) && menu_completion_event < 2) {
+  const bool retopo_tray_complete = retopo_tools_fixture() && frame >= 84;
+  if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || retopo_tray_complete) && menu_completion_event < 2) {
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
     e->type = XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED;
     e->session = reinterpret_cast<XrSession>(&session_tag);
@@ -2010,6 +2037,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_voxel_undo = voxel_mode() == "undo" && frame == 45 && !voxel_undo_seen;
   const bool wait_scene_menu = getenv("DOME_XR_FIXTURE_SCENE") && frame == 17 && !scene_materials_seen;
   const bool wait_scene_sliders = getenv("DOME_XR_FIXTURE_SCENE") && frame == 21 && !scene_sliders_seen;
+  const bool wait_retopo_tray = retopo_tools_fixture() && retopo_tray_ready != frame &&
+      std::ranges::any_of(retopo_tray_gates, [](const auto &gate) { return frame == gate.step; });
   if (getenv("DOME_XR_FIXTURE_UV") && frame == 13 && !uv_atlas_ready) {
     report["uv_atlas_wait_frames"] = ++uv_atlas_wait;
     if (uv_atlas_wait >= 750) {
@@ -2022,6 +2051,13 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
     report[wait_scene_menu ? "scene_material_wait_frames" : "scene_slider_wait_frames"] = ++waited;
     if (scene_material_wait + scene_slider_wait >= 750) {
       report["scene_material_gate_exhausted"] = true;
+      save();
+      return XR_ERROR_RUNTIME_FAILURE;
+    }
+  } else if (wait_retopo_tray) {
+    count("retopo_tray_wait_frames");
+    report["retopo_tray_waiting_for"] = frame;
+    if (++retopo_tray_wait >= 480) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }

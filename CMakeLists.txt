@@ -2257,7 +2257,9 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-object-selection-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-object-selection-test PRIVATE
     "-Wl,--wrap=_ZN4dome6Volume11erase_layerEm"
-    "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf")
+    "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
+    "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
+    "-Wl,--wrap=_ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE")
   add_test(NAME object-selection COMMAND dome-sculpt-object-selection-test)
   set_tests_properties(object-selection PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-workspace COMMAND dome-sculpt-object-selection-test --workspace

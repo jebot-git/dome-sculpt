@@ -234,6 +234,7 @@ void Document::end_retopology_locked(bool accept) {
   // a separate EndGesture before acceptance allocations can still fail.
   auto acceptance = std::make_shared<RetopoAcceptance>();
   acceptance->work = std::make_shared<AssetWork>();
+  acceptance->work->scene_edit = spatial_workspace::Edit::Retopology;
   acceptance->changed = std::make_shared<bool>(true);
   auto view = std::make_shared<RetopoView>(*state_.retopology);
   view->busy = view->committing = true;

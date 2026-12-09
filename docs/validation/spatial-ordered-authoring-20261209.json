@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-09",
+  "baseline": "595aa63aeb3bb9420e177df921c405fdaadf0e3f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "tests": {"spatial-topology-trays": 70, "spatial-joint-nodes": 25},
+    "coverage": "Pause the exact file-worker operation while the controller requests Save. Verify that the original file stays intact until publication and then contains the accepted topology or weights. Cancel a blocked Apply and verify that the draft and scene stay exact. Each operation leaves a named document History entry and the existing Undo and Redo paths remain active.",
+    "scoped_host_sanitizers": {
+      "tests_passed": 95,
+      "device": "Intel UHD 770",
+      "instrumented_sources": ["src/document.cpp", "src/document-retopo.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "tools": ["ASan", "UBSan"],
+      "leak_suppression": "The unsuppressed runs reported 12 allocations per test through libur_adapter_level_zero.so. A suppression limited to that library accounted for 376436 bytes for topology and 312460 bytes for joints. Scoped host checks passed with that suppression."
+    }
+  },
+  "openxr": {
+    "runtime": "Synthetic controllers with hardware stereo through the OpenXR loader",
+    "physical_headset": false,
+    "baseline_countercheck": "With the preceding Release application and the same new synthetic scripts on UHD 770, both workflows fail the original project write check. The retopology script reached all four enabled controls on the baseline as well.",
+    "retopology": {
+      "test": "spatial-retopo-tools-openxr",
+      "coverage": "After placing points, wait for the real Face, Previous, Next and Apply labels to become enabled. Apply from Functions and use Save on the same panel. Assert exact retention of the hidden guide, a new active patch with a three-vertex face and source reference, and agreement between mounted and shutdown Save.",
+      "intel_arc_a770": {"frames": 332, "stereo_submissions": 319, "balanced_image_cycles": 638},
+      "intel_uhd_770": {"frames": 274, "stereo_submissions": 261, "balanced_image_cycles": 522},
+      "saved_project_sha256": "bc769ca571f39f9d889efcb14caa80d1d33330e581e955a086bc6185f117ff08"
+    },
+    "weight_painting": {
+      "test": "spatial-joint-nodes-openxr",
+      "devices": ["Intel Arc A770", "Intel UHD 770"],
+      "coverage": "Choose Wrist from the mounted joint graph, paint with a separate trigger gesture, then reopen the tray and save. Verify the changed normalized influence, unchanged texture paint and other objects, and agreement between mounted and shutdown Save.",
+      "frames_per_device": 72,
+      "stereo_submissions_per_device": 61,
+      "balanced_image_cycles_per_device": 122,
+      "saved_project_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e"
+    }
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 106,
+    "synthetic_openxr_passed": 36,
+    "coverage": "Mounted tools, selection, editing, History, file trays, native document transactions and project archives. The selected run excluded the separate spatial-gpu-render test."
+  },
+  "remaining": ["Physical headset reach and usability for mounted editing and ordered Save"]
+}

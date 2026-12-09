@@ -96,6 +96,12 @@ bool Document::owns_spatial_import_locked(const spatial_workspace::View &view) c
       import_view_ && view.files.request == import_view_->request;
 }
 
+bool Document::spatial_weight_work_locked() const {
+  const auto work = asset_work_.load();
+  return state_.asset_busy && state_.weights.enabled && work && work->accepted_scene &&
+      work->scene_edit == spatial_workspace::Edit::PaintWeights && !desktop_ && !state_.object_grabbing;
+}
+
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
   using namespace spatial_workspace;
   if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
@@ -247,7 +253,10 @@ void Document::update_spatial_functions_locked() {
   auto &view = *state_.workspace;
   view.cut_available = view.draft.kind == Draft::None && command_enabled_locked(Command::CutBegin);
   view.cut_committing = state_.cut && state_.cut->committing;
+  view.functions_work = state_.asset_busy && ((state_.retopology && state_.retopology->committing) ||
+      spatial_weight_work_locked());
   view.function_count = 0;
+  if (view.functions_work) return;
   const bool ready = (!state_.polygon || !state_.polygon->busy) && (!state_.retopology || !state_.retopology->busy);
   auto add = [&](const char *label, Command command, bool resume = false, bool relevant = true) {
     view.function_controls.at(view.function_count++) = {label, command, relevant && command_enabled_locked(command), false, resume};
@@ -274,7 +283,7 @@ void Document::update_spatial_functions_locked() {
     view.draft_status = state_.polygon->error.empty()
         ? (ready ? "Polygon draft" : "Updating polygon draft…") : state_.polygon->error;
   } else if (state_.retopology) {
-    add("Apply patch", Command::RetopoApply, true, ready);
+    add("Apply patch", Command::RetopoApply, false, ready);
     add("Discard draft", Command::RetopoCancel, true);
     parameter("Snap distance", VrParameter::RetopoDistance);
     view.draft_status = state_.retopology->error.empty()
@@ -1643,6 +1652,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return true;
   }
   auto &view = state_.workspace;
+  const bool pending_weights = spatial_weight_work_locked();
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
@@ -1652,6 +1662,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
+       (view->page == Page::Functions && view->functions_work &&
+        (pending_weights || (state_.retopology && state_.retopology->committing))) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
@@ -1672,7 +1684,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   const bool opening = !view;
   if (opening) {
-    if (!spatial_workspace_ready_locked()) return false;
+    if (!pending_weights && !spatial_workspace_ready_locked()) return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
     for (size_t i = 0; i < frame.hands.size(); ++i) {
@@ -1692,7 +1704,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view.emplace().owner = *owner;
     view->draft = spatial_workspace_draft_locked();
     restore_spatial_tray_location_locked(*view);
-    if (view->draft.kind == Draft::Cut) view->page = Page::Functions;
+    if (view->draft.kind == Draft::Cut || pending_weights) view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
     navigation_.reset();
@@ -2628,6 +2640,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (view->cut_committing) {
         if (action == cut_cancel_work_hit && state_.can_cancel_asset) command = SpatialCommand::CutCancel;
         if (action == cut_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        break;
+      }
+      if (view->functions_work) {
+        if (action == functions_save_work_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        if (action == functions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
         break;
       }
       if (view->page == Page::Tools && action >= brush_slider_first) {

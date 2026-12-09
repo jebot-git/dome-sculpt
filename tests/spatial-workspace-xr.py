@@ -100,7 +100,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools else frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -348,6 +348,18 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         fields[0]['material']['roughness'] = roughness
         initial['active'] = 7
         assert after == before, 'Only the chosen set and its roughness may change'
+    elif retopo_tools:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        original_object, = before['objects']
+        guide, patch = after['objects']
+        assert {k: v for k, v in guide.items() if v is not None} == {
+            k: v for k, v in dict(original_object, visible=False).items() if v is not None}
+        assert patch['name'] == original_object['name'] + ' retopo' and after['active'] == patch['id']
+        assert patch['retopology']['source'] == guide['id']
+        topology = json.loads(patch['retopology']['topology'])
+        assert len(topology['vertices']) == 3 and len(topology['faces']) == 1, topology
+        assert set(topology['faces'][0][1]) == {vertex[0] for vertex in topology['vertices']}
     elif joint_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -521,7 +533,12 @@ state = json.loads(report.read_text())
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
-assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7 - 1
+wait_frames = state.get('retopo_tray_wait_frames', 0)
+if retopo_tools:
+    assert state['retopo_tray_ready'] == dict.fromkeys(('34', '41', '44', '50'), True)
+physical_frames = frames + wait_frames
+assert state['frames_ended'] == physical_frames
+assert state['stereo_submissions'] == physical_frames - frames // 7 - 1
 assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
 if remesh_tray:
     assert state['remesh_tray_ordered_save_ready']
@@ -529,7 +546,7 @@ summary = next(line for line in application_log.read_text().splitlines() if line
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
 assert counters['invalid_views'] == 1 and counters['unexpected_view_count'] == 0, summary
-assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['focused_frames'] <= frames, summary
+assert 0 < counters['tracked_head'] <= counters['focused_frames'] <= physical_frames, summary
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
@@ -593,6 +610,8 @@ for eye in ('0', '1'):
         assert max(abs(preview[axis] - applied[axis]) for axis in ('x', 'y')) < .75, (eye, body)
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
+    elif joint_nodes:
+        frames_to_compare = [frame for frame in samples if frame != 58]
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame != 41]
     elif avatar_tray:

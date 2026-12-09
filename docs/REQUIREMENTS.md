@@ -4850,6 +4850,16 @@ OpenXR fixture selects across pages, edits only the chosen mesh, undoes and
 redoes the move, groups the set and saves the authored result.
 [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
 
+Functions stays mounted for an accepted retopology Apply and can open
+while a released weight-paint stroke prepares its result. Save when ready
+uses the native ordered queue for that exact result. Cancelling retopology
+preserves the mounted draft and accepted source. A completed Apply leaves
+the document controls mounted and labels the edit in History, and accepted
+weight strokes have their own History entry. The synthetic retopology fixture
+waits for the rendered draft controls through Face, Undo, Redo and Apply,
+then verifies the actual native patch and retained painted source on disk.
+[Controller authoring and Save evidence](validation/spatial-ordered-authoring-20261209.json)
+
 The Tools tray exposes the native logarithmic brush radius and the current
 mode's mask strength, paint flow, or weight strength and target weight. A
 tracked slider previews locally until release over the same control. Changes

@@ -19,7 +19,8 @@ enum class Page { Tools, Functions, Selection, History, Nodes, Projection, Textu
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
-                  ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength };
+                  ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
+                  Retopology, PaintWeights };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -551,7 +552,7 @@ struct View {
     int hit;
   };
   std::optional<CutPress> cut_press;
-  bool cut_available = false, cut_committing = false;
+  bool cut_available = false, cut_committing = false, functions_work = false;
   std::array<ToolControl, 12> function_controls;
   size_t function_count = 0;
   std::string draft_status;
@@ -643,7 +644,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
-  if (view.cut_committing) return false;
+  if (view.cut_committing || view.functions_work) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
@@ -761,6 +762,7 @@ inline constexpr Tile bake_additive_tile{.68f, .295f, .29f, .08f};
 inline constexpr Tile asset_tray_cancel_tile{.03f, .73f, .46f, .10f};
 inline constexpr Tile asset_tray_save_tile{.51f, .73f, .46f, .10f};
 inline constexpr int cut_cancel_work_hit = first_slot, cut_save_hit = first_slot + 1;
+inline constexpr int functions_save_work_hit = first_slot + 2, functions_cancel_work_hit = first_slot + 3;
 inline constexpr Tile procedural_apply_tile{.35f, .75f, .30f, .093f};
 inline constexpr Tile procedural_layers_tile{.03f, .887f, .30f, .079f};
 inline constexpr Tile procedural_save_tile{.67f, .887f, .30f, .079f};
@@ -936,6 +938,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::VoxelRemesh: return "Voxel remesh";
   case Edit::IsotropicRemesh: return "Isotropic remesh";
   case Edit::PlaneCut: return "Plane cut";
+  case Edit::Retopology: return "Apply retopology";
+  case Edit::PaintWeights: return "Paint skin weights";
   case Edit::ProceduralDetail: return "Sculpt detail";
   case Edit::AddSculpt: return "Add sculpt";
   case Edit::DeleteLayer: return "Delete layer";
@@ -1006,6 +1010,11 @@ inline int hit(const View &view, float u, float v) {
   if (view.cut_committing) {
     if (asset_tray_cancel_tile.contains(u, v)) return cut_cancel_work_hit;
     if (asset_tray_save_tile.contains(u, v)) return cut_save_hit;
+    return -1;
+  }
+  if (view.functions_work) {
+    if (slot(2).contains(u, v)) return functions_save_work_hit;
+    if (slot(3).contains(u, v)) return functions_cancel_work_hit;
     return -1;
   }
   if (object_nodes_page(page) && view.object_nodes.edit_busy) {
