@@ -361,9 +361,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 35: return key(47);                  // U+
     case 37: return key(14);                  // e
     case 39: return key(8);                   // 9
-    case 41: case 44: return key(49);         // Insert, then Use
-    case 49: case 53: case 54: return {{.74f, .78f}};
-    case 50: return {{.26f, .78f}};           // Release over Edit name
+    case 41: return key(49);                  // Insert the Unicode character
+    case 43: case 44: case 45: case 46:
+    case 47: case 48: case 49: return key(20); // Keep pointing at a for two taps
+    case 51: return key(49);                  // Review the name
+    case 54: case 59: case 60: return {{.74f, .78f}};
+    case 55: return {{.26f, .78f}};           // Release over Edit name
     case 65: return {{.72f, .075f}};         // Back to Functions
     case 68: return {{.889f, .22f}};          // Nodes
     default: return {};
@@ -540,7 +543,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 45: return {{.64f, .778f}};           // Scale +
     case 50: return {{.82f, .317f}};           // Connect parent
     case 54: return {{.12f, .945f}};           // Previous group page
-    case 58: return {{.50f, .414f}};           // Destination
+    case 58: case 59: return {{.50f, .414f}};  // Press and release over Destination
     case 64: return {{.308f, .22f}};           // Functions
     case 67: return {{.26f, .55f}};            // Save
     default: return {};
@@ -788,7 +791,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: return {{.50f, .4135f}};  // Select Body from the focused branch
     case 26: return {{.82f, .315f}};   // Connect parent
     case 30: return {{.88f, .945f}};   // Next page of groups
-    case 33: return {{.155f, .4135f}}; // Delivery group
+    case 33: case 36: case 37: return {{.155f, .4135f}}; // Delivery group
+    case 34: return {{.50f, .4135f}};  // Release over a different group
     case 40: return {{.308f, .22f}};   // Functions
     case 44: return {{.26f, .55f}};    // Save
     default: return {};
@@ -878,7 +882,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 16: return {{.845f, .4135f}}; // Pick Body
     case 17: case 18: case 19: return {{.780f, .54f}}; // Drag and release Body
     case 25: return {{.82f, .315f}};   // Connect parent
-    case 29: return {{.50f, .4135f}};  // Parts group
+    case 29: case 30: return {{.50f, .4135f}};  // Press and release over Parts
     case 33: return {{.261f, .777f}};  // X+
     case 36: return {{.50f, .86f}};    // Rotate
     case 39: return {{.897f, .777f}};  // Z+
@@ -1473,7 +1477,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 138 || frame == 151 || frame == 157 || frame == 162 || frame == 170 || frame == 183
       : project_save_as_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 33 ||
-        frame == 43 || frame == 46 || frame == 51 || frame == 64 || frame == 71
+        frame == 45 || frame == 48 || frame == 52 || frame == 57 || frame == 64 || frame == 71
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
@@ -2280,7 +2284,10 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
         (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142)) ||
-        (project_save_as_fixture() && (frame == 31 || frame == 50 || frame == 54)) ||
+        (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
+                                       frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
+        (node_navigation_fixture() && (frame == 34 || frame == 37)) ||
+        (node_selection_fixture() && frame == 59) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
@@ -2292,7 +2299,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && frame == 30) || (creator_tray_fixture() && frame == 26) ||
         ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
-    const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
+    const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||
         (cut_tray_fixture() && frame == 26) ||

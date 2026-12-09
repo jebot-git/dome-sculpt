@@ -53,11 +53,12 @@ struct NodeGesture {
   std::array<float, 2> start{}, offset{}, preview{};
 };
 
-struct NodeSelectionPress {
+struct NodeCardPress {
   std::array<uint64_t, 4> source;
   NodeKey key;
   size_t pointer;
   int action;
+  bool linking;
 };
 
 struct NodeTransformDrag {
@@ -86,7 +87,7 @@ struct NodeGraph {
   size_t page = 0, pages = 1;
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
-  std::optional<NodeSelectionPress> selection_press;
+  std::optional<NodeCardPress> card_press;
   std::optional<NodeTransformDrag> drag;
   std::optional<NodeLink> link;
   std::optional<uint64_t> children_of;

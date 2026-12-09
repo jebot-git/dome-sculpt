@@ -180,7 +180,7 @@ void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   const auto source = spatial_workspace_source_locked();
-  if (graph.selection_press && graph.selection_press->source != source) graph.selection_press.reset();
+  if (graph.card_press && graph.card_press->source != source) graph.card_press.reset();
   if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
     graph.move.reset();
     cancel_spatial_node_link_locked();
@@ -312,6 +312,7 @@ void Document::cancel_spatial_node_link_locked() {
   graph.page = graph.link->page;
   graph.children_of = graph.link->children_of;
   graph.link.reset();
+  graph.card_press.reset();
 }
 
 void Document::update_spatial_node_actions_locked() {
@@ -618,50 +619,12 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   if (action >= graph_first_node) {
     const auto node = graph.nodes.at(size_t(action - graph_first_node));
-    if (graph.link) {
-      const auto key = *graph.selected;
-      if (!node.parent_candidate || (!graph.selecting && !eligible_parent(scene_, key, node.key))) {
+    if (graph.link || graph.selecting) {
+      if (graph.link && !node.parent_candidate) {
         graph.notice = "Choose an eligible parent group or Scene root.";
         return;
       }
-      if (graph.link->source != spatial_workspace_source_locked() || !graph.editable) {
-        cancel_spatial_node_link_locked();
-        graph.notice = "Scene or edit authority changed.";
-        return;
-      }
-      const auto already_attached = [&] {
-        if (!graph.selecting) return parent_of(scene_, key) == node.key.id;
-        return std::ranges::all_of(state_.selected_objects,
-            [&](uint64_t id) { return scene_.object(id).group == node.key.id; });
-      };
-      if (already_attached()) {
-        cancel_spatial_node_link_locked();
-        return;
-      }
-      const auto link = *graph.link;
-      const auto targets_page = graph.page;
-      Scene draft = scene_;
-      try {
-        if (graph.selecting) {
-          for (const auto id : state_.selected_objects)
-            if (draft.object(id).group != node.key.id) reparent(draft, {id, false}, node.key.id);
-          graph.selected = NodeKey{scene_.active().id, false};
-        } else reparent(draft, key, node.key.id);
-        graph.link.reset();
-        graph.page = node_page(draft, *graph.selected);
-        auto before = std::exchange(scene_, std::move(draft));
-        scene_changed_locked(std::move(before), Edit::Parent);
-      } catch (const std::invalid_argument &) {
-        auto &restored = state_.workspace->graph;
-        restored.selected = key;
-        restored.link = link;
-        restored.page = targets_page;
-        restored.notice = "The new parent would exceed the placement limits.";
-      }
-      return;
-    }
-    if (graph.selecting) {
-      graph.selection_press = NodeSelectionPress{spatial_workspace_source_locked(), node.key, pointer, action};
+      graph.card_press = NodeCardPress{spatial_workspace_source_locked(), node.key, pointer, action, bool(graph.link)};
       return;
     }
     graph.selected = node.key;
@@ -788,21 +751,63 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
 }
 
-void Document::spatial_node_select_locked(const SpatialFrame &frame) {
+void Document::spatial_node_connect_locked(NodeKey parent) {
+  auto &graph = state_.workspace->graph;
+  const auto key = *graph.selected;
+  if (!graph.editable || graph.link->source != spatial_workspace_source_locked()) {
+    cancel_spatial_node_link_locked();
+    graph.notice = "Scene or edit authority changed.";
+    return;
+  }
+  const bool already_attached = graph.selecting ? std::ranges::all_of(state_.selected_objects,
+      [&](uint64_t id) { return scene_.object(id).group == parent.id; }) : parent_of(scene_, key) == parent.id;
+  if (already_attached) {
+    cancel_spatial_node_link_locked();
+    return;
+  }
+  const auto link = *graph.link;
+  const auto targets_page = graph.page;
+  Scene draft = scene_;
+  try {
+    if (graph.selecting) {
+      for (const auto id : state_.selected_objects)
+        if (draft.object(id).group != parent.id) reparent(draft, {id, false}, parent.id);
+      graph.selected = NodeKey{scene_.active().id, false};
+    } else reparent(draft, key, parent.id);
+    graph.link.reset();
+    graph.page = node_page(draft, *graph.selected);
+    auto before = std::exchange(scene_, std::move(draft));
+    scene_changed_locked(std::move(before), Edit::Parent);
+  } catch (const std::invalid_argument &) {
+    auto &restored = state_.workspace->graph;
+    restored.selected = key;
+    restored.link = link;
+    restored.page = targets_page;
+    restored.notice = "The new parent would exceed the placement limits.";
+  }
+}
+
+void Document::spatial_node_card_locked(const SpatialFrame &frame) {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
-  const auto press = *graph.selection_press;
+  const auto press = *graph.card_press;
   const auto &hand = frame.hands[press.pointer];
-  if (!valid_grip(hand) || !hand.tracked.aimValid ||
-      press.source != spatial_workspace_source_locked()) {
-    graph.selection_press.reset();
+  if (!valid_grip(hand) || !hand.tracked.aimValid || !ob::finite(hand.tracked.aim) ||
+      !std::isfinite(hand.tracked.trigger) || press.source != spatial_workspace_source_locked() ||
+      press.linking != bool(graph.link) || (!press.linking && !graph.selecting)) {
+    graph.card_press.reset();
     return;
   }
   if (hand.tracked.trigger > .25f) return;
-  graph.selection_press.reset();
+  graph.card_press.reset();
   if (view.hover[press.pointer] != first_slot + press.action) return;
   const auto index = size_t(press.action - graph_first_node);
   if (index >= graph.nodes.size() || graph.nodes[index].key != press.key) return;
+  if (press.linking) {
+    if (graph.selected && graph.nodes[index].parent_candidate)
+      spatial_node_connect_locked(press.key);
+    return;
+  }
   graph.selected = press.key;
   if (!press.key.group) {
     select_objects_locked(std::span<const uint64_t>(&press.key.id, 1), ObjectSelection::Toggle);

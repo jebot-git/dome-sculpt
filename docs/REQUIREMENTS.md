@@ -4962,6 +4962,14 @@ object in its graph scope and records an Add sculpt transaction with exact
 Undo and Redo for the scene and shared selection.
 [Mounted sculpt creation evidence](validation/spatial-add-sculpt-20261209.json)
 
+A parent choice in Nodes takes effect on trigger release over the same
+eligible destination card. Releasing away or losing the pointing controller
+preserves the graph and its history. Changing edit authority cancels the link
+request. This confirmation covers both individual nodes and selected batches.
+The mounted filename keyboard updates both eyes on repeated keypresses with
+stationary aim.
+[Parent confirmation and stationary keyboard evidence](validation/spatial-parent-release-20261209.json)
+
 Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer
 selection, visibility, opacity and sculpt locks through native commands.

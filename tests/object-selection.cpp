@@ -2451,13 +2451,15 @@ void node_navigation(const std::filesystem::path &directory) {
  input.f.hands[0].tracked.squeeze = 1; input.send();
  input.f.hands[0].joystick = true; input.send();
  input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
- const auto click = [&](Tile box) {
+ const auto aim = [&](Tile box) {
    const auto state = doc.frame().state;
    const auto &panel = state->workspace->panel;
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
        (.5f - box.y - box.height/2) * .6f, .35f}), panel.orientation, 1};
-   input.click(1);
  };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ auto &pointer = input.f.hands[1].tracked;
+ const auto trigger = [&](float value) { pointer.trigger = value; input.send(); };
  const auto graph = [&] { return doc.frame().state->workspace->graph; };
  const auto card = [&](NodeKey key) {
    const auto view = graph();
@@ -2500,10 +2502,24 @@ void node_navigation(const std::filesystem::path &directory) {
  click(graph_control(Parent)); click(tab(0)); click(tab(4));
  check(graph().children_of == parent.id && !graph().link,
        "Leaving the graph cancels parent picking and keeps the browsing context");
- click(graph_control(Parent));
+ click(graph_control(Parent)); click(graph_control(PageForward));
+ aim(node_tile(graph(), card(remote))); trigger(1);
+ check(graph().link && graph().card_press && doc.copy_scene().encode() == original.encode() &&
+       !doc.frame().state->can_undo, "Pressing a parent card leaves the scene and history unchanged");
+ aim(node_tile(graph(), card(too_small))); trigger(0);
+ check(graph().link && !graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "Releasing over a different group discards the parent candidate");
+ aim(node_tile(graph(), card(remote))); trigger(1);
+ pointer.valid = false; trigger(0);
+ pointer.valid = true; input.send();
+ check(graph().link && !graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "A tracking interruption cannot publish the pending parent connection");
+ aim(node_tile(graph(), card(remote))); trigger(1);
  doc.object_visibility(original.objects()[2].id, false);
- check(graph().children_of == parent.id && !graph().link && doc.copy_scene().active().group == parent.id,
-       "A newer scene edit cancels the pending connection and preserves its source");
+ trigger(0);
+ check(graph().children_of == parent.id && !graph().link && !graph().card_press &&
+       doc.copy_scene().active().group == parent.id,
+       "A newer scene edit revokes a held destination before release");
  check(doc.undo() && doc.copy_scene().encode() == original.encode(), "Only the intervening edit entered history");
  click(graph_control(Parent)); click(graph_control(PageForward));
  select(too_small);
@@ -3325,6 +3341,11 @@ void spatial_node_selection(const std::filesystem::path &directory) {
  action(Parent);
  check(graph().link.has_value(), "Connect parent opens the group targets for the batch");
  while (graph().page) action(PageBack);
+ aim(tile_for({destination, true})); pointer.trigger = 1; input.send();
+ check(graph().card_press && doc.copy_scene().encode() == scaled.encode(), "A held destination makes no batch edit");
+ aim(tile_for({left, true})); release();
+ check(!graph().card_press && graph().link && doc.copy_scene().encode() == scaled.encode(),
+       "An off-target release keeps the exact batch selection and placement");
  click(tile_for({destination, true}));
  const auto reparented = doc.copy_scene();
  check(reparented.object(first).group == destination && reparented.object(second).group == destination &&

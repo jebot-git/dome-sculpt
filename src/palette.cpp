@@ -913,7 +913,11 @@ void SpatialPalette::raster(const EditorState &s) {
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
       const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
-      auto label = !graph.notice.empty() ? graph.notice : graph.selecting ?
+      const auto pending_parent = graph.card_press && graph.card_press->linking &&
+          view.hover[graph.card_press->pointer] == first_slot + graph.card_press->action
+          ? std::ranges::find(graph.nodes, graph.card_press->key, &Node::key) : graph.nodes.end();
+      auto label = pending_parent != graph.nodes.end() ? "Release to connect to " + pending_parent->name :
+          !graph.notice.empty() ? graph.notice : graph.selecting ?
           (graph.link ? "Choose a parent for " + count : count + " selected" +
            (graph.selection_count && !graph.editable ? " / Read only" : "")) :
           graph.link ? "Choose a parent for " + graph.name :
@@ -1815,6 +1819,11 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size()) + ":" +
         std::to_string(int(view.draft.kind)) + ":" + std::to_string(view.projection.available) + ":" +
         std::to_string(view.texture_sets.available);
+    if (const auto *entry = spatial_workspace::workspace_keyboard(view)) {
+      signature += ":keyboard:" + std::to_string(entry->entering_scalar) + ":" +
+          std::to_string(entry->keyboard_layout) + ":" + std::to_string(entry->cursor) + ":" +
+          std::to_string(entry->buffer.size()) + ":" + entry->buffer + ":" + entry->scalar;
+    }
     if (view.page == spatial_workspace::Page::Projection) {
       const auto &tray = view.projection;
       signature += ":projection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
@@ -1960,6 +1969,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
       }
       for (const auto &control : files.controls) signature += ":" + control.label + std::to_string(control.enabled);
+      if (files.save_as)
+        signature += ":save-as:" + files.save_as->destination + ":" + files.save_as->error;
     }
     if (view.page == spatial_workspace::Page::Recovery) {
       const auto &tray = view.recovery;
@@ -2027,6 +2038,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.selection_count);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
+      signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
+          ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
@@ -2052,11 +2065,6 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(actions.visible) + std::to_string(actions.locked) +
           std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (bool enabled : actions.enabled) signature += enabled ? '1' : '0';
-      if (actions.rename) {
-        const auto &name = *actions.rename;
-        signature += ":name:" + std::to_string(name.entering_scalar) + ":" + std::to_string(name.keyboard_layout) +
-            ":" + std::to_string(name.cursor) + ":" + name.buffer + ":" + name.scalar;
-      }
     }
     if (spatial_workspace::object_nodes_page(view.page)) {
       const auto &nodes = view.object_nodes;
@@ -2070,11 +2078,6 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
       if (nodes.delete_review) signature += ":delete-layer:" + nodes.delete_review->name;
-      if (nodes.rename) {
-        const auto &entry = nodes.rename->text;
-        signature += ":" + std::to_string(entry.entering_scalar) + ":" + std::to_string(entry.keyboard_layout) +
-            ":" + std::to_string(entry.cursor) + ":" + entry.buffer + ":" + entry.scalar;
-      }
       if (view.page == spatial_workspace::Page::Joints)
         signature += ":" + std::to_string(nodes.joints.scope.has_value()) + ":" +
             std::to_string(nodes.joints.scope.value_or(0)) + ":" + std::to_string(nodes.joints.parent) +

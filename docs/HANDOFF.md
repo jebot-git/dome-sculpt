@@ -210,7 +210,8 @@ its own native file to the user state directory.
 
 **Projects → Save as new** saves the current scene to the browsed folder.
 Enter a filename with the mounted Unicode keyboard, choose **Use** to review
-the destination, then press and release over **Save project**. Choose
+the destination, then press and release over **Save project**. Repeated taps
+update the filename preview while the pointer stays on the same key. Choose
 **Edit name** to return to the keyboard. The worker verifies the selected
 folder and creates the native file only if the name is free. After success,
 ordinary Save uses the new path and the scene retains its editing history.
@@ -263,12 +264,16 @@ placement. A card with an off-page parent shows that parent's page, and
 children into view with their parent at the top. **All nodes** returns to the
 selected card's page in the full graph. Parent picking opens the groups at
 the current parent's page and marks unavailable destinations. Cancelling
-parent picking returns to the original branch and page.
+parent picking returns to the original branch and page. Press a destination
+card and release over that same card to connect it. Releasing over another
+card or losing the pointing controller clears the pending choice and leaves
+the parent picker open.
 History uses the same scene transactions for layout, transforms and
 connections. Native projects and Editable GLB preserve the accepted layout
 and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
+[Parent confirmation and stationary keyboard evidence](validation/spatial-parent-release-20261209.json)
 
 **Nodes → Add sculpt** appends a clay sphere or empty sculpt to the scene
 root or the open group's Children view. Release over the chosen starter

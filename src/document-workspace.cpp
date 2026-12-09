@@ -1744,7 +1744,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
-  else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->graph.card_press) spatial_node_card_locked(frame);
   else if (view->page == Page::AddSculpt && view->sculpt_creation.press) {
     auto &creation = view->sculpt_creation;
     const auto press = *creation.press;

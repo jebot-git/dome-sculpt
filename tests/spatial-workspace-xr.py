@@ -122,7 +122,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert objects[1]['id'] == created['active'] and abs(objects[1]['translation'][0] - .6) < 1e-5
     elif project_save_as:
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
-        named = project.parent / 'Projects' / 'é.dsculpt'
+        named = project.parent / 'Projects' / 'éaa.dsculpt'
         assert named.read_bytes() == destination.read_bytes() == original, 'The confirmed Unicode project keeps the native scene'
     elif nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
@@ -536,7 +536,7 @@ samples = {
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
     'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107, 134, 138, 151, 157, 162, 170, 183),
-    'project-save-as': (6, 13, 18, 23, 33, 43, 46, 51, 64, 71),
+    'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -602,10 +602,11 @@ for eye in ('0', '1'):
         assert len({images[str(f)][eye]['hash'] for f in (134, 138, 151)}) == 3
         assert images['157'][eye]['hash'] == images['170'][eye]['hash'] != images['162'][eye]['hash']
     elif project_save_as:
-        frames_to_compare = (6, 13, 18, 23, 33, 43, 46, 71)
+        frames_to_compare = (6, 13, 18, 23, 33, 45, 48, 52, 71)
         images = state['workspace_images']
-        assert images['46'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
-        assert images['64'][eye]['hash'] != images['46'][eye]['hash'], 'Save completion must leave the review'
+        assert images['45'][eye]['hash'] != images['48'][eye]['hash'], 'A repeated key updates the keyboard with a stationary pointer'
+        assert images['52'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
+        assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:
