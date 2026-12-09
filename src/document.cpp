@@ -5080,6 +5080,11 @@ void Document::file_loop() {
                     HistorySelection{state_.selected_objects, *selected});
                 state_.selected_objects = *selected;
               }
+              if (job->work->scene_edit == spatial_workspace::Edit::DeleteObject && state_.held_object &&
+                  std::ranges::find(prepared.objects(), state_.held_object, &SculptObject::id) == prepared.objects().end()) {
+                invalidate_object_authority_locked();
+                state_.held_object = 0;
+              }
             }
             if(job->cut_handoff&&job->cut_handoff->held_source){
               const auto &permit=*job->cut_handoff;
@@ -5110,7 +5115,11 @@ void Document::file_loop() {
               if (parent) view->graph.children_of = parent;
               view->graph.page = 0;
               view->page = Page::Nodes;
-            } else finish_spatial_node_operation_locked(job->work->scene_edit == Edit::DeleteObject);
+            } else {
+              const bool deleted = job->work->scene_edit == Edit::DeleteObject;
+              finish_spatial_node_operation_locked(deleted);
+              if (deleted) state_.workspace_release = true;
+            }
           }
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::AddSculpt &&
               job->work && state_.workspace->sculpt_creation.work.lock() == job->work) {

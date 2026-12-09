@@ -654,26 +654,14 @@ void Document::manage_spatial_node_selection_locked(NodeAction kind) {
   auto &actions = state_.workspace->node_actions;
   const auto &selection = actions.selection;
   if (selection != state_.selected_objects) return;
-  if (kind == NodeAction::Duplicate || kind == NodeAction::Delete) {
-    const bool deleting = kind == NodeAction::Delete;
+  if (kind == NodeAction::Duplicate) {
     const auto work = std::make_shared<AssetWork>();
-    work->scene_edit = deleting ? Edit::DeleteObject : Edit::DuplicateObject;
+    work->scene_edit = Edit::DuplicateObject;
     actions.work = work;
-    queue_scene_operation_locked(deleting ? "Delete selected objects" : "Duplicate selected objects",
-        [selected = selection, deleting, work](Scene &draft, const auto &cancelled) {
+    queue_scene_operation_locked("Duplicate selected objects",
+        [selected = selection, work](Scene &draft, const auto &cancelled) {
       if (cancelled()) return;
       const auto previous = draft.active().id;
-      if (deleting) {
-        draft.erase_objects(selected);
-        if (draft.active().id != previous && (!draft.active().visible || draft.active().locked)) {
-          const auto editable = std::ranges::find_if(draft.objects(), [](const auto &object) {
-            return object.visible && !object.locked;
-          });
-          if (editable != draft.objects().end()) draft.select(editable->id);
-        }
-        work->selection_after = std::vector<uint64_t>{draft.active().id};
-        return;
-      }
       std::vector<uint64_t> copies;
       copies.reserve(selected.size());
       uint64_t active_copy = 0;
@@ -687,7 +675,6 @@ void Document::manage_spatial_node_selection_locked(NodeAction kind) {
       draft.select(active_copy ? active_copy : copies.back());
       work->selection_after = std::move(copies);
     }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
-    state_.workspace->node_actions.review.reset();
     return;
   }
   const bool visibility = kind == NodeAction::Visibility || kind == NodeAction::Show;
@@ -752,6 +739,37 @@ void Document::spatial_node_manage_locked(int action, size_t pointer, bool relea
       actions.pointer = pointer;
       return;
     }
+    if (action == node_actions_confirm_hit && !released) {
+      actions.confirm_pointer = pointer;
+      return;
+    }
+    if (kind == NodeAction::Delete) {
+      const bool batch = !actions.selection.empty();
+      auto removed = batch ? actions.selection : std::vector<uint64_t>{target.id};
+      auto remaining = state_.selected_objects;
+      std::erase_if(remaining, [&](uint64_t id) { return std::ranges::find(removed, id) != removed.end(); });
+      const auto work = std::make_shared<AssetWork>();
+      work->scene_edit = Edit::DeleteObject;
+      actions.work = work;
+      queue_scene_operation_locked(batch ? "Delete selected objects" : "Delete object",
+          [removed = std::move(removed), remaining = std::move(remaining), batch, focus = state_.selection_focus, work]
+          (Scene &draft, const auto &cancelled) mutable {
+        if (cancelled()) return;
+        const auto previous = draft.active().id;
+        draft.erase_objects(removed);
+        const bool active_removed = draft.active().id != previous;
+        if (batch && active_removed && (!draft.active().visible || draft.active().locked)) {
+          const auto editable = std::ranges::find_if(draft.objects(), [](const auto &object) {
+            return object.visible && !object.locked;
+          });
+          if (editable != draft.objects().end()) draft.select(editable->id);
+        }
+        if (batch || (focus && active_removed)) remaining = {draft.active().id};
+        work->selection_after = std::move(remaining);
+      }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
+      actions.review.reset();
+      return;
+    }
     if (!actions.selection.empty()) {
       manage_spatial_node_selection_locked(kind);
       return;
@@ -762,10 +780,6 @@ void Document::spatial_node_manage_locked(int action, size_t pointer, bool relea
         actions.pointer = pointer;
         return;
       case NodeAction::Ungroup: {
-        if (!released) {
-          actions.confirm_pointer = pointer;
-          return;
-        }
         const auto work = std::make_shared<AssetWork>();
         work->scene_edit = Edit::Ungroup;
         work->selection_after = state_.selected_objects;
@@ -801,28 +815,15 @@ void Document::spatial_node_manage_locked(int action, size_t pointer, bool relea
     AuthorityTransition authority(*this);
     Scene draft = scene_;
     auto &object = draft.object(target.id);
-    Edit edit;
-    if (kind == NodeAction::Visibility) {
-      object.visible = !object.visible;
-      edit = Edit::ObjectVisibility;
-    } else if (kind == NodeAction::Lock) {
-      object.locked = !object.locked;
-      edit = Edit::ObjectLock;
-    } else {
-      draft.erase(target.id);
-      edit = Edit::DeleteObject;
-    }
-    if (kind == NodeAction::Visibility ||
-        (state_.held_object == target.id && (kind == NodeAction::Delete || object.locked))) {
+    const bool visibility = kind == NodeAction::Visibility;
+    if (visibility) object.visible = !object.visible;
+    else object.locked = !object.locked;
+    if (visibility || (state_.held_object == target.id && object.locked)) {
       invalidate_object_authority_locked();
       if (state_.held_object == target.id) state_.held_object = 0;
     }
-    if (kind == NodeAction::Delete) {
-      actions.review.reset();
-      view.page = Page::Nodes;
-    }
     auto before = std::exchange(scene_, std::move(draft));
-    scene_changed_locked(std::move(before), edit);
+    scene_changed_locked(std::move(before), visibility ? Edit::ObjectVisibility : Edit::ObjectLock);
     authority.commit();
   } catch (const std::exception &error) {
     if (state_.workspace) state_.workspace->node_actions.error = error.what();

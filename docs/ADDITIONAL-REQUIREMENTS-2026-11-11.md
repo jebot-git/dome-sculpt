@@ -42,7 +42,10 @@ save the result and return to the same joint card.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
 save and return to its card.
 Select multiple objects by row and by pointing past Selection. Open the active
-node and move or reparent it.
+node and move or reparent it. On a disposable copy, press the Delete
+confirmation and release away, then repeat with release over the confirmation.
+Verify that only the second gesture starts Delete and that Undo restores the
+object and its selection.
 Inspect the active and saved History states, then undo and redo. Use
 **Show current** after paging away and **Save current** while browsing
 an alternate branch. Return to Nodes after restoring a state and verify

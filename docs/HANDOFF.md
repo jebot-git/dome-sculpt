@@ -1,4 +1,4 @@
-# Dome Sculpt current handoff — 2026-12-09
+# Dome Sculpt current handoff — 2026-12-10
 
 The full production goal remains open. The Nov18
 [assessment](PROGRESS-ASSESSMENT-20261118.md) preserves
@@ -549,10 +549,15 @@ editable object or native group using the shared XR keyboard, including
 Unicode entry. Hide, show, lock, and unlock act on the card's object without
 changing the active sculpt target. Duplicate runs on the document worker,
 preserves the source paint and grouping, and selects the new copy.
-Delete asks for confirmation with Cancel highlighted. The scene and
-edit-authority stamps cancel an open rename or confirmation when the
-target changes. Every accepted change appears by name in History.
+Delete asks for confirmation with Cancel highlighted. Press and release on
+the confirmation to start the background edit. Releasing elsewhere or losing
+tracking preserves the scene. The scene and edit-authority stamps cancel an open
+rename or confirmation when the target changes. During Delete, **Cancel work**
+preserves the current scene and clears any queued Save for that edit.
+**Save when ready** writes the accepted scene. Nodes returns to the surviving
+active object. Undo restores the object and its prior selection.
 [Node management evidence](validation/spatial-node-actions-20261209.json)
+[Mounted Delete evidence](validation/spatial-node-delete-20261210.json)
 
 **Manage node → Ungroup** reviews the parent of an editable native group.
 Release over **Ungroup** to move its direct child groups and meshes to that
@@ -570,8 +575,9 @@ available for mixed visibility, and Lock and Unlock behave the same way for
 mixed locks. Duplicate and Delete require the entire set to be editable and
 held-object isolation to be off. Duplicate retains paint, grouping and bake
 references and offsets the copies together by 0.6 m along scene X. Delete requires
-confirmation and leaves at least one object in the scene. Undo and Redo
-restore the exact selection as well as the scene for Duplicate and Delete.
+the same release confirmation and leaves at least one object in the scene.
+Undo and Redo restore the exact selection as well as the scene for Duplicate
+and Delete.
 [Batch object management evidence](validation/spatial-node-batch-actions-20261209.json)
 
 Select an object card and choose **Layers** to open its sculpt or paint

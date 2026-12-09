@@ -2274,6 +2274,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome6Volume11erase_layerEm"
     "-Wl,--wrap=_ZN4dome8Document19process_uv_transferERNS0_7FileJobE"
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
+    "-Wl,--wrap=_ZN4dome5Scene13erase_objectsESt4spanIKmLm18446744073709551615EE"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE"

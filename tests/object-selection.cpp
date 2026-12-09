@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -2155,13 +2155,13 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "A project with a painted panel and locked reference opens");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
- const auto click = [&](Tile tile) {
+ const auto aim = [&](Tile tile) {
    const auto panel = view().panel;
    const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
                                  panel.orientation, 1};
-   input.click(1);
  };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
  const auto card = [&](NodeKey key) {
    auto graph = view().graph;
    const auto found = std::ranges::find(graph.nodes, key, &Node::key);
@@ -2243,22 +2243,56 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  click(asset_tray_cancel_tile);
  check(doc.copy_scene().encode() == copied.encode(),
        "The cancel-default confirmation preserves the complete copy");
+ const std::vector<uint64_t> pair{painted, copy};
+ doc.select_objects(pair, ObjectSelection::Replace);
  action(NodeAction::Delete);
- click(node_actions_confirm_tile);
+ auto &pointer = input.f.hands[1].tracked;
+ const auto press_confirm = [&] { aim(node_actions_confirm_tile); input.send(); pointer.trigger = 1; input.send(); };
+ press_confirm();
+ check(view().node_actions.confirm_pointer && !doc.frame().state->asset_busy && doc.copy_scene().encode() == copied.encode(),
+       "Pressing confirmation leaves the named copy and its selection intact");
+ aim(asset_tray_cancel_tile); pointer.trigger = 0; input.send();
+ check(view().node_actions.review == NodeAction::Delete && !view().node_actions.confirm_pointer &&
+       doc.copy_scene().encode() == copied.encode(), "Releasing over a different control cancels the triggering gesture");
+ press_confirm();
+ pointer.valid = false; input.send();
+ pointer.valid = true; pointer.trigger = 0; input.send();
+ check(!view().node_actions.review && doc.copy_scene().encode() == copied.encode(),
+       "Losing the review controller leaves the scene exact");
+ action(NodeAction::Delete);
+ {
+   HoldAuthoringWorker hold(AuthoringWork::DeleteObjects);
+   click(node_actions_confirm_tile); hold.wait_for_worker();
+   check(view().node_actions.busy && doc.frame().state->can_save_after_asset &&
+         doc.copy_scene().encode() == copied.encode(), "The worker erases only its detached scene while preparing Delete");
+   click(asset_tray_save_tile);
+   click(asset_tray_cancel_tile);
+ }
+ check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == copied.encode(),
+       "Cancel preserves the accepted scene after removal from the worker draft");
+ action(NodeAction::Delete);
+ {
+   HoldAuthoringWorker hold(AuthoringWork::DeleteObjects);
+   click(node_actions_confirm_tile); hold.wait_for_worker();
+   check(Scene::load(project).encode() == original.encode(), "Cancellation also skips its queued Save");
+   click(asset_tray_save_tile);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Released confirmation completes through the native worker");
  check(view().page == Page::Nodes && view().previous_edit == Edit::DeleteObject &&
-       doc.copy_scene().objects().size() == 2 && doc.copy_scene().active().id == painted,
+       doc.copy_scene().objects().size() == 2 && doc.copy_scene().active().id == painted &&
+       doc.frame().state->selected_objects == std::vector<uint64_t>{painted},
        "Confirm removes only the named copy and returns to a surviving node");
  const auto deleted = doc.copy_scene();
- check(doc.undo() && doc.copy_scene().encode() == copied.encode() &&
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == deleted.encode(),
+       "Save when ready persists the accepted removal and native paint exactly");
+ check(doc.undo() && doc.copy_scene().encode() == copied.encode() && doc.frame().state->selected_objects == pair &&
        doc.undo() && doc.copy_scene().encode() == before_copy.encode() &&
        doc.redo() && doc.copy_scene().encode() == copied.encode() &&
        doc.redo() && doc.copy_scene().encode() == deleted.encode(),
        "Duplicate and delete round-trip exact native scenes through Undo and Redo");
- click(tab(1)); click(slot(2));
- for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
-   std::this_thread::sleep_for(std::chrono::milliseconds(10));
- check(!doc.frame().state->dirty && Scene::load(project).encode() == deleted.encode(),
-       "The normal tray Save persists the accepted node edits exactly");
  doc.finish_spatial();
 }
 
@@ -5554,6 +5588,14 @@ extern "C" void wrap_erase_group(Scene *, uint64_t, bool) asm("__wrap__ZN4dome5S
 extern "C" void wrap_erase_group(Scene *scene, uint64_t id, bool erase_objects) {
  pause_authoring_worker(AuthoringWork::Ungroup);
  real_erase_group(scene, id, erase_objects);
+}
+void real_erase_objects(Scene &, std::span<const uint64_t>)
+    asm("__real__ZN4dome5Scene13erase_objectsESt4spanIKmLm18446744073709551615EE");
+void wrap_erase_objects(Scene &, std::span<const uint64_t>)
+    asm("__wrap__ZN4dome5Scene13erase_objectsESt4spanIKmLm18446744073709551615EE");
+void wrap_erase_objects(Scene &scene, std::span<const uint64_t> ids) {
+ real_erase_objects(scene, ids);
+ pause_authoring_worker(AuthoringWork::DeleteObjects);
 }
 ShapeKeyResult real_shape_key(Scene &, uint64_t, const ShapeKeyEdit &, const std::function<bool()> &)
     asm("__real__ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE");

@@ -58,10 +58,10 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if layer_detail or paint_tools else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
+frames = 84 if layer_detail or paint_tools or node_actions else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
     polygon_tools or uv_tools or
     joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
-    or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
+    or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -108,7 +108,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
-    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight else frames
+    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight or node_actions else frames
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frame_limit), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
@@ -222,7 +222,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         before, after = (document.get('payload', document) for document in (source, saved))
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
-        assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
+        assert after == before, 'Undo must restore the exact renamed object, paint and grouping'
     elif node_ungroup:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document['payload'] for document in (source, saved))
@@ -598,7 +598,8 @@ if shape_nodes:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
-    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'shape_weight_wait_frames'))
+    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'shape_weight_wait_frames',
+    'node_delete_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -617,6 +618,9 @@ elif material_membership:
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
 elif shape_weight:
     assert all(state[f'shape_weight_{step}'] for step in ('undo_ready', 'undone', 'redo_ready', 'redone'))
+elif node_actions:
+    assert state.get('node_delete_review_preserved'), 'Off-target release must leave the Delete review mounted'
+    assert state['node_delete_published'] and state['node_delete_undone']
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -660,7 +664,7 @@ samples = {
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
-    'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
+    'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 61, 67, 73),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
@@ -734,6 +738,9 @@ for eye in ('0', '1'):
             'Off-target release must leave the named export in review')
     elif node_actions:
         frames_to_compare = [frame for frame in samples if frame != 57]
+        images = state['workspace_images']
+        assert images['53'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], (
+            'Releasing off confirmation must leave the Delete review mounted')
     elif node_ungroup:
         frames_to_compare = [frame for frame in samples if frame not in (30, 52)]
         images = state['workspace_images']

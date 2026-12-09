@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-10",
+  "baseline": "b05b30735bbe62c5c13ce45b8af1ed1ed50e70ba",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "033b8a002799fb50a541b68af6dae5d13e1a6b23249add4637edb1098df38fe0",
+  "synthetic_runtime_sha256": "e466cfcd641a7086f7323a369cb4062e91b368f94e8daa93901e020e162bc132",
+  "arc_a770_release": {
+    "selected_ctest_passed": 59,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-node-actions": 24,
+    "spatial-node-batch-actions": 17,
+    "spatial-node-ungroup": 23,
+    "coverage": "Confirmation press keeps the scene exact. Off-target release and tracking loss leave the object intact. Cancel after deletion in the detached worker draft preserves the published scene and skips the queued Save. A later accepted deletion writes only the intended result. Undo restores the copy, its paint, and its prior multi-selection. Batch Delete and Ungroup retain their existing selection and native data checks."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 64,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The three runs reported no matches."
+  },
+  "openxr": {
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "archive_comparison": "All three cases produced projects byte-identical to their prior Release fixtures on both GPUs.",
+    "spatial-node-actions-openxr": {
+      "frames_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_image_cycles_per_device": 142,
+      "coverage": "Shows the same Delete review in both eyes after pressing confirm and releasing away. A second press and release on confirm returns to Nodes. Undo restores the renamed painted object. Save from Nodes writes the exact restored project.",
+      "expected_saved_sha256": "17859ed7d5a90c0d57d71f430a2a170fc379c58a50eb07ac93c82f091252afee"
+    },
+    "spatial-node-batch-actions-openxr": {
+      "frames_per_device": 72,
+      "stereo_submissions_per_device": 61,
+      "balanced_image_cycles_per_device": 122,
+      "expected_saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "spatial-node-ungroup-openxr": {
+      "frames_per_device": 72,
+      "stereo_submissions_per_device": 61,
+      "balanced_image_cycles_per_device": 122,
+      "expected_saved_sha256": "bf75c4e34b78815289e1b8cd1172f4b2143385a00b2fbf15b2e6cb83601dceb4"
+    },
+    "baseline_countercheck": "With the previous Release and the same synthetic input on UHD 770, pressing the confirmation removes the object. The first eye's tray backing pixels drop from 49,741 in the review to 32,195 after releasing away. The new Release keeps all 49,741 review pixels at that point and reaches 32,195 after the second confirmation is released on target."
+  },
+  "remaining_validation": "Physical controller tracking, reach, readability and pacing on both hands."
+}
