@@ -18,6 +18,12 @@ references remain opt-in headless test targets and refuse installation.
 GPU coverage and data-transfer efficiency across the remaining workflows
 still require qualification.
 
+A bounded Arc A770 workload exercised GPU brush execution and offscreen stereo
+rendering on four sculpt objects with 1,035,408 visible triangles. It also
+verified masks, held placement, exact history and ordered Save. Stroke
+publication took 47.6 ms at the median in this run. Continued production
+qualification includes longer workloads and in-headset pacing. [Preflight and performance evidence](validation/live-workspace-preflight-20261209.json)
+
 Animated MToon freehand retopology bounds candidate coverage from seven
 GPU-matched source points per patch triangle. Retopology Apply on Arc A770
 took about half as long on generated guides with 8,192, 18,432 and 32,768

@@ -31,6 +31,17 @@ Editable GLB preserve the accepted layout. Locked and source-owned graphs
 remain available for inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json)
 
+The live preflight connected to WiVRn and completed 240 OpenXR frames on the
+Quest Pro. The runtime requested rendering on 239 frames and returned invalid
+eye poses on all of them. The diagnostic build now reports render requests,
+invalid eye poses and valid head poses separately. Usability still requires a
+worn headset and active controllers. [Live preflight evidence](validation/live-workspace-preflight-20261209.json)
+
+The current oneAPI Release also passed a bounded four-object sculpt workload
+at 1,035,408 visible triangles on Arc A770. The median accepted geometry
+snapshot arrived in 47.6 ms after a measured stroke. Cancel, Undo/Redo, ordered
+Save and stale-generation rejection passed. [Production-size workload evidence](validation/live-workspace-preflight-20261209.json)
+
 ## Current stage — November 27–December 8
 
 Native VRoid creators can preview eye-bone gaze with **View → VRM look at

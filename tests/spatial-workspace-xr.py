@@ -2,6 +2,7 @@
 """Exercise the mounted trays through the native OpenXR loader on a GPU."""
 import json
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -16,6 +17,7 @@ frames = 72 if nodes else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
+application_log = output / 'application.log'
 with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     config = Path(home)
     manifest = config / 'runtime.json'
@@ -27,7 +29,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     subprocess.run([str(helper), '--node-fixture' if nodes else '--fixture', str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    with (output / 'application.log').open('w') as stream:
+    with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -46,8 +48,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
 
 state = json.loads(report.read_text())
 assert hardware_renderer(state), state.get('gl_renderer')
-assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7
+assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7 - 1
 assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
+summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
+counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
+assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
+assert counters['invalid_views'] == 1 and counters['unexpected_view_count'] == 0, summary
+assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['focused_frames'] <= frames, summary
 for eye in ('0', '1'):
     samples = (6, 13, 20, 31, 36, 41, 46, 54, 66) if nodes else (6, 12, 20, 30, 38, 46)
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)

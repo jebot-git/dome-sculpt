@@ -191,6 +191,12 @@ frame finishes, completed edits and accepted file work drain, and `--save`
 writes the final native project. Unfinished gestures are cancelled. This also
 releases the OpenXR session without stopping DomeD.
 
+The final XR log reports stereo submissions, focused frames and valid tracked
+head poses. `render_requests` counts frames the runtime marked for rendering.
+`invalid_views` counts render requests without valid eye position and
+orientation. `unexpected_view_count` counts requests that returned a different
+number of views than the session configured.
+
 Squeeze one controller to move the canvas; squeeze both to rotate and scale it.
 Trigger pressure sculpts at the tracked tip. Press the joystick to anchor the
 BDF menu, tilt it to select and press again to confirm. Starting at the right

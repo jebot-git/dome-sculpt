@@ -509,6 +509,8 @@ void XrSculpt::events() {
 }
 void XrSculpt::run(unsigned frameLimit) {
   unsigned frames = 0, rendered = 0, paletteFrames = 0;
+  unsigned focusedFrames = 0, trackedHeadFrames = 0, renderRequests = 0;
+  unsigned invalidViews = 0, unexpectedViewCount = 0;
   std::optional<CanvasTransform> head_mount;
   uint64_t mounted_instance = 0;
   while (!quit && !(stop && stop->load())) {
@@ -532,6 +534,8 @@ void XrSculpt::run(unsigned frameLimit) {
       changes_.erase(changes_.begin());
     }
     const auto tracked_head = input(frame.predictedDisplayTime);
+    focusedFrames += state == XR_SESSION_STATE_FOCUSED;
+    trackedHeadFrames += tracked_head.has_value();
     auto content = document.frame();
     const auto instance = content.state->vrm_visibility == VrmVisibilityMode::HeadCamera
         ? content.state->vrm_visibility_instance : 0;
@@ -557,6 +561,7 @@ void XrSculpt::run(unsigned frameLimit) {
     layer.views = layers.data();
     bool submit = false;
     if (frame.shouldRender) {
+      ++renderRequests;
       XrViewLocateInfo locate{XR_TYPE_VIEW_LOCATE_INFO};
       locate.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
       locate.displayTime = frame.predictedDisplayTime;
@@ -568,6 +573,8 @@ void XrSculpt::run(unsigned frameLimit) {
                        views.data()));
       auto flags = XR_VIEW_STATE_POSITION_VALID_BIT |
                    XR_VIEW_STATE_ORIENTATION_VALID_BIT;
+      invalidViews += (viewState.viewStateFlags & flags) != flags;
+      unexpectedViewCount += n != eyes.size();
       if (n == eyes.size() && (viewState.viewStateFlags & flags) == flags) {
         submit = true;
         for (size_t i = 0; i < eyes.size(); ++i) {
@@ -637,6 +644,9 @@ void XrSculpt::run(unsigned frameLimit) {
   std::cout << "XR frames=" << frames << " stereo_submissions=" << rendered
             << " palette_frames=" << paletteFrames
             << " tracked_left=" << trackedFrames[0]
-            << " tracked_right=" << trackedFrames[1] << "\n";
+            << " tracked_right=" << trackedFrames[1]
+            << " focused_frames=" << focusedFrames << " tracked_head=" << trackedHeadFrames
+            << " render_requests=" << renderRequests << " invalid_views=" << invalidViews
+            << " unexpected_view_count=" << unexpectedViewCount << "\n";
 }
 } // namespace dome

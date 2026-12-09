@@ -21,7 +21,7 @@ struct Refusal:std::runtime_error{using std::runtime_error::runtime_error;};
 void require(bool yes,const std::string &why){if(!yes)throw std::runtime_error(why);}
 void write(const std::filesystem::path &p,const json &j){std::ofstream f(p);f<<j.dump(2)<<'\n';require(bool(f),"Cannot write benchmark evidence");}
 struct Options {
-  std::filesystem::path output;std::string tier="production",device="software";
+  std::filesystem::path output;std::string tier="production",device="software",expected_compute="CPU";
   size_t objects=4,strokes=300,masks=120,pairs=2000,held_pairs=120,repetitions=3;float voxel=.0125f;
   int width=768,height=768;bool smoke=false,count_allocations=false,inventory_only=false;
 };
@@ -30,6 +30,7 @@ Options options(int argc,char **argv){
   auto count=[](std::string_view text,size_t maximum){uint64_t n=0;auto result=std::from_chars(text.data(),text.data()+text.size(),n);require(result.ec==std::errc{}&&result.ptr==text.data()+text.size()&&n&&n<=maximum,"Workload integer outside declared bounds");return size_t(n);};
   for(int i=1;i<argc;++i){std::string k=argv[i];auto value=[&](){require(i+1<argc,"Missing value for "+k);return std::string(argv[++i]);};
     if(k=="--output")o.output=value();else if(k=="--tier")o.tier=value();else if(k=="--device")o.device=value();
+    else if(k=="--expect-compute")o.expected_compute=value();
     else if(k=="--objects"){o.objects=count(value(),16);explicit_objects=true;}
     else if(k=="--voxel"){const auto raw=value();size_t used=0;o.voxel=std::stof(raw,&used);require(used==raw.size()&&std::isfinite(o.voxel)&&o.voxel>=.005f&&o.voxel<=.1f,"Benchmark sphere voxel must be .005 through .1 metres");explicit_voxel=true;}
     else if(k=="--strokes"){o.strokes=count(value(),3000);explicit_work=true;}
@@ -42,9 +43,11 @@ Options options(int argc,char **argv){
     else if(k=="--inventory-only")o.inventory_only=true;
     else if(k=="--allocations")o.count_allocations=true;else if(k=="--smoke")o.smoke=true;else throw std::invalid_argument("Unknown benchmark argument: "+k);
   }
-  require(!o.output.empty(),"Usage: sculpt-sustained --output NEW-directory [--tier small|medium|production|dense] [--objects 1|4|16] [--voxel metres] [--device software|arc] [--inventory-only] [--strokes N --masks N --pairs N --held-pairs N --repetitions N --width N --height N] [--smoke] [--allocations]");
+  require(!o.output.empty(),"Usage: sculpt-sustained --output NEW-directory [--tier small|medium|production|dense] [--objects 1|4|16] [--voxel metres] [--device software|arc] [--expect-compute CPU|ONEAPI|ROCM|CUDA] [--inventory-only] [--strokes N --masks N --pairs N --held-pairs N --repetitions N --width N --height N] [--smoke] [--allocations]");
   require(o.objects==1||o.objects==4||o.objects==16,"Object count must be 1, 4 or 16");
   require(o.device=="software"||o.device=="arc","Device must be software or arc");
+  require(o.expected_compute=="CPU"||o.expected_compute=="ONEAPI"||o.expected_compute=="ROCM"||o.expected_compute=="CUDA",
+          "Unknown expected compute backend");
   float preset=0;if(o.tier=="small")preset=.025f;else if(o.tier=="medium"||o.tier=="production")preset=.0125f;else if(o.tier=="dense")preset=.00625f;else throw std::invalid_argument("Unknown tier");
   if(!explicit_voxel)o.voxel=preset;
   if(o.smoke){require(!explicit_voxel&&!explicit_work&&!o.inventory_only&&(!explicit_objects||o.objects==4),"Smoke has a fixed workload; explicit density/count/inventory overrides are refused");o.objects=4;o.voxel=.04f;o.strokes=4;o.masks=3;o.pairs=8;o.held_pairs=4;o.repetitions=1;o.width=o.height=128;}
@@ -236,7 +239,7 @@ extern "C" void __real_glBufferSubData(GLenum,GLintptr,GLsizeiptr,const void*);
 extern "C" void __wrap_glBufferData(GLenum target,GLsizeiptr n,const void *data,GLenum usage){if(sustained::measuring.load()&&n>0){++sustained::buffer_calls;sustained::buffer_allocation_bytes+=uint64_t(n);if(data)sustained::buffer_payload_bytes+=uint64_t(n);if(target==GL_ARRAY_BUFFER&&usage==GL_DYNAMIC_DRAW&&data){++sustained::scalar_calls;sustained::scalar_payload_bytes+=uint64_t(n);}}__real_glBufferData(target,n,data,usage);}
 extern "C" void __wrap_glBufferSubData(GLenum target,GLintptr offset,GLsizeiptr n,const void *data){if(sustained::measuring.load()&&n>0){++sustained::buffer_calls;if(data)sustained::buffer_payload_bytes+=uint64_t(n);}__real_glBufferSubData(target,offset,n,data);}
 int main(int argc,char **argv){
-  json report={{"schema",2},{"status","started"},{"scope","native CPU brushes, actual Document worker publication, immutable OpenGL renderer; no headset or OneAPI claim"},{"inclusive_stage_times_must_not_be_summed",true},{"allocations_scope","optional C++ new requested bytes only; no C malloc/driver/live-byte claim"},{"timing_scope","offscreen uncapped stereo pairs; asynchronous GL timers measure eye draws; CPU pair includes real controller queries; no measured pixel readback or glFinish"},{"natural_process_scope","allocation counters off still retains explicit factory/transfer instrumentation"},{"raw_rows","raw-samples.ndjson contains each completed sample before any later failure; final report adds each row flush cost"}};
+  json report={{"schema",2},{"status","started"},{"scope","Selected-backend brush samples, Document worker publication and immutable offscreen OpenGL rendering"},{"inclusive_stage_times_must_not_be_summed",true},{"allocations_scope","optional C++ new requested bytes only; no C malloc/driver/live-byte claim"},{"timing_scope","offscreen uncapped stereo pairs; asynchronous GL timers measure eye draws; CPU pair includes real controller queries; no measured pixel readback or glFinish"},{"natural_process_scope","allocation counters off still retains explicit factory/transfer instrumentation"},{"raw_rows","raw-samples.ndjson contains each completed sample before any later failure; final report adds each row flush cost"}};
   std::filesystem::path output;
   try{
     const auto o=options(argc,argv);
@@ -247,7 +250,8 @@ int main(int argc,char **argv){
     const auto allocation_before=Counters::read();bool aligned=true;sustained::measuring=true;
     for(size_t alignment:{size_t(1),size_t(2),size_t(4),size_t(8),size_t(16)}){void *p=::operator new(37,std::align_val_t(alignment));aligned=aligned&&reinterpret_cast<uintptr_t>(p)%alignment==0;::operator delete(p,std::align_val_t(alignment));}
     sustained::measuring=false;const auto allocation_after=Counters::read();require(aligned,"Actual aligned allocation control returned misaligned memory");require(allocation_after.news-allocation_before.news==(o.count_allocations?5u:0u)&&allocation_after.new_bytes-allocation_before.new_bytes==(o.count_allocations?185u:0u),"Actual aligned allocation counters differ from requested operations");report["aligned_cpp_new_controls"]={{"alignments",{1,2,4,8,16}},{"counted_calls",allocation_after.news-allocation_before.news},{"counted_requested_bytes",allocation_after.new_bytes-allocation_before.new_bytes}};
-    report["backend"]=std::string(compute_backend());require(compute_backend()=="CPU","This gate is explicitly the CPU brush/mesher baseline");
+    report["backend"]=std::string(compute_backend());report["expected_compute"]=o.expected_compute;
+    require(compute_backend()==o.expected_compute,"Benchmark compute backend differs from the requested backend");
     NativeGraphics graphics;report["gl_observed"]={{"renderer",sustained::device::gl_string(GL_RENDERER)},{"vendor",sustained::device::gl_string(GL_VENDOR)},{"version",sustained::device::gl_string(GL_VERSION)}};
     report["device_witness_initial"]=sustained::device::authenticate(o.device);
     {std::ofstream maps(output/"context-initial.maps");maps<<sustained::device::text("/proc/self/maps");require(bool(maps),"Cannot preserve actual current context mappings");}
