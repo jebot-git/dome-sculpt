@@ -118,6 +118,19 @@ parts are editable. A completed fit opens directly in Rig Joints or can be
 saved from the tray. Apply uses the native worker and ordinary document history.
 [Rig fitting tray evidence](validation/spatial-rig-fit-tray-20261209.json)
 
+**Functions → Files** opens the native import browser on the controller.
+Choose a folder or file by name and use **Open folder** or **Import**.
+The browser pages through entries and keeps the selected file in view when
+returning from import options, including the shared custom unit scale editor.
+A changed scene requires a refresh before import. After its own accepted
+import, the tray stays in the same folder and binds the next request to the
+new scene. Imports use ordinary document history.
+**Export** shows the standard and editable GLB and VRM choices and the
+destination derived from the native project path before the export button
+commits the chosen format. Eligibility follows the active scene. The tray
+also offers native Save, ordered Save behind an import, and cancellation of
+its own export. [Files tray evidence](validation/spatial-files-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

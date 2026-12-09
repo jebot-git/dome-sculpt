@@ -4936,3 +4936,10 @@ from Functions or the active joint graph. The native worker fits a new
 humanoid rig or edits the existing rest skeleton while retaining paint and
 morphs. Acceptance enters document history and supports ordered Save.
 [Rig fitting tray evidence](validation/spatial-rig-fit-tray-20261209.json)
+
+The mounted Files tray uses the native folder scanner, import settings and
+worker. Standard OBJ and FBX import preserve the existing mesh and paint
+and produce separate undoable edits. The tray shows the destination before
+export and exposes the eligible standard and editable formats. Native Save
+and the Editable GLB authoring package retain the accepted project.
+[Files tray evidence](validation/spatial-files-tray-20261209.json)

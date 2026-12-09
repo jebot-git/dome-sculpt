@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-09",
+  "baseline": "c0c9f375cb1f57a06c668048e27d7342902d8a64",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-files-tray",
+    "checks": 22,
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Open a folder, page named models, reject off-card or stale release, restore the selected page after adjusting units, and accept real OBJ and FBX worker imports without losing paint or source textures. Verify destination, standard GLB, exact native restoration from Editable GLB, Save, browser dismissal, and separate exact Undo for both imports.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 22,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-import.cpp",
+        "src/document-workspace.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-files-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 8,
+    "coverage": "Open Files from Functions, browse a named subfolder and select a second-page OBJ. Check the imported triangle's exact positions and indices, original paint, portable GLB mesh inventory, and equality of tray Save with shutdown Save.",
+    "cross_device_project_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0",
+    "cross_device_glb_sha256": "8a1b5c7ad01a111f3fe6a3518ab6efd51dde6e282b5a566d4199a14c9ed9ce8b"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 26,
+    "native": 20,
+    "synthetic_openxr": 6,
+    "coverage": "Import options, export cancellation, scene and draft trays, history, nodes and transforms, UV return, fitting, skin, Bake and Files."
+  },
+  "remaining": [
+    "Physical headset usability with representative import and export directories",
+    "Mounted-path VRM export qualification with production avatars",
+    "Positive ROCm and CUDA device qualification"
+  ]
+}

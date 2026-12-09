@@ -32,10 +32,11 @@ material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
+files_tray = mode == 'files-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -48,13 +49,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest), 'DOME_XR_FIXTURE_WORKSPACE': mode,
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
-    project = config / 'source.dsculpt'
+    project = (config / 'project' if files_tray else config) / 'source.dsculpt'
+    if files_tray:
+        project.parent.mkdir()
     fixture = '--node-fixture' if nodes or node_drags else f'--{mode}-fixture' if mode != '1' else '--fixture'
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray):
+        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
+        rig_fit_tray or files_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -106,6 +110,22 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif files_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'] for document in (source, saved))
+        assert len(after) == len(before) + 1 and after[0]['painted'] == before[0]['painted']
+        assert after[1]['name'].startswith('Target triangle')
+        mesh = after[1]['painted']['mesh']
+        assert struct.unpack('<3I', bytes(mesh['indices']['bytes'])) == (0, 1, 2)
+        vertices = struct.unpack('<9f', bytes(mesh['positions']['bytes']))
+        assert all(abs(a - b) < 1e-6 for a, b in zip(vertices, (0, 0, 0, .3, 0, 0, 0, .4, 0), strict=True))
+        glb = project.with_suffix('.glb').read_bytes()
+        assert struct.unpack_from('<4sII', glb) == (b'glTF', 2, len(glb))
+        json_size, chunk_type = struct.unpack_from('<I4s', glb, 12)
+        document = json.loads(glb[20:20 + json_size])
+        assert chunk_type == b'JSON' and len(document['meshes']) == 2
+        assert any(document['accessors'][mesh['primitives'][0]['indices']]['count'] == 3 for mesh in document['meshes'])
+        (output / 'exported.glb').write_bytes(glb)
     elif rig_fit_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         assert not source['fitted'] and saved['fitted'] and saved['bound']
@@ -295,6 +315,7 @@ samples = {
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
+    'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

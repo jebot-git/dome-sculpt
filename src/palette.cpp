@@ -186,7 +186,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (!s.error.empty() || (ran_job && !s.message.empty()))
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
-    if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit) ? 100 : shape_switch ? 82 :
+    if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
+         view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch ||
          view.page == Page::Bake ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
@@ -196,6 +197,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Bake ? "Bake surface" :
          view.page == Page::Skin ? "Skin binding" :
          view.page == Page::RigFit ? "Rig fitting" :
+         view.page == Page::Files ? "Files" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -235,7 +237,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.bake.available) tile(slot(6), "Bake surface", hovered(bake_entry_hit));
       if (view.fit.available) tile(function_fit_tile, "Fit rig", hovered(fit_entry_hit));
       if (view.skin.available) tile(function_skin_tile, "Bind / transfer skin", hovered(skin_entry_hit));
-      if (view.fit.available || view.skin.available) return;
+      if (view.files.available) tile(function_files_tile, "Files", hovered(files_entry_hit));
+      if (view.fit.available || view.skin.available || view.files.available) return;
       break;
     case Page::Bake: {
       const auto &bake = view.bake;
@@ -310,6 +313,35 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       tile(fit_apply_tile, fit.apply, hovered(fit_apply_hit), !fit.can_apply);
       if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
+      return;
+    }
+    case Page::Files: {
+      const auto &files = view.files;
+      if (files.importing) {
+        text(320*unit_, 100*unit_, files.selection, fg, 570*unit_);
+        asset_progress(files_cancel_work_hit, files_save_hit);
+        return;
+      }
+      const bool exporting = files.mode == FileMode::Export;
+      tile(files_import_tile, "Import", !exporting || hovered(files_import_hit));
+      tile(files_export_tile, "Export", exporting || hovered(files_export_hit));
+      tile(files_back_tile, "Back", hovered(files_back_hit));
+      text(320*unit_, 215*unit_, exporting ? files.destination : files.folder, fg, 590*unit_);
+      text(320*unit_, 255*unit_, files.mode == FileMode::Options ? "Import options" :
+           files.scanning && !exporting ? "Scanning folder…" : files.selection, fg, 590*unit_);
+      asset_sources(files, files_first_row, files_previous_hit, files_next_hit);
+      for (size_t i = 0; i < files.controls.size(); ++i) {
+        const auto &control = files.controls[i];
+        if (!control.label.empty())
+          tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
+      }
+      tile(fit_apply_tile, files.apply, hovered(files_apply_hit), !files.can_apply);
+      if (!files.error.empty()) text(320*unit_, 437*unit_, files.error, fg, 574*unit_);
+      else if (exporting) {
+        const std::weak_ptr<ExportWork> empty_job;
+        if (files.export_work.owner_before(empty_job) || empty_job.owner_before(files.export_work))
+          text(320*unit_, 437*unit_, files.status, fg, 574*unit_);
+      } else asset_notice(files.work);
       return;
     }
     case Page::Projection: {
@@ -1403,6 +1435,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += view.skin.available ? ":skin-available" : ":skin-unavailable";
     if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Joints)
       signature += view.fit.available ? ":fit-available" : ":fit-unavailable";
+    if (view.page == spatial_workspace::Page::Functions)
+      signature += view.files.available ? ":files-available" : ":files-unavailable";
     if (view.page == spatial_workspace::Page::Bake) {
       const auto &bake = view.bake;
       signature += ":bake:" + bake.recipient + ":" + bake.sources + ":" + bake.cage + ":" +
@@ -1447,6 +1481,21 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       }
       for (const auto &control : fit.controls)
         if (control.label) signature += ":" + std::to_string(control.enabled) + control.label;
+    }
+    if (view.page == spatial_workspace::Page::Files) {
+      const auto &files = view.files;
+      signature += ":files:" + files.folder + ":" + files.selection + ":" + files.destination + ":" +
+          files.error + ":" + files.status + ":" + files.apply + ":" +
+          std::to_string(int(files.mode)) + std::to_string(files.scanning) + std::to_string(files.importing) +
+          std::to_string(files.can_apply) + ":" + std::to_string(files.page) + ":" + std::to_string(files.pages) +
+          ":" + std::to_string(files.press ? int(files.press->row) : -1) + ":" +
+          std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(s.can_save_after_asset);
+      for (size_t i = 0; i < files.count; ++i) {
+        const auto &row = files.rows[i];
+        signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
+      }
+      for (const auto &control : files.controls) signature += ":" + control.label + std::to_string(control.enabled);
     }
     if (view.page == spatial_workspace::Page::History) {
       const auto &history = view.history;

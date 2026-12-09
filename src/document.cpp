@@ -746,6 +746,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
   const auto previous_volume=last_volume_,previous_paint=last_paint_,previous_rig=rig_object_;
   const auto previous_control_changed=control_changed_,previous_solving=uv_solving_;
   const auto previous_control_source=control_source_;
+  const auto previous_import = import_view_;
+  const auto previous_import_source = import_source_;
   try {
   auto &active = scene_.active();
   if(state_.selection_focus&&active.id!=state_.active_object&&std::find(state_.selected_objects.begin(),state_.selected_objects.end(),active.id)==state_.selected_objects.end())state_.selected_objects={active.id};
@@ -1048,6 +1050,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
     if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
     update_spatial_rig_fit_locked();
+    if (state_.workspace) update_spatial_files_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {
@@ -1115,6 +1118,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
   }catch(...){
     state_=std::move(previous_state);last_volume_=previous_volume;last_paint_=previous_paint;
     rig_object_=previous_rig;control_changed_=previous_control_changed;control_source_=previous_control_source;
+    import_view_=previous_import;import_source_=previous_import_source;
     uv_solving_=previous_solving;throw;
   }
   if(checkpoint&&!transaction_)try{checkpoint_locked();}catch(...){}
@@ -2791,7 +2795,7 @@ std::future<void> Document::export_asset(const std::filesystem::path &path,
   queue_export_locked(std::move(job));
   return result;
 }
-void Document::queue_export_locked(FileJob job) {
+std::shared_ptr<ExportWork> Document::queue_export_locked(FileJob job) {
   std::lock_guard file_lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   auto slot=std::find(exports_.begin(),exports_.end(),nullptr);
@@ -2804,20 +2808,15 @@ void Document::queue_export_locked(FileJob job) {
   try{state_.error.clear();state_.message=std::move(message);publish_locked(false,false);transaction.commit();}
   catch(...){slot->reset();files_.pop_back();throw;}
   file_changed_.notify_one();
+  return work;
 }
 void Document::retire_export_locked(const std::shared_ptr<ExportWork> &work) noexcept {
   if(!work)return;
   for(auto &slot:exports_)if(slot==work){slot.reset();break;}
   work->phase.store(ExportWork::Phase::Finished);
 }
-void Document::file_locked(bool export_mesh, AssetExportFormat format) {
-  auto token=asset_work_.load();
-  const bool accepted=state_.asset_busy&&token&&token->accepted_scene;
-  if (state_.asset_busy&&(!accepted||export_mesh))
-    throw std::logic_error(
-        "Wait for mesh/UV preparation before saving or exporting");
+std::filesystem::path Document::file_destination_locked(bool export_mesh, AssetExportFormat format) const {
   auto path = path_;
-  bool create_parent = path.empty();
   if (path.empty()) {
     const char *state = getenv("XDG_STATE_HOME"), *home = getenv("HOME");
     auto dir =
@@ -2832,6 +2831,15 @@ void Document::file_locked(bool export_mesh, AssetExportFormat format) {
       path += format == AssetExportFormat::EditableCreatorVrm1 ? "-editable-vrm1.vrm" : "-vrm1.vrm";
     } else path.replace_extension(avatar_export(format) ? ".vrm" : ".glb");
   }
+  return path;
+}
+std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportFormat format) {
+  auto token=asset_work_.load();
+  const bool accepted=state_.asset_busy&&token&&token->accepted_scene;
+  if (state_.asset_busy&&(!accepted||export_mesh))
+    throw std::logic_error("Wait for mesh/UV preparation before saving or exporting");
+  auto path = file_destination_locked(export_mesh, format);
+  const bool create_parent = path_.empty();
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
     job.asset_capture=std::move(token);job.generation=state_.generation;
@@ -2839,16 +2847,16 @@ void Document::file_locked(bool export_mesh, AssetExportFormat format) {
     if(files_.size()>=8)throw std::runtime_error("File work queue is full");
     files_.push_back(std::move(job));
     files_.back().asset_capture->save_requested.store(true);
-    file_changed_.notify_one();return;
+    file_changed_.notify_one();return {};
   }
   FileJob job{scene_.snapshot(),path,state_.revision,state_.generation,content_,export_mesh};
   job.recovery_source=recovery_source_;job.create_parent=create_parent;job.export_format=format;job.object=scene_.active().id;
-  if(export_mesh){queue_export_locked(std::move(job));return;}
+  if(export_mesh)return queue_export_locked(std::move(job));
   std::lock_guard lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   files_.push_back(std::move(job)); // No throwing preparation after handoff.
   file_changed_.notify_one();
-
+  return {};
 }
 void Document::request_save(bool export_mesh) {
   std::lock_guard lock(model_mutex_);
@@ -4717,6 +4725,9 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
               job->work && state_.workspace->fit.work.lock() == job->work)
             state_.workspace->fit.finished = true;
+          if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
+              job->work && state_.workspace->files.work.lock() == job->work)
+            state_.workspace->files.rebase = true;
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
           publish_locked(changed,false);transaction.commit();asset_work_.store({});
           if (resume_workspace) advance_spatial_workspace_resume_locked();

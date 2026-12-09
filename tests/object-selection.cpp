@@ -7,6 +7,7 @@
 #include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
 #include <nlohmann/json.hpp>
+#include <fstream>
 #include <iostream>
 #include <cstdlib>
 #include <new>
@@ -1041,6 +1042,145 @@ Scene uv_tray_source() {
  paint.stamp(brush, ink);
  if (!paint.end_stroke()) throw std::runtime_error("Expected real UV paint data");
  return scene;
+}
+
+void files_tray_fixture(const std::filesystem::path &project) {
+ uv_tray_source().save(project);
+ const auto assets = project.parent_path() / "Models";
+ std::filesystem::create_directories(assets);
+ for (size_t i = 0; i < 7; ++i) {
+   const auto name = i < 6 ? "Sample " + std::to_string(i + 1) : "Target triangle";
+   std::ofstream model(assets / (name + ".obj"));
+   model << "o " << name << "\nv 0 0 0\nv .3 0 0\nv 0 .4 0\nvt 0 0\nvt 1 0\nvt 0 1\nvn 0 0 1\nf 1/1/1 2/2/1 3/3/1\n";
+   if (!model) throw std::runtime_error("Could not write OBJ fixture");
+ }
+ std::filesystem::copy_file(std::filesystem::path(__FILE__).parent_path() / "fixtures/import-named-uv.fbx",
+                           assets / "UV reference.fbx", std::filesystem::copy_options::overwrite_existing);
+ const auto write_image = [&](const char *name, const Image &image) {
+   const auto png = image.png();
+   std::ofstream file(assets / name, std::ios::binary);
+   file.write(reinterpret_cast<const char *>(png.data()), png.size());
+   if (!file) throw std::runtime_error("Could not write an FBX fixture texture");
+ };
+ write_image("color.png", Image{2,2,{255,0,0,255,0,255,0,255,0,0,255,255,255,255,0,255}});
+ write_image("normal.png", Image{1,1,{230,153,204,255}});
+}
+
+void spatial_files_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "files-tray.dsculpt";
+ files_tray_fixture(project);
+ auto output = project;
+ output.replace_extension(".glb");
+ std::filesystem::remove(output);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A painted native project opens for the Files tray");
+ const auto original = doc.copy_scene();
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto tile_aim = [&](Tile tile) { aim(view().panel, tile.x + tile.width/2, tile.y + tile.height/2); };
+ const auto click = [&](Tile tile) { tile_aim(tile); input.click(1); };
+ const auto modal = [&](float x, float y) {
+   aim(doc.frame().state->panel, x/640.f, y/640.f);
+   input.click(1); input.send();
+ };
+ const auto wait_folder = [&] {
+   for (size_t i = 0; i < 500 && view().files.scanning; ++i)
+     std::this_thread::sleep_for(std::chrono::milliseconds(2));
+   if (view().files.scanning || !doc.frame().state->importing) throw std::runtime_error("Folder scan timed out");
+ };
+ const auto wait_export = [&] {
+   for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
+     std::this_thread::sleep_for(std::chrono::milliseconds(2));
+   const auto state = doc.frame().state;
+   if (!state->error.empty()) throw std::runtime_error(state->error);
+   if (state->pending_exports || !state->message.starts_with("Exported "))
+     throw std::runtime_error("Expected the mounted export to finish");
+   input.send();
+ };
+ auto &hand = input.f.hands[0];
+ hand.tracked.squeeze = 1; input.send();
+ hand.joystick = true; input.send();
+ hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ click(tab(1)); click(function_files_tile); wait_folder();
+ check(view().page == Page::Files && view().files.rows[0].name == "Models/" && !doc.frame().state->menu,
+       "Files mounts the native project folder and names its child directory");
+ click(fit_apply_tile); wait_folder();
+ check(view().files.pages == 2 && std::filesystem::path(view().files.folder).filename() == "Models",
+       "Opening a named folder pages its real import entries");
+ click(projection_page_tile(true));
+ auto &trigger = input.f.hands[1].tracked.trigger;
+ tile_aim(asset_source_tile(0)); trigger = 1; input.send();
+ tile_aim(asset_source_tile(1)); trigger = 0; input.send();
+ check(view().files.selection == "Sample 1.obj", "Off-card release retains the selected file");
+ tile_aim(asset_source_tile(0)); trigger = 1; input.send();
+ doc.object_visibility(original.active().id, false);
+ trigger = 0; input.send();
+ doc.object_visibility(original.active().id, true);
+ check(view().files.selection == "Sample 1.obj" && !view().files.can_apply && !view().files.press,
+       "A scene change rejects the pressed filename and requires a fresh import source");
+ click(asset_tray_control_tile(1)); wait_folder();
+ click(projection_page_tile(true));
+ click(asset_source_tile(0));
+ check(view().files.selection == "Target triangle.obj", "Releasing over a named second-page OBJ selects it");
+ click(asset_tray_control_tile(2));
+ click(fit_apply_tile);
+ check(doc.frame().state->controls.parameter == VrParameter::ImportUnitScale, "Custom scale opens the shared native parameter editor");
+ modal(160, 609);
+ check(view().page == Page::Files && view().files.mode == FileMode::Options &&
+       doc.import_settings().choices.units == ImportUnits::FromFile, "Cancel returns to import options without changing units");
+ click(fit_apply_tile); modal(470, 609);
+ check(view().files.mode == FileMode::Options && doc.import_settings().choices.units == ImportUnits::Custom,
+       "Apply sets the shared import units and returns to the mounted options");
+ click(files_back_tile);
+ check(view().files.page == 1 && view().files.selection == "Target triangle.obj", "Back returns to the selected file and page");
+ click(fit_apply_tile);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The real OBJ import worker finishes");
+ input.send();
+ const auto imported_obj = doc.copy_scene();
+ check(imported_obj.objects().size() == original.objects().size() + 1 && imported_obj.active().painted &&
+       imported_obj.active().painted->mesh().indices.size() == 3 && view().files.can_apply,
+       "OBJ import publishes a real triangle and keeps the browser ready for the new scene");
+ click(asset_source_tile(1));
+ check(view().files.selection == "UV reference.fbx", "The mounted browser selects a standard FBX from the same folder");
+ click(fit_apply_tile);
+ check(doc.wait_asset() && doc.wait_mesh(), "The real FBX import worker finishes");
+ if (!doc.frame().state->error.empty()) throw std::runtime_error(doc.frame().state->error);
+ input.send();
+ const auto imported = doc.copy_scene();
+ check(imported.objects().size() > imported_obj.objects().size() &&
+       imported.object(original.active().id).painted->encode() == original.active().painted->encode(),
+       "Repeated import retains the existing mesh and its exact paint");
+ click(files_export_tile);
+ check(view().files.mode == FileMode::Export && view().files.selection == "Standard GLB" &&
+       std::filesystem::path(view().files.destination) == output,
+       "The mounted export shows the exact GLB destination before writing");
+ click(fit_apply_tile); wait_export();
+ std::ifstream glb(output, std::ios::binary);
+ std::string magic(4, '\0');
+ glb.read(magic.data(), magic.size());
+ check(glb && magic == "glTF" && std::filesystem::file_size(output) > 1024 &&
+       doc.copy_scene().encode() == imported.encode(), "The worker writes a standard GLB and preserves the accepted scene");
+ click(asset_source_tile(1));
+ check(view().files.selection == "Editable GLB · 256", "The mounted export exposes the native editable format");
+ click(fit_apply_tile); wait_export();
+ std::ifstream editable(output, std::ios::binary);
+ const std::vector<uint8_t> package(std::istreambuf_iterator<char>{editable}, std::istreambuf_iterator<char>{});
+ const auto restored = extract_native_authoring(package);
+ check(restored && restored->encode() == imported.encode(), "Editable GLB embeds the exact authored project");
+ click(asset_tray_control_tile(0)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == imported.encode(), "Files Save writes the exact accepted project");
+ click(files_back_tile);
+ check(view().page == Page::Functions && !doc.frame().state->importing, "Back leaves no orphaned native browser");
+ check(doc.undo() && doc.copy_scene().encode() == imported_obj.encode() &&
+       doc.undo() && doc.copy_scene().encode() == original.encode(), "OBJ and FBX import are separate exact history steps");
+ doc.finish_spatial();
 }
 
 Scene skin_tray_scene() {
@@ -2160,6 +2300,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray-fixture"){skin_tray_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--files-tray"){spatial_files_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--files-tray-fixture"){files_tray_fixture(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

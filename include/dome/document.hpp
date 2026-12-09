@@ -88,6 +88,21 @@ struct AssetWork {
   std::atomic_bool done{false};
 };
 struct AssetStatus { bool cancellable=false, cancelling=false; float progress=0; };
+struct ExportWork {
+  enum class Phase { Working, Cancelled, Committing, Finished };
+  std::atomic<Phase> phase{Phase::Working};
+  bool cancellable() const { return phase.load()==Phase::Working; }
+  bool cancelled() const { return phase.load()==Phase::Cancelled; }
+  bool cancel() {
+    auto expected=Phase::Working;
+    return phase.compare_exchange_strong(expected,Phase::Cancelled);
+  }
+  void begin_commit() {
+    auto expected=Phase::Working;
+    if(!phase.compare_exchange_strong(expected,Phase::Committing))
+      throw std::runtime_error("Export cancelled");
+  }
+};
 struct TextureSetInfo {uint32_t id=0;std::string name;uint32_t resolution=0;size_t triangles=0;};
 enum class VrmGazeViewer { Desktop, Headset };
 struct VrmGazePreview {
@@ -603,7 +618,7 @@ private:
   std::shared_ptr<const ImportView> import_view_;
   std::atomic<uint64_t> import_request_{0};
   void import_asset_locked(const std::filesystem::path &,const ImportSettings &,AssetSource expected = {});
-  void browse_import_locked(const std::filesystem::path &);
+  void browse_import_locked(std::filesystem::path = {}, bool mounted = false);
   void import_command_locked(SpatialCommand);
   bool import_command_enabled_locked(SpatialCommand) const;
   std::unique_ptr<RecoveryService> recovery_;
@@ -902,21 +917,6 @@ private:
   mutable std::condition_variable input_changed_;
   std::deque<std::pair<uint64_t, SpatialFrame>> inputs_;
   bool reset_input_ = false, processing_ = false, spatial_accepting_ = true;
-  struct ExportWork {
-    enum class Phase { Working, Cancelled, Committing, Finished };
-    std::atomic<Phase> phase{Phase::Working};
-    bool cancellable() const { return phase.load()==Phase::Working; }
-    bool cancelled() const { return phase.load()==Phase::Cancelled; }
-    bool cancel() {
-      auto expected=Phase::Working;
-      return phase.compare_exchange_strong(expected,Phase::Cancelled);
-    }
-    void begin_commit() {
-      auto expected=Phase::Working;
-      if(!phase.compare_exchange_strong(expected,Phase::Committing))
-        throw std::runtime_error("Export cancelled");
-    }
-  };
   struct CutHandoff {
     uint64_t source=0, shell=0, cap=0, group=0, held_source=0;
     std::shared_ptr<const Scene> sealed;
@@ -1016,9 +1016,10 @@ private:
   void finish_locked();
   void process_locked(const SpatialFrame &);
   void shading_locked(bool pbr, bool toon);
-  bool selection_ready_locked() const;
-  bool spatial_workspace_ready_locked() const;
-  void close_spatial_workspace_locked();
+  bool selection_ready_locked(bool allow_import = false) const;
+  bool spatial_workspace_ready_locked(bool allow_import = false) const;
+  void close_spatial_workspace_locked(bool keep_import = false);
+  bool owns_spatial_import_locked(const spatial_workspace::View &) const;
   bool process_spatial_workspace_locked(const SpatialFrame &);
   bool spatial_workspace_resume_target_locked() const;
   bool spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWork> &) const;
@@ -1037,6 +1038,7 @@ private:
   void update_spatial_bake_locked();
   void update_spatial_skin_locked();
   void update_spatial_rig_fit_locked();
+  void update_spatial_files_locked();
   void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
@@ -1052,8 +1054,9 @@ private:
   void select_group_locked(uint64_t,ObjectSelection,AssetSource={});
   bool process_object_selection_locked(const SpatialFrame &);
   void selection_hierarchy_locked();
-  void file_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb);
-  void queue_export_locked(FileJob);
+  std::filesystem::path file_destination_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb) const;
+  std::shared_ptr<ExportWork> file_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb);
+  std::shared_ptr<ExportWork> queue_export_locked(FileJob);
   void retire_export_locked(const std::shared_ptr<ExportWork> &) noexcept;
   void process_uv_transfer(FileJob &);
   void command_locked(SpatialCommand);

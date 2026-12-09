@@ -18,12 +18,34 @@ bool neutral(const SpatialHand &hand) {
   return !hand.joystick && !hand.undo && !hand.redo &&
          hand.tracked.trigger <= .02f && hand.tracked.squeeze <= .25f;
 }
+struct FileExportChoice {
+  const char *label;
+  AssetExportFormat format;
+  SpatialCommand command;
+};
+constexpr std::array file_exports{
+    FileExportChoice{"Standard GLB", AssetExportFormat::Glb, SpatialCommand::Export},
+    FileExportChoice{"Editable GLB · 256", AssetExportFormat::EditableGlb256, SpatialCommand::ExportEditable256},
+    FileExportChoice{"Editable GLB · 512", AssetExportFormat::EditableGlb512, SpatialCommand::ExportEditable512},
+    FileExportChoice{"Editable GLB · 1024", AssetExportFormat::EditableGlb1024, SpatialCommand::ExportEditable1024},
+    FileExportChoice{"Standard VRM", AssetExportFormat::Avatar, SpatialCommand::ExportAvatar},
+    FileExportChoice{"Editable VRM · 256", AssetExportFormat::EditableAvatar256, SpatialCommand::ExportEditableAvatar256},
+    FileExportChoice{"Editable VRM · 512", AssetExportFormat::EditableAvatar512, SpatialCommand::ExportEditableAvatar512},
+    FileExportChoice{"Editable VRM · 1024", AssetExportFormat::EditableAvatar1024, SpatialCommand::ExportEditableAvatar1024},
+    FileExportChoice{"Creator VRM 1.0", AssetExportFormat::CreatorVrm1, SpatialCommand::ExportCreatorVrm1},
+    FileExportChoice{"Editable VRM 1.0", AssetExportFormat::EditableCreatorVrm1, SpatialCommand::ExportEditableCreatorVrm1},
+};
+constexpr std::array import_options{
+    SpatialCommand::ImportFormat, SpatialCommand::ImportUnits, SpatialCommand::ImportAxes,
+    SpatialCommand::ImportNormals, SpatialCommand::ImportMaterials, SpatialCommand::ImportTextureAtlas,
+    SpatialCommand::ImportResolution, SpatialCommand::ImportDefaults,
+};
 }
 
-bool Document::spatial_workspace_ready_locked() const {
+bool Document::spatial_workspace_ready_locked(bool allow_import) const {
   if (state_.avatar_read_only() || state_.vrm_authoring() || state_.expressions ||
       state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing)) return false;
-  if (!state_.polygon && !state_.retopology) return selection_ready_locked();
+  if (!state_.polygon && !state_.retopology) return selection_ready_locked(allow_import);
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
       action_active_locked() || state_.cut || uv_ || control_before_ || import_view_) return false;
   if (state_.polygon)
@@ -32,6 +54,10 @@ bool Document::spatial_workspace_ready_locked() const {
   return state_.retopology->source && !retopo_accepting_ && retopo_source_.generation == state_.generation &&
       retopo_source_.revision == state_.revision && retopo_source_.object == scene_.active().id &&
       retopo_source_.edit_authority == state_.edit_authority && object_editable_locked(retopo_source_.object);
+}
+
+bool Document::owns_spatial_import_locked(const spatial_workspace::View &view) const {
+  return view.page == spatial_workspace::Page::Files && import_view_ && view.files.request == import_view_->request;
 }
 
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
@@ -756,13 +782,111 @@ void Document::update_spatial_rig_fit_locked() {
   }
 }
 
+void Document::update_spatial_files_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.files;
+  tray.available = view.draft.kind == Draft::None && !import_view_ && command_enabled_locked(Command::ImportBrowse);
+  if (view.page != Page::Files) return;
+  const bool owned = owns_spatial_import_locked(view);
+  if (tray.rebase) {
+    if (owned) import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
+    tray.rebase = false;
+  }
+  tray.importing = state_.asset_busy;
+  const auto pending_export = tray.export_work.lock();
+  tray.exporting = pending_export && pending_export->phase.load() != ExportWork::Phase::Finished;
+  tray.can_cancel_export = pending_export && pending_export->cancellable();
+  tray.controls = {};
+  tray.count = 0;
+  tray.pages = 1;
+  tray.can_apply = false;
+  tray.error = state_.error;
+  tray.status = state_.message;
+  tray.scanning = owned && import_view_->busy;
+  if (tray.importing) return;
+  const auto page_entries = [&](size_t count) {
+    tray.pages = std::max(size_t(1), (count + asset_source_page_size - 1) / asset_source_page_size);
+    tray.page = std::min(tray.page, tray.pages - 1);
+    const auto start = tray.page * asset_source_page_size;
+    tray.count = std::min(asset_source_page_size, count - start);
+    return start;
+  };
+  if (tray.mode == FileMode::Export) {
+    const auto &format = file_exports[tray.format];
+    tray.selection = format.label;
+    tray.destination = file_destination_locked(true, format.format).string();
+    tray.apply = "Export";
+    tray.can_apply = !tray.exporting && command_enabled_locked(format.command);
+    const auto start = page_entries(file_exports.size());
+    for (size_t i = 0; i < tray.count; ++i) {
+      const auto index = start + i;
+      tray.rows[i] = {index, file_exports[index].label, index == tray.format,
+                      !tray.exporting && command_enabled_locked(file_exports[index].command)};
+    }
+    tray.controls[0] = {"Save project", command_enabled_locked(Command::Save)};
+    tray.controls[7] = {"Cancel export", tray.can_cancel_export};
+    return;
+  }
+  tray.apply = "Import";
+  if (!owned) return;
+  const auto &browser = *import_view_;
+  tray.folder = browser.directory.string();
+  if (!browser.error.empty()) tray.error = browser.error;
+  const auto entry = browser.selected < browser.entries.size() ? &browser.entries[browser.selected] : nullptr;
+  tray.selection = entry ? entry->name : "No importable entries";
+  const bool current = import_source_.generation == state_.generation && import_source_.revision == state_.revision &&
+      import_source_.object == scene_.active().id && import_source_.edit_authority == state_.edit_authority;
+  if (!current) tray.error = "Refresh for the current scene";
+  if (tray.mode == FileMode::Options) {
+    const auto &settings = browser.settings;
+    const auto &choices = settings.choices;
+    const bool ready = !browser.busy;
+    tray.controls = {{{std::string("Format · ") + import_format_label(choices.format), ready},
+                      {std::string("Units · ") + import_units_label(choices.units), ready},
+                      {std::string("Axes · ") + import_axes_label(choices.axes), ready},
+                      {std::string("Normals · ") + import_normals_label(choices.normals), ready},
+                      {choices.materials ? "Materials on" : "Materials off", ready},
+                      {settings.prepare_texture_atlas ? "Prepare atlas" : "Keep source UVs", ready},
+                      {std::to_string(settings.paint_resolution) + " px paint", ready}, {"Reset options", ready}}};
+    tray.apply = "Custom unit scale";
+    tray.can_apply = parameter_enabled_locked(VrParameter::ImportUnitScale);
+    return;
+  }
+  tray.controls[0] = {"Parent folder", !browser.busy && browser.directory.has_parent_path() &&
+                     browser.directory.parent_path() != browser.directory};
+  tray.controls[1] = {"Refresh", !browser.busy};
+  tray.controls[2] = {"Import options", !browser.busy};
+  if (browser.busy) return;
+  const auto start = page_entries(browser.entries.size());
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto index = start + i;
+    const auto &candidate = browser.entries[index];
+    tray.rows[i] = {index, candidate.directory ? candidate.name + "/" : candidate.name, browser.selected == index, true};
+  }
+  if (entry && entry->directory) {
+    tray.apply = "Open folder";
+    tray.can_apply = true;
+  } else tray.can_apply = current && command_enabled_locked(Command::ImportApply);
+}
+
 CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
   const float away = owner == 0 ? -.05f : .05f;
   return {frame.hands[owner].tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
           frame.head.orientation, .67f};
 }
 
-void Document::close_spatial_workspace_locked() {
+void Document::close_spatial_workspace_locked(bool keep_import) {
+  const auto &resume = state_.workspace_resume;
+  if (!keep_import && ((state_.workspace && owns_spatial_import_locked(*state_.workspace)) ||
+      (resume && owns_spatial_import_locked(*resume->view)))) {
+    // The scanner publishes only to its still-mounted request. Its next
+    // browse or an explicit Cancel also advances the cancellation identity.
+    import_view_.reset();
+    state_.importing.reset();
+    import_source_ = {};
+  }
   state_.workspace_resume.reset();
   if (!state_.workspace) return;
   if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
@@ -783,7 +907,8 @@ bool Document::spatial_workspace_resume_target_locked() const {
   const auto &object = scene_.active();
   return resume && resume->object == object.id &&
       resume->field == (object.texture_sets ? object.texture_sets->active() : 0) &&
-      resume->view->draft == spatial_workspace_draft_locked();
+      resume->view->draft == spatial_workspace_draft_locked() &&
+      (resume->view->page != spatial_workspace::Page::Files || owns_spatial_import_locked(*resume->view));
 }
 
 bool Document::spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWork> &work) const {
@@ -797,7 +922,7 @@ void Document::advance_spatial_workspace_resume_locked() {
   const auto current = spatial_workspace_source_locked();
   if (spatial_workspace_resume_target_locked() && resume->source[0] == current[0] &&
       resume->source[3] == current[3]) resume->source = current;
-  else resume.reset();
+  else close_spatial_workspace_locked();
 }
 
 void Document::spatial_workspace_control_locked(VrControlEvent event) {
@@ -825,7 +950,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (resume && (!tracked_controller(frame.hands[resume->view->owner]) ||
       !tracked_controller(frame.hands[resume->pointer]) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked()))
-    resume.reset();
+    close_spatial_workspace_locked();
   if (state_.workspace_release) {
     // Both hands must release, including a hand that temporarily lost tracking.
     // A held input on reacquisition cannot fall through as a scene gesture.
@@ -850,7 +975,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
-  if (resume && !control_before_ && spatial_workspace_ready_locked()) {
+  if (resume && !control_before_ && spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view))) {
     if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
       auto &view = state_.workspace.emplace(*resume->view);
       view.panel = spatial_workspace_panel(frame, view.owner);
@@ -871,10 +996,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
-       (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()));
+       (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
+       (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
   if (view && (view->draft != spatial_workspace_draft_locked() ||
-      (!mounted_fit && !mounted_asset_update && !spatial_workspace_ready_locked()) ||
+      (!mounted_fit && !mounted_asset_update && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
@@ -1027,6 +1153,28 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->files.press) {
+    auto &tray = view->files;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || tray.importing || tray.mode != press.mode ||
+        press.request != tray.request || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      if (view->hover[press.pointer] == files_first_row + int(press.row) && press.row < tray.count &&
+          tray.rows[press.row].object == press.entry && tray.rows[press.row].enabled) {
+        if (tray.mode == FileMode::Export) tray.format = press.entry;
+        else if (owns_spatial_import_locked(*view) && press.entry < import_view_->entries.size()) {
+          auto next = std::make_shared<ImportView>(*import_view_);
+          next->selected = press.entry;
+          Transaction transaction(*this);
+          import_view_ = std::move(next);
+          publish_locked(false, false);
+          transaction.commit(false);
+        }
+      }
+    }
+  }
   else if (view->object_nodes.press) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
@@ -1126,6 +1274,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->fit.back = view->page;
     view->page = Page::RigFit;
     begin_rig_fit_locked();
+  } else if (action == files_entry_hit) {
+    view->files = {};
+    view->page = Page::Files;
+    browse_import_locked({}, true);
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
@@ -1264,6 +1416,63 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto row = size_t(action - fit_first_row);
         fit.press = RigFitPress{spatial_workspace_source_locked(), pointer_owner, row,
                                size_t(fit.rows[row].object), fit.settings};
+      }
+      break;
+    }
+    case Page::Files: {
+      auto &files = view->files;
+      const auto mode = files.mode;
+      const bool owns_browser = owns_spatial_import_locked(*view);
+      if (files.importing) {
+        if (const auto work = files.work.lock(); work && work == asset_work_.load()) {
+          if (action == files_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+          if (action == files_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        }
+      } else if (action == files_back_hit) {
+        if (mode == FileMode::Options && owns_browser) {
+          files.mode = FileMode::Import;
+          files.page = import_view_->selected / asset_source_page_size;
+        } else {
+          view->page = Page::Functions;
+          if (owns_browser) import_command_locked(SpatialCommand::ImportCancel);
+        }
+      } else if (action == files_import_hit || action == files_export_hit) {
+        const auto next = action == files_import_hit ? FileMode::Import : FileMode::Export;
+        if (mode == next) break;
+        files.mode = next;
+        files.page = (next == FileMode::Export ? files.format : owns_browser ? import_view_->selected : 0) /
+            asset_source_page_size;
+        if (next == FileMode::Import && !owns_browser) browse_import_locked({}, true);
+      } else if (action == files_previous_hit) --files.page;
+      else if (action == files_next_hit) ++files.page;
+      else if (action == files_apply_hit && files.can_apply) {
+        if (mode == FileMode::Export) files.export_work = file_locked(true, file_exports[files.format].format);
+        else if (owns_browser && mode == FileMode::Options) parameter = VrParameter::ImportUnitScale;
+        else if (owns_browser && import_command_enabled_locked(SpatialCommand::ImportOpen)) {
+          const auto &browser = *import_view_;
+          files.page = 0;
+          browse_import_locked(browser.directory / browser.entries[browser.selected].name, true);
+        } else if (owns_browser) {
+          import_command_locked(SpatialCommand::ImportApply);
+          files.work = asset_work_.load();
+        }
+      } else if (slot < files.controls.size() && files.controls[slot].enabled) {
+        if (mode == FileMode::Export) {
+          if (slot == 0) command = SpatialCommand::Save;
+          else if (const auto work = files.export_work.lock(); work && work->cancel()) state_.message = "Cancelling export";
+        } else if (owns_browser && mode == FileMode::Options) import_command_locked(import_options[slot]);
+        else if (owns_browser && slot == 2) {
+          files.mode = FileMode::Options;
+          files.page = 0;
+        } else if (owns_browser) {
+          const auto directory = slot == 0 ? import_view_->directory.parent_path() : import_view_->directory;
+          files.page = 0;
+          browse_import_locked(directory, true);
+        }
+      } else if (action >= files_first_row && size_t(action - files_first_row) < files.count) {
+        const auto row = size_t(action - files_first_row);
+        files.press = FilePress{spatial_workspace_source_locked(), files.request, pointer_owner, row,
+                               size_t(files.rows[row].object), mode};
       }
       break;
     }
@@ -1416,7 +1625,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       Resume return_to{std::make_shared<const View>(*view), spatial_workspace_source_locked(),
                        scene_.active().id, state_.active_texture_set, pointer_owner, *parameter, {}};
       state_.panel = view->panel;
-      close_spatial_workspace_locked();
+      close_spatial_workspace_locked(*parameter == VrParameter::ImportUnitScale && owns_spatial_import_locked(*view));
       control_event_locked({VrControlEventType::Begin, *parameter});
       input_.resume_control(*parameter, uint32_t(pointer_owner + 1));
       if (control_before_) {

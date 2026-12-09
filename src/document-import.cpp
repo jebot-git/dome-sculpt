@@ -12,9 +12,15 @@ void Document::configure_import(ImportSettings settings) {
   Transaction transaction(*this);
   import_settings_=settings;if(view)import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }
-void Document::browse_import_locked(const std::filesystem::path &path) {
+void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
   if(stopping_.load())throw std::logic_error("Document is stopping");
   if(control_before_ || state_.cut || state_.retopology)throw std::logic_error("Finish the current editor before browsing models");
+  if(path.empty()) {
+    if(import_view_)path=import_view_->directory;
+    else if(!path_.empty())path=path_.parent_path();
+    else if(const char *home=std::getenv("HOME"))path=home;
+    else path=".";
+  }
   auto view=std::make_shared<ImportView>();view->directory=path;view->settings=import_view_?import_view_->settings:import_settings_;
   view->busy=true;
   FileJob job{};job.path=path;job.generation=state_.generation;job.discover_import=true;
@@ -28,19 +34,14 @@ void Document::browse_import_locked(const std::filesystem::path &path) {
   files_.push_back(std::move(job));
   try {
     import_source_={state_.generation,state_.revision,scene_.active().id,state_.edit_authority};
+    if(mounted)state_.workspace->files.request=view->request;
     import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
   }catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
 }
 void Document::open_import_browser(std::filesystem::path path) {
   std::lock_guard lock(model_mutex_);
-  if(path.empty()) {
-    if(import_view_)path=import_view_->directory;
-    else if(!path_.empty())path=path_.parent_path();
-    else if(const char *home=std::getenv("HOME"))path=home;
-    else path=".";
-  }
-  browse_import_locked(path);
+  browse_import_locked(std::move(path));
 }
 void Document::discover_import_file(const FileJob &job) {
   auto cancelled=[&]{return stopping_.load() || import_request_.load()!=job.import_request;};
@@ -78,8 +79,7 @@ void Document::import_command_locked(SpatialCommand c) {
     transaction.invalidate_import();publish_locked(false,false);transaction.commit(false);return;
   }
   if(c==SpatialCommand::ImportBrowse){
-    std::filesystem::path path=import_view_?import_view_->directory:!path_.empty()?path_.parent_path():std::getenv("HOME")?std::getenv("HOME"):".";
-    browse_import_locked(path);return;
+    browse_import_locked();return;
   }
   if(c==SpatialCommand::ImportOpen){browse_import_locked(import_view_->directory/import_view_->entries[import_view_->selected].name);return;}
   if(c==SpatialCommand::ImportParent){browse_import_locked(import_view_->directory.parent_path());return;}
