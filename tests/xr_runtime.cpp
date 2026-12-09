@@ -1947,7 +1947,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 40 || frame == 43)) ||
         (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
-        (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
+        (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
                                    frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||

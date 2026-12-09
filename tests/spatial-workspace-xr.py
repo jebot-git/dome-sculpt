@@ -831,6 +831,23 @@ for eye in ('0', '1'):
         assert images['47'][eye]['hash'] != images['51'][eye]['hash'], 'End isolation must update the panel'
         assert images['54'][eye]['hash'] == images['60'][eye]['hash'] != images['57'][eye]['hash']
 
+        header, size, maximum, rgb = (output / f'runtime.json.tools-13-{eye}.ppm').read_bytes().split(b'\n', 3)
+        assert header == b'P6' and maximum == b'255'
+        width, height = map(int, size.split())
+        pixels_per_metre = width * .5 / (.69 * math.tan(.6))
+        y = round(height * .5 - (-.08 + (.5 - .5595) * .402) * pixels_per_metre)
+
+        def marked(u):
+            x = round(width * .5 + ((.182 if eye == '0' else .118) + (u - .5) * .402) * pixels_per_metre)
+            for row in range(y - 3, y + 4):
+                offset = 3 * (row * width + x)
+                red, green, blue = rgb[offset:offset + 3]
+                if red < 150 and green > 130 and blue > 220:
+                    return True
+            return False
+
+        assert marked(.04) and not marked(.12), 'The unselected node row has its own focus marker'
+
         def panel_a_brightness(frame):
             header, size, maximum, rgb = (output / f'runtime.json.tools-{frame}-{eye}.ppm').read_bytes().split(b'\n', 3)
             assert header == b'P6' and maximum == b'255'

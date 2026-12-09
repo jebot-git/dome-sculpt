@@ -559,6 +559,15 @@ void Document::update_spatial_selection_locked() {
     local_rows = object_hierarchy(scene_, state_.selected_objects, state_.collapsed_groups);
   const auto &rows = state_.hierarchy_open ? state_.hierarchy : local_rows;
   tray.pages = std::max(size_t(1), (rows.size() + selection_page_size - 1) / selection_page_size);
+  if (tray.revealed_node && tray.revealed_node->source != spatial_workspace_source_locked())
+    tray.revealed_node.reset();
+  if (std::exchange(tray.reveal_pending, false) && tray.revealed_node) {
+    const auto key = tray.revealed_node->key;
+    const auto row = std::ranges::find_if(rows, [&](const auto &row) {
+      return NodeKey{row.id, row.group} == key;
+    });
+    if (row != rows.end()) tray.page = size_t(row - rows.begin()) / selection_page_size;
+  }
   tray.page = std::min(tray.page, tray.pages - 1);
   const auto first = tray.page * selection_page_size;
   tray.count = std::min(selection_page_size, rows.size() - first);
@@ -2571,6 +2580,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (id == press.target.id && (id || !press.toggle)) {
           const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
           select_objects_locked(id ? std::span{&id, 1} : std::span<const uint64_t>{}, mode);
+          tray.revealed_node.reset();
           tray.node_target.reset();
           if (!state_.selected_objects.empty())
             tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(), {scene_.active().id, false}};
@@ -2601,6 +2611,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
             const bool removing = press.toggle && tray.rows[at].selected;
             if (press.target.group) select_group_locked(press.target.id, mode);
             else select_objects_locked(std::span{&press.target.id, 1}, mode);
+            tray.revealed_node.reset();
             tray.node_target.reset();
             if (!removing || !state_.selected_objects.empty())
               tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(),
@@ -3025,6 +3036,17 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       const auto target = std::exchange(view->selection_tray.node_target, std::nullopt);
       if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
       else if (target && !state_.selected_objects.empty()) focus_spatial_graph_node_locked({scene_.active().id, false});
+    }
+    if (Page(action) == Page::Selection && view->page != Page::Selection) {
+      view->selection_tray.revealed_node.reset();
+      if (object_nodes_page(view->page))
+        reveal_spatial_selection_node_locked({view->object_nodes.object, false});
+      else if (view->page == Page::Nodes) {
+        if (view->graph.selecting && !state_.selected_objects.empty())
+          reveal_spatial_selection_node_locked({scene_.active().id, false});
+        else if (!view->graph.selecting && view->graph.selected)
+          reveal_spatial_selection_node_locked(*view->graph.selected);
+      }
     }
     if (view->page == Page::Selection) state_.selection_hover = {};
     view->page = Page(action);
@@ -3477,8 +3499,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       else if (slot == SelectGhost) command = SpatialCommand::SelectionFocus;
       else if (slot == SelectFloating) command = SpatialCommand::ObjectHierarchy;
       else if (slot == SelectMulti) tray.multi = !tray.multi;
-      else if (slot == SelectVisible) select_visible_objects_locked();
-      else if (slot == SelectClear) select_objects_locked({}, ObjectSelection::Replace);
+      else if (slot == SelectVisible || slot == SelectClear) {
+        tray.revealed_node.reset();
+        tray.node_target.reset();
+        if (slot == SelectVisible) {
+          select_visible_objects_locked();
+          if (!state_.selected_objects.empty())
+            tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(), {scene_.active().id, false}};
+        } else select_objects_locked({}, ObjectSelection::Replace);
+      }
       else if (slot == SelectIsolate)
         tray.press = SelectionPress{spatial_workspace_source_locked(),
             {tray.isolated ? tray.isolated : scene_.active().id, false}, pointer_owner, action, false};

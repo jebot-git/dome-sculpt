@@ -4514,6 +4514,33 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  check(!view().selection_tray.rows[row({left, true})].expanded && selected() == std::vector<uint64_t>{first} &&
        doc.frame().state->collapsed_groups == std::vector<uint64_t>{left},
        "A disclosure click changes shared expansion without changing membership");
+ const auto focus_card = [&](NodeKey key) {
+   const auto graph = view().graph;
+   const auto node = std::ranges::find(graph.nodes, key, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected a visible graph card");
+   click(node_tile(graph, *node));
+ };
+ click(tab(size_t(Page::Nodes)));
+ focus_card({reserve, false});
+ const auto before_reveal = doc.copy_scene().encode();
+ click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.revealed_node && view().selection_tray.revealed_node->key == NodeKey{reserve, false} &&
+       view().selection_tray.rows[row({left, true})].expanded &&
+       !view().selection_tray.rows[row({reserve, false})].visible &&
+       !view().selection_tray.rows[row({reserve, false})].selected && selected() == std::vector<uint64_t>{first} &&
+       doc.copy_scene().encode() == before_reveal && !doc.frame().state->can_undo,
+       "Selection expands the hidden node's branch without changing native selection or adding an edit");
+ click(tab(size_t(Page::Nodes)));
+ check(view().graph.selected == NodeKey{reserve, false} && !view().graph.editable,
+       "A round trip preserves the original read-only graph card");
+ focus_card({reference, false});
+ click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.page == 1 && view().selection_tray.revealed_node &&
+       view().selection_tray.revealed_node->key == NodeKey{reference, false} &&
+       view().selection_tray.rows[row({reference, false})].locked && selected() == std::vector<uint64_t>{first},
+       "Selection jumps to the focused locked node's page without giving it edit authority");
+ click(selection_page_tile(false));
+ click(selection_disclosure_tile(row({left, true})));
  click(item({left, true}));
  check(selected() == std::vector<uint64_t>{first, reserve} && doc.frame().state->active_object == first &&
        view().selection_tray.rows[row({left, true})].selected,
@@ -4657,8 +4684,12 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  click(selection_control(SelectClear));
  check(selected().empty() && info(doc, first).ghost && info(doc, second).ghost,
        "Clear selection preserves the ghosting preference and keeps the tray open");
+ check(!view().selection_tray.revealed_node, "A new scene selection clears the old graph focus marker");
  click(selection_control(SelectGhost));
  check(!doc.frame().state->selection_focus && !info(doc, first).ghost, "The ghosting control stays in the mounted tray");
+ if (view().selection_tray.page) click(selection_page_tile(false));
+ if (view().selection_tray.rows[row({left, true})].expanded)
+   click(selection_disclosure_tile(row({left, true})));
  click(selection_control(SelectFloating));
  check(!doc.frame().state->workspace && doc.frame().state->hierarchy_open &&
        !doc.frame().state->hierarchy.front().expanded, "The floating hierarchy uses the same collapsed groups");

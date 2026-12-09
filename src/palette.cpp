@@ -960,6 +960,10 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(selection_disclosure_tile(i), row.expanded ? "-" : "+", pointed(selection_first_disclosure + int(i)));
         const auto box = selection_row_tile(i, row.group);
         tile(box, "", row.selected || pointed(selection_first_row + int(i)));
+        const bool revealed = tray.revealed_node && tray.revealed_node->key == NodeKey{row.id, row.group};
+        if (revealed)
+          rect(int((box.x + .006f) * width_), int((box.y + .006f) * height_), 5*unit_,
+               int((box.height - .012f) * height_), accent);
         const int baseline = int((box.y + box.height * .5f) * height_) + pixels_ / 3;
         const int left = int(.17f * width_) + int(std::min(row.depth, 12u)) * 18 * unit_;
         const int room = int(.72f * width_) - left;
@@ -972,6 +976,7 @@ void SpatialPalette::raster(const EditorState &s) {
         else if (row.locked) status = "Locked";
         else if (row.id == tray.isolated) status = "Isolated";
         else if (row.active) status = "Active";
+        if (revealed && status.empty()) status = "Node focus";
         text(int(.84f * width_), baseline, status, fg, int(.228f * width_));
       }
       auto summary = std::to_string(s.selected_objects.size()) + " selected";
@@ -2136,6 +2141,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(tray.multi) + std::to_string(tray.can_select_visible) + std::to_string(tray.can_clear) + ":" +
           std::to_string(tray.isolated) + ":" + std::to_string(tray.can_toggle_isolation) + ":" +
           std::to_string(tray.press ? tray.press->hit.value_or(-1) : -1);
+      if (tray.revealed_node)
+        signature += ":revealed:" + std::to_string(tray.revealed_node->key.id) + ":" +
+            std::to_string(tray.revealed_node->key.group);
       for (size_t i = 0; i < tray.count; ++i) {
         const auto &row = tray.rows[i];
         signature += ":" + std::to_string(row.id) + ":" + std::to_string(row.depth) + ":" +

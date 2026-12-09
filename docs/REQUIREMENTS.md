@@ -31,6 +31,10 @@ The native worker preserves the scene on cancel. **Save when ready** writes
 the accepted removal in queue order. Undo restores the removed objects and
 prior selection.
 [Mounted Delete evidence](validation/spatial-node-delete-20261210.json)
+Selection reveals the focused graph node on its hierarchy page, expands
+its ancestors, and marks the row while preserving native selection and
+edit authority.
+[Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

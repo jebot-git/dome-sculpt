@@ -286,6 +286,16 @@ void Document::focus_spatial_graph_node_locked(NodeKey key) {
   graph.notice.clear();
 }
 
+void Document::reveal_spatial_selection_node_locked(NodeKey key) {
+  if (!key.id || !exists(scene_, key)) return;
+  for (auto parent = parent_of(scene_, key); parent; parent = scene_.group(parent).parent)
+    std::erase(state_.collapsed_groups, parent);
+  auto &tray = state_.workspace->selection_tray;
+  tray.node_target.reset();
+  tray.revealed_node = SelectionTray::NodeTarget{spatial_workspace_source_locked(), key};
+  tray.reveal_pending = true;
+}
+
 void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous, bool keep_functions_latches) {
   const auto &active = scene_.active();
   const bool cut = draft.kind == Draft::Cut;

@@ -561,9 +561,10 @@ struct SelectionTray {
   };
   std::array<ObjectHierarchyRow, selection_page_size> rows;
   std::optional<SelectionPress> press;
-  std::optional<NodeTarget> node_target;
+  std::optional<NodeTarget> node_target, revealed_node;
   size_t count = 0, page = 0, pages = 1;
   uint64_t isolated = 0;
+  bool reveal_pending = false;
   bool multi = false, can_select_visible = false, can_clear = false, can_toggle_isolation = false;
 };
 

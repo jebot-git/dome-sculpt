@@ -1,0 +1,44 @@
+{
+  "date": "2026-12-10",
+  "baseline": "5b5b58b40afe6b0bb8fd8d5c52f08c0c1e45299e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c901a93ea862a1187bd3831b9f1dc861744e9dd15504643d490dc112c7b110bb",
+  "synthetic_runtime_sha256": "597c1077c005d632d1ee5d3aedfd581e3dee5455f31f40f7a6ffb07d45f41289",
+  "arc_a770_release": {
+    "selected_ctest_passed": 59,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-selection-drawer": 46,
+    "coverage": "Nodes reveals a hidden mesh in its collapsed group. Returning to Nodes keeps that original read-only card. Revealing the locked reference jumps to the correct hierarchy page while leaving the active mesh and selected set unchanged. Picking and isolation still use the native selection model. The complete workflow preserves the scene archive and adds no history entry."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 46,
+    "instrumented_sources": ["src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The run reported no matches."
+  },
+  "openxr": {
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "archive_comparison": "Both workflows produced the expected archives byte for byte on both GPUs.",
+    "spatial-selection-drawer-openxr": {
+      "frames_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_image_cycles_per_device": 142,
+      "coverage": "Both eye buffers show the distinct accent marker on the focused, unselected mesh row. Selecting rows and picking a mesh past the tray still work. The workflow retains isolation, ghosting, and exact Undo, Redo and Save.",
+      "expected_saved_sha256": "56dad60c9480687c1a914724e6a4f7476e1f34adf7f6a148b9adcc6bd5316b43"
+    },
+    "spatial-project-tray-openxr": {
+      "frames_per_device": 210,
+      "stereo_submissions_per_device": 179,
+      "balanced_image_cycles_per_device": 358,
+      "coverage": "The continuous project workflow retains native selection and the accepted node placements after opening, creating, editing and saving projects.",
+      "expected_saved_sha256": "fd219b34a2e64469ffbda860a08ec461b6e4d95e075891f4d38c9c711931fcb9"
+    },
+    "baseline_countercheck": "The previous Release with the same synthetic input on UHD 770 has no accent marker on the unselected mesh row. Its saved project still matches the expected archive, so the visual assertion specifically distinguishes the new navigation."
+  },
+  "remaining_validation": "Verify reach, readability, selection feedback and controller tracking in the headset."
+}

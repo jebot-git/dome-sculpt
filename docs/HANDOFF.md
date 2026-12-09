@@ -60,6 +60,15 @@ individual controls. Locked objects remain available for inspection. Use
 **Select objects** in Nodes to enable edits across the selected set. If the
 selection changes before Nodes opens, the handoff follows the current active
 mesh.
+From Nodes or an object's Layers, Materials, Shape keys, or Rig joints, open
+**Selection** to reveal the inspected row on its hierarchy page. Only the
+row's ancestors expand, using the same expansion state as the floating
+hierarchy. An accent bar marks the revealed row while viewport membership,
+the active mesh, and edit permissions stay as they were. Returning to Nodes
+without picking a different row keeps the graph's inspection target. When
+Nodes is in multi-object selection mode, Selection reveals the active member.
+[Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
+
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json) · [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
