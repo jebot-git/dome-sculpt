@@ -1006,6 +1006,8 @@ private:
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);
+  void begin_spatial_node_drag_locked(size_t pointer);
+  void spatial_node_drag_locked(const SpatialFrame &);
   std::array<uint64_t, 4> spatial_workspace_source_locked() const;
   bool can_edit_spatial_node_locked(spatial_workspace::NodeKey) const;
   void configure_selection_locked(bool);

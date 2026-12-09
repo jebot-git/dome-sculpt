@@ -41,10 +41,24 @@ CanvasTransform &local(Scene &scene, NodeKey key) {
   return key.group ? scene.group(key.id).transform : scene.object(key.id).transform;
 }
 
+auto &affine_edit(Scene &scene, NodeKey key) {
+  return key.group ? scene.group(key.id).affine_edit : scene.object(key.id).affine_edit;
+}
+
+bool valid_grip(const SpatialHand &hand) {
+  return hand.kind == DeviceKind::Controller && hand.tracked.valid && ob::finite(hand.tracked.grip);
+}
+
+ob::Vec3 vector(AffineVector p) {
+  return {float(p[0]), float(p[1]), float(p[2])};
+}
+
+constexpr std::array transform_edits{Edit::Move, Edit::Rotate, Edit::Scale};
+
 void reparent(Scene &scene, NodeKey key, uint64_t parent) {
   auto old_path = scene.group_path(parent_of(scene, key));
   auto new_path = scene.group_path(parent);
-  auto &edit = key.group ? scene.group(key.id).affine_edit : scene.object(key.id).affine_edit;
+  auto &edit = affine_edit(scene, key);
   auto &transform = local(scene, key);
   const auto affine_group = [](const auto &group) { return bool(group.affine_edit); };
   if (edit || std::ranges::any_of(old_path, affine_group) || std::ranges::any_of(new_path, affine_group)) {
@@ -125,6 +139,23 @@ void Document::update_spatial_nodes_locked() {
     graph.transform = {};
     graph.affine = false;
   }
+  if (graph.drag && (graph.drag->source != source || !graph.editable)) {
+    graph.drag.reset();
+    graph.notice = "Scene changed. Start the transform again.";
+  }
+  if (graph.drag && graph.drag->moved) {
+    const auto &drag = *graph.drag;
+    graph.transform = drag.preview;
+    const auto matrix = affine_similarity(drag.delta);
+    // The existing GPU draw packets take these immutable placement overrides.
+    // The authored scene and the geometry worker still use their accepted pose.
+    for (size_t i = 0; i < state_.objects.size(); ++i) {
+      if (!drag.objects.test(i)) continue;
+      auto &display = state_.objects[i];
+      if (display.affine_world) display.affine_world = matrix * *display.affine_world;
+      else display.world_transform = ob::compose(drag.delta, display.world_transform);
+    }
+  }
   graph.nodes.clear();
   graph.nodes.reserve(graph_page_size + 1);
   graph.nodes.push_back({{}, 0, "Scene root"});
@@ -204,6 +235,10 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     return;
   }
   if (graph.link) return;
+  if (action == DragTransform) {
+    begin_spatial_node_drag_locked(pointer);
+    return;
+  }
   const auto key = *graph.selected;
   Scene draft = scene_;
   auto &transform = local(draft, key);
@@ -232,8 +267,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   try {
     auto before = std::exchange(scene_, std::move(draft));
-    constexpr std::array edits{Edit::Move, Edit::Rotate, Edit::Scale};
-    scene_changed_locked(std::move(before), edits[size_t(graph.transform_mode)]);
+    scene_changed_locked(std::move(before), transform_edits[size_t(graph.transform_mode)]);
   } catch (const std::invalid_argument &) {
     state_.workspace->graph.notice = "The transform would exceed the placement limits.";
   }
@@ -261,5 +295,124 @@ void Document::spatial_node_move_locked(const SpatialFrame &frame, const std::op
   record_locked({.before = transaction.before(), .after = scene_, .kind = Edit::Arrange});
   publish_locked(false, false);
   transaction.commit();
+}
+
+void Document::begin_spatial_node_drag_locked(size_t pointer) {
+  auto &graph = state_.workspace->graph;
+  const auto &hand = state_.hands[pointer];
+  const auto &other = state_.hands[1 - pointer];
+  if (!valid_grip(hand)) return;
+  const auto key = *graph.selected;
+  NodeTransformDrag drag{};
+  drag.source = spatial_workspace_source_locked();
+  drag.key = key;
+  drag.pointer = pointer;
+  drag.mode = graph.transform_mode;
+  drag.grip = hand.tracked.grip;
+  drag.start = drag.preview = local(scene_, key);
+  if (drag.mode == TransformMode::Scale) {
+    const auto separation = ob::length(hand.tracked.grip.position - other.tracked.grip.position);
+    if (!valid_grip(other) || !std::isfinite(separation) || separation < .06f) {
+      graph.notice = "Move both tracked controllers apart to scale.";
+      return;
+    }
+    drag.separation = separation;
+  }
+  const auto path = scene_.group_path(parent_of(scene_, key));
+  const auto &edit = affine_edit(scene_, key);
+  const bool affine = edit || std::ranges::any_of(path, [](const auto &group) { return bool(group.affine_edit); });
+  CanvasTransform simple;
+  for (const auto &group : path) {
+    drag.parent = drag.parent * group_local_matrix(group);
+    if (!affine) simple = ob::compose(simple, group.transform);
+  }
+  if (!affine) drag.parent_rotation = simple.orientation;
+  const auto prefix = edit ? drag.parent * edit->matrix() : drag.parent;
+  drag.local_from_model = prefix.inverse();
+  drag.pivot = vector(prefix.point({drag.start.position.x, drag.start.position.y, drag.start.position.z}));
+  for (size_t i = 0; i < scene_.objects().size(); ++i) {
+    const auto &object = scene_.objects()[i];
+    drag.objects.set(i, key.group ? descends_from(scene_, object.group, key.id) : object.id == key.id);
+  }
+  graph.drag = std::move(drag);
+}
+
+void Document::spatial_node_drag_locked(const SpatialFrame &frame) {
+  auto &graph = state_.workspace->graph;
+  auto &drag = *graph.drag;
+  const auto &hand = frame.hands[drag.pointer];
+  const auto &other = frame.hands[1 - drag.pointer];
+  if (!valid_grip(hand) || !std::isfinite(hand.tracked.trigger) ||
+      (drag.mode == TransformMode::Scale && !valid_grip(other)) ||
+      drag.source != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(drag.key)) {
+    graph.drag.reset();
+    graph.notice = "Node transform cancelled.";
+    return;
+  }
+  drag.preview = drag.start;
+  drag.delta = {};
+  drag.moved = false;
+  const auto canvas_inverse = ob::conjugate(state_.canvas.orientation);
+  switch (drag.mode) {
+  case TransformMode::Move: {
+    const auto motion = hand.tracked.grip.position - drag.grip.position;
+    if (ob::length(motion) < .001f) break;
+    drag.moved = true;
+    drag.delta.position = ob::rotate(canvas_inverse, motion) * (1.f / state_.canvas.scale);
+    const auto &p = drag.delta.position;
+    drag.preview.position = drag.start.position + vector(drag.local_from_model.direction({p.x, p.y, p.z}));
+    break;
+  }
+  case TransformMode::Rotate: {
+    const auto turn = ob::multiply(hand.tracked.grip.orientation, ob::conjugate(drag.grip.orientation));
+    if (ob::length({turn.x, turn.y, turn.z}) < .00436f) break;
+    drag.moved = true;
+    drag.delta.orientation = ob::multiply(ob::multiply(canvas_inverse, turn), state_.canvas.orientation);
+    drag.delta.position = drag.pivot - ob::rotate(drag.delta.orientation, drag.pivot);
+    if (drag.parent_rotation) {
+      const auto inv = ob::conjugate(*drag.parent_rotation);
+      const auto local_turn = ob::multiply(ob::multiply(inv, drag.delta.orientation), *drag.parent_rotation);
+      drag.preview.orientation = ob::multiply(local_turn, drag.start.orientation);
+    }
+    break;
+  }
+  case TransformMode::Scale: {
+    const auto distance = ob::length(hand.tracked.grip.position - other.tracked.grip.position);
+    const auto factor = distance / drag.separation;
+    if (!std::isfinite(factor)) {
+      graph.drag.reset();
+      graph.notice = "Node transform cancelled.";
+      return;
+    }
+    if (std::abs(factor - 1) < .005f) break;
+    drag.preview.scale = std::clamp(drag.start.scale * factor, .001f, 100.f);
+    drag.moved = drag.preview.scale != drag.start.scale;
+    drag.delta.scale = drag.preview.scale / drag.start.scale;
+    drag.delta.position = drag.pivot - drag.pivot * drag.delta.scale;
+    break;
+  }
+  }
+  try {
+    validate_transform(drag.preview);
+    if (!ob::finite(drag.delta)) throw std::invalid_argument("Invalid tracking transform");
+    if (hand.tracked.trigger > .25f) return;
+    const auto finished = drag;
+    graph.drag.reset();
+    if (!finished.moved) return;
+    Scene draft = scene_;
+    local(draft, finished.key) = finished.preview;
+    if (finished.mode == TransformMode::Rotate && !finished.parent_rotation) {
+      // Conjugate the rigid gesture into the native affine placement. A
+      // world rotation of a sheared frame is not a parent-local TRS.
+      auto &edit = affine_edit(draft, finished.key);
+      const auto matrix = finished.parent.inverse() * affine_similarity(finished.delta) * finished.parent;
+      edit = std::make_shared<const NativeAffineEdit>(edit ? matrix * edit->matrix() : matrix);
+    }
+    auto before = std::exchange(scene_, std::move(draft));
+    scene_changed_locked(std::move(before), transform_edits[size_t(finished.mode)]);
+  } catch (const std::invalid_argument &) {
+    state_.workspace->graph.drag.reset();
+    state_.workspace->graph.notice = "The transform would exceed the placement limits.";
+  }
 }
 }

@@ -599,6 +599,179 @@ void history_tray(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == after_eviction, "Redo after eviction restores the exact final scene");
 }
 
+void node_drags(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ Document doc;
+ const auto original = node_scene();
+ const auto body = original.active().id;
+ const auto group = original.groups().front().id;
+ const auto reference = original.objects()[2].id;
+ doc.replace(original);
+ check(doc.wait_mesh(), "The accepted scene is ready before direct node manipulation");
+ Controller input(doc);
+ const auto pose = [&](float left, float right) {
+   input.f.hands[0].tracked.grip = {{left, 1.4f, -.5f}, {}, 1};
+   input.f.hands[1].tracked.grip = {{right, 1.4f, -.5f}, {}, 1};
+ };
+ pose(-.2f, .2f);
+ const auto aim = [&](Tile box) {
+   const auto state = doc.frame().state;
+   const auto &panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .35f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto enable = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   click(tab(4));
+ };
+ const auto select_node = [&](NodeKey key) {
+   const auto state = doc.frame().state;
+   const auto &graph = state->workspace->graph;
+   const auto selected = std::ranges::find(graph.nodes, key, &Node::key);
+   if (selected == graph.nodes.end()) throw std::runtime_error("Expected a visible node for direct manipulation");
+   click(node_tile(graph, *selected));
+ };
+ const auto begin = [&] {
+   aim(graph_control(DragTransform));
+   input.f.hands[1].tracked.trigger = 1; input.send();
+ };
+ const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ const auto matrix_close = [](const AffineTransform &a, const AffineTransform &b) {
+   for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > 2e-6) return false;
+   return true;
+ };
+ const auto displayed = [&](uint64_t id) {
+   const auto state = doc.frame().state;
+   const auto object = std::ranges::find(state->objects, id, &ObjectInfo::id);
+   if (object == state->objects.end()) throw std::runtime_error("Expected object placement in the draw snapshot");
+   return object->affine_world ? *object->affine_world : affine_similarity(object->world_transform);
+ };
+ const auto about = [](ob::Vec3 pivot, ob::Quat turn, float scale = 1.f) {
+   return affine_similarity({pivot - ob::rotate(turn, pivot * scale), turn, scale});
+ };
+ const auto pivot_of = [](const AffineTransform &matrix) {
+   const auto point = matrix.point({});
+   return ob::Vec3{float(point[0]), float(point[1]), float(point[2])};
+ };
+
+ enable();
+ const auto before_drag = doc.frame();
+ begin(); release();
+ check(doc.frame().state->revision == before_drag.state->revision && !doc.frame().state->can_undo,
+       "A press and release without controller motion creates no edit");
+ const ob::Vec3 motion{.12f, .05f, -.06f};
+ begin();
+ input.f.hands[1].tracked.grip.position = input.f.hands[1].tracked.grip.position + motion;
+ input.send();
+ const auto moved_world = affine_similarity({motion, {}, 1}) * original.world_matrix(body);
+ check(doc.frame().state->workspace->graph.drag && matrix_close(displayed(body), moved_world) &&
+       doc.frame().surface == before_drag.surface && doc.frame().state->revision == before_drag.state->revision,
+       "Tracked motion previews world translation through the existing draw snapshot");
+ check(matrix_close(displayed(reference), original.world_matrix(reference)), "The unrelated locked object stays in place");
+ const auto staged_save = directory / "during-drag.dsculpt";
+ doc.save_async(staged_save).get();
+ check(Scene::load(staged_save).encode() == original.encode(), "Ordered Save during a drag writes the accepted scene exactly");
+ release();
+ const auto moved = doc.copy_scene();
+ check(doc.wait_mesh() && matrix_close(moved.world_matrix(body), moved_world) &&
+       doc.frame().state->revision == before_drag.state->revision + 1,
+       "Releasing applies one translation through the rotated and scaled parent");
+
+ click(graph_control(RotateMode));
+ begin();
+ const ob::Quat turn{0, .25881905f, 0, .96592583f};
+ input.f.hands[1].tracked.grip.orientation = turn;
+ input.send();
+ const auto rotated_world = about(pivot_of(moved_world), turn) * moved_world;
+ check(matrix_close(displayed(body), rotated_world) && doc.copy_scene().encode() == moved.encode(),
+       "Controller rotation previews a rigid turn about the node's origin");
+ release();
+ const auto rotated = doc.copy_scene();
+ check(matrix_close(rotated.world_matrix(body), rotated_world) &&
+       rotated.object(body).transform.scale == moved.object(body).transform.scale &&
+       ob::length(rotated.object(body).transform.position - moved.object(body).transform.position) == 0,
+       "Releasing rotation preserves the editable local translation and scale exactly");
+
+ pose(-.2f, .2f); input.send();
+ select_node({group, true});
+ click(graph_control(ScaleMode));
+ begin();
+ input.f.hands[0].tracked.grip.position.x = -.4f;
+ input.send();
+ const auto scale = about(rotated.group(group).transform.position, {}, 1.5f);
+ const auto hair = rotated.objects()[1].id;
+ check(matrix_close(displayed(body), scale * rotated.world_matrix(body)) &&
+       matrix_close(displayed(hair), scale * rotated.world_matrix(hair)) &&
+       matrix_close(displayed(reference), rotated.world_matrix(reference)),
+       "Two-controller scaling previews all descendants and leaves other branches unchanged");
+ release();
+ const auto scaled = doc.copy_scene();
+ check(matrix_close(scaled.world_matrix(body), scale * rotated.world_matrix(body)) &&
+       std::abs(scaled.group(group).transform.scale - rotated.group(group).transform.scale * 1.5f) < 1e-6f &&
+       scaled.object(body).painted->encode() == original.object(body).painted->encode(),
+       "Group scaling commits one hierarchy edit with exact retained paint");
+ const auto finished = directory / "direct-transforms.dsculpt";
+ doc.save_async(finished).get();
+ check(Scene::load(finished).encode() == scaled.encode(), "Cold Open preserves the accepted controller transforms");
+
+ click(tab(3));
+ for (int step = 0; step < 3; ++step) click(history_node(0));
+ check(doc.copy_scene().encode() == original.encode(), "Three history steps undo all three controller transforms exactly");
+ for (int step = 0; step < 3; ++step) click(history_node(2));
+ check(doc.copy_scene().encode() == scaled.encode(), "Three history steps redo the exact accepted result");
+ click(tab(4)); click(graph_control(MoveMode));
+ begin();
+ input.f.hands[1].tracked.grip.position.x += .05f; input.send();
+ input.f.hands[1].tracked.valid = false; input.send(); release();
+ check(doc.copy_scene().encode() == scaled.encode() && matrix_close(displayed(body), scaled.world_matrix(body)),
+       "Pointer tracking loss removes the preview and preserves the accepted scene");
+ input.f.hands[1].tracked.valid = true; input.send();
+ begin(); input.f.hands[1].tracked.grip.position.x += .05f; input.send();
+ doc.object_visibility(reference, false);
+ release();
+ check(!doc.copy_scene().object(reference).visible &&
+       matrix_close(doc.copy_scene().world_matrix(body), scaled.world_matrix(body)) &&
+       matrix_close(displayed(body), scaled.world_matrix(body)),
+       "A newer authority cancels the draft without overwriting the newer scene");
+ check(doc.undo() && doc.copy_scene().encode() == scaled.encode(),
+       "Only the intervening visibility edit entered history");
+ begin(); input.f.hands[1].tracked.grip.position.x += .05f; input.send();
+ doc.rebase_space(CanvasTransform{}); release();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == scaled.encode(),
+       "A reference-space change cancels a held transform");
+ input.send(); enable();
+ select_node({reference, false});
+ begin();
+ check(!doc.frame().state->workspace->graph.drag, "Locked nodes cannot acquire the transform gesture");
+ release();
+
+ auto affine = original;
+ affine.active().affine_edit = std::make_shared<const NativeAffineEdit>(
+     AffineTransform(std::array<double, 16>{-1, 0, 0, 0, .23, 1.3, 0, 0, .09, .12, .8, 0, .1, -.2, .15, 1}));
+ const auto affine_world = affine.world_matrix(body);
+ doc.replace(affine);
+ check(doc.wait_mesh(), "The reflected affine placement is ready");
+ pose(-.2f, .2f); input.send(); input.send();
+ enable(); click(graph_control(RotateMode)); begin();
+ input.f.hands[1].tracked.grip.orientation = turn; input.send();
+ const auto expected = about(pivot_of(affine_world), turn) * affine_world;
+ check(matrix_close(displayed(body), expected) && doc.copy_scene().encode() == affine.encode(),
+       "The exact shear and reflection follow the controller's rigid rotation in the preview");
+ release();
+ const auto turned_affine = doc.copy_scene();
+ check(matrix_close(turned_affine.world_matrix(body), expected) &&
+       turned_affine.world_matrix(body).orientation() == AffineOrientation::Reversing &&
+       turned_affine.active().painted->encode() == affine.active().painted->encode(),
+       "The committed affine placement retains the reflected shear and original paint");
+ check(doc.undo() && doc.copy_scene().encode() == affine.encode(), "The affine gesture undoes to the exact original prefix");
+ doc.finish_spatial();
+}
+
 void nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -792,6 +965,7 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-drags"){node_drags(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history"){history_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--topology-tools"){topology_trays(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--polygon-tools-fixture"){polygon_test::fixture().save(argv[2]);return 0;}

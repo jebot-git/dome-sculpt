@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "2945dbb01b90aafbb2124a1f6bc9f3399732cf2a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-node-drags",
+    "checks_passed": 22,
+    "coverage": "Tracked translation through a rotated and scaled parent and rotation about the node origin use the existing render snapshot. Two-controller scaling moves a group's descendants around its origin. Other branches and locked objects keep their accepted placement. The preview leaves the document revision and ordered Save unchanged. Release applies a single edit, native reopen restores the result, and Undo/Redo restores each endpoint. No motion, tracking loss, reference-space change and an intervening visibility edit leave no transform in history. A reflected shear preserves its exact affine behavior during world rotation and Undo restores its original prefix and paint.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 22 checks on the UHD 770 device configuration with document-nodes.cpp, document-workspace.cpp and object-selection.cpp instrumented."
+  },
+  "openxr": {
+    "test": "spatial-node-drags-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "eye_size": [1024, 1024],
+    "frames_ended": 54,
+    "stereo_submissions": 46,
+    "acquired_waited_released": 92,
+    "sampled_states_per_eye": 9,
+    "coverage": "Controller poses move and turn the active object and change the distance between hands to scale it. Each preview and applied pose has matching object pixel counts in both eyes. Independent archive checks verify the parent-relative translation and quaternion, 1.4× scale, exact paint, and matching tray and shutdown saves.",
+    "saved_project_sha256": "7767eb4df515859805fe927f09a79e294f3c81a0ab6daa03b5db907a1a8013e5"
+  },
+  "release_regressions_passed": [
+    "shared-document", "transaction-undo", "transaction-paint-undo", "transaction-sculpt-undo",
+    "transaction-history-jump", "object-selection", "spatial-workspace", "spatial-history",
+    "spatial-tool-trays", "spatial-topology-trays", "spatial-nodes", "spatial-node-drags",
+    "object-selection-openxr", "spatial-workspace-openxr", "spatial-nodes-openxr",
+    "spatial-node-drags-openxr", "spatial-sculpt-tools-openxr", "spatial-paint-tools-openxr",
+    "spatial-polygon-tools-openxr", "spatial-retopo-tools-openxr", "spatial-uv-tools-openxr"
+  ],
+  "remaining": "Physical controller and headset usability remain open."
+}

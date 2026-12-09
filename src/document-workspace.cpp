@@ -319,6 +319,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     target = tracked_controller(pointer) && pointer.tracked.aimValid
         ? panel_ray(view->panel, pointer.tracked.aim) : std::nullopt;
     view->hover[i] = target ? hit(*view, target->u, target->v) : -1;
+    if (view->graph.drag && view->hover[i] != close_hit) view->hover[i] = -1;
     if (!tracked_controller(pointer)) view->ready[i] = false;
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
@@ -333,6 +334,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto before = published_.load();
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
+  else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->history.press) {
     const auto pressed = *view->history.press;
     const auto &pointer = frame.hands[pressed.pointer];

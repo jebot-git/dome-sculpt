@@ -16,6 +16,7 @@ signal.pthread_sigmask(signal.SIG_SETMASK, [])
 app, runtime, helper, output = (Path(arg).resolve() for arg in sys.argv[1:5])
 mode = sys.argv[5] if len(sys.argv) > 5 else '1'
 nodes = mode == 'nodes'
+node_drags = mode == 'node-drags'
 sculpt_tools = mode == 'sculpt-tools'
 paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
@@ -35,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = config / 'source.dsculpt'
-    fixture = ('--node-fixture' if nodes else '--retopo-tools-fixture' if uv_tools
+    fixture = ('--node-fixture' if nodes or node_drags else '--retopo-tools-fixture' if uv_tools
                else f'--{mode}-fixture' if mode != '1' else '--fixture')
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
@@ -59,6 +60,22 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
         assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    elif node_drags:
+        inspect = lambda p: json.loads(subprocess.check_output([str(helper), '--inspect', str(p)], env=env))
+        original_scene = config / 'before.dsculpt'
+        original_scene.write_bytes(original)
+        before, after = (inspect(p)['objects'][0] for p in (original_scene, destination))
+        c, s = math.cos(math.pi / 6), math.sin(math.pi / 6)
+        world_delta = (.10, .03, .02)
+        local_delta = ((c * world_delta[0] + s * world_delta[1]) / 1.1,
+                       (-s * world_delta[0] + c * world_delta[1]) / 1.1,
+                       world_delta[2] / 1.1)
+        assert all(abs(n - (b + d)) < 1e-6 for n, b, d in
+                   zip(after['translation'], before['translation'], local_delta, strict=True))
+        half = math.sin(math.pi / 8)
+        expected = (s * half, c * half, 0, math.cos(math.pi / 8))
+        assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
+        assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
     elif uv_tools:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial, edited = (document['objects'][0] for document in (source, saved))
@@ -121,6 +138,7 @@ assert counters['invalid_views'] == 1 and counters['unexpected_view_count'] == 0
 assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['focused_frames'] <= frames, summary
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
+    'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
@@ -144,6 +162,14 @@ for eye in ('0', '1'):
         transformed, earlier, restored = (state['history_body'][str(frame)][eye] for frame in (48, 55, 59))
         assert all(image['pixels'] > 500 for image in (transformed, earlier, restored)), state['history_body']
         assert transformed == restored and earlier != transformed, (eye, state['history_body'])
+    if node_drags:
+        poses = state['node_drag_body']
+        before = poses['13'][eye]
+        for preview, applied in ((19, 22), (30, 33), (39, 41)):
+            moving, settled = (poses[str(frame)][eye] for frame in (preview, applied))
+            assert moving['pixels'] > 500 and settled['pixels'] > 500, (eye, poses)
+            assert moving != before and abs(moving['pixels'] - settled['pixels']) < 20, (eye, poses)
+            before = settled
     if retopo_tools:
         version, size, maximum, rgb = (output / f'runtime.json.tools-38-{eye}.ppm').read_bytes().split(b'\n', 3)
         assert version == b'P6' and size == b'1024 1024' and maximum == b'255'

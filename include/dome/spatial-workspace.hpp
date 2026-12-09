@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "affine.hpp"
 #include "input.hpp"
+#include <bitset>
 #include <limits>
 #include <variant>
 
@@ -36,11 +38,26 @@ struct NodeGesture {
   std::array<float, 2> start{}, offset{}, preview{};
 };
 
+struct NodeTransformDrag {
+  std::array<uint64_t, 4> source;
+  NodeKey key;
+  size_t pointer;
+  TransformMode mode;
+  CanvasTransform grip, start, preview, delta;
+  AffineTransform parent, local_from_model;
+  std::optional<ob::Quat> parent_rotation;
+  ob::Vec3 pivot;
+  float separation = 0;
+  std::bitset<256> objects; // Indices in the captured, ordered scene.
+  bool moved = false;
+};
+
 struct NodeGraph {
   std::vector<Node> nodes;
   size_t page = 0, pages = 1;
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
+  std::optional<NodeTransformDrag> drag;
   std::optional<std::array<uint64_t, 4>> link;
   std::string name, parent, notice;
   CanvasTransform transform;
@@ -132,12 +149,13 @@ inline constexpr Tile history_page_tile(bool newer) {
 }
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
-                   MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp };
-inline constexpr int graph_first_node = ScaleUp + 1;
+                   MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform };
+inline constexpr int graph_first_node = DragTransform + 1;
 
 inline constexpr Tile graph_control(int action) {
   if (action == PageBack) return {.03f, .91f, .18f, .07f};
   if (action == PageForward) return {.79f, .91f, .18f, .07f};
+  if (action == DragTransform) return {.25f, .91f, .50f, .07f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
@@ -190,7 +208,8 @@ inline int hit(const View &view, float u, float v) {
       if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
     for (int action = PageBack; action < graph_first_node; ++action) {
       const auto scaled = view.graph.transform_mode == TransformMode::Scale;
-      if ((scaled && action >= XDown && action <= ZUp) || (!scaled && action >= ScaleDown)) continue;
+      if ((scaled && action >= XDown && action <= ZUp) ||
+          (!scaled && (action == ScaleUp || action == ScaleDown))) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }

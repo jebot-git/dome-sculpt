@@ -146,7 +146,8 @@ void SpatialPalette::raster(const EditorState &s) {
     text(270*unit_, 61*unit_, "Controller trays", fg);
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
-      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)), !tab_enabled(view, Page(i)));
+      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)),
+           view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
     case Page::Tools:
       for (size_t i = 0; i < view.tool_count; ++i) {
@@ -234,7 +235,10 @@ void SpatialPalette::raster(const EditorState &s) {
            (!graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
       text(320 * unit_, 463 * unit_, label, fg);
       const auto disabled = !graph.editable || graph.link.has_value();
-      if (graph.transform_mode == TransformMode::Scale) {
+      if (graph.drag) {
+        constexpr std::array instructions{"Move the controller", "Turn the controller", "Move hands apart or together"};
+        text(320 * unit_, 512 * unit_, instructions[size_t(graph.drag->mode)], fg);
+      } else if (graph.transform_mode == TransformMode::Scale) {
         char scale[32];
         std::snprintf(scale, sizeof scale, "+ %.3g×", double(graph.transform.scale));
         tile(graph_control(ScaleDown), "Scale -", hovered(first_slot + ScaleDown), disabled);
@@ -256,13 +260,21 @@ void SpatialPalette::raster(const EditorState &s) {
       for (int mode = MoveMode; mode <= ScaleMode; ++mode) {
         const std::array labels{"Move", "Rotate", "Scale"};
         tile(graph_control(mode), labels[mode - MoveMode],
-             graph.transform_mode == TransformMode(mode - MoveMode) || hovered(first_slot + mode), graph.link.has_value());
+             graph.transform_mode == TransformMode(mode - MoveMode) || hovered(first_slot + mode),
+             graph.link.has_value() || graph.drag.has_value());
       }
-      tile(graph_control(Parent), graph.link ? "Cancel link" : "Connect parent", hovered(first_slot + Parent), !graph.editable);
-      tile(graph_control(AddGroup), "New group", hovered(first_slot + AddGroup), !graph.can_add_group || graph.link.has_value());
-      tile(graph_control(PageBack), "Previous", hovered(first_slot + PageBack), graph.page == 0);
-      tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward), graph.page + 1 == graph.pages);
-      text(320 * unit_, 609 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
+      tile(graph_control(Parent), graph.link ? "Cancel link" : "Connect parent", hovered(first_slot + Parent),
+           !graph.editable || graph.drag.has_value());
+      tile(graph_control(AddGroup), "New group", hovered(first_slot + AddGroup),
+           !graph.can_add_group || graph.link.has_value() || graph.drag.has_value());
+      tile(graph_control(PageBack), "Previous", hovered(first_slot + PageBack), graph.page == 0 || graph.drag.has_value());
+      tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward),
+           graph.page + 1 == graph.pages || graph.drag.has_value());
+      constexpr std::array drag_labels{"Hold to move", "Hold to rotate", "Hold to scale"};
+      tile(graph_control(DragTransform), graph.drag ? "Release to apply" : drag_labels[size_t(graph.transform_mode)],
+           graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
+      if (graph.pages > 1)
+        text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
       return;
     }
     }
@@ -1054,7 +1066,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":nodes:" + std::to_string(graph.page) + ":" + std::to_string(graph.pages) + ":" + graph.notice +
           ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
           std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
-          ":" + std::to_string(int(graph.transform_mode));
+          ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag));
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);

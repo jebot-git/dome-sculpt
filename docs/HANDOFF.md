@@ -63,6 +63,17 @@ and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json)
 
+For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
+the corresponding button with the trigger. Move or turn the pointing
+controller for translation or rotation. Start scale with both controllers
+apart and change their separation. The preview moves the selected node and
+its descendants through the existing GPU draw packets. Release the trigger
+to apply one history entry. Close, tracking or reference-space loss, and a
+change in edit authority discard the preview. Save during the gesture writes
+the accepted scene. Tracked rotation of an affine placement turns the node
+in world space while preserving its shear and reflection.
+[Tracked transform evidence](validation/spatial-node-drags-20261209.json)
+
 The live preflight connected to WiVRn and completed 240 OpenXR frames on the
 Quest Pro. The runtime requested rendering on 239 frames and returned invalid
 eye poses on all of them. The diagnostic build now reports render requests,
