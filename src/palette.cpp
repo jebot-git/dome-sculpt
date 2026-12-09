@@ -181,7 +181,8 @@ void SpatialPalette::raster(const EditorState &s) {
              hovered(transform_value_key_first + int(key)));
       if (!draft.error.empty()) text(320*unit_, 411*unit_, draft.error, fg, 574*unit_);
       tile(transform_value_cancel_tile, "Cancel", true);
-      tile(transform_value_apply_tile, "Apply", hovered(transform_value_apply) || draft.apply_pointer.has_value());
+      tile(transform_value_apply_tile, draft.apply_pointer ? "Release to apply" : "Apply",
+           hovered(transform_value_apply) || draft.apply_pointer.has_value());
       tile(close_tab, "Close", hovered(close_hit));
       return;
     }

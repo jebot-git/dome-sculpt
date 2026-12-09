@@ -83,6 +83,11 @@ struct NodeLink {
   std::optional<uint64_t> children_of;
 };
 
+struct NodePlacementPreview {
+  size_t object; // Index in the authenticated scene order.
+  std::variant<CanvasTransform, AffineTransform> world;
+};
+
 struct NodeTransformValues {
   std::array<uint64_t, 4> source;
   NodeKey node;
@@ -91,6 +96,7 @@ struct NodeTransformValues {
   std::vector<uint64_t> selection;
   std::array<std::string, 3> values;
   std::optional<size_t> apply_pointer;
+  std::shared_ptr<const std::vector<NodePlacementPreview>> preview;
   std::string error;
 };
 

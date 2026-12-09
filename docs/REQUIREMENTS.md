@@ -4982,12 +4982,14 @@ invalidate the remembered location.
 Nodes has a numeric keypad for Move, Rotate and Scale. An individual object
 or group accepts local position, ordered rotation offsets and uniform scale.
 Multi-selection accepts world-space offsets and uses the shared centre
-for rotation and scaling. Apply requires a tracked release over the same
-button and commits one undoable transform transaction. Invalid input,
+for rotation and scaling. Holding Apply previews valid placements through
+the existing GPU draw packets. A tracked release over the same button
+commits one undoable transform transaction. Save during the preview
+writes the last accepted scene. Invalid input,
 off-target release, stale authority and tracking loss preserve the accepted
 scene. Native and Editable GLB archives retain the committed transforms
 and their paint.
-[Numeric transform evidence](validation/spatial-node-values-20261209.json)
+[Numeric entry evidence](validation/spatial-node-values-20261209.json) · [Numeric preview evidence](validation/spatial-node-value-preview-20261209.json)
 
 Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer

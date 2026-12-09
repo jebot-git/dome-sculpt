@@ -362,13 +362,14 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 32: return number(10);               // 3
     case 35: return number(0);                // 7
     case 38: return number(4);                // 4
-    case 43: case 47: case 48: return {{.74f, .928f}}; // Apply
-    case 44: return {{.26f, .928f}};           // Release off Apply
-    case 52: return {{.695f, .22f}};           // History
-    case 55: return {{.18f, .525f}};           // Undo the numeric placement
-    case 58: return {{.82f, .525f}};           // Redo
-    case 62: return {{.308f, .22f}};           // Functions
-    case 66: return {{.26f, .55f}};            // Save
+    case 43: case 44: case 45: case 46:         // Hold Apply for the preview
+    case 53: case 54: return {{.74f, .928f}};   // Confirm the same values later
+    case 47: return {{.26f, .928f}};            // Release off Apply
+    case 59: return {{.695f, .22f}};            // History
+    case 64: return {{.18f, .525f}};            // Undo the numeric placement
+    case 68: return {{.82f, .525f}};            // Redo
+    case 74: return {{.308f, .22f}};            // Functions
+    case 78: return {{.26f, .55f}};             // Save
     default: return {};
     }
   }
@@ -1454,7 +1455,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 31 || frame == 36 || frame == 38 || frame == 47 || frame == 55
       : node_values_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
-        frame == 46 || frame == 51 || frame == 54 || frame == 57 || frame == 60 || frame == 68
+        frame == 45 || frame == 51 || frame == 57 || frame == 62 || frame == 67 || frame == 71 || frame == 81
       : node_drag_fixture()
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
@@ -1563,9 +1564,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if ((nodes_fixture() && (frame == 48 || frame == 55 || frame == 59)) ||
         (node_drag_fixture() && (frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
                                  frame == 33 || frame == 39 || frame == 41)) ||
+        (node_values_fixture() && (frame == 41 || frame == 45 || frame == 51 || frame == 57 || frame == 67 || frame == 71)) ||
         (layer_opacity_fixture() && (frame == 29 || frame == 38 || frame == 46 || frame == 58 || frame == 65))) {
       uint64_t body_mask = 14695981039346656037ull;
       unsigned body_pixels = 0;
+      uint64_t body_x = 0, body_y = 0;
+      const bool numeric_preview = node_values_fixture();
       // The unlit red body is the only red object. Its silhouette tests
       // the authored viewport separately from the visible History labels.
       for (size_t i = 0; i < bytes.size(); i += 4) {
@@ -1573,11 +1577,19 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
                          displayed(bytes[i + 2]) < 110;
         body_mask = (body_mask ^ red) * 1099511628211ull;
         body_pixels += red;
+        if (red && numeric_preview) {
+          body_x += (i / 4) % s->width;
+          body_y += (i / 4) / s->width;
+        }
       }
       const auto key = layer_opacity_fixture() ? "sculpt_opacity_body"
-          : node_drag_fixture() ? "node_drag_body" : "history_body";
-      report[key][std::to_string(frame)][std::to_string(s->eye)] =
-          {{"mask", body_mask}, {"pixels", body_pixels}};
+          : node_drag_fixture() ? "node_drag_body" : numeric_preview ? "node_values_body" : "history_body";
+      auto &body = report[key][std::to_string(frame)][std::to_string(s->eye)];
+      body = {{"mask", body_mask}, {"pixels", body_pixels}};
+      if (numeric_preview && body_pixels) {
+        body["x"] = double(body_x) / body_pixels;
+        body["y"] = double(body_y) / body_pixels;
+      }
     }
     const bool capture_nodes = nodes_fixture() && (frame == 41 || frame == 48);
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
@@ -2320,7 +2332,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
-        (node_values_fixture() && (frame == 44 || frame == 48)) ||
+        (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && frame == 59) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
@@ -2726,7 +2738,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
   if (workspace_fixture()) {
     p->pose.orientation = {0, 0, 0, 1};
     if (!s->action) p->pose.position = {0, 1.6f, 0};
-    else if (right(s->hand)) p->pose.position = {.10f, 1.36f, -.53f};
+    else if (right(s->hand)) p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
     else {
       p->pose.position = {-.16f, 1.48f, -.83f};
       if (projection_tray_fixture() && s->action->name == "grip_pose") {
@@ -2740,7 +2752,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       }
       if (s->action->name == "aim_pose") {
         const auto target = workspace_target();
-        if (target) p->pose.position = {.15f + ((*target)[0] - .5f) * .402f,
+        if (target) p->pose.position = {(node_values_fixture() ? -.12f : .15f) + ((*target)[0] - .5f) * .402f,
                                         1.52f + (.5f - (*target)[1]) * .402f, -.40f};
       }
       if (cut_tray_fixture() && frame == 26) {

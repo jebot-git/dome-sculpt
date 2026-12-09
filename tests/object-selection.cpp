@@ -2444,7 +2444,8 @@ Scene node_values_scene() {
 void node_values(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  Document doc;
- const auto original = node_values_scene();
+ auto original = node_values_scene();
+ original.group(original.groups()[1].id).transform.scale = 1.2f;
  const auto id = original.active().id, hair = original.objects()[1].id, locked = original.objects()[2].id;
  doc.replace(original.snapshot());
  check(doc.wait_mesh(), "A reflected affine node with paint is ready");
@@ -2477,6 +2478,12 @@ void node_values(const std::filesystem::path &directory) {
    for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > 2e-6) return false;
    return true;
  };
+ const auto displayed = [&](uint64_t id) {
+   const auto state = doc.frame().state;
+   const auto object = std::ranges::find(state->objects, id, &ObjectInfo::id);
+   if (object == state->objects.end()) throw std::runtime_error("Missing placement in the draw snapshot");
+   return object->affine_world ? *object->affine_world : affine_similarity(object->world_transform);
+ };
  auto &driver = input.f.hands[0];
  auto &pointer = input.f.hands[1].tracked;
  const auto trigger = [&](float value) { pointer.trigger = value; input.send(); };
@@ -2493,12 +2500,27 @@ void node_values(const std::filesystem::path &directory) {
  check(graph().values && !graph().values->error.empty() && doc.copy_scene().encode() == original.encode(),
        "A blank decimal stays editable without touching the scene");
  set(0, "-.1374"); set(1, ".023");
+ auto expected = original;
+ expected.active().transform.position.x = -.1374f;
+ expected.active().transform.position.y = .023f;
+ const auto accepted_frame = doc.frame();
  aim(transform_value_apply_tile); trigger(1);
- check(graph().values->apply_pointer && doc.copy_scene().encode() == original.encode(),
-       "Holding Apply leaves the accepted transform and paint intact");
+ check(graph().values->apply_pointer && graph().values->preview &&
+       matrix_close(displayed(id), expected.world_matrix(id)) &&
+       matrix_close(displayed(locked), original.world_matrix(locked)) &&
+       doc.frame().surface == accepted_frame.surface && doc.frame().state->revision == accepted_frame.state->revision &&
+       doc.copy_scene().encode() == original.encode(),
+       "Holding Apply previews the exact affine placement without rebuilding geometry or editing the document");
+ std::filesystem::create_directories(directory);
+ const auto preview_path = directory / "node-values-while-held.dsculpt";
+ doc.save_async(preview_path).get();
+ check(Scene::load(preview_path).encode() == original.encode() && graph().values->apply_pointer &&
+       matrix_close(displayed(id), expected.world_matrix(id)) && !doc.frame().state->can_undo,
+       "Save during the preview writes the accepted scene and the held viewport preview remains visible");
  aim(transform_value_cancel_tile); trigger(0);
- check(graph().values && !graph().values->apply_pointer && !doc.frame().state->can_undo,
-       "An off-target release discards the Apply press");
+ check(graph().values && !graph().values->apply_pointer && !graph().values->preview &&
+       matrix_close(displayed(id), original.world_matrix(id)) && !doc.frame().state->can_undo,
+       "An off-target release restores the original placement and keeps the entered values");
  click(transform_value_apply_tile);
  const auto moved = doc.copy_scene();
  check(!graph().values && moved.active().transform.position.x == -.1374f && moved.active().transform.position.y == .023f &&
@@ -2528,6 +2550,7 @@ void node_values(const std::filesystem::path &directory) {
  pointer.valid = true; input.send();
  check(!graph().values && doc.copy_scene().encode() == turned.encode(),
        "Losing controller tracking clears a held transform confirmation");
+ check(matrix_close(displayed(id), turned.world_matrix(id)), "Tracking loss restores the accepted viewport pose");
  control(SetTransformValues); set(2, "12");
  aim(transform_value_apply_tile); trigger(1);
  doc.object_visibility(locked, false); trigger(0);
@@ -2537,12 +2560,23 @@ void node_values(const std::filesystem::path &directory) {
 
  const auto group = original.active().group;
  select({group, true});
- control(ScaleMode); control(SetTransformValues); set(0, "1.25"); click(transform_value_apply_tile);
- const auto group_scaled = doc.copy_scene();
+ control(ScaleMode); control(SetTransformValues); set(0, "100");
+ aim(transform_value_apply_tile); trigger(1);
+ check(graph().values && !graph().values->apply_pointer && !graph().values->preview &&
+       !graph().values->error.empty() && matrix_close(displayed(hair), turned.world_matrix(hair)),
+       "A group scale that would exceed a descendant's world scale limit cannot preview");
+ trigger(0); set(0, "1.25");
  const auto base_group = turned.group(group).transform;
  auto scaled_group = base_group;
  scaled_group.scale = 1.25f;
  const auto group_delta = affine_similarity(scaled_group) * affine_similarity(base_group).inverse();
+ aim(transform_value_apply_tile); trigger(1);
+ check(matrix_close(displayed(id), group_delta * turned.world_matrix(id)) &&
+       matrix_close(displayed(hair), group_delta * turned.world_matrix(hair)) &&
+       doc.copy_scene().encode() == turned.encode(),
+       "A group preview positions both ordinary and affine descendants without editing them");
+ trigger(0);
+ const auto group_scaled = doc.copy_scene();
  check(group_scaled.group(group).transform.scale == 1.25f &&
        matrix_close(group_scaled.world_matrix(id), group_delta * turned.world_matrix(id)) &&
        matrix_close(group_scaled.world_matrix(hair), group_delta * turned.world_matrix(hair)),
@@ -2571,16 +2605,20 @@ void node_values(const std::filesystem::path &directory) {
  control(ScaleMode); control(SetTransformValues); set(0, "200"); click(transform_value_apply_tile);
  check(graph().values && !graph().values->error.empty() && doc.copy_scene().encode() == batch_rotated.encode(),
        "A batch scale beyond the tracked transform range preserves the entire selection");
- set(0, "1.25"); click(transform_value_apply_tile);
- const auto batch_scaled = doc.copy_scene();
+ set(0, "1.25");
  const auto scaling = affine_similarity({pivot * -.25f, {}, 1.25f});
+ aim(transform_value_apply_tile); trigger(1);
+ check(matrix_close(displayed(id), scaling * batch_rotated.world_matrix(id)) &&
+       matrix_close(displayed(hair), scaling * batch_rotated.world_matrix(hair)) &&
+       doc.copy_scene().encode() == batch_rotated.encode(), "A mixed batch previews one shared centre without changing history");
+ trigger(0);
+ const auto batch_scaled = doc.copy_scene();
  check(matrix_close(batch_scaled.world_matrix(id), scaling * batch_rotated.world_matrix(id)) &&
        matrix_close(batch_scaled.world_matrix(hair), scaling * batch_rotated.world_matrix(hair)) &&
        matrix_close(batch_scaled.world_matrix(locked), original.world_matrix(locked)),
        "Selection scale preserves its common pivot and leaves unrelated objects alone");
  check(doc.undo() && doc.copy_scene().encode() == batch_rotated.encode() &&
        doc.redo() && doc.copy_scene().encode() == batch_scaled.encode(), "Batch values are one exact undoable edit");
- std::filesystem::create_directories(directory);
  const auto path = directory / "node-values.dsculpt";
  doc.save_async(path).get();
  check(Scene::load(path).encode() == batch_scaled.encode(), "The accepted values round-trip in the native archive");

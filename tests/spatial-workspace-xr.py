@@ -51,10 +51,10 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or node_values or project_save_as
+    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -531,7 +531,7 @@ samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 36, 38, 47, 55),
-    'node-values': (6, 13, 18, 24, 30, 41, 46, 51, 54, 57, 60, 68),
+    'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
@@ -577,10 +577,17 @@ for eye in ('0', '1'):
         assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
         assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
     elif node_values:
-        frames_to_compare = (6, 13, 18, 24, 30, 41, 51, 54, 57, 68)
+        frames_to_compare = (6, 13, 18, 24, 30, 41, 45, 57, 62, 67, 81)
         images = state['workspace_images']
-        assert images['41'][eye]['hash'] == images['46'][eye]['hash'], 'Off-target release must preserve the draft'
-        assert images['54'][eye]['hash'] == images['60'][eye]['hash'], 'Redo must restore the accepted transform'
+        assert images['41'][eye]['hash'] == images['51'][eye]['hash'], 'Off-target release restores the original view'
+        assert images['62'][eye]['hash'] == images['71'][eye]['hash'], 'Redo restores the accepted pose'
+        body = state['node_values_body']
+        original, preview, cancelled, applied, undone, redone = (body[str(frame)][eye] for frame in (41, 45, 51, 57, 67, 71))
+        assert all(pose['pixels'] > 500 for pose in (original, preview, cancelled, applied, undone, redone)), (eye, body)
+        assert original == cancelled == undone and applied == redone, (eye, body)
+        assert preview['mask'] != original['mask'], (eye, body)
+        assert abs(preview['pixels'] - applied['pixels']) < 32, (eye, body)
+        assert max(abs(preview[axis] - applied[axis]) for axis in ('x', 'y')) < .75, (eye, body)
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
     elif uv_tools:

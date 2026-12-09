@@ -1105,6 +1105,7 @@ private:
   bool spatial_node_values_current_locked(const spatial_workspace::NodeGraph &) const;
   void open_spatial_node_values_locked(size_t pointer);
   void edit_spatial_node_values_locked(const SpatialFrame &, int action, size_t pointer);
+  void preview_spatial_node_values_locked(size_t pointer);
   void apply_spatial_node_values_locked();
   void spatial_node_drag_locked(const SpatialFrame &);
   std::array<uint64_t, 4> spatial_workspace_source_locked() const;

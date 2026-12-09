@@ -172,7 +172,64 @@ ob::Quat rotation_delta(const std::array<float, 3> &degrees) {
   }
   return turn;
 }
+
+std::optional<Scene> proposed_node_transform(const Scene &scene, NodeTransformValues &draft) {
+  draft.error.clear();
+  const auto mode = draft.mode;
+  const bool scale = mode == TransformMode::Scale;
+  std::array<float, 3> values{};
+  for (size_t i = 0; i < (scale ? 1u : values.size()); ++i) {
+    const auto &value = draft.values[i];
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, values[i], std::chars_format::fixed);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(values[i])) {
+      draft.component = i;
+      draft.error = "Enter a finite decimal value";
+      return {};
+    }
+  }
+  if (scale && values[0] <= 0.f) {
+    draft.error = "Scale must be positive";
+    return {};
+  }
+  if (mode == TransformMode::Rotate)
+    for (auto &value : values) value = std::remainder(value, 360.f);
+
+  const bool batch = !draft.selection.empty();
+  const auto key = draft.node;
+  const auto current = batch ? CanvasTransform{} :
+      (key.group ? scene.group(key.id).transform : scene.object(key.id).transform);
+  if ((mode == TransformMode::Rotate && values == std::array<float, 3>{}) ||
+      (scale && values[0] == current.scale) ||
+      (mode == TransformMode::Move && values == std::array{current.position.x, current.position.y, current.position.z}))
+    return {};
+
+  Scene candidate = scene;
+  const ob::Vec3 offset{values[0], values[1], values[2]};
+  const ob::Quat turn = mode == TransformMode::Rotate ? rotation_delta(values) : ob::Quat{};
+  if (batch) {
+    CanvasTransform delta;
+    const auto pivot = selection_pivot(scene, draft.selection);
+    if (mode == TransformMode::Move) {
+      validate_transform({pivot + offset, {}, 1.f});
+      delta.position = offset;
+    } else {
+      delta.orientation = turn;
+      delta.scale = scale ? values[0] : 1.f;
+      validate_transform({pivot, turn, delta.scale});
+      delta.position = pivot - ob::rotate(turn, pivot * delta.scale);
+    }
+    transform_selection(candidate, draft.selection, delta);
+  } else {
+    auto &placement = local(candidate, key);
+    if (mode == TransformMode::Move) placement.position = offset;
+    else if (scale) placement.scale = values[0];
+    else placement.orientation = ob::multiply(turn, placement.orientation);
+    validate_transform(placement);
+  }
+  return candidate;
 }
+} // namespace
 
 std::array<uint64_t, 4> Document::spatial_workspace_source_locked() const {
   return {state_.generation, state_.revision, content_, state_.edit_authority};
@@ -293,6 +350,16 @@ void Document::update_spatial_nodes_locked() {
       auto &display = state_.objects[i];
       if (display.affine_world) display.affine_world = matrix * *display.affine_world;
       else display.world_transform = ob::compose(drag.delta, display.world_transform);
+    }
+  }
+  if (graph.values && graph.values->preview) {
+    for (const auto &placement : *graph.values->preview) {
+      auto &display = state_.objects[placement.object];
+      if (const auto *affine = std::get_if<AffineTransform>(&placement.world)) {
+        display.affine_world = *affine;
+      } else {
+        display.world_transform = std::get<CanvasTransform>(placement.world);
+      }
     }
   }
   graph.nodes.clear();
@@ -805,7 +872,7 @@ void Document::open_spatial_node_values_locked(size_t pointer) {
   NodeTransformValues draft{
     .source = spatial_workspace_source_locked(), .node = *graph.selected, .mode = graph.transform_mode,
     .pointer = pointer, .selection = graph.selecting ? state_.selected_objects : std::vector<uint64_t>{},
-    .values = {"0", "0", "0"}, .apply_pointer = {}, .error = {}
+    .values = {"0", "0", "0"}, .apply_pointer = {}, .preview = {}, .error = {}
   };
   if (draft.mode == TransformMode::Scale) {
     draft.values[0] = graph.selecting ? "1" : decimal_value(graph.transform.scale);
@@ -831,6 +898,7 @@ void Document::edit_spatial_node_values_locked(const SpatialFrame &frame, int ac
       graph.values.reset();
     } else if (hand.tracked.trigger <= .25f) {
       draft.apply_pointer.reset();
+      draft.preview.reset();
       if (view.hover[*apply] == transform_value_apply) apply_spatial_node_values_locked();
     }
     return;
@@ -838,7 +906,7 @@ void Document::edit_spatial_node_values_locked(const SpatialFrame &frame, int ac
   if (action == transform_value_cancel) {
     graph.values.reset();
   } else if (action == transform_value_apply) {
-    draft.apply_pointer = pointer;
+    preview_spatial_node_values_locked(pointer);
   } else if (action >= transform_value_axis_first && action < transform_value_key_first) {
     draft.component = size_t(action - transform_value_axis_first);
   } else if (action >= transform_value_key_first && action < transform_value_cancel) {
@@ -857,67 +925,76 @@ void Document::edit_spatial_node_values_locked(const SpatialFrame &frame, int ac
   }
 }
 
+void Document::preview_spatial_node_values_locked(size_t pointer) {
+  auto &draft = *state_.workspace->graph.values;
+  try {
+    const auto candidate = proposed_node_transform(scene_, draft);
+    if (!draft.error.empty()) return;
+    if (candidate) {
+      const auto key = draft.node;
+      const bool batch = !draft.selection.empty();
+      if (!batch && key.group) {
+        for (const auto &group : candidate->groups()) {
+          if (group.id != key.id && !descends_from(*candidate, group.parent, key.id)) continue;
+          const auto path = candidate->group_path(group.id);
+          if (has_affine_group(path)) (void)group_matrix(path);
+          else validate_transform(group_pose(path));
+        }
+      }
+      auto preview = std::make_shared<std::vector<NodePlacementPreview>>();
+      const auto &objects = candidate->objects();
+      preview->reserve(batch ? draft.selection.size() : key.group ? objects.size() : 1);
+      const auto canvas = affine_similarity(state_.canvas);
+      for (size_t index = 0; index < objects.size(); ++index) {
+        const auto &obj = objects[index];
+        const bool affected = batch ? std::ranges::find(draft.selection, obj.id) != draft.selection.end() :
+            (key.group ? descends_from(*candidate, obj.group, key.id) : obj.id == key.id);
+        if (!affected) continue;
+        const auto path = candidate->group_path(obj.group);
+        if (dome::has_affine_placement(obj, path)) {
+          const auto world = group_matrix(path) * object_local_matrix(obj);
+          // Both local-mesh and packed-world draws use these float GPU matrices.
+          const auto placed = canvas * world;
+          const auto motion = placed * scene_.world_matrix(obj.id).inverse();
+          for (const auto &model : {placed, motion}) {
+            (void)model.float_matrix();
+            const auto normals = model.inverse().matrix();
+            for (size_t column = 0; column < 3; ++column)
+              for (size_t row = 0; row < 3; ++row)
+                if (!std::isfinite(float(normals[column * 4 + row])))
+                  throw std::overflow_error("Preview normal matrix exceeds GPU range");
+          }
+          preview->push_back({index, world});
+        } else {
+          const auto world = ob::compose(group_pose(path), obj.transform);
+          validate_transform(world);
+          preview->push_back({index, world});
+        }
+      }
+      draft.preview = std::move(preview);
+    }
+    draft.apply_pointer = pointer;
+  } catch (const std::invalid_argument &) {
+    draft.error = "The transform would exceed the placement limits";
+  } catch (const std::overflow_error &) {
+    draft.error = "The proposed placement exceeds the viewport range";
+  }
+}
+
 void Document::apply_spatial_node_values_locked() {
   auto &graph = state_.workspace->graph;
   auto &draft = *graph.values;
   const auto mode = draft.mode;
-  const bool scale = mode == TransformMode::Scale;
-  std::array<float, 3> values{};
-  for (size_t i = 0; i < (scale ? 1u : values.size()); ++i) {
-    const auto &value = draft.values[i];
-    const auto end = value.data() + value.size();
-    const auto parsed = std::from_chars(value.data(), end, values[i], std::chars_format::fixed);
-    if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(values[i])) {
-      draft.component = i;
-      draft.error = "Enter a finite decimal value";
-      return;
-    }
-  }
-  if (scale && values[0] <= 0.f) {
-    draft.error = "Scale must be positive";
-    return;
-  }
-  if (mode == TransformMode::Rotate)
-    for (auto &value : values) value = std::remainder(value, 360.f);
-
-  const bool batch = !draft.selection.empty();
-  const auto key = draft.node;
-  const auto before_transform = batch ? CanvasTransform{} : local(scene_, key);
-  if ((mode == TransformMode::Rotate && values == std::array<float, 3>{}) ||
-      (scale && values[0] == (batch ? 1.f : before_transform.scale)) ||
-      (mode == TransformMode::Move && values == (batch ? std::array<float, 3>{} :
-          std::array{before_transform.position.x, before_transform.position.y, before_transform.position.z}))) {
-    graph.values.reset();
-    return;
-  }
   std::optional<NodeTransformValues> review;
   try {
-    Scene candidate = scene_;
-    const ob::Vec3 offset{values[0], values[1], values[2]};
-    const ob::Quat turn = mode == TransformMode::Rotate ? rotation_delta(values) : ob::Quat{};
-    if (batch) {
-      CanvasTransform delta;
-      const auto pivot = selection_pivot(scene_, draft.selection);
-      if (mode == TransformMode::Move) {
-        validate_transform({pivot + offset, {}, 1.f});
-        delta.position = offset;
-      } else {
-        delta.orientation = turn;
-        delta.scale = scale ? values[0] : 1.f;
-        validate_transform({pivot, turn, delta.scale});
-        delta.position = pivot - ob::rotate(turn, pivot * delta.scale);
-      }
-      transform_selection(candidate, draft.selection, delta);
-    } else {
-      auto &placement = local(candidate, key);
-      if (mode == TransformMode::Move) placement.position = offset;
-      else if (scale) placement.scale = values[0];
-      else placement.orientation = ob::multiply(turn, placement.orientation);
-      validate_transform(placement);
+    auto candidate = proposed_node_transform(scene_, draft);
+    if (!candidate) {
+      if (draft.error.empty()) graph.values.reset();
+      return;
     }
     review = std::move(graph.values);
     graph.values.reset();
-    auto before = std::exchange(scene_, std::move(candidate));
+    auto before = std::exchange(scene_, std::move(*candidate));
     scene_changed_locked(std::move(before), transform_edits[size_t(mode)]);
   } catch (const std::invalid_argument &) {
     auto &restored = state_.workspace->graph.values;

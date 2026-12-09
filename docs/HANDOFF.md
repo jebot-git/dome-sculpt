@@ -274,10 +274,13 @@ numeric keypad for the current transform mode. An individual node accepts
 its local position in metres, rotation offsets in degrees, or uniform scale.
 A selection accepts a world-space move, rotation about the shared centre, or
 a scale factor about that centre. Rotation offsets apply around X, then Y,
-then Z. Release over **Apply** to commit the values as one history entry.
-An off-target release leaves the values open for review. Cancel, tracking
-loss and intervening edits discard the draft.
-[Numeric transform evidence](validation/spatial-node-values-20261209.json)
+then Z. Hold **Apply** to see the proposed placement in the scene. The
+preview includes affected descendants and selected objects. Release over
+**Apply** to commit one history entry, or release away to restore the
+accepted pose and keep the typed values. Save during the preview writes
+the last accepted scene. Cancel, tracking loss and intervening edits
+discard the draft.
+[Numeric entry evidence](validation/spatial-node-values-20261209.json) · [Numeric preview evidence](validation/spatial-node-value-preview-20261209.json)
 
 **Connect parent** attaches an eligible card to a group or the scene root
 while preserving world placement. A card with an off-page parent shows

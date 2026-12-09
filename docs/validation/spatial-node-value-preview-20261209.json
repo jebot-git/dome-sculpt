@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f753d994e60b21fa95c74f1a393f0c6d9ba6b02d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-node-values",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 30,
+    "coverage": "Holding Apply changes only the immutable draw placements. The accepted scene, revision, undo history and mesh snapshot keep their prior values. A saved project written during the hold contains the prior scene. Releasing away or losing tracking restores the viewport. A group preview covers ordinary and affine descendants, while an out-of-range descendant prevents preview. A mixed selection scales around its common centre. The accepted result retains exact Undo, Redo and native and Editable GLB persistence.",
+    "saved_while_held_sha256": "67679b2d6cbcf11694b2a3b50c654a3aff1a87c97302b1d911bc0bb91393f3c6",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770 configuration",
+      "checks_passed": 30,
+      "instrumented_sources": ["src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-values-openxr",
+    "runtime": "Synthetic controllers with hardware stereo through the OpenXR loader",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "physical_headset": false,
+    "frames_ended_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "image_acquires_waits_releases_per_device": 142,
+    "coverage": "Type a signed local X coordinate for a reflected affine node. Hold Apply, release away, then confirm the same values. In both eyes the rendered red silhouette of the preview matches the applied pose, while cancelling and Undo restore the original silhouette. Redo restores the applied pose and mounted Save writes the same accepted archive as shutdown Save.",
+    "baseline_countercheck": "Replacing only document-nodes.cpp with the preceding commit's version gives unchanged silhouettes in both eyes while Apply is held and fails the new preview assertion.",
+    "saved_project_sha256": "ebd057e8b72d7d6761a9b971d27313fd214d6700075ecdc0955ab460b09aeb2c"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 106,
+    "synthetic_openxr_passed": 36,
+    "coverage": "Mounted tools, selection, editing, History, file trays, native document transactions and project archives"
+  },
+  "remaining": ["Physical headset reach and usability for numeric preview and confirmation"]
+}
