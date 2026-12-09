@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-09",
+  "baseline": "75ec78808e0cbbe5da234539295b36a45650eec6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-node-batch-actions",
+    "checks": 17,
+    "device": "Intel UHD 770",
+    "coverage": "Mixed visibility and locks, whole-selection read-only guard, confirmation cancellation and stale selection, worker-backed duplicate and delete, reflected affine placement, preserved paint and grouping, exact selection and scene Undo and Redo",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 117,
+      "tests": ["spatial-node-batch-actions", "spatial-node-actions", "spatial-node-selection", "spatial-node-drags", "spatial-nodes"],
+      "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "src/object-selection.cpp", "src/scene.cpp", "tests/object-selection.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-batch-actions-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 10,
+    "coverage": "Select two painted objects, hide and show both, duplicate, cancel Delete, lock both copies and return through Nodes to Functions for Save. Verify original objects, both copies and matching native files.",
+    "cross_device_project_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "distinct_tests_passed": 54,
+    "native_and_fixture_setup": 35,
+    "synthetic_openxr": 19,
+    "initial_harness_failures_resolved": ["Batch replay now returns to Nodes before using Functions Save", "Rig fitting fixture runs with an absolute temporary directory"],
+    "coverage": "Controller trays, node actions, scene history, production CPU build rejection and selected texture and VRM authoring suites",
+    "additional_arc_native_passes": ["bake-recipes", "bake-recipe-faults"]
+  },
+  "remaining": ["Physical headset usability and pacing with representative scenes"]
+}

@@ -7,6 +7,7 @@
 #include "navigation.hpp"
 #include "paint.hpp"
 #include <memory>
+#include <span>
 namespace dome {
 namespace detail {struct SculptScenePreviewAccess;class BakedEmissionReadCapability;}
 struct PolygonColorSurface;
@@ -119,6 +120,7 @@ public:
   uint64_t add(std::string name, Volume, CanvasTransform = {});
   uint64_t duplicate(uint64_t);
   void erase(uint64_t);
+  void erase_objects(std::span<const uint64_t> ids);
   void set_deformation(uint64_t, DeformationState);
   void clear_deformation(uint64_t);
   Scene snapshot() const;

@@ -200,6 +200,16 @@ edit-authority stamps cancel an open rename or confirmation when the
 target changes. Every accepted change appears by name in History.
 [Node management evidence](validation/spatial-node-actions-20261209.json)
 
+With **Select objects** on, **Manage selected** applies Hide, Show, Lock,
+Unlock, Duplicate or Delete to the shared selection. Hide and Show remain
+available for mixed visibility, and Lock and Unlock behave the same way for
+mixed locks. Duplicate and Delete require the entire set to be editable and
+held-object isolation to be off. Duplicate retains paint, grouping and bake
+references and offsets the copies together by 0.6 m along scene X. Delete requires
+confirmation and leaves at least one object in the scene. Undo and Redo
+restore the exact selection as well as the scene for Duplicate and Delete.
+[Batch object management evidence](validation/spatial-node-batch-actions-20261209.json)
+
 Select an object card and choose **Layers** to open its sculpt or paint
 layer graph. The selected object anchors named layer cards with visibility,
 opacity and sculpt lock status. The panel pages through the native stack and

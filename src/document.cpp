@@ -608,8 +608,11 @@ bool Document::undo_locked(bool redo, size_t count) {
     } else if (entry.sculpt) {
       if (!step(entry.sculpt, sculpts, &SculptObject::volume, false)) return false;
     } else scene_ = redo ? *entry.after : *entry.before;
-    if (held) state_.selected_objects = {held};
-    if (state_.selection_focus && scene_.active().id != active) state_.selected_objects = {scene_.active().id};
+    if (entry.selection) state_.selected_objects = redo ? entry.selection->after : entry.selection->before;
+    else {
+      if (held) state_.selected_objects = {held};
+      if (state_.selection_focus && scene_.active().id != active) state_.selected_objects = {scene_.active().id};
+    }
     content_ = redo ? entry.to : entry.from;
   }
   state_.held_object = held;
@@ -4722,7 +4725,14 @@ void Document::file_loop() {
             input_.menu_open()&&input_.menu_page()==24;
           if(changed){
             History history{{},transaction.before(),prepared};
-            if (job->work) history.kind = job->work->scene_edit;
+            if (job->work) {
+              history.kind = job->work->scene_edit;
+              if (const auto &selected = job->work->selection_after) {
+                history.selection = std::make_shared<const HistorySelection>(
+                    HistorySelection{state_.selected_objects, *selected});
+                state_.selected_objects = *selected;
+              }
+            }
             if(job->cut_handoff&&job->cut_handoff->held_source){
               const auto &permit=*job->cut_handoff;
               if(state_.held_object!=permit.held_source||state_.edit_authority==UINT64_MAX)
@@ -4742,7 +4752,7 @@ void Document::file_loop() {
             state_.workspace->creator.instance = spatial_avatar_instance_locked(scene_.active());
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::NodeActions &&
               job->work && state_.workspace->node_actions.work.lock() == job->work)
-            focus_spatial_node_copy_locked();
+            finish_spatial_node_operation_locked(job->work->scene_edit == spatial_workspace::Edit::DeleteObject);
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;

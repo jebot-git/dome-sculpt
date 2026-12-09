@@ -351,9 +351,12 @@ struct CreatorTray {
   std::weak_ptr<const AssetWork> work;
 };
 
-enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Count };
+enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Show, Unlock, Count };
+inline constexpr std::array batch_node_actions{NodeAction::Visibility, NodeAction::Show,
+    NodeAction::Lock, NodeAction::Unlock, NodeAction::Duplicate, NodeAction::Delete};
 struct NodeActions {
   NodeKey target;
+  std::vector<uint64_t> selection;
   std::array<uint64_t, 4> source{};
   std::string name, error;
   std::array<bool, size_t(NodeAction::Count)> enabled{};
@@ -631,7 +634,7 @@ inline constexpr Tile graph_control(int action) {
   if (action == ShowChildren) return {.03f, .695f, .23f, .045f};
   if (action == ShowParent) return {.74f, .695f, .23f, .045f};
   if (action == SelectObjects) return {.03f, .123f, .30f, .044f};
-  if (action == ClearObjects) return {.67f, .123f, .30f, .044f};
+  if (action == ClearObjects) return {.35f, .123f, .30f, .044f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
@@ -854,8 +857,15 @@ inline int hit(const View &view, float u, float v) {
       return actions.enabled[size_t(NodeAction::Delete)] && node_actions_confirm_tile.contains(u, v)
           ? node_actions_confirm_hit : -1;
     }
-    for (size_t i = 0; i < actions.enabled.size(); ++i)
-      if (actions.enabled[i] && node_actions_tile(i).contains(u, v)) return first_slot + int(i);
+    if (actions.selection.empty()) {
+      for (size_t i = 0; i < actions.enabled.size(); ++i)
+        if (actions.enabled[i] && node_actions_tile(i).contains(u, v)) return first_slot + int(i);
+    } else {
+      for (size_t i = 0; i < batch_node_actions.size(); ++i) {
+        const auto kind = size_t(batch_node_actions[i]);
+        if (actions.enabled[kind] && node_actions_tile(i).contains(u, v)) return first_slot + int(kind);
+      }
+    }
     return -1;
   }
   if (page == Page::Nodes) {

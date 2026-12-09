@@ -85,6 +85,7 @@ struct AssetWork {
   // Written/read only by the ordered file worker. Shutdown observes done,
   // published with file_mutex_, even if diagnostic allocation fails.
   std::shared_ptr<const AssetAcceptedSnapshot> completed;
+  std::optional<std::vector<uint64_t>> selection_after;
   std::exception_ptr failure;
   std::atomic_bool done{false};
 };
@@ -534,6 +535,7 @@ private:
   std::shared_ptr<Volume> bound_volume_ = scene_.active().volume;
   Volume &volume() { return *scene_.active().volume; }
   const Volume &volume() const { return *scene_.active().volume; }
+  struct HistorySelection { std::vector<uint64_t> before, after; };
   struct History {
     std::shared_ptr<Volume> sculpt{};
     std::optional<Scene> before, after;
@@ -543,6 +545,7 @@ private:
     // Only a sealed structural cut may move the corresponding held endpoint.
     uint64_t held_before=0, held_after=0;
     spatial_workspace::Edit kind = spatial_workspace::Edit::None;
+    std::shared_ptr<const HistorySelection> selection{};
     spatial_workspace::Edit edit() const {
       using spatial_workspace::Edit;
       return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
@@ -1030,7 +1033,8 @@ private:
   void update_spatial_nodes_locked();
   void update_spatial_node_actions_locked();
   void spatial_node_manage_locked(int action, size_t pointer);
-  void focus_spatial_node_copy_locked();
+  void finish_spatial_node_operation_locked(bool deleting);
+  void manage_spatial_node_selection_locked(spatial_workspace::NodeAction);
   void update_spatial_object_nodes_locked();
   void spatial_object_node_name_locked(int action, size_t pointer);
   void select_rig_joint_locked(uint32_t);

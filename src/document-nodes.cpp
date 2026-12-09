@@ -317,15 +317,22 @@ void Document::update_spatial_node_actions_locked() {
   if (view.page != Page::Nodes && view.page != Page::NodeActions) return;
   if (view.page == Page::Nodes) {
     actions = {};
-    if (view.graph.selecting || !view.graph.selected || !view.graph.selected->id ||
-        view.graph.link || view.graph.drag) return;
-    actions.target = *view.graph.selected;
+    if (view.graph.link || view.graph.drag) return;
+    if (view.graph.selecting) {
+      if (state_.selected_objects.empty()) return;
+      actions.selection = state_.selected_objects;
+      actions.target = {scene_.active().id, false};
+    } else {
+      if (!view.graph.selected || !view.graph.selected->id) return;
+      actions.target = *view.graph.selected;
+    }
   }
   const auto target = actions.target;
-  if (!exists(scene_, target)) {
+  if (!exists(scene_, target) || (!actions.selection.empty() && actions.selection != state_.selected_objects)) {
     actions = {};
     view.page = Page::Nodes;
     update_spatial_nodes_locked();
+    update_spatial_node_actions_locked();
     return;
   }
   const auto source = spatial_workspace_source_locked();
@@ -341,7 +348,22 @@ void Document::update_spatial_node_actions_locked() {
   const bool held_isolation = state_.isolate_held && state_.held_object;
   auto &enabled = actions.enabled;
   enabled = {};
-  if (target.group) {
+  if (!actions.selection.empty()) {
+    const auto count = actions.selection.size();
+    actions.name = std::to_string(count) + (count == 1 ? " object selected" : " objects selected");
+    const bool structural = ready && !held_isolation && std::ranges::all_of(actions.selection, [&](uint64_t id) {
+      return can_edit_spatial_node_locked({id, false});
+    });
+    const bool can_lock = ready && (!held_isolation ||
+        (count == 1 && actions.selection.front() == state_.held_object));
+    for (const auto id : actions.selection) {
+      const auto &object = scene_.object(id);
+      if (ready) enabled[size_t(object.visible ? NodeAction::Visibility : NodeAction::Show)] = true;
+      if (can_lock) enabled[size_t(object.locked ? NodeAction::Unlock : NodeAction::Lock)] = true;
+    }
+    enabled[size_t(NodeAction::Duplicate)] = structural && scene_.objects().size() + count <= 256;
+    enabled[size_t(NodeAction::Delete)] = structural && count < scene_.objects().size();
+  } else if (target.group) {
     actions.name = scene_.group(target.id).name;
     enabled[size_t(NodeAction::Rename)] = ready && can_edit_spatial_node_locked(target);
   } else {
@@ -359,20 +381,82 @@ void Document::update_spatial_node_actions_locked() {
   actions.available = std::ranges::any_of(enabled, std::identity{});
 }
 
-void Document::focus_spatial_node_copy_locked() {
+void Document::finish_spatial_node_operation_locked(bool deleting) {
   auto &view = *state_.workspace;
   const auto &object = scene_.active();
-  const NodeKey copy{object.id, false};
-  view.node_actions.target = copy;
-  view.graph.selected = copy;
+  const NodeKey active{object.id, false};
+  view.node_actions.target = active;
+  if (!view.node_actions.selection.empty()) view.node_actions.selection = state_.selected_objects;
+  view.graph.selected = active;
+  if (deleting) view.page = Page::Nodes;
   if (view.graph.children_of == object.group) {
-    const auto count = std::ranges::count(scene_.groups(), object.group, &SceneGroup::parent) +
-                       std::ranges::count(scene_.objects(), object.group, &SculptObject::group);
-    view.graph.page = size_t(count - 1) / graph_page_size;
+    const auto at = std::ranges::find(scene_.objects(), object.id, &SculptObject::id);
+    const auto index = std::ranges::count(scene_.groups(), object.group, &SceneGroup::parent) +
+                       std::ranges::count(scene_.objects().begin(), at, object.group, &SculptObject::group);
+    view.graph.page = size_t(index) / graph_page_size;
   } else {
     view.graph.children_of.reset();
-    view.graph.page = node_page(scene_, copy);
+    view.graph.page = node_page(scene_, active);
   }
+}
+
+void Document::manage_spatial_node_selection_locked(NodeAction kind) {
+  auto &actions = state_.workspace->node_actions;
+  const auto &selection = actions.selection;
+  if (selection != state_.selected_objects) return;
+  if (kind == NodeAction::Duplicate || kind == NodeAction::Delete) {
+    const bool deleting = kind == NodeAction::Delete;
+    const auto work = std::make_shared<AssetWork>();
+    work->scene_edit = deleting ? Edit::DeleteObject : Edit::DuplicateObject;
+    actions.work = work;
+    queue_scene_operation_locked(deleting ? "Delete selected objects" : "Duplicate selected objects",
+        [selected = selection, deleting, work](Scene &draft, const auto &cancelled) {
+      if (cancelled()) return;
+      const auto previous = draft.active().id;
+      if (deleting) {
+        draft.erase_objects(selected);
+        if (draft.active().id != previous && (!draft.active().visible || draft.active().locked)) {
+          const auto editable = std::ranges::find_if(draft.objects(), [](const auto &object) {
+            return object.visible && !object.locked;
+          });
+          if (editable != draft.objects().end()) draft.select(editable->id);
+        }
+        work->selection_after = std::vector<uint64_t>{draft.active().id};
+        return;
+      }
+      std::vector<uint64_t> copies;
+      copies.reserve(selected.size());
+      uint64_t active_copy = 0;
+      for (const auto id : selected) {
+        if (cancelled()) return;
+        const auto copy = draft.duplicate(id);
+        copies.push_back(copy);
+        if (id == previous) active_copy = copy;
+      }
+      transform_selection(draft, copies, {{.6f, 0, 0}, {}, 1});
+      draft.select(active_copy ? active_copy : copies.back());
+      work->selection_after = std::move(copies);
+    }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
+    state_.workspace->node_actions.confirming_delete = false;
+    return;
+  }
+  const bool visibility = kind == NodeAction::Visibility || kind == NodeAction::Show;
+  const bool keep_held = kind == NodeAction::Show || kind == NodeAction::Unlock ||
+      std::ranges::find(selection, state_.held_object) == selection.end();
+  AuthorityTransition authority(*this);
+  Scene draft = scene_;
+  for (const auto id : selection) {
+    auto &object = draft.object(id);
+    if (visibility) object.visible = kind == NodeAction::Show;
+    else object.locked = kind == NodeAction::Lock;
+  }
+  if (!keep_held) {
+    invalidate_object_authority_locked();
+    state_.held_object = 0;
+  }
+  auto before = std::exchange(scene_, std::move(draft));
+  scene_changed_locked(std::move(before), visibility ? Edit::ObjectVisibility : Edit::ObjectLock);
+  authority.commit();
 }
 
 void Document::spatial_node_manage_locked(int action, size_t pointer) {
@@ -409,6 +493,13 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
     const auto slot = action == node_actions_confirm_hit ? size_t(NodeAction::Delete) : size_t(action - first_slot);
     if (slot >= actions.enabled.size() || !actions.enabled[slot]) return;
     const auto kind = NodeAction(slot);
+    if (!actions.selection.empty()) {
+      if (kind == NodeAction::Delete && !actions.confirming_delete) {
+        actions.confirming_delete = true;
+        actions.pointer = pointer;
+      } else manage_spatial_node_selection_locked(kind);
+      return;
+    }
     switch (kind) {
       case NodeAction::Rename:
         actions.rename.emplace().open(actions.name);

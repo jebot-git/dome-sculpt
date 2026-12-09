@@ -4986,3 +4986,11 @@ the selected object origins, including native affine placements. Each edit
 publishes atomically as one history entry. A change of selection or edit
 authority discards pending gestures and parent choices.
 [Spatial selection evidence](validation/spatial-node-selection-20261209.json)
+
+Manage selected changes visibility and locks for the complete selection,
+including mixed states. Duplicate and confirmed Delete require every member
+to be editable. The file worker accepts each as one edit, preserving the
+copied paint and relative world placement or removing exactly the
+confirmed set. A changed selection disarms the confirmation. Undo and
+Redo restore selection membership and active focus for both operations.
+[Batch object management evidence](validation/spatial-node-batch-actions-20261209.json)

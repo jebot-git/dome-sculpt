@@ -207,13 +207,21 @@ void Scene::set_deformation(uint64_t id, DeformationState state) {
 }
 void Scene::clear_deformation(uint64_t id) { object(id).deformation.reset(); }
 void Scene::erase(uint64_t id) {
-  object(id);
-  if (objects_.size() == 1)throw std::logic_error("Keep at least one sculpt object");
-  auto next=*this;
-  detail::remap_scene_bake_recipes(next,{{id,unavailable_bake_object}},false);
-  std::erase_if(next.objects_,[&](const auto &o){return o.id==id;});
-  if(next.active_==id)next.active_=next.objects_.front().id;
-  *this=std::move(next);
+  erase_objects(std::span{&id, 1});
+}
+void Scene::erase_objects(std::span<const uint64_t> ids) {
+  if (ids.empty()) return;
+  std::map<uint64_t, uint64_t> removed;
+  for (const auto id : ids) {
+    object(id);
+    removed.emplace(id, unavailable_bake_object);
+  }
+  if (removed.size() == objects_.size()) throw std::logic_error("Keep at least one sculpt object");
+  auto next = *this;
+  detail::remap_scene_bake_recipes(next, removed, false);
+  std::erase_if(next.objects_, [&](const auto &object) { return removed.contains(object.id); });
+  if (removed.contains(next.active_)) next.active_ = next.objects_.front().id;
+  *this = std::move(next);
 }
 Scene Scene::snapshot() const {
   Scene result = *this;

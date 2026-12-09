@@ -38,11 +38,12 @@ creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
 node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
+node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection
+    or node_actions or node_names or node_selection or node_batch_actions
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -69,7 +70,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or node_selection):
+        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
+        node_selection or node_batch_actions):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -144,6 +146,18 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
         assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
+    elif node_batch_actions:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        assert after['groups'] == before['groups']
+        assert after['objects'][:4] == before['objects'], 'Original objects must keep their paint, pose and flags'
+        assert len(after['objects']) == 6 and after['active'] == after['objects'][-1]['id']
+        for original_obj, copy in zip(before['objects'][:2], after['objects'][4:], strict=True):
+            expected = dict(original_obj, id=copy['id'], name=original_obj['name'] + ' copy', locked=True)
+            assert {key: value for key, value in copy.items() if key != 'translation'} == {
+                key: value for key, value in expected.items() if key != 'translation'}
+            x, y, z = original_obj['translation']
+            assert all(abs(a - b) < 1e-5 for a, b in zip(copy['translation'], (x + .6, y, z), strict=True))
     elif node_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -401,6 +415,7 @@ samples = {
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
+    'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):
@@ -417,6 +432,8 @@ for eye in ('0', '1'):
         frames_to_compare = [frame for frame in samples if frame != 37]
     elif node_actions:
         frames_to_compare = [frame for frame in samples if frame != 57]
+    elif node_batch_actions:
+        frames_to_compare = [frame for frame in samples if frame != 38]
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

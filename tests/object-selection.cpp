@@ -2459,6 +2459,116 @@ Scene node_selection_scene(bool affine) {
  return scene;
 }
 
+void spatial_batch_node_actions(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "node-batch-actions.dsculpt";
+ auto original = node_selection_scene(true);
+ const auto first = original.objects()[0].id, second = original.objects()[1].id;
+ const auto reserve = original.objects()[2].id, locked = original.objects()[3].id;
+ original.object(first).visible = false;
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The mixed-affine batch fixture opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto click = [&](Tile box) {
+   const auto panel = view().panel;
+   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+   input.click(1);
+ };
+ const auto choose = [&](NodeAction kind) {
+   const auto at = std::ranges::find(batch_node_actions, kind);
+   click(node_actions_tile(size_t(at - batch_node_actions.begin())));
+ };
+ const auto selected = [&] { return doc.frame().state->selected_objects; };
+ const auto ready = [&](NodeAction kind) { return view().node_actions.enabled[size_t(kind)]; };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ click(graph_control(SelectObjects));
+ const std::vector<uint64_t> pair{first, second};
+ doc.select_objects(pair, ObjectSelection::Replace);
+ const auto before_show = doc.copy_scene();
+ click(node_actions_entry_tile);
+ check(view().page == Page::NodeActions && view().node_actions.selection == pair &&
+       ready(NodeAction::Show) && ready(NodeAction::Visibility) && !ready(NodeAction::Duplicate),
+       "Mixed visibility offers Hide and Show while blocking structural edits");
+ choose(NodeAction::Show);
+ check(doc.copy_scene().object(first).visible && doc.copy_scene().object(second).visible &&
+       selected() == pair && view().previous_edit == Edit::ObjectVisibility,
+       "Show changes the exact shared selection in one history entry");
+ choose(NodeAction::Visibility);
+ check(!doc.copy_scene().object(first).visible && !doc.copy_scene().object(second).visible &&
+       doc.copy_scene().object(reserve).visible && selected() == pair,
+       "Hide retains native selection and preserves unselected objects");
+ choose(NodeAction::Show);
+ choose(NodeAction::Lock);
+ check(doc.copy_scene().object(first).locked && doc.copy_scene().object(second).locked &&
+       !ready(NodeAction::Delete) && !ready(NodeAction::Duplicate) && view().previous_edit == Edit::ObjectLock,
+       "Lock affects both selected objects and guards the structural actions");
+ choose(NodeAction::Unlock);
+ const auto before_copy = doc.copy_scene();
+ choose(NodeAction::Delete);
+ check(view().node_actions.confirming_delete && doc.copy_scene().encode() == before_copy.encode(),
+       "Delete stages a confirmation for the whole selection");
+ click(asset_tray_cancel_tile);
+ check(!view().node_actions.confirming_delete && doc.copy_scene().encode() == before_copy.encode(),
+       "Cancel preserves the scene and both memberships");
+ choose(NodeAction::Delete);
+ doc.select_objects(std::array{first, locked}, ObjectSelection::Replace);
+ click(node_actions_confirm_tile);
+ check(view().page == Page::Nodes && doc.copy_scene().objects().size() == 4,
+       "Changing the shared selection disarms a pending Delete");
+ click(node_actions_entry_tile);
+ check(ready(NodeAction::Unlock) && !ready(NodeAction::Delete) && !ready(NodeAction::Duplicate),
+       "One read-only member blocks structural changes to the complete set");
+ doc.select_objects(pair, ObjectSelection::Replace);
+ const auto source = doc.copy_scene();
+ check(before_show.object(first).painted->encode() == source.object(first).painted->encode(),
+       "Batch visibility and lock edits preserve the authored paint");
+ click(node_actions_entry_tile);
+ choose(NodeAction::Duplicate);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "The duplicate worker publishes both copies successfully");
+ const auto copied = doc.copy_scene();
+ const auto copies = selected();
+ check(copies.size() == 2 && copies[0] != first && copies[1] != second && copied.objects().size() == 6 &&
+       copied.active().id == copies[1] && view().node_actions.selection == copies &&
+       view().previous_edit == Edit::DuplicateObject,
+       "The copied set receives shared selection, active focus and one Duplicate entry");
+ const auto offset = affine_similarity({{.6f, 0, 0}, {}, 1});
+ for (size_t i = 0; i < pair.size(); ++i) {
+   const auto &prior = source.object(pair[i]);
+   const auto &copy = copied.object(copies[i]);
+   const auto expected = offset * source.world_matrix(pair[i]);
+   const auto actual = copied.world_matrix(copies[i]);
+   check(copy.group == prior.group && copy.name == prior.name + " copy" &&
+         copy.painted->encode() == prior.painted->encode() &&
+         std::ranges::equal(expected.matrix(), actual.matrix(), [](double a, double b) { return std::abs(a-b) < 2e-5; }),
+         "A duplicate preserves its paint, group, world basis and shared offset");
+ }
+ choose(NodeAction::Delete);
+ click(node_actions_confirm_tile);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Confirmed Delete completes through the file worker");
+ const auto deleted = doc.copy_scene();
+ check(deleted.objects().size() == 4 && selected() == std::vector<uint64_t>{first} &&
+       deleted.active().id == first && view().page == Page::Nodes && view().previous_edit == Edit::DeleteObject,
+       "Delete removes both copies and returns to a surviving active node");
+ check(doc.undo() && selected() == copies && doc.copy_scene().encode() == copied.encode() &&
+       doc.undo() && selected() == pair && doc.copy_scene().encode() == source.encode() &&
+       doc.redo() && selected() == copies && doc.copy_scene().encode() == copied.encode() &&
+       doc.redo() && selected() == std::vector<uint64_t>{first} && doc.copy_scene().encode() == deleted.encode(),
+       "Undo and Redo restore the exact scene, active object and native selection for both operations");
+ doc.finish_spatial();
+}
+
 void spatial_node_selection(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -3011,6 +3121,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-batch-actions"){spatial_batch_node_actions(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-batch-actions-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-selection"){spatial_node_selection(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-selection-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-names"){spatial_object_node_names(argv[2]);return 0;}

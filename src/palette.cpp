@@ -225,7 +225,8 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files ? "Files" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
-         view.page == Page::NodeActions ? (view.node_actions.target.group ? "Group actions" : "Object actions") :
+         view.page == Page::NodeActions ? (!view.node_actions.selection.empty() ? "Selection actions" :
+             view.node_actions.target.group ? "Group actions" : "Object actions") :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -245,6 +246,7 @@ void SpatialPalette::raster(const EditorState &s) {
     switch (view.page) {
     case Page::NodeActions: {
       const auto &actions = view.node_actions;
+      const bool batch = !actions.selection.empty();
       text(320 * unit_, 196 * unit_, actions.name, fg, 580 * unit_);
       if (actions.busy) {
         asset_progress(node_actions_cancel_work_hit, node_actions_save_hit);
@@ -253,10 +255,17 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(node_actions_back_tile, actions.confirming_delete ? "Cancel" : "Scene nodes",
            hovered(node_actions_back_hit));
       if (actions.confirming_delete) {
-        text(320 * unit_, 308 * unit_, "Delete this object from the scene?", fg);
+        text(320 * unit_, 308 * unit_, batch ? "Delete the selected objects from the scene?" :
+             "Delete this object from the scene?", fg);
         tile(asset_tray_cancel_tile, "Cancel", true);
-        tile(node_actions_confirm_tile, "Delete object", hovered(node_actions_confirm_hit),
+        tile(node_actions_confirm_tile, batch ? "Delete selected" : "Delete object", hovered(node_actions_confirm_hit),
              !actions.enabled[size_t(NodeAction::Delete)]);
+      } else if (batch) {
+        constexpr std::array labels{"Hide", "Show", "Lock", "Unlock", "Duplicate", "Delete"};
+        for (size_t i = 0; i < batch_node_actions.size(); ++i) {
+          const auto kind = size_t(batch_node_actions[i]);
+          tile(node_actions_tile(i), labels[i], hovered(first_slot + int(kind)), !actions.enabled[kind]);
+        }
       } else {
         const std::array labels{"Rename", actions.visible ? "Hide object" : "Show object",
             actions.locked ? "Unlock object" : "Lock object", "Duplicate", "Delete"};
@@ -613,7 +622,7 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(graph_control(ClearObjects), "Clear selection", hovered(first_slot + ClearObjects), graph.drag.has_value());
       }
       if (view.node_actions.available)
-        tile(node_actions_entry_tile, "Manage node", hovered(node_actions_entry_hit));
+        tile(node_actions_entry_tile, graph.selecting ? "Manage selected" : "Manage node", hovered(node_actions_entry_hit));
       const auto marked = [&](const Node &node) {
         return graph.selecting && !graph.link ? node.membership == NodeMembership::Selected : graph.selected == node.key;
       };
@@ -645,13 +654,15 @@ void SpatialPalette::raster(const EditorState &s) {
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
       const auto count = std::to_string(graph.selection_count) + (graph.selection_count == 1 ? " object" : " objects");
-      const auto label = !graph.notice.empty() ? graph.notice : graph.selecting ?
+      auto label = !graph.notice.empty() ? graph.notice : graph.selecting ?
           (graph.link ? "Choose a parent for " + count : count + " selected" +
            (graph.selection_count && !graph.editable ? " / Read only" : "")) :
           graph.link ? "Choose a parent for " + graph.name :
            graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) +
            (!view.node_actions.visible ? " / Hidden" : view.node_actions.locked ? " / Locked" :
             !graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
+      if (graph.selecting && graph.selection_count && graph.pages > 1)
+        label += " / " + std::to_string(graph.page + 1) + " of " + std::to_string(graph.pages);
       const bool children = graph.has_children && graph.selected && graph.children_of != graph.selected->id;
       const bool show_children = show_node_navigation(graph, ShowChildren);
       const bool show_parent = show_node_navigation(graph, ShowParent);
@@ -705,7 +716,7 @@ void SpatialPalette::raster(const EditorState &s) {
       else tile(graph_control(DragTransform), graph.drag ? "Release to apply" :
                 (graph.selecting ? selection_drag_labels : drag_labels)[size_t(graph.transform_mode)],
                 graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
-      if (graph.pages > 1)
+      if (graph.pages > 1 && (!graph.selecting || !graph.selection_count))
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
       return;
     }
