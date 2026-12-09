@@ -2435,9 +2435,12 @@ void Document::mesh_loop() {
       // owners remain detached until the exact generation/revision/view fences
       // accept the completed immutable snapshot below.
       const auto policy=published_.load();
-      const bool wants_query=job->weight_view||policy->selection_mode||policy->object_grab_mode||
+      // The Shape keys tray captures scene input during a weight preview.
+      // Picking continues to read the accepted snapshot for this edit.
+      const bool build_picking=!job->shape_weight_preview;
+      const bool wants_query=build_picking&&(job->weight_view||policy->selection_mode||policy->object_grab_mode||
         std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[](const auto &o){return o.visible&&(o.mesh_active||(o.polygon&&o.polygon->active));})||
-        std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[&](const auto &o){return o.visible&&job->scene.has_affine_placement(o.id);});
+        std::any_of(job->scene.objects().begin(),job->scene.objects().end(),[&](const auto &o){return o.visible&&job->scene.has_affine_placement(o.id);}));
       SculptMeshingStats meshing;
       auto worker_start=std::chrono::steady_clock::now();
       if (!job->vrm_gaze) gaze_rig.reset();
@@ -2782,7 +2785,8 @@ void Document::mesh_loop() {
       for(auto it=texture_layouts.begin();it!=texture_layouts.end();)if(!texture_objects.contains(it->first)){texture_layout_bytes-=it->second->owned_bytes();it=texture_layouts.erase(it);}else ++it;
       snapshot->normal_frame_layout_builds=frame_layout_builds;
       const bool has_polygon_colors=std::any_of(objects.begin(),objects.end(),[](const ObjectSurface &o){return bool(o.polygon_colors);});
-      if (!avatar_visibility && !job->vrm_gaze && (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query)) {
+      if (build_picking && !avatar_visibility && !job->vrm_gaze &&
+          (!texture_objects.empty()||has_polygon_colors||!snapshot->paint_coordinates.empty()||wants_query)) {
         // The actual typed owner retains separate packed and chunk triangle
         // spaces, with one total query budget. No whole sculpt flatten occurs.
         if(!snapshot->mesh.indices.empty()||!snapshot->sculpt_chunks->objects().empty())

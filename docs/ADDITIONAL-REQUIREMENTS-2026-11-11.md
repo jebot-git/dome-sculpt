@@ -4,7 +4,10 @@ The user requested: “Additionally, mark spatial node-based editing/history as
 further goal along with controller trays”. This extends the complete original
 Dome Sculpt objective. On 2026-12-09, the user promoted both spatial node
 editing and history and controller-mounted tool, function and selection trays
-to the immediate implementation milestone before live headset tests.
+to the immediate implementation milestone. Finish integrating the mounted
+workflow and qualify it with native and synthetic OpenXR checks before the
+next live headset test. The live test then evaluates controller reach,
+readability and the complete editing workflow in the headset.
 
 Provide spatial node-based editing and an inspectable spatial representation of
 editing history in the existing native C++20 FLTK/OpenXR application. Controller

@@ -5108,6 +5108,14 @@ uses the accepted scene during the drag. Save when ready waits for the
 released edit and Undo or Redo restores its exact key and weight.
 [Mounted shape weight evidence](validation/spatial-shape-weight-20261209.json)
 
+The shape weight slider prepares a display-only preview while the tray
+captures scene input. The accepted mesh keeps its picking index. Skipping
+the per-preview index approximately halves the publication time for the
+294,912-triangle native test on both Intel GPUs. Release during the drag
+outside the slider restores the exact authored surface. Physical interaction
+and end-to-end rendering latency remain open.
+[Shape weight pacing evidence](validation/spatial-shape-weight-pacing-20261209.json)
+
 Rig joint nodes expose the authored bone hierarchy, including direct parent
 and child navigation across pages. Named targets drive pose rotation and
 weight painting through the same workers as the other editors. Locked rigs can

@@ -12,11 +12,10 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Immediate milestone — controller trays and spatial nodes
 
-Controller trays and spatial node editing and history are the immediate
-priority before the next live headset test. The next headset candidate
-needs a complete controller workflow from project setup through selection,
-node editing, history and Save. Native and synthetic OpenXR checks gate
-the headset session. The latest Arc Release sweep passed all 108 selected
+The immediate priority is the controller-mounted workflow from project setup
+through selection, spatial node editing, History, and Save. Finish integrating
+it and validate it in native and synthetic OpenXR before the next live headset
+test. The latest Arc Release sweep passed all 108 selected
 checks, including 36 synthetic OpenXR cases, after serial retries of the
 remesh and Plane Cut Save tests. Both Intel GPUs saved byte-identical
 projects for the retopology and weight-paint workflows. Physical headset
@@ -519,6 +518,14 @@ draft. The mesh worker keeps the latest pending preview sample. Save during
 the drag writes the accepted scene. After release, **Save when ready** waits
 for the worker to publish the final pose.
 [Mounted shape weight evidence](validation/spatial-shape-weight-20261209.json)
+
+Shape weight drafts reuse the accepted surface for picking and skip building
+a second picking index. A native controller test with 294,912 triangles and
+12 shape keys measured median preview publication of 78 ms on Arc A770 and
+81 ms on UHD 770, down from 165 ms and 168 ms. This measures the time until a
+visual snapshot is ready for rendering. Dense-scene pacing in the headset
+still needs verification.
+[Shape weight pacing evidence](validation/spatial-shape-weight-pacing-20261209.json)
 
 **Nodes → Joints** displays the mesh's skeleton. Cards name their actual
 parents across pages. **Children**, **Parent** and **All joints** let the user

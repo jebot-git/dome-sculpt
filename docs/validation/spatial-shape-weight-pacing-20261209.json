@@ -1,0 +1,159 @@
+{
+  "date": "2026-12-09",
+  "baseline": "001a541e39de3b1e48d69f00250a178bba6212f6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "9e10149fdf259eb0994d94455100677673b436219cef305af8aa8bebe01ab4ec",
+  "benchmark": {
+    "command": "dome-sculpt-object-selection-test --shape-weight-load",
+    "workload": {
+      "vertices": 148225,
+      "triangles": 294912,
+      "shape_keys": 12,
+      "runs_per_variant_per_device": 3,
+      "warmup_samples_per_run": 3,
+      "measured_samples_per_run": 20
+    },
+    "method": "Send signed weights through the real mounted tray controller path. Time input acknowledgement and the matching immutable mesh snapshot in separate, non-overlapping samples. Measure the upper middle sample as the median and the nearest-rank p95. Check the exact preview weight, a displaced vertex, unchanged revision and exact cancellation. This measures snapshot readiness before a GPU draw or display.",
+    "intel_arc_a770": {
+      "baseline": {
+        "preview_ms_medians": [
+          165.271,
+          164.47,
+          165.097
+        ],
+        "preview_ms_p95s": [
+          168.925,
+          166.084,
+          168.226
+        ],
+        "median_preview_ms": 165.097,
+        "input_ms_medians": [
+          0.093,
+          0.101,
+          0.107
+        ],
+        "input_ms_p95s": [
+          0.129,
+          0.159,
+          0.15
+        ],
+        "indexed_previews": 60
+      },
+      "current": {
+        "preview_ms_medians": [
+          77.571,
+          78.861,
+          78.118
+        ],
+        "preview_ms_p95s": [
+          82.026,
+          82.194,
+          85.683
+        ],
+        "median_preview_ms": 78.118,
+        "input_ms_medians": [
+          0.095,
+          0.1,
+          0.11
+        ],
+        "input_ms_p95s": [
+          0.149,
+          0.113,
+          0.14
+        ],
+        "indexed_previews": 0
+      }
+    },
+    "intel_uhd_770": {
+      "baseline": {
+        "preview_ms_medians": [
+          168.147,
+          168.865,
+          167.871
+        ],
+        "preview_ms_p95s": [
+          170.675,
+          170.91,
+          170.475
+        ],
+        "median_preview_ms": 168.147,
+        "input_ms_medians": [
+          0.097,
+          0.108,
+          0.108
+        ],
+        "input_ms_p95s": [
+          0.117,
+          0.139,
+          0.142
+        ],
+        "indexed_previews": 60
+      },
+      "current": {
+        "preview_ms_medians": [
+          80.575,
+          80.792,
+          80.325
+        ],
+        "preview_ms_p95s": [
+          88.201,
+          84.219,
+          83.308
+        ],
+        "median_preview_ms": 80.575,
+        "input_ms_medians": [
+          0.099,
+          0.1,
+          0.104
+        ],
+        "input_ms_p95s": [
+          0.156,
+          0.123,
+          0.235
+        ],
+        "indexed_previews": 0
+      }
+    }
+  },
+  "native_shape_nodes": {
+    "device": "Intel UHD 770",
+    "release_checks": 50,
+    "asan_ubsan_checks": 50,
+    "coverage": "Verify the accepted mesh stays pickable throughout an unindexed preview and the newly accepted pose gets a picking index. Signed drag, exact cancellation, ordered Save, Undo, Redo and shape stroke paths remain covered.",
+    "instrumented_sources": [
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-shapes.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "leak_suppression": "16 process-exit allocations totaling 334356 bytes matched libur_adapter_level_zero.so."
+  },
+  "synthetic_openxr_shape_weight": {
+    "intel_arc_a770": {
+      "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames_begun": 84,
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "image_waits": 142,
+      "releases": 142
+    },
+    "intel_uhd_770": {
+      "gl_renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames_begun": 84,
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "image_waits": 142,
+      "releases": 142
+    },
+    "coverage": "Both eye images show the negative draft, cancellation, positive acceptance, Undo and Redo. Mounted and shutdown Saves match.",
+    "cross_device_saved_project_sha256": "b218557e75a35874b31e10284f95c9be768f8a699eb41b3fae216ff3fbb6c3ea"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 46,
+    "synthetic_openxr_passed": 8
+  },
+  "physical_headset": false,
+  "remaining": "Physical reach, readability and frame pacing on dense scenes. The measured publication interval excludes drawing and headset delivery."
+}

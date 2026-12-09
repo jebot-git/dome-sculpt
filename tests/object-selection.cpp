@@ -854,6 +854,111 @@ Scene shape_node_scene() {
  return scene;
 }
 
+void spatial_shape_weight_load() {
+ using namespace spatial_workspace;
+ using Clock = std::chrono::steady_clock;
+ constexpr uint32_t cells = 384;
+ constexpr uint32_t row = cells + 1;
+ constexpr size_t targets = 12;
+ Mesh grid;
+ grid.positions.reserve(row * row);
+ grid.normals.assign(row * row, {0, 0, 1});
+ grid.uv.reserve(row * row);
+ grid.indices.reserve(cells * cells * 6);
+ for (uint32_t y = 0; y < row; ++y) {
+   for (uint32_t x = 0; x < row; ++x) {
+     const auto u = float(x) / cells, v = float(y) / cells;
+     grid.positions.push_back({u - .5f, v - .5f, 0});
+     grid.uv.push_back({u, v});
+     if (x != cells && y != cells) {
+       const auto corner = y * row + x;
+       grid.indices.insert(grid.indices.end(), {corner, corner + 1, corner + row + 1,
+                                               corner, corner + row + 1, corner + row});
+     }
+   }
+ }
+ Scene scene;
+ auto &part = scene.active();
+ part.name = "Dense expression mesh";
+ part.mesh_active = true;
+ part.painted = std::make_shared<PaintedMesh>(std::move(grid), 128);
+ const auto &rest = part.painted->mesh();
+ DeformationState deformation(rest);
+ deformation.morphs.emplace(rest);
+ for (size_t key = 0; key < targets; ++key) {
+   MorphTarget target{"Key " + std::to_string(key + 1), {}};
+   target.delta.reserve(rest.positions.size());
+   for (const auto &vertex : rest.positions)
+     target.delta.push_back({0, 0, .03f * float(key + 1) * (.5f - vertex.y)});
+   deformation.morphs->targets.push_back(std::move(target));
+ }
+ scene.set_deformation(part.id, std::move(deformation));
+ const auto rest_vertices = rest.positions.size(), triangles = rest.indices.size() / 3;
+ Document doc;
+ doc.replace(std::move(scene), true);
+ check(doc.wait_mesh(std::chrono::seconds(15)), "Dense authored pose and its picking surface are ready");
+ Controller input(doc);
+ auto &tray_hand = input.f.hands[0];
+ tray_hand.tracked.squeeze = 1; input.send();
+ tray_hand.joystick = true; input.send();
+ tray_hand.joystick = false; tray_hand.tracked.squeeze = 0; input.send();
+ const auto aim = [&](float u, float v) {
+   const auto panel = doc.frame().state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) {
+   aim(tile.x + tile.width / 2, tile.y + tile.height / 2);
+   input.click(1);
+ };
+ click(tab(size_t(Page::Nodes)));
+ click(shapes_tab);
+ const auto slider = object_node_control_tile(Page::Shapes, 0);
+ const auto aim_weight = [&](float value) {
+   aim(slider.x + shape_weight_inset + (value + 1) * .5f * (slider.width - 2 * shape_weight_inset),
+       slider.y + slider.height / 2);
+ };
+ const auto authored = doc.frame();
+ const auto authored_deformation = doc.copy_scene().active().deformation;
+ check(authored.state->workspace->page == Page::Shapes && authored.surface->picking,
+       "The mounted slider starts from the accepted dense geometry and picking index");
+ std::vector<double> input_ms, ready_ms;
+ size_t indexed_previews = 0;
+ constexpr std::array weights{.23f, -.34f, .61f, -.77f, .48f, -.19f, .34f, -.54f, .69f, -.87f, .75f,
+                             -.42f, .53f, -.63f, .95f, -.28f, .14f, -.12f, .81f, -.71f, .59f, -.49f, .39f};
+ input.f.hands[1].tracked.trigger = 1;
+ for (size_t i = 0; i < weights.size(); ++i) {
+   aim_weight(weights[i]);
+   const auto begin = Clock::now();
+   input.send();
+   const auto acknowledged = Clock::now();
+   if (!doc.wait_mesh(std::chrono::seconds(15))) throw std::runtime_error("Dense shape preview timed out");
+   const auto arrival = Clock::now();
+   const auto frame = doc.frame();
+   const auto &preview = frame.surface->shape_weight_preview;
+   if (!preview || preview->target != 0 || std::abs(preview->weight - weights[i]) > 1e-5f ||
+       frame.state->revision != authored.state->revision ||
+       std::abs(frame.surface->mesh.positions.front().z - .03f * preview->weight) > 1e-6f)
+     throw std::runtime_error("Dense preview published the wrong weight, geometry or revision");
+   if (i < 3) continue;
+   indexed_previews += bool(frame.surface->picking);
+   input_ms.push_back(std::chrono::duration<double, std::milli>(acknowledged - begin).count());
+   ready_ms.push_back(std::chrono::duration<double, std::milli>(arrival - begin).count());
+ }
+ aim(slider.x + slider.width / 2, slider.y - .03f);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(doc.frame().surface == authored.surface && doc.copy_scene().active().deformation == authored_deformation,
+       "Cancelling the dense drag restores the exact accepted surface and authored deformation");
+ const auto percentiles = [](std::vector<double> samples) {
+   std::ranges::sort(samples);
+   return nlohmann::json{{"median", samples[samples.size() / 2]},
+                         {"p95", samples[size_t(std::ceil(samples.size() * .95)) - 1]}};
+ };
+ std::cout << nlohmann::json{{"vertices", rest_vertices}, {"triangles", triangles}, {"targets", targets},
+     {"samples", ready_ms.size()}, {"indexed_previews", indexed_previews},
+     {"input_ms", percentiles(input_ms)}, {"preview_ms", percentiles(ready_ms)}}.dump() << '\n';
+ doc.finish_spatial();
+}
+
 void spatial_shape_nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -932,6 +1037,8 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  open();
  check(doc.wait_mesh(), "The accepted shape surface is ready before changing the weight");
  const auto authored_surface = doc.frame().surface;
+ const auto body = source.active().id;
+ const auto pick_body = [&] { return doc.pick_object({0, 0, 1}, {0, 0, -1}); };
  const auto weight_depth = doc.frame().state->workspace->undo;
  const auto vertex_z = [&](const std::shared_ptr<const MeshSnapshot> &surface) {
    const auto range = std::ranges::find(surface->ranges, source.active().id, &SurfaceRange::object);
@@ -955,6 +1062,8 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        std::abs(vertex_z(negative.surface) - vertex_z(authored_surface) + .012f) < 1e-5f &&
        negative.state->revision == authored_surface->revision && negative.state->workspace->undo == weight_depth &&
        doc.copy_scene().encode() == base, "Negative weight previews the native deformation without changing scene or History");
+ check(!negative.surface->picking && authored_surface->picking && pick_body() == body,
+       "The visual preview omits the picking index while scene picking uses the accepted mesh");
  doc.save_async(project).get();
  check(Scene::load(project).encode() == base, "Save during the slider gesture uses the authored weights");
  aim_weight(1); input.send();
@@ -996,6 +1105,8 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  check(std::abs(weighted.active().deformation->morph_weights[7] - .5f) < 1e-5f &&
        doc.frame().state->workspace->undo == weight_depth + 1 && Scene::load(project).encode() == weighted.encode(),
        "One signed weight edit and ordered Save retain the accepted pose");
+ check(doc.frame().surface->picking && pick_body() == body,
+       "The accepted shape weight publishes a pickable mesh");
  check(doc.frame().state->workspace->previous_edit == Edit::ShapeWeight, "History names the mounted weight edit");
  doc.select_shape_target(8);
  check(doc.undo() && doc.copy_scene().encode() == base && key_graph().active == 7 &&
@@ -4749,6 +4860,7 @@ int main(int argc,char **argv)try{
    return 0;
  }
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
+ if (argc == 2 && std::string_view(argv[1]) == "--shape-weight-load") { spatial_shape_weight_load(); return 0; }
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
  if (argc == 3 && std::string_view(argv[1]) == "--shape-weight-fixture") {
    auto scene = shape_node_scene();
