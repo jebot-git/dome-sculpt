@@ -5,7 +5,9 @@
 #include "document-retopo-input.hpp"
 #include "document-transaction.hpp"
 #include "skin-methods.hpp"
+#include "source-rest-graph.hpp"
 #include "texture-set-surface.hpp"
+#include "vrm1-visibility-preview.hpp"
 #include <cstdio>
 
 namespace dome {
@@ -871,6 +873,92 @@ void Document::update_spatial_files_locked() {
   } else tray.can_apply = current && command_enabled_locked(Command::ImportApply);
 }
 
+uint64_t Document::spatial_avatar_instance_locked(const SculptObject &object) const {
+  if (!object.mesh_active || !object.painted || !object.group) return 0;
+  const auto path = scene_.group_path(object.group);
+  for (auto group = path.rbegin(); group != path.rend(); ++group)
+    if (group->humanoid) return group->id;
+  if (const auto source = detail::source_rest_identity(scene_, object);
+      source && source->model->asset->avatar_version != ImportedAvatarVersion::None)
+    return source->source_instance;
+  return detail::vrm_visibility_instance(scene_, object);
+}
+
+void Document::update_spatial_avatar_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.avatar;
+  tray.available = false;
+  if (view.page == Page::Nodes && !view.graph.editable && !view.graph.link && !view.graph.drag && view.graph.selected) {
+    const auto pick = *view.graph.selected;
+    if (pick.group) {
+      if (pick.id && std::ranges::any_of(scene_.objects(), [&](const auto &part) {
+            return spatial_avatar_instance_locked(part) == pick.id;
+          })) tray.instance = pick.id;
+      else tray.instance = 0;
+    } else tray.instance = spatial_avatar_instance_locked(scene_.object(pick.id));
+    tray.available = tray.instance != 0;
+    return;
+  }
+  if (view.page != Page::Avatar) return;
+  std::vector<const SculptObject *> parts;
+  for (const auto &object : scene_.objects())
+    if (spatial_avatar_instance_locked(object) == tray.instance && tray.instance) parts.push_back(&object);
+  if (parts.empty()) {
+    tray = {};
+    view.page = Page::Nodes;
+    return;
+  }
+  tray.name = scene_.group(tray.instance).name;
+  const auto &active = scene_.active();
+  const auto found = std::ranges::find(parts, active.id, [](const auto *part) { return part->id; });
+  const auto active_part = found == parts.end() ? 0 : active.id;
+  if (active_part != tray.target) {
+    if (active_part) tray.page = size_t(found - parts.begin()) / asset_source_page_size;
+    tray.target = active_part;
+    tray.press.reset();
+  }
+  tray.part = active_part ? active.name : "Select an avatar part";
+  tray.pages = (parts.size() + asset_source_page_size - 1) / asset_source_page_size;
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto start = tray.page * asset_source_page_size;
+  tray.count = std::min(asset_source_page_size, parts.size() - start);
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto &part = *parts[start + i];
+    const bool selectable = part.visible && !part.locked &&
+        (!state_.isolate_held || !state_.held_object || state_.held_object == part.id);
+    tray.rows[i] = {part.id, part.name + (!part.visible ? " [hidden]" : part.locked ? " [locked]" : ""),
+                    part.id == active_part, selectable};
+  }
+  const auto control = [&](const char *name, Command command) {
+    return ToolControl{name, command, active_part && command_enabled_locked(command)};
+  };
+  tray.controls = {
+      control("Metadata", Command::VrmMetaBegin), control("VRM 1.0 creator info", Command::CreatorVrmMetaBegin),
+      control("First-person / look-at", Command::VrmViewBegin), control("Expressions", Command::ExpressionBegin),
+      control("Spring settings", Command::SpringSettingsBegin), control("Springs / colliders", Command::SpringStructureBegin),
+      control("Constraints", Command::ConstraintBegin), control("Export avatar", Command::ExportAvatar),
+  };
+}
+
+void Document::open_spatial_avatar_editor_locked(SpatialCommand command, size_t pointer, const CanvasTransform &head) {
+  using namespace spatial_workspace;
+  const auto &view = *state_.workspace;
+  Resume resume{std::make_shared<const View>(view), spatial_workspace_source_locked(),
+                scene_.active().id, state_.active_texture_set, pointer, VrParameter::None, {}, true};
+  state_.panel = view.panel;
+  close_spatial_workspace_locked();
+  state_.workspace_resume = std::move(resume);
+  const auto owner = uint32_t(pointer + 1);
+  if (vrm_meta_command(command)) vrm_meta_command_locked(command, &head, owner);
+  else if (vrm_view_command(command)) vrm_view_command_locked(command, &head, owner);
+  else if (vrm_constraint_command(command)) vrm_constraint_command_locked(command, &head, owner);
+  else if (vrm_spring_settings_command(command)) vrm_spring_settings_command_locked(command, &head, owner);
+  else if (vrm_spring_structure_command(command)) vrm_spring_structure_command_locked(command, &head, owner);
+  else if (expression_command(command)) expression_command_locked(command, owner);
+}
+
 CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
   const float away = owner == 0 ? -.05f : .05f;
   return {frame.hands[owner].tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
@@ -949,8 +1037,17 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   auto &resume = state_.workspace_resume;
   if (resume && (!tracked_controller(frame.hands[resume->view->owner]) ||
       !tracked_controller(frame.hands[resume->pointer]) ||
-      !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked()))
+      !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
+    const bool avatar_editor = resume->avatar_editor;
     close_spatial_workspace_locked();
+    if (avatar_editor && (state_.vrm_authoring() || state_.expressions)) {
+      state_.workspace_release = true;
+      state_.hands = frame.hands;
+      if (state_.expressions) end_expression_preview_locked(false);
+      else { discard_vrm_authoring_locked(); publish_locked(false, false); }
+      return true;
+    }
+  }
   if (state_.workspace_release) {
     // Both hands must release, including a hand that temporarily lost tracking.
     // A held input on reacquisition cannot fall through as a scene gesture.
@@ -971,6 +1068,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         input_.update(released);
       }
     }
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
+  if (resume && resume->avatar_editor && state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load())) {
     state_.hands = frame.hands;
     publish_locked(false, false);
     return true;
@@ -1175,6 +1277,21 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->avatar.press) {
+    auto &tray = view->avatar;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || view->page != Page::Avatar ||
+        press.instance != tray.instance || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      if (view->hover[press.pointer] == avatar_first_row + int(press.row) && press.row < tray.count &&
+          tray.rows[press.row].object == press.object && tray.rows[press.row].enabled) {
+        if (state_.selection_focus) select_objects_locked(std::span<const uint64_t>(&press.object, 1), ObjectSelection::Extend);
+        else select_object_locked(press.object);
+      }
+    }
+  }
   else if (view->object_nodes.press) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
@@ -1278,6 +1395,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->files = {};
     view->page = Page::Files;
     browse_import_locked({}, true);
+  } else if (action == avatar_entry_hit) {
+    const auto instance = view->avatar.instance;
+    view->avatar = {};
+    view->avatar.instance = instance;
+    view->page = Page::Avatar;
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
@@ -1433,7 +1555,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           files.mode = FileMode::Import;
           files.page = import_view_->selected / asset_source_page_size;
         } else {
-          view->page = Page::Functions;
+          view->page = files.back;
           if (owns_browser) import_command_locked(SpatialCommand::ImportCancel);
         }
       } else if (action == files_import_hit || action == files_export_hit) {
@@ -1473,6 +1595,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto row = size_t(action - files_first_row);
         files.press = FilePress{spatial_workspace_source_locked(), files.request, pointer_owner, row,
                                size_t(files.rows[row].object), mode};
+      }
+      break;
+    }
+    case Page::Avatar: {
+      auto &avatar = view->avatar;
+      if (action == avatar_back_hit) view->page = Page::Nodes;
+      else if (action == avatar_previous_hit) --avatar.page;
+      else if (action == avatar_next_hit) ++avatar.page;
+      else if (slot < avatar.controls.size() && avatar.controls[slot].enabled) {
+        const auto editor = std::get<SpatialCommand>(avatar.controls[slot].action);
+        if (editor == SpatialCommand::ExportAvatar) {
+          view->files = {};
+          view->files.mode = FileMode::Export;
+          view->files.back = Page::Avatar;
+          view->files.format = size_t(std::ranges::find(file_exports, AssetExportFormat::Avatar, &FileExportChoice::format) -
+                                     file_exports.begin());
+          view->page = Page::Files;
+        } else open_spatial_avatar_editor_locked(editor, pointer_owner, frame.head);
+      } else if (action >= avatar_first_row && size_t(action - avatar_first_row) < avatar.count) {
+        const auto row = size_t(action - avatar_first_row);
+        if (!avatar.rows[row].selected)
+          avatar.press = AvatarPress{spatial_workspace_source_locked(), avatar.instance,
+                                     avatar.rows[row].object, pointer_owner, row};
       }
       break;
     }

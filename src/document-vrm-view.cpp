@@ -23,7 +23,7 @@ bool Document::vrm_view_command_enabled_locked(SpatialCommand command) const {
   return vrm_view_source_matches_locked() && !state_.asset_busy && state_.vrm_view_settings->enabled(command);
 }
 
-void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTransform *head) {
+void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTransform *head, uint32_t controller) {
   if (!vrm_view_command_enabled_locked(command)) return;
   if (command == SpatialCommand::VrmViewBegin) {
     const auto &object = scene_.active();
@@ -31,7 +31,7 @@ void Document::vrm_view_command_locked(SpatialCommand command, const CanvasTrans
     const auto model = detail::vrm_view_source_model(scene_, instance);
     const auto original = detail::source_rest_identity(scene_, object);
     const auto node = original ? int(original->source_node) : object.appearance ? object.appearance->source_node : -1;
-    const auto owner = input_.command_device();
+    const auto owner = controller ? controller : input_.command_device();
     if (!model || node < 0 || owner < 1 || owner > state_.hands.size()) return;
     const auto &asset = model->asset;
     const auto &group = scene_.group(instance);

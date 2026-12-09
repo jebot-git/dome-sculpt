@@ -23,13 +23,13 @@ bool Document::vrm_meta_command_enabled_locked(SpatialCommand command) const {
   return vrm_meta_source_matches_locked() && !state_.asset_busy && state_.vrm_metadata->enabled(command);
 }
 
-void Document::vrm_meta_command_locked(SpatialCommand command, const CanvasTransform *head) {
+void Document::vrm_meta_command_locked(SpatialCommand command, const CanvasTransform *head, uint32_t controller) {
   if (!vrm_meta_command_enabled_locked(command)) return;
   if (command == SpatialCommand::VrmMetaBegin || command == SpatialCommand::CreatorVrmMetaBegin) {
     const auto &object = scene_.active();
     const bool creator_vrm1 = command == SpatialCommand::CreatorVrmMetaBegin;
     const auto source = detail::vrm_meta_editor_source(scene_, object, creator_vrm1);
-    const auto owner = input_.command_device();
+    const auto owner = controller ? controller : input_.command_device();
     if (owner < 1 || owner > state_.hands.size()) return;
     auto view = std::make_shared<const detail::VrmMetaView>(detail::VrmMetaView{
         .generation = state_.generation, .revision = state_.revision, .object = object.id,

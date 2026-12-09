@@ -4920,6 +4920,23 @@ void bone_accessory(const std::filesystem::path &out) {
 int main(int argc, char **argv) try {
   if (argc < 3)
     return 2;
+  if (argc == 3 && std::string_view(argv[1]) == "--avatar-tray-fixture") {
+    const std::filesystem::path project = argv[2];
+    std::filesystem::create_directories(project.parent_path());
+    const auto source = project.parent_path() / "avatar-source.vrm";
+    metadata_source().save(source);
+    ImportAuthoringOptions options;
+    options.paint_resolution = 64;
+    options.prepare_texture_atlas = true;
+    auto authored = prepare_authoring_import(Scene{}, source, options);
+    const auto body = std::ranges::find_if(authored.scene.objects(), [](const auto &part) {
+      return part.appearance && part.appearance->source_node == 1;
+    });
+    check(body != authored.scene.objects().end(), "The avatar tray fixture has a genuine original avatar body");
+    authored.scene.select(body->id);
+    authored.scene.save(project);
+    return 0;
+  }
   if (argc == 4 && std::string_view(argv[1]) == "--constraint-projection") {
     constraint_projection(argv[2], argv[3]);
     std::cout << "PASS Bake and retopology of native VRM 1.0 constrained geometry\n";

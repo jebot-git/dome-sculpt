@@ -33,10 +33,11 @@ bake_tray = mode == 'bake-tray'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
+avatar_tray = mode == 'avatar-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -53,12 +54,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     if files_tray:
         project.parent.mkdir()
     fixture = '--node-fixture' if nodes or node_drags else f'--{mode}-fixture' if mode != '1' else '--fixture'
-    subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
+    if avatar_tray:
+        project.write_bytes(Path(sys.argv[6]).read_bytes())
+    else:
+        subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray):
+        rig_fit_tray or files_tray or avatar_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -110,6 +114,23 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif avatar_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        assert after == before
+        assert len(saved['view_edits']) == 1
+        settings = saved['view_edits'][0]['settings']
+        assert any(row['node'] == 1 and row['type'] == 'firstPersonOnly'
+                   for row in settings['firstPerson']['meshAnnotations'])
+        vrm = project.with_suffix('.vrm').read_bytes()
+        assert struct.unpack_from('<4sII', vrm) == (b'glTF', 2, len(vrm))
+        json_size, chunk_type = struct.unpack_from('<I4s', vrm, 12)
+        document = json.loads(vrm[20:20 + json_size])
+        assert chunk_type == b'JSON'
+        annotations = document['extensions']['VRMC_vrm']['firstPerson']['meshAnnotations']
+        assert sum(entry['type'] == 'firstPersonOnly' for entry in annotations) == 1
+        assert all('mesh' in document['nodes'][entry['node']] for entry in annotations)
+        (output / 'exported.vrm').write_bytes(vrm)
     elif files_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -316,6 +337,7 @@ samples = {
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
+    'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 55),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):
@@ -328,6 +350,8 @@ for eye in ('0', '1'):
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame != 41]
+    elif avatar_tray:
+        frames_to_compare = [frame for frame in samples if frame != 37]
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

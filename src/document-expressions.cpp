@@ -49,6 +49,7 @@ void Document::end_expression_preview_locked(bool apply,uint64_t session,AssetSo
   state_.expressions.reset();state_.view_epoch=next_view;state_.input_epoch=next_input;input_.cancel();
   try{queue_scene_operation_locked("Apply static VRM1 expressions",[view](Scene &scene,const auto &cancelled){scene=bake_vrm1_expression_pose(*view->baseline_,view->object,view->weights_,cancelled);},AssetSource{view->generation,view->revision,view->object,view->edit_authority},{});}
   catch(...){state_=std::move(previous);input_=std::move(old_input);throw;}
+  if(auto &resume=state_.workspace_resume;resume&&resume->avatar_editor)resume->work=asset_work_.load();
   contact_rearmed_=shape_rearmed_={};return;
  }
  Transaction transaction(*this);state_.expressions.reset();state_.view_epoch=next_epoch(state_.view_epoch);state_.input_epoch=next_epoch(state_.input_epoch);input_.cancel();transaction.rebind();contact_rearmed_=shape_rearmed_={};state_.selection_pressed={true,true};state_.selection_release={true,true};state_.error.clear();state_.message="Expression preview cancelled; original scene unchanged";publish_locked(false,false);transaction.commit(false);
@@ -60,9 +61,12 @@ bool Document::expression_command_enabled_locked(SpatialCommand command) const {
  return command!=SpatialCommand::ExpressionApply||(state_.expressions->ready&&state_.expressions->error.empty());
 }
 void Document::expression_action(SpatialCommand command){if(!expression_command(command))throw std::invalid_argument("Expected an expression command");std::lock_guard lock(model_mutex_);expression_command_locked(command);}
-void Document::expression_command_locked(SpatialCommand command){
+void Document::expression_command_locked(SpatialCommand command,uint32_t controller){
  if(!expression_command_enabled_locked(command))return;
- if(command==SpatialCommand::ExpressionBegin){const auto owner=input_.command_device()?input_.command_device():1;begin_expression_preview_locked();input_.retain_page(vrm_expression_page,owner,0);publish_locked(false,false);return;}
+ if(command==SpatialCommand::ExpressionBegin){
+  const auto pointer=controller?controller:input_.command_device();
+  begin_expression_preview_locked();input_.retain_page(vrm_expression_page,pointer?pointer:1,0);publish_locked(false,false);return;
+ }
  if(command==SpatialCommand::ExpressionCancel||command==SpatialCommand::ExpressionApply){end_expression_preview_locked(command==SpatialCommand::ExpressionApply);return;}
  auto view=std::make_shared<VrmExpressionView>(*state_.expressions);
  if(command==SpatialCommand::ExpressionPrevious||command==SpatialCommand::ExpressionNext){view->selected=(view->selected+view->entries.size()+(command==SpatialCommand::ExpressionNext?1:-1))%view->entries.size();Transaction transaction(*this);state_.expressions=std::move(view);publish_locked(false,false);transaction.commit(false);return;}

@@ -64,7 +64,11 @@ void Document::apply_vrm_authoring_locked(AssetSource source, const char *label,
   auto input = input_;
   const auto pressed = state_.selection_pressed, release = state_.selection_release;
   discard_vrm_authoring_locked();
-  try { queue_scene_operation_locked(label, std::move(operation), source, {}); }
+  try {
+    queue_scene_operation_locked(label, std::move(operation), source, {});
+    if (auto &resume = state_.workspace_resume; resume && resume->avatar_editor)
+      resume->work = asset_work_.load();
+  }
   catch (...) {
     input_ = std::move(input);
     state_.vrm_spring_settings = settings;
@@ -78,7 +82,7 @@ void Document::apply_vrm_authoring_locked(AssetSource source, const char *label,
   }
 }
 
-void Document::vrm_spring_settings_command_locked(SpatialCommand command, const CanvasTransform *head) {
+void Document::vrm_spring_settings_command_locked(SpatialCommand command, const CanvasTransform *head, uint32_t controller) {
   if (!vrm_spring_settings_command_enabled_locked(command)) return;
   if (command == SpatialCommand::SpringSettingsBegin) {
     const auto &object = scene_.active();
@@ -91,7 +95,7 @@ void Document::vrm_spring_settings_command_locked(SpatialCommand command, const 
     const auto catalog = std::make_shared<const std::vector<detail::SpringTarget>>(
         detail::vrm_spring_targets(*settings->source, *source->model->asset,
             edit ? edit->endpoints : VrmSpringEndpoints{}));
-    const auto owner = input_.command_device();
+    const auto owner = controller ? controller : input_.command_device();
     if (catalog->empty() || owner < 1 || owner > state_.hands.size()) return;
     auto view = std::make_shared<const detail::VrmSpringSettingsView>(detail::VrmSpringSettingsView{
         state_.generation, state_.revision, object.id, state_.edit_authority, owner,

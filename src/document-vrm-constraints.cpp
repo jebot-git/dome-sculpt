@@ -24,13 +24,13 @@ bool Document::vrm_constraint_command_enabled_locked(SpatialCommand command) con
   return vrm_constraint_source_matches_locked() && !state_.asset_busy && state_.vrm_constraints->enabled(command);
 }
 
-void Document::vrm_constraint_command_locked(SpatialCommand command, const CanvasTransform *head) {
+void Document::vrm_constraint_command_locked(SpatialCommand command, const CanvasTransform *head, uint32_t controller) {
   if (!vrm_constraint_command_enabled_locked(command)) return;
   if (command == SpatialCommand::ConstraintBegin) {
     const auto &object = scene_.active();
     const auto instance = detail::vrm1_spring_edit_instance(scene_, object);
     const auto source = detail::source_rest_identity(scene_, object);
-    const auto owner = input_.command_device();
+    const auto owner = controller ? controller : input_.command_device();
     if (!instance || !source || owner < 1 || owner > state_.hands.size()) return;
     const auto &group = scene_.group(instance);
     const auto asset = source->model->asset;

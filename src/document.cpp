@@ -1025,7 +1025,9 @@ void Document::publish_locked(bool force,bool checkpoint) {
   state_.dirty = content_ != saved_content_ || pending_locked() ||
                  control_changed_ || state_.asset_busy;
   state_.tool = input_.tool();
-  state_.menu = input_.menu_open() && (!state_.workspace_resume || control_before_);
+  const bool avatar_editor = state_.workspace_resume && state_.workspace_resume->avatar_editor &&
+      (state_.vrm_authoring() || state_.expressions);
+  state_.menu = input_.menu_open() && (!state_.workspace_resume || control_before_ || avatar_editor);
   state_.menu_index = input_.menu_index();
   state_.menu_page = input_.menu_page();
   state_.can_undo = command_enabled_locked(SpatialCommand::Undo);
@@ -1050,7 +1052,10 @@ void Document::publish_locked(bool force,bool checkpoint) {
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
     if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
     update_spatial_rig_fit_locked();
-    if (state_.workspace) update_spatial_files_locked();
+    if (state_.workspace) {
+      update_spatial_files_locked();
+      update_spatial_avatar_locked();
+    }
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {

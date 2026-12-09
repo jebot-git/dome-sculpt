@@ -4943,3 +4943,10 @@ and produce separate undoable edits. The tray shows the destination before
 export and exposes the eligible standard and editable formats. Native Save
 and the Editable GLB authoring package retain the accepted project.
 [Files tray evidence](validation/spatial-files-tray-20261209.json)
+
+The spatial Avatar tray resolves the selected mesh or root to its source
+avatar and lists its own parts. It opens the native VRM editors with the
+pointing controller as owner. Apply and Cancel return to the same avatar
+and preserve transaction history. The standard and editable VRM export
+paths use the same selected instance.
+[Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)

@@ -301,6 +301,13 @@ bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
+bool avatar_tray_fixture() { return workspace_mode() == "avatar-tray"; }
+int avatar_tray_sector() {
+  if (frame == 24 || frame == 25) return 0;    // Mesh visibility
+  if (frame == 28 || frame == 29) return 7;    // First person
+  if (frame == 32 || frame == 33) return 11;   // Apply
+  return -1;
+}
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
       (projection_tray_fixture() && step == 65) ||
@@ -322,6 +329,18 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (avatar_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.887f, .22f}};           // Nodes
+    case 16: return {{.50f, .945f}};           // Avatar
+    case 20: return {{.623f, .733f}};          // First-person / look-at
+    case 40: return {{.864f, .820f}};          // Export avatar
+    case 46: return {{.50f, .927f}};           // Write standard VRM
+    case 54: return {{.14f, .733f}};           // Save project
+    case 58: return {{.72f, .075f}};           // Return to avatar
+    default: return {};
+    }
+  }
   if (files_tray_fixture()) {
     switch (frame) {
     case 12: return {{.308f, .22f}};           // Functions
@@ -850,7 +869,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
-        files_tray_fixture() ||
+        files_tray_fixture() || avatar_tray_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -1140,6 +1159,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : files_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 32 ||
         frame == 45 || frame == 50
+      : avatar_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 37 ||
+        frame == 44 || frame == 55
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
@@ -1690,6 +1712,11 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
   if (workspace_fixture()) {
+    if (avatar_tray_fixture() && !right(p->subactionPath) && a->name == "mirror") {
+      out->currentState = frame == 25 || frame == 29 || frame == 33;
+      out->changedSinceLastSync = out->currentState || frame == 26 || frame == 30 || frame == 34;
+      return XR_SUCCESS;
+    }
     out->currentState = button && workspace_open_at(frame);
     out->changedSinceLastSync = button && (workspace_open_at(frame) || (frame && workspace_open_at(frame - 1)));
     return XR_SUCCESS;
@@ -1977,6 +2004,13 @@ FN(GetActionStateVector2f, XrSession, const XrActionStateGetInfo *p,
   if (workspace_fixture()) {
     out->isActive = XR_TRUE;
     out->currentState = {};
+    if (avatar_tray_fixture() && !right(p->subactionPath) && a->name == "left_stick") {
+      const auto sector = avatar_tray_sector();
+      if (sector >= 0) {
+        const auto angle = sector * 3.14159265358979323846f / 6;
+        out->currentState = {std::cos(angle), std::sin(angle)};
+      }
+    }
     return XR_SUCCESS;
   }
   if (vrm_authoring_fixture()) {

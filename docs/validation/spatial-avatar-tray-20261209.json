@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-09",
+  "baseline": "2b82a13daf88869ebd43b4004ccfc79b34ad5bcd",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-avatar-tray",
+    "checks": 31,
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Resolve a body and its avatar root to the same instance, choose only its mesh parts, and reject off-card release. Verify native metadata, expression, spring settings, spring structure, and constraint editor entry and cancellation from the pointing hand. Loss of the tray hand cancels the draft. First-person visibility Apply returns to the same part after both controllers release, enters exact undo history and survives Editable VRM export. A prepared paint atlas enables the fixture's combined morph, material color and texture-transform expression, which applies and undoes as one edit.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 31,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-expressions.cpp",
+        "src/document-spring-settings.cpp",
+        "src/document-vrm-view.cpp",
+        "src/document-workspace.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-avatar-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 8,
+    "coverage": "Open Avatar from Nodes. Use the other controller to apply an original mesh's first-person policy, return to its tray, open Files on Standard VRM, export and save, and return to the avatar. Inspect the complete native payload and the portable first-person annotations on actual emitted mesh nodes.",
+    "cross_device_project_sha256": "292df0b026ffe39ffe127892ee3b8979a8d51fdc742d0cdd525a1d7d1c7c206b",
+    "cross_device_vrm_sha256": "89c27a1d36d6e07eed912fbd8f635573d77cba836ce9348e875856de1c0a5669"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 30,
+    "native_and_fixture_setup": 26,
+    "synthetic_openxr": 4,
+    "coverage": "Scene and draft trays, history, layer and material nodes, object transforms and navigation, UV return, fitting, skin, Bake, Files, the Avatar tray, and existing VRM metadata, view and constraint authoring paths."
+  },
+  "remaining": [
+    "Physical headset usability with representative avatars",
+    "Additional mounted VRM 0.x creator and VRM 1.0 authoring cases",
+    "Positive ROCm and CUDA device qualification"
+  ]
+}

@@ -10,7 +10,7 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -274,6 +274,7 @@ struct FileControl {
 };
 struct FilesTray {
   FileMode mode = FileMode::Import;
+  Page back = Page::Functions;
   uint64_t request = 0;
   size_t page = 0, pages = 1, count = 0, format = 0;
   bool available = false, scanning = false, importing = false, rebase = false;
@@ -284,6 +285,21 @@ struct FilesTray {
   std::optional<FilePress> press;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
+};
+
+struct AvatarPress {
+  std::array<uint64_t, 4> source;
+  uint64_t instance, object;
+  size_t pointer, row;
+};
+struct AvatarTray {
+  uint64_t instance = 0, target = 0;
+  size_t page = 0, pages = 1, count = 0;
+  bool available = false;
+  std::string name, part;
+  std::array<AssetSourceRow, asset_source_page_size> rows{};
+  std::array<ToolControl, 8> controls{};
+  std::optional<AvatarPress> press;
 };
 
 struct View {
@@ -303,6 +319,7 @@ struct View {
   SkinTray skin;
   RigFitTray fit;
   FilesTray files;
+  AvatarTray avatar;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -320,6 +337,7 @@ struct Resume {
   size_t pointer;
   VrParameter parameter;
   std::weak_ptr<const AssetWork> work;
+  bool avatar_editor = false;
 };
 
 struct Tile {
@@ -369,7 +387,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
                      materials_tab_hit = joints_tab_hit + 1, bake_entry_hit = materials_tab_hit + 1,
                      skin_entry_hit = bake_entry_hit + 1, fit_entry_hit = skin_entry_hit + 1,
-                     files_entry_hit = fit_entry_hit + 1, first_slot = files_entry_hit + 1;
+                     files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
+                     first_slot = avatar_entry_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -486,6 +505,8 @@ inline constexpr int files_import_hit = first_slot + 8, files_export_hit = files
                      files_previous_hit = files_apply_hit + 1, files_next_hit = files_previous_hit + 1,
                      files_cancel_work_hit = files_next_hit + 1, files_save_hit = files_cancel_work_hit + 1,
                      files_first_row = files_save_hit + 1;
+inline constexpr int avatar_back_hit = first_slot + 8, avatar_previous_hit = avatar_back_hit + 1,
+                     avatar_next_hit = avatar_previous_hit + 1, avatar_first_row = avatar_next_hit + 1;
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -558,6 +579,7 @@ inline size_t action_count(const View &view) {
   case Page::Skin: return 0;
   case Page::RigFit: return 0;
   case Page::Files: return 0;
+  case Page::Avatar: return 0;
   }
   return 0;
 }
@@ -580,6 +602,7 @@ inline int hit(const View &view, float u, float v) {
   if (view.fit.available && ((page == Page::Functions && function_fit_tile.contains(u, v)) ||
       (page == Page::Joints && view.object_nodes.editable && joint_fit_tile.contains(u, v)))) return fit_entry_hit;
   if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
+  if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Bake) {
@@ -657,6 +680,17 @@ inline int hit(const View &view, float u, float v) {
       if (files.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
     if (files.page && projection_page_tile(false).contains(u, v)) return files_previous_hit;
     if (files.page + 1 < files.pages && projection_page_tile(true).contains(u, v)) return files_next_hit;
+    return -1;
+  }
+  if (page == Page::Avatar) {
+    const auto &avatar = view.avatar;
+    if (asset_tray_back_tile.contains(u, v)) return avatar_back_hit;
+    for (size_t i = 0; i < avatar.count; ++i)
+      if (avatar.rows[i].enabled && asset_source_tile(i).contains(u, v)) return avatar_first_row + int(i);
+    for (size_t i = 0; i < avatar.controls.size(); ++i)
+      if (avatar.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
+    if (avatar.page && projection_page_tile(false).contains(u, v)) return avatar_previous_hit;
+    if (avatar.page + 1 < avatar.pages && projection_page_tile(true).contains(u, v)) return avatar_next_hit;
     return -1;
   }
   if (page == Page::Nodes) {

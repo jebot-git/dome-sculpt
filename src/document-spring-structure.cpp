@@ -24,13 +24,13 @@ bool Document::vrm_spring_structure_command_enabled_locked(SpatialCommand comman
   return vrm_spring_structure_source_matches_locked() && !state_.asset_busy && state_.vrm_spring_structure->enabled(command);
 }
 
-void Document::vrm_spring_structure_command_locked(SpatialCommand command, const CanvasTransform *head) {
+void Document::vrm_spring_structure_command_locked(SpatialCommand command, const CanvasTransform *head, uint32_t controller) {
   if (!vrm_spring_structure_command_enabled_locked(command)) return;
   if (command == SpatialCommand::SpringStructureBegin) {
     const auto &object = scene_.active();
     const auto instance = detail::vrm_spring_edit_instance(scene_, object);
     const auto source = detail::source_rest_identity(scene_, object);
-    const auto owner = input_.command_device();
+    const auto owner = controller ? controller : input_.command_device();
     if (!instance || !source || owner < 1 || owner > state_.hands.size()) return;
     const auto springs = detail::effective_vrm_springs(scene_.group(instance), source->model);
     const auto original = springs && springs->source ? springs->source

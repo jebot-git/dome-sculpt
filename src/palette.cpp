@@ -198,6 +198,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Skin ? "Skin binding" :
          view.page == Page::RigFit ? "Rig fitting" :
          view.page == Page::Files ? "Files" :
+         view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -342,6 +343,19 @@ void SpatialPalette::raster(const EditorState &s) {
         if (files.export_work.owner_before(empty_job) || empty_job.owner_before(files.export_work))
           text(320*unit_, 437*unit_, files.status, fg, 574*unit_);
       } else asset_notice(files.work);
+      return;
+    }
+    case Page::Avatar: {
+      const auto &avatar = view.avatar;
+      tile(asset_tray_back_tile, "Scene nodes", hovered(avatar_back_hit));
+      text(320*unit_, 204*unit_, avatar.name, fg, 580*unit_);
+      text(320*unit_, 265*unit_, avatar.part, fg, 580*unit_);
+      asset_sources(avatar, avatar_first_row, avatar_previous_hit, avatar_next_hit);
+      for (size_t i = 0; i < avatar.controls.size(); ++i) {
+        const auto &control = avatar.controls[i];
+        tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
+      }
+      if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
       return;
     }
     case Page::Projection: {
@@ -560,8 +574,10 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward),
            graph.page + 1 == graph.pages || graph.drag.has_value());
       constexpr std::array drag_labels{"Hold to move", "Hold to rotate", "Hold to scale"};
-      tile(graph_control(DragTransform), graph.drag ? "Release to apply" : drag_labels[size_t(graph.transform_mode)],
-           graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
+      if (view.avatar.available)
+        tile(graph_control(DragTransform), "Avatar", hovered(avatar_entry_hit));
+      else tile(graph_control(DragTransform), graph.drag ? "Release to apply" : drag_labels[size_t(graph.transform_mode)],
+                graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
       if (graph.pages > 1)
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
       return;
@@ -1496,6 +1512,18 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
       }
       for (const auto &control : files.controls) signature += ":" + control.label + std::to_string(control.enabled);
+    }
+    if (view.page == spatial_workspace::Page::Nodes)
+      signature += view.avatar.available ? ":avatar-available" : ":avatar-unavailable";
+    if (view.page == spatial_workspace::Page::Avatar) {
+      const auto &avatar = view.avatar;
+      signature += ":avatar:" + avatar.name + ":" + avatar.part + ":" + std::to_string(avatar.page) + ":" +
+          std::to_string(avatar.pages) + ":" + std::to_string(avatar.press ? int(avatar.press->row) : -1) + ":" + s.error;
+      for (size_t i = 0; i < avatar.count; ++i) {
+        const auto &row = avatar.rows[i];
+        signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
+      }
+      for (const auto &control : avatar.controls) signature += control.enabled ? '1' : '0';
     }
     if (view.page == spatial_workspace::Page::History) {
       const auto &history = view.history;

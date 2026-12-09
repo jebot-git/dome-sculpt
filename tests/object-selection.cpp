@@ -1044,6 +1044,156 @@ Scene uv_tray_source() {
  return scene;
 }
 
+void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "avatar-tray.dsculpt";
+ const auto original = Scene::load(fixture);
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A source-backed VRM 1.0 avatar opens for the spatial tray");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile tile) {
+   const auto panel = view().panel;
+   const auto u = tile.x + tile.width/2, v = tile.y + tile.height/2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f,.32f}),
+                                 panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1];
+ const auto mount = [&] {
+   input.send();
+   driver.tracked.squeeze = 1; input.send();
+   driver.joystick = true; input.send();
+   driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+   click(tab(4));
+ };
+ const auto sector = [&](int index) {
+   const float angle = float(index) * 3.14159265358979323846f / 6;
+   pointer.x = std::cos(angle); pointer.y = std::sin(angle); input.send();
+   pointer.joystick = true; input.send();
+   pointer.x = pointer.y = 0; pointer.joystick = false; input.send(); input.send();
+ };
+ mount();
+ check(view().avatar.available && !view().graph.editable, "The original body has an Avatar action in the scene graph");
+ const auto instance = view().avatar.instance;
+ while (view().graph.page) click(graph_control(PageBack));
+ const auto root_on_page = [&]() -> std::optional<Tile> {
+   const auto graph = view().graph;
+   const auto at = std::ranges::find(graph.nodes, NodeKey{instance, true}, &Node::key);
+   if (at == graph.nodes.end()) return {};
+   return node_tile(graph, *at);
+ };
+ while (!root_on_page() && view().graph.page + 1 < view().graph.pages) click(graph_control(PageForward));
+ click(root_on_page().value());
+ check(view().avatar.available && view().avatar.instance == instance, "Selecting the root group resolves the same exact avatar instance");
+ click(graph_control(DragTransform));
+ check(view().page == Page::Avatar && view().avatar.target == original.active().id && view().avatar.count == 3,
+       "The mounted avatar lists its three original mesh parts without the ordinary scene mesh");
+ const auto base_part = original.active().id;
+ const auto subjects = view().avatar.rows;
+ const auto alternate = std::ranges::find_if(subjects, [&](const auto &row) { return row.enabled && row.object != base_part; });
+ const auto base = std::ranges::find(subjects, base_part, &AssetSourceRow::object);
+ if (alternate == subjects.end() || base == subjects.end()) throw std::runtime_error("Missing avatar part cards");
+ const auto alternate_row = size_t(alternate - subjects.begin()), base_row = size_t(base - subjects.begin());
+ aim(asset_source_tile(alternate_row)); pointer.tracked.trigger = 1; input.send();
+ aim(asset_source_tile(base_row)); pointer.tracked.trigger = 0; input.send();
+ check(view().avatar.target == base_part, "An off-card release keeps the current authoring part");
+ click(asset_source_tile(alternate_row));
+ check(view().avatar.target == alternate->object && doc.copy_scene().active().id == alternate->object,
+       "A named part becomes the native authoring target for the same avatar");
+ click(asset_source_tile(base_row));
+ check(doc.copy_scene().encode() == original.encode(), "Selecting the original body does not change authoring content");
+ const auto cancel_editor = [&](size_t slot, int menu, int cancel) {
+   click(asset_tray_control_tile(slot));
+   check(doc.frame().state->menu && doc.frame().state->menu_page == menu, "The named Avatar control opens its real native editor");
+   sector(cancel);
+   check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
+         doc.copy_scene().encode() == original.encode(), "Cancel from the pointing hand returns to the same part with no scene edit");
+ };
+ cancel_editor(0, vrm_meta_page, 8);
+ cancel_editor(3, vrm_expression_page, 6);
+ cancel_editor(4, vrm_spring_settings_page, 8);
+ cancel_editor(5, vrm_spring_structure_page, 8);
+ cancel_editor(6, vrm_constraint_page, 8);
+ click(asset_tray_control_tile(2));
+ sector(0); sector(7);
+ driver.tracked.valid = false; input.send();
+ check(!doc.frame().state->vrm_authoring() && !doc.frame().state->workspace && doc.copy_scene().encode() == original.encode(),
+       "Losing the tray hand cancels the still-tracked editor's staged mesh change");
+ driver.tracked.valid = true; input.send();
+ mount(); click(graph_control(DragTransform));
+ click(asset_tray_control_tile(2));
+ check(doc.frame().state->menu_page == vrm_view_settings_page, "The same tray directly opens first-person authoring");
+ sector(0); sector(7);
+ driver.tracked.trigger = 1; input.send();
+ sector(11);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Apply commits the real VRM view transaction on the ordered worker");
+ input.send();
+ check(!doc.frame().state->workspace, "The returning tray waits for the other trigger to release");
+ driver.tracked.trigger = 0; input.send();
+ const auto accepted = doc.copy_scene();
+ const auto accepted_project = accepted.encode();
+ const auto &record = accepted_project.at("view_edits").at(0);
+ const auto &annotations = record.at("settings").at("firstPerson").at("meshAnnotations");
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
+       record.at("group") == instance && annotations[0].at("type") == "firstPersonOnly",
+       "The resumed avatar tray retains its source and publishes the selected body's first-person policy");
+ click(asset_tray_control_tile(7));
+ check(view().page == Page::Files && view().files.selection == "Standard VRM", "Export opens Files on the chosen avatar's VRM format");
+ click(asset_source_tile(5));
+ check(view().files.selection == "Editable VRM · 256", "The mounted export offers the source-backed editable VRM");
+ click(fit_apply_tile);
+ for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ if (!doc.frame().state->error.empty()) throw std::runtime_error(doc.frame().state->error);
+ const auto output = directory / "avatar-tray.vrm";
+ std::ifstream file(output, std::ios::binary);
+ const std::vector<uint8_t> bytes(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
+ const auto editable = extract_native_authoring(bytes);
+ check(editable && editable->encode().at("view_edits") == accepted_project.at("view_edits") &&
+       editable->object(base_part).painted->encode() == accepted.object(base_part).painted->encode(),
+       "Editable VRM retains the actual first-person record and exact paint");
+ click(files_back_tile);
+ check(view().page == Page::Avatar && view().avatar.instance == instance, "Files returns to the originating avatar");
+ click(asset_tray_back_tile);
+ check(view().page == Page::Nodes && doc.undo() && doc.copy_scene().encode() == original.encode() &&
+       doc.redo() && doc.copy_scene().encode() == accepted.encode(),
+       "The mounted VRM edit has exact document Undo and Redo");
+ click(graph_control(DragTransform));
+ click(asset_tray_control_tile(3));
+ check(doc.wait_mesh() && doc.frame().state->expressions && doc.frame().state->expressions->ready,
+       "The mounted expression editor loads the real source expressions");
+ for (size_t i = 0; i < doc.frame().state->expressions->entries.size(); ++i) {
+   const auto state = doc.frame().state->expressions;
+   if (state->entries.at(state->selected).name == "happy") break;
+   sector(1);
+ }
+ for (int i = 0; i < 12; ++i) sector(3);
+ const auto expression = doc.frame().state->expressions;
+ const auto &entry = expression->entries.at(expression->selected);
+ if (entry.name != "happy" || entry.weight <= .5f)
+   throw std::runtime_error("Expected a weighted happy expression, got " + entry.name + " " + std::to_string(entry.weight));
+ if (!doc.wait_mesh()) {
+   const auto state = doc.frame().state;
+   throw std::runtime_error("Expression preview failed: " +
+       (state->expressions ? state->expressions->error : state->error));
+ }
+ check(true, "The pointing controller stages an actual binary expression");
+ sector(5);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Static expression Apply finishes on the source worker");
+ input.send();
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
+       doc.copy_scene().encode() != accepted.encode() && doc.undo() && doc.copy_scene().encode() == accepted.encode(),
+       "The static expression returns to the same avatar and records one exact undoable edit");
+ doc.finish_spatial();
+}
+
 void files_tray_fixture(const std::filesystem::path &project) {
  uv_tray_source().save(project);
  const auto assets = project.parent_path() / "Models";
@@ -2272,6 +2422,7 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==4&&std::string_view(argv[1])=="--avatar-tray"){spatial_avatar_tray(argv[2],argv[3]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation"){node_navigation(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation-fixture"){node_navigation_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-drags"){node_drags(argv[2]);return 0;}

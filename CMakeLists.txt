@@ -3687,6 +3687,20 @@ if(BUILD_TESTING)
   target_include_directories(dome-sculpt-vrm1-source-export-test PRIVATE src third_party/cgltf)
   target_link_libraries(dome-sculpt-vrm1-source-export-test PRIVATE dome-sculpt-core)
   add_test(NAME vrm1-source-export COMMAND dome-sculpt-vrm1-source-export-test --selftest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-source-export)
+  add_test(NAME spatial-avatar-tray-fixture COMMAND dome-sculpt-vrm1-source-export-test --avatar-tray-fixture
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-source/original.dsculpt)
+  set_tests_properties(spatial-avatar-tray-fixture PROPERTIES FIXTURES_SETUP spatial_avatar_source TIMEOUT 120)
+  add_test(NAME spatial-avatar-tray COMMAND dome-sculpt-object-selection-test --avatar-tray
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-source/original.dsculpt ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-tray)
+  set_tests_properties(spatial-avatar-tray PROPERTIES FIXTURES_REQUIRED spatial_avatar_source TIMEOUT 120)
+  if(TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND Python3_Interpreter_FOUND)
+    add_test(NAME spatial-avatar-tray-openxr COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+      $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+      $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-tray-xr avatar-tray
+      ${CMAKE_CURRENT_BINARY_DIR}/spatial-avatar-source/original.dsculpt)
+    set_tests_properties(spatial-avatar-tray-openxr PROPERTIES FIXTURES_REQUIRED spatial_avatar_source TIMEOUT 120)
+  endif()
   add_test(NAME vrm1-physics-scale COMMAND dome-sculpt-vrm1-source-export-test --physics-scale ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-scale)
   add_test(NAME vrm1-physics-rest COMMAND dome-sculpt-vrm1-source-export-test --physics-rest ${CMAKE_CURRENT_BINARY_DIR}/vrm1-physics-rest)
   add_test(NAME vrm1-spring-preview COMMAND dome-sculpt-vrm1-source-export-test --spring-preview ${CMAKE_CURRENT_BINARY_DIR}/vrm1-spring-preview)

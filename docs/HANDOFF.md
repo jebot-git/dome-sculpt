@@ -131,6 +131,17 @@ commits the chosen format. Eligibility follows the active scene. The tray
 also offers native Save, ordered Save behind an import, and cancellation of
 its own export. [Files tray evidence](validation/spatial-files-tray-20261209.json)
 
+**Nodes → Avatar** opens the selected source avatar or creator group.
+The mesh cards keep edits scoped to the owning avatar instance. Choose an
+editable part to open its metadata, first-person and look-at, expressions,
+spring settings and structure, or constraints. The controller that chose
+the editor owns it. Cancel returns to the same part. Apply returns after
+the accepted worker transaction and both controllers release. Losing the
+tray or editor controller discards the pending return and any open draft.
+Expressions that change texture transforms require a prepared paint atlas.
+**Export avatar** opens Files on VRM for that part's avatar and returns
+to the same tray. [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**
