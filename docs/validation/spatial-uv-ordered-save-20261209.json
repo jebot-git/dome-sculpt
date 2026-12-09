@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-09",
+  "baseline": "cbb0f717f8ab3f19f65670c8da7c0b9161ffd7ea",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-uv-tray-return",
+    "device": "Intel Arc A770",
+    "checks": 21,
+    "coverage": "Hold the real UV transfer worker and open the mounted Functions progress controls. Cancel through the tray. Check the original scene and the exact detached UV draft upon return. Retry and queue Save through the mounted tray while the transfer is held. Verify the painted mark on the rotated layout, the exact project written to the original path, the named History entry and exact document Undo and Redo. Lose the tray controller during an unaccepted draft and verify cancellation.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 21,
+      "instrumented_sources": [
+        "src/document-workspace.cpp",
+        "src/document-uv-solve.cpp",
+        "src/document-worker-errors.cpp",
+        "src/document-transaction.cpp",
+        "tests/object-selection.cpp"
+      ]
+    }
+  },
+  "openxr": {
+    "test": "spatial-uv-tools-openxr",
+    "runtime": "Synthetic controllers and stereo rendering through the OpenXR loader on both GPUs",
+    "physical_headset": false,
+    "runs": [
+      {
+        "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames_ended": 72,
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "image_waits": 122,
+        "releases": 122
+      },
+      {
+        "gl_renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "frames_ended": 72,
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "image_waits": 122,
+        "releases": 122
+      }
+    ],
+    "coverage": "Open Edit UVs from Functions, rotate an island, undo and redo the draft, apply, undo and redo the document edit in mounted History, and save from Functions. Both eyes show the History changing between the accepted and undone states. Project verification checks the rotated coordinates, original geometry, and the paint layer. Mounted Save and shutdown Save match.",
+    "cross_device_saved_project_sha256": "2e00bdc523d6c22855733d880f38f0393acf9a56b36a9b0570493a3d399ebf6d"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 44,
+    "passed": 44,
+    "synthetic_openxr_passed": 5,
+    "scope": "Mounted UV editing, workspace, Selection, topology and History, native document transactions, UV workflow, normal-aware UV transfer, cancellation and accepted Save."
+  },
+  "remaining": [
+    "Physical headset reach and usability through UV editing, transfer, History and Save"
+  ]
+}

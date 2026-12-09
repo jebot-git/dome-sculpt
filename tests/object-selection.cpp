@@ -27,7 +27,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights };
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -2270,7 +2270,31 @@ void uv_tray_return(const std::filesystem::path &directory) {
  check(doc.wait_uv(), "The same tray can reopen the UV editor directly");
  modal(366, 85);
  check(doc.wait_uv(), "The rotated draft validates before the second Apply");
- modal(470, 609);
+ const auto uv_draft = doc.frame().state->uv->mesh;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
+   modal(470, 609);
+   hold.wait_for_worker();
+   const auto state = doc.frame().state;
+   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+         state->can_save_after_asset && state->can_cancel_asset,
+         "A pending UV transfer brings up Functions with ordered Save and Cancel work");
+   click(slot(3));
+   check(!doc.frame().state->can_save_after_asset, "Cancelling disarms Save for that transfer");
+ }
+ check(doc.wait_asset(), "Cancellation completes the accepted transfer job");
+ const auto cancelled = doc.frame().state;
+ check(cancelled->uv && !cancelled->workspace, "Cancellation returns to the UV editor from Functions");
+ check(cancelled->uv->mesh == uv_draft, "Cancellation restores the exact detached UV draft");
+ check(doc.copy_scene().encode() == original.encode(), "Cancellation preserves the accepted scene");
+ input.send();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
+   modal(470, 609);
+   hold.wait_for_worker();
+   click(slot(2));
+   check(Scene::load(project).encode() == original.encode(), "Queued Save waits for the accepted UV result");
+ }
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
        "The UV transfer worker accepts the rotated atlas");
  input.send();
@@ -2281,8 +2305,9 @@ void uv_tray_return(const std::filesystem::path &directory) {
  for (size_t i = 0; i < before_mesh.uv.size() && rotated; ++i)
    rotated = std::abs(after_mesh.uv[i][0] - (1 - before_mesh.uv[i][1])) < 1e-6f &&
              std::abs(after_mesh.uv[i][1] - before_mesh.uv[i][0]) < 1e-6f;
- check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions && rotated,
-       "The accepted UV worker returns to Functions with the correct atlas rotation");
+ check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
+       !doc.frame().state->workspace->functions_work && doc.frame().state->workspace->previous_edit == Edit::EditUvs && rotated,
+       "The accepted UV worker returns to Functions with the correct atlas rotation and a named History entry");
  const auto first = a.painted->composite(a.material), second = b.painted->composite(b.material);
  const auto blue = [](const Image &image, size_t x, size_t y) {
    const auto px = (y*64+x)*4;
@@ -2298,8 +2323,16 @@ void uv_tray_return(const std::filesystem::path &directory) {
        "The real painted mark follows the rotated UV island");
  check(doc.undo() && doc.copy_scene().encode() == original.encode() && doc.redo() &&
        doc.copy_scene().encode() == edited.encode(), "UV transfer remains one exact document edit");
- click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
- check(Scene::load(project).encode() == edited.encode(), "The restored Functions tray saves the accepted atlas");
+ doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == edited.encode(), "Save when ready writes the exact accepted atlas to the open project");
+ click(slot(7));
+ check(doc.wait_uv(), "The UV editor can reopen on the accepted atlas");
+ modal(366, 85);
+ check(doc.wait_uv() && doc.frame().state->uv->can_undo, "The reopened editor holds an unaccepted draft");
+ hand.tracked.valid = false;
+ input.send();
+ check(!doc.frame().state->uv && !doc.frame().state->workspace && doc.copy_scene().encode() == edited.encode(),
+       "Losing the tray-side controller cancels the draft without changing the saved atlas");
  doc.finish_spatial();
 }
 
@@ -4262,6 +4295,12 @@ extern "C" void wrap_erase_layer(Volume *, uint64_t) asm("__wrap__ZN4dome6Volume
 extern "C" void wrap_erase_layer(Volume *volume, uint64_t id) {
  pause_authoring_worker(AuthoringWork::Delete);
  real_erase_layer(volume, id);
+}
+extern "C" void real_uv_transfer(Document *, void *) asm("__real__ZN4dome8Document19process_uv_transferERNS0_7FileJobE");
+extern "C" void wrap_uv_transfer(Document *, void *) asm("__wrap__ZN4dome8Document19process_uv_transferERNS0_7FileJobE");
+extern "C" void wrap_uv_transfer(Document *document, void *job) {
+ pause_authoring_worker(AuthoringWork::UvTransfer);
+ real_uv_transfer(document, job);
 }
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");

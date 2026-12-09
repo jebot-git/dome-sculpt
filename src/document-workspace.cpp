@@ -102,6 +102,12 @@ bool Document::spatial_weight_work_locked() const {
       work->scene_edit == spatial_workspace::Edit::PaintWeights && !desktop_ && !state_.object_grabbing;
 }
 
+bool Document::spatial_uv_work_locked() const {
+  const auto &resume = state_.workspace_resume;
+  return uv_accept_pending_ && state_.asset_busy && resume && resume->parameter == VrParameter::UvEdit &&
+      spatial_workspace_owns_work_locked(asset_work_.load());
+}
+
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
   using namespace spatial_workspace;
   if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
@@ -254,7 +260,7 @@ void Document::update_spatial_functions_locked() {
   view.cut_available = view.draft.kind == Draft::None && command_enabled_locked(Command::CutBegin);
   view.cut_committing = state_.cut && state_.cut->committing;
   view.functions_work = state_.asset_busy && ((state_.retopology && state_.retopology->committing) ||
-      spatial_weight_work_locked());
+      spatial_weight_work_locked() || spatial_uv_work_locked());
   view.function_count = 0;
   if (view.functions_work) return;
   const bool ready = (!state_.polygon || !state_.polygon->busy) && (!state_.retopology || !state_.retopology->busy);
@@ -1618,9 +1624,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool avatar_editor = resume->avatar_editor;
     const bool procedural = resume->view->page == Page::Procedural;
     const bool layer_opacity = resume->parameter == VrParameter::SculptOpacity;
+    const bool uv_draft = resume->parameter == VrParameter::UvEdit && !uv_accept_pending_;
     close_spatial_workspace_locked();
     if (control_before_ && ((procedural && procedural_parameter(state_.controls.parameter)) ||
-        (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity))) {
+        (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity) ||
+        (uv_draft && state_.controls.parameter == VrParameter::UvEdit))) {
       finish_control_locked(false);
       input_.cancel();
       state_.workspace_release = true;
@@ -1667,7 +1675,26 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   const bool layer_work = resume && resume->parameter == VrParameter::SculptOpacity && state_.asset_busy &&
       spatial_workspace_owns_work_locked(asset_work_.load());
-  if (resume && !control_before_ &&
+  const bool uv_work = spatial_uv_work_locked();
+  if (uv_work && !state_.workspace) {
+    // Keep the modal resume record until this specific transfer completes.
+    // A canceled transfer can then return to the exact draft and owner.
+    if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
+      auto &progress = state_.workspace.emplace(*resume->view);
+      progress.panel = spatial_workspace_panel(frame, progress.owner);
+      progress.hover.fill(-1);
+      progress.ready.fill(true);
+      input_.cancel();
+    }
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
+  if (resume && state_.workspace && !control_before_) {
+    // The completed transfer has already updated the live Functions tray.
+    // Keep its trigger latches so the first press after completion can Save.
+    resume.reset();
+  } else if (resume && !control_before_ &&
       (layer_work || spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))) {
     if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
       auto &view = state_.workspace.emplace(*resume->view);
@@ -1696,7 +1723,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
        (view->page == Page::Functions && view->functions_work &&
-        (pending_weights || (state_.retopology && state_.retopology->committing))) ||
+        (uv_work || pending_weights || (state_.retopology && state_.retopology->committing))) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||

@@ -128,9 +128,13 @@ in the same place and an **Apply retopology** entry in History.
 **Functions → Edit UVs** opens the selected mesh in the existing XR UV
 editor. The controller that chose the shortcut owns the editor's stick
 controls. Both controllers can point at the UV canvas and its controls.
-Apply, Cancel and draft Undo/Redo use the existing UV editor. Applied changes
-enter document history and are included in ordered Save.
-[UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json)
+Apply, Cancel and draft Undo/Redo use the existing UV editor. Apply brings
+back Functions while paint transfers in the background. **Save when ready**
+writes the accepted result in queue order. **Cancel work** returns to the
+same UV draft for retry or discard. A finished transfer enters document
+History as **Edit UVs**, and Save stays in its usual place. Losing either
+controller before Apply discards the draft.
+[UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json) · [UV transfer and Save evidence](validation/spatial-uv-ordered-save-20261209.json)
 
 **Functions → Remesh** stages sculpt resolution, voxel remesh, or isotropic
 remesh on the mounted controller. Set the world-space voxel size or edge

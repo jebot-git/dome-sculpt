@@ -1044,6 +1044,7 @@ private:
   bool selection_ready_locked(bool allow_import = false) const;
   bool spatial_workspace_ready_locked(bool allow_import = false) const;
   bool spatial_weight_work_locked() const;
+  bool spatial_uv_work_locked() const;
   void close_spatial_workspace_locked(bool keep_import = false);
   void dismiss_spatial_workspace_locked();
   void restore_spatial_tray_location_locked(spatial_workspace::View &);

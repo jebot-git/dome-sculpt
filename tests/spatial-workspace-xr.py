@@ -52,7 +52,7 @@ selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer else 72 if (
-    paint_tools or polygon_tools or shape_nodes or
+    paint_tools or polygon_tools or shape_nodes or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
@@ -556,7 +556,7 @@ samples = {
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
-    'uv-tools': (6, 9, 13, 18, 20, 41),
+    'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
@@ -612,7 +612,9 @@ for eye in ('0', '1'):
     elif joint_nodes:
         frames_to_compare = [frame for frame in samples if frame != 58]
     elif uv_tools:
-        frames_to_compare = [frame for frame in samples if frame != 41]
+        frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
+        images = state['workspace_images']
+        assert images['44'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'] != images['47'][eye]['backing_pixels']
     elif history_branches:
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif avatar_tray:

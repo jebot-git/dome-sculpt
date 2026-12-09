@@ -875,7 +875,11 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
     case 25: return {{554.f / 640, 85.f / 640}};       // Redo
     case 30: return {{470.f / 640, 609.f / 640}};      // Apply
-    case 43: return {{.26f, .55f}};                    // Save from the restored Functions tray
+    case 43: return {{.692f, .22f}};                   // History after the transfer
+    case 46: return {{.18f, .525f}};                   // Undo the accepted UV edit
+    case 49: return {{.82f, .525f}};                   // Redo the accepted UV edit
+    case 52: return {{.308f, .22f}};                   // Functions
+    case 55: return {{.26f, .55f}};                    // Save the redone UV layout
     default: return {};
     }
   }
@@ -1507,7 +1511,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
       : uv_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 || frame == 41
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 || frame == 41 ||
+        frame == 44 || frame == 47 || frame == 51 || frame == 54
       : texture_set_tray_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 ||
         frame == 31 || frame == 36 || frame == 41 || frame == 46

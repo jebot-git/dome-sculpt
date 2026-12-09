@@ -51,6 +51,11 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
     if(job.project!=ProjectAction::None||job.prepare_mesh||job.uv_mesh||job.restore_recovery||job.scene_operation)state_.asset_busy=false;
     if(job.discover_recovery||job.restore_recovery)state_.recovery_busy=false;
     if(job.uv_mesh&&uv_&&uv_accept_pending_&&uv_session_==job.uv_session){
+      if (state_.workspace && spatial_workspace_owns_work_locked(job.work)) {
+        state_.panel = state_.workspace->panel;
+        state_.workspace.reset();
+        state_.workspace_release = true;
+      }
       uv_accept_pending_=false;invalidate_uv_locked();if(!job.uv_desktop)input_.resume_control(VrParameter::UvEdit);
     }
     if(job.scene_operation){
