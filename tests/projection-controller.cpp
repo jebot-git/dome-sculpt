@@ -91,6 +91,26 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  settled(doc);
  check(view().paint_target == object && doc.frame().state->paint_layers.size() == 2,
        "Adding a layer keeps Tools mounted and the texture brush ready");
+ const auto field_id = doc.frame().state->active_texture_set;
+ const auto added = doc.frame().state->active_layer;
+ click(layer_brush_tile);
+ check(view().page == Page::Layers && view().object_nodes.object == object && view().object_nodes.field == field_id &&
+       view().object_nodes.active == added && view().object_nodes.can_brush_layer,
+       "Tools opens the named layers of the exact current texture field");
+ click(object_node_tile(0));
+ check(doc.wait_asset(), "The named base selection finishes");
+ settled(doc);
+ check(view().object_nodes.field == field_id && view().object_nodes.active != added,
+       "The first layer card selects the underlying paint layer");
+ click(object_node_tile(1));
+ check(doc.wait_asset(), "The named overlay selection finishes");
+ settled(doc);
+ check(view().object_nodes.field == field_id && view().object_nodes.active == added,
+       "The named overlay can be selected explicitly without switching texture fields");
+ click(layer_brush_tile);
+ check(view().page == Page::Tools && view().paint_target == object &&
+       doc.frame().state->active_texture_set == field_id && doc.frame().state->active_layer == added,
+       "Paint layer opens the mounted brush on the chosen overlay");
  click(tool_slot(2));
  check(view().page == Page::Tools && doc.frame().state->paint.channel == PaintChannel::Roughness,
        "Changing the paint channel preserves the mounted Tools mode");

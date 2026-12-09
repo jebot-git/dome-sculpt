@@ -106,7 +106,8 @@ Choose a sculpt or mask brush, aim past the panel and use the controller tip
 with the ordinary pressure controls. Tools stays mounted. Pressing a tile
 captures the trigger until release. Crossing the panel, losing tracking or
 closing the tray cancels an unaccepted stroke. Release past the panel to
-record one edit, then use History or Functions to undo, redo or save it.
+record one edit and save it from Tools. Use the controller buttons or
+History to undo or redo.
 The setting stays on when returning from History and starts off after
 the tray is closed and reopened.
 [Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
@@ -118,6 +119,13 @@ tracking or closing the tray cancels a held stroke. Save stays in the same
 place, and **Save when ready** queues a write for the released stroke while
 the worker finishes. The stroke appears in History as one paint edit.
 [Mounted texture paint evidence](validation/spatial-mounted-texture-paint-20261209.json)
+
+**Tools → Layers** shows the current object's named layers. On a painted
+mesh it opens the layer stack for the active material field. Choose a layer
+card, then use **Paint layer**, **Sculpt layer**, or **Edit mask** to open
+the corresponding brush with Tools still mounted. A hidden paint layer or
+locked sculpt layer can be inspected from the same graph.
+[Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
 
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply

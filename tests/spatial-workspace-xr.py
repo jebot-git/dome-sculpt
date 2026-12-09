@@ -58,8 +58,8 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if layer_detail else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
-    paint_tools or polygon_tools or uv_tools or
+frames = 84 if layer_detail or paint_tools else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
+    polygon_tools or uv_tools or
     joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
@@ -625,9 +625,9 @@ samples = {
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 55),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
-    'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
+    'sculpt-tools': (6, 9, 15, 19, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
-    'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
+    'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 53, 57, 61, 64, 71, 81),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
     'retopo-tools': (6, 9, 13, 17, 22, 25, 29, 34, 38, 41, 44, 46, 50, 58, 61, 65, 68, 73),
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
@@ -852,14 +852,18 @@ for eye in ('0', '1'):
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     elif sculpt_tools:
-        frames_to_compare = samples
+        frames_to_compare = [frame for frame in samples if frame != 45]
         images = state['workspace_images']
-        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (18, 24, 29)), (
+        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (19, 24, 29)), (
             'Tools must stay mounted before, during and after the mask stroke')
+        assert images['29'][eye]['hash'] == images['45'][eye]['hash'], (
+            'Redo must restore the mask stroke and its mounted Tools view')
     elif paint_tools:
-        frames_to_compare = [frame for frame in samples if frame != 51]
+        frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71)
         images = state['workspace_images']
-        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (55, 60, 67)), (
+        selected = [images[str(frame)][eye]['layer_card_accent'] for frame in (53, 57, 61)]
+        assert selected == [[False, True], [True, False], [False, True]], (eye, selected)
+        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (68, 71, 81)), (
             'Tools must stay mounted through a texture stroke and Save')
     else:
         frames_to_compare = samples

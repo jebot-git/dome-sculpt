@@ -353,8 +353,8 @@ bool workspace_right_pointer() {
   return node_navigation_fixture() && frame >= 35 && frame < 48;
 }
 std::optional<XrVector3f> workspace_surface_point() {
-  if (paint_tools_fixture() && frame >= 58 && frame <= 61)
-    return XrVector3f{.015f + .006f * float(frame - 58), 1.48f, -.847f};
+  if (paint_tools_fixture() && frame >= 69 && frame <= 72)
+    return XrVector3f{.015f + .006f * float(frame - 69), 1.48f, -.847f};
   if (sculpt_tools_fixture() && frame >= 22 && frame <= 25)
     return XrVector3f{.12f, 1.48f, -.74f - .008f * float(frame - 22)};
   if (selection_drawer_fixture() && (frame == 26 || frame == 27))
@@ -1064,14 +1064,15 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (sculpt_tools_fixture()) {
     switch (frame) {
     case 11: return {{.18f, .621f}};   // Mirror X
-    case 13: return {{.645f, .075f}};  // Sculpt with tray
-    case 16: return {{.50f, .498f}};   // Edit mask
+    case 13: return {{.125f, .075f}};  // Open the sculpt layer graph
+    case 16: return {{.125f, .075f}};  // Sculpt layer from the graph
+    case 18: return {{.50f, .498f}};   // Edit mask
     case 20: return {{.50f, .375f}};   // Remove protection
     case 31: return {{.694f, .22f}};   // History
     case 34: return {{.18f, .525f}};   // Undo the mask stroke
     case 37: return {{.82f, .525f}};   // Restore the stroke
-    case 40: return {{.308f, .22f}};   // Functions
-    case 43: return {{.26f, .55f}};    // Save
+    case 40: return {{.115f, .22f}};   // Tools
+    case 43: return {{.82f, .926f}};   // Save directly from sculpt Tools
     default: return {};
     }
   }
@@ -1086,10 +1087,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 39: case 42: return {{.18f, .621f}}; // Lock and unlock the joint
     case 44: return {{.82f, .375f}};   // Replace weights
     case 50: return {{.18f, .744f}};   // Return to texture paint
-    case 52: return {{.18f, .926f}};   // Paint with tray
-    case 54: return {{.82f, .498f}};   // Turn the eraser off
-    case 56: return {{.50f, .375f}};   // Metallic, without dismissing Tools
-    case 64: return {{.82f, .926f}};   // Save the released stroke
+    case 52: return {{.125f, .075f}};  // Open the paint layer graph
+    case 55: case 56: return {{.18f, .498f}}; // Select the base
+    case 59: case 60: return {{.50f, .498f}}; // Select the named overlay
+    case 63: return {{.125f, .075f}};  // Paint layer from the graph
+    case 65: return {{.82f, .498f}};   // Turn the eraser off
+    case 67: return {{.50f, .375f}};   // Metallic, without dismissing Tools
+    case 78: return {{.82f, .926f}};   // Save the released stroke
     default: return {};
     }
   }
@@ -1819,13 +1823,15 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
         frame == 46 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 24 || frame == 29 || frame == 36 || frame == 38 || frame == 45
+      ? frame == 6 || frame == 9 || frame == 15 || frame == 19 || frame == 24 || frame == 29 ||
+        frame == 36 || frame == 38 || frame == 45
       : brush_sliders_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
       : paint_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
-        frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 55 || frame == 60 || frame == 67
+        frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 53 || frame == 57 ||
+        frame == 61 || frame == 64 || frame == 68 || frame == 71 || frame == 81
       : nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
         frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
@@ -1835,6 +1841,24 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (paint_tools_fixture() && (frame == 53 || frame == 57 || frame == 61)) {
+      // Check the upper interior of each layer card, away from the text and
+      // pointing ray. The accent fill belongs to the active layer only.
+      const auto perspective = .69f * std::tan(.6f);
+      const float eye = s->eye ? -.032f : .032f;
+      const int y = int(std::lround(s->height * .5f * (1 + (-.08f + (.5f - .465f) * .402f) / perspective)));
+      for (float u : {.18f, .50f}) {
+        const int x = int(std::lround(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)));
+        unsigned accent = 0;
+        for (int row = y - 5; row <= y + 5; ++row)
+          for (int col = x - 5; col <= x + 5; ++col) {
+            const auto at = (size_t(row) * s->width + col) * 4;
+            if (displayed(bytes[at]) < 150 && displayed(bytes[at + 1]) > 130 && displayed(bytes[at + 2]) > 220)
+              ++accent;
+          }
+        image["layer_card_accent"].push_back(accent > 60);
+      }
+    }
     if (node_navigation_fixture() && (frame == 34 || frame == 36 || frame == 47 || frame == 50)) {
       uint64_t columns = 0, pixels = 0;
       for (unsigned row = s->height / 3; row < s->height * 2 / 3; ++row)
@@ -1897,7 +1921,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
                                            (frame == 66 && report.value("mounted_projection_result_ready", false)) ||
                                            frame == 71 || frame == 76 || frame == 85)) ||
         (brush_sliders_fixture() && (frame == 13 || frame == 17 || frame == 24 || frame == 32)) ||
-        (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
+        (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 53 || frame == 57 || frame == 61 || frame == 68 || frame == 71)) ||
         (polygon_tools_fixture() && (frame == 29 || frame == 31)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
@@ -2712,7 +2736,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && frame == 59) ||
         (sculpt_tools_fixture() && frame == 25) ||
-        (paint_tools_fixture() && frame == 61) ||
+        (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 72)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

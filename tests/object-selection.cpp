@@ -737,6 +737,13 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "Selecting an exact sculpt node commits its native layer as a history entry");
  const auto selected_layer = doc.copy_scene().encode();
  ready();
+ click(layer_brush_tile);
+ check(doc.frame().state->workspace->page == Page::Tools && doc.frame().state->workspace->sculpt_with_tray &&
+       doc.frame().state->workspace->tool_context.find("Sculpt 8") != std::string::npos &&
+       doc.copy_scene().encode() == selected_layer, "Sculpt layer arms the mounted brush on the named sculpt layer");
+ click(layer_brush_tile);
+ check(doc.frame().state->workspace->page == Page::Layers && layers().active == wanted && layers().page == 1 &&
+       doc.copy_scene().encode() == selected_layer, "Tools reopens the layer stack at the current layer's page");
  const auto accepted_surface = doc.frame().surface;
  const auto revision = doc.frame().state->revision;
  const auto opacity = object_node_control_tile(Page::Layers, 2);
@@ -860,8 +867,8 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "Opacity opens the existing native scalar control");
  doc.cancel_spatial_menu(); input.send(); input.send();
  mount(); click(tab(4)); click(layers_tab);
- check(doc.frame().state->workspace && !layers().can_delete,
-       "A locked sculpt layer offers inspection without deletion");
+ check(doc.frame().state->workspace && !layers().can_delete && !layers().can_brush_layer,
+       "A locked sculpt layer can be inspected with its editing shortcuts disabled");
  click(object_node_control_tile(Page::Layers, 3));
  click(visibility);
  ready();
@@ -1752,7 +1759,7 @@ void tool_trays() {
  click(sculpt_with_tray_tile);
  point(); input.send(); trigger(.28f); trigger(0);
  const auto carved = doc.copy_scene().encode();
- check(carved != initial && view().previous_edit == Edit::Sculpt && !view().sculpt_stroke &&
+ check(carved != initial && view().previous_edit == Edit::Sculpt && !view().sculpt_stroke && view().sculpt_save_available &&
        carved["objects"][1] == initial["objects"][1],
        "A pressure stroke below the panel threshold commits one edit and preserves the other object's paint and rig");
  trigger(.8f);

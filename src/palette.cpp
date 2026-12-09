@@ -227,6 +227,8 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool sculpt_switch = view.page == Page::Tools && view.sculpt_available;
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
+    const bool tools_layers = view.page == Page::Tools && view.tools_layers;
+    const bool layer_brush = view.page == Page::Layers && view.object_nodes.can_brush_layer;
     const bool shape_switch = layer_switch && show_shapes_tab(view);
     const bool weight_tools = view.page == Page::Tools && view.weight_paint.available;
     const bool shape_tools = view.page == Page::Tools && view.shape_brush.available;
@@ -279,11 +281,11 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
       text(381 * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_), status, fg, 164 * unit_);
     };
-    if (!joint_switch && !shape_tools && (view.page != Page::Files ||
+    if (!joint_switch && !shape_tools && !tools_layers && (view.page != Page::Files ||
         (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
          (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
-         view.page == Page::Files) ? 100 : shape_switch ? 82 :
+         view.page == Page::Files) ? 100 : layer_brush ? 320 : shape_switch ? 82 :
          (projection_switch || sculpt_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
          view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ||
@@ -316,6 +318,11 @@ void SpatialPalette::raster(const EditorState &s) {
     if (layer_switch)
       tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
            object_nodes_page(view.page) && view.object_nodes.busy);
+    if (tools_layers)
+      tile(layer_brush_tile, "Layers", hovered(tools_layers_hit), view.sculpt_stroke || view.contact_paint_pointer);
+    if (layer_brush)
+      tile(layer_brush_tile, view.object_nodes.paint ? "Paint layer" : s.sculpt_settings.mask_edit ? "Edit mask" : "Sculpt layer",
+           hovered(layer_brush_hit));
     if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
     if (joint_switch)
       tile(joints_tab, "Joints", hovered(joints_tab_hit),
@@ -431,6 +438,8 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(paint_tray_save_tile, view.contact_paint_finishing || s.asset_busy ? "Save when ready" : "Save",
                hovered(contact_paint_save_hit), !view.paint_save_available && !view.contact_paint_finishing);
       }
+      if (view.sculpt_with_tray && !view.sculpt_stroke)
+        tile(paint_tray_save_tile, "Save", hovered(sculpt_tray_save_hit), !view.sculpt_save_available);
       if (weight_tools) {
         const auto &weights = view.weight_paint;
         tile(paint_with_tray_tile, "Weights with tray", weights.object.has_value() || hovered(weights_with_tray_hit),
@@ -2064,7 +2073,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Tools) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
       signature += ":sculpt-tray:" + std::to_string(view.sculpt_available) +
-          std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value());
+          std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value()) +
+          std::to_string(view.sculpt_save_available) + std::to_string(view.tools_layers);
       signature += ":paint-tray:" + std::to_string(view.paint_available) + std::to_string(view.paint_target.has_value()) +
           std::to_string(view.paint_save_available) + std::to_string(view.contact_paint_pointer.has_value()) +
           std::to_string(view.contact_paint_finishing);
@@ -2337,7 +2347,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.press ? nodes.press->hit : -1) +
           ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
       signature += ":name:" + nodes.rename_name + ":" + nodes.edit_error + ":" +
-          std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" +
+          std::to_string(nodes.can_brush_layer) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
       if (nodes.delete_review) signature += ":delete-layer:" + nodes.delete_review->name;
       if (nodes.weight_drag) signature += ":shape-weight-drag:" + std::to_string(nodes.weight_drag->value);

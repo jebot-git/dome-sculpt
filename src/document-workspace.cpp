@@ -216,6 +216,9 @@ void Document::update_spatial_tools_locked() {
       !object.texture_sets && (mask.mask_edit || state_.sculpt_editable) &&
       (sculpt_target_ready_locked() || (view.sculpt_stroke && volume().in_stroke()));
   if (!view.sculpt_available) view.sculpt_with_tray = false;
+  view.sculpt_save_available = view.sculpt_with_tray && !view.sculpt_stroke && command_enabled_locked(Command::Save);
+  view.tools_layers = view.draft.kind == Draft::None && !state_.asset_busy && !state_.selection_mode &&
+      !weights.enabled && !state_.shape_sculpt && !state_.texture_face_select;
   const bool texture_tools = view.projection.available && !state_.selection_mode;
   if (!texture_tools || view.paint_target != object.id) view.paint_target.reset();
   view.paint_available = texture_tools && !state_.asset_busy && state_.layer_visible &&
@@ -788,6 +791,7 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.editable = ready && current && object_editable_locked(object->id);
   nodes.can_edit_faces = false;
   nodes.can_open_expressions = false;
+  nodes.can_brush_layer = false;
   nodes.can_delete = false;
   nodes.control_count = 0;
   const auto page_cards = [&](size_t count, size_t active, bool follow_active, const auto &card) {
@@ -973,6 +977,9 @@ void Document::update_spatial_object_nodes_locked() {
     }
   }
   const bool visible = paint ? state_.layer_visible : state_.sculpt_layer_visible;
+  nodes.can_brush_layer = nodes.editable && !state_.selection_mode && !state_.weights.enabled &&
+      !state_.shape_sculpt && !state_.texture_face_select &&
+      (paint ? visible : sculpt_target_ready_locked() && (state_.sculpt_editable || state_.sculpt_settings.mask_edit));
   add("Add layer", paint ? Command::AddLayer : Command::SculptAdd);
   add(visible ? "Hide layer" : "Show layer", paint ? Command::LayerVisible : Command::SculptVisible, visible);
   parameter("Opacity", paint ? VrParameter::LayerOpacity : VrParameter::SculptOpacity);
@@ -2962,6 +2969,19 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     else view->paint_target = scene_.active().id;
   } else if (view->page == Page::Tools && view->paint_save_available && action == contact_paint_save_hit) {
     file_locked(false);
+  } else if (view->page == Page::Tools && view->sculpt_save_available && action == sculpt_tray_save_hit) {
+    file_locked(false);
+  } else if (view->page == Page::Tools && view->tools_layers && action == tools_layers_hit) {
+    const auto object = scene_.active().id;
+    if (view->graph.selected != NodeKey{object, false}) focus_spatial_graph_node_locked({object, false});
+    view->object_nodes = {};
+    view->object_nodes.object = object;
+    view->page = Page::Layers;
+  } else if (view->page == Page::Layers && view->object_nodes.can_brush_layer && action == layer_brush_hit) {
+    view->page = Page::Tools;
+    if (view->object_nodes.paint) view->paint_target = scene_.active().id;
+    else view->sculpt_with_tray = true;
+    input_.cancel();
   } else if (view->page == Page::Tools && action == shape_brush_toggle_hit) {
     if (view->shape_brush.object) view->shape_brush.object.reset();
     else view->shape_brush.object = scene_.active().id;

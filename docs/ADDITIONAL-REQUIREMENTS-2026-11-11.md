@@ -34,8 +34,9 @@ For live acceptance, first verify valid stereo submission and the headset and
 controller tracking needed for the workflow. Move the mounted tray to the
 other controller with grip plus stick click and continue on the same page.
 Check tray position, text readability and reach on each hand. On a test project, switch
-brushes and make a sculpt stroke with Tools mounted. On a painted mesh,
-change channels, complete a texture stroke and use Save on the same tray.
+brushes and make a sculpt stroke with Tools mounted, then use Save there.
+On a painted mesh, select a named layer from Tools, use Paint layer to
+return, change channels, complete a stroke and use Save on the same tray.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
