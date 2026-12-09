@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-09",
+  "baseline": "1e4c1a77c09afd86a6d3ebf9555c417a40d3fa6a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-node-ungroup",
+    "device": "Intel Arc A770",
+    "checks": 23,
+    "coverage": "Review a native group with a reflected, sheared transform. Cancel, release away, lose the controller, and change a descendant lock while confirmation is held. Cancel a worker after it has moved the children in its detached draft. Retry and use Save when ready. Verify the resulting hierarchy and exact paint, object card positions, matrices within 1e-8, document Undo and Redo with selection, and byte-exact native and Editable GLB authoring recovery.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 23,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-nodes.cpp",
+        "src/document-workspace.cpp",
+        "src/groups.cpp",
+        "tests/object-selection.cpp"
+      ]
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-ungroup-openxr",
+    "runtime": "Synthetic controllers and stereo rendering through the OpenXR loader on both GPUs",
+    "physical_headset": false,
+    "runs": [
+      {
+        "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames_ended": 72,
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "image_waits": 122,
+        "releases": 122
+      },
+      {
+        "gl_renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "frames_ended": 72,
+        "stereo_submissions": 61,
+        "acquires": 122,
+        "image_waits": 122,
+        "releases": 122
+      }
+    ],
+    "coverage": "Review Ungroup, release away from confirmation, then confirm. Inspect the new parent scope and Undo and Redo through mounted History. Open Functions and Save. Both eyes display the review and accepted graph. The original file matches shutdown Save, with the direct object and its sibling subgroup promoted together and the subgroup contents, paint, placement and card layout intact.",
+    "cross_device_saved_project_sha256": "bf75c4e34b78815289e1b8cd1172f4b2143385a00b2fbf15b2e6cb83601dceb4",
+    "baseline_countercheck": "The same mounted sequence on the preceding application stops in Group actions. The shutdown file retains all three original groups, and the fixture fails the mounted Save check."
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 59,
+    "passed": 59,
+    "synthetic_openxr_passed": 14,
+    "scope": "Mounted nodes and node management, History, Selection, workspace and UV editing, native document transactions, scene files and accepted UV Save."
+  },
+  "remaining": [
+    "Physical headset reach and usability for mounted grouping and confirmation"
+  ]
+}

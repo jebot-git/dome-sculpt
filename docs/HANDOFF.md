@@ -376,6 +376,16 @@ edit-authority stamps cancel an open rename or confirmation when the
 target changes. Every accepted change appears by name in History.
 [Node management evidence](validation/spatial-node-actions-20261209.json)
 
+**Manage node → Ungroup** reviews the parent of an editable native group.
+Release over **Ungroup** to move its direct child groups and meshes to that
+parent. Nested groups keep their contents, card positions and world placement,
+including affine placements. **Cancel work** keeps the original hierarchy,
+and **Save when ready** queues a native Save. On success, Nodes opens the
+parent's children or the scene root, and History records one **Ungroup** edit.
+Undo and Redo restore the exact hierarchy and selection. Native projects and
+Editable GLB recover the accepted hierarchy with its affine placement and paint.
+[Mounted ungroup evidence](validation/spatial-node-ungroup-20261209.json)
+
 With **Select objects** on, **Manage selected** applies Hide, Show, Lock,
 Unlock, Duplicate or Delete to the shared selection. Hide and Show remain
 available for mixed visibility, and Lock and Unlock behave the same way for

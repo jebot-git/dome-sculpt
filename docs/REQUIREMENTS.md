@@ -5015,6 +5015,13 @@ The mounted filename keyboard updates both eyes on repeated keypresses with
 stationary aim.
 [Parent confirmation and stationary keyboard evidence](validation/spatial-parent-release-20261209.json)
 
+Mounted **Ungroup** dissolves one eligible native group and promotes its
+direct children to the reviewed parent. It preserves nested groups, mesh
+paint, card placement and exact affine world placement. Trigger-release
+confirmation checks the scene and edit authority. The worker supports
+cancellation and ordered Save, and successful publication records one
+**Ungroup** transaction with exact Undo and Redo. [Mounted ungroup evidence](validation/spatial-node-ungroup-20261209.json)
+
 An intentional close or brush handoff preserves tray navigation for the next
 open. Either hand can mount the tray. Its graph and selection controls
 rebuild from the current document. Opening History after editing follows the

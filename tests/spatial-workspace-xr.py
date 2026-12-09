@@ -46,6 +46,7 @@ files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
 creator_tray = mode == 'creator-tray'
 node_actions = mode == 'node-actions'
+node_ungroup = mode == 'node-ungroup'
 node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
@@ -54,7 +55,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer else 72 if (
     paint_tools or polygon_tools or shape_nodes or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
+    or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -96,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
+        rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
@@ -206,6 +207,23 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
         assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
+    elif node_ungroup:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document['payload'] for document in (source, saved))
+        parent, removed, child = before['groups']
+        assert len(after['groups']) == 2, 'Ungroup must remove exactly one group'
+
+        def reparent(item, parent_key):
+            return dict(item, **{parent_key: parent['id']}, translation=[
+                a + b for a, b in zip(item['translation'], removed['translation'], strict=True)])
+
+        for expected, actual in ((reparent(child, 'parent'), after['groups'][1]),
+                                 (reparent(before['objects'][1], 'group'), after['objects'][1])):
+            assert all(abs(a - b) < 1e-6 for a, b in zip(expected['translation'], actual['translation'], strict=True))
+            assert dict(expected, translation=actual['translation']) == actual
+        assert after['groups'][0] == parent and after['active'] == before['active']
+        assert after['objects'][0] == before['objects'][0] and after['objects'][2:] == before['objects'][2:]
+        assert source['node_layout'] == saved['node_layout'], 'Existing cards keep their layout'
     elif node_batch_actions or history_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -578,6 +596,7 @@ samples = {
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
+    'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
@@ -626,6 +645,11 @@ for eye in ('0', '1'):
             'Off-target release must leave the named export in review')
     elif node_actions:
         frames_to_compare = [frame for frame in samples if frame != 57]
+    elif node_ungroup:
+        frames_to_compare = [frame for frame in samples if frame not in (30, 52)]
+        images = state['workspace_images']
+        assert images['25'][eye]['backing_pixels'] == images['30'][eye]['backing_pixels']
+        assert images['44'][eye]['hash'] != images['47'][eye]['hash'] != images['52'][eye]['hash']
     elif node_batch_actions:
         frames_to_compare = [frame for frame in samples if frame != 38]
     elif brush_sliders:

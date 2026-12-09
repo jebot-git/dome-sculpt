@@ -1058,7 +1058,7 @@ private:
   void spatial_workspace_control_locked(VrControlEvent);
   void update_spatial_nodes_locked();
   void update_spatial_node_actions_locked();
-  void spatial_node_manage_locked(int action, size_t pointer);
+  void spatial_node_manage_locked(int action, size_t pointer, bool released = false);
   void finish_spatial_node_operation_locked(bool return_to_nodes);
   void add_spatial_sculpt_locked(bool sphere);
   static Volume sculpt_starter(bool sphere, float voxel_size, float radius,

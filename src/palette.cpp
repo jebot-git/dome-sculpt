@@ -319,14 +319,21 @@ void SpatialPalette::raster(const EditorState &s) {
         asset_progress(node_actions_cancel_work_hit, node_actions_save_hit);
         return;
       }
-      tile(node_actions_back_tile, actions.confirming_delete ? "Cancel" : "Scene nodes",
+      tile(node_actions_back_tile, actions.review ? "Cancel" : "Scene nodes",
            hovered(node_actions_back_hit));
-      if (actions.confirming_delete) {
-        text(320 * unit_, 308 * unit_, batch ? "Delete the selected objects from the scene?" :
-             "Delete this object from the scene?", fg);
+      if (actions.review) {
+        const bool ungroup = *actions.review == NodeAction::Ungroup;
+        text(320 * unit_, 308 * unit_, ungroup ? "Move contents to " + actions.destination + "?" :
+             batch ? "Delete the selected objects from the scene?" : "Delete this object from the scene?", fg);
         tile(asset_tray_cancel_tile, "Cancel", true);
-        tile(node_actions_confirm_tile, batch ? "Delete selected" : "Delete object", hovered(node_actions_confirm_hit),
-             !actions.enabled[size_t(NodeAction::Delete)]);
+        tile(node_actions_confirm_tile, ungroup ? "Ungroup" : batch ? "Delete selected" : "Delete object",
+             hovered(node_actions_confirm_hit) || actions.confirm_pointer.has_value(),
+             !actions.enabled[size_t(*actions.review)]);
+      } else if (actions.target.group) {
+        tile(node_actions_tile(0), "Rename", hovered(first_slot + int(NodeAction::Rename)),
+             !actions.enabled[size_t(NodeAction::Rename)]);
+        tile(node_actions_tile(1), "Ungroup", hovered(first_slot + int(NodeAction::Ungroup)),
+             !actions.enabled[size_t(NodeAction::Ungroup)]);
       } else if (batch) {
         constexpr std::array labels{"Hide", "Show", "Lock", "Unlock", "Duplicate", "Delete"};
         for (size_t i = 0; i < batch_node_actions.size(); ++i) {
@@ -336,8 +343,7 @@ void SpatialPalette::raster(const EditorState &s) {
       } else {
         const std::array labels{"Rename", actions.visible ? "Hide object" : "Show object",
             actions.locked ? "Unlock object" : "Lock object", "Duplicate", "Delete"};
-        const size_t count = actions.target.group ? 1 : labels.size();
-        for (size_t i = 0; i < count; ++i)
+        for (size_t i = 0; i < labels.size(); ++i)
           tile(node_actions_tile(i), labels[i], hovered(first_slot + int(i)), !actions.enabled[i]);
       }
       const auto &error = actions.error.empty() ? s.error : actions.error;
@@ -2117,8 +2123,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     }
     if (view.page == spatial_workspace::Page::NodeActions) {
       const auto &actions = view.node_actions;
-      signature += ":node-actions:" + actions.name + ":" + actions.error + ":" +
-          std::to_string(actions.busy) + std::to_string(actions.confirming_delete) +
+      signature += ":node-actions:" + actions.name + ":" + actions.destination + ":" + actions.error + ":" +
+          std::to_string(actions.review ? int(*actions.review) : -1) + ":" +
+          std::to_string(actions.busy) + std::to_string(actions.confirm_pointer.has_value()) +
           std::to_string(actions.visible) + std::to_string(actions.locked) +
           std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (bool enabled : actions.enabled) signature += enabled ? '1' : '0';

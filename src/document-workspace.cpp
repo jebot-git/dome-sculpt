@@ -1846,11 +1846,22 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         end_cut_locked(true);
     }
   }
-  else if (view->page == Page::NodeActions && (view->node_actions.rename || view->node_actions.confirming_delete) &&
+  else if (view->page == Page::NodeActions && (view->node_actions.rename || view->node_actions.review) &&
       !tracked_controller(frame.hands[view->node_actions.pointer])) {
     view->node_actions.rename.reset();
-    view->node_actions.confirming_delete = false;
+    view->node_actions.review.reset();
+    view->node_actions.confirm_pointer.reset();
     view->node_actions.error.clear();
+  }
+  else if (view->page == Page::NodeActions && view->node_actions.confirm_pointer) {
+    auto &actions = view->node_actions;
+    const auto pointer = *actions.confirm_pointer;
+    if (!tracked_aim(pointer)) actions.confirm_pointer.reset();
+    else if (frame.hands[pointer].tracked.trigger <= .25f) {
+      actions.confirm_pointer.reset();
+      if (view->hover[pointer] == node_actions_confirm_hit)
+        spatial_node_manage_locked(node_actions_confirm_hit, pointer, true);
+    }
   }
   else if (object_nodes_page(view->page) && view->object_nodes.rename) {
     auto &nodes = view->object_nodes;

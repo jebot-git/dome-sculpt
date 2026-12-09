@@ -456,9 +456,10 @@ void Document::update_spatial_node_actions_locked() {
     return;
   }
   const auto source = spatial_workspace_source_locked();
-  if (actions.source != source && (actions.rename || actions.confirming_delete)) {
+  if (actions.source != source && (actions.rename || actions.review)) {
     actions.rename.reset();
-    actions.confirming_delete = false;
+    actions.review.reset();
+    actions.confirm_pointer.reset();
     actions.error = "Scene changed. Start the edit again.";
   }
   actions.source = source;
@@ -484,8 +485,12 @@ void Document::update_spatial_node_actions_locked() {
     enabled[size_t(NodeAction::Duplicate)] = structural && scene_.objects().size() + count <= 256;
     enabled[size_t(NodeAction::Delete)] = structural && count < scene_.objects().size();
   } else if (target.group) {
-    actions.name = scene_.group(target.id).name;
-    enabled[size_t(NodeAction::Rename)] = ready && can_edit_spatial_node_locked(target);
+    const auto &group = scene_.group(target.id);
+    actions.name = group.name;
+    actions.destination = group.parent ? scene_.group(group.parent).name : "Scene root";
+    const bool structural = ready && can_edit_spatial_node_locked(target);
+    enabled[size_t(NodeAction::Rename)] = structural;
+    enabled[size_t(NodeAction::Ungroup)] = structural && !held_isolation;
   } else {
     const auto &object = scene_.object(target.id);
     actions.name = object.name;
@@ -581,7 +586,7 @@ void Document::manage_spatial_node_selection_locked(NodeAction kind) {
       draft.select(active_copy ? active_copy : copies.back());
       work->selection_after = std::move(copies);
     }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
-    state_.workspace->node_actions.confirming_delete = false;
+    state_.workspace->node_actions.review.reset();
     return;
   }
   const bool visibility = kind == NodeAction::Visibility || kind == NodeAction::Show;
@@ -603,7 +608,7 @@ void Document::manage_spatial_node_selection_locked(NodeAction kind) {
   authority.commit();
 }
 
-void Document::spatial_node_manage_locked(int action, size_t pointer) {
+void Document::spatial_node_manage_locked(int action, size_t pointer, bool released) {
   auto &view = *state_.workspace;
   auto &actions = view.node_actions;
   const auto target = actions.target;
@@ -611,11 +616,14 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
   actions.error.clear();
   try {
     if (action == node_actions_back_hit) {
-      if (actions.confirming_delete) actions.confirming_delete = false;
+      if (actions.review) {
+        actions.review.reset();
+        actions.confirm_pointer.reset();
+      }
       else view.page = Page::Nodes;
       return;
     }
-    if (actions.confirming_delete && action != node_actions_confirm_hit) return;
+    if (actions.review && action != node_actions_confirm_hit) return;
     if (action >= workspace_key_first) {
       if (!actions.rename || !actions.enabled[size_t(NodeAction::Rename)]) return;
       const auto pressed = actions.rename->press(action - workspace_key_first, false, 256, actions.error);
@@ -634,14 +642,17 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
       scene_changed_locked(std::move(before), Edit::RenameNode);
       return;
     }
-    const auto slot = action == node_actions_confirm_hit ? size_t(NodeAction::Delete) : size_t(action - first_slot);
+    if (action == node_actions_confirm_hit && !actions.review) return;
+    const auto slot = action == node_actions_confirm_hit ? size_t(*actions.review) : size_t(action - first_slot);
     if (slot >= actions.enabled.size() || !actions.enabled[slot]) return;
     const auto kind = NodeAction(slot);
+    if ((kind == NodeAction::Delete || kind == NodeAction::Ungroup) && !actions.review) {
+      actions.review = kind;
+      actions.pointer = pointer;
+      return;
+    }
     if (!actions.selection.empty()) {
-      if (kind == NodeAction::Delete && !actions.confirming_delete) {
-        actions.confirming_delete = true;
-        actions.pointer = pointer;
-      } else manage_spatial_node_selection_locked(kind);
+      manage_spatial_node_selection_locked(kind);
       return;
     }
     switch (kind) {
@@ -649,13 +660,30 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
         actions.rename.emplace().open(actions.name);
         actions.pointer = pointer;
         return;
-      case NodeAction::Delete:
-        if (!actions.confirming_delete) {
-          actions.confirming_delete = true;
-          actions.pointer = pointer;
+      case NodeAction::Ungroup: {
+        if (!released) {
+          actions.confirm_pointer = pointer;
           return;
         }
-        break;
+        const auto work = std::make_shared<AssetWork>();
+        work->scene_edit = Edit::Ungroup;
+        work->selection_after = state_.selected_objects;
+        actions.work = work;
+        actions.review.reset();
+        queue_scene_operation_locked("Ungroup", [id = target.id](Scene &draft, const auto &cancelled) {
+          const auto parent = draft.group(id).parent;
+          for (const auto &group : draft.groups()) {
+            if (cancelled()) return;
+            if (group.parent == id) reparent(draft, {group.id, true}, parent);
+          }
+          for (const auto &object : draft.objects()) {
+            if (cancelled()) return;
+            if (object.group == id) reparent(draft, {object.id, false}, parent);
+          }
+          if (!cancelled()) draft.erase_group(id, false);
+        }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
+        return;
+      }
       case NodeAction::Duplicate: {
         const auto work = std::make_shared<AssetWork>();
         work->scene_edit = Edit::DuplicateObject;
@@ -689,7 +717,7 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
       if (state_.held_object == target.id) state_.held_object = 0;
     }
     if (kind == NodeAction::Delete) {
-      actions.confirming_delete = false;
+      actions.review.reset();
       view.page = Page::Nodes;
     }
     auto before = std::exchange(scene_, std::move(draft));

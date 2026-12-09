@@ -27,7 +27,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer };
+enum class AuthoringWork { None, Delete, Properties, Retopology, PaintWeights, UvTransfer, Ungroup };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -1640,10 +1640,10 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  check(!view().node_actions.rename && doc.copy_scene().object(painted).name == "木",
        "Losing the controller that opened the keyboard discards its draft");
  action(NodeAction::Delete);
- check(view().node_actions.confirming_delete && doc.copy_scene().objects().size() == 2,
+ check(view().node_actions.review == NodeAction::Delete && doc.copy_scene().objects().size() == 2,
        "Choosing Delete opens confirmation without touching the scene");
  doc.object_visibility(painted, false);
- check(!view().node_actions.confirming_delete && doc.copy_scene().objects().size() == 2,
+ check(!view().node_actions.review && doc.copy_scene().objects().size() == 2,
        "A newer scene revision disarms the pending delete");
  action(NodeAction::Visibility);
  const auto before_copy = doc.copy_scene();
@@ -1677,6 +1677,128 @@ void spatial_node_actions(const std::filesystem::path &directory) {
    std::this_thread::sleep_for(std::chrono::milliseconds(10));
  check(!doc.frame().state->dirty && Scene::load(project).encode() == deleted.encode(),
        "The normal tray Save persists the accepted node edits exactly");
+ doc.finish_spatial();
+}
+
+Scene node_ungroup_source() {
+ auto scene = uv_tray_source();
+ const auto parent = scene.add_group("Assembly", {{.12f, .10f, -.03f}, {}, 1});
+ const auto group = scene.add_group("Panel group", {{.24f, -.08f, .04f}, {}, 1}, parent);
+ const auto subgroup = scene.add_group("Panel details", {{-.25f, .03f, .02f}, {}, 1}, group);
+ const auto painted = scene.active().id;
+ const auto directly_grouped = scene.duplicate(painted);
+ scene.group(subgroup).node_position = std::array{1.f, 0.f};
+ scene.object(painted).group = subgroup;
+ scene.object(directly_grouped).group = group;
+ scene.object(directly_grouped).transform.position = {.17f, .07f, .01f};
+ scene.object(directly_grouped).node_position = std::array{.5f, 1.f};
+ const auto reference = scene.add("Locked reference", Volume{});
+ scene.object(reference).locked = true;
+ scene.select(painted);
+ return scene;
+}
+
+void spatial_node_ungroup(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "ungroup.dsculpt";
+ auto original = node_ungroup_source();
+ const auto parent = original.groups()[0].id, group = original.groups()[1].id, subgroup = original.groups()[2].id;
+ const auto painted = original.active().id, directly_grouped = original.objects()[1].id;
+ original.group(group).affine_edit = std::make_shared<const NativeAffineEdit>(AffineTransform(
+     std::array<double, 16>{-1, 0, 0, 0, .23, .95, 0, 0, .09, .12, 1.15, 0, .08, -.04, .03, 1}));
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The nested affine group and its painted meshes open");
+ const std::vector<uint64_t> selection{directly_grouped, painted};
+ doc.select_objects(selection, ObjectSelection::Replace);
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile tile) {
+   const auto panel = view().panel;
+   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ const auto graph = view().graph;
+ const auto target = std::ranges::find(graph.nodes, NodeKey{group, true}, &Node::key);
+ check(target != graph.nodes.end(), "The graph shows the selected group on its native page");
+ click(node_tile(graph, *target)); click(node_actions_entry_tile);
+ click(node_actions_tile(1));
+ check(view().node_actions.review == NodeAction::Ungroup && view().node_actions.destination == "Assembly",
+       "Ungroup reviews the parent that will receive the group's contents");
+ click(asset_tray_cancel_tile);
+ check(!view().node_actions.review && doc.copy_scene().encode() == original.encode(), "Cancel preserves the full subtree");
+ click(node_actions_tile(1));
+ aim(node_actions_confirm_tile); input.send(); pointer.trigger = 1; input.send();
+ check(!doc.frame().state->asset_busy && doc.copy_scene().encode() == original.encode(),
+       "Pressing the confirmation alone preserves the accepted scene");
+ aim(asset_tray_cancel_tile); pointer.trigger = 0; input.send();
+ check(view().node_actions.review == NodeAction::Ungroup && !view().node_actions.confirm_pointer &&
+       doc.copy_scene().encode() == original.encode(), "Off-target release disarms the ungroup gesture");
+ aim(node_actions_confirm_tile); input.send(); pointer.trigger = 1; input.send();
+ pointer.valid = false;
+ input.send(); pointer.trigger = 0; pointer.valid = true; input.send();
+ check(!view().node_actions.review && doc.copy_scene().encode() == original.encode(),
+       "Losing the review controller cancels the gesture and its confirmation");
+ const auto mesh = original.object(painted);
+ click(node_actions_tile(1));
+ aim(node_actions_confirm_tile); input.send(); pointer.trigger = 1; input.send();
+ doc.object_properties(painted, mesh.name, mesh.visible, true, mesh.transform, mesh.material);
+ pointer.trigger = 0; input.send();
+ check(!view().node_actions.review && !view().node_actions.enabled[size_t(NodeAction::Ungroup)] &&
+       doc.copy_scene().group(subgroup).parent == group, "Locking a descendant rejects a stale confirmation and protects the group");
+ doc.object_properties(painted, mesh.name, mesh.visible, false, mesh.transform, mesh.material);
+ const auto before = doc.copy_scene();
+ click(node_actions_tile(1));
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Ungroup);
+   click(node_actions_confirm_tile); hold.wait_for_worker();
+   check(view().node_actions.busy && doc.frame().state->can_save_after_asset &&
+         doc.copy_scene().encode() == before.encode(), "The detached ungroup prepares while the live hierarchy stays intact");
+   click(asset_tray_cancel_tile);
+ }
+ check(doc.wait_asset() && doc.frame().state->error.empty() && doc.copy_scene().encode() == before.encode(),
+       "Cancelling after the worker reparents its draft preserves the original hierarchy");
+ click(node_actions_tile(1));
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Ungroup);
+   click(node_actions_confirm_tile); hold.wait_for_worker();
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == original.encode(), "Save waits for the accepted group edit");
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The worker accepts Ungroup");
+ const auto after = doc.copy_scene();
+ check(after.groups().size() == 2 && after.group(subgroup).parent == parent && after.object(painted).group == subgroup &&
+       after.object(directly_grouped).group == parent && after.active().id == painted,
+       "Only the selected group dissolves while its subgroup and active object survive");
+ for (const auto &object : after.objects()) {
+   const auto a = before.world_matrix(object.id).matrix(), b = after.world_matrix(object.id).matrix();
+   check(std::equal(a.begin(), a.end(), b.begin(), [](double x, double y) { return std::abs(x - y) < 1e-8; }),
+         "Ungroup preserves each object's reflected and sheared world placement");
+   const auto &prior = before.object(object.id);
+   check(object.node_position == prior.node_position &&
+         (!object.painted || object.painted->encode() == prior.painted->encode()), "Ungroup preserves the card layout and exact paint");
+ }
+ check(view().page == Page::Nodes && view().graph.children_of == parent && view().previous_edit == Edit::Ungroup &&
+       doc.frame().state->selected_objects == selection, "The tray opens the former parent's children and keeps the selected meshes");
+ doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == after.encode(), "Ordered Save writes the exact promoted subtree");
+ check(doc.undo() && doc.copy_scene().encode() == before.encode() && doc.frame().state->selected_objects == selection &&
+       doc.redo() && doc.copy_scene().encode() == after.encode() && doc.frame().state->selected_objects == selection,
+       "Undo and Redo restore the exact hierarchy and selection in one edit");
+ const auto editable = directory / "ungroup-editable.glb";
+ doc.export_asset(editable, AssetExportFormat::EditableGlb256).get();
+ const auto recovered = load_scene_file(editable);
+ check(recovered.kind == SceneFileKind::AuthoringPackage && recovered.scene.encode() == after.encode(),
+       "Editable GLB recovers the promoted hierarchy, exact affine placements and layered paint");
  doc.finish_spatial();
 }
 
@@ -3680,10 +3802,10 @@ void spatial_batch_node_actions(const std::filesystem::path &directory) {
  choose(NodeAction::Unlock);
  const auto before_copy = doc.copy_scene();
  choose(NodeAction::Delete);
- check(view().node_actions.confirming_delete && doc.copy_scene().encode() == before_copy.encode(),
+ check(view().node_actions.review == NodeAction::Delete && doc.copy_scene().encode() == before_copy.encode(),
        "Delete stages a confirmation for the whole selection");
  click(asset_tray_cancel_tile);
- check(!view().node_actions.confirming_delete && doc.copy_scene().encode() == before_copy.encode(),
+ check(!view().node_actions.review && doc.copy_scene().encode() == before_copy.encode(),
        "Cancel preserves the scene and both memberships");
  choose(NodeAction::Delete);
  doc.select_objects(std::array{first, locked}, ObjectSelection::Replace);
@@ -4302,6 +4424,12 @@ extern "C" void wrap_uv_transfer(Document *document, void *job) {
  pause_authoring_worker(AuthoringWork::UvTransfer);
  real_uv_transfer(document, job);
 }
+extern "C" void real_erase_group(Scene *, uint64_t, bool) asm("__real__ZN4dome5Scene11erase_groupEmb");
+extern "C" void wrap_erase_group(Scene *, uint64_t, bool) asm("__wrap__ZN4dome5Scene11erase_groupEmb");
+extern "C" void wrap_erase_group(Scene *scene, uint64_t id, bool erase_objects) {
+ pause_authoring_worker(AuthoringWork::Ungroup);
+ real_erase_group(scene, id, erase_objects);
+}
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
 extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
@@ -4346,6 +4474,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--node-names-fixture"){auto scene=material_node_scene();select_texture_set(scene,scene.active().id,7);scene.save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-actions"){spatial_node_actions(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-actions-fixture"){node_actions_source().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-ungroup"){spatial_node_ungroup(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-ungroup-fixture"){node_ungroup_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--creator-tray"){spatial_creator_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--creator-tray-fixture"){uv_tray_source().save(argv[2]);return 0;}
  if(argc==4&&std::string_view(argv[1])=="--avatar-tray"){spatial_avatar_tray(argv[2],argv[3]);return 0;}

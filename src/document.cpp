@@ -4980,9 +4980,17 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Creator &&
               job->work && state_.workspace->creator.work.lock() == job->work)
             state_.workspace->creator.instance = spatial_avatar_instance_locked(scene_.active());
-          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::NodeActions &&
-              job->work && state_.workspace->node_actions.work.lock() == job->work)
-            finish_spatial_node_operation_locked(job->work->scene_edit == spatial_workspace::Edit::DeleteObject);
+          if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::NodeActions &&
+              job->work && view->node_actions.work.lock() == job->work) {
+            using namespace spatial_workspace;
+            if (job->work->scene_edit == Edit::Ungroup) {
+              const auto parent = transaction.before().group(view->node_actions.target.id).parent;
+              focus_spatial_graph_node_locked({parent, true});
+              if (parent) view->graph.children_of = parent;
+              view->graph.page = 0;
+              view->page = Page::Nodes;
+            } else finish_spatial_node_operation_locked(job->work->scene_edit == Edit::DeleteObject);
+          }
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::AddSculpt &&
               job->work && state_.workspace->sculpt_creation.work.lock() == job->work) {
             state_.workspace->sculpt_creation = {};

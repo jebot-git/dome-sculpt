@@ -20,7 +20,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
-                  Retopology, PaintWeights, EditUvs };
+                  Retopology, PaintWeights, EditUvs, Ungroup };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -457,20 +457,23 @@ struct CreatorTray {
   std::weak_ptr<const AssetWork> work;
 };
 
-enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Show, Unlock, Count };
+enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Show, Unlock, Ungroup, Count };
 inline constexpr std::array batch_node_actions{NodeAction::Visibility, NodeAction::Show,
     NodeAction::Lock, NodeAction::Unlock, NodeAction::Duplicate, NodeAction::Delete};
+inline constexpr std::array group_node_actions{NodeAction::Rename, NodeAction::Ungroup};
 struct NodeActions {
   NodeKey target;
   std::vector<uint64_t> selection;
   std::array<uint64_t, 4> source{};
-  std::string name, error;
+  std::string name, destination, error;
   std::array<bool, size_t(NodeAction::Count)> enabled{};
   std::optional<detail::SpatialText> rename;
+  std::optional<NodeAction> review;
+  std::optional<size_t> confirm_pointer;
   std::weak_ptr<const AssetWork> work;
   size_t pointer = 0;
   bool busy = false;
-  bool available = false, confirming_delete = false, visible = true, locked = false;
+  bool available = false, visible = true, locked = false;
 };
 
 struct SculptCreation {
@@ -946,6 +949,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::Retopology: return "Apply retopology";
   case Edit::PaintWeights: return "Paint skin weights";
   case Edit::EditUvs: return "Edit UVs";
+  case Edit::Ungroup: return "Ungroup";
   case Edit::ProceduralDetail: return "Sculpt detail";
   case Edit::AddSculpt: return "Add sculpt";
   case Edit::DeleteLayer: return "Delete layer";
@@ -1267,12 +1271,17 @@ inline int hit(const View &view, float u, float v) {
       return -1;
     }
     if (node_actions_back_tile.contains(u, v)) return node_actions_back_hit;
-    if (actions.confirming_delete) {
+    if (actions.review) {
       if (asset_tray_cancel_tile.contains(u, v)) return node_actions_back_hit;
-      return actions.enabled[size_t(NodeAction::Delete)] && node_actions_confirm_tile.contains(u, v)
+      return actions.enabled[size_t(*actions.review)] && node_actions_confirm_tile.contains(u, v)
           ? node_actions_confirm_hit : -1;
     }
-    if (actions.selection.empty()) {
+    if (actions.target.group) {
+      for (size_t i = 0; i < group_node_actions.size(); ++i) {
+        const auto kind = size_t(group_node_actions[i]);
+        if (actions.enabled[kind] && node_actions_tile(i).contains(u, v)) return first_slot + int(kind);
+      }
+    } else if (actions.selection.empty()) {
       for (size_t i = 0; i < actions.enabled.size(); ++i)
         if (actions.enabled[i] && node_actions_tile(i).contains(u, v)) return first_slot + int(i);
     } else {
