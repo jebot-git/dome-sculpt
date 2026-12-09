@@ -4851,6 +4851,14 @@ or closing the tray rolls back an unaccepted stroke. A released stroke enters
 document History and uses the ordinary Save queue.
 [Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
 
+**Paint with tray** keeps the texture Tools mounted through channel and layer
+changes and pressure-sensitive contact strokes. The existing scene and texture
+field leases protect the paint target. A panel press remains captured until
+release. A held stroke cancels on panel crossing, focus or tracking loss, or
+tray closure. The Save control queues behind an accepted worker stroke and
+keeps its position when the worker finishes.
+[Mounted texture paint evidence](validation/spatial-mounted-texture-paint-20261209.json)
+
 **Direct select** keeps the Selection tray mounted while either controller
 points at or touches a visible mesh. A scene pick previews on press and
 commits on release over the same target. Crossing the panel, losing the ray

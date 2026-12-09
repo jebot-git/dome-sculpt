@@ -580,6 +580,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             assert clay == initial_clay
             assert len(mesh['painted']['layers']) == 2, mesh['painted'].keys()
             assert mesh['painted']['layers'][0] == initial_mesh['painted']['layers'][0]
+            tiles = [tile['data']['bytes'] for tile in mesh['painted']['layers'][1]['tiles']]
+            assert any(any(tile[10::14]) for tile in tiles), 'The new layer must receive metallic coverage'
+            assert all(not any(tile[channel::14]) for tile in tiles for channel in (9, 11, 12))
             assert {key: value for key, value in mesh.items() if key != 'painted'} == {
                 key: value for key, value in initial_mesh.items() if key != 'painted'}
     else:
@@ -836,8 +839,13 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (18, 24, 29)), (
             'Tools must stay mounted before, during and after the mask stroke')
+    elif paint_tools:
+        frames_to_compare = [frame for frame in samples if frame != 51]
+        images = state['workspace_images']
+        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (55, 60, 67)), (
+            'Tools must stay mounted through a texture stroke and Save')
     else:
-        frames_to_compare = [frame for frame in samples if not paint_tools or frame != 51]
+        frames_to_compare = samples
     distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]
     assert len(set(distinct)) == len(distinct), (eye, state['workspace_images'])
     if nodes:

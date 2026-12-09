@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-09",
+  "baseline": "6d9b9ac73167bf20ba3f2410cfea6c77c5e05827",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "dcd084ffbdcd0ad3fa70e52b4bd0befbd3cd64da06e8acc19738a8acf1770dc5",
+  "synthetic_runtime_sha256": "bc7945c5467007c63da9587472c3684f4c07d79b8758f11c5871c2d881fbf003",
+  "native": {
+    "test": "texture-paint-mounted-controller",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_passed_per_device": 39,
+    "coverage": "On an ordinary painted mesh and a mesh with two texture fields, add a layer and change channels with Tools mounted. Start with light pressure and verify exact cancellation on panel crossing or ray loss. Hold the actual paint worker, release, queue Save from Tools and verify that the old file remains exact until the stroke completes. Check the active layer and every untouched-field tile, the reopened file, and exact Undo and Redo.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device_selector": "Intel UHD 770",
+      "checks_passed": 39,
+      "sources": ["src/document-workspace.cpp", "src/document-native.cpp", "tests/projection-controller.cpp"],
+      "leak_suppression": "A suppression limited to Intel's Level Zero adapter was configured and matched no allocations."
+    }
+  },
+  "openxr": {
+    "test": "spatial-paint-tools-openxr",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "frames_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "tray_backing_pixels_per_eye_before_during_and_after_stroke": [[27318, 33835], [27427, 35712], [27318, 33835]],
+    "saved_project_sha256_both_devices": "24d290674b5d722ae3d8f2901a6e1bd038e92f2dbfe5fa90b7ffa075dac420ab",
+    "coverage": "Enable Paint with tray on the skinned mesh, switch to Metallic, paint on the new layer and use the same mounted tray to Save. Both eye captures show Tools before, during and after the gesture. Archived metallic coverage is present, and the original paint, sculpt, mesh and rig remain exact.",
+    "baseline_countercheck": "With the preceding application and the same gesture script on UHD 770, selecting Metallic closed Tools in both eyes. The scripted controller Save did not update the original project."
+  },
+  "release_regression": {"device": "Intel Arc A770", "passed": 24, "synthetic_openxr_passed": 11},
+  "physical_headset_tested": false,
+  "remaining": "Check stroke pacing, reach and the save gesture with Tools mounted in the live DomeD session."
+}

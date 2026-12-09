@@ -223,7 +223,7 @@ void SpatialPalette::raster(const EditorState &s) {
       return;
     }
     const bool projection_switch = view.projection.available && !view.projection.paint &&
-        !view.projection.stroke_pointer && (view.page == Page::Tools || view.page == Page::Projection);
+        !view.contact_paint_pointer && (view.page == Page::Tools || view.page == Page::Projection);
     const bool sculpt_switch = view.page == Page::Tools && view.sculpt_available;
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
@@ -332,7 +332,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (view.functions_work) {
       const bool applying_uvs = s.uv && s.uv->committing;
       const bool finishing_paint = s.native_pending && !s.asset_busy;
-      const auto status = finishing_paint ? "Finishing projected paint" : !s.message.empty() ? s.message :
+      const auto status = finishing_paint ? "Finishing paint stroke" : !s.message.empty() ? s.message :
           view.draft.kind == Draft::Retopology ? "Applying retopology" :
           view.draft.kind == Draft::Polygon ? "Applying polygons" :
           applying_uvs ? "Transferring UV paint" : "Painting skin weights";
@@ -405,7 +405,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.tool_context, fg, 600*unit_);
+      text(320*unit_, 197*unit_, view.contact_paint_finishing ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];
         const auto &control = slider.control;
@@ -418,8 +418,15 @@ void SpatialPalette::raster(const EditorState &s) {
             (radius ? " mm" : "%");
         scalar_slider(box, brush_slider_inset, fraction, caption, slider.enabled, hovered(brush_slider_first + int(i)) || dragging);
       }
+      if (view.paint_available || view.paint_target) {
+        tile(paint_with_tray_tile, "Paint with tray", view.paint_target.has_value() || hovered(paint_with_tray_hit),
+             view.contact_paint_pointer.has_value());
+        if (view.paint_target && (!view.contact_paint_pointer || view.contact_paint_finishing))
+          tile(paint_tray_save_tile, view.contact_paint_finishing || s.asset_busy ? "Save when ready" : "Save",
+               hovered(contact_paint_save_hit), !view.paint_save_available && !view.contact_paint_finishing);
+      }
       if (view.texture_sets.available) {
-        tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit));
+        tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit), view.contact_paint_pointer.has_value());
         return;
       }
       if (view.draft.kind == Draft::Polygon && s.polygon && s.polygon->surface) {
@@ -822,11 +829,11 @@ void SpatialPalette::raster(const EditorState &s) {
     case Page::Projection: {
       const auto &tray = view.projection;
       const auto *projection = s.projection.get();
-      if (tray.stroke_pointer) {
+      if (view.contact_paint_pointer) {
         text(320*unit_, 195*unit_, tray.paint_label, fg, 574*unit_);
-        text(320*unit_, 320*unit_, tray.finishing ? "Finishing stroke…" : "Release away from the tray to keep the stroke", fg);
-        if (tray.finishing)
-          tile(node_document_tile(Page::Projection, 2), "Save when ready", hovered(projection_save_stroke));
+        text(320*unit_, 320*unit_, view.contact_paint_finishing ? "Finishing stroke…" : "Release away from the tray to keep the stroke", fg);
+        if (view.contact_paint_finishing)
+          tile(node_document_tile(Page::Projection, 2), "Save when ready", hovered(contact_paint_save_hit));
         return;
       }
       if (tray.paint) {
@@ -2015,8 +2022,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &tray = view.projection;
       signature += ":projection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
           std::to_string(tray.entry_count) + ":" + std::to_string(bool(tray.press)) + ":" +
-          std::to_string(tray.can_paint) + std::to_string(bool(tray.paint)) + std::to_string(bool(tray.stroke_pointer)) +
-          std::to_string(tray.finishing) + ":" + tray.paint_label;
+          std::to_string(tray.can_paint) + std::to_string(bool(tray.paint)) + std::to_string(bool(view.contact_paint_pointer)) +
+          std::to_string(view.contact_paint_finishing) + ":" + tray.paint_label;
       for (size_t i = 0; i < tray.control_count; ++i)
         signature += ":" + std::to_string(tray.controls[i].enabled) + tray.controls[i].label;
     }
@@ -2034,6 +2041,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
       signature += ":sculpt-tray:" + std::to_string(view.sculpt_available) +
           std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value());
+      signature += ":paint-tray:" + std::to_string(view.paint_available) + std::to_string(view.paint_target.has_value()) +
+          std::to_string(view.paint_save_available) + std::to_string(view.contact_paint_pointer.has_value()) +
+          std::to_string(view.contact_paint_finishing);
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;

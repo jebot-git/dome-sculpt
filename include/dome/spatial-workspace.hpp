@@ -268,8 +268,7 @@ struct ProjectionTray {
   size_t page = 0, pages = 1, entry_count = 0;
   std::optional<ProjectionEntryPress> press;
   std::optional<ProjectionPaintTarget> paint;
-  std::optional<size_t> stroke_pointer;
-  bool can_paint = false, finishing = false;
+  bool can_paint = false;
   std::string paint_label;
   std::array<ToolControl, projection_control_count> controls{};
   size_t control_count = 0;
@@ -619,6 +618,10 @@ struct View {
     uint64_t generation, object, edit_authority;
   };
   std::optional<SculptStroke> sculpt_stroke;
+  std::optional<uint64_t> paint_target;
+  std::weak_ptr<const AssetWork> paint_layer_work;
+  std::optional<size_t> contact_paint_pointer;
+  bool paint_available = false, paint_save_available = false, contact_paint_finishing = false;
   DraftContext draft;
   std::optional<size_t> retopology_pointer;
   std::optional<size_t> cut_placing;
@@ -681,6 +684,8 @@ inline constexpr Tile shapes_tab{.248f, .03f, .207f, .09f};
 inline constexpr Tile joints_tab{.025f, .03f, .20f, .09f};
 inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
+inline constexpr Tile paint_with_tray_tile{.03f, .887f, .30f, .079f};
+inline constexpr Tile paint_tray_save_tile{.67f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
 enum SelectionControl { SelectDirect, SelectGhost, SelectFloating, SelectMulti, SelectVisible, SelectClear, SelectIsolate,
@@ -727,6 +732,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
+  if (view.contact_paint_pointer) return false;
   if (view.cut_committing || view.functions_work) return false;
   if (view.page == Page::Projection && view.projection.paint) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
@@ -749,7 +755,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      remesh_entry_hit = node_actions_entry_hit + 1, cut_entry_hit = remesh_entry_hit + 1,
                      procedural_entry_hit = cut_entry_hit + 1, recovery_entry_hit = procedural_entry_hit + 1,
                      sculpt_with_tray_hit = recovery_entry_hit + 1,
-                     first_slot = sculpt_with_tray_hit + 1;
+                     paint_with_tray_hit = sculpt_with_tray_hit + 1,
+                     first_slot = paint_with_tray_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -759,7 +766,7 @@ inline constexpr int projection_entry_first = first_slot + projection_control_co
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1,
                      projection_paint_toggle = projection_next + 1,
-                     projection_save_stroke = projection_paint_toggle + 1;
+                     contact_paint_save_hit = projection_paint_toggle + 1;
 inline constexpr Tile projection_paint_tile{.03f, .89f, .30f, .079f};
 inline constexpr Tile projection_entry_tile(size_t i) {
   return {.03f, .327f + float(i) * .075f, .94f, .066f};
@@ -1146,6 +1153,10 @@ inline size_t action_count(const View &view) {
 inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
+  if (view.contact_paint_pointer) {
+    const auto save = page == Page::Projection ? node_document_tile(page, 2) : paint_tray_save_tile;
+    return view.contact_paint_finishing && save.contains(u, v) ? contact_paint_save_hit : -1;
+  }
   if (page == Page::Nodes && view.graph.values) {
     const bool scale = view.graph.values->mode == TransformMode::Scale;
     for (size_t axis = 0; axis < (scale ? 1u : 3u); ++axis)
@@ -1184,8 +1195,6 @@ inline int hit(const View &view, float u, float v) {
   }
   if (page == Page::Projection) {
     const auto &projection = view.projection;
-    if (projection.stroke_pointer)
-      return projection.finishing && node_document_tile(page, 2).contains(u, v) ? projection_save_stroke : -1;
     if ((projection.can_paint || projection.paint) && projection_paint_tile.contains(u, v))
       return projection_paint_toggle;
     if (projection.paint) {
@@ -1197,6 +1206,10 @@ inline int hit(const View &view, float u, float v) {
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
       projection_tab.contains(u, v)) return projection_tab_hit;
   if (page == Page::Tools && view.sculpt_available && sculpt_with_tray_tile.contains(u, v)) return sculpt_with_tray_hit;
+  if (page == Page::Tools) {
+    if ((view.paint_available || view.paint_target) && paint_with_tray_tile.contains(u, v)) return paint_with_tray_hit;
+    if (view.paint_save_available && paint_tray_save_tile.contains(u, v)) return contact_paint_save_hit;
+  }
   if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
     return texture_sets_tab_hit;
   if (show_layers_tab(view) && layers_tab.contains(u, v)) return layers_tab_hit;

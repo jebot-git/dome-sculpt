@@ -1617,9 +1617,11 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
       const bool mounted_pick = state.workspace && state.workspace->page == spatial_workspace::Page::Selection &&
           state.selection_mode && state.selection_hover[hand];
       const auto &tray = state.workspace;
-      const bool mounted_brush = tray && tray->page == spatial_workspace::Page::Tools && tray->sculpt_with_tray &&
+      const bool mounted_brush = tray && tray->page == spatial_workspace::Page::Tools &&
+          (tray->sculpt_with_tray || (tray->paint_target && tray->paint_available && !tray->contact_paint_finishing)) &&
           h.kind == DeviceKind::Controller && h.tracked.aimValid &&
-          (!tray->sculpt_stroke || tray->sculpt_stroke->pointer == hand) && !panel_ray(tray->panel, h.tracked.aim);
+          (!tray->sculpt_stroke || tray->sculpt_stroke->pointer == hand) &&
+          (!tray->contact_paint_pointer || *tray->contact_paint_pointer == hand) && !panel_ray(tray->panel, h.tracked.aim);
       if (pointers) line(p, p + axis, {.9f, .75f, .2f});
       if (pointers && !mounted_pick && !mounted_brush && (state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||

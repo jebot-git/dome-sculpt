@@ -908,7 +908,7 @@ private:
   std::array<bool,2> contact_rearmed_{};
   bool process_affine_paint_spatial_locked(const SpatialFrame &);
   void sample_contact_paint_locked(const SpatialFrame &, size_t);
-  std::optional<size_t> mounted_projection_pointer_locked() const;
+  std::optional<size_t> mounted_contact_paint_pointer_locked() const;
   void end_native_locked(bool);
   void cancel_native_locked();
   void drain_native_shutdown();
@@ -1067,7 +1067,7 @@ private:
   void finish_topology_tray_locked(spatial_workspace::DraftContext, uint64_t previous, bool keep_functions_latches = false);
   bool spatial_weight_work_locked() const;
   bool spatial_uv_work_locked() const;
-  bool spatial_projection_work_locked() const;
+  bool spatial_contact_paint_work_locked() const;
   std::optional<size_t> mounted_shape_selection_locked() const;
   void close_spatial_workspace_locked(bool keep_import = false);
   void dismiss_spatial_workspace_locked();

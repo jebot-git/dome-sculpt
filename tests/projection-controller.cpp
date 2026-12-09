@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/texture-sets.hpp"
 #include "import-controller-driver.hpp"
 #include <nlohmann/json.hpp>
 #include <png.h>
@@ -13,18 +14,139 @@ size_t checks=0;void check(bool b,const char*m){if(!b)throw std::runtime_error(m
 Scene fixture(){Mesh m;m.positions={{-.5f,-.5f,0},{.5f,-.5f,0},{.5f,.5f,0},{-.5f,.5f,0}};m.normals.assign(4,{0,0,1});m.uv={{{0,0}},{{1,0}},{{1,1}},{{0,1}}};m.indices={0,1,2,0,2,3};Scene s;s.active().painted=std::make_shared<PaintedMesh>(m,64);s.active().mesh_active=true;return s;}
 void settled(Document &d){check(d.wait_native_stroke()&&d.wait_mesh(),"Controller/native workers settle");if(!d.frame().state->error.empty())throw std::runtime_error(d.frame().state->error);}
 
-std::atomic_bool hold_projector;
-std::binary_semaphore projector_entered{0}, projector_released{0};
-struct HoldProjector {
- HoldProjector() { hold_projector = true; }
- ~HoldProjector() {
-   if (!hold_projector.exchange(false)) projector_released.release();
+std::atomic_bool hold_worker;
+std::binary_semaphore worker_entered{0}, worker_released{0};
+struct HoldPaintWorker {
+ HoldPaintWorker() { hold_worker = true; }
+ ~HoldPaintWorker() {
+   if (!hold_worker.exchange(false)) worker_released.release();
  }
  void wait_for_worker() {
-   if (!projector_entered.try_acquire_for(std::chrono::seconds(10)))
-     throw std::runtime_error("Projection paint worker did not start");
+   if (!worker_entered.try_acquire_for(std::chrono::seconds(10)))
+     throw std::runtime_error("Paint worker did not start");
  }
 };
+
+void hold_paint_worker() {
+ if (!hold_worker.exchange(false)) return;
+ worker_entered.release();
+ if (!worker_released.try_acquire_for(std::chrono::seconds(20)))
+   throw std::runtime_error("Paint worker test gate timed out");
+}
+
+void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
+ using namespace spatial_workspace;
+ const auto project = root / (sets ? "texture-sets.dsculpt" : "texture-paint.dsculpt");
+ auto scene = fixture();
+ if (sets) {
+   auto mesh = scene.active().painted->mesh();
+   const auto plane = mesh;
+   for (auto vertex : plane.positions) {
+     vertex.x += 1.25f;
+     mesh.positions.push_back(vertex);
+   }
+   mesh.normals.insert(mesh.normals.end(), plane.normals.begin(), plane.normals.end());
+   mesh.uv.insert(mesh.uv.end(), plane.uv.begin(), plane.uv.end());
+   for (auto index : plane.indices) mesh.indices.push_back(index + uint32_t(plane.positions.size()));
+   scene = Scene{};
+   const std::array fields{TextureSetInitialField{Material{}, 64}, TextureSetInitialField{Material{}, 64}};
+   const std::array<TextureSetId, 4> membership{0, 0, 1, 1};
+   initialize_texture_sets(scene, scene.active().id, mesh, fields, membership);
+   select_texture_set(scene, scene.active().id, 1);
+ }
+ const auto object = scene.active().id;
+ Document doc;
+ doc.replace(std::move(scene));
+ settled(doc);
+ ImportDriver driver(doc);
+ auto &wrist = driver.frame.hands[0];
+ auto &pointer = driver.frame.hands[1].tracked;
+ wrist.tracked.valid = true;
+ wrist.tracked.grip.position = {-.40f, 1.4f, -.44f};
+ const auto mount = [&] {
+   wrist.tracked.squeeze = 1; driver.send();
+   wrist.joystick = true; driver.send();
+   wrist.joystick = false; wrist.tracked.squeeze = 0; driver.send();
+ };
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile box) {
+   const auto panel = view().panel;
+   pointer.aimValid = true;
+   pointer.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto mesh = [&] {
+   pointer.grip = ob::compose(doc.frame().state->canvas, CanvasTransform{{sets ? 1.25f : 0, 0, .012f}, {}, 1});
+   pointer.aimValid = true;
+   pointer.aim = pointer.grip;
+ };
+ const auto press = [&](float pressure = 1) { driver.send(0, 0, false, pressure); };
+ const auto click = [&](Tile box) { aim(box); press(); driver.send(); };
+ mount();
+ mesh(); press(); driver.send();
+ check(view().paint_available && !doc.frame().state->native_pending, "An off-tray press respects the disabled paint mode");
+ click(paint_with_tray_tile);
+ click(tool_slot(6));
+ check(doc.wait_asset(), "The authored paint layer finishes");
+ settled(doc);
+ check(view().paint_target == object && doc.frame().state->paint_layers.size() == 2,
+       "Adding a layer keeps Tools mounted and the texture brush ready");
+ click(tool_slot(2));
+ check(view().page == Page::Tools && doc.frame().state->paint.channel == PaintChannel::Roughness,
+       "Changing the paint channel preserves the mounted Tools mode");
+ doc.save_async(project).get();
+ const auto original = doc.copy_scene();
+ const auto before = original.encode();
+ const auto layer = active_texture_set(original.active()).painted->active_layer();
+ const Tile panel_gap{.45f, .55f, .06f, .01f};
+ aim(panel_gap); press(); mesh(); press(); driver.send();
+ check(!doc.frame().state->native_pending && doc.copy_scene().encode() == before,
+       "A press begun on the panel cannot become a texture stroke");
+ press(.3f);
+ check(view().contact_paint_pointer == 1 && doc.frame().state->native_accepting,
+       "Light pressure past the tray starts a detached contact stroke");
+ aim(panel_gap); press(); mesh(); press(); driver.send();
+ settled(doc);
+ check(view().paint_target == object && doc.copy_scene().encode() == before,
+       "Crossing the tray rolls back paint without changing the layer or selecting a tile");
+ mesh(); press();
+ pointer.aimValid = false; press();
+ pointer.aimValid = true; press(); driver.send();
+ settled(doc);
+ check(view().paint_target == object && doc.copy_scene().encode() == before,
+       "Losing the pointing ray rolls back paint and cannot restart the held trigger");
+ {
+   HoldPaintWorker worker;
+   mesh(); press(.65f); worker.wait_for_worker(); driver.send();
+   check(view().contact_paint_finishing && doc.frame().state->native_pending,
+         "Tools stays mounted while a released texture stroke finishes");
+   click(paint_tray_save_tile);
+   check(Scene::load(project).encode() == before, "Save waits for the accepted texture stroke");
+ }
+ settled(doc);
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ const auto painted = doc.copy_scene();
+ const auto stroke = active_texture_set(painted.active()).painted;
+ const auto base = active_texture_set(original.active()).painted;
+ check(view().paint_target == object && !view().contact_paint_pointer && view().previous_edit == Edit::Paint &&
+       stroke->pixel(layer, 32, 32).data != base->pixel(layer, 32, 32).data,
+       "The stroke changes the active layer and appears once in History");
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == painted.encode(),
+       "Mounted Save writes the exact released texture stroke");
+ if (sets) {
+   const auto untouched = texture_set_view(painted.active(), 0).painted;
+   const auto prior = texture_set_view(original.active(), 0).painted;
+   check(stroke->active_layer() == layer && untouched->layers().size() == 1 &&
+         untouched->layers().front().tiles == prior->layers().front().tiles,
+         "The other texture field retains every tile of its original layer");
+ }
+ check(doc.undo() && doc.copy_scene().encode() == before && doc.redo() && doc.copy_scene().encode() == painted.encode(),
+       "Undo and Redo preserve exact paint-layer and texture-field contents");
+ click(paint_with_tray_tile);
+ check(!view().paint_target && view().page == Page::Tools, "Turning Paint with tray off keeps Tools open");
+ doc.finish_spatial();
+}
 
 void mounted_paint(Document &doc, const std::filesystem::path &root, const std::filesystem::path &image) {
  using namespace spatial_workspace;
@@ -70,7 +192,7 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
  check(!doc.frame().state->native_pending && doc.copy_scene().encode() == original,
        "A press beginning on an empty part of the panel cannot become a stroke");
  mesh(); hold();
- check(view().projection.stroke_pointer == 1 && doc.frame().state->native_accepting,
+ check(view().contact_paint_pointer == 1 && doc.frame().state->native_accepting,
        "A fresh off-panel trigger owns a real detached contact stroke with the tray mounted");
  driver.send(0, 0, false, .15f);
  check(doc.frame().state->native_accepting, "Light analog pressure keeps the contact stroke open");
@@ -88,9 +210,9 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
  mount(); click(projection_tab); click(projection_paint_tile);
 
  {
-   HoldProjector worker;
+   HoldPaintWorker worker;
    mesh(); hold(); worker.wait_for_worker(); driver.send();
-   check(view().projection.finishing && doc.frame().state->native_pending,
+   check(view().contact_paint_finishing && doc.frame().state->native_pending,
          "Release away keeps the mounted tray open while the detached stroke finishes");
    click(node_document_tile(Page::Projection, 2));
    check(Scene::load(project).encode() == original,
@@ -101,7 +223,7 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  const auto painted = doc.copy_scene();
  const auto pixel = painted.active().painted->pixel(1, 32, 32);
- check(view().projection.paint && !view().projection.stroke_pointer && view().previous_edit == Edit::Paint &&
+ check(view().projection.paint && !view().contact_paint_pointer && view().previous_edit == Edit::Paint &&
        pixel.data[0] > 240 && pixel.data[9] > 200 && painted.encode() != original,
        "The accepted image stroke restores the same tray with real editable paint and one History entry");
  check(!doc.frame().state->dirty && Scene::load(project).encode() == painted.encode(),
@@ -238,7 +360,7 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  pointer.tracked.grip = doc.frame().state->canvas;
  driver.send();
  {
-   HoldProjector worker;
+   HoldPaintWorker worker;
    driver.send(0, 0, false, 1);
    check(doc.frame().state->native_pending, "A fresh scene trigger starts the actual projection paint worker");
    worker.wait_for_worker();
@@ -266,17 +388,30 @@ PaintProjection wrap_shared_projector(std::shared_ptr<const Image>, ProjectionCa
     asm("__wrap__ZN4dome15PaintProjection17from_shared_imageESt10shared_ptrIKNS_5ImageEENS_16ProjectionCameraERKNS_4MeshENS_17ProjectionOptionsE");
 PaintProjection wrap_shared_projector(std::shared_ptr<const Image> pixels, ProjectionCamera camera, const Mesh &mesh,
                                       ProjectionOptions options) {
- if (hold_projector.exchange(false)) {
-   projector_entered.release();
-   if (!projector_released.try_acquire_for(std::chrono::seconds(20)))
-     throw std::runtime_error("Projection worker test gate timed out");
- }
+ hold_paint_worker();
  return real_shared_projector(std::move(pixels), camera, mesh, std::move(options));
+}
+void real_stamp_evaluated(PaintedMesh *, const Brush &, const PaintSettings &, const PaintedMesh::Evaluation &,
+                          const std::function<bool()> &)
+    asm("__real__ZN4dome11PaintedMesh15stamp_evaluatedERKNS_5BrushERKNS_13PaintSettingsERKNS0_10EvaluationERKSt8functionIFbvEE");
+void wrap_stamp_evaluated(PaintedMesh *, const Brush &, const PaintSettings &, const PaintedMesh::Evaluation &,
+                          const std::function<bool()> &)
+    asm("__wrap__ZN4dome11PaintedMesh15stamp_evaluatedERKNS_5BrushERKNS_13PaintSettingsERKNS0_10EvaluationERKSt8functionIFbvEE");
+void wrap_stamp_evaluated(PaintedMesh *mesh, const Brush &brush, const PaintSettings &settings,
+                         const PaintedMesh::Evaluation &evaluation, const std::function<bool()> &cancelled) {
+ hold_paint_worker();
+ real_stamp_evaluated(mesh, brush, settings, evaluation, cancelled);
 }
 int main(int argc, char **argv)try{
  auto root=std::filesystem::temp_directory_path()/("dome-projection-controller-"+std::to_string(getpid()));std::filesystem::create_directories(root);setenv("HOME",root.c_str(),1);setenv("XDG_STATE_HOME",root.c_str(),1);setenv("XDG_CONFIG_HOME",root.c_str(),1);struct Cleanup{std::filesystem::path p;~Cleanup(){std::error_code ec;std::filesystem::remove_all(p,ec);}}cleanup{root};
  const auto image=root/"stencil.png";png_image png{};png.version=PNG_IMAGE_VERSION;png.width=png.height=1;png.format=PNG_FORMAT_RGBA;const uint8_t rgba[]={255,0,0,255};if(!png_image_write_to_file(&png,image.c_str(),0,rgba,0,nullptr))throw std::runtime_error(png.message);
  Document d;
+ if (argc == 2 && std::string_view(argv[1]) == "--texture-tray") {
+   mounted_texture_paint(root, false);
+   mounted_texture_paint(root, true);
+   std::cout << checks << " mounted texture paint checks passed\n";
+   return 0;
+ }
  if (argc == 2 && std::string_view(argv[1]) == "--mounted-paint") {
    auto scene = fixture();
    const auto object = scene.active().id;

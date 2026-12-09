@@ -105,6 +105,14 @@ The setting stays on when returning from History and starts off after
 the tray is closed and reopened.
 [Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
 
+Turn on **Paint with tray** in the texture Tools tray. Change channels or
+layers, point past the panel and paint with the controller tip. Release away
+from the panel to keep the stroke. Pointing back through the panel, losing
+tracking or closing the tray cancels a held stroke. Save stays in the same
+place, and **Save when ready** queues a write for the released stroke while
+the worker finishes. The stroke appears in History as one paint edit.
+[Mounted texture paint evidence](validation/spatial-mounted-texture-paint-20261209.json)
+
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply
 queues an edit, the tray returns after the matching worker transaction.

@@ -33,9 +33,10 @@ cancelled gesture and a tracking-loss case that leave the scene exact.
 For live acceptance, first verify valid stereo submission and the headset and
 controller tracking needed for the workflow. Mount the tray on each controller
 and check tray position, text readability and reach. On a test project, switch
-brushes and make a stroke with Tools mounted. Select multiple objects by row
-and by pointing past the mounted Selection tray. Open the active node and move
-or reparent it.
+brushes and make a sculpt stroke with Tools mounted. On a painted mesh,
+change channels, complete a texture stroke and use Save on the same tray.
+Select multiple objects by row and by pointing past Selection. Open the active
+node and move or reparent it.
 Inspect the active and saved History states, then undo, redo, save and reopen
 the project. Verify that dismissing a tray or cancelling a node edit leaves the
 scene as it was before the gesture.

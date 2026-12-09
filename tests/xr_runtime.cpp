@@ -350,6 +350,8 @@ bool workspace_open_at(unsigned step) {
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
+  if (paint_tools_fixture() && frame >= 58 && frame <= 61)
+    return XrVector3f{.015f + .006f * float(frame - 58), 1.48f, -.847f};
   if (sculpt_tools_fixture() && frame >= 22 && frame <= 25)
     return XrVector3f{.12f, 1.48f, -.74f - .008f * float(frame - 22)};
   if (selection_drawer_fixture() && (frame == 26 || frame == 27))
@@ -1081,8 +1083,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 39: case 42: return {{.18f, .621f}}; // Lock and unlock the joint
     case 44: return {{.82f, .375f}};   // Replace weights
     case 50: return {{.18f, .744f}};   // Return to texture paint
-    case 53: return {{.308f, .22f}};   // Functions
-    case 57: return {{.26f, .55f}};    // Save
+    case 52: return {{.18f, .926f}};   // Paint with tray
+    case 54: return {{.82f, .498f}};   // Turn the eraser off
+    case 56: return {{.50f, .375f}};   // Metallic, without dismissing Tools
+    case 64: return {{.82f, .926f}};   // Save the released stroke
     default: return {};
     }
   }
@@ -1816,7 +1820,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
       : paint_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
-        frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 60
+        frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 55 || frame == 60 || frame == 67
       : nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
         frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
@@ -2675,6 +2679,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && frame == 59) ||
         (sculpt_tools_fixture() && frame == 25) ||
+        (paint_tools_fixture() && frame == 61) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

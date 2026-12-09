@@ -3069,11 +3069,14 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-projection-controller-test tests/projection-controller.cpp)
   target_link_libraries(dome-sculpt-projection-controller-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-projection-controller-test PRIVATE
-    "-Wl,--wrap=_ZN4dome15PaintProjection17from_shared_imageESt10shared_ptrIKNS_5ImageEENS_16ProjectionCameraERKNS_4MeshENS_17ProjectionOptionsE")
+    "-Wl,--wrap=_ZN4dome15PaintProjection17from_shared_imageESt10shared_ptrIKNS_5ImageEENS_16ProjectionCameraERKNS_4MeshENS_17ProjectionOptionsE"
+    "-Wl,--wrap=_ZN4dome11PaintedMesh15stamp_evaluatedERKNS_5BrushERKNS_13PaintSettingsERKNS0_10EvaluationERKSt8functionIFbvEE")
   add_test(NAME projection-controller COMMAND dome-sculpt-projection-controller-test)
   add_test(NAME projection-tray-controller COMMAND dome-sculpt-projection-controller-test --tray)
   add_test(NAME projection-mounted-paint-controller COMMAND dome-sculpt-projection-controller-test --mounted-paint)
-  set_tests_properties(projection-controller projection-tray-controller projection-mounted-paint-controller PROPERTIES TIMEOUT 90)
+  add_test(NAME texture-paint-mounted-controller COMMAND dome-sculpt-projection-controller-test --texture-tray)
+  set_tests_properties(projection-controller projection-tray-controller projection-mounted-paint-controller
+    texture-paint-mounted-controller PROPERTIES TIMEOUT 90)
 endif()
 if(BUILD_TESTING AND TARGET dome-sculpt-render)
   add_executable(dome-sculpt-projection-render-test tests/projection-render.cpp)
