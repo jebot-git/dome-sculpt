@@ -292,7 +292,7 @@ SculptResolutionResult resample_sculpt(const Volume &source,const SculptResoluti
   result.report.maximum_mask_error=std::max(result.report.maximum_mask_error,float(mask_error));
   if(mask_error>options.maximum_mask_error)throw std::runtime_error("Sculpt resolution loses protection detail beyond the requested bound");
   if(source.mask_.values.size() && !next.mask_.values.size())throw std::runtime_error("Sculpt resolution removes existing protection detail");
-  work.phase(.5f,.55f);next.recompose();next.geometry_history_.reset();quality(source,next,work);work.stop();
+  work.phase(.5f,.55f);next.recompose(options.cancelled);next.geometry_history_.reset();quality(source,next,work);work.stop();
   work.notify(.98f);work.stop();
   result.report.changed=true;result.replacement=std::move(next);return result;
 }

@@ -358,8 +358,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected_sculpt = before[1]
         layer = expected_sculpt['volume']['sculpt_layers'][7]
         assert layer['name'] == 'Sculpt 8' and not layer['locked']
-        layer['locked'] = True
-        expected_sculpt['volume']['active_sculpt_layer'] = layer['id']
+        volume = expected_sculpt['volume']
+        assert layer['visible'] and layer['delta']
+        layer.update(locked=True, visible=False)
+        volume['active_sculpt_layer'] = layer['id']
+        def binary32(value):
+            return struct.unpack('=f', struct.pack('=f', value))[0]
+        band = binary32(volume['voxel_size'] * 4)
+        volume['samples'] = [[x, y, z, max(-band, binary32(band + delta))]
+                             for x, y, z, delta in volume['sculpt_layers'][0]['delta']
+                             if binary32(band + delta) < band]
         assert after[1] == expected_sculpt and after[2:] == before[2:]
         expected_material = before[0]
         sets = expected_material['texture_sets']

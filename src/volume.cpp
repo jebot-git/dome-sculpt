@@ -2,6 +2,7 @@
 #include "dome/volume.hpp"
 #include "native-scene-geometry-intern.hpp"
 #include "io.hpp"
+#include "sculpt-layer-compose.hpp"
 #include "sculpt-mask.hpp"
 #include "sculpt-symmetry.hpp"
 #include "volume-raycast.hpp"
@@ -89,7 +90,7 @@ void Volume::clear_history() {
   redo_.clear();
   history_bytes_ = 0;
 }
-void Volume::recompose() {
+Volume::Voxels Volume::archive_layer_field() const {
   size_t read_steps=0;
   auto read_checkpoint=[&]{if((read_steps++&255)==0)detail::NativeReadScope::check();};
   Voxels result;
@@ -105,10 +106,78 @@ void Volume::recompose() {
     if (v < band())
       result.emplace(p, v);
   }
-  if (result != cells_.read()) {
-    CowMap<Int3, float, IntHash> next;
-    next = std::move(result);
+  return result;
+}
+void Volume::recompose(const std::function<bool()> &cancelled) {
+  const auto checkpoint = [&] {
+    detail::NativeReadScope::check();
+    if (cancelled && cancelled()) throw std::runtime_error("Sculpt layer composition cancelled");
+  };
+  using DeltaIterator = CowMap<Int3, double, IntHash>::Iterator;
+  struct Cursor {
+    DeltaIterator at;
+    uint64_t opacity;
+  };
+  std::vector<Cursor> cursors;
+  size_t term_count = 0;
+  for (const auto &layer : layers_) {
+    if (!layer.visible || layer.delta.size() == 0) continue;
+    cursors.push_back({layer.delta.begin(), std::bit_cast<uint64_t>(double(layer.opacity))});
+    term_count += layer.delta.size();
+  }
+  checkpoint();
+  CowMap<Int3, float, IntHash> next;
+  if (term_count) {
+    const auto point_capacity = std::min(term_count, sculpt_layers::batch_points);
+    const auto term_capacity = std::min(term_count, point_capacity * cursors.size());
+    std::vector<Int3> keys;
+    std::vector<uint32_t> rows{0};
+    std::vector<sculpt_layers::Contribution> terms;
+    std::vector<uint32_t> values(point_capacity);
+    keys.reserve(point_capacity);
+    rows.reserve(point_capacity + 1);
+    terms.reserve(term_capacity);
+    const auto band_bits = std::bit_cast<uint32_t>(band());
+    sculpt_layers::Composer composer(point_capacity, term_capacity);
+    const auto flush = [&] {
+      if (keys.empty()) return;
+      checkpoint();
+      auto output = std::span(values).first(keys.size());
+      composer.evaluate(rows, terms, band_bits, output);
+      for (size_t i = 0; i < keys.size(); ++i) {
+        if ((i & 255) == 0) checkpoint();
+        const auto value = std::bit_cast<float>(values[i]);
+        if (value < band()) next.emplace(keys[i], value);
+      }
+      terms.clear();
+      rows.resize(1);
+      keys.clear();
+    };
+    // Merge the already ordered paged maps. Group samples by coordinate without
+    // flattening the layers, and keep each row in the authored layer order.
+    while (true) {
+      const auto first = std::min_element(cursors.begin(), cursors.end(),
+          [](const Cursor &a, const Cursor &b) { return a.at.precedes(b.at); });
+      if (first->at == DeltaIterator{}) break;
+      if ((keys.size() & 255) == 0) checkpoint();
+      const auto point = first->at->first;
+      keys.push_back(point);
+      for (auto &cursor : cursors) {
+        if (cursor.at == DeltaIterator{} || cursor.at->first != point) continue;
+        terms.push_back({std::bit_cast<uint64_t>(cursor.at->second), cursor.opacity});
+        ++cursor.at;
+      }
+      rows.push_back(uint32_t(terms.size()));
+      if (keys.size() == point_capacity) flush();
+    }
+    flush();
+  }
+  checkpoint();
+  const bool field_changed = next.read() != cells_.read();
+  checkpoint();
+  if (field_changed) {
     auto history = prepare_geometry_history(next, GeometryChange{});
+    checkpoint();
     cells_ = std::move(next);
     geometry_history_ = std::move(history);
   }
@@ -765,16 +834,17 @@ Volume Volume::decode(const nlohmann::json &j) {
       v.layers_.push_back(std::move(l));
     }
     v.layer(v.active_);
-    auto stored = v.cells_;
-    v.recompose();
-    if (v.cells_.size() != stored.size())
+    // A native archive is validated without requiring a graphics device.
+    const auto recomposed = v.archive_layer_field();
+    if (recomposed.size() != v.cells_.size())
       throw std::runtime_error("Sculpt layer cache mismatch");
-    for (auto &[p, d] : stored) {
+    for (auto &[p, d] : v.cells_) {
       read_checkpoint();
-      if (std::abs(v.at(p) - d) > v.voxel_ * 1e-5f)
+      const auto entry = recomposed.find(p);
+      if (std::abs((entry == recomposed.end() ? v.band() : entry->second) - d) > v.voxel_ * 1e-5f)
         throw std::runtime_error("Sculpt layer cache mismatch");
     }
-    v.cells_ = std::move(stored);
+    ++v.revision_;
   } else {
     for (auto &[p, d] : v.cells_) {
       read_checkpoint();

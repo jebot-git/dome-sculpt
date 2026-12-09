@@ -4963,6 +4963,13 @@ exact layer data and active layer, and other material fields retain
 their original paint.
 [Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Deletion evidence](validation/spatial-layer-delete-20261209.json)
 
+Sculpt layer composition uses the build-selected GPU for visibility,
+opacity, deletion and resolution changes. The device sums sparse terms in
+layer order with binary64 rounding and returns the clamped field scalars.
+The host retains archive validation and a headless reference path. A
+cancelled or failed device edit keeps the prior field and layer state.
+[Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
+
 Shape-key nodes expose direct selection, signed weights, native weight and
 Mirror controls, and tracked sculpting on the named target. Create,
 Duplicate and Capture mix use the existing document worker. Inactive and

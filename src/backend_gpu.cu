@@ -2,6 +2,7 @@
 #include "brush_kernel.hpp"
 #include "csg-kernel.hpp"
 #include "sparse-resample-backend.hpp"
+#include "sculpt-layer-compose.hpp"
 #include "gpu-brush-transfer.hpp"
 #include <stdexcept>
 #include <vector>
@@ -48,6 +49,11 @@ __global__ void sparse_values(const sparse_resample::Cell *cells,uint32_t mask,
     const sparse_resample::Point *points,uint64_t *values,size_t count,sparse_resample::Parameters p) {
   const size_t i=blockIdx.x*blockDim.x+threadIdx.x;
   if(i<count)values[i]=sparse_resample::sample(cells,mask,points[i],p);
+}
+__global__ void compose_layers(const uint32_t *rows, const sculpt_layers::Contribution *terms,
+                               uint32_t *values, size_t count, uint32_t band) {
+  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < count) values[i] = sculpt_layers::compose(terms, rows[i], rows[i + 1], band);
 }
 __global__ void sparse_errors(const sparse_resample::Cell *cells,uint32_t mask,
     const sparse_resample::ErrorQuery *points,uint64_t *partial,size_t count,sparse_resample::Parameters p) {
@@ -106,6 +112,26 @@ std::string_view compute_backend() {
   return "CUDA";
 #endif
 }
+struct sculpt_layers::Composer::Impl {
+  Buffer<uint32_t> rows, values;
+  Buffer<Contribution> terms;
+  Impl(size_t points, size_t entries) : rows(points + 1), values(points), terms(entries) {}
+};
+sculpt_layers::Composer::Composer(size_t points, size_t terms)
+    : impl_(std::make_unique<Impl>(points, terms)) {}
+sculpt_layers::Composer::~Composer() = default;
+void sculpt_layers::Composer::evaluate(std::span<const uint32_t> rows,
+    std::span<const Contribution> terms, uint32_t band, std::span<uint32_t> values) {
+  auto &device = *impl_;
+  checked(DS_COPY(device.rows.data, rows.data(), rows.size_bytes(), DS_TO_DEVICE));
+  checked(DS_COPY(device.terms.data, terms.data(), terms.size_bytes(), DS_TO_DEVICE));
+  compose_layers<<<(values.size() + 255) / 256, 256>>>(
+      device.rows.data, device.terms.data, device.values.data, values.size(), band);
+  checked(DS_LAST_ERROR());
+  checked(DS_SYNC());
+  checked(DS_COPY(values.data(), device.values.data, values.size_bytes(), DS_TO_HOST));
+}
+
 void apply_csg(std::span<Sample> samples,std::span<const CsgBox> boxes,float band,
                const std::function<bool()> &cancelled) {
   if(samples.empty() || boxes.empty())return;

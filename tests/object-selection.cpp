@@ -463,6 +463,7 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+const Vec3 layer_node_detail{.28f, 0, 0};
 Scene layer_node_scene() {
  auto scene = texture_tray_scene(true);
  const auto material_mesh = scene.active().id;
@@ -480,6 +481,10 @@ Scene layer_node_scene() {
  clay.begin_stroke(); clay.stamp(brush); clay.end_stroke();
  const auto base = clay.active_layer();
  for (size_t i = 2; i <= 9; ++i) clay.add_layer("Sculpt " + std::to_string(i));
+ clay.select_layer(clay.layers()[7].id);
+ brush.radius = .1f;
+ brush.from = brush.to = layer_node_detail;
+ clay.begin_stroke(); clay.stamp(brush); clay.end_stroke();
  clay.select_layer(base);
  const auto sculpt = scene.add("Layered sculpt", std::move(clay), {{-.35f, 0, 0}, {}, 1});
  const auto ordinary = scene.add("Plain paint", Volume{}, {{.9f, 0, 0}, {}, 1});
@@ -501,12 +506,6 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  const auto sculpt = source.active().id, split = source.objects()[0].id, plain = source.objects()[2].id;
  auto &clay = *source.active().volume;
  const auto original_layer = clay.active_layer();
- clay.select_layer(clay.layers()[7].id);
- Brush bead;
- bead.radius = .1f;
- bead.from = bead.to = {.28f, 0, 0};
- clay.begin_stroke(); clay.stamp(bead); clay.end_stroke();
- clay.select_layer(original_layer);
  auto &plain_paint = *source.object(plain).painted;
  const auto plain_base = plain_paint.active_layer();
  plain_paint.select_layer(plain_paint.layers().back().id);
@@ -652,8 +651,8 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  const auto &remaining = sculpt_deleted.active().volume->layers();
  check(std::ranges::find(remaining, wanted, &Volume::Layer::id) == remaining.end() &&
        sculpt_deleted.active().volume->stored_samples() < sculpt_before_delete.active().volume->stored_samples() &&
-       sculpt_before_delete.active().volume->sample(bead.to) < 0 &&
-       sculpt_deleted.active().volume->sample(bead.to) > 0 &&
+       sculpt_before_delete.active().volume->sample(layer_node_detail) < 0 &&
+       sculpt_deleted.active().volume->sample(layer_node_detail) > 0 &&
        layers().active == original_layer && doc.frame().state->workspace->previous_edit == Edit::DeleteLayer &&
        !doc.frame().state->dirty && Scene::load(project).encode() == sculpt_deleted.encode(),
        "Deleting the sculpt layer removes its samples, selects a surviving layer and saves one named edit");

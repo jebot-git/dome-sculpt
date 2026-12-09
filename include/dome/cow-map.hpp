@@ -363,6 +363,13 @@ public:
       return owner_ == i.owner_ && shard_ == i.shard_ && page_ == i.page_ &&
              slot_ == i.slot_;
     }
+    // The sample order is shared by all maps of this type, regardless of owner.
+    bool precedes(const Iterator &i) const {
+      if (!owner_ || !i.owner_) return bool(owner_);
+      if (shard_ != i.shard_) return shard_ < i.shard_;
+      if (page_->first != i.page_->first) return page_->first < i.page_->first;
+      return slot_ < i.slot_;
+    }
   };
   class View {
     Owner owner_;

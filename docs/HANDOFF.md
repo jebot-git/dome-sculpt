@@ -320,6 +320,16 @@ Delete layer edit and can restore the deleted samples or paint and the
 former active layer.
 [Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Naming evidence](validation/spatial-node-names-20261209.json) · [Deletion evidence](validation/spatial-layer-delete-20261209.json)
 
+Sculpt layer visibility, opacity, deletion and resolution changes compose
+the field on the selected GPU. The host merges the existing sparse pages
+into batches of up to 16,384 points and sends the displacement terms in
+layer order. The GPU uses binary64 arithmetic and returns a single
+binary32 field sample per point. OneAPI reuses the bounded device buffers
+between edits on the same thread. Cancellation keeps the old field until
+the full result is ready. Native archive validation runs on the host without
+requiring a GPU to read or verify a file.
+[Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
+
 **Nodes → Materials** lists the selected mesh's native material fields with
 shader model, texture resolution and the selected field's triangle count.
 Press and release on a field to make it the paint target. **Paint layers**

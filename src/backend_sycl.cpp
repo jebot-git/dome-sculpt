@@ -2,6 +2,7 @@
 #include "brush_kernel.hpp"
 #include "csg-kernel.hpp"
 #include "sparse-resample-backend.hpp"
+#include "sculpt-layer-compose.hpp"
 #include <sycl/sycl.hpp>
 #include <memory>
 #include <vector>
@@ -77,6 +78,65 @@ void apply_brush(std::span<Sample> samples, const Brush &b) {
   for(size_t i=0;i<samples.size();++i)samples[i].distance=result[i];
 }
 std::string_view compute_backend() { return "ONEAPI"; }
+namespace {
+struct SculptLayerDevice {
+  sycl::queue queue{sycl::gpu_selector_v, [](sycl::exception_list errors) {
+    for (auto error : errors) std::rethrow_exception(error);
+  }, sycl::property_list{sycl::property::queue::in_order{}}};
+  std::unique_ptr<uint32_t, UsmDeleter> rows{nullptr, {&queue}}, values{nullptr, {&queue}};
+  std::unique_ptr<sculpt_layers::Contribution, UsmDeleter> terms{nullptr, {&queue}};
+  size_t points = 0, entries = 0;
+  void reserve(size_t requested_points, size_t requested_entries) {
+    if (requested_points <= points && requested_entries <= entries) return;
+    const auto point_capacity = std::max(points, requested_points);
+    const auto term_capacity = std::max(entries, requested_entries);
+    decltype(rows) next_rows(sycl::malloc_device<uint32_t>(point_capacity + 1, queue), {&queue});
+    decltype(values) next_values(sycl::malloc_device<uint32_t>(point_capacity, queue), {&queue});
+    decltype(terms) next_terms(sycl::malloc_device<sculpt_layers::Contribution>(term_capacity, queue), {&queue});
+    if (!next_rows || !next_values || !next_terms) throw std::bad_alloc();
+    rows = std::move(next_rows);
+    values = std::move(next_values);
+    terms = std::move(next_terms);
+    points = point_capacity;
+    entries = term_capacity;
+  }
+};
+thread_local std::shared_ptr<SculptLayerDevice> layer_device;
+} // namespace
+struct sculpt_layers::Composer::Impl {
+  std::shared_ptr<SculptLayerDevice> device;
+  Impl(size_t points, size_t terms) {
+    if (!layer_device) layer_device = std::make_shared<SculptLayerDevice>();
+    layer_device->reserve(points, terms);
+    device = layer_device;
+  }
+};
+sculpt_layers::Composer::Composer(size_t points, size_t terms)
+    : impl_(std::make_unique<Impl>(points, terms)) {}
+sculpt_layers::Composer::~Composer() = default;
+void sculpt_layers::Composer::evaluate(std::span<const uint32_t> rows,
+    std::span<const Contribution> terms, uint32_t band, std::span<uint32_t> values) {
+  auto &device = *impl_->device;
+  auto *device_rows = device.rows.get();
+  auto *device_terms = device.terms.get();
+  auto *device_values = device.values.get();
+  try {
+    device.queue.memcpy(device_rows, rows.data(), rows.size_bytes());
+    device.queue.memcpy(device_terms, terms.data(), terms.size_bytes());
+    device.queue.parallel_for(sycl::range<1>{values.size()}, [=](sycl::id<1> id) {
+      const auto i = id[0];
+      device_values[i] = compose(device_terms, device_rows[i], device_rows[i + 1], band);
+    });
+    device.queue.memcpy(values.data(), device_values, values.size_bytes());
+    device.queue.wait_and_throw();
+  } catch (...) {
+    // Keep host input/output spans alive until all submitted transfers retire.
+    try { device.queue.wait_and_throw(); } catch (...) {}
+    if (layer_device == impl_->device) layer_device.reset();
+    throw;
+  }
+}
+
 struct SparseFieldSampler::Impl {
   sycl::queue queue{sycl::gpu_selector_v,[](sycl::exception_list errors){for(auto error:errors)std::rethrow_exception(error);},sycl::property_list{sycl::property::queue::in_order{}}};
   std::unique_ptr<sparse_resample::Cell,UsmDeleter> cells{nullptr,{&queue}};

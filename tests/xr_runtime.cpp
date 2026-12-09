@@ -690,7 +690,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 16: case 30: case 36: return {{.645f, .075f}}; // Layers, Scene nodes, Layers
     case 19: return {{.82f, .928f}};   // Next sculpt layer page
     case 22: case 23: return {{.50f, .498f}}; // Sculpt 8
-    case 26: return {{.866f, .793f}}; // Lock layer
+    case 26: return {{.383f, .793f}}; // Hide the sculpt detail
+    case 28: return {{.866f, .793f}}; // Lock layer
     case 33: case 34: return {{.155f, .4135f}}; // Material object card
     case 39: return {{.50f, .793f}};  // Make material object active
     case 44: case 45: return {{.82f, .498f}}; // Highlights paint layer

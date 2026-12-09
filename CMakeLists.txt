@@ -94,6 +94,8 @@ endif()
 # when the caller enables native CPU/FMA optimization. Brush math is separate.
 set_property(SOURCE src/sculpt-resolution.cpp src/sparse-resample-cpu.cpp src/texture-set-resample.cpp
   APPEND PROPERTY COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off>")
+# Match the separate device multiply and add in the native layer cache check.
+set_source_files_properties(src/volume.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 # Preserve binary64 nearest-surface expressions in the host/device oracle.
 set_source_files_properties(src/mesh-processing.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
 set_source_files_properties(src/weight-edit.cpp PROPERTIES COMPILE_OPTIONS -ffp-contract=off)
@@ -1144,6 +1146,16 @@ if(BUILD_TESTING)
   add_executable(dome-sculpt-resolution-test tests/sculpt-resolution.cpp)
   target_link_libraries(dome-sculpt-resolution-test PRIVATE dome-sculpt-core)
   add_test(NAME sculpt-resolution COMMAND dome-sculpt-resolution-test)
+  add_executable(dome-sculpt-layer-compose-test tests/sculpt-layer-compose.cpp)
+  target_include_directories(dome-sculpt-layer-compose-test PRIVATE src)
+  target_compile_options(dome-sculpt-layer-compose-test PRIVATE -ffp-contract=off)
+  target_link_libraries(dome-sculpt-layer-compose-test PRIVATE dome-sculpt-core)
+  add_test(NAME sculpt-layer-compose COMMAND dome-sculpt-layer-compose-test)
+  if(NOT DOME_COMPUTE_BACKEND STREQUAL "CPU")
+    add_test(NAME sculpt-layer-compose-no-gpu COMMAND dome-sculpt-layer-compose-test --missing-device)
+    set_tests_properties(sculpt-layer-compose-no-gpu PROPERTIES
+      ENVIRONMENT "ONEAPI_DEVICE_SELECTOR=opencl:cpu;CUDA_VISIBLE_DEVICES=-1;HIP_VISIBLE_DEVICES=-1;ROCR_VISIBLE_DEVICES=-1")
+  endif()
   add_executable(dome-sculpt-mask-controller-test tests/sculpt-controller.cpp)
   target_include_directories(dome-sculpt-mask-controller-test PRIVATE src)
   target_link_libraries(dome-sculpt-mask-controller-test PRIVATE dome-sculpt-core)
