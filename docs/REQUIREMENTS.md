@@ -4843,6 +4843,14 @@ visible, Clear selection and ghosting work without leaving the tray. The
 floating hierarchy shares selection and expansion with the controller tray.
 [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+**Sculpt with tray** lets the same controller workflow change sculpt and
+mask brushes, then use the pressure-sensitive controller tip past the panel.
+The existing brush path uses the selected GPU while the tray remains mounted.
+A tray press cannot start a brush stroke. Crossing the panel, losing tracking
+or closing the tray rolls back an unaccepted stroke. A released stroke enters
+document History and uses the ordinary Save queue.
+[Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
+
 **Direct select** keeps the Selection tray mounted while either controller
 points at or touches a visible mesh. A scene pick previews on press and
 commits on release over the same target. Crossing the panel, losing the ray

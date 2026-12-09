@@ -174,6 +174,10 @@ void Document::update_spatial_tools_locked() {
   const auto &mask = state_.sculpt_settings;
   const auto &weights = state_.weights;
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
+  view.sculpt_available = view.draft.kind == Draft::None && !state_.selection_mode && !weights.enabled &&
+      !object.texture_sets && (mask.mask_edit || state_.sculpt_editable) &&
+      (sculpt_target_ready_locked() || (view.sculpt_stroke && volume().in_stroke()));
+  if (!view.sculpt_available) view.sculpt_with_tray = false;
   view.tool_count = 0;
   view.brush_slider_count = 0;
   if (view.draft.kind == Draft::Cut) {
@@ -1721,6 +1725,7 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
   state_.workspace_location.reset();
   state_.workspace_resume.reset();
   if (!state_.workspace) return;
+  if (state_.workspace->sculpt_stroke && volume().in_stroke()) input_.cancel();
   if (mounted_projection_pointer_locked() && !native_stroke_->accepted.load()) cancel_native_locked();
   if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
   if (state_.workspace->page == spatial_workspace::Page::RigFit && state_.rig_fit &&
@@ -1965,9 +1970,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_expression = view && view->page == Page::Expressions && expression_source_matches_locked();
   const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
       (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
+  const bool mounted_sculpt = view && view->sculpt_stroke && volume().in_stroke();
+  if (view && !mounted_sculpt) view->sculpt_stroke.reset();
   if (view && (view->draft != spatial_workspace_draft_locked() ||
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !mounted_projection &&
-       !mounted_projection_save && !preparing_mounted_polygon &&
+       !mounted_projection_save && !preparing_mounted_polygon && !mounted_sculpt &&
        !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     cancel_mounted_topology_gesture_locked();
@@ -2016,6 +2023,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   int action = -1;
   size_t pointer_owner = 0;
   std::optional<size_t> selection_pointer;
+  std::optional<size_t> sculpt_pointer;
   std::optional<size_t> face_pointer;
   std::optional<size_t> topology_pointer;
   std::optional<size_t> projection_pointer;
@@ -2026,6 +2034,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool retopology_tools = view->page == Page::Tools && view->draft.kind == Draft::Retopology &&
       state_.retopology && state_.retopology->source;
   bool place_cut = false;
+  const bool sculpt_tools = view->page == Page::Tools && view->sculpt_with_tray && view->sculpt_available;
   const auto tracked_aim = [&](size_t i) {
     const auto &hand = frame.hands[i];
     return tracked_controller(hand) && hand.tracked.aimValid && ob::finite(hand.tracked.aim);
@@ -2050,6 +2059,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (mounted_selection && !target && tracked_aim(i) && !pointer.joystick)
       selection_query[i] = update_object_selection_hover_locked(frame, i);
     if (!tracked_controller(pointer)) view->ready[i] = false;
+    else if (!target && sculpt_tools && !view->brush_slider_press && view->ready[i] && tracked_aim(i) &&
+        state_.hands[i].tracked.aimValid && state_.hands[i].tracked.trigger <= .02f &&
+        pointer.tracked.trigger > .02f && !pointer.joystick && pointer.tracked.squeeze <= .55f) {
+      view->ready[i] = false;
+      if (!sculpt_pointer) sculpt_pointer = i;
+    }
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
       view->ready[i] = false;
@@ -2085,10 +2100,25 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     sample.pressure = tracked.trigger;
     stamp_action_locked(sample);
   };
-  const auto topology_gesture_cancelled = [&](size_t owner) {
+  const auto scene_gesture_cancelled = [&](size_t owner) {
     const auto &pointer = frame.hands[owner];
     return !tracked_aim(owner) || targets[owner] || !std::isfinite(pointer.tracked.trigger) ||
         pointer.tracked.squeeze > .55f || pointer.joystick;
+  };
+  const auto sculpt_sample = [&](size_t owner) {
+    const auto canvas = ob::compose(state_.canvas, object_world_transform_locked(scene_.active().id));
+    const auto &hand = frame.hands[owner];
+    const auto &grip = hand.tracked.grip;
+    const auto normal = ob::rotate(ob::conjugate(canvas.orientation), ob::rotate(grip.orientation, {0, 0, 1}));
+    const float pressure = std::clamp(hand.tracked.trigger, 0.f, 1.f);
+    input_.radius = state_.radius / canvas.scale;
+    input_.edit_allowed = true;
+    input_.painting = input_.retopology = input_.cutting = input_.polygon_editing = false;
+    input_.sculpt_mask_edit = volume().sculpt_settings().mask_edit;
+    input_.update({.id = uint32_t(owner + 1), .sequence = frame.sequence, .time = frame.time,
+                   .tip = world_to_model(canvas, {grip.position.x, grip.position.y, grip.position.z}),
+                   .normal = {normal.x, normal.y, normal.z}, .pressure = pressure,
+                   .trigger = pressure > .02f, .tracked = true, .focused = true, .kind = hand.kind});
   };
   const auto select_joint = [&](uint32_t joint) {
     if (view->object_nodes.editable) select_rig_joint_locked(joint);
@@ -2111,6 +2141,31 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
+  if (mounted_sculpt) {
+    const auto stroke = *view->sculpt_stroke;
+    if (!sculpt_tools || scene_gesture_cancelled(stroke.pointer) ||
+        stroke.generation != state_.generation || stroke.object != scene_.active().id ||
+        stroke.edit_authority != state_.edit_authority) {
+      input_.cancel();
+      view->ready[stroke.pointer] = false;
+    } else sculpt_sample(stroke.pointer);
+    if (!volume().in_stroke()) view->sculpt_stroke.reset();
+    publish_locked();
+    return true;
+  }
+  if (sculpt_tools) {
+    // Arm released hands through the ordinary brush input pipeline. A panel
+    // press is never passed through while it is still held.
+    for (size_t i = 0; i < frame.hands.size(); ++i)
+      if (tracked_aim(i) && neutral(frame.hands[i])) sculpt_sample(i);
+    if (action < 0 && sculpt_pointer) {
+      sculpt_sample(*sculpt_pointer);
+      if (volume().in_stroke())
+        view->sculpt_stroke = View::SculptStroke{*sculpt_pointer, state_.generation, scene_.active().id, state_.edit_authority};
+      publish_locked();
+      return true;
+    }
+  }
   if (mounted_projection) {
     const auto pointer = *mounted_projection;
     const auto &controller = frame.hands[pointer];
@@ -2128,11 +2183,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   else if (mounted_polygon_drag_locked()) {
     const auto owner = size_t(polygon_owner_ - 1);
-    if (topology_gesture_cancelled(owner)) cancel_action_locked();
+    if (scene_gesture_cancelled(owner)) cancel_action_locked();
     else polygon_ray(owner, frame.hands[owner].tracked.trigger <= .25f ? PolygonAction::EndDrag : PolygonAction::Drag);
   }
   else if (const auto owner = mounted_retopology_pointer_locked()) {
-    if (topology_gesture_cancelled(*owner)) cancel_action_locked();
+    if (scene_gesture_cancelled(*owner)) cancel_action_locked();
     else if (frame.hands[*owner].tracked.trigger <= .25f) end_action_locked();
     else retopology_tip(*owner);
   }
@@ -2744,6 +2799,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page::Creator;
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
+  } else if (action == sculpt_with_tray_hit) {
+    view->sculpt_with_tray = !view->sculpt_with_tray;
+    input_.cancel();
   } else if (action == texture_sets_tab_hit) {
     view->page = Page::TextureSets;
   } else if (action == layers_tab_hit || action == shapes_tab_hit ||
@@ -3195,14 +3253,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (!control.enabled) break;
       if (const auto brush = std::get_if<Tool>(&control.action)) {
         input_.select_tool(*brush);
-        dismiss_spatial_workspace_locked();
+        if (!sculpt_tools) dismiss_spatial_workspace_locked();
       } else if (const auto action = std::get_if<SpatialCommand>(&control.action)) {
         if (*action == SpatialCommand::CutHand) view->cut_placing = pointer_owner;
         else if (*action == SpatialCommand::CutApply)
           view->cut_press = View::CutPress{state_.cut->request, pointer_owner, view->hover[pointer_owner]};
         else {
           command = *action;
-          resume_editing = control.resume_editing;
+          resume_editing = control.resume_editing && !sculpt_tools;
         }
       } else parameter = std::get<VrParameter>(control.action);
       break;

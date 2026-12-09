@@ -224,6 +224,7 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     const bool projection_switch = view.projection.available && !view.projection.paint &&
         !view.projection.stroke_pointer && (view.page == Page::Tools || view.page == Page::Projection);
+    const bool sculpt_switch = view.page == Page::Tools && view.sculpt_available;
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
     const bool shape_switch = layer_switch && show_shapes_tab(view);
@@ -281,7 +282,7 @@ void SpatialPalette::raster(const EditorState &s) {
          (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
-         (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
+         (projection_switch || sculpt_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
          view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ||
          view.page == Page::Selection || view.page == Page::Expressions ? 160 : 270))*unit_, 61*unit_,
@@ -307,6 +308,9 @@ void SpatialPalette::raster(const EditorState &s) {
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
       tile(projection_tab, view.page == Page::Projection ? "Paint tools" : "Image projection", hovered(projection_tab_hit));
+    if (sculpt_switch)
+      tile(sculpt_with_tray_tile, "Sculpt with tray", view.sculpt_with_tray || hovered(sculpt_with_tray_hit),
+           view.sculpt_stroke.has_value());
     if (layer_switch)
       tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
            object_nodes_page(view.page) && view.object_nodes.busy);
@@ -2028,6 +2032,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     }
     if (view.page == spatial_workspace::Page::Tools) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
+      signature += ":sculpt-tray:" + std::to_string(view.sculpt_available) +
+          std::to_string(view.sculpt_with_tray) + std::to_string(view.sculpt_stroke.has_value());
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;

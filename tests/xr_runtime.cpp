@@ -342,7 +342,7 @@ int avatar_tray_sector() {
   return -1;
 }
 bool workspace_open_at(unsigned step) {
-  return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
+  return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
@@ -350,6 +350,8 @@ bool workspace_open_at(unsigned step) {
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
+  if (sculpt_tools_fixture() && frame >= 22 && frame <= 25)
+    return XrVector3f{.12f, 1.48f, -.74f - .008f * float(frame - 22)};
   if (selection_drawer_fixture() && (frame == 26 || frame == 27))
     return XrVector3f{.373f, 1.62f, -.40f}; // Panel B, beyond the right edge of the tray.
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
@@ -1057,11 +1059,12 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (sculpt_tools_fixture()) {
     switch (frame) {
     case 11: return {{.18f, .621f}};   // Mirror X
+    case 13: return {{.645f, .075f}};  // Sculpt with tray
     case 16: return {{.50f, .498f}};   // Edit mask
     case 20: return {{.50f, .375f}};   // Remove protection
     case 31: return {{.694f, .22f}};   // History
-    case 34: return {{.18f, .525f}};   // Undo the brush choice
-    case 37: return {{.82f, .525f}};   // Restore it
+    case 34: return {{.18f, .525f}};   // Undo the mask stroke
+    case 37: return {{.82f, .525f}};   // Restore the stroke
     case 40: return {{.308f, .22f}};   // Functions
     case 43: return {{.26f, .55f}};    // Save
     default: return {};
@@ -1807,7 +1810,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
         frame == 46 || frame == 50 || frame == 58 || frame == 61 || frame == 65 || frame == 68 || frame == 73
       : sculpt_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 36 || frame == 38 || frame == 45
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 24 || frame == 29 || frame == 36 || frame == 38 || frame == 45
       : brush_sliders_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 17 || frame == 20 || frame == 24 ||
         frame == 26 || frame == 32 || frame == 36 || frame == 38 || frame == 41 || frame == 45
@@ -2671,6 +2674,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && frame == 59) ||
+        (sculpt_tools_fixture() && frame == 25) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

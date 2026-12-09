@@ -95,6 +95,16 @@ current tool. Mask strength is saved with the sculpt object and uses its
 ordinary Undo and Redo history.
 [Mounted brush slider evidence](validation/spatial-brush-sliders-20261209.json)
 
+Turn on **Sculpt with tray** in the Tools tray for an editable sculpt object.
+Choose a sculpt or mask brush, aim past the panel and use the controller tip
+with the ordinary pressure controls. Tools stays mounted. Pressing a tile
+captures the trigger until release. Crossing the panel, losing tracking or
+closing the tray cancels an unaccepted stroke. Release past the panel to
+record one edit, then use History or Functions to undo, redo or save it.
+The setting stays on when returning from History and starts off after
+the tray is closed and reopened.
+[Mounted sculpt evidence](validation/spatial-mounted-sculpt-20261209.json)
+
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply
 queues an edit, the tray returns after the matching worker transaction.

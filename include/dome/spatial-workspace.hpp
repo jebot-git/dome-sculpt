@@ -613,6 +613,12 @@ struct View {
   std::array<BrushSlider, 3> brush_sliders;
   size_t brush_slider_count = 0;
   std::optional<BrushSliderPress> brush_slider_press;
+  bool sculpt_available = false, sculpt_with_tray = false;
+  struct SculptStroke {
+    size_t pointer;
+    uint64_t generation, object, edit_authority;
+  };
+  std::optional<SculptStroke> sculpt_stroke;
   DraftContext draft;
   std::optional<size_t> retopology_pointer;
   std::optional<size_t> cut_placing;
@@ -668,6 +674,7 @@ inline constexpr Tile root_tab{.56f, .02f, .17f, .08f};
 inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr Tile projection_tab{.49f, .03f, .31f, .09f};
+inline constexpr Tile sculpt_with_tray_tile = projection_tab;
 inline constexpr Tile history_branches_tab{.49f, .03f, .31f, .09f};
 inline constexpr Tile layers_tab{.615f, .03f, .185f, .09f};
 inline constexpr Tile shapes_tab{.248f, .03f, .207f, .09f};
@@ -741,7 +748,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
                      remesh_entry_hit = node_actions_entry_hit + 1, cut_entry_hit = remesh_entry_hit + 1,
                      procedural_entry_hit = cut_entry_hit + 1, recovery_entry_hit = procedural_entry_hit + 1,
-                     first_slot = recovery_entry_hit + 1;
+                     sculpt_with_tray_hit = recovery_entry_hit + 1,
+                     first_slot = sculpt_with_tray_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -1188,6 +1196,7 @@ inline int hit(const View &view, float u, float v) {
   }
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
       projection_tab.contains(u, v)) return projection_tab_hit;
+  if (page == Page::Tools && view.sculpt_available && sculpt_with_tray_tile.contains(u, v)) return sculpt_with_tray_hit;
   if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
     return texture_sets_tab_hit;
   if (show_layers_tab(view) && layers_tab.contains(u, v)) return layers_tab_hit;

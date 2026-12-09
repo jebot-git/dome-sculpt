@@ -1536,14 +1536,14 @@ void tool_trays() {
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
  };
- const auto click = [&](Tile box) {
+ const auto aim = [&](Tile box) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected a mounted tool tray");
    const auto &panel = state->workspace->panel;
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
        (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
-   input.click(1);
  };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
  const auto control = [&](std::string_view label) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected mounted tools");
@@ -1555,6 +1555,60 @@ void tool_trays() {
  const auto tool = [&](std::string_view label) { click(tool_slot(control(label).first)); };
 
  open();
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto point = [&] { input.point(1, {.12f, 0, .18f}, true); };
+ const auto trigger = [&](float pressure) {
+   input.f.hands[1].tracked.trigger = pressure;
+   input.send();
+ };
+ const auto initial = doc.copy_scene().encode();
+ const auto initial_geometry = doc.copy_volume().voxels();
+ point(); input.click(1);
+ check(view().sculpt_available && !view().sculpt_with_tray && doc.copy_scene().encode() == initial,
+       "An off-tray press leaves the scene exact until Sculpt with tray is enabled");
+ click(sculpt_with_tray_tile);
+ tool("Carve");
+ check(view().sculpt_with_tray && doc.frame().state->tool == Tool::Carve,
+       "Choosing a sculpt brush keeps live Tools on the controller");
+ aim(tool_slot(control("Carve").first)); input.send(); trigger(.8f);
+ point(); input.send(); trigger(0);
+ check(!view().sculpt_stroke && doc.copy_scene().encode() == initial,
+       "A press begun on a brush tile cannot become a scene stroke");
+ trigger(.8f);
+ check(view().sculpt_stroke && doc.frame().state->stroking &&
+       doc.copy_volume().voxels() != initial_geometry, "The mounted brush previews a real carve");
+ aim(tool_slot(control("Carve").first)); input.send();
+ point(); input.send(); trigger(0);
+ check(view().sculpt_with_tray && !view().sculpt_stroke && doc.copy_scene().encode() == initial &&
+       !doc.frame().state->can_undo, "Crossing the tray rolls back the complete unaccepted stroke");
+ trigger(.8f);
+ input.f.hands[1].tracked.aimValid = false; input.send();
+ input.f.hands[1].tracked.aimValid = true; input.send(); trigger(0);
+ check(!view().sculpt_stroke && doc.copy_scene().encode() == initial,
+       "Losing the pointing hand cancels the stroke and blocks reentry while held");
+ point(); input.send(); trigger(.8f);
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->stroking && doc.copy_scene().encode() == initial,
+       "Closing Tools cancels the stroke and a held trigger cannot restart it after dismissal");
+ trigger(0); open();
+ check(!view().sculpt_with_tray, "Reopening Tools starts with its ordinary controls");
+ click(sculpt_with_tray_tile);
+ point(); input.send(); trigger(.28f); trigger(0);
+ const auto carved = doc.copy_scene().encode();
+ check(carved != initial && view().previous_edit == Edit::Sculpt && !view().sculpt_stroke &&
+       carved["objects"][1] == initial["objects"][1],
+       "A pressure stroke below the panel threshold commits one edit and preserves the other object's paint and rig");
+ click(tab(size_t(Page::History))); click(history_node(0));
+ check(doc.copy_scene().encode() == initial, "Mounted History undoes the exact carve");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == carved, "Mounted History redoes the exact carve");
+ click(history_node(0)); click(tab(size_t(Page::Tools)));
+ check(view().sculpt_with_tray && doc.copy_scene().encode() == initial,
+       "Tools resumes with its sculpt mode after a trip through History");
+ tool("Clay");
+ click(sculpt_with_tray_tile);
+
  tool("Mirror X");
  check(control("Mirror X").second.active && doc.copy_volume().sculpt_settings().symmetry_axes == 1,
        "The mounted sculpt controls toggle the real mask and sculpt mirror axis");

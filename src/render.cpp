@@ -1616,8 +1616,12 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
       const bool mounted_pick = state.workspace && state.workspace->page == spatial_workspace::Page::Selection &&
           state.selection_mode && state.selection_hover[hand];
+      const auto &tray = state.workspace;
+      const bool mounted_brush = tray && tray->page == spatial_workspace::Page::Tools && tray->sculpt_with_tray &&
+          h.kind == DeviceKind::Controller && h.tracked.aimValid &&
+          (!tray->sculpt_stroke || tray->sculpt_stroke->pointer == hand) && !panel_ray(tray->panel, h.tracked.aim);
       if (pointers) line(p, p + axis, {.9f, .75f, .2f});
-      if (pointers && !mounted_pick && (state.workspace || state.controls.parameter != VrParameter::None ||
+      if (pointers && !mounted_pick && !mounted_brush && (state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||
            (!state.menu && state.hierarchy_open)) && h.tracked.aimValid) {
         auto from = h.tracked.aim.position;
@@ -1656,7 +1660,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
         line(from,to,hit?accent:Vec3{.45f,.5f,.55f});
         if(hit)for(int axis=0;axis<3;++axis){ob::Vec3 d=axis==0?ob::Vec3{.008f,0,0}:axis==1?ob::Vec3{0,.008f,0}:ob::Vec3{0,0,.008f};line(to-d,to+d,accent);}
       }
-      if (scene && !state.workspace && !state.selection_mode && !state.texture_face_select && !state.menu && !state.cut && !state.polygon) {
+      if (scene && (!tray || mounted_brush) && !state.selection_mode && !state.texture_face_select && !state.menu && !state.cut && !state.polygon) {
         float r =
             state.radius * (h.tracked.trigger > .02f
                                 ? .25f + .75f * std::sqrt(h.tracked.trigger)

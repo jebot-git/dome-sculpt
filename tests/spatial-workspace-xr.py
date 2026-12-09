@@ -570,7 +570,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         if sculpt_tools:
             settings = clay['volume']['sculpt_controls']
             assert settings['mask_edit'] and settings['mask_tool'] == 1 and settings['symmetry_axes'] == 1, settings
-            assert clay['volume']['sculpt_mask'] == initial_clay['volume']['sculpt_mask']
+            mask = clay['volume']['sculpt_mask']
+            assert mask['default'] == initial_clay['volume']['sculpt_mask']['default']
+            changed = {(x, y, z): value for x, y, z, value in mask['values']}
+            assert any(x > 0 and value < mask['default'] for (x, y, z), value in changed.items())
+            assert all(changed.get((-x, y, z)) == value for (x, y, z), value in changed.items()), changed
             assert clay['volume']['samples'] == initial_clay['volume']['samples'] and mesh == initial_mesh
         else:
             assert clay == initial_clay
@@ -827,6 +831,11 @@ for eye in ('0', '1'):
         assert accepted == redone == saved and accepted != undone, 'Undo and Redo must update the visible material member count'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
+    elif sculpt_tools:
+        frames_to_compare = samples
+        images = state['workspace_images']
+        assert all(images[str(frame)][eye]['backing_pixels'] > 1000 for frame in (18, 24, 29)), (
+            'Tools must stay mounted before, during and after the mask stroke')
     else:
         frames_to_compare = [frame for frame in samples if not paint_tools or frame != 51]
     distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]
