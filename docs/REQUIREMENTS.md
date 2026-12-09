@@ -4878,6 +4878,13 @@ Save for the current project. Refresh invalidates any held confirmation.
 Restores open as untitled projects with distinct quick-save paths.
 [Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json)
 
+The mounted Files tray can also open native projects. It uses the shared
+bounded directory scanner and native scene worker, validates the selected
+file and current scene through confirmation and loading, and requires Save
+before opening another project over unsaved work. Successful opens adopt the
+selected path for ordinary Save and reset document history for the newly
+loaded scene. [Mounted project open evidence](validation/spatial-project-tray-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

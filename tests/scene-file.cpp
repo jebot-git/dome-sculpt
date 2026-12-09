@@ -90,6 +90,8 @@ int main(int argc, char **argv) try {
   std::filesystem::copy_file(package, disguised, std::filesystem::copy_options::overwrite_existing);
   check(load_scene_file(disguised).kind == SceneFileKind::AuthoringPackage,
         "Actual container content determines save policy independently of filename extension");
+  check(refuses([&] { load_scene_file(disguised, scene_file_identity(disguised), {}); }),
+        "A confirmed native-project listing rejects a renamed interchange package");
   Document target;
   complete(target.open_async(project));
   check(target.frame().state->project_path == project && !target.frame().state->dirty,

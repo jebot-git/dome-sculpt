@@ -21,9 +21,12 @@ void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
     else if(const char *home=std::getenv("HOME"))path=home;
     else path=".";
   }
+  if (path.empty()) path = ".";
   auto view=std::make_shared<ImportView>();view->directory=path;view->settings=import_view_?import_view_->settings:import_settings_;
   view->busy=true;
   FileJob job{};job.path=path;job.generation=state_.generation;job.discover_import=true;
+  if (mounted && state_.workspace->files.mode == spatial_workspace::FileMode::Projects)
+    view->filter = job.browser_filter = BrowserFilter::Projects;
   // Keep the worker from dequeuing the candidate before its immutable view and
   // request identity have been published. Failed admission leaves the old
   // scanner's cancellation identity unchanged.
@@ -35,6 +38,7 @@ void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
   try {
     import_source_={state_.generation,state_.revision,scene_.active().id,state_.edit_authority};
     if(mounted)state_.workspace->files.request=view->request;
+    if (view->filter == BrowserFilter::Projects) state_.error.clear();
     import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
   }catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
@@ -45,7 +49,8 @@ void Document::open_import_browser(std::filesystem::path path) {
 }
 void Document::discover_import_file(const FileJob &job) {
   auto cancelled=[&]{return stopping_.load() || import_request_.load()!=job.import_request;};
-  auto result=scan_import_directory(job.path,cancelled);
+  auto result = job.browser_filter == BrowserFilter::Projects ? scan_project_directory(job.path, cancelled)
+      : scan_import_directory(job.path, cancelled);
   std::lock_guard lock(model_mutex_);
   if(cancelled() || !import_view_ || state_.generation!=job.generation)return;
   result.request=job.import_request;result.settings=import_view_->settings;
@@ -63,7 +68,7 @@ bool Document::import_command_enabled_locked(SpatialCommand c) const {
   if(c==SpatialCommand::ImportCancel)return bool(import_view_);
   if(control_before_)return false;
   if(c==SpatialCommand::ImportBrowse)return !import_view_ || !import_view_->busy;
-  if(!import_view_ || import_view_->busy)return false;
+  if(!import_view_ || import_view_->busy || import_view_->filter != BrowserFilter::Models)return false;
   if(c==SpatialCommand::ImportApply)return !state_.object_grabbing && !(state_.isolate_held && state_.held_object) && !state_.asset_busy && !state_.recovery_busy && !control_before_ &&
       !action_active_locked() && !state_.retopology && !state_.cut &&
       import_view_->selected<import_view_->entries.size() && !import_view_->entries[import_view_->selected].directory;

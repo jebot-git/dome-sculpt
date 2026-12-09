@@ -213,7 +213,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (!s.error.empty() || (ran_job && !s.message.empty()))
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
-    if (!joint_switch && (view.page != Page::Files || !view.files.can_recover || view.files.importing))
+    if (!joint_switch && (view.page != Page::Files ||
+        (!view.files.open_review && (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
@@ -497,14 +498,29 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::Files: {
       const auto &files = view.files;
+      const bool projects = files.mode == FileMode::Projects;
       if (files.importing) {
         text(320*unit_, 100*unit_, files.selection, fg, 570*unit_);
-        asset_progress(files_cancel_work_hit, files_save_hit);
+        if (projects) {
+          text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
+          tile(asset_tray_cancel_tile, "Cancel open", hovered(files_cancel_work_hit), !s.can_cancel_asset);
+        } else asset_progress(files_cancel_work_hit, files_save_hit);
+        return;
+      }
+      if (files.open_review) {
+        text(320*unit_, 61*unit_, "Open project", fg);
+        text(320*unit_, 230*unit_, "Open this project in the workspace?", fg, 574*unit_);
+        text(320*unit_, 292*unit_, files.selection, fg, 574*unit_);
+        text(320*unit_, 335*unit_, files.destination, fg, 574*unit_);
+        tile(asset_tray_cancel_tile, "Cancel", true);
+        tile(asset_tray_save_tile, "Open project", hovered(files_confirm_open_hit) ||
+             (files.press && files.press->hit == files_confirm_open_hit));
         return;
       }
       const bool exporting = files.mode == FileMode::Export;
       if (files.can_recover) tile(files_recovery_tile, "Recovery", hovered(recovery_entry_hit));
-      tile(files_import_tile, "Import", !exporting || hovered(files_import_hit));
+      tile(files_projects_tile, "Projects", projects || hovered(files_projects_hit));
+      tile(files_import_tile, "Import", (!exporting && !projects) || hovered(files_import_hit));
       tile(files_export_tile, "Export", exporting || hovered(files_export_hit));
       tile(files_back_tile, "Back", hovered(files_back_hit));
       text(320*unit_, 215*unit_, exporting ? files.destination : files.folder, fg, 590*unit_);
@@ -516,8 +532,11 @@ void SpatialPalette::raster(const EditorState &s) {
         if (!control.label.empty())
           tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
-      tile(fit_apply_tile, files.apply, hovered(files_apply_hit), !files.can_apply);
+      tile(fit_apply_tile, files.apply, hovered(files_apply_hit) || (files.press && files.press->hit == files_apply_hit),
+           !files.can_apply);
       if (!files.error.empty()) text(320*unit_, 437*unit_, files.error, fg, 574*unit_);
+      else if (projects && files.can_save_before_open)
+        text(320*unit_, 437*unit_, "Save first to " + files.save_path, fg, 574*unit_);
       else if (exporting) {
         const std::weak_ptr<ExportWork> empty_job;
         if (files.export_work.owner_before(empty_job) || empty_job.owner_before(files.export_work))
@@ -1870,11 +1889,11 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Files) {
       const auto &files = view.files;
       signature += ":files:" + files.folder + ":" + files.selection + ":" + files.destination + ":" +
-          files.error + ":" + files.status + ":" + files.apply + ":" +
+          files.error + ":" + files.status + ":" + files.apply + ":" + files.save_path + ":" +
           std::to_string(int(files.mode)) + std::to_string(files.scanning) + std::to_string(files.importing) +
-          std::to_string(files.can_recover) +
+          std::to_string(files.can_recover) + std::to_string(files.open_review.has_value()) +
           std::to_string(files.can_apply) + ":" + std::to_string(files.page) + ":" + std::to_string(files.pages) +
-          ":" + std::to_string(files.press ? int(files.press->row) : -1) + ":" +
+          ":" + std::to_string(files.press ? files.press->hit : -1) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
       for (size_t i = 0; i < files.count; ++i) {

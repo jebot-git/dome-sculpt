@@ -183,6 +183,15 @@ commits the chosen format. Eligibility follows the active scene. The tray
 also offers native Save, ordered Save behind an import, and cancellation of
 its own export. [Files tray evidence](validation/spatial-files-tray-20261209.json)
 
+**Functions → Files → Projects** lists native .dsculpt files in the
+mounted file browser. Choose a file, then use **Review open** and confirm
+its path. **Save current** is available while the workspace has
+unsaved edits. A changed file or scene invalidates the open request.
+The loader uses the native worker and offers **Cancel open** before the new
+document is published. A successful open adopts the selected path, and the
+loaded scene is available in **Nodes** and ordinary Save.
+[Mounted project open evidence](validation/spatial-project-tray-20261209.json)
+
 **Functions → Files → Recovery** pages through verified checkpoints. Press
 and release over a card, then choose **Review restore** to confirm the copy.
 The tray offers **Save current project** if it has unsaved edits. A catalog

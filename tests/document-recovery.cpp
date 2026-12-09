@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
 #include <semaphore>
@@ -10,17 +11,23 @@ using namespace std::chrono_literals;
 namespace {
 std::atomic_bool hold_recovery_load = false;
 std::binary_semaphore recovery_load_entered{0}, recovery_load_released{0};
-struct HoldRecoveryLoad {
-  HoldRecoveryLoad() { hold_recovery_load = true; }
-  ~HoldRecoveryLoad() {
+struct HoldFileLoad {
+  HoldFileLoad() { hold_recovery_load = true; }
+  ~HoldFileLoad() {
     hold_recovery_load = false;
     recovery_load_released.release();
   }
   void wait_until_loading() {
     if (!recovery_load_entered.try_acquire_for(10s))
-      throw std::runtime_error("Recovery worker did not reach checkpoint verification");
+      throw std::runtime_error("File worker did not reach project verification");
   }
 };
+void wait_for_load_gate() {
+  if (hold_recovery_load.exchange(false)) {
+    recovery_load_entered.release();
+    if (!recovery_load_released.try_acquire_for(20s)) throw std::runtime_error("Project load test gate timed out");
+  }
+}
 
 void check(bool ok, const char *message) {
   if (!ok) throw std::runtime_error(message);
@@ -190,7 +197,7 @@ void mounted_recovery(const std::filesystem::path &directory) {
   select("Checkpoint 1.dsculpt");
   hand.click(recovery_restore_tile);
   {
-    HoldRecoveryLoad gate;
+    HoldFileLoad gate;
     hand.click(recovery_confirm_tile);
     gate.wait_until_loading();
     check(tray().restoring && state()->can_cancel_asset && doc.copy_scene().encode() == unsaved_scene,
@@ -240,18 +247,162 @@ void mounted_recovery(const std::filesystem::path &directory) {
         Scene::load(project).encode() == unsaved_scene,
         "Quick Save keeps both restored copies and the previously named project intact");
 }
+
+Scene painted_project(std::string name) {
+  auto scene = recovery_fixture(std::move(name), .29f);
+  Mesh mesh;
+  mesh.positions = {{0, 0, .34f}, {.3f, 0, .34f}, {0, .35f, .34f}};
+  mesh.indices = {0, 1, 2};
+  mesh.normals.assign(3, {0, 0, 1});
+  mesh.uv = {{.1f, .1f}, {.85f, .1f}, {.1f, .85f}};
+  const auto id = scene.add("Painted insert", Volume(.05f));
+  auto &object = scene.object(id);
+  object.painted = std::make_shared<PaintedMesh>(std::move(mesh), 64);
+  object.painted->add_layer("Review coat");
+  Brush brush;
+  brush.from = brush.to = {.09f, .09f, .34f};
+  brush.radius = .075f;
+  PaintSettings ink;
+  ink.color = {.12f, .66f, .85f, 1};
+  ink.front_only = false;
+  object.painted->begin_stroke();
+  object.painted->stamp(brush, ink);
+  if (!object.painted->end_stroke()) throw std::runtime_error("Unable to paint the project fixture");
+  object.mesh_active = true;
+  scene.select(id);
+  return scene;
+}
+
+void project_tray_fixtures(const std::filesystem::path &source) {
+  const auto folder = source.parent_path() / "Projects";
+  std::filesystem::create_directories(folder);
+  recovery_fixture("Current workspace", .42f).save(source);
+  for (size_t i = 0; i < 6; ++i)
+    recovery_fixture("Study " + std::to_string(i), .16f).save(folder / ("Study " + std::to_string(i) + ".dsculpt"));
+  painted_project("Target study").save(folder / "Target study.DSCULPT");
+  std::ofstream model(folder / "Example model.obj");
+  model << "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  if (!model) throw std::runtime_error("Unable to write the non-project browser fixture");
+}
+
+void mounted_projects(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto root = std::filesystem::absolute(directory) / new_recovery_id();
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path root;
+    ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+  } cleanup{root};
+  const auto source = root / "current.dsculpt";
+  const auto project = root / "Projects" / "Target study.DSCULPT";
+  project_tray_fixtures(source);
+  struct RestoreDirectory {
+    std::filesystem::path original = std::filesystem::current_path();
+    ~RestoreDirectory() { std::error_code error; std::filesystem::current_path(original, error); }
+  } working_directory;
+  std::filesystem::current_path(root);
+  Document doc;
+  doc.open(source.filename());
+  doc.object_properties(doc.copy_scene().active().id, "Current edit", true, false, {}, {});
+  const auto original = doc.copy_scene().encode();
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto files = [&] { return state()->workspace.value().files; };
+  const auto scanned = [&] { wait([&] { return !files().scanning; }); };
+  const auto select = [&] {
+    hand.click(projection_page_tile(true));
+    hand.click(asset_source_tile(0));
+    check(files().selection == project.filename().string(), "The second-page project is selected by name");
+  };
+  hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(function_files_tile); scanned();
+  hand.click(files_projects_tile); scanned();
+  check(files().mode == FileMode::Projects && files().folder == root.string() && files().rows[0].name == "Projects/",
+        "Projects reuses the bounded Files browser after opening a relative project path");
+  hand.click(fit_apply_tile); scanned();
+  check(files().pages == 2 && state()->importing->entries.size() == 7 &&
+        state()->importing->entries.back().project.has_value(),
+        "The project folder omits import-only media and includes a case-insensitive native suffix");
+  select();
+  check(files().can_save_before_open && !files().can_apply && files().save_path == source.filename().string(),
+        "A dirty project must be saved before opening a selected native file");
+  hand.click(fit_apply_tile);
+  check(!files().open_review && doc.copy_scene().encode() == original, "A disabled open preserves unsaved scene authority");
+  hand.click(asset_tray_control_tile(2));
+  wait([&] { return !state()->dirty; });
+  check(files().can_apply && Scene::load(source).encode() == original, "Save current project writes the original path");
+  hand.click(fit_apply_tile);
+  check(files().open_review && files().destination == project.string(), "Review names the exact project without loading it");
+  hand.click(asset_tray_cancel_tile);
+  check(!files().open_review && !state()->asset_busy, "Cancel returns to the selected file");
+  hand.click(fit_apply_tile);
+  hand.aim(asset_tray_save_tile); hand.trigger(1);
+  hand.aim(asset_tray_cancel_tile); hand.trigger(0);
+  check(files().open_review && !state()->asset_busy, "Releasing over another tile never opens the file");
+  hand.aim(asset_tray_save_tile); hand.trigger(1);
+  doc.object_visibility(doc.copy_scene().active().id, false);
+  hand.trigger(0);
+  check(!state()->asset_busy && !files().open_review && !files().can_apply,
+        "A newer scene invalidates the displayed confirmation and its held trigger");
+  check(doc.undo() && !state()->dirty, "Undo returns to the exact saved scene");
+  hand.click(asset_tray_control_tile(1)); scanned();
+  select();
+  hand.click(fit_apply_tile);
+  {
+    HoldFileLoad gate;
+    hand.click(asset_tray_save_tile);
+    gate.wait_until_loading();
+    check(files().importing && state()->can_cancel_asset && doc.copy_scene().encode() == original,
+          "Native loading leaves current scene authority intact and offers Cancel");
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "The mounted Cancel reaches the exact open request");
+  }
+  check(doc.wait_asset() && files().can_apply && doc.copy_scene().encode() == original,
+        "A canceled project open returns to the same file with the old scene intact");
+  hand.click(fit_apply_tile);
+  const auto replacement = painted_project("Updated study");
+  replacement.save(project);
+  hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && files().error.find("Refresh") != std::string::npos && doc.copy_scene().encode() == original,
+        "Replacing the confirmed file on disk requires refreshing the listing");
+  hand.click(asset_tray_control_tile(1)); scanned();
+  check(files().error.empty(), "Refreshing a changed-file error leaves the new listing ready");
+  select();
+  hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+        state()->project_path == project && !state()->can_undo && doc.copy_scene().encode() == replacement.encode(),
+        "Opening adopts the verified native project with exact editable scene data and fresh history");
+  hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(tab(size_t(Page::Nodes)));
+  check(state()->workspace->graph.selected == NodeKey{replacement.active().id, false},
+        "The opened project is available immediately in scene Nodes");
+  hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
+  wait([&] { return state()->message.starts_with("Saved "); });
+  check(Scene::load(project).encode() == replacement.encode() && Scene::load(source).encode() == original,
+        "Subsequent Save uses the adopted path and preserves the previous project");
+}
 }
 extern "C" dome::Scene __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
     const dome::RecoveryCandidate &, dome::RecoveryOptions);
 extern "C" dome::Scene __wrap__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
     const dome::RecoveryCandidate &candidate, dome::RecoveryOptions options) {
-  if (hold_recovery_load.exchange(false)) {
-    recovery_load_entered.release();
-    if (!recovery_load_released.try_acquire_for(20s)) throw std::runtime_error("Recovery test gate timed out");
-  }
+  wait_for_load_gate();
   return __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(candidate, std::move(options));
 }
+extern "C" dome::LoadedSceneFile __real__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(
+    const std::filesystem::path &, const dome::SceneFileIdentity &, const std::function<bool()> &);
+extern "C" dome::LoadedSceneFile __wrap__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(
+    const std::filesystem::path &path, const dome::SceneFileIdentity &identity, const std::function<bool()> &cancelled) {
+  wait_for_load_gate();
+  return __real__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(path, identity, cancelled);
+}
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "--projects") {
+    mounted_projects(argv[1]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--project-fixtures") {
+    project_tray_fixtures(argv[2]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[2]) == "--mounted") {
     mounted_recovery(argv[1]);
     return 0;

@@ -7,13 +7,27 @@
 #include "native-scene-write.hpp"
 #include <algorithm>
 #include <array>
-#include <fstream>
+#include <cerrno>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <streambuf>
+#include <sys/stat.h>
 #include <utility>
 namespace dome {
 namespace {
+SceneFileIdentity identity(const struct stat &metadata) {
+  if (!S_ISREG(metadata.st_mode) || metadata.st_size < 0)
+    throw std::runtime_error("Choose a regular project file");
+  return {uint64_t(metadata.st_dev), uint64_t(metadata.st_ino), uint64_t(metadata.st_size),
+          metadata.st_mtim.tv_sec, metadata.st_mtim.tv_nsec, metadata.st_ctim.tv_sec, metadata.st_ctim.tv_nsec};
+}
+
+SceneFileIdentity identity(int fd) {
+  struct stat metadata{};
+  if (::fstat(fd, &metadata)) throw std::runtime_error("Cannot inspect project file");
+  return identity(metadata);
+}
+
 template<class Write>
 class SceneOutputBuffer final : public std::streambuf {
   const Write &write_;
@@ -92,8 +106,15 @@ void Scene::save(const std::filesystem::path &path) const {
   (void)detail::write_native_scene(*this,path,detail::maximum_native_scene_bytes,false);
 }
 
-LoadedSceneFile load_scene_file(const std::filesystem::path &path,
-                               const std::function<bool()> &cancelled) {
+SceneFileIdentity scene_file_identity(const std::filesystem::path &path) {
+  struct stat metadata{};
+  if (::stat(path.c_str(), &metadata)) throw std::runtime_error("Cannot inspect project file");
+  return identity(metadata);
+}
+
+namespace {
+LoadedSceneFile read_scene_file(const std::filesystem::path &path, const SceneFileIdentity *expected,
+                                const std::function<bool()> &cancelled) {
   detail::NativeReadScope native_read(cancelled);
   constexpr size_t limit=detail::maximum_native_scene_bytes;
   auto check = [&] {
@@ -101,29 +122,35 @@ LoadedSceneFile load_scene_file(const std::filesystem::path &path,
       throw std::runtime_error("Project loading cancelled");
   };
   check();
-  const auto size = std::filesystem::file_size(path);
-  if (size > limit)
+  struct OpenProject {
+    int fd;
+    ~OpenProject() { if (fd >= 0) ::close(fd); }
+  } input{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
+  if (input.fd < 0) throw std::runtime_error("Cannot open project file");
+  const auto captured = identity(input.fd);
+  if (expected && captured != *expected)
+    throw std::runtime_error("Project file changed. Refresh the folder before opening it.");
+  if (captured.bytes > limit)
     throw std::length_error("Scene exceeds file size limit");
-  std::ifstream input(path, std::ios::binary);
-  if (!input) throw std::runtime_error("Cannot open scene");
   std::vector<uint8_t> bytes;
-  bytes.reserve(size_t(size));
-  std::array<char, 65536> chunk;
-  while (input) {
+  bytes.reserve(size_t(captured.bytes));
+  std::array<uint8_t, 65536> chunk;
+  for (;;) {
     check();
-    input.read(chunk.data(), chunk.size());
-    const auto count = size_t(input.gcount());
-    if (count > limit - bytes.size())
-      throw std::length_error("Scene exceeds file size limit");
-    // File growth cannot make vector's geometric capacity exceed the file cap.
-    if (count > bytes.capacity() - bytes.size())
-      bytes.reserve(bytes.size() + count);
+    const auto count = ::read(input.fd, chunk.data(), chunk.size());
+    if (count < 0 && errno == EINTR) continue;
+    if (count < 0) throw std::runtime_error("Cannot read project file");
+    if (!count) break;
+    if (uint64_t(count) > captured.bytes - bytes.size())
+      throw std::runtime_error("Project file changed while reading");
     bytes.insert(bytes.end(), chunk.data(), chunk.data() + count);
   }
-  if (!input.eof()) throw std::runtime_error("Cannot read scene");
+  if (bytes.size() != captured.bytes || identity(input.fd) != captured)
+    throw std::runtime_error("Project file changed while reading");
   check();
   if (bytes.size() >= 4 && bytes[0] == 'g' && bytes[1] == 'l' &&
       bytes[2] == 'T' && bytes[3] == 'F') {
+    if (expected) throw std::invalid_argument("Choose a native Dome Sculpt project (.dsculpt)");
     NativeEmissionReadLimits limits;
     limits.cancelled = cancelled;
     auto native = extract_native_emission(bytes, limits);
@@ -143,6 +170,18 @@ LoadedSceneFile load_scene_file(const std::filesystem::path &path,
   check();
   auto scene = Scene::decode(json);
   check();
+  if (expected && scene_file_identity(path) != *expected)
+    throw std::runtime_error("Project file changed. Refresh the folder before opening it.");
   return {std::move(scene), SceneFileKind::Project};
+}
+} // namespace
+
+LoadedSceneFile load_scene_file(const std::filesystem::path &path, const std::function<bool()> &cancelled) {
+  return read_scene_file(path, nullptr, cancelled);
+}
+
+LoadedSceneFile load_scene_file(const std::filesystem::path &path, const SceneFileIdentity &expected,
+                               const std::function<bool()> &cancelled) {
+  return read_scene_file(path, &expected, cancelled);
 }
 } // namespace dome

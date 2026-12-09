@@ -2744,13 +2744,21 @@ std::future<void> Document::open_async(const std::filesystem::path &path) {
   auto result = completion->get_future();
   std::lock_guard lock(model_mutex_);
   finish_locked();
+  queue_open_locked(path, std::make_shared<AssetWork>(), std::move(completion));
+  return result;
+}
+void Document::queue_open_locked(const std::filesystem::path &path, std::shared_ptr<AssetWork> work,
+                                 std::shared_ptr<std::promise<void>> completion,
+                                 std::optional<SceneFileIdentity> selected_project) {
   if (state_.asset_busy || state_.recovery_busy)
     throw std::logic_error("Wait for pending authoring work before opening a project");
-  auto work = std::make_shared<AssetWork>();
   FileJob job{};
   job.path = path; job.revision = state_.revision; job.generation = state_.generation;
   job.content = content_; job.open_project = true; job.completion = completion;
   job.work = work; job.operation_label = "Open project";
+  job.object = scene_.active().id;
+  job.edit_authority = state_.edit_authority;
+  job.selected_project = selected_project;
   std::lock_guard file_lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   Transaction transaction(*this);files_.push_back(std::move(job));
@@ -2759,7 +2767,6 @@ std::future<void> Document::open_async(const std::filesystem::path &path) {
     publish_locked(false,false);transaction.commit();
   }catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
-  return result;
 }
 std::future<void> Document::save_async(const std::filesystem::path &path) {
   if (path.empty()) throw std::invalid_argument("Choose a project filename");
@@ -2998,7 +3005,7 @@ bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if(parameter==VrParameter::PolygonConversion)return !state_.polygon&&state_.can_polygon&&(polygon_conversion_required(scene_.active())||state_.polygon_has_source);
   if(parameter==VrParameter::PolygonDistance||parameter==VrParameter::PolygonCuts)return state_.polygon&&state_.polygon->surface&&!polygon_accepting_&&!polygon_stroking_&&!state_.asset_busy;
   if(state_.polygon)return false;
-  if(parameter==VrParameter::ImportUnitScale)return import_view_&&!import_view_->busy&&!state_.asset_busy&&!state_.recovery_busy&&!action_active_locked()&&!state_.cut&&!state_.retopology;
+  if(parameter==VrParameter::ImportUnitScale)return import_view_&&import_view_->filter==BrowserFilter::Models&&!import_view_->busy&&!state_.asset_busy&&!state_.recovery_busy&&!action_active_locked()&&!state_.cut&&!state_.retopology;
   if(!object_editable_locked(scene_.active().id) && parameter!=VrParameter::BrushRadius && parameter!=VrParameter::Flow)return false;
   if(parameter==VrParameter::CutOffset||parameter==VrParameter::CutDirection||parameter==VrParameter::CutCapColor)
     return state_.cut&&cut_bake_source_&&!state_.cut->committing&&!state_.asset_busy;
@@ -4752,10 +4759,14 @@ void Document::file_loop() {
       if(job->capture_scene){job->scene=job->capture_scene->snapshot();job->scene.select(job->object);job->capture_scene.reset();}
       if (job->open_project) {
         auto cancelled = [&] {
+          const auto state = published_.load();
           return stopping_.load() || job->work->cancelled.load() ||
-                 published_.load()->generation != job->generation;
+                 state->generation != job->generation ||
+                 (job->selected_project && (state->revision != job->revision ||
+                  state->active_object != job->object || state->edit_authority != job->edit_authority));
         };
-        auto loaded = load_scene_file(job->path, cancelled);
+        auto loaded = job->selected_project ? load_scene_file(job->path, *job->selected_project, cancelled) :
+            load_scene_file(job->path, cancelled);
         std::lock_guard lock(model_mutex_);
         if (cancelled() || content_ != job->content || action_active_locked() || control_before_)
           throw std::runtime_error("Project loading cancelled or document changed");
@@ -4764,7 +4775,7 @@ void Document::file_loop() {
                        package ? std::filesystem::path{} : job->path,
                        package ? "Restored editable package as an unsaved project; save to a new project path"
                                : "Opened " + job->path.string());
-        job->completion->set_value();
+        if (job->completion) job->completion->set_value();
         {
           std::lock_guard file_lock(file_mutex_);
           file_changed_.notify_all();

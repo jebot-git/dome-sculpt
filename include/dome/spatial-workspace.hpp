@@ -337,12 +337,13 @@ struct ProceduralTray {
   std::optional<size_t> applying;
 };
 
-enum class FileMode { Import, Options, Export };
+enum class FileMode { Import, Options, Export, Projects };
 struct FilePress {
   std::array<uint64_t, 4> source;
   uint64_t request;
   size_t pointer, row, entry;
   FileMode mode;
+  int hit;
 };
 struct FileControl {
   std::string label;
@@ -355,10 +356,12 @@ struct FilesTray {
   size_t page = 0, pages = 1, count = 0, format = 0;
   bool available = false, scanning = false, importing = false, rebase = false, can_recover = false;
   bool exporting = false, can_cancel_export = false, can_apply = false;
-  std::string folder, selection, destination, status, error, apply;
+  bool can_review_open = false, can_save_before_open = false;
+  std::string folder, selection, destination, status, error, apply, save_path;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::array<FileControl, 8> controls{};
   std::optional<FilePress> press;
+  std::optional<FilePress> open_review;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
 };
@@ -734,15 +737,17 @@ inline constexpr int remesh_back_hit = first_slot, remesh_decrease_hit = remesh_
                      remesh_result_again_hit = remesh_result_nodes_hit + 1,
                      remesh_first_mode = remesh_result_again_hit + 1;
 inline constexpr Tile function_files_tile{.67f, .919f, .30f, .065f};
-inline constexpr Tile files_recovery_tile{.03f, .03f, .20f, .09f};
-inline constexpr Tile files_import_tile{.26f, .03f, .17f, .09f};
-inline constexpr Tile files_export_tile{.45f, .03f, .17f, .09f};
+inline constexpr Tile files_recovery_tile{.03f, .03f, .159f, .09f};
+inline constexpr Tile files_projects_tile{.202f, .03f, .125f, .09f};
+inline constexpr Tile files_import_tile{.34f, .03f, .125f, .09f};
+inline constexpr Tile files_export_tile{.478f, .03f, .149f, .09f};
 inline constexpr Tile files_back_tile{.64f, .03f, .16f, .09f};
 inline constexpr int files_import_hit = first_slot + 8, files_export_hit = files_import_hit + 1,
                      files_back_hit = files_export_hit + 1, files_apply_hit = files_back_hit + 1,
                      files_previous_hit = files_apply_hit + 1, files_next_hit = files_previous_hit + 1,
                      files_cancel_work_hit = files_next_hit + 1, files_save_hit = files_cancel_work_hit + 1,
-                     files_first_row = files_save_hit + 1;
+                     files_projects_hit = files_save_hit + 1, files_confirm_open_hit = files_projects_hit + 1,
+                     files_first_row = files_confirm_open_hit + 1;
 inline constexpr Tile recovery_refresh_tile{.03f, .737f, .29f, .093f};
 inline constexpr Tile recovery_save_tile{.35f, .737f, .30f, .093f};
 inline constexpr Tile recovery_restore_tile{.68f, .737f, .29f, .093f};
@@ -1020,13 +1025,19 @@ inline int hit(const View &view, float u, float v) {
     const auto &files = view.files;
     if (files.importing) {
       if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
-      if (asset_tray_save_tile.contains(u, v)) return files_save_hit;
+      if (files.mode != FileMode::Projects && asset_tray_save_tile.contains(u, v)) return files_save_hit;
+      return -1;
+    }
+    if (files.open_review) {
+      if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
+      if (files.can_review_open && asset_tray_save_tile.contains(u, v)) return files_confirm_open_hit;
       return -1;
     }
     if (files.can_recover && files_recovery_tile.contains(u, v)) return recovery_entry_hit;
     if (files_back_tile.contains(u, v)) return files_back_hit;
     if (files_import_tile.contains(u, v)) return files_import_hit;
     if (files_export_tile.contains(u, v)) return files_export_hit;
+    if (files_projects_tile.contains(u, v)) return files_projects_hit;
     if (files.can_apply && fit_apply_tile.contains(u, v)) return files_apply_hit;
     for (size_t i = 0; i < files.count; ++i)
       if (files.rows[i].enabled && asset_source_tile(i).contains(u, v)) return files_first_row + int(i);

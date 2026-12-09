@@ -967,6 +967,7 @@ private:
     uint64_t edit_authority=0,isolation_target=0;
     bool discover_import=false;
     uint64_t import_request=0;
+    BrowserFilter browser_filter = BrowserFilter::Models;
     std::shared_ptr<PolygonAccept> polygon_capture;
     std::shared_ptr<ExportWork> export_work;
     std::shared_ptr<AssetWork> asset_capture;
@@ -975,6 +976,7 @@ private:
     bool uv_keep_paint=false;
     std::shared_ptr<ProjectionLoad> projection_load;
     std::shared_ptr<const detail::TextureSetStrokeLease> texture_set_source;
+    std::optional<SceneFileIdentity> selected_project{};
   };
   // One running job plus the bounded eight-entry ordered file queue.
   // Protected by model_mutex_; explicit Cancel owns the phase transition.
@@ -1063,6 +1065,7 @@ private:
   VrControlState remesh_control_locked(VrParameter) const;
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
+  void open_spatial_project_locked(const spatial_workspace::FilePress &);
   void update_spatial_recovery_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
@@ -1087,6 +1090,9 @@ private:
   std::filesystem::path file_destination_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb) const;
   std::shared_ptr<ExportWork> file_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb);
   std::shared_ptr<ExportWork> queue_export_locked(FileJob);
+  void queue_open_locked(const std::filesystem::path &, std::shared_ptr<AssetWork>,
+                         std::shared_ptr<std::promise<void>> = {},
+                         std::optional<SceneFileIdentity> = {});
   void retire_export_locked(const std::shared_ptr<ExportWork> &) noexcept;
   void process_uv_transfer(FileJob &);
   void command_locked(SpatialCommand);

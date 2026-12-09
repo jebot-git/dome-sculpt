@@ -22,27 +22,41 @@ const char *import_normals_label(ImportNormals v){
   static const char *names[]={"Preserve","Generate flat","Generate smooth"};
   return int(v)>=0&&int(v)<3?names[int(v)]:"Invalid normals";
 }
-ImportView scan_import_directory(const std::filesystem::path &path,const std::function<bool()> &cancelled){
-  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Import browsing cancelled");};
-  stop();ImportView result;result.directory=std::filesystem::canonical(path);
+namespace {
+ImportView scan_directory(const std::filesystem::path &path, const std::function<bool()> &cancelled,
+                          BrowserFilter filter) {
+  auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Folder scan cancelled");};
+  stop();ImportView result;result.directory=std::filesystem::canonical(path);result.filter=filter;
   size_t visits=0,bytes=0,unreadable=0;
   for(const auto &entry:std::filesystem::directory_iterator(result.directory)){
-    stop();if(++visits>16384)throw std::length_error("Import folder contains too many entries; choose a smaller folder");
+    stop();if(++visits>16384)throw std::length_error("Folder contains too many entries; choose a smaller folder");
     auto name=entry.path().filename().string();
     if(!text::valid_utf8(name)){++unreadable;continue;}
     std::error_code error;auto status=entry.status(error);if(error){++unreadable;continue;}
     bool directory=std::filesystem::is_directory(status);
+    std::optional<SceneFileIdentity> project;
     if(!directory){
       if(!std::filesystem::is_regular_file(status))continue;
       auto extension=entry.path().extension().string();for(auto &c:extension)c=char(std::tolower(static_cast<unsigned char>(c)));
-      if(extension!=".obj"&&extension!=".fbx"&&extension!=".gltf"&&extension!=".glb"&&extension!=".vrm")continue;
+      if (filter == BrowserFilter::Projects) {
+        if (extension != ".dsculpt") continue;
+        try { project = scene_file_identity(entry.path()); }
+        catch (const std::runtime_error &) { ++unreadable; continue; }
+      } else if(extension!=".obj"&&extension!=".fbx"&&extension!=".gltf"&&extension!=".glb"&&extension!=".vrm")continue;
     }
     if(result.entries.size()>=512 || name.size()>256*1024-bytes)
-      throw std::length_error("Import folder listing exceeds its bound; choose a smaller folder");
-    bytes+=name.size();result.entries.push_back({std::move(name),directory});
+      throw std::length_error("Folder listing exceeds its bound; choose a smaller folder");
+    bytes+=name.size();result.entries.push_back({std::move(name),directory,project});
   }
   if(unreadable)result.error="Skipped "+std::to_string(unreadable)+" unreadable or invalid-name entries";
   stop();std::sort(result.entries.begin(),result.entries.end(),[](const auto&a,const auto&b){return a.directory!=b.directory?a.directory>b.directory:a.name<b.name;});
   return result;
+}
+}
+ImportView scan_import_directory(const std::filesystem::path &path, const std::function<bool()> &cancelled) {
+  return scan_directory(path, cancelled, BrowserFilter::Models);
+}
+ImportView scan_project_directory(const std::filesystem::path &path, const std::function<bool()> &cancelled) {
+  return scan_directory(path, cancelled, BrowserFilter::Projects);
 }
 } // namespace dome
