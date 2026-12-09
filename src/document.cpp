@@ -452,9 +452,8 @@ void Document::archive_redo_tip_locked() noexcept {
   branches.count = std::min(branches.count + 1, branches.archived.size());
   const auto end = branches.archived.begin() + branches.count;
   std::move_backward(branches.archived.begin(), end - 1, end);
-  branches.redo_tip.fork = content_;
   branches.archived.front() = std::exchange(branches.redo_tip, {});
-  // Keep the six tips and at most one full live timeline's worth of
+  // Keep the six tips and forks and at most one full live timeline's worth of
   // intermediate states. Older branches can lose their extra checkpoints.
   size_t remaining = Transaction::history_limit;
   for (size_t i = 0; i < branches.count; ++i) {
@@ -475,7 +474,8 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   });
   if (entry == end) return;
   const auto *state = &entry->tip;
-  if (content != tip) {
+  if (content == entry->fork.content) state = &entry->fork;
+  else if (content != tip) {
     if (!entry->earlier) return;
     const auto found = std::ranges::find(*entry->earlier, content, &HistoryBranchState::content);
     if (found == entry->earlier->end()) return;
@@ -662,6 +662,17 @@ bool Document::undo_locked(bool redo, size_t count) {
       earlier.assign(branch.earlier->begin(), branch.earlier->begin() + (source.size() - count - 1));
     branch.earlier = earlier.empty() ? nullptr
         : std::make_shared<const std::vector<HistoryBranchState>>(std::move(earlier));
+    // Seal the fork once the history jump has installed the effective stroke
+    // owners. Archiving on a later edit only moves the prepared snapshots.
+    auto ids = state_.selected_objects;
+    const auto active = scene_.active().id;
+    if (!exact_selection && state_.selection_focus && active != state_.active_object &&
+        std::ranges::find(ids, active) == ids.end()) ids = {active};
+    std::erase_if(ids, [&](uint64_t id) {
+      return std::ranges::find(scene_.objects(), id, &SculptObject::id) == scene_.objects().end();
+    });
+    branch.fork = {std::make_shared<const Scene>(scene_.snapshot()), content_, spatial_workspace::Edit::None,
+                   std::make_shared<const std::vector<uint64_t>>(std::move(ids))};
   }
   bind_locked();
   publish_locked(true, false, exact_selection);

@@ -51,8 +51,8 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray else 72 if (
-    paint_tools or polygon_tools or history_branches or shape_nodes or
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches else 72 if (
+    paint_tools or polygon_tools or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as or selection_drawer
 ) else 54
@@ -419,10 +419,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     elif history_branches:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
-        assert abs(after['translation'][0] - before['translation'][0] - .05) < 1e-6
-        assert after['translation'][1:] == before['translation'][1:]
-        assert after['rotation'] == before['rotation'] and after['scale'] == before['scale']
-        assert after['painted'] == before['painted'] and after['material'] == before['material']
+        assert after == before, 'Restoring the fork must discard the diverged Y edit and the intermediate X edit'
     elif texture_set_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
@@ -561,7 +558,7 @@ samples = {
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20, 41),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
-    'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 52),
+    'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 86, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
@@ -616,6 +613,8 @@ for eye in ('0', '1'):
         frames_to_compare = [frame for frame in samples if frame != 58]
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame != 41]
+    elif history_branches:
+        frames_to_compare = [frame for frame in samples if frame != 57]
     elif avatar_tray:
         frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
     elif files_tray:

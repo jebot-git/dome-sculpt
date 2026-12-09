@@ -443,27 +443,29 @@ void Document::update_spatial_history_locked() {
     for (size_t i = 0; i < timeline.branch_count; ++i) {
       const auto &branch = history_branches_.archived[i];
       const auto &tip = branch.tip;
-      timeline.branches[i] = {tip.content, branch.fork, tip.edit, tip.scene->active().name,
+      timeline.branches[i] = {tip.content, branch.fork.content, tip.edit, tip.scene->active().name,
                               tip.content == saved_content_, 1 + (branch.earlier ? branch.earlier->size() : 0),
                               tip.selected_count()};
-      if (timeline.open_branch == tip.content && branch.earlier) opened = &branch;
+      if (timeline.open_branch == tip.content) opened = &branch;
     }
   }
   if (opened) {
-    const auto &earlier = *opened->earlier;
-    const auto total = earlier.size() + 1;
+    const auto &fork = opened->fork;
+    timeline.fork = HistoryCard{fork.content, 0, fork.edit, fork.content == saved_content_, fork.selected_count()};
+    const auto total = 1 + (opened->earlier ? opened->earlier->size() : 0);
     timeline.pages = (total + history_page_size - 1) / history_page_size;
     timeline.branch_page = std::min(timeline.branch_page, timeline.pages - 1);
     const auto start = timeline.branch_page * history_page_size;
     timeline.count = std::min(history_page_size, total - start);
     for (size_t i = 0; i < timeline.count; ++i) {
-      const auto offset = earlier.size() - (start + i);
-      const auto &state = offset ? earlier[offset - 1] : opened->tip;
+      const auto offset = total - 1 - (start + i);
+      const auto &state = offset ? (*opened->earlier)[offset - 1] : opened->tip;
       timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count()};
     }
     return;
   }
   timeline.open_branch = 0;
+  timeline.fork.reset();
   const auto total = view.undo + view.redo + 1;
   timeline.pages = (total + history_page_size - 1) / history_page_size;
   if (timeline.page == history_follow_current)
@@ -2194,7 +2196,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
               timeline.branches[branch_index].tip == pressed.branch_tip;
           const bool same_card = timeline.open_branch == pressed.branch_tip && card_index < timeline.count &&
               timeline.cards[card_index].content == pressed.card.content;
-          if (timeline.show_branches && (same_tip || same_card)) {
+          const bool same_fork = timeline.open_branch == pressed.branch_tip && pressed.hit == history_restore_fork_hit &&
+              timeline.fork && timeline.fork->content == pressed.card.content;
+          if (timeline.show_branches && (same_tip || same_card || same_fork)) {
             timeline.show_branches = false;
             timeline.open_branch = 0;
             timeline.page = history_follow_current;
@@ -2734,7 +2738,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (timeline.open_branch) timeline.open_branch = 0;
         else timeline.show_branches = !timeline.show_branches;
       } else if (timeline.open_branch) {
-        if (slot == history_older && timeline.branch_page) --timeline.branch_page;
+        if (action == history_restore_fork_hit && timeline.fork)
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), *timeline.fork, pointer_owner, action,
+                                        timeline.open_branch};
+        else if (slot == history_older && timeline.branch_page) --timeline.branch_page;
         else if (slot == history_newer && timeline.branch_page + 1 < timeline.pages) ++timeline.branch_page;
         else if (slot >= history_first_card && slot - history_first_card < timeline.count) {
           const auto card = timeline.cards[slot - history_first_card];

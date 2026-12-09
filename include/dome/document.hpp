@@ -574,7 +574,7 @@ private:
   struct HistoryBranch {
     HistoryBranchState tip;
     std::shared_ptr<const std::vector<HistoryBranchState>> earlier; // Newest first, excludes the fork.
-    uint64_t fork = 0;
+    HistoryBranchState fork;
   };
   struct HistoryBranches {
     HistoryBranch redo_tip;

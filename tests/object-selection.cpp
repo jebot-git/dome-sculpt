@@ -3022,6 +3022,13 @@ void history_tray(const std::filesystem::path &directory) {
    input.f.hands[1].tracked.trigger = 1; input.send();
  };
  const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
+ const auto browse_branch = [&](uint64_t tip) {
+   const auto timeline = doc.frame().state->workspace->history;
+   const auto branches = std::span(timeline.branches).first(timeline.branch_count);
+   const auto branch = std::ranges::find(branches, tip, &HistoryBranchCard::tip);
+   check(branch != branches.end(), "The requested branch remains in the archive");
+   click(history_browse_tile(size_t(branch - branches.begin())));
+ };
  mount(); click(tab(3));
  check(doc.frame().state->workspace->undo == 7 && doc.frame().state->workspace->history.page == 1,
        "History opens at the latest retained page");
@@ -3138,6 +3145,7 @@ void history_tray(const std::filesystem::path &directory) {
  const auto live_page = doc.frame().state->workspace->history.page;
  for (size_t page = 0; page < live_page; ++page) click(history_page_tile(false));
  click(card(-128)); click(card(1));
+ const auto partial_fork = doc.copy_scene().encode();
  doc.object_properties(object.id, "Diverge after partial Redo", object.visible, object.locked,
                        object.transform, object.material);
  const auto partial_redo_branch = doc.copy_scene().encode();
@@ -3156,6 +3164,22 @@ void history_tray(const std::filesystem::path &directory) {
  check(doc.copy_scene().active().name == "History edit 9", "A later page restores the correct archived edit");
  click(history_node(0));
  check(doc.copy_scene().encode() == partial_redo_branch, "Undo preserves the exact divergent scene after a paged restore");
+
+ click(history_branches_tab); click(history_browse_tile(0)); click(history_fork_tile);
+ check(doc.copy_scene().encode() == partial_fork && doc.frame().state->workspace->previous_edit == Edit::RestoreBranch,
+       "The fork follows the endpoint of partial Redo and restores as an ordinary edit");
+ click(history_node(0));
+ click(history_branches_tab); browse_branch(branch.tip);
+ branch_timeline = doc.frame().state->workspace->history;
+ check(branch_timeline.open_branch == branch.tip && branch_timeline.count == 1 && branch_timeline.fork &&
+       branch_timeline.fork->content == branch.fork, "Browse exposes the older tip and fork after checkpoint eviction");
+ click(history_card_tile(0));
+ check(doc.copy_scene().encode() == newer, "The tip still restores from the one-card branch details");
+ click(history_node(0));
+ click(history_branches_tab); browse_branch(branch.tip); click(history_fork_tile);
+ check(doc.copy_scene().encode() == branch_point, "The fork retains its exact painted and sculpted state after eviction");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == partial_redo_branch, "Undo returns to the exact scene before restoring the older fork");
 
  click(history_branches_tab);
  const auto first_branch = doc.frame().state->workspace->history.branches[0].tip;
@@ -3471,19 +3495,29 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  doc.select_objects(std::array{reserve, second}, ObjectSelection::Replace);
  doc.object_visibility(first, false);
  click(history_branches_tab);
+ const auto abandoned_tip = view().history.branches[0].tip;
  check(view().history.branch_count == 1 && view().history.branches[0].states == 2 &&
        view().history.branches[0].selected_count == 0, "The archived tip reports an empty selection");
  click(history_browse_tile(0));
  check(view().history.cards[0].edit == Edit::DuplicateObject && view().history.cards[0].selected_count == 2 &&
        view().history.cards[1].selected_count == 0, "Browse distinguishes the two-copy checkpoint from the cleared tip");
- aim(history_card_tile(0)); input.send();
+ check(view().history.fork && view().history.fork->saved && view().history.fork->selected_count == pair.size(),
+       "Browse reports the saved fork and its selection at the history jump");
+ aim(history_fork_tile); input.send();
  input.f.hands[1].tracked.trigger = 1; input.send();
  const std::vector<uint64_t> divergent_selection{first, reserve};
  doc.select_objects(divergent_selection, ObjectSelection::Replace);
  const auto divergent = doc.copy_scene().encode();
  input.f.hands[1].tracked.trigger = 0; input.send();
  check(doc.copy_scene().encode() == divergent && selected() == divergent_selection,
-       "Changing selection authority disarms a pressed history card");
+       "Changing selection authority disarms the pressed fork");
+ click(history_fork_tile);
+ check(doc.copy_scene().encode() == fork && selected() == pair && doc.frame().state->selection_focus &&
+       view().previous_edit == Edit::RestoreBranch, "Restore recovers the exact fork and selection with current ghosting");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == divergent && selected() == divergent_selection,
+       "Undo of a fork restore recovers the exact divergent scene and selection");
+ click(history_branches_tab); click(history_browse_tile(0));
  click(history_card_tile(0));
  check(doc.copy_scene().encode() == copied && selected() == copies &&
        doc.frame().state->active_object == copies.back() && info(doc, first).ghost &&
@@ -3496,7 +3530,11 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  doc.select_objects(divergent_selection, ObjectSelection::Replace);
  const auto before_empty_restore = doc.copy_scene().encode();
  click(history_branches_tab);
- click(history_branch_tile(0));
+ const auto branch_list = view().history;
+ const auto branches = std::span(branch_list.branches).first(branch_list.branch_count);
+ const auto empty_branch = std::ranges::find(branches, abandoned_tip, &HistoryBranchCard::tip);
+ check(empty_branch != branches.end(), "The branch with the cleared selection remains available");
+ click(history_branch_tile(size_t(empty_branch - branches.begin())));
  check(doc.copy_scene().encode() == tip && selected().empty() && info(doc, copies.back()).ghost &&
        doc.frame().state->selection_focus && doc.frame().state->active_object == copies.back(),
        "An explicitly empty selection restores while retaining its active object and ghosting mode");

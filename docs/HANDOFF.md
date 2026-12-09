@@ -16,8 +16,9 @@ Controller trays and spatial node editing and history are the immediate
 priority before the next live headset test. The next headset candidate
 needs a complete controller workflow from project setup through selection,
 node editing, history and Save. Native and synthetic OpenXR checks gate
-the headset session. The Arc Release sweep passed all 106 selected checks,
-including 36 synthetic OpenXR cases. Both Intel GPUs saved byte-identical
+the headset session. The latest Arc Release sweep passed all 108 selected
+checks, including 36 synthetic OpenXR cases, after serial retries of the
+remesh and Plane Cut Save tests. Both Intel GPUs saved byte-identical
 projects for the retopology and weight-paint workflows. Physical headset
 usability remains to be verified.
 [Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
@@ -82,22 +83,24 @@ change cancels the pending choice. Editing from an earlier state clears the
 adjacent Redo chain and adds the discarded path to **Branches**. Its card
 identifies the tip, fork, last edit and saved status. Select the card to
 restore the tip or choose **Browse** to page through the abandoned edits.
+Choose **Fork** in Browse to restore the branch's shared starting point.
+Its selection is the one at the end of the last Undo or Redo before the
+branch diverged. The Fork card stays visible on every page.
 Restore any retained state by pressing and releasing over its card. The
 restore is one undoable edit. It restores the active object and archived
 selection, including a cleared selection, while keeping the current
 ghosting preference. Branch cards show the selection count when it differs
 from one. Undo returns to the selection in use before the restore. Save
 writes the accepted scene. The open
-document keeps six alternate tips and up to 128 intermediate checkpoints.
-When the checkpoint budget fills, older tips can remain after their
-intermediate states expire.
+document keeps six alternate tips with their forks and up to 128 intermediate
+checkpoints. Browse can restore both endpoints after intermediate states expire.
 When the stroke memory budget evicts an edit, the states that require that
 edit to undo expire from the accessible timeline.
 Detached strokes now record their active object and sculpt or paint edit
 through the same transaction. Repeated Undo can capture every reached
 endpoint, and a new detached stroke from an earlier state archives the former
 Redo path for browsing and exact restoration.
-[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
+[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Fork restoration evidence](validation/spatial-history-forks-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
 
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and

@@ -221,6 +221,7 @@ struct HistoryTimeline {
   bool show_branches = false;
   uint64_t open_branch = 0;
   size_t branch_page = 0;
+  std::optional<HistoryCard> fork;
 };
 
 inline constexpr size_t projection_page_size = 6;
@@ -696,6 +697,8 @@ inline constexpr size_t history_first_card = 3, history_older = history_first_ca
 inline constexpr int history_branches_hit = first_slot + int(history_newer) + 1;
 inline constexpr int history_branch_first = history_branches_hit + 1;
 inline constexpr int history_browse_first = history_branch_first + int(history_branch_limit);
+inline constexpr int history_restore_fork_hit = history_browse_first + int(history_branch_limit);
+inline constexpr Tile history_fork_tile{.34f, .488f, .32f, .092f};
 inline constexpr Tile history_branch_tile(size_t i) {
   return {.03f, .344f + float(i) * .100f, .94f, .087f};
 }
@@ -1337,15 +1340,16 @@ inline int hit(const View &view, float u, float v) {
     if (history_branches_tab.contains(u, v)) return history_branches_hit;
     if (view.history.show_branches && !view.history.open_branch) {
       for (size_t i = 0; i < view.history.branch_count; ++i) {
-        if (view.history.branches[i].states > 1 && history_browse_tile(i).contains(u, v))
+        if (history_browse_tile(i).contains(u, v))
           return history_browse_first + int(i);
         if (history_branch_tile(i).contains(u, v)) return history_branch_first + int(i);
       }
       return -1;
     }
+    if (view.history.fork && history_fork_tile.contains(u, v)) return history_restore_fork_hit;
   }
   if (page == Page::History && view.draft.kind == Draft::None &&
-      (view.history.count > 1 || view.history.pages > 1)) {
+      (view.history.open_branch || view.history.count > 1 || view.history.pages > 1)) {
     for (size_t i = 0; i < view.history.count; ++i)
       if (history_card_tile(i).contains(u, v)) return first_slot + int(history_first_card + i);
     if (view.history.pages > 1) {

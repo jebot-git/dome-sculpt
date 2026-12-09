@@ -834,16 +834,18 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 236*unit_, "Branch ending at state " + std::to_string(history.open_branch), fg);
         text(320*unit_, 282*unit_, history.press ? "Release on the state to restore" :
              "Restore a state as a new edit", fg);
-        for (size_t i = 0; i < history.count; ++i) {
-          const auto &card = history.cards[i];
-          const auto box = history_card_tile(i);
-          const auto index = first_slot + int(history_first_card + i);
-          tile(box, card.content == history.open_branch ? "Tip" : edit_label(card.edit),
-               hovered(index) || (history.press && history.press->hit == index));
+        const auto draw_state = [&](const HistoryCard &card, Tile box, int index, const char *label) {
+          tile(box, label, hovered(index) || (history.press && history.press->hit == index));
           const auto caption = card.selected_count == 1 ? "State " + std::to_string(card.content)
               : std::to_string(card.selected_count) + " selected";
           text(int((box.x + box.width/2)*width_), int((box.y + .080f)*height_),
                caption + (card.saved ? " / Saved" : ""), fg, int(.29f*width_));
+        };
+        if (history.fork) draw_state(*history.fork, history_fork_tile, history_restore_fork_hit, "Fork");
+        for (size_t i = 0; i < history.count; ++i) {
+          const auto &card = history.cards[i];
+          draw_state(card, history_card_tile(i), first_slot + int(history_first_card + i),
+                     card.content == history.open_branch ? "Tip" : edit_label(card.edit));
         }
         if (history.pages > 1) {
           tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.branch_page);
@@ -860,10 +862,8 @@ void SpatialPalette::raster(const EditorState &s) {
           const auto &branch = history.branches[i];
           auto box = history_branch_tile(i);
           const auto index = history_branch_first + int(i);
-          if (branch.states > 1) {
-            box.width = .71f;
-            tile(history_browse_tile(i), "Browse", hovered(history_browse_first + int(i)));
-          }
+          box.width = .71f;
+          tile(history_browse_tile(i), "Browse", hovered(history_browse_first + int(i)));
           tile(box, branch.object + " / " + edit_label(branch.edit),
                hovered(index) || (history.press && history.press->hit == index));
           auto caption = "State " + std::to_string(branch.tip) + " from " + std::to_string(branch.fork);
@@ -2055,6 +2055,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             std::to_string(int(card.edit)) + ":" + std::to_string(card.saved) + ":" +
             std::to_string(card.selected_count);
       }
+      if (history.fork)
+        signature += ":fork:" + std::to_string(history.fork->content) + ":" +
+            std::to_string(history.fork->saved) + ":" + std::to_string(history.fork->selected_count);
       if (history.show_branches) for (size_t i = 0; i < history.branch_count; ++i) {
         const auto &branch = history.branches[i];
         signature += ":" + std::to_string(branch.tip) + ":" + std::to_string(branch.fork) + ":" +

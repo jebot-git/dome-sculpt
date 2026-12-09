@@ -803,11 +803,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: case 36: return {{.694f, .22f}}; // History
     case 25: case 26: return {{.18f, .694f}}; // Jump to the original state
     case 33: return {{.58f, .777f}};          // Move Y+ to diverge
-    case 39: return {{.645f, .075f}};         // Branches
-    case 42: return {{.86f, .388f}};          // Browse the alternate X edits
+    case 39: case 51: return {{.645f, .075f}}; // Branches
+    case 42: case 55: return {{.86f, .388f}};  // Browse the alternate X edits
     case 46: case 47: return {{.18f, .694f}}; // Restore only the first X edit
-    case 51: return {{.308f, .22f}};          // Functions
-    case 55: return {{.26f, .55f}};           // Save
+    case 58: case 59: return {{.50f, .534f}}; // Restore the shared fork
+    case 64: return {{.308f, .22f}};          // Functions
+    case 67: return {{.26f, .55f}};           // Save
     default: return {};
     }
   }
@@ -1508,7 +1509,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 31 || frame == 36 || frame == 41 || frame == 46
       : history_branches_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 ||
-        frame == 34 || frame == 38 || frame == 40 || frame == 43 || frame == 48 || frame == 52
+        frame == 34 || frame == 38 || frame == 40 || frame == 43 || frame == 48 ||
+        frame == 57 || frame == 60 || frame == 65
       : history_selection_fixture()
       ? frame == 6 || frame == 13 || frame == 22 || frame == 25 || frame == 48 ||
         frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86
@@ -2388,7 +2390,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && frame == 59) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
-        (history_branches_fixture() && (frame == 26 || frame == 47)) ||
+        (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||

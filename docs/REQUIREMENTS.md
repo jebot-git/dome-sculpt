@@ -4965,12 +4965,15 @@ controller trays, ahead of live headset tests.
 | --- | --- | --- |
 | Spatial node-based editing/history | The mounted Nodes tab creates native groups and shows real object and group cards with editable layout, translation, rotation, uniform scale and parent connections for eligible native nodes. Cards name off-page parent references and provide direct parent and child navigation. Parent picking works across the group pages while preserving the node's world placement. One- and two-controller gestures preview and apply transforms on objects or groups in one history entry. The History tab pages through retained document states and jumps to an earlier or later state in one transaction. Cards identify the edit, current state and saved state. Native and Editable GLB retain the accepted layout and transforms with geometry, paint and other authoring state. Physical usability is pending. [Graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) | Interactive spatial editing nodes and history inspection/navigation using controllers; clear connections/parameters and active state; native persistence and exact Undo/Redo/cancel/save/source-authority safeguards; no unintended scene edits during graph focus; native/controller and physical-headset usability evidence |
 
-The History tray retains the six newest alternate tips and up to 128
+The History tray retains the six newest alternate tips and their forks, and up to 128
 intermediate checkpoints for the open document. A divergent edit moves the
 discarded Redo path into **Branches**. **Browse** pages through its retained
 states in edit order. A controller can restore any retained state as one
 undoable edit. Partial Redo removes its accepted prefix from the discarded
-path. Branch tips retain the selection at the point it was abandoned.
+path and advances the fork. **Fork** restores the shared scene and selection
+from the last Undo or Redo before the divergence, including after the branch's
+intermediate checkpoints expire. Branch tips retain the selection at the
+point the path was abandoned.
 Intermediate batch-edit checkpoints retain the selected endpoints recorded
 by the edit. Restoration, Undo and Redo carry the active object and selection
 for the chosen edit, including an explicitly cleared selection. Detached
@@ -4978,7 +4981,7 @@ sculpt and paint strokes use the same history transaction and archive Redo
 when they diverge from an earlier state. Ordinary Save and recovery write
 the accepted scene. Broader node
 types and physical usability remain open.
-[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
+[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Fork restoration evidence](validation/spatial-history-forks-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
 
 Nodes directly appends a native clay sphere or empty sculpt at the scene
 root or inside an ordinary group. The chosen destination and scene
