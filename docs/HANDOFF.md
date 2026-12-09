@@ -238,10 +238,12 @@ coverage, depth and seed use the shared controls. A confirmed value returns
 to the tray for the same source. **Next seed** changes the staged seed
 without editing the scene. Release over **Apply detail** to create a new
 sculpt layer using the selected GPU. The tray offers cancellation and
-ordered Save during work. **Sculpt layers** opens on the generated layer.
-The source layers and masks stay editable, and document History records
-the operation as one Sculpt detail edit.
-[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json)
+ordered Save during work. When started from **Sculpt layers**, Apply returns
+to the generated layer on its actual page. Reopening Detail on that result
+keeps the staged settings. When started from **Functions**, choose
+**Sculpt layers** to inspect the result. The source layers and masks stay
+editable, and document History records one Sculpt detail edit.
+[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json) · [Layer graph handoff evidence](validation/spatial-layer-detail-return-20261209.json)
 
 **Tools → Image projection** opens a mounted projection tray on editable
 painted meshes. Folder and PNG rows are directly selectable across pages.

@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-09",
+  "baseline": "22341428fbde3e18bb3099e35bc15f111cd5578d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "fe44702798cfc8b9ce9676218991919fa8cfee14171a70dcc66fe70b92a9a3e8",
+  "native": {
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": {"spatial-layer-detail-return": 27, "spatial-detail-tray": 20},
+    "coverage": "Open from Sculpt layers and stage a grid and seed. Back and reentry preserve the exact source and its settings. Cancel rejects the dependent Save. An accepted ordered Save retains the original six layers and mask. Apply focuses the generated layer on the second page and waits for neutral controller input. Reopen Detail on the result with the same settings. Undo and Redo follow both active layers. Close the tray while Apply is queued and reopen to the generated layer. Changing the active mesh rejects held Apply and leaves the original Layers inspector available.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 27,
+      "instrumented_sources": ["tests/procedural-document.cpp", "src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "src/document-sculpt.cpp", "src/document-transaction.cpp", "src/document-assets.cpp", "src/document-worker-errors.cpp"],
+      "driver_leak_suppression": "Four process-exit allocations totaling 72672 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-layer-detail-return-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "coverage": "Open Detail from Layers, edit its grid and seed, release Apply away and then confirm with a new press. Wait for the editable layer graph. Use Undo, Redo and Save from Layers, verify the restored card in both eyes and compare the reopened project to the native detail oracle.",
+    "arc_a770": {"frames_ended": 84, "stereo_submissions": 71, "balanced_swapchain_cycles": 142},
+    "uhd_770": {"frames_ended": 84, "stereo_submissions": 71, "balanced_swapchain_cycles": 142},
+    "saved_project_sha256_on_both_devices": "544649f803d5167778e54888a6d18e3eee45200f4425b13f2fa73d0a952619ce",
+    "functions_entry_uhd": "The dedicated Functions fixture passed and saved the same native project.",
+    "baseline_countercheck": "With the preceding Release on UHD, the same controller input reached Apply and then exhausted the result gate while waiting for the Layers controls to return."
+  },
+  "arc_release_regressions": {
+    "selection": "Spatial workspace, colored Plane Cut and native and OpenXR procedural detail cases",
+    "distinct_ctest_entries_passed": 95,
+    "openxr_entries_passed": 44
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for editing the Detail settings and returning to the generated layer"]
+}

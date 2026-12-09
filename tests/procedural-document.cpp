@@ -138,12 +138,130 @@ void mounted(const std::filesystem::path &directory) {
         archive(*doc.copy_scene().object(source.active().id).volume) == result,
         "Changing the source while Apply is held never edits either sculpt");
 }
+
+void mounted_layer_return(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  std::filesystem::create_directories(directory);
+  Scene source;
+  auto sculpt = sphere();
+  const auto base_layer = sculpt.active_layer();
+  for (size_t i = 1; i < object_node_page_size; ++i)
+    sculpt.add_layer("Guide " + std::to_string(i));
+  sculpt.select_layer(base_layer);
+  sculpt.fill_mask(.25f);
+  const auto base = archive(sculpt);
+  const auto object = source.active().id;
+  source.active().volume = std::make_shared<Volume>(std::move(sculpt));
+  const auto other = source.add("Empty comparison", Volume(.04f));
+  source.select(object);
+  const auto project = directory / "layer-detail.dsculpt";
+  source.save(project);
+  Document doc;
+  doc.open(project);
+  ready(doc);
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto view = [&] { return state()->workspace.value(); };
+  const auto focused = [&](uint64_t layer, size_t page) {
+    const auto tray = view();
+    return tray.page == Page::Layers && tray.object_nodes.object == object &&
+        tray.object_nodes.page == page && tray.object_nodes.active == layer;
+  };
+  const auto stage = [&] {
+    hand.click(layer_procedural_tile);
+    hand.click(tool_slot(2)); hand.point(100, 240); hand.point(100, 320); hand.confirm(true); hand.send();
+    hand.click(tool_slot(6));
+  };
+  const auto staged = [&] {
+    const auto tray = view().procedural;
+    return tray.back == Page::Layers && tray.options.rows == 1 && tray.options.columns == 1 && tray.options.seed == 2;
+  };
+  hand.mount(); hand.click(tab(size_t(Page::Nodes))); hand.click(layers_tab);
+  check(focused(base_layer, 0), "The sculpt layer graph starts on the original card");
+  stage();
+  check(view().page == Page::Procedural && view().procedural.can_apply && staged(),
+        "Detail prepares a scoped pass from the original layer graph");
+  hand.click(asset_tray_back_tile);
+  check(focused(base_layer, 0) && archive(doc.copy_volume()) == base,
+        "Back restores the source page without changing the sculpt");
+  hand.click(layer_procedural_tile);
+  check(staged(), "Returning to Detail on the same source remembers the staged pass");
+
+  const auto cancelled_path = directory / "cancelled.dsculpt";
+  std::future<void> cancelled_save;
+  {
+    struct Release { ~Release() { release(); } } guard;
+    arm(); auto blocker = doc.save_async(project); await();
+    hand.click(procedural_apply_tile);
+    hand.click(asset_tray_save_tile);
+    cancelled_save = doc.save_async(cancelled_path);
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "Cancel reaches the exact staged layer worker");
+    release(); blocker.get();
+  }
+  ready(doc);
+  check(refuses([&] { cancelled_save.get(); }) && !std::filesystem::exists(cancelled_path) &&
+        archive(*Scene::load(project).active().volume) == base && archive(doc.copy_volume()) == base &&
+        view().page == Page::Procedural && staged(),
+        "Cancel keeps the staged pass, leaves the original project exact and rejects its dependent Save");
+
+  std::future<void> ordered;
+  {
+    struct Release { ~Release() { release(); } } guard;
+    arm(); auto blocker = doc.save_async(project); await();
+    hand.click(procedural_apply_tile);
+    hand.click(asset_tray_save_tile);
+    ordered = doc.save_async(directory / "ordered.dsculpt");
+    release(); blocker.get();
+  }
+  ordered.get(); ready(doc);
+  const auto result = archive(doc.copy_volume());
+  const auto layer = doc.copy_volume().layers().back();
+  check(layer.name == "Panels seed 2" && result["sculpt_layers"].size() == object_node_page_size + 1 &&
+        archive(*Scene::load(project).active().volume) == result && result["sculpt_mask"] == base["sculpt_mask"],
+        "The ordered Save stores the generated layer and preserves the mask");
+  for (size_t i = 0; i < object_node_page_size; ++i)
+    check(result["sculpt_layers"][i] == base["sculpt_layers"][i], "The pass preserves an original layer exactly");
+  check(focused(layer.id, 1), "Apply returns directly to the new layer on its actual second page");
+  hand.click(layer_procedural_tile);
+  check(focused(layer.id, 1), "The returned graph waits for a neutral controller sample");
+  hand.click(layer_procedural_tile);
+  check(view().page == Page::Procedural && staged() && view().procedural.source[1] == state()->revision,
+        "A second pass starts with the accepted settings for this result");
+  hand.click(asset_tray_back_tile);
+  check(focused(layer.id, 1) && view().document_enabled[0], "Back restores the generated layer and enables Undo");
+  hand.click(node_document_tile(Page::Layers, 0));
+  check(archive(doc.copy_volume()) == base, "Undo from Layers restores the exact source field");
+  check(focused(base_layer, 0), "Undo from Layers restores the exact source card");
+  hand.click(node_document_tile(Page::Layers, 1));
+  check(focused(layer.id, 1) && archive(doc.copy_volume()) == result, "Redo restores the generated layer and its page");
+  hand.click(node_document_tile(Page::Layers, 0));
+  stage();
+  {
+    struct Release { ~Release() { release(); } } guard;
+    arm(); auto blocker = doc.save_async(project); await();
+    hand.click(procedural_apply_tile);
+    hand.click(close_tab);
+    check(!state()->workspace && state()->asset_busy, "The tray can close during accepted detail work");
+    release(); blocker.get();
+  }
+  ready(doc); hand.mount();
+  check(focused(layer.id, 1) && archive(doc.copy_volume()) == result,
+        "Reopening after Apply lands on the generated layer in the same graph");
+  hand.click(layer_procedural_tile);
+  hand.aim(procedural_apply_tile); hand.send(0, 0, false, 1);
+  doc.select_object(other); hand.send();
+  check(view().page == Page::Layers && view().object_nodes.object == object && !view().object_nodes.editable &&
+        state()->active_object == other && !state()->asset_busy && archive(*doc.copy_scene().object(object).volume) == result,
+        "An intervening mesh choice rejects Apply and returns to the original layers as an inspector");
+}
 }
 extern "C" int __real_fsync(int);
 extern "C" int __wrap_fsync(int fd){if(gate.exchange(false)){std::unique_lock lock(mutex);entered=true;changed.notify_all();if(!changed.wait_for(lock,std::chrono::seconds(20),[]{return released;}))return -1;}return __real_fsync(fd);}
 int main(int argc,char **argv)try {
-  if (argc == 3 && std::string_view(argv[2]) == "--mounted") {
-    mounted(argv[1]);
+  if (argc == 3 && (std::string_view(argv[2]) == "--mounted" || std::string_view(argv[2]) == "--mounted-layer")) {
+    if (std::string_view(argv[2]) == "--mounted") mounted(argv[1]);
+    else mounted_layer_return(argv[1]);
     std::cout << checks << " mounted detail checks passed\n";
     return 0;
   }

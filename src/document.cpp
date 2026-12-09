@@ -5100,9 +5100,17 @@ void Document::file_loop() {
             finish_spatial_node_operation_locked(true);
           }
           if (job->work) finish_spatial_remesh_locked(job->work, job->object);
-          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Procedural &&
-              job->work && state_.workspace->procedural.work.lock() == job->work)
-            state_.workspace->procedural.rebase = true;
+          if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Procedural &&
+              job->work && view->procedural.work.lock() == job->work) {
+            auto &detail = view->procedural;
+            detail.rebase = true;
+            if (changed && detail.back == spatial_workspace::Page::Layers) {
+              detail.busy = false;
+              view->page = spatial_workspace::Page::Layers;
+              view->hover.fill(-1);
+              state_.workspace_release = true;
+            }
+          }
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;

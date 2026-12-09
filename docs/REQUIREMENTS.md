@@ -4976,8 +4976,14 @@ procedural detail tool. A source-scoped draft stages the projection face,
 pattern, grid, coverage, world depth and seed. A guarded Apply generates a
 new sculpt layer through the selected GPU backend. Cancellation leaves the
 original sculpt intact, ordered Save follows the accepted result, and the
-layer graph exposes the generated layer for ordinary edits.
-[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json)
+layer graph exposes the generated layer for ordinary edits. Apply from
+Sculpt layers focuses the result on its actual page and retains the staged
+settings for another pass on that source. If the tray was closed while
+Apply finished, reopening restores the result card. Undo and Redo follow
+the original and generated layers on their respective pages. Changing the
+active mesh discards a pending Apply and returns to the original layers for
+inspection.
+[Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json) · [Layer graph handoff evidence](validation/spatial-layer-detail-return-20261209.json)
 
 The mounted Files tray opens the verified recovery catalog with paging,
 selection, a separate confirmation, cancellation before publication, and

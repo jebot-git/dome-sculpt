@@ -433,6 +433,10 @@ void Document::update_spatial_procedural_locked() {
     return;
   }
   const auto &object = scene_.active();
+  const auto source = spatial_workspace_source_locked();
+  if (tray.rebase && tray.object == object.id && tray.source[0] == source[0] && tray.source[3] == source[3])
+    tray.source = source;
+  tray.rebase = false;
   tray.available = view.draft.kind == Draft::None && spatial_workspace_ready_locked() &&
       command_enabled_locked(SpatialCommand::ProceduralApply) && !volume().voxels().empty() &&
       (view.page != Page::Layers || (view.object_nodes.editable && view.object_nodes.object == object.id));
@@ -440,13 +444,10 @@ void Document::update_spatial_procedural_locked() {
   const auto work = tray.work.lock();
   tray.busy = state_.asset_busy && work && work == asset_work_.load();
   if (tray.busy) return;
-  const auto source = spatial_workspace_source_locked();
-  if (tray.rebase && tray.object == object.id && tray.source[0] == source[0] && tray.source[3] == source[3])
-    tray.source = source;
-  tray.rebase = false;
-  if (tray.source != source) {
+  if (tray.source != source || tray.object != object.id) {
+    view.page = tray.back;
     tray = {};
-    view.page = Page::Functions;
+    if (view.page == Page::Layers) update_spatial_object_nodes_locked();
     return;
   }
   if (tray.available) tray.depth_mm = double(scene_.world_transform(object.id).scale) * tray.options.depth * 1000;
