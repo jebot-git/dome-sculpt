@@ -259,7 +259,8 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
-         view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ||
+         view.page == Page::Selection ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -787,6 +788,9 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::Selection: {
       const auto &tray = view.selection_tray;
+      tile(selection_control(SelectIsolate), tray.isolated ? "End isolation" : "Isolate active",
+           tray.isolated || hovered(first_slot + SelectIsolate) ||
+           (tray.press && tray.press->hit == first_slot + SelectIsolate), !tray.can_toggle_isolation);
       tile(selection_control(SelectDirect), s.selection_mode ? "Direct select on" : "Direct select off",
            s.selection_mode || hovered(first_slot + SelectDirect));
       tile(selection_control(SelectGhost), "Ghost unselected", s.selection_focus || hovered(first_slot + SelectGhost));
@@ -811,6 +815,7 @@ void SpatialPalette::raster(const EditorState &s) {
         else if (!row.visible && row.locked) status = "Hidden / Locked";
         else if (!row.visible) status = "Hidden";
         else if (row.locked) status = "Locked";
+        else if (row.id == tray.isolated) status = "Isolated";
         else if (row.active) status = "Active";
         text(int(.84f * width_), baseline, status, fg, int(.228f * width_));
       }
@@ -1918,10 +1923,12 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &tray = view.selection_tray;
       signature += ":selection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
           std::to_string(tray.multi) + std::to_string(tray.can_select_visible) + std::to_string(tray.can_clear) + ":" +
+          std::to_string(tray.isolated) + ":" + std::to_string(tray.can_toggle_isolation) + ":" +
           std::to_string(tray.press ? tray.press->hit : -1);
       for (size_t i = 0; i < tray.count; ++i) {
         const auto &row = tray.rows[i];
-        signature += ":" + std::to_string(row.depth) + ":" + std::to_string(row.name.size()) + ":" + row.name +
+        signature += ":" + std::to_string(row.id) + ":" + std::to_string(row.depth) + ":" +
+            std::to_string(row.name.size()) + ":" + row.name +
             ":" + std::to_string(row.group) + std::to_string(row.expanded) + std::to_string(row.selected) +
             std::to_string(row.partial) + std::to_string(row.active) + std::to_string(row.visible) + std::to_string(row.locked);
       }

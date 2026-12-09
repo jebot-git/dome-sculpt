@@ -429,6 +429,8 @@ void Document::update_spatial_selection_locked() {
   std::copy_n(rows.begin() + first, tray.count, tray.rows.begin());
   tray.can_select_visible = std::ranges::any_of(scene_.objects(), &SculptObject::visible);
   tray.can_clear = !state_.selected_objects.empty();
+  tray.isolated = state_.isolate_held ? state_.held_object : 0;
+  tray.can_toggle_isolation = tray.isolated || object_editable_locked(scene_.active().id);
 }
 
 void Document::update_spatial_history_locked() {
@@ -1926,20 +1928,38 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         press.source != spatial_workspace_source_locked()) tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       tray.press.reset();
-      const bool disclosure = press.hit >= selection_first_disclosure;
-      const auto at = size_t(press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
-      if (view->hover[press.pointer] == press.hit && at < tray.count &&
-          press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
-        const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
-        if (disclosure) toggle_hierarchy_group_locked(press.target.id);
-        else {
-          const bool removing = press.toggle && tray.rows[at].selected;
-          if (press.target.group) select_group_locked(press.target.id, mode);
-          else select_objects_locked(std::span{&press.target.id, 1}, mode);
-          tray.node_target.reset();
-          if (!removing || !state_.selected_objects.empty())
-            tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(),
-                removing ? NodeKey{scene_.active().id, false} : press.target};
+      const auto on_target = view->hover[press.pointer] == press.hit;
+      if (press.hit == first_slot + SelectIsolate) {
+        const auto isolated = state_.isolate_held ? state_.held_object : 0;
+        const auto target = isolated ? isolated : scene_.active().id;
+        if (on_target && press.target.id == target && (isolated || object_editable_locked(target))) {
+          Transaction transaction(*this);
+          invalidate_object_authority_locked();
+          if (isolated) state_.held_object = 0;
+          else {
+            state_.held_object = target;
+            state_.isolate_held = true;
+            state_.selection_mode = false;
+            state_.selection_hover = {};
+          }
+          publish_locked(false, false);
+          transaction.commit(false);
+        }
+      } else if (on_target) {
+        const bool disclosure = press.hit >= selection_first_disclosure;
+        const auto at = size_t(press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
+        if (at < tray.count && press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
+          const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
+          if (disclosure) toggle_hierarchy_group_locked(press.target.id);
+          else {
+            const bool removing = press.toggle && tray.rows[at].selected;
+            if (press.target.group) select_group_locked(press.target.id, mode);
+            else select_objects_locked(std::span{&press.target.id, 1}, mode);
+            tray.node_target.reset();
+            if (!removing || !state_.selected_objects.empty())
+              tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(),
+                  removing ? NodeKey{scene_.active().id, false} : press.target};
+          }
         }
       }
     }
@@ -2718,6 +2738,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       else if (slot == SelectMulti) tray.multi = !tray.multi;
       else if (slot == SelectVisible) select_visible_objects_locked();
       else if (slot == SelectClear) select_objects_locked({}, ObjectSelection::Replace);
+      else if (slot == SelectIsolate)
+        tray.press = SelectionPress{spatial_workspace_source_locked(),
+            {tray.isolated ? tray.isolated : scene_.active().id, false}, pointer_owner, action, false};
       else if (action == selection_previous) --tray.page;
       else if (action == selection_next) ++tray.page;
       else if (action >= selection_first_row && action < selection_previous) {

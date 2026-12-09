@@ -521,16 +521,20 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 20: return {{.18f, .408f}};          // Multi-select
     case 23: return {{.845f, .932f}};         // Next page
     case 26: case 27: return {{.50f, .70f}};  // Panel B
+    case 30: case 31: return {{.645f, .075f}}; // Isolate Panel B from the rest of the selection
     case 33: return {{.887f, .22f}};          // Nodes
-    case 36: return {{.26f, .78f}};           // Move the focused Panel B
-    case 39: return {{.692f, .22f}};          // History
-    case 43: return {{.18f, .525f}};          // Undo move
-    case 46: return {{.82f, .525f}};          // Redo move
-    case 49: return {{.887f, .22f}};          // Nodes
-    case 52: return {{.18f, .145f}};          // Follow the shared selection
-    case 55: return {{.18f, .318f}};          // Group selected
-    case 58: return {{.308f, .22f}};          // Functions
-    case 61: return {{.26f, .55f}};           // Save
+    case 36: return {{.26f, .78f}};           // Move the isolated Panel B
+    case 39: return {{.18f, .145f}};          // Follow the shared selection
+    case 42: return {{.26f, .78f}};           // A batch move is unavailable during isolation
+    case 45: return {{.503f, .22f}};          // Selection
+    case 48: case 49: return {{.645f, .075f}}; // End isolation
+    case 52: return {{.692f, .22f}};          // History
+    case 55: return {{.18f, .525f}};          // Undo move
+    case 58: return {{.82f, .525f}};          // Redo move
+    case 61: return {{.887f, .22f}};          // Nodes
+    case 65: return {{.18f, .318f}};          // Group selected
+    case 68: return {{.308f, .22f}};          // Functions
+    case 73: return {{.26f, .55f}};           // Save
     default: return {};
     }
   }
@@ -1516,8 +1520,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86
       : selection_drawer_fixture()
       ? frame == 6 || frame == 11 || frame == 13 || frame == 18 || frame == 22 || frame == 25 ||
-        frame == 29 || frame == 34 || frame == 38 || frame == 41 || frame == 45 ||
-        frame == 48 || frame == 51 || frame == 54 || frame == 57 || frame == 60 || frame == 66
+        frame == 29 || frame == 32 || frame == 34 || frame == 38 || frame == 40 || frame == 44 ||
+        frame == 47 || frame == 51 || frame == 54 || frame == 57 || frame == 60 || frame == 62 ||
+        frame == 66 || frame == 69
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 37 || frame == 41 || frame == 51 || frame == 55 || frame == 58 ||
@@ -1645,7 +1650,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 40 || frame == 43)) ||
         (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
-        (selection_drawer_fixture() && (frame == 18 || frame == 25 || frame == 29 || frame == 38)) ||
+        (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
@@ -2392,7 +2397,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
-        (selection_drawer_fixture() && (frame == 17 || frame == 27)) ||
+        (selection_drawer_fixture() && (frame == 17 || frame == 27 || frame == 31 || frame == 49)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||

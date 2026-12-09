@@ -4842,6 +4842,15 @@ visible, Clear selection and ghosting work without leaving the tray. The
 floating hierarchy shares selection and expansion with the controller tray.
 [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json)
 
+**Isolate active** in the mounted Selection tray uses the native held-object
+permissions to keep just the active mesh editable. Other visible meshes
+remain partially transparent, including the rest of a multi-selection.
+Isolation exits direct selection to prepare for editing, and **End isolation**
+restores editing based on the current selection and ghosting setting. Both
+use trigger-release confirmation against the same target and authority.
+Isolation starts on a visible, unlocked, editable mesh and changes editing
+permissions for the duration of the hold. [Mounted isolation evidence](validation/spatial-selection-isolation-20261209.json)
+
 A confirmed Selection row opens the matching object or group when the user
 switches to Nodes. The graph shows the card's page and keeps the existing
 viewport selection. Locked references open in inspection mode. A newer

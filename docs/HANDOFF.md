@@ -45,6 +45,16 @@ Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json) · [Mounted selection evidence](validation/spatial-selection-drawer-20261209.json) · [Selection to Nodes evidence](validation/spatial-selection-node-handoff-20261209.json)
 
+**Selection → Isolate active** holds the active editable mesh and exits
+direct selection so it is ready for editing. Other visible meshes stay
+ghosted and read-only, including other members of the selection. The tray
+marks the held mesh **Isolated**. Press and release over **End isolation** to
+return to selection-based editing and the existing ghosting preference.
+Isolation changes editing permissions for the duration of the hold.
+Releasing away, losing tracking or changing the scene authority cancels a
+pending choice. Choosing a different selection releases the held mesh.
+[Mounted isolation evidence](validation/spatial-selection-isolation-20261209.json)
+
 Closing a tray to edit keeps its browsing location for the next open on
 either controller. Nodes remembers the focused branch, page and transform
 mode. Selection keeps its page and multi-select preference. History follows

@@ -51,10 +51,10 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches else 72 if (
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer else 72 if (
     paint_tools or polygon_tools or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as or selection_drawer
+    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -236,7 +236,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                 old_world = (old_world[0] + .05, old_world[1], old_world[2])
             new_world = tuple(a + b for a, b in zip(grouped['translation'], group['translation'], strict=True))
             assert all(abs(a - b) < 1e-5 for a, b in zip(old_world, new_world, strict=True)), (
-                grouped['name'], old_world, new_world)
+                'Only the isolated panel should move before grouping', grouped['name'], old_world, new_world)
     elif node_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -580,7 +580,7 @@ samples = {
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 60, 66),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
-    'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 34, 38, 41, 45, 48, 51, 54, 57, 60),
+    'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
@@ -669,10 +669,22 @@ for eye in ('0', '1'):
         assert images['52'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
         assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
     elif selection_drawer:
-        frames_to_compare = (6, 11, 13, 18, 22, 25, 29, 34, 38, 41, 45, 54, 57, 60)
+        frames_to_compare = [frame for frame in samples if frame not in (44, 60)]
         images = state['workspace_images']
-        assert images['41'][eye]['hash'] == images['48'][eye]['hash'] != images['45'][eye]['hash']
-        assert images['38'][eye]['hash'] == images['51'][eye]['hash']
+        assert images['29'][eye]['hash'] != images['32'][eye]['hash'], 'Isolate must change the mounted selection view'
+        assert images['47'][eye]['hash'] != images['51'][eye]['hash'], 'End isolation must update the panel'
+        assert images['54'][eye]['hash'] == images['60'][eye]['hash'] != images['57'][eye]['hash']
+
+        def panel_a_brightness(frame):
+            header, size, maximum, rgb = (output / f'runtime.json.tools-{frame}-{eye}.ppm').read_bytes().split(b'\n', 3)
+            assert header == b'P6' and maximum == b'255'
+            width, height = map(int, size.split())
+            # Panel A stays to the left of the mounted tray in both eyes.
+            offset = 3 * (int(height * .53) * width + int(width * .31))
+            return sum(rgb[offset:offset + 3])
+
+        solid, ghost, still_ghost, restored = map(panel_a_brightness, (29, 32, 47, 51))
+        assert 0 < ghost == still_ghost < solid == restored, (eye, solid, ghost, still_ghost, restored)
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f481b6ab44f8ea4a8bc9d9db79349bdf56bc392b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-selection-drawer",
+    "device": "Intel Arc A770",
+    "checks": 29,
+    "coverage": "Cancel an isolation gesture on off-target release, aim loss or a change in selection authority. Confirm isolation with a multi-selection and direct selection enabled. Verify held-object permissions, partial transparency for a selected reference and the prior visibility of a hidden object. End isolation and recover the shared selection and authoring permissions. A locked active mesh disables isolation.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 29,
+      "instrumented_sources": [
+        "src/document-workspace.cpp",
+        "src/document-transaction.cpp",
+        "src/object-selection.cpp",
+        "tests/object-selection.cpp"
+      ]
+    }
+  },
+  "openxr": {
+    "test": "spatial-selection-drawer-openxr",
+    "runtime": "Synthetic controllers and stereo rendering through the OpenXR loader on both GPUs",
+    "physical_headset": false,
+    "runs": [
+      {
+        "gl_renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "frames_ended": 84,
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "image_waits": 142,
+        "releases": 142
+      },
+      {
+        "gl_renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "frames_ended": 84,
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "image_waits": 142,
+        "releases": 142
+      }
+    ],
+    "coverage": "Select two meshes across hierarchy pages. Isolate the active mesh and verify the accompanying ghost in both eyes. Move the held mesh, attempt a batch move during isolation and end isolation. Compare the restored opacity and verify Undo, Redo, grouping, and native Save with exactly one mesh moved.",
+    "cross_device_saved_project_sha256": "56dad60c9480687c1a914724e6a4f7476e1f34adf7f6a148b9adcc6bd5316b43",
+    "baseline_countercheck": "With the preceding application on UHD 770, the same controller sequence moves both panels before grouping. The inactive panel differs from the original by 5 cm along X and exact Save verification fails."
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 58,
+    "passed": 58,
+    "synthetic_openxr_passed": 14,
+    "scope": "Mounted selection, workspace, nodes, history, layer and texture-set trays, topology and tool trays, and native document transactions."
+  },
+  "remaining": [
+    "Physical headset reach and usability for mounted isolation and the complete controller workflow"
+  ]
+}

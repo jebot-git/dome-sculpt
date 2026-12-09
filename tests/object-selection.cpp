@@ -3313,12 +3313,43 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  click(item({second, false}), 0);
  check(selected() == std::vector<uint64_t>{first, reserve, second} && doc.frame().state->active_object == second,
        "The tray hand can add another row without losing membership across pages");
+ const auto selected_set = selected();
+ const auto project_before_isolation = doc.copy_scene().encode();
+ const auto isolation = selection_control(SelectIsolate);
+ aim(isolation); input.send(); pointer.trigger = 1; input.send();
+ check(!view().selection_tray.isolated, "Pressing Isolate leaves editing authority unchanged until release");
+ aim(item({second, false})); pointer.trigger = 0; input.send();
+ check(!view().selection_tray.isolated, "Releasing away leaves isolation off");
+ aim(isolation); input.send(); pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send(); pointer.trigger = 0; input.send();
+ pointer.aimValid = true; input.send();
+ check(!view().selection_tray.isolated, "Tracking loss cancels a held isolation choice");
+ aim(isolation); input.send(); pointer.trigger = 1; input.send();
+ doc.select_objects(std::array{second, first}, ObjectSelection::Replace);
+ pointer.trigger = 0; input.send();
+ check(!view().selection_tray.isolated && doc.frame().state->active_object == first,
+       "A stale isolation gesture cannot lock the newer active mesh");
+ doc.select_objects(selected_set, ObjectSelection::Replace);
+ doc.configure_selection(true);
+ click(isolation);
+ check(view().selection_tray.isolated == second && doc.frame().state->held_object == second &&
+       !doc.frame().state->selection_mode && selected() == selected_set,
+       "Isolate keeps the selection and hands control from direct selection to editing the active mesh");
+ check(doc.object_editable(second) && !doc.object_editable(first) && !info(doc, second).ghost &&
+       info(doc, first).ghost && info(doc, first).visible && !info(doc, reserve).visible,
+       "Only the isolated mesh is editable and other visible meshes remain ghosted");
+ click(isolation);
+ check(!view().selection_tray.isolated && !doc.frame().state->held_object && doc.object_editable(first) &&
+       !info(doc, first).ghost && selected() == selected_set && doc.copy_scene().encode() == project_before_isolation &&
+       !doc.frame().state->can_undo, "Ending isolation restores selection-based editing without a scene edit");
+ doc.show_object_hierarchy(false);
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{second, false} && view().graph.page == 1 &&
        selected() == std::vector<uint64_t>{first, reserve, second},
        "The second-page mesh opens on its graph page and keeps the full viewport selection");
  click(tab(size_t(Page::Selection)));
  click(item({reference, false}));
+ check(!view().selection_tray.can_toggle_isolation, "A locked active mesh cannot start isolation");
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{reference, false} && !view().graph.editable,
        "The locked reference opens on its read-only card");

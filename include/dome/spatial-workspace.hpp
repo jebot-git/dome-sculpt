@@ -500,7 +500,8 @@ struct SelectionTray {
   std::optional<SelectionPress> press;
   std::optional<NodeTarget> node_target;
   size_t count = 0, page = 0, pages = 1;
-  bool multi = false, can_select_visible = false, can_clear = false;
+  uint64_t isolated = 0;
+  bool multi = false, can_select_visible = false, can_clear = false, can_toggle_isolation = false;
 };
 
 struct BrushSlider {
@@ -606,9 +607,10 @@ inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
-enum SelectionControl { SelectDirect, SelectGhost, SelectFloating, SelectMulti, SelectVisible, SelectClear,
+enum SelectionControl { SelectDirect, SelectGhost, SelectFloating, SelectMulti, SelectVisible, SelectClear, SelectIsolate,
                         selection_control_count };
 inline constexpr Tile selection_control(size_t i) {
+  if (i == SelectIsolate) return {.49f, .03f, .31f, .09f};
   return {.03f + float(i % 3) * .32f, .298f + float(i / 3) * .079f, .30f, .068f};
 }
 inline constexpr Tile selection_disclosure_tile(size_t i) {
@@ -1365,7 +1367,8 @@ inline int hit(const View &view, float u, float v) {
   if (page == Page::Selection) {
     const auto &tray = view.selection_tray;
     for (int i = 0; i < selection_control_count; ++i) {
-      if ((i == SelectVisible && !tray.can_select_visible) || (i == SelectClear && !tray.can_clear)) continue;
+      if ((i == SelectVisible && !tray.can_select_visible) || (i == SelectClear && !tray.can_clear) ||
+          (i == SelectIsolate && !tray.can_toggle_isolation)) continue;
       if (selection_control(i).contains(u, v)) return first_slot + i;
     }
     for (size_t i = 0; i < tray.count; ++i) {
