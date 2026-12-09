@@ -325,6 +325,8 @@ void SpatialPalette::raster(const EditorState &s) {
            object_nodes_page(view.page) && view.object_nodes.busy);
     if (tools_layers)
       tile(layer_brush_tile, "Layers", hovered(tools_layers_hit), view.sculpt_stroke || view.contact_paint_pointer);
+    if (view.page == Page::Tools && view.tools_materials)
+      tile(tools_materials_tab, "Materials", hovered(tools_materials_hit), view.contact_paint_pointer.has_value());
     if (layer_brush)
       tile(layer_brush_tile, paint_field ? "Paint field" : view.object_nodes.paint ? "Paint layer" :
            s.sculpt_settings.mask_edit ? "Edit mask" : "Sculpt layer",
@@ -2104,7 +2106,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             std::to_string(s.can_cancel_asset) + ":" + std::to_string(s.can_save_after_asset) + ":" + s.message;
       signature += ":paint-tray:" + std::to_string(view.paint_available) + std::to_string(view.paint_target.has_value()) +
           std::to_string(view.paint_save_available) + std::to_string(view.contact_paint_pointer.has_value()) +
-          std::to_string(view.contact_paint_finishing);
+          std::to_string(view.contact_paint_finishing) + std::to_string(view.tools_materials);
       const auto &weights = view.weight_paint;
       signature += ":weight-tray:" + std::to_string(weights.available) + std::to_string(weights.object.has_value()) +
           std::to_string(weights.pointer.has_value()) + std::to_string(weights.finishing) +

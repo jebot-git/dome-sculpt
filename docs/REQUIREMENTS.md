@@ -46,10 +46,11 @@ brush.
 [Nodes to sculpt evidence](validation/spatial-node-sculpt-20261210.json)
 Mounted **Paint** in Nodes opens Tools on the focused mesh's active material
 field and visible paint layer while preserving the native multi-selection.
-**Paint field** in Materials uses the committed field and its active layer.
-Tools names the object, field and layer. Changing the active object disarms
+**Materials** in Tools opens the active field's graph. **Paint field**
+returns to Tools on the committed field and its active layer. Tools names
+the object, field and layer. Changing the active object or field disarms
 the previous brush.
-[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json)
+[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json) · [Mounted Materials round trip](validation/spatial-material-paint-return-20261210.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

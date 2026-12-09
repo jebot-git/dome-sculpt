@@ -236,6 +236,7 @@ void Document::update_spatial_tools_locked() {
   view.sculpt_save_available = view.sculpt_target && !mask_busy && !view.sculpt_stroke && command_enabled_locked(Command::Save);
   view.tools_layers = view.draft.kind == Draft::None && !state_.asset_busy && !state_.selection_mode &&
       !weights.enabled && !state_.shape_sculpt && !state_.texture_face_select;
+  view.tools_materials = view.tools_layers && object.mesh_active && object.painted;
   const bool texture_tools = view.projection.available && !state_.selection_mode;
   if (!texture_tools) view.paint_target.reset();
   view.paint_available = texture_tools && !state_.asset_busy && mounted_paint_field_editable_locked(object);
@@ -2165,6 +2166,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool weight_tools = view->page == Page::Tools && view->weight_paint.object && view->weight_paint.available;
   const bool shape_tools = view->page == Page::Tools && view->shape_brush.object && view->shape_brush.available;
   const bool texture_tools = view->page == Page::Tools && view->paint_target;
+  const auto arm_paint = [&] {
+    const auto &active = scene_.active();
+    view->paint_target = PaintBrushTarget{active.id, active.texture_sets ? active.texture_sets->active() : 0};
+  };
   const bool paint_tools = (texture_tools && view->paint_available) ||
       (view->page == Page::Projection && view->projection.paint);
   const auto tracked_aim = [&](size_t i) {
@@ -3002,7 +3007,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       else select_object_locked(target);
     }
     view->page = Page::Tools;
-    if (action == node_paint_hit) view->paint_target = target;
+    if (action == node_paint_hit) arm_paint();
     else view->sculpt_target = target;
     input_.cancel();
     state_.workspace_release = true;
@@ -3011,21 +3016,21 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (action == sculpt_mask_save_work_hit && state_.can_save_after_asset) file_locked(false);
   } else if (action == paint_with_tray_hit) {
     if (view->paint_target) view->paint_target.reset();
-    else view->paint_target = scene_.active().id;
+    else arm_paint();
   } else if (view->page == Page::Tools && view->paint_save_available && action == contact_paint_save_hit) {
     file_locked(false);
   } else if (view->page == Page::Tools && view->sculpt_save_available && action == sculpt_tray_save_hit) {
     file_locked(false);
-  } else if (view->page == Page::Tools && view->tools_layers && action == tools_layers_hit) {
+  } else if (action == tools_layers_hit || action == tools_materials_hit) {
     const auto object = scene_.active().id;
     if (view->graph.selected != NodeKey{object, false}) focus_spatial_graph_node_locked({object, false});
     view->object_nodes = {};
     view->object_nodes.object = object;
-    view->page = Page::Layers;
+    view->page = action == tools_materials_hit ? Page::Materials : Page::Layers;
   } else if (action == layer_brush_hit) {
     if (view->page == Page::Materials) state_.workspace_release = true;
     view->page = Page::Tools;
-    if (view->object_nodes.paint) view->paint_target = scene_.active().id;
+    if (view->object_nodes.paint) arm_paint();
     else view->sculpt_target = scene_.active().id;
     input_.cancel();
   } else if (view->page == Page::Tools && action == shape_brush_toggle_hit) {

@@ -263,6 +263,11 @@ struct ProjectionPaintTarget {
   uint64_t generation, object, authority, layer;
   uint32_t field;
 };
+struct PaintBrushTarget {
+  uint64_t object;
+  uint32_t field;
+  bool operator==(const PaintBrushTarget &) const = default;
+};
 struct ProjectionTray {
   bool available = false, browser = false;
   uint64_t request = 0;
@@ -618,13 +623,13 @@ struct View {
   std::optional<uint64_t> sculpt_target;
   std::weak_ptr<const AssetWork> sculpt_mask_work;
   bool sculpt_mask_busy = false;
-  bool tools_layers = false;
+  bool tools_layers = false, tools_materials = false;
   struct SculptStroke {
     size_t pointer;
     uint64_t generation, object, edit_authority;
   };
   std::optional<SculptStroke> sculpt_stroke;
-  std::optional<uint64_t> paint_target;
+  std::optional<PaintBrushTarget> paint_target;
   std::weak_ptr<const AssetWork> paint_layer_work;
   std::optional<size_t> contact_paint_pointer;
   bool paint_available = false, paint_save_available = false, contact_paint_finishing = false;
@@ -700,6 +705,7 @@ inline constexpr Tile shapes_tab{.248f, .03f, .207f, .09f};
 inline constexpr Tile joints_tab{.025f, .03f, .20f, .09f};
 inline constexpr Tile layer_brush_tile = joints_tab;
 inline constexpr Tile node_sculpt_tile = joints_tab;
+inline constexpr Tile tools_materials_tab = shapes_tab;
 inline constexpr Tile materials_tab{.461f, .03f, .147f, .09f};
 inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr Tile paint_with_tray_tile{.03f, .887f, .30f, .079f};
@@ -790,7 +796,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      sculpt_mask_save_work_hit = sculpt_mask_cancel_work_hit + 1,
                      node_sculpt_hit = sculpt_mask_save_work_hit + 1,
                      node_paint_hit = node_sculpt_hit + 1,
-                     first_slot = node_paint_hit + 1;
+                     tools_materials_hit = node_paint_hit + 1,
+                     first_slot = tools_materials_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -1266,6 +1273,7 @@ inline int hit(const View &view, float u, float v) {
     if ((view.paint_available || view.paint_target) && paint_with_tray_tile.contains(u, v)) return paint_with_tray_hit;
     if (view.paint_save_available && paint_tray_save_tile.contains(u, v)) return contact_paint_save_hit;
     if (view.tools_layers && !view.sculpt_stroke && layer_brush_tile.contains(u, v)) return tools_layers_hit;
+    if (view.tools_materials && tools_materials_tab.contains(u, v)) return tools_materials_hit;
     if (view.sculpt_save_available && paint_tray_save_tile.contains(u, v)) return sculpt_tray_save_hit;
   }
   if ((page == Page::Layers || page == Page::Materials) &&

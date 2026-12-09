@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-10",
+  "baseline": "e673e98034ed160247d3015115104f8f507ed195",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "cf64f0bd17c802fa695f301777f15696c5560c66efdd23728aaa5688381fd1c9",
+  "synthetic_runtime_sha256": "7bc08b175ab249ab27fec6878d5cf19e2d4e25edbdc49f818775b0e9cc6247e9",
+  "arc_a770_release": {
+    "selected_ctest_passed": 61,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "texture-paint-mounted-controller_checks_passed": 83,
+    "coverage": "Tools opens Materials directly on the committed field. A committed switch to another field on the same object disarms the brush. Pressing off the tray leaves the unarmed field exact. Switching back does not rearm the brush. Paint field arms the selected field and active layer. A finishing stroke keeps its field, blocks material navigation, and saves in queue order."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": 83,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/projection-controller.cpp"],
+    "executable_sha256": "f462811a373dfc2a2f24d23709498286ab3a4882fb369d23d2f0b198cb6d8014",
+    "leak_suppression": "Limited to the Intel Level Zero adapter."
+  },
+  "supplemental_uhd_770": {
+    "selected_ctest_passed": 8,
+    "hardware_rendered_synthetic_openxr_cases": 4,
+    "coverage": "Projection, mounted projection paint, and texture-set tray navigation."
+  },
+  "openxr": {
+    "test": "spatial-paint-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 89,
+      "stereo_submissions": 76,
+      "balanced_image_cycles": 152
+    },
+    "arc_a770": {
+      "frames": 89,
+      "stereo_submissions": 76,
+      "balanced_image_cycles": 152
+    },
+    "coverage": "Both eye images show the active Materials card reached directly from Tools and the armed brush after choosing Paint field. The metallic stroke still preserves the base paint layer and the other scene object and saves the accepted result.",
+    "saved_sha256": "24d290674b5d722ae3d8f2901a6e1bd038e92f2dbfe5fa90b7ffa075dac420ab",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive from the previous successful paint replay.",
+    "baseline_countercheck": "The previous application completed the same 89 frames. Neither eye showed the active Materials card or the armed Tools brush at the round trip, and the synthetic input never wrote the test project."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}

@@ -41,10 +41,11 @@ current layer and check the target name in Tools before the next stroke.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and
-layer named in Tools. On a mesh with multiple fields, select one from
-Materials and use **Paint field** once the selection finishes. Check the
-field named in Tools. Select a named layer from Tools, use **Paint layer**
-to return, change channels, complete a stroke and use Save on the same tray.
+layer named in Tools. Open **Materials** directly from Tools. On a mesh with
+multiple fields, select a different field and check that Tools disarms the
+brush. Use **Paint field** once the selection finishes and check the new
+target in Tools. Select a named layer from Tools, use **Paint layer** to
+return, change channels, complete a stroke and use Save on the same tray.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,

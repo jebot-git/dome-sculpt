@@ -144,15 +144,17 @@ the worker finishes. The stroke appears in History as one paint edit.
 
 Choose **Paint** on an eligible mesh in **Nodes** to open Tools with that
 mesh's active material field and visible layer armed. Other selected
-objects remain selected. In **Materials**, choose a field, wait for the
-selection to finish, then choose **Paint field** to open that field's active
-layer. Tools names the paint target. Both hands release before the next
-stroke. Changing the active object disarms the previous brush, including
-when the active tab is Nodes or Materials.
+objects remain selected. **Materials** in Tools opens the graph at the
+active field. Choose a field, wait for the selection to finish, then choose
+**Paint field** to return to Tools on that field's active layer. Tools names
+the paint target. Both hands release before the next stroke. Changing the
+active object or field disarms the previous brush. Returning to a previous
+field still requires arming the brush.
 The oneAPI Release run passed 61 checks on Arc A770, including 30
-hardware-rendered synthetic OpenXR cases. The paint replay saved identical
-archives on Arc and UHD 770.
-[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json)
+hardware-rendered synthetic OpenXR cases. Eight additional projection and
+texture-set checks passed on UHD 770. The Materials round trip and paint
+replay saved identical archives on Arc and UHD 770.
+[Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json) · [Mounted Materials round trip](validation/spatial-material-paint-return-20261210.json)
 
 **Tools → Layers** shows the current object's named layers. On a painted
 mesh it opens the layer stack for the active material field. Choose a layer
