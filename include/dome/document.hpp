@@ -79,6 +79,7 @@ struct AssetWork {
   std::atomic<float> progress{0};
   bool held_weight=false; // Immutable job kind; set before queue publication.
   bool accepted_scene=false; // Scene result can be captured by a following Save.
+  bool cancellable=true;
   spatial_workspace::Edit scene_edit = spatial_workspace::Edit::None;
   std::atomic_bool save_requested{false};
   std::atomic<uint32_t> morph_target{UINT32_MAX};
@@ -988,6 +989,7 @@ private:
     std::shared_ptr<ProjectionLoad> projection_load;
     std::shared_ptr<const detail::TextureSetStrokeLease> texture_set_source;
     std::optional<SceneFileIdentity> selected_project{};
+    std::optional<SceneDirectoryIdentity> new_project_directory{};
   };
   // One running job plus the bounded eight-entry ordered file queue.
   // Protected by model_mutex_; explicit Cancel owns the phase transition.
@@ -1081,6 +1083,8 @@ private:
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
   void open_spatial_project_locked(const spatial_workspace::FilePress &);
+  void edit_spatial_project_name_locked(int key);
+  void save_spatial_project_locked(const spatial_workspace::FilePress &);
   void update_spatial_recovery_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();

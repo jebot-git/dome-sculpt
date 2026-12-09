@@ -1668,6 +1668,9 @@ if(BUILD_TESTING)
       add_test(NAME spatial-project-tray COMMAND dome-sculpt-document-recovery-test
         ${CMAKE_CURRENT_BINARY_DIR}/spatial-project-tray --projects)
       set_tests_properties(spatial-project-tray PROPERTIES TIMEOUT 120)
+      add_test(NAME spatial-project-save-as COMMAND dome-sculpt-document-recovery-test
+        ${CMAKE_CURRENT_BINARY_DIR}/spatial-project-save-as --save-as)
+      set_tests_properties(spatial-project-save-as PROPERTIES TIMEOUT 120)
       add_test(NAME spatial-new-project COMMAND dome-sculpt-document-recovery-test
         ${CMAKE_CURRENT_BINARY_DIR}/spatial-new-project --new-project)
       set_tests_properties(spatial-new-project PROPERTIES TIMEOUT 120)
@@ -2727,6 +2730,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-document-recovery-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-project-tray-xr project-tray)
   set_tests_properties(spatial-project-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-project-save-as-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-document-recovery-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-project-save-as-xr project-save-as)
+  set_tests_properties(spatial-project-save-as-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

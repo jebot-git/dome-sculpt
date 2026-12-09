@@ -87,11 +87,13 @@ public:
 };
 } // namespace
 
-detail::NativeSceneWriteResult detail::write_native_scene(
-    const Scene &scene,const std::filesystem::path &path,size_t limit,bool checksum) {
+namespace {
+detail::NativeSceneWriteResult write_scene(
+    const Scene &scene, const std::filesystem::path &path, size_t limit, bool checksum,
+    const AtomicWriteOptions &options) {
   const auto encoded=scene.encode();
-  NativeSceneWriteResult result;
-  atomic_write_generated(path,{},[&](const auto &write) {
+  detail::NativeSceneWriteResult result;
+  detail::atomic_write_generated(path,options,[&](const auto &write) {
     SceneOutputBuffer buffer(write,limit,checksum);
     std::ostream output(&buffer);
     output.exceptions(std::ios::badbit|std::ios::failbit);
@@ -100,6 +102,40 @@ detail::NativeSceneWriteResult detail::write_native_scene(
     result=buffer.result();
   });
   return result;
+}
+SceneDirectoryIdentity directory_identity(const struct stat &metadata) {
+  if (!S_ISDIR(metadata.st_mode)) throw std::runtime_error("Choose a project folder");
+  return {uint64_t(metadata.st_dev), uint64_t(metadata.st_ino)};
+}
+} // namespace
+
+detail::NativeSceneWriteResult detail::write_native_scene(
+    const Scene &scene,const std::filesystem::path &path,size_t limit,bool checksum) {
+  return write_scene(scene, path, limit, checksum, {});
+}
+
+SceneDirectoryIdentity scene_directory_identity(const std::filesystem::path &path) {
+  struct stat metadata{};
+  if (::lstat(path.c_str(), &metadata)) throw std::runtime_error("Cannot inspect the project folder");
+  return directory_identity(metadata);
+}
+
+void save_new_scene_file(const Scene &scene, const std::filesystem::path &path, SceneDirectoryIdentity expected) {
+  const auto parent = path.parent_path();
+  struct Folder {
+    int fd;
+    ~Folder() { if (fd >= 0) close(fd); }
+  } folder{open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)};
+  struct stat metadata{};
+  if (folder.fd < 0 || fstat(folder.fd, &metadata) || directory_identity(metadata) != expected)
+    throw std::runtime_error("Project folder changed. Refresh the folder and try again.");
+  const auto verify = [&] {
+    if (scene_directory_identity(parent) != expected)
+      throw std::runtime_error("Project folder changed. Refresh the folder and try again.");
+  };
+  (void)write_scene(scene, path, detail::maximum_native_scene_bytes, false,
+                    {.before_commit = verify, .create_in_directory = folder.fd});
+  verify();
 }
 
 void Scene::save(const std::filesystem::path &path) const {

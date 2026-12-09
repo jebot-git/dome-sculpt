@@ -12,8 +12,14 @@ struct SceneFileIdentity {
   int64_t modified_seconds, modified_nanoseconds, changed_seconds, changed_nanoseconds;
   bool operator==(const SceneFileIdentity &) const = default;
 };
+struct SceneDirectoryIdentity {
+  uint64_t device, inode;
+  bool operator==(const SceneDirectoryIdentity &) const = default;
+};
 // Metadata probed on the file worker, without reading the scene.
 SceneFileIdentity scene_file_identity(const std::filesystem::path &);
+SceneDirectoryIdentity scene_directory_identity(const std::filesystem::path &);
+void save_new_scene_file(const Scene &, const std::filesystem::path &, SceneDirectoryIdentity);
 // Worker-only bounded project loading. Authenticated interchange containers
 // restore their exact native Scene, rather than becoming another raw source.
 // A package is an unsaved project: its input path must not become the target

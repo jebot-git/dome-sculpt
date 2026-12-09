@@ -355,8 +355,16 @@ struct FileControl {
   std::string label;
   bool enabled = false;
 };
+struct ProjectSaveDraft {
+  std::array<uint64_t, 4> source;
+  uint64_t request;
+  size_t pointer;
+  detail::SpatialText name;
+  std::string destination, error;
+};
 struct FilesTray {
   static constexpr size_t new_project_slot = 3;
+  static constexpr size_t save_as_slot = 4;
   FileMode mode = FileMode::Import;
   Page back = Page::Functions;
   uint64_t request = 0;
@@ -364,12 +372,14 @@ struct FilesTray {
   bool available = false, scanning = false, importing = false, rebase = false, can_recover = false;
   bool exporting = false, can_cancel_export = false, can_apply = false;
   bool can_review_open = false, can_save_before_open = false, creating_project = false;
+  bool saving_project = false;
   std::string folder, selection, destination, status, error, apply, save_path;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::array<FileControl, 8> controls{};
   std::optional<FilePress> press;
   std::optional<FilePress> open_review;
   std::optional<FilePress> new_review;
+  std::optional<ProjectSaveDraft> save_as;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
 };
@@ -585,6 +595,9 @@ inline bool object_nodes_page(Page page) {
   return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
 }
 inline const detail::SpatialText *workspace_keyboard(const View &view) {
+  if (view.page == Page::Files && !view.files.importing && view.files.save_as &&
+      view.files.save_as->destination.empty())
+    return &view.files.save_as->name;
   if (view.page == Page::NodeActions && view.node_actions.rename) return &*view.node_actions.rename;
   if (object_nodes_page(view.page) && view.object_nodes.rename) return &view.object_nodes.rename->text;
   return nullptr;
@@ -771,7 +784,7 @@ inline constexpr int files_import_hit = first_slot + 8, files_export_hit = files
                      files_cancel_work_hit = files_next_hit + 1, files_save_hit = files_cancel_work_hit + 1,
                      files_projects_hit = files_save_hit + 1, files_confirm_open_hit = files_projects_hit + 1,
                      files_new_sphere_hit = files_confirm_open_hit + 1, files_new_empty_hit = files_new_sphere_hit + 1,
-                     files_first_row = files_new_empty_hit + 1;
+                     files_confirm_save_hit = files_new_empty_hit + 1, files_first_row = files_confirm_save_hit + 1;
 inline constexpr Tile files_new_sphere_tile{.03f, .47f, .46f, .1f};
 inline constexpr Tile files_new_empty_tile{.51f, .47f, .46f, .1f};
 inline constexpr Tile recovery_refresh_tile{.03f, .737f, .29f, .093f};
@@ -1064,8 +1077,14 @@ inline int hit(const View &view, float u, float v) {
   if (page == Page::Files) {
     const auto &files = view.files;
     if (files.importing) {
+      if (files.saving_project) return -1;
       if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
       if (files.mode != FileMode::Projects && asset_tray_save_tile.contains(u, v)) return files_save_hit;
+      return -1;
+    }
+    if (files.save_as) {
+      if (asset_tray_cancel_tile.contains(u, v)) return files_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return files_confirm_save_hit;
       return -1;
     }
     if (files.open_review) {

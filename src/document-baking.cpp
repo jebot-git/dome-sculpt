@@ -14,13 +14,13 @@ AssetStatus Document::asset_status() const {
   auto work=asset_work_.load();
   if(!work)return {};
   bool cancelling=work->cancelled.load();
-  return {!cancelling,cancelling,work->progress.load()};
+  return {work->cancellable && !cancelling,cancelling,work->progress.load()};
 }
 void Document::cancel_asset_work_locked(){
   if(projection_load_&&!projection_load_->done.load()){
     projection_load_->cancelled=true;state_.message="Cancelling image load...";
   }
-  if(auto work=asset_work_.load();work && state_.asset_busy){
+  if(auto work=asset_work_.load();work && work->cancellable && state_.asset_busy){
     work->cancelled.store(true);state_.message="Cancelling background work...";
     // Accepted retopology may await its independent input-worker result.
     // Handshake with its predicate mutex instead of introducing timed polling.

@@ -163,9 +163,11 @@ void SpatialPalette::raster(const EditorState &s) {
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
     if (const auto *entry = workspace_keyboard(view)) {
       const auto title = view.page == Page::NodeActions ? (view.node_actions.target.group ? "Rename group" : "Rename object") :
+          view.page == Page::Files ? "Save new project" :
           view.page == Page::Materials ? "Rename material field" : view.page == Page::Shapes ? "Rename shape key" :
           view.object_nodes.paint ? "Rename paint layer" : "Rename sculpt layer";
-      const auto &error = view.page == Page::NodeActions ? view.node_actions.error : view.object_nodes.edit_error;
+      const auto &error = view.page == Page::NodeActions ? view.node_actions.error :
+          view.page == Page::Files ? view.files.save_as->error : view.object_nodes.edit_error;
       keyboard(*entry, title, error, false, [&](int key) { return hovered(workspace_key_first + key); });
       tile(close_tab, "Close", hovered(close_hit));
       return;
@@ -226,7 +228,8 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
     if (!joint_switch && (view.page != Page::Files ||
-        (!view.files.open_review && !view.files.new_review && (!view.files.can_recover || view.files.importing))))
+        (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
+         (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
@@ -527,12 +530,27 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto &files = view.files;
       const bool projects = files.mode == FileMode::Projects;
       if (files.importing) {
+        if (files.saving_project) {
+          text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
+          return;
+        }
         if (!files.creating_project) text(320*unit_, 100*unit_, files.selection, fg, 570*unit_);
         if (projects) {
           text(320*unit_, 287*unit_, s.message, fg, 574*unit_);
           tile(asset_tray_cancel_tile, files.creating_project ? "Cancel creation" : "Cancel open",
                hovered(files_cancel_work_hit), !s.can_cancel_asset);
         } else asset_progress(files_cancel_work_hit, files_save_hit);
+        return;
+      }
+      if (files.save_as) {
+        text(320*unit_, 61*unit_, "Save new project", fg);
+        const auto &destination = files.save_as->destination;
+        text(320*unit_, 250*unit_, destination.substr(destination.find_last_of('/') + 1), fg, 574*unit_);
+        text(320*unit_, 303*unit_, files.folder, fg, 574*unit_);
+        if (!files.error.empty()) text(320*unit_, 437*unit_, files.error, fg, 574*unit_);
+        tile(asset_tray_cancel_tile, "Edit name", true);
+        tile(asset_tray_save_tile, "Save project", hovered(files_confirm_save_hit) ||
+             (files.press && files.press->hit == files_confirm_save_hit));
         return;
       }
       if (files.open_review) {

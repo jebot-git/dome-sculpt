@@ -27,6 +27,7 @@ ImportView scan_directory(const std::filesystem::path &path, const std::function
                           BrowserFilter filter) {
   auto stop=[&]{if(cancelled&&cancelled())throw std::runtime_error("Folder scan cancelled");};
   stop();ImportView result;result.directory=std::filesystem::canonical(path);result.filter=filter;
+  if (filter == BrowserFilter::Projects) result.project_directory = scene_directory_identity(result.directory);
   size_t visits=0,bytes=0,unreadable=0;
   for(const auto &entry:std::filesystem::directory_iterator(result.directory)){
     stop();if(++visits>16384)throw std::length_error("Folder contains too many entries; choose a smaller folder");
@@ -49,6 +50,8 @@ ImportView scan_directory(const std::filesystem::path &path, const std::function
     bytes+=name.size();result.entries.push_back({std::move(name),directory,project});
   }
   if(unreadable)result.error="Skipped "+std::to_string(unreadable)+" unreadable or invalid-name entries";
+  if (result.project_directory && scene_directory_identity(result.directory) != *result.project_directory)
+    throw std::runtime_error("Project folder changed during the scan");
   stop();std::sort(result.entries.begin(),result.entries.end(),[](const auto&a,const auto&b){return a.directory!=b.directory?a.directory>b.directory:a.name<b.name;});
   return result;
 }

@@ -208,6 +208,15 @@ keeps the previous scene while the worker is preparing the starter. Open
 its own native file to the user state directory.
 [Mounted project creation evidence](validation/spatial-new-project-20261209.json)
 
+**Projects → Save as new** saves the current scene to the browsed folder.
+Enter a filename with the mounted Unicode keyboard, choose **Use** to review
+the destination, then press and release over **Save project**. Choose
+**Edit name** to return to the keyboard. The worker verifies the selected
+folder and creates the native file only if the name is free. After success,
+ordinary Save uses the new path and the scene retains its editing history.
+Use **Refresh** to show the new file in the Projects list.
+[Mounted named-save evidence](validation/spatial-project-save-as-20261209.json)
+
 **Functions → Files → Recovery** pages through verified checkpoints. Press
 and release over a card, then choose **Review restore** to confirm the copy.
 The tray offers **Save current project** if it has unsaved edits. A catalog

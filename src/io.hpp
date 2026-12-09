@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <algorithm>
+#include <cerrno>
+#include <cstdio>
 #include <filesystem>
 #include <fcntl.h>
 #include <functional>
@@ -14,6 +16,8 @@ struct AtomicWriteOptions {
   // Called once after the temporary file is durable and before replacement.
   // A caller can atomically claim this commit boundary against cancellation.
   std::function<void()> before_commit;
+  // An open directory handle selects atomic creation of a new filename.
+  int create_in_directory = -1;
 };
 namespace detail {
 template<class Produce>
@@ -30,7 +34,14 @@ void atomic_write_generated(const std::filesystem::path &path,
     int value = -1;
     ~Directory() { if (value >= 0) close(value); }
   } directory;
-  auto name = path.string() + ".tmp-XXXXXX";
+  const bool create = options.create_in_directory >= 0;
+  const auto filename = create ? path.filename() : std::filesystem::path{};
+  if (create) {
+    directory.value = fcntl(options.create_in_directory, F_DUPFD_CLOEXEC, 0);
+    if (directory.value < 0) throw std::runtime_error("Cannot retain the project folder");
+  }
+  auto name = create ? "/proc/self/fd/" + std::to_string(directory.value) + "/.dome-sculpt-XXXXXX"
+                     : path.string() + ".tmp-XXXXXX";
   std::vector<char> temporary(name.begin(), name.end());
   temporary.push_back(0);
   int fd = mkstemp(temporary.data());
@@ -38,6 +49,7 @@ void atomic_write_generated(const std::filesystem::path &path,
     throw std::runtime_error("Cannot create output file");
   try {
     const std::filesystem::path temporary_path(temporary.data());
+    const auto temporary_name = create ? temporary_path.filename() : std::filesystem::path{};
     const auto write_bytes=[&](std::span<const uint8_t> bytes) {
       while(!bytes.empty()) {
         check();
@@ -56,13 +68,17 @@ void atomic_write_generated(const std::filesystem::path &path,
       throw std::runtime_error("Cannot close output file");
     }
     fd = -1;
-    directory.value = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (!create) directory.value = open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory.value < 0)
       throw std::runtime_error("Cannot open output directory for sync");
     check();
     if(options.before_commit)options.before_commit();
-    // Replacement is the commit point. Do not report cancellation after it.
-    std::filesystem::rename(temporary_path, path);
+    if (create) {
+      if (renameat2(directory.value, temporary_name.c_str(), directory.value, filename.c_str(), RENAME_NOREPLACE)) {
+        if (errno == EEXIST) throw std::runtime_error("That project name already exists. Choose a new name.");
+        throw std::runtime_error("Cannot create the named project");
+      }
+    } else std::filesystem::rename(temporary_path, path);
     int synced = fsync(directory.value);
     int closed = close(directory.value);
     directory.value = -1;
@@ -71,7 +87,7 @@ void atomic_write_generated(const std::filesystem::path &path,
   } catch (...) {
     if (fd >= 0)
       close(fd);
-    unlink(temporary.data());
+    if (!create || directory.value >= 0) unlink(temporary.data());
     throw;
   }
 }

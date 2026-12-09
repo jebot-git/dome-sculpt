@@ -32,6 +32,7 @@ struct ImportView {
   bool busy=false;
   BrowserFilter filter = BrowserFilter::Models;
   std::string error;
+  std::optional<SceneDirectoryIdentity> project_directory;
 };
 // Worker-only, one bounded directory, no recursive traversal or model mutation.
 ImportView scan_import_directory(const std::filesystem::path &,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/source-placement.hpp"
+#include "../src/spatial-text-grid.hpp"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -382,6 +383,84 @@ void mounted_projects(const std::filesystem::path &directory) {
         "Subsequent Save uses the adopted path and preserves the previous project");
 }
 
+void mounted_save_as(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto root = std::filesystem::absolute(directory) / new_recovery_id();
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path root;
+    ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+  } cleanup{root};
+  const auto source = root / "source.dsculpt";
+  project_tray_fixtures(source);
+  const auto folder = root / "Projects";
+  const auto destination = folder / "é.dsculpt";
+  const auto original = Scene::load(source).encode();
+  Document doc;
+  doc.open(source);
+  doc.object_properties(doc.copy_scene().active().id, "Unpublished study", true, false, {}, {});
+  const auto pending = doc.copy_scene().encode();
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto files = [&] { return state()->workspace.value().files; };
+  const auto scanned = [&] { wait([&] { return !files().scanning; }); };
+  const auto key = [&](int index) {
+    using namespace detail;
+    hand.click({spatial_text_left + index % spatial_text_columns * spatial_text_cell_w,
+                spatial_text_top + index / spatial_text_columns * spatial_text_cell_h,
+                spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
+  };
+  const auto begin = [&] { hand.click(asset_tray_control_tile(FilesTray::save_as_slot)); };
+  hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(function_files_tile); scanned();
+  hand.click(files_projects_tile); scanned();
+  hand.click(fit_apply_tile); scanned();
+  check(state()->dirty && files().folder == folder.string() && files().controls[FilesTray::save_as_slot].enabled,
+        "Projects offers a named save in the selected folder");
+  begin();
+  key(37); key(49);
+  check(files().save_as && files().save_as->destination.empty() && !files().save_as->error.empty(),
+        "The spatial keyboard rejects a filename with a path separator");
+  key(46); key(47); key(14); key(8); key(49); key(49);
+  check(files().save_as && files().save_as->destination == destination.string() && !std::filesystem::exists(destination),
+        "The Unicode filename and selected folder appear in review before any write");
+  hand.aim(asset_tray_save_tile); hand.trigger(1);
+  hand.aim(asset_tray_cancel_tile); hand.trigger(0);
+  check(!std::filesystem::exists(destination) && files().save_as,
+        "Releasing over another tile leaves the named save unconfirmed");
+  hand.aim(asset_tray_save_tile); hand.trigger(1);
+  hand.frame.hands[1].tracked.valid = false; hand.trigger(0);
+  check(!std::filesystem::exists(destination) && !files().save_as, "Tracking loss clears the pending save");
+  hand.frame.hands[1].tracked.valid = true; hand.send();
+  begin(); key(47); key(14); key(8); key(49); key(49);
+  std::filesystem::create_symlink("missing.dsculpt", destination);
+  hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && files().error.find("already exists") != std::string::npos &&
+        files().save_as && state()->project_path == source &&
+        std::filesystem::read_symlink(destination) == "missing.dsculpt",
+        "A destination created during review survives and the source path stays active");
+  std::filesystem::remove(destination);
+  hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && state()->project_path == destination && !state()->dirty &&
+        state()->can_undo && !files().save_as && Scene::load(destination).encode() == pending,
+        "A successful retry writes the unsaved scene, adopts the path and retains undo");
+  doc.object_properties(doc.copy_scene().active().id, "Named study edit", true, false, {}, {});
+  hand.click(asset_tray_control_tile(2));
+  wait([&] { return !state()->dirty; });
+  check(Scene::load(destination).encode() == doc.copy_scene().encode() && Scene::load(source).encode() == original,
+        "Save current writes subsequent edits to the new path and preserves the source");
+  hand.click(asset_tray_control_tile(1)); scanned();
+  begin(); key(0); key(49);
+  const auto relocated = root / "Relocated";
+  std::filesystem::rename(folder, relocated);
+  std::filesystem::create_directory(folder);
+  hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && files().error.find("Refresh") != std::string::npos &&
+        std::filesystem::is_empty(folder) && !std::filesystem::exists(relocated / "1.dsculpt") &&
+        std::none_of(std::filesystem::directory_iterator(relocated), std::filesystem::directory_iterator{},
+                     [](const auto &entry) { return entry.path().filename().string().starts_with(".dome-sculpt-"); }),
+        "Replacing the reviewed directory writes to neither folder and leaves no staging file");
+}
+
 void mounted_new_project(const std::filesystem::path &directory) {
   using namespace spatial_workspace;
   const auto root = std::filesystem::absolute(directory) / new_recovery_id();
@@ -634,6 +713,10 @@ extern "C" void __wrap__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(
   __real__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(volume, brush, budget, cancelled);
 }
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "--save-as") {
+    mounted_save_as(argv[1]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[2]) == "--add-sculpt") {
     mounted_add_sculpt(argv[1]);
     return 0;

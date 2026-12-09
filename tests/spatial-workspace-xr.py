@@ -38,6 +38,7 @@ cut_tray = mode == 'cut-tray'
 detail_tray = mode == 'detail-tray'
 recovery_tray = mode == 'recovery-tray'
 project_tray = mode == 'project-tray'
+project_save_as = mode == 'project-save-as'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
@@ -52,7 +53,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions
+    or node_actions or node_names or node_selection or node_batch_actions or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -65,10 +66,10 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     env = {**hardware_environment(), 'XR_RUNTIME_JSON': str(manifest), 'DOME_XR_FIXTURE_WORKSPACE': mode,
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
-    project = (config / 'project' if files_tray or project_tray else config) / 'source.dsculpt'
+    project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
     if creator_tray:
         env['DOME_XR_FIXTURE_CREATOR_PROJECT'] = str(project)
-    if files_tray or project_tray:
+    if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
@@ -83,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         subprocess.run([str(helper), '--tray-fixtures', str(checkpoints)], env=env, check=True)
         trusted = next(p.with_suffix('.dsculpt') for p in checkpoints.glob('*.recovery')
                        if Path(json.loads(p.read_bytes())['source_path']).name == 'Checkpoint 1.dsculpt').read_bytes()
-    elif project_tray:
+    elif project_tray or project_save_as:
         subprocess.run([str(helper), '--project-fixtures', str(project)], env=env, check=True)
         target = project.parent / 'Projects' / 'Target study.DSCULPT'
         trusted = target.read_bytes()
@@ -100,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
-    if not (recovery_tray or project_tray):
+    if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
         assert project.read_bytes() == destination.read_bytes(), 'Tray Save and shutdown Save must agree'
     if recovery_tray:
@@ -119,6 +120,10 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert len(objects) == 2 and objects[0]['volume']['samples']
         assert objects[1]['name'] == 'Empty sculpt' and not objects[1]['volume']['samples']
         assert objects[1]['id'] == created['active'] and abs(objects[1]['translation'][0] - .6) < 1e-5
+    elif project_save_as:
+        assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
+        named = project.parent / 'Projects' / 'é.dsculpt'
+        assert named.read_bytes() == destination.read_bytes() == original, 'The confirmed Unicode project keeps the native scene'
     elif nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         assert saved['version'] == 55 and len(saved['node_layout']) == 1, saved.get('node_layout')
@@ -531,6 +536,7 @@ samples = {
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
     'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107, 134, 138, 151, 157, 162, 170, 183),
+    'project-save-as': (6, 13, 18, 23, 33, 43, 46, 51, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -595,6 +601,11 @@ for eye in ('0', '1'):
         assert images['134'][eye]['hash'] != images['73'][eye]['hash']
         assert len({images[str(f)][eye]['hash'] for f in (134, 138, 151)}) == 3
         assert images['157'][eye]['hash'] == images['170'][eye]['hash'] != images['162'][eye]['hash']
+    elif project_save_as:
+        frames_to_compare = (6, 13, 18, 23, 33, 43, 46, 71)
+        images = state['workspace_images']
+        assert images['46'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
+        assert images['64'][eye]['hash'] != images['46'][eye]['hash'], 'Save completion must leave the review'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

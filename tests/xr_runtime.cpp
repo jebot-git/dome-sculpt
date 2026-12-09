@@ -306,6 +306,7 @@ bool cut_tray_fixture() { return workspace_mode() == "cut-tray"; }
 bool detail_tray_fixture() { return workspace_mode() == "detail-tray"; }
 bool recovery_tray_fixture() { return workspace_mode() == "recovery-tray"; }
 bool project_tray_fixture() { return workspace_mode() == "project-tray"; }
+bool project_save_as_fixture() { return workspace_mode() == "project-save-as"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
@@ -345,6 +346,29 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  const auto key = [](int index) -> std::array<float, 2> {
+    using namespace dome::detail;
+    return {spatial_text_left + (float(index % spatial_text_columns) + .5f) * spatial_text_cell_w,
+            spatial_text_top + (float(index / spatial_text_columns) + .5f) * spatial_text_cell_h};
+  };
+  if (project_save_as_fixture()) {
+    switch (frame) {
+    case 12: return {{.308f, .22f}};           // Functions
+    case 16: return {{.82f, .95f}};            // Files
+    case 20: return {{.262f, .075f}};          // Projects
+    case 24: return {{.50f, .927f}};          // Open Projects folder
+    case 30: case 31: return {{.14f, .82f}};  // Save as new
+    case 35: return key(47);                  // U+
+    case 37: return key(14);                  // e
+    case 39: return key(8);                   // 9
+    case 41: case 44: return key(49);         // Insert, then Use
+    case 49: case 53: case 54: return {{.74f, .78f}};
+    case 50: return {{.26f, .78f}};           // Release over Edit name
+    case 65: return {{.72f, .075f}};         // Back to Functions
+    case 68: return {{.889f, .22f}};          // Nodes
+    default: return {};
+    }
+  }
   if (project_tray_fixture()) {
     switch (frame) {
     case 12: case 76: case 175: return {{.308f, .22f}}; // Functions
@@ -522,11 +546,6 @@ std::optional<std::array<float, 2>> workspace_target() {
     default: return {};
     }
   }
-  const auto key = [](int index) -> std::array<float, 2> {
-    using namespace dome::detail;
-    return {spatial_text_left + (float(index % spatial_text_columns) + .5f) * spatial_text_cell_w,
-            spatial_text_top + (float(index / spatial_text_columns) + .5f) * spatial_text_cell_h};
-  };
   if (node_names_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
@@ -1141,7 +1160,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || layer_opacity_fixture() ||
         shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || detail_tray_fixture() ||
-        recovery_tray_fixture() || project_tray_fixture() ||
+        recovery_tray_fixture() || project_tray_fixture() || project_save_as_fixture() ||
         skin_tray_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
@@ -1452,6 +1471,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73 || frame == 81 ||
         frame == 99 || frame == 101 || frame == 107 || frame == 121 || frame == 134 ||
         frame == 138 || frame == 151 || frame == 157 || frame == 162 || frame == 170 || frame == 183
+      : project_save_as_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 33 ||
+        frame == 43 || frame == 46 || frame == 51 || frame == 64 || frame == 71
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
@@ -2258,6 +2280,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
         (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142)) ||
+        (project_save_as_fixture() && (frame == 31 || frame == 50 || frame == 54)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||

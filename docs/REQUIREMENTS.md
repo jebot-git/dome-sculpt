@@ -4893,6 +4893,14 @@ previous document. Each starter has fresh Nodes and history and a unique
 native Save destination.
 [Mounted project creation evidence](validation/spatial-new-project-20261209.json)
 
+The mounted Projects tray also saves the current native scene under a new
+Unicode filename in the browsed folder. A separate destination review and
+trigger release authenticate the current scene, tracked controller and
+directory scan. The ordered file worker creates the archive atomically
+without overwriting an existing entry. Success adopts the new path for
+ordinary Save and retains scene history.
+[Mounted named-save evidence](validation/spatial-project-save-as-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

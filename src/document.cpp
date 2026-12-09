@@ -2839,6 +2839,10 @@ void Document::queue_project_locked(FileJob job, std::string status) {
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   Transaction transaction(*this);files_.push_back(std::move(job));
   try{
+    if (files_.back().new_project_directory && state_.workspace) {
+      state_.workspace->files.work = files_.back().work;
+      state_.workspace->files.saving_project = true;
+    }
     asset_work_.store(files_.back().work);state_.asset_busy=true;state_.error.clear();state_.message=std::move(status);
     publish_locked(false,false);transaction.commit();
   }catch(...){files_.pop_back();throw;}
@@ -5164,12 +5168,22 @@ void Document::file_loop() {
           for (size_t i = 0; i < std::min<size_t>(8, report.diagnostics.size()); ++i)
             export_diagnostics += " | " + report.diagnostics[i].substr(0, 200);
         }
-      } else
+      } else if (job->new_project_directory)
+        save_new_scene_file(job->scene,job->path,*job->new_project_directory);
+      else
         job->scene.save(job->path);
       std::lock_guard lock(model_mutex_);
       retire_export_locked(job->export_work);
       if(job->generation==state_.generation){
         Transaction transaction(*this);
+        const bool finished_named_save = job->new_project_directory && asset_work_.load() == job->work;
+        if (finished_named_save) {
+          state_.asset_busy = false;
+          if (state_.workspace && state_.workspace->files.work.lock() == job->work) {
+            state_.workspace->files.save_as.reset();
+            state_.workspace->files.saving_project = false;
+          }
+        }
         bool current_recovery=recovery_&&job->recovery_source.id==recovery_source_.id&&job->recovery_source.generation==recovery_source_.generation;
         bool source_changed=false;
         if(!job->export_mesh){
@@ -5181,6 +5195,10 @@ void Document::file_loop() {
         }
         state_.error.clear();state_.message=std::string(job->export_mesh?"Exported ":"Saved ")+job->path.string()+export_diagnostics;
         publish_locked(false,false);transaction.commit(false);
+        if (finished_named_save) {
+          { std::lock_guard lock(file_mutex_); asset_work_.store({}); }
+          file_changed_.notify_all();
+        }
         if(recovery_)try{
           if(source_changed)recovery_->set_source(recovery_source_);
           if(!job->export_mesh&&current_recovery)recovery_->discard(recovery_source_,job->revision);
