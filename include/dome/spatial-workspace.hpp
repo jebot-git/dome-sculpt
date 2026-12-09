@@ -29,6 +29,8 @@ struct Node {
   uint64_t parent = 0;
   std::string name;
   std::array<float, 2> position{};
+  std::optional<size_t> parent_page{};
+  bool anchor = false, parent_candidate = true;
 };
 
 struct NodeGesture {
@@ -52,18 +54,25 @@ struct NodeTransformDrag {
   bool moved = false;
 };
 
+struct NodeLink {
+  std::array<uint64_t, 4> source;
+  size_t page;
+  std::optional<uint64_t> children_of;
+};
+
 struct NodeGraph {
   std::vector<Node> nodes;
   size_t page = 0, pages = 1;
   std::optional<NodeKey> selected;
   std::optional<NodeGesture> move;
   std::optional<NodeTransformDrag> drag;
-  std::optional<std::array<uint64_t, 4>> link;
+  std::optional<NodeLink> link;
+  std::optional<uint64_t> children_of;
   std::string name, parent, notice;
   CanvasTransform transform;
   TransformMode transform_mode = TransformMode::Move;
   bool affine = false;
-  bool editable = false, can_add_group = false;
+  bool editable = false, can_add_group = false, has_children = false;
 };
 
 struct ToolControl {
@@ -149,13 +158,22 @@ inline constexpr Tile history_page_tile(bool newer) {
 }
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
-                   MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform };
-inline constexpr int graph_first_node = DragTransform + 1;
+                   MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
+                   ShowChildren, ShowParent };
+inline constexpr int graph_first_node = ShowParent + 1;
+
+inline bool show_node_navigation(const NodeGraph &graph, int action) {
+  if (graph.link || graph.drag) return false;
+  return action == ShowParent ? (graph.selected && graph.selected->id) :
+                                (graph.has_children || graph.children_of.has_value());
+}
 
 inline constexpr Tile graph_control(int action) {
   if (action == PageBack) return {.03f, .91f, .18f, .07f};
   if (action == PageForward) return {.79f, .91f, .18f, .07f};
   if (action == DragTransform) return {.25f, .91f, .50f, .07f};
+  if (action == ShowChildren) return {.03f, .695f, .23f, .045f};
+  if (action == ShowParent) return {.74f, .695f, .23f, .045f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
@@ -166,7 +184,7 @@ inline constexpr Tile graph_control(int action) {
 }
 
 inline constexpr Tile node_tile(const NodeGraph &graph, const Node &node) {
-  if (!node.key.id) return {.36f, .285f, .28f, .064f};
+  if (node.anchor) return {.36f, .285f, .28f, .064f};
   const auto pos = graph.move && graph.move->key == node.key ? graph.move->preview : node.position;
   return {.025f + pos[0] * .69f, .365f + pos[1] * .23f, .26f, .097f};
 }
@@ -210,6 +228,7 @@ inline int hit(const View &view, float u, float v) {
       const auto scaled = view.graph.transform_mode == TransformMode::Scale;
       if ((scaled && action >= XDown && action <= ZUp) ||
           (!scaled && (action == ScaleUp || action == ScaleDown))) continue;
+      if (action >= ShowChildren && !show_node_navigation(view.graph, action)) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }

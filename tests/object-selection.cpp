@@ -9,6 +9,7 @@
 #include <iostream>
 #include <cstdlib>
 #include <new>
+#include <ranges>
 thread_local int64_t allocation_budget=-1;
 void *operator new(std::size_t size){if(allocation_budget==0)throw std::bad_alloc();if(allocation_budget>0)--allocation_budget;if(auto p=std::malloc(size?size:1))return p;throw std::bad_alloc();}
 void *operator new[](std::size_t n){return ::operator new(n);}
@@ -451,6 +452,126 @@ Scene node_scene() {
  scene.group(scene.groups()[1].id).transform.position = {.17f, .02f, .06f};
  scene.object(scene.objects()[3].id).visible = true;
  return scene;
+}
+
+Scene node_navigation_scene() {
+ auto scene = node_scene();
+ for (size_t i = scene.groups().size(); i < 6; ++i)
+   scene.add_group("Group " + std::to_string(i + 1));
+ const auto parent = scene.add_group("Body parts", {{.18f, .06f, .02f}, {}, 1.2f});
+ scene.add_group("Reference groups");
+ const auto nested = scene.add_group("Small details", {}, parent);
+ for (size_t i = scene.groups().size(); i < 12; ++i)
+   scene.add_group("Group " + std::to_string(i + 1));
+ scene.add_group("Delivery group", {{-.19f, -.02f, .08f}, {}, .8f});
+ scene.add_group("Other parts", {{1, 0, 0}, {}, .001f});
+ scene.active().group = parent;
+ for (size_t i = 4; i < 12; ++i) scene.object(scene.objects()[i].id).group = parent;
+ scene.object(scene.objects()[12].id).group = nested;
+ return scene;
+}
+
+void node_navigation(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ Document doc;
+ const auto original = node_navigation_scene();
+ const auto body = NodeKey{original.active().id, false};
+ const auto parent = NodeKey{original.active().group, true};
+ const auto named_group = [&](std::string_view name) {
+   return NodeKey{std::ranges::find(original.groups(), name, &SceneGroup::name)->id, true};
+ };
+ const auto nested = named_group("Small details"), remote = named_group("Delivery group");
+ const auto too_small = named_group("Other parts");
+ doc.replace(original);
+ check(doc.wait_mesh(), "A scene spanning multiple graph pages is ready");
+ Controller input(doc);
+ input.f.hands[0].tracked.squeeze = 1; input.send();
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
+ const auto click = [&](Tile box) {
+   const auto state = doc.frame().state;
+   const auto &panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .35f}), panel.orientation, 1};
+   input.click(1);
+ };
+ const auto graph = [&] { return doc.frame().state->workspace->graph; };
+ const auto card = [&](NodeKey key) {
+   const auto view = graph();
+   const auto found = std::ranges::find(view.nodes, key, &Node::key);
+   if (found == view.nodes.end()) throw std::runtime_error("Expected a visible node for page navigation");
+   return *found;
+ };
+ const auto select = [&](NodeKey key) { click(node_tile(graph(), card(key))); };
+
+ click(tab(4));
+ check(graph().selected == body && graph().page == 2 && card(body).parent_page == 1,
+       "The active object card names the page of its actual parent");
+ click(graph_control(ShowParent));
+ check(graph().selected == parent && graph().page == 1 && graph().has_children && !doc.frame().state->can_undo,
+       "Go to parent selects the connected group across pages without adding history");
+ click(graph_control(ShowChildren));
+ check(graph().children_of == parent.id && graph().pages == 2 && graph().nodes.front().key == parent &&
+       graph().nodes.front().anchor && !card(body).parent_page,
+       "Children brings the parent and its direct children into the same view");
+ check(std::ranges::all_of(graph().nodes | std::views::drop(1), [&](const auto &node) {return node.parent == parent.id;}),
+       "The focused graph excludes unrelated groups and branches");
+ click(graph_control(PageForward));
+ check(graph().page == 1 && graph().nodes.size() == 5, "Larger child lists retain their own pages");
+ click(graph_control(PageBack));
+ select(nested); click(graph_control(ShowChildren));
+ check(graph().children_of == nested.id && graph().nodes.size() == 2 && graph().nodes.front().key == nested,
+       "The controller can follow a child group into its own branch");
+ click(graph_control(ShowChildren));
+ check(!graph().children_of && graph().selected == nested && graph().page == 1,
+       "All nodes restores the selected card on its full graph page");
+
+ select(parent); click(graph_control(ShowChildren));
+ select(body); click(graph_control(Parent));
+ check(!graph().children_of && graph().link && graph().page == 1 && graph().pages == 3 &&
+       std::ranges::all_of(graph().nodes, [](const auto &node) { return node.key.group; }),
+       "Parent picking starts on the current parent's page and shows the group destinations");
+ click(graph_control(Parent));
+ check(graph().children_of == parent.id && graph().page == 0 && graph().selected == body &&
+       doc.copy_scene().encode() == original.encode(), "Cancel restores the focused branch exactly");
+ click(graph_control(Parent)); click(tab(0)); click(tab(4));
+ check(graph().children_of == parent.id && !graph().link,
+       "Leaving the graph cancels parent picking and keeps the browsing context");
+ click(graph_control(Parent));
+ doc.object_visibility(original.objects()[2].id, false);
+ check(graph().children_of == parent.id && !graph().link && doc.copy_scene().active().group == parent.id,
+       "A newer scene edit cancels the pending connection and preserves its source");
+ check(doc.undo() && doc.copy_scene().encode() == original.encode(), "Only the intervening edit entered history");
+ click(graph_control(Parent)); click(graph_control(PageForward));
+ select(too_small);
+ check(graph().page == 2 && graph().link && doc.copy_scene().encode() == original.encode(),
+       "A parent that requires an out-of-range placement leaves picking active and authoring intact");
+ select(remote);
+ const auto linked = doc.copy_scene();
+ check(linked.active().group == remote.id && graph().selected == body && !graph().children_of &&
+       !graph().link && linked.active().painted->encode() == original.active().painted->encode(),
+       "Linking across pages lands on the changed node with its paint intact");
+ const auto from = original.world_matrix(body.id).matrix(), to = linked.world_matrix(body.id).matrix();
+ check(std::equal(from.begin(), from.end(), to.begin(), [](double a, double b) {return std::abs(a - b) < 1e-6;}),
+       "Connecting to an off-page parent preserves world placement");
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == original.encode() && !doc.frame().state->can_undo,
+       "The cross-page connection is the only authored edit and undoes exactly");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == linked.encode(), "Redo restores the accepted cross-page hierarchy");
+ click(history_node(0)); click(tab(4)); click(graph_control(ShowParent));
+ click(graph_control(Parent)); click(graph_control(PageForward));
+ check(!card(nested).parent_candidate, "A descendant is marked unavailable as a parent");
+ select(nested);
+ check(graph().link && doc.copy_scene().encode() == original.encode(), "An unavailable connection leaves the graph untouched");
+ click(graph_control(Parent)); click(graph_control(ShowChildren)); click(graph_control(AddGroup));
+ const auto with_child = doc.copy_scene();
+ check(with_child.groups().back().parent == parent.id && graph().selected == NodeKey{with_child.groups().back().id, true},
+       "Creating a group from the focused branch makes it a native child group");
+ const auto project = directory / "node-navigation.dsculpt";
+ std::filesystem::create_directories(directory);
+ doc.save_async(project).get();
+ check(Scene::load(project).encode() == with_child.encode(), "The edited hierarchy round-trips through ordered Save and Open");
 }
 
 void history_tray(const std::filesystem::path &directory) {
@@ -965,6 +1086,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-navigation"){node_navigation(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-navigation-fixture"){node_navigation_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-drags"){node_drags(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history"){history_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--topology-tools"){topology_trays(argv[2]);return 0;}

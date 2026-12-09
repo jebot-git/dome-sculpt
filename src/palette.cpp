@@ -227,13 +227,29 @@ void SpatialPalette::raster(const EditorState &s) {
       for (size_t i = 0; i < graph.nodes.size(); ++i) {
         const auto &node = graph.nodes[i];
         const bool current = graph.selected == node.key;
-        tile(node_tile(graph, node), node.key.id && node.key.group ? "+ " + node.name : node.name,
-             current || hovered(first_slot + graph_first_node + int(i)), graph.link && !node.key.group);
+        const auto box = node_tile(graph, node);
+        const auto name = node.key.id && node.key.group ? "+ " + node.name : node.name;
+        const bool highlighted = current || hovered(first_slot + graph_first_node + int(i));
+        if (node.parent_page) {
+          tile(box, "", highlighted);
+          const auto center = int((box.x + box.width / 2) * width_);
+          const auto room = int(box.width * width_) - 10 * unit_;
+          text(center, int((box.y + .036f) * height_), name, fg, room);
+          text(center, int((box.y + .077f) * height_),
+               "Parent page " + std::to_string(*node.parent_page + 1), fg, room);
+        } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
-      const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a group or the scene root" :
+      const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a parent for " + graph.name :
            graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) +
            (!graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
-      text(320 * unit_, 463 * unit_, label, fg);
+      const bool children = graph.has_children && graph.selected && graph.children_of != graph.selected->id;
+      const bool show_children = show_node_navigation(graph, ShowChildren);
+      const bool show_parent = show_node_navigation(graph, ShowParent);
+      text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
+      if (show_children)
+        tile(graph_control(ShowChildren), children ? "Children" : "All nodes", hovered(first_slot + ShowChildren));
+      if (show_parent)
+        tile(graph_control(ShowParent), "Go to parent", hovered(first_slot + ShowParent));
       const auto disabled = !graph.editable || graph.link.has_value();
       if (graph.drag) {
         constexpr std::array instructions{"Move the controller", "Turn the controller", "Move hands apart or together"};
@@ -1066,12 +1082,15 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":nodes:" + std::to_string(graph.page) + ":" + std::to_string(graph.pages) + ":" + graph.notice +
           ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
           std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
-          ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag));
+          ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag)) +
+          ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
         signature += ":" + std::to_string(node.key.id) + ":" + std::to_string(node.key.group) + ":" +
-            std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y);
+            std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y) +
+            ":" + std::to_string(node.parent_page ? *node.parent_page + 1 : 0) +
+            ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor);
       }
     }
   }

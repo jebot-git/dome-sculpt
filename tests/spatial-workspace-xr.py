@@ -17,6 +17,7 @@ app, runtime, helper, output = (Path(arg).resolve() for arg in sys.argv[1:5])
 mode = sys.argv[5] if len(sys.argv) > 5 else '1'
 nodes = mode == 'nodes'
 node_drags = mode == 'node-drags'
+node_navigation = mode == 'node-navigation'
 sculpt_tools = mode == 'sculpt-tools'
 paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
@@ -60,6 +61,23 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
         assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    elif node_navigation:
+        def inspect(path):
+            return json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
+
+        original_scene = config / 'before.dsculpt'
+        original_scene.write_bytes(original)
+        before, after = (inspect(p) for p in (original_scene, destination))
+        groups = {group['id']: group for group in before['groups']}
+        a, b = before['objects'][0], after['objects'][0]
+        old_parent, new_parent = groups[a['group']], groups[b['group']]
+        assert old_parent['name'] == 'Body parts' and new_parent['name'] == 'Delivery group'
+        assert a['painted'] == b['painted'] and a['rotation'] == b['rotation']
+        for u, v, s, t in zip(a['translation'], b['translation'], old_parent['translation'],
+                              new_parent['translation'], strict=True):
+            assert abs((u * old_parent['scale'] + s) - (v * new_parent['scale'] + t)) < 1e-6
+        assert abs(b['scale'] * new_parent['scale'] - a['scale'] * old_parent['scale']) < 1e-6
+        assert after['groups'] == before['groups'] and after['objects'][1:] == before['objects'][1:]
     elif node_drags:
         inspect = lambda p: json.loads(subprocess.check_output([str(helper), '--inspect', str(p)], env=env))
         original_scene = config / 'before.dsculpt'
@@ -139,6 +157,7 @@ assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['fo
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
+    'node-navigation': (6, 13, 18, 20, 29, 32, 38, 47),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),

@@ -284,6 +284,7 @@ std::string_view workspace_mode() {
 }
 bool nodes_fixture() { return workspace_mode() == "nodes"; }
 bool node_drag_fixture() { return workspace_mode() == "node-drags"; }
+bool node_navigation_fixture() { return workspace_mode() == "node-navigation"; }
 bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
@@ -305,6 +306,20 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (node_navigation_fixture()) {
+    switch (frame) {
+    case 12: return {{.887f, .22f}};   // Nodes
+    case 16: return {{.855f, .7175f}}; // Go to the off-page parent
+    case 19: return {{.145f, .7175f}}; // Focus its children
+    case 22: return {{.50f, .4135f}};  // Select Body from the focused branch
+    case 26: return {{.82f, .315f}};   // Connect parent
+    case 30: return {{.88f, .945f}};   // Next page of groups
+    case 33: return {{.155f, .4135f}}; // Delivery group
+    case 40: return {{.308f, .22f}};   // Functions
+    case 44: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
   if (node_drag_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
@@ -665,7 +680,8 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   if (cap < 2)
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
-    const bool detailed = nodes_fixture() || node_drag_fixture() || sculpt_tools_fixture() || paint_tools_fixture() ||
+    const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() ||
+        sculpt_tools_fixture() || paint_tools_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
@@ -916,7 +932,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  const bool workspace_capture = node_drag_fixture()
+  const bool workspace_capture = node_navigation_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 29 || frame == 32 ||
+        frame == 38 || frame == 47
+      : node_drag_fixture()
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
       : uv_tools_fixture()

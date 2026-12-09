@@ -33,6 +33,21 @@ bool ordinary_path(const Scene &scene, uint64_t parent) {
   return true;
 }
 
+bool eligible_parent(const Scene &scene, NodeKey child, NodeKey target) {
+  return target.group && (!child.group || !descends_from(scene, target.id, child.id)) &&
+         ordinary_path(scene, target.id);
+}
+
+size_t node_page(const Scene &scene, NodeKey key) {
+  if (!key.id) return 0;
+  if (key.group) {
+    const auto at = std::ranges::find(scene.groups(), key.id, &SceneGroup::id);
+    return size_t(at - scene.groups().begin()) / graph_page_size;
+  }
+  const auto at = std::ranges::find(scene.objects(), key.id, &SculptObject::id);
+  return (scene.groups().size() + size_t(at - scene.objects().begin())) / graph_page_size;
+}
+
 uint64_t parent_of(const Scene &scene, NodeKey key) {
   return key.group ? scene.group(key.id).parent : scene.object(key.id).group;
 }
@@ -110,23 +125,33 @@ void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   const auto source = spatial_workspace_source_locked();
-  if ((graph.move && graph.move->source != source) || (graph.link && *graph.link != source)) {
+  if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
     graph.move.reset();
-    graph.link.reset();
+    cancel_spatial_node_link_locked();
     graph.notice = "Scene changed. Start the edit again.";
   }
-  const auto group_count = scene_.groups().size();
-  graph.can_add_group = group_count < 128 && spatial_workspace_ready_locked();
-  const auto count = group_count + scene_.objects().size();
-  graph.pages = (count + graph_page_size - 1) / graph_page_size;
+  if (graph.children_of && !exists(scene_, {*graph.children_of, true})) graph.children_of.reset();
   if (!graph.selected || !exists(scene_, *graph.selected)) {
     graph.selected = NodeKey{scene_.active().id, false};
-    const auto active = std::ranges::find(scene_.objects(), scene_.active().id, &SculptObject::id);
-    graph.page = (group_count + size_t(active - scene_.objects().begin())) / graph_page_size;
+    graph.children_of.reset();
+    graph.page = node_page(scene_, *graph.selected);
   }
+  const auto &groups = scene_.groups();
+  const auto &objects = scene_.objects();
+  const auto scope = graph.children_of;
+  const auto count = scope
+      ? size_t(std::ranges::count(groups, *scope, &SceneGroup::parent) +
+               std::ranges::count(objects, *scope, &SculptObject::group))
+      : groups.size() + (graph.link ? 0 : objects.size());
+  graph.can_add_group = groups.size() < 128 && spatial_workspace_ready_locked() &&
+                        (!scope || ordinary_path(scene_, *scope));
+  graph.pages = std::max(size_t(1), (count + graph_page_size - 1) / graph_page_size);
   graph.page = std::min(graph.page, graph.pages - 1);
   const auto pick = *graph.selected;
   graph.editable = can_edit_spatial_node_locked(pick);
+  graph.has_children = pick.id && pick.group &&
+      (std::ranges::find(groups, pick.id, &SceneGroup::parent) != groups.end() ||
+       std::ranges::find(objects, pick.id, &SculptObject::group) != objects.end());
   if (pick.id) {
     const auto parent = parent_of(scene_, pick);
     graph.name = pick.group ? scene_.group(pick.id).name : scene_.object(pick.id).name;
@@ -158,18 +183,39 @@ void Document::update_spatial_nodes_locked() {
   }
   graph.nodes.clear();
   graph.nodes.reserve(graph_page_size + 1);
-  graph.nodes.push_back({{}, 0, "Scene root"});
-  for (size_t i = 0; i < graph_page_size && graph.page * graph_page_size + i < count; ++i) {
-    const auto index = graph.page * graph_page_size + i;
-    const std::array<float, 2> position{float(i % 3) * .5f, float(i / 3)};
-    if (index < group_count) {
-      const auto &group = scene_.groups()[index];
-      graph.nodes.push_back({{group.id, true}, group.parent, group.name, group.node_position.value_or(position)});
-    } else {
-      const auto &object = scene_.objects()[index - group_count];
-      graph.nodes.push_back({{object.id, false}, object.group, object.name, object.node_position.value_or(position)});
+  if (scope) {
+    const auto &group = scene_.group(*scope);
+    graph.nodes.push_back({{group.id, true}, group.parent, group.name, {}, {}, true});
+  } else graph.nodes.push_back({{}, 0, "Scene root", {}, {}, true});
+  size_t cursor = 0;
+  const auto start = graph.page * graph_page_size;
+  const auto append = [&](NodeKey key, uint64_t parent, const std::string &name,
+                          const std::optional<std::array<float, 2>> &position) {
+    if (scope && parent != *scope) return;
+    const auto index = cursor++;
+    if (index < start || index >= start + graph_page_size) return;
+    const auto slot = index - start;
+    const std::array<float, 2> defaults{float(slot % 3) * .5f, float(slot / 3)};
+    Node node{key, parent, name, position.value_or(defaults)};
+    if (graph.link) node.parent_candidate = eligible_parent(scene_, pick, key);
+    else if (!scope && parent) {
+      const auto page = node_page(scene_, {parent, true});
+      if (page != graph.page) node.parent_page = page;
     }
+    graph.nodes.push_back(std::move(node));
+  };
+  for (const auto &group : groups) append({group.id, true}, group.parent, group.name, group.node_position);
+  if (!graph.link) {
+    for (const auto &object : objects) append({object.id, false}, object.group, object.name, object.node_position);
   }
+}
+
+void Document::cancel_spatial_node_link_locked() {
+  auto &graph = state_.workspace->graph;
+  if (!graph.link) return;
+  graph.page = graph.link->page;
+  graph.children_of = graph.link->children_of;
+  graph.link.reset();
 }
 
 void Document::spatial_node_action_locked(int action, size_t pointer, const PanelRayHit &hit) {
@@ -184,42 +230,70 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     const auto node = graph.nodes.at(size_t(action - graph_first_node));
     if (graph.link) {
       const auto key = *graph.selected;
-      if (!node.key.group || (key.group && descends_from(scene_, node.key.id, key.id)) ||
-          !ordinary_path(scene_, node.key.id)) {
+      if (!node.parent_candidate || !eligible_parent(scene_, key, node.key)) {
         graph.notice = "Choose an eligible parent group or Scene root.";
         return;
       }
-      if (*graph.link != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(key)) {
-        graph.link.reset();
+      if (graph.link->source != spatial_workspace_source_locked() || !can_edit_spatial_node_locked(key)) {
+        cancel_spatial_node_link_locked();
         graph.notice = "Scene or edit authority changed.";
         return;
       }
-      graph.link.reset();
-      if (parent_of(scene_, key) == node.key.id) return;
+      if (parent_of(scene_, key) == node.key.id) {
+        cancel_spatial_node_link_locked();
+        return;
+      }
+      const auto link = *graph.link;
+      const auto targets_page = graph.page;
       Scene draft = scene_;
       try {
         reparent(draft, key, node.key.id);
+        graph.link.reset();
+        graph.page = node_page(draft, key);
         auto before = std::exchange(scene_, std::move(draft));
         scene_changed_locked(std::move(before), Edit::Parent);
       } catch (const std::invalid_argument &) {
-        state_.workspace->graph.notice = "The new parent would exceed the placement limits.";
+        auto &restored = state_.workspace->graph;
+        restored.link = link;
+        restored.page = targets_page;
+        restored.notice = "The new parent would exceed the placement limits.";
       }
       return;
     }
     graph.selected = node.key;
-    if (node.key.id) {
+    if (!node.anchor && node.key.id) {
       graph.move = NodeGesture{spatial_workspace_source_locked(), node.key, pointer, node.position,
           {hit.u, hit.v}, node.position};
+    }
+    return;
+  }
+  if (action == ShowParent || action == ShowChildren) {
+    if (graph.link || !graph.selected) return;
+    const auto key = *graph.selected;
+    if (action == ShowParent && key.id) {
+      graph.selected = NodeKey{parent_of(scene_, key), true};
+      if (graph.selected->id || graph.children_of) graph.page = node_page(scene_, *graph.selected);
+      graph.children_of.reset();
+    } else if (action == ShowChildren) {
+      if (graph.has_children && graph.children_of != key.id) {
+        graph.children_of = key.id;
+        graph.page = 0;
+      } else if (graph.children_of) {
+        graph.children_of.reset();
+        graph.page = node_page(scene_, key);
+      }
     }
     return;
   }
   if (action == AddGroup) {
     if (graph.link || !graph.can_add_group) return;
     Scene draft = scene_;
-    const auto id = draft.add_group("Group");
+    const auto id = draft.add_group("Group", {}, graph.children_of.value_or(0));
     draft.group(id).name += " " + std::to_string(id);
     graph.selected = NodeKey{id, true};
-    graph.page = (draft.groups().size() - 1) / graph_page_size;
+    graph.page = graph.children_of
+        ? size_t(std::ranges::count(draft.groups(), *graph.children_of, &SceneGroup::parent) - 1) / graph_page_size
+        : node_page(draft, {id, true});
     auto before = std::exchange(scene_, std::move(draft));
     scene_changed_locked(std::move(before), Edit::Group);
     return;
@@ -230,8 +304,12 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   if (!graph.selected || !can_edit_spatial_node_locked(*graph.selected)) return;
   if (action == Parent) {
-    if (graph.link) graph.link.reset();
-    else graph.link = spatial_workspace_source_locked();
+    if (graph.link) cancel_spatial_node_link_locked();
+    else {
+      graph.link = NodeLink{spatial_workspace_source_locked(), graph.page, graph.children_of};
+      graph.children_of.reset();
+      graph.page = node_page(scene_, {parent_of(scene_, *graph.selected), true});
+    }
     return;
   }
   if (graph.link) return;

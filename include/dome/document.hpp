@@ -1000,6 +1000,7 @@ private:
   void close_spatial_workspace_locked();
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
+  void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
   void update_spatial_functions_locked();
   void update_spatial_history_locked();

@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f5920bdcac3c3b3a182b2e9904c65d028356e87d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-node-navigation",
+    "checks_passed": 22,
+    "coverage": "The active object identifies its parent on a different page. Parent and direct-child navigation follow the real hierarchy and page a focused branch. Cancelling parent picking, switching tabs or receiving a newer edit restores the browse context. A cycle and a parent that requires an out-of-range placement are refused. Connecting to a group on another page preserves world placement and exact paint in one undoable edit. Creating a group within a focused branch assigns its native parent. Ordered Save and cold Open retain the resulting hierarchy.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 22 checks on the UHD 770 device configuration with document-nodes.cpp, document-workspace.cpp and object-selection.cpp instrumented."
+  },
+  "openxr": {
+    "test": "spatial-node-navigation-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+    "eye_size": [1024, 1024],
+    "frames_ended": 54,
+    "stereo_submissions": 46,
+    "acquired_waited_released": 92,
+    "sampled_states_per_eye": 8,
+    "coverage": "The tracked controller follows the off-page parent, opens its direct children, selects the body, and connects it to a group on the next parent page. Both eyes show the distinct graph states. Independent archive checks verify the new parent, identical authored world placement within 1e-6, exact paint, unchanged sibling objects and groups, and identical tray and shutdown saves.",
+    "saved_project_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac"
+  },
+  "release_regressions_passed": [
+    "shared-document", "transaction-undo", "transaction-paint-undo", "transaction-sculpt-undo",
+    "transaction-history-jump", "object-selection", "spatial-workspace", "spatial-history",
+    "spatial-tool-trays", "spatial-topology-trays", "spatial-nodes", "spatial-node-drags",
+    "spatial-node-navigation", "object-selection-openxr", "spatial-workspace-openxr",
+    "spatial-nodes-openxr", "spatial-node-drags-openxr", "spatial-node-navigation-openxr",
+    "spatial-sculpt-tools-openxr", "spatial-paint-tools-openxr", "spatial-polygon-tools-openxr",
+    "spatial-retopo-tools-openxr", "spatial-uv-tools-openxr"
+  ],
+  "remaining": "Physical controller and headset usability remain open."
+}

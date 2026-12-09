@@ -56,12 +56,17 @@ multiplies or divides the uniform scale by 1.1. Rotation and scale use the
 node's origin. Native affine placements retain their affine matrix and apply
 these controls to the editable similarity transform. **Connect parent**
 attaches an eligible card to a group or the scene root while preserving world
-placement. The graph shows the current links and pages through larger scenes.
+placement. A card with an off-page parent shows that parent's page, and
+**Go to parent** opens its card. **Children** brings a group's direct
+children into view with their parent at the top. **All nodes** returns to the
+selected card's page in the full graph. Parent picking opens the groups at
+the current parent's page and marks unavailable destinations. Cancelling
+parent picking returns to the original branch and page.
 History uses the same scene transactions for layout, transforms and
 connections. Native projects and Editable GLB preserve the accepted layout
 and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
-[Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json)
+[Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
 
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing

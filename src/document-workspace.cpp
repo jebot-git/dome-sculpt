@@ -352,7 +352,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
-    if (view->page != Page::Nodes) view->graph.link.reset();
+    if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }
   else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
