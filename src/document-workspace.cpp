@@ -25,6 +25,30 @@ bool neutral(const SpatialHand &hand) {
          hand.tracked.trigger <= .02f && hand.tracked.squeeze <= .25f;
 }
 
+std::optional<SpatialCommand> history_button(const SpatialFrame &frame, const std::array<SpatialHand, 2> &previous) {
+  bool undo = false, redo = false;
+  for (size_t i = 0; i < frame.hands.size(); ++i) {
+    const auto &hand = frame.hands[i], &old = previous[i];
+    if (!tracked_controller(hand) || !tracked_controller(old)) continue;
+    undo |= hand.undo && !old.undo;
+    redo |= hand.redo && !old.redo;
+  }
+  if (undo == redo) return {};
+  return undo ? SpatialCommand::Undo : SpatialCommand::Redo;
+}
+
+bool workspace_history_available(const spatial_workspace::View &view) {
+  using namespace spatial_workspace;
+  if (view.page == Page::History)
+    return !view.history.show_branches && !view.history.open_branch && !view.history.press;
+  const bool authoring = workspace_document_controls(view) || view.page == Page::Tools ||
+      view.page == Page::Functions || view.page == Page::Selection;
+  return authoring && !view.graph.link && !view.graph.card_press && !view.graph.values && !view.document_press &&
+      !view.object_nodes.press && !view.object_nodes.rename && !view.object_nodes.delete_review &&
+      !view.object_nodes.weight_drag && !view.selection_tray.press && !view.brush_slider_press &&
+      !view.cut_placing && !view.cut_press;
+}
+
 float expression_weight_at(float u) {
   const auto box = spatial_workspace::expression_weight_tile;
   return std::clamp((u - box.x) / box.width, 0.f, 1.f);
@@ -2056,6 +2080,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const auto driver = view->owner;
   const auto &hand = frame.hands[driver];
   const bool dismiss = !opening && hand.joystick && !state_.hands[driver].joystick;
+  const auto history_shortcut = opening ? std::nullopt : history_button(frame, state_.hands);
   view->panel = spatial_workspace_panel(frame, driver);
   if (mounted_fit && state_.rig_fit->placing && (!dismiss || state_.rig_fit->owner == driver + 1))
     return process_rig_fit_spatial_locked(frame);
@@ -2190,6 +2215,36 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     dismiss_spatial_workspace_locked();
     publish_locked(false, false);
     return true;
+  }
+  if (history_shortcut && action < 0 && workspace_history_available(*view)) {
+    const auto &graph = view->graph;
+    const bool native_held = mounted_native && !native_stroke_->accepted.load();
+    const bool topology_held = mounted_polygon_drag_locked() || mounted_retopology_pointer_locked();
+    const bool held = native_held || topology_held || mounted_sculpt || mounted_weight || graph.move || graph.drag;
+    if (held && *history_shortcut == SpatialCommand::Undo) {
+      if (native_held) cancel_native_locked();
+      else if (topology_held) cancel_mounted_topology_gesture_locked();
+      else if (mounted_sculpt || mounted_weight) input_.cancel();
+      view->sculpt_stroke.reset();
+      view->weight_paint.pointer.reset();
+      view->graph.move.reset();
+      view->graph.drag.reset();
+      for (size_t i = 0; i < frame.hands.size(); ++i)
+        view->ready[i] = tracked_controller(frame.hands[i]) && frame.hands[i].tracked.trigger <= .02f;
+      publish_locked();
+      return true;
+    }
+    // Let a pointer release finish its panel action before accepting a
+    // document shortcut. A set of held buttons cannot repeat after a busy
+    // worker completes, since every frame above updates the hand latches.
+    const bool triggers_released = std::ranges::all_of(frame.hands, [](const auto &hand) {
+      return hand.tracked.trigger <= .02f && !hand.joystick;
+    });
+    if (!held && triggers_released && spatial_workspace_ready_locked() && command_enabled_locked(*history_shortcut)) {
+      command_locked(*history_shortcut);
+      if (before == published_.load()) publish_locked(false, false);
+      return true;
+    }
   }
   if (mounted_sculpt) {
     const auto stroke = *view->sculpt_stroke;

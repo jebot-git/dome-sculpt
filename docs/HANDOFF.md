@@ -149,6 +149,14 @@ endpoint, and a new detached stroke from an earlier state archives the former
 Redo path for browsing and exact restoration.
 [History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Fork restoration evidence](validation/spatial-history-forks-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json) · [Native stroke history evidence](validation/spatial-native-history-20261209.json)
 
+With the authoring tray mounted, the controller's Undo and Redo shortcuts
+step the current document or topology draft once per press. On Touch, they
+use A and B on the right controller. Undo during a held stroke, topology
+gesture or node transform cancels the gesture and keeps the accepted edit
+in History. Panel gestures keep their own release. A held button cannot
+repeat after tracking returns or after a worker finishes.
+[Mounted history button evidence](validation/spatial-history-buttons-20261209.json)
+
 **Nodes** provides **Undo**, **Redo**, and **Save** just below the cards.
 Release over the same button to run its document command. Undo and Redo
 follow the restored active card and its group when the focused mesh changes.

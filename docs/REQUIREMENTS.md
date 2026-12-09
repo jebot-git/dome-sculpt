@@ -12,6 +12,10 @@ and returning to the joint graph.
 Mounted Shape Keys can hand the selected key to Tools, save its accepted
 stroke and return to the same graph page.
 [Mounted weight paint evidence](validation/spatial-mounted-weight-paint-20261209.json) · [Mounted shape sculpt evidence](validation/spatial-mounted-shape-sculpt-20261209.json)
+Controller Undo and Redo remain available in mounted authoring trays.
+Buttons follow the active document or topology draft and respect panel
+gestures and the acceptance of background work.
+[Mounted history button evidence](validation/spatial-history-buttons-20261209.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

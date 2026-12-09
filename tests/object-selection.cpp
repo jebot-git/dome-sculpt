@@ -121,6 +121,40 @@ void workspace(const std::filesystem::path &directory) {
  click(history_node(2));
  check(doc.copy_scene().encode() == edited && doc.frame().state->workspace->undo == 1 &&
        !doc.frame().state->workspace->redo, "The later node redoes the exact authored entry");
+ click(tab(0));
+ doc.add_object(false);
+ const auto two_edits = doc.copy_scene().encode();
+ auto &history_hand = input.f.hands[1];
+ history_hand.undo = true; input.send(); input.send();
+ check(doc.copy_scene().encode() == edited && doc.frame().state->workspace->page == Page::Tools,
+       "Controller Undo steps once while held and leaves Tools mounted");
+ history_hand.undo = false; input.send();
+ history_hand.undo = history_hand.redo = true; input.send();
+ check(doc.copy_scene().encode() == edited, "Simultaneous Undo and Redo leave History unchanged");
+ history_hand.undo = history_hand.redo = false; input.send();
+ history_hand.tracked.valid = false; input.send();
+ history_hand.redo = true; input.send();
+ history_hand.tracked.valid = true; input.send(); input.send();
+ check(doc.copy_scene().encode() == edited, "Regaining tracking with Redo held does not step History");
+ history_hand.redo = false; input.send();
+ history_hand.redo = true; input.send(); input.send();
+ check(doc.copy_scene().encode() == two_edits && doc.frame().state->workspace->page == Page::Tools,
+       "A fresh Redo restores exactly one entry without leaving Tools");
+ history_hand.redo = false; input.send();
+ history_hand.undo = true; input.send();
+ history_hand.undo = false; input.send();
+ click(tab(3));
+ // The card owns its release even if Redo rises on the same frame.
+ aim(doc.frame().state->workspace->panel, history_card_tile(0));
+ history_hand.tracked.trigger = 1; input.send();
+ history_hand.tracked.trigger = 0; history_hand.redo = true; input.send(); input.send();
+ check(doc.copy_scene().encode() == original && doc.frame().state->workspace->redo == 2,
+       "A history card release keeps priority over a simultaneous controller shortcut");
+ history_hand.redo = false; input.send();
+ history_hand.redo = true; input.send();
+ history_hand.redo = false; input.send();
+ check(doc.copy_scene().encode() == edited && doc.frame().state->workspace->page == Page::History,
+       "A new shortcut remains available after the panel gesture");
  click(tab(1));
  const auto radius = doc.frame().state->radius;
  click(slot(4));
@@ -1294,11 +1328,16 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    squeeze(1); input.send(); squeeze(0); hold.wait_for_worker();
    check(tools().page == Page::Tools && tools().shape_brush.finishing && tools().shape_brush.can_save,
          "Releasing while the native worker runs leaves Save when ready on mounted Tools");
+   input.f.hands[0].undo = true; input.send();
+   check(tools().shape_brush.finishing && tools().undo == depth,
+         "Undo leaves an already released shape stroke and its ordered Save available");
    click(paint_tray_save_tile);
    check(Scene::load(project).encode() == weighted.encode(), "The queued Save leaves the adopted file intact during the stroke");
  }
  check(doc.wait_native_stroke(), "The tracked shape stroke reaches its accepted endpoint");
  ready();
+ input.send();
+ input.f.hands[0].undo = false; input.send();
  const auto sculpted = doc.copy_scene();
  const auto &old_keys = weighted.active().deformation->morphs->targets;
  const auto &new_keys = sculpted.active().deformation->morphs->targets;
@@ -1706,6 +1745,15 @@ void tool_trays() {
  check(carved != initial && view().previous_edit == Edit::Sculpt && !view().sculpt_stroke &&
        carved["objects"][1] == initial["objects"][1],
        "A pressure stroke below the panel threshold commits one edit and preserves the other object's paint and rig");
+ trigger(.8f);
+ check(view().sculpt_stroke.has_value(), "Tools owns the next held stroke");
+ input.f.hands[0].redo = true; input.send();
+ check(view().sculpt_stroke.has_value(), "Redo leaves a held sculpt stroke in progress");
+ input.f.hands[0].redo = false; input.send();
+ input.f.hands[0].undo = true; input.send(); input.send();
+ input.f.hands[0].undo = false; input.send(); trigger(0);
+ check(!view().sculpt_stroke && view().undo == 1 && doc.copy_scene().encode() == carved,
+       "Undo during a held stroke cancels the draft without rewinding the accepted stroke or rearming the trigger");
  click(tab(size_t(Page::History))); click(history_node(0));
  check(doc.copy_scene().encode() == initial, "Mounted History undoes the exact carve");
  click(history_node(2));
@@ -3261,6 +3309,15 @@ void topology_trays(const std::filesystem::path &directory) {
  start_move(); pointer.trigger = 0; input.send(); polygon_ready();
  check(!doc.frame().state->polygon->moving && doc.frame().state->polygon->topology->encode() != before_move,
        "Releasing off the panel commits one move to the polygon draft");
+ const auto moved = doc.frame().state->polygon->topology->encode();
+ input.f.hands[1].undo = true; input.send(); polygon_ready();
+ input.f.hands[1].undo = false; input.send();
+ check(doc.frame().state->polygon->topology->encode() == before_move && doc.copy_scene().encode() == original &&
+       doc.frame().state->workspace->page == Page::Tools, "Controller Undo steps the open polygon draft from Tools");
+ input.f.hands[1].redo = true; input.send(); polygon_ready();
+ input.f.hands[1].redo = false; input.send();
+ check(doc.frame().state->polygon->topology->encode() == moved && doc.copy_scene().encode() == original &&
+       doc.frame().state->workspace->page == Page::Tools, "Controller Redo restores the polygon draft without applying it");
  click(tab(3)); click(history_node(0)); polygon_ready();
  check(doc.frame().state->polygon->topology->encode() == before_move && doc.copy_scene().encode() == original,
        "Draft History restores the exact vertices without changing the document");
@@ -5132,6 +5189,13 @@ void node_drags(const std::filesystem::path &directory) {
  for (int step = 0; step < 3; ++step) click(history_node(2));
  check(doc.copy_scene().encode() == scaled.encode(), "Three history steps redo the exact accepted result");
  click(tab(4)); click(graph_control(MoveMode));
+ begin();
+ input.f.hands[1].tracked.grip.position.x += .05f; input.send();
+ input.f.hands[0].undo = true; input.send(); input.send();
+ input.f.hands[0].undo = false; input.send(); release();
+ check(!doc.frame().state->workspace->graph.drag && doc.copy_scene().encode() == scaled.encode() &&
+       matrix_close(displayed(body), scaled.world_matrix(body)),
+       "Controller Undo cancels only the held transform and keeps the accepted placement");
  begin();
  input.f.hands[1].tracked.grip.position.x += .05f; input.send();
  input.f.hands[1].tracked.valid = false; input.send(); release();

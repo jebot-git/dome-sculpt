@@ -885,8 +885,6 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 50: return {{.50f, .753f}};  // Finish sculpting
     case 54: return {{.50f, .836f}};  // Duplicate the sculpted key
     case 62: return {{.692f, .22f}};  // History
-    case 65: return {{.18f, .525f}};  // Undo the duplicate
-    case 68: return {{.82f, .525f}};  // Redo the duplicate
     case 73: return {{.308f, .22f}};  // Functions
     case 78: return {{.26f, .55f}};   // Save both shape edits
     default: return {};
@@ -2487,6 +2485,14 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
   if (workspace_fixture()) {
+    if (shape_nodes_fixture() && right(p->subactionPath) && (a->name == "undo" || a->name == "redo")) {
+      const auto pressed = [&](unsigned step) {
+        return a->name == "undo" ? step >= 65 && step <= 66 : step >= 68 && step <= 70;
+      };
+      out->currentState = pressed(frame);
+      out->changedSinceLastSync = frame && pressed(frame - 1) != pressed(frame);
+      return XR_SUCCESS;
+    }
     if (avatar_tray_fixture() && !right(p->subactionPath) && a->name == "mirror") {
       out->currentState = frame == 25 || frame == 29 || frame == 33;
       out->changedSinceLastSync = out->currentState || frame == 26 || frame == 30 || frame == 34;

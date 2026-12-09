@@ -42,8 +42,9 @@ save and return to its card.
 Select multiple objects by row and by pointing past Selection. Open the active
 node and move or reparent it.
 Inspect the active and saved History states, then undo, redo, save and reopen
-the project. Verify that dismissing a tray or cancelling a node edit leaves the
-scene as it was before the gesture.
+the project. Use the controller Undo and Redo buttons with Tools still
+mounted. Verify that Undo during a held transform or closing the tray
+leaves the scene as it was before the gesture.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal
