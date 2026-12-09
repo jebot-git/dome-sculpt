@@ -420,6 +420,7 @@ public:
   // No callback may retain mutable aliases or access UI/Document/model state.
   using SceneOperation = std::function<void(Scene &, const std::function<bool()> &)>;
   void edit_scene(std::string label, SceneOperation, AssetSource expected = {});
+  void create_avatar(HumanoidControls, std::string name, bool retain, AssetSource expected);
   void import_asset(const std::filesystem::path &, uint32_t resolution = 512);
   AssetSource begin_import() const; // Capture before opening native options.
   ProjectionToolSettings projection_settings() const;
@@ -1041,6 +1042,7 @@ private:
   void update_spatial_files_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
+  void update_spatial_creator_locked();
   void open_spatial_avatar_editor_locked(SpatialCommand, size_t pointer, const CanvasTransform &head);
   void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
@@ -1085,6 +1087,8 @@ private:
   bool texture_face_pointer_locked(Vec3,Vec3,bool,double);
   void texture_set_command_locked(SpatialCommand);
   bool texture_set_command_enabled_locked(SpatialCommand)const;
+  void queue_create_avatar_locked(HumanoidControls, std::string, bool retain, AssetSource,
+                                  std::shared_ptr<AssetWork> = {});
   std::shared_ptr<const Mesh> texture_face_geometry_;
   uint64_t texture_face_object_=0;
   std::array<bool,2> texture_face_pressed_{true,true};

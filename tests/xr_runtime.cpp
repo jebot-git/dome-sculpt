@@ -302,6 +302,7 @@ bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
 bool avatar_tray_fixture() { return workspace_mode() == "avatar-tray"; }
+bool creator_tray_fixture() { return workspace_mode() == "creator-tray"; }
 int avatar_tray_sector() {
   if (frame == 24 || frame == 25) return 0;    // Mesh visibility
   if (frame == 28 || frame == 29) return 7;    // First person
@@ -329,6 +330,20 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (creator_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.308f, .22f}};           // Functions
+    case 16: return {{.82f, .308f}};           // Create avatar
+    case 19: return {{.66f, .322f}};           // VRoid male
+    case 23: return {{.82f, .402f}};           // Anime
+    case 25: case 26: return {{.50f, .77f}};   // Finish height slider
+    case 34: return {{.50f, .927f}};           // Create
+    case 39: return {{.74f, .778f}};           // Save when ready or Save project
+    case 65: return {{.50f, .927f}};           // Open Avatar
+    case 68: return {{.15f, .075f}};           // Copy style from the created avatar
+    default: return {};
+    }
+  }
   if (avatar_tray_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
@@ -869,7 +884,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
-        files_tray_fixture() || avatar_tray_fixture() ||
+        files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -1162,6 +1177,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : avatar_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 37 ||
         frame == 44 || frame == 55
+      : creator_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
+        frame == 36 || frame == 62 || frame == 66 || frame == 69
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
@@ -1210,6 +1228,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
+        (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 66 || frame == 69)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
@@ -1557,6 +1576,28 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 }
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
+  if (creator_tray_fixture()) {
+    const auto *project = getenv("DOME_XR_FIXTURE_CREATOR_PROJECT");
+    if (!project) return XR_ERROR_RUNTIME_FAILURE;
+    std::error_code file_error;
+    static const auto original = std::filesystem::last_write_time(project, file_error);
+    if (original == std::filesystem::file_time_type::min()) return XR_ERROR_RUNTIME_FAILURE;
+    if (frame == 60) {
+      // Creation is asynchronous. Let the ordered save acknowledge completion
+      // before the fixture sends the Open Avatar input.
+      const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+      auto saved = std::filesystem::last_write_time(project, file_error);
+      while ((file_error || saved == original) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(18));
+        saved = std::filesystem::last_write_time(project, file_error);
+      }
+      report["creator_tray_ordered_save_ready"] = !file_error && saved > original;
+      if (!report.value("creator_tray_ordered_save_ready", false)) {
+        save();
+        return XR_ERROR_RUNTIME_FAILURE;
+      }
+    }
+  }
   ++physical_frame;
   if(!expression_mode().empty()&&physical_frame==10)if(const auto *path=getenv("DOME_XR_FIXTURE_REPORT")){std::ifstream maps("/proc/self/maps");std::ofstream capture(std::string(path)+".maps");capture<<maps.rdbuf();}
   // Keep delivering released input and real stereo frames until the menu has
@@ -1898,7 +1939,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
-        (files_tray_fixture() && frame == 30);
+        (files_tray_fixture() && frame == 30) || (creator_tray_fixture() && frame == 26);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||

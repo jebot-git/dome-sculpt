@@ -189,7 +189,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch ||
-         view.page == Page::Bake ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Bake || view.page == Page::Creator ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -199,6 +199,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::RigFit ? "Rig fitting" :
          view.page == Page::Files ? "Files" :
          view.page == Page::Avatar ? "Avatar" :
+         view.page == Page::Creator ? "Create avatar" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -239,7 +240,8 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.fit.available) tile(function_fit_tile, "Fit rig", hovered(fit_entry_hit));
       if (view.skin.available) tile(function_skin_tile, "Bind / transfer skin", hovered(skin_entry_hit));
       if (view.files.available) tile(function_files_tile, "Files", hovered(files_entry_hit));
-      if (view.fit.available || view.skin.available || view.files.available) return;
+      if (view.creator.available) tile(function_creator_tile, "Create avatar", hovered(creator_entry_hit));
+      if (view.fit.available || view.skin.available || view.files.available || view.creator.available) return;
       break;
     case Page::Bake: {
       const auto &bake = view.bake;
@@ -348,6 +350,7 @@ void SpatialPalette::raster(const EditorState &s) {
     case Page::Avatar: {
       const auto &avatar = view.avatar;
       tile(asset_tray_back_tile, "Scene nodes", hovered(avatar_back_hit));
+      if (avatar.can_copy_style) tile(avatar_copy_tile, "Copy style", hovered(avatar_copy_hit));
       text(320*unit_, 204*unit_, avatar.name, fg, 580*unit_);
       text(320*unit_, 265*unit_, avatar.part, fg, 580*unit_);
       asset_sources(avatar, avatar_first_row, avatar_previous_hit, avatar_next_hit);
@@ -356,6 +359,54 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
       if (!s.error.empty()) text(320*unit_, 437*unit_, s.error, fg, 574*unit_);
+      return;
+    }
+    case Page::Creator: {
+      const auto &tray = view.creator;
+      text(320*unit_, 100*unit_, tray.name, fg, 570*unit_);
+      if (tray.busy) {
+        asset_progress(creator_cancel_work_hit, creator_save_hit);
+        return;
+      }
+      tile(asset_tray_back_tile, tray.instance ? "Back" : "Cancel", hovered(creator_back_hit));
+      if (tray.instance) {
+        text(320*unit_, 284*unit_, "Avatar created", fg);
+        if (!s.error.empty()) text(320*unit_, 376*unit_, s.error, fg, 574*unit_);
+        tile(asset_tray_save_tile, "Save project", hovered(creator_save_hit), !tray.can_save);
+        tile(fit_apply_tile, "Open Avatar", hovered(creator_apply_hit));
+        return;
+      }
+      for (size_t i = 0; i < vroid_baselines.size(); ++i)
+        tile(creator_baseline_tile(i), creator_baseline_labels[i],
+             tray.controls.baseline == vroid_baselines[i] || hovered(creator_first_base + int(i)));
+      for (size_t i = 0; i < humanoid_preset_labels.size(); ++i)
+        tile(creator_preset_tile(i), humanoid_preset_labels[i],
+             tray.preset == HumanoidPreset(i) || hovered(creator_first_preset + int(i)));
+      const auto first = tray.page * asset_source_page_size;
+      for (size_t i = 0; i < creator_field_count(tray.page); ++i) {
+        const auto action = creator_first_field + int(i);
+        tile(asset_source_tile(i), humanoid_fields[first + i].label,
+             first + i == tray.field || hovered(action) || (tray.press && tray.press->hit == action));
+      }
+      const auto &field = humanoid_fields[tray.field];
+      const auto value = field.value(tray.controls);
+      char caption[80];
+      std::snprintf(caption, sizeof(caption), "%s   %.2f", field.label, double(value));
+      text(320*unit_, 442*unit_, caption, fg, 574*unit_);
+      tile(creator_decrease_tile, "−", hovered(creator_decrease_hit));
+      tile(creator_increase_tile, "+", hovered(creator_increase_hit));
+      tile(creator_slider_tile, "", hovered(creator_slider_hit) || (tray.press && tray.press->hit == creator_slider_hit));
+      const auto t = (value - field.minimum) / (field.maximum - field.minimum);
+      rect(137*unit_, 492*unit_, 366*unit_, 5*unit_, fg);
+      rect((137 + int(366*t) - 4)*unit_, 482*unit_, 8*unit_, 25*unit_, accent);
+      tile(projection_page_tile(false), "Previous", hovered(creator_previous_hit), !tray.page);
+      tile(projection_page_tile(true), "Next", hovered(creator_next_hit), tray.page + 1 == creator_pages);
+      tile(fit_apply_tile, "Create", hovered(creator_apply_hit), !tray.available);
+      const auto &error = tray.error.empty() ? s.error : tray.error;
+      const std::weak_ptr<const AssetWork> empty_job;
+      const bool ran_job = tray.work.owner_before(empty_job) || empty_job.owner_before(tray.work);
+      text(320*unit_, 546*unit_, !error.empty() ? error : ran_job ? s.message : "Page " +
+           std::to_string(tray.page + 1) + " / " + std::to_string(creator_pages), fg, 574*unit_);
       return;
     }
     case Page::Projection: {
@@ -1453,6 +1504,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += view.fit.available ? ":fit-available" : ":fit-unavailable";
     if (view.page == spatial_workspace::Page::Functions)
       signature += view.files.available ? ":files-available" : ":files-unavailable";
+      signature += view.creator.available ? ":creator-available" : ":creator-unavailable";
     if (view.page == spatial_workspace::Page::Bake) {
       const auto &bake = view.bake;
       signature += ":bake:" + bake.recipient + ":" + bake.sources + ":" + bake.cage + ":" +
@@ -1518,12 +1570,23 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Avatar) {
       const auto &avatar = view.avatar;
       signature += ":avatar:" + avatar.name + ":" + avatar.part + ":" + std::to_string(avatar.page) + ":" +
-          std::to_string(avatar.pages) + ":" + std::to_string(avatar.press ? int(avatar.press->row) : -1) + ":" + s.error;
+          std::to_string(avatar.pages) + ":" + std::to_string(avatar.press ? int(avatar.press->row) : -1) + ":" +
+          std::to_string(avatar.can_copy_style) + ":" + s.error;
       for (size_t i = 0; i < avatar.count; ++i) {
         const auto &row = avatar.rows[i];
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
       }
       for (const auto &control : avatar.controls) signature += control.enabled ? '1' : '0';
+    }
+    if (view.page == spatial_workspace::Page::Creator) {
+      const auto &tray = view.creator;
+      signature += ":creator:" + tray.name + ":" + tray.controls.baseline + ":" +
+          std::to_string(tray.preset ? int(*tray.preset) : -1) + ":" + std::to_string(tray.field) + ":" +
+          std::to_string(tray.page) + ":" + std::to_string(humanoid_fields[tray.field].value(tray.controls)) + ":" +
+          std::to_string(tray.press ? tray.press->hit : -1) + ":" + std::to_string(tray.instance) + ":" +
+          std::to_string(tray.available) + std::to_string(tray.busy) + std::to_string(tray.can_save) + ":" +
+          std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
+          std::to_string(s.can_save_after_asset) + ":" + tray.error + ":" + s.error + ":" + s.message;
     }
     if (view.page == spatial_workspace::Page::History) {
       const auto &history = view.history;

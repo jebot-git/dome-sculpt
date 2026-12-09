@@ -142,6 +142,18 @@ Expressions that change texture transforms require a prepared paint atlas.
 **Export avatar** opens Files on VRM for that part's avatar and returns
 to the same tray. [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)
 
+**Functions → Create avatar** stages a new humanoid using the bundled CC0
+VRoid female or male base. Apply a Neutral, Toon or Anime preset, then page
+through the same 26 shape and color fields as the FLTK dialog. Aim and hold
+the trigger over the slider for a coarse change, or use the plus and minus
+buttons for fine adjustments. Release over the slider to keep the value.
+Create appends the avatar as `Humanoid` and preserves existing scene objects.
+While the worker runs, the tray offers **Cancel work** and **Save when ready**.
+From the result, **Open Avatar** brings up the new group's VRM editors and
+exports. **Copy style** in an existing creator avatar's tray starts a separate
+draft with its current settings and appends ` copy` to the group name.
+[Creator tray evidence](validation/spatial-creator-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

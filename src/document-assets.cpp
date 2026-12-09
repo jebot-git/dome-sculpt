@@ -1,6 +1,7 @@
 #include "canonical-paint-native.hpp"
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/creation.hpp"
 #include "dome/import.hpp"
 #include "dome/import-authoring.hpp"
 #include "dome/mesh-authoring.hpp"
@@ -17,6 +18,27 @@ SceneDraft Document::draft_scene() const {
 }
 void Document::edit_scene(std::string label, SceneOperation operation, AssetSource expected) {
   queue_scene_operation(std::move(label), std::move(operation), expected, {});
+}
+void Document::create_avatar(HumanoidControls controls, std::string name, bool retain, AssetSource expected) {
+  std::lock_guard lock(model_mutex_);
+  queue_create_avatar_locked(std::move(controls), std::move(name), retain, expected);
+}
+void Document::queue_create_avatar_locked(HumanoidControls controls, std::string name, bool retain,
+                                          AssetSource expected, std::shared_ptr<AssetWork> work) {
+  controls.validate();
+  if (std::ranges::find(vroid_baselines, controls.baseline) == vroid_baselines.end())
+    throw std::invalid_argument("Choose a VRoid base model");
+  if (name.empty() || name.size() > 128 || name.find('\0') != std::string::npos || !text::valid_utf8(name))
+    throw std::invalid_argument("Humanoid name must contain 1 to 128 UTF-8 bytes");
+  queue_scene_operation_locked("Create humanoid",
+      [controls = std::move(controls), name = std::move(name), retain](Scene &scene, const auto &cancelled) {
+        if (!retain) scene = Scene{};
+        const auto empty = scene.active().id;
+        CanvasTransform transform;
+        transform.position.y = -controls.height * .5f;
+        append_humanoid(scene, controls, name, transform, 256, cancelled);
+        if (!retain) scene.erase(empty);
+      }, expected, {}, std::move(work));
 }
 void Document::queue_scene_operation(std::string label, SceneOperation operation,
                                     AssetSource expected, std::shared_ptr<std::string> report) {

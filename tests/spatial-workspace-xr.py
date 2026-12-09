@@ -34,10 +34,11 @@ skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
+creator_tray = mode == 'creator-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -51,6 +52,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray else config) / 'source.dsculpt'
+    if creator_tray:
+        env['DOME_XR_FIXTURE_CREATOR_PROJECT'] = str(project)
     if files_tray:
         project.parent.mkdir()
     fixture = '--node-fixture' if nodes or node_drags else f'--{mode}-fixture' if mode != '1' else '--fixture'
@@ -62,7 +65,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
-        rig_fit_tray or files_tray or avatar_tray):
+        rig_fit_tray or files_tray or avatar_tray or creator_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -131,6 +134,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert sum(entry['type'] == 'firstPersonOnly' for entry in annotations) == 1
         assert all('mesh' in document['nodes'][entry['node']] for entry in annotations)
         (output / 'exported.vrm').write_bytes(vrm)
+    elif creator_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        group, = after['groups']
+        draft = group['humanoid']
+        assert draft['baseline'] == 'vroid-beta-male' and abs(draft['height'] - 1.7) < 1e-5, draft
+        assert abs(draft['anime'] - .25) < 1e-5 and abs(draft['eye_size'] - .2) < 1e-5, draft
+        assert after['objects'][0]['painted'] == before['objects'][0]['painted']
+        parts = [obj for obj in after['objects'] if obj['group'] == group['id']]
+        assert len(parts) > 2 and any(obj['deformation'] and obj['deformation']['skin'] for obj in parts)
     elif files_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -310,6 +323,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert destination.read_bytes() == original, 'Tray gestures must preserve the project'
 
 state = json.loads(report.read_text())
+if creator_tray:
+    assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7 - 1
 assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
@@ -338,6 +353,7 @@ samples = {
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 55),
+    'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

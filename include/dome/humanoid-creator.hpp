@@ -22,6 +22,48 @@ struct HumanoidControls {
   static HumanoidControls decode(const nlohmann::json &);
 };
 enum class HumanoidPreset { Neutral, Toon, Anime };
+inline constexpr std::array vroid_baselines{"vroid-beta-female", "vroid-beta-male"};
+inline constexpr std::array humanoid_preset_labels{"Neutral", "Toon", "Anime"};
+struct HumanoidField {
+  const char *label;
+  float minimum = 0, maximum = 1;
+  float HumanoidControls::*scalar = nullptr;
+  std::array<float, 4> HumanoidControls::*color = nullptr;
+  size_t channel = 0;
+  static constexpr float step = .01f;
+
+  template<class Controls> constexpr auto &value(Controls &controls) const {
+    return scalar ? controls.*scalar : (controls.*color)[channel];
+  }
+};
+inline constexpr std::array humanoid_fields{
+    HumanoidField{"Height (m)", 1.2f, 2.2f, &HumanoidControls::height},
+    HumanoidField{"Anime proportions", 0, 1, &HumanoidControls::anime},
+    HumanoidField{"Build", -1, 1, &HumanoidControls::build},
+    HumanoidField{"Shoulder width", -1, 1, &HumanoidControls::shoulder_width},
+    HumanoidField{"Waist width", -1, 1, &HumanoidControls::waist_width},
+    HumanoidField{"Leg length", -1, 1, &HumanoidControls::leg_length},
+    HumanoidField{"Arm length", -1, 1, &HumanoidControls::arm_length},
+    HumanoidField{"Head width", -1, 1, &HumanoidControls::head_width},
+    HumanoidField{"Head height", -1, 1, &HumanoidControls::head_height},
+    HumanoidField{"Eye size", 0, 1, &HumanoidControls::eye_size},
+    HumanoidField{"Eye spacing", -1, 1, &HumanoidControls::eye_spacing},
+    HumanoidField{"Nose size", -1, 1, &HumanoidControls::nose_size},
+    HumanoidField{"Mouth width", -1, 1, &HumanoidControls::mouth_width},
+    HumanoidField{"Jaw width", -1, 1, &HumanoidControls::jaw_width},
+    HumanoidField{"Hair length", 0, 1, &HumanoidControls::hair_length},
+    HumanoidField{"Hair volume", 0, 1, &HumanoidControls::hair_volume},
+    HumanoidField{"Fringe", 0, 1, &HumanoidControls::fringe},
+    HumanoidField{"Skin red", 0, 1, nullptr, &HumanoidControls::skin_color, 0},
+    HumanoidField{"Skin green", 0, 1, nullptr, &HumanoidControls::skin_color, 1},
+    HumanoidField{"Skin blue", 0, 1, nullptr, &HumanoidControls::skin_color, 2},
+    HumanoidField{"Iris red", 0, 1, nullptr, &HumanoidControls::iris_color, 0},
+    HumanoidField{"Iris green", 0, 1, nullptr, &HumanoidControls::iris_color, 1},
+    HumanoidField{"Iris blue", 0, 1, nullptr, &HumanoidControls::iris_color, 2},
+    HumanoidField{"Hair red", 0, 1, nullptr, &HumanoidControls::hair_color, 0},
+    HumanoidField{"Hair green", 0, 1, nullptr, &HumanoidControls::hair_color, 1},
+    HumanoidField{"Hair blue", 0, 1, nullptr, &HumanoidControls::hair_color, 2},
+};
 HumanoidControls humanoid_baseline_defaults(std::string_view baseline);
 HumanoidControls
 humanoid_preset(HumanoidPreset,

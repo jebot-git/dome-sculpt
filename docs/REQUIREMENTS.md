@@ -4950,3 +4950,12 @@ pointing controller as owner. Apply and Cancel return to the same avatar
 and preserve transaction history. The standard and editable VRM export
 paths use the same selected instance.
 [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)
+
+The controller Create avatar tray exposes the bundled VRoid bases, all three
+style presets and the desktop creator's 26 shape and color fields. Draft
+adjustments leave scene objects and history untouched until Create. The
+native worker appends one rigged avatar as one undoable edit and preserves
+existing paint. The result opens the new Avatar instance and supports an
+ordered project save. Copy style stages another avatar using the selected
+creator group's controls. Physical controller usability remains pending.
+[Creator tray evidence](validation/spatial-creator-tray-20261209.json)

@@ -33,7 +33,6 @@
 #include "document-polygon-authority.hpp"
 #include "document-authority-transition.hpp"
 #include "dome/tangents.hpp"
-#include "dome/creation.hpp"
 #include "dome/rig-edit.hpp"
 #include "dome/vrm.hpp"
 #include "dome/vrm-authoring.hpp"
@@ -1055,6 +1054,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     if (state_.workspace) {
       update_spatial_files_locked();
       update_spatial_avatar_locked();
+      update_spatial_creator_locked();
     }
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
@@ -4288,12 +4288,8 @@ void Document::command_locked(SpatialCommand command) {
   if (command >= SpatialCommand::CreateFemale && command <= SpatialCommand::Ungroup) {
     if (!command_enabled_locked(command)) return;
     if (command == SpatialCommand::CreateFemale || command == SpatialCommand::CreateMale) {
-      std::string baseline = command == SpatialCommand::CreateFemale ? "vroid-beta-female" : "vroid-beta-male";
-      queue_scene_operation_locked("Create humanoid", [baseline](Scene &scene, const auto &cancelled) {
-        auto controls = humanoid_baseline_defaults(baseline);
-        CanvasTransform transform{}; transform.position.y = -controls.height * .5f;
-        append_humanoid(scene, controls, "Humanoid", transform, 256, cancelled);
-      }, {}, {});
+      const auto baseline = vroid_baselines[command == SpatialCommand::CreateMale ? 1 : 0];
+      queue_create_avatar_locked(humanoid_baseline_defaults(baseline), "Humanoid", true, {});
     } else {
       auto group = scene_.active().group;
       bool erase = command == SpatialCommand::DeleteGroup;
@@ -4730,6 +4726,9 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
               job->work && state_.workspace->fit.work.lock() == job->work)
             state_.workspace->fit.finished = true;
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Creator &&
+              job->work && state_.workspace->creator.work.lock() == job->work)
+            state_.workspace->creator.instance = spatial_avatar_instance_locked(scene_.active());
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "creator-editor.hpp"
-#include "dome/creation.hpp"
 #include "appearance.h"
 #include "ui-conventions.hpp"
 #include <FL/Fl_Button.H>
@@ -34,36 +33,19 @@ void create_humanoid_dialog(Document &document) {
   baseline.value(controls.baseline == "vroid-beta-male" ? 1 : 0);
   y += row;
   Fl_Choice profile(label, y, width - label - 40, row - 4, "Style preset");
-  profile.add("Neutral"); profile.add("Toon"); profile.add("Anime"); profile.value(0);
+  for (const auto *label : humanoid_preset_labels) profile.add(label);
+  profile.value(0);
   y += row;
   struct Binding { Fl_Value_Input *input; float *value; };
   std::vector<Binding> bindings;
-  auto field = [&](const char *title, float &value, float lo, float hi, float step = .01f) {
-    auto *input = new Fl_Value_Input(label, y, width - label - 40, row - 4, title);
-    input->bounds(lo, hi); input->step(step); input->value(value);
-    bindings.push_back({input, &value}); y += row;
-  };
-  field("Height (m)", controls.height, 1.2f, 2.2f);
-  field("Anime proportions", controls.anime, 0, 1);
-  field("Build", controls.build, -1, 1);
-  field("Shoulder width", controls.shoulder_width, -1, 1);
-  field("Waist width", controls.waist_width, -1, 1);
-  field("Leg length", controls.leg_length, -1, 1);
-  field("Arm length", controls.arm_length, -1, 1);
-  field("Head width", controls.head_width, -1, 1);
-  field("Head height", controls.head_height, -1, 1);
-  field("Eye size", controls.eye_size, 0, 1);
-  field("Eye spacing", controls.eye_spacing, -1, 1);
-  field("Nose size", controls.nose_size, -1, 1);
-  field("Mouth width", controls.mouth_width, -1, 1);
-  field("Jaw width", controls.jaw_width, -1, 1);
-  field("Hair length", controls.hair_length, 0, 1);
-  field("Hair volume", controls.hair_volume, 0, 1);
-  field("Fringe", controls.fringe, 0, 1);
-  const char *colors[] = {"Skin red", "Skin green", "Skin blue", "Iris red", "Iris green", "Iris blue", "Hair red", "Hair green", "Hair blue"};
-  for (int i = 0; i < 9; ++i) {
-    auto &color = i < 3 ? controls.skin_color : i < 6 ? controls.iris_color : controls.hair_color;
-    field(colors[i], color[i % 3], 0, 1);
+  for (const auto &field : humanoid_fields) {
+    auto *input = new Fl_Value_Input(label, y, width - label - 40, row - 4, field.label);
+    auto &value = field.value(controls);
+    input->bounds(field.minimum, field.maximum);
+    input->step(field.step);
+    input->value(value);
+    bindings.push_back({input, &value});
+    y += row;
   }
   Fl_Check_Button keep(20, y, width - 50, row, "Keep existing objects");
   keep.value(1); y += row;
@@ -82,14 +64,12 @@ void create_humanoid_dialog(Document &document) {
   profile.callback([](Fl_Widget *w, void *data) {
     auto &c = *static_cast<Context *>(data);
     auto preset = static_cast<Fl_Choice *>(w)->value();
-    const char *ids[] = {"vroid-beta-female", "vroid-beta-male"};
-    *c.controls = humanoid_preset(HumanoidPreset(preset), ids[c.baseline->value()]);
+    *c.controls = humanoid_preset(HumanoidPreset(preset), vroid_baselines[c.baseline->value()]);
     for (auto &binding : *c.bindings) binding.input->value(*binding.value);
   }, &context);
   baseline.callback([](Fl_Widget *w, void *data) {
     auto &c = *static_cast<Context *>(data);
-    const char *ids[] = {"vroid-beta-female", "vroid-beta-male"};
-    *c.controls = humanoid_baseline_defaults(ids[static_cast<Fl_Choice *>(w)->value()]);
+    *c.controls = humanoid_baseline_defaults(vroid_baselines[static_cast<Fl_Choice *>(w)->value()]);
     for (auto &binding : *c.bindings) binding.input->value(*binding.value);
   }, &context);
   cancel.callback([](Fl_Widget *w, void *) { w->window()->hide(); });
@@ -106,14 +86,6 @@ void create_humanoid_dialog(Document &document) {
   window.end(); window.set_modal(); dx::style(&window); window.show();
   while (window.shown()) Fl::wait();
   if (!context.accepted) return;
-  std::string chosen_name = name.value();
-  bool retain = keep.value();
-  document.edit_scene("Create humanoid", [controls, chosen_name, retain](Scene &scene, const auto &cancelled) {
-    if (!retain) scene = Scene{};
-    auto empty = scene.active().id;
-    CanvasTransform transform{}; transform.position.y = -controls.height * .5f;
-    append_humanoid(scene, controls, chosen_name, transform, 256, cancelled);
-    if (!retain) scene.erase(empty);
-  }, draft.source);
+  document.create_avatar(std::move(controls), name.value(), keep.value(), draft.source);
 }
 } // namespace dome

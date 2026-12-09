@@ -6,6 +6,7 @@
 #include "document-transaction.hpp"
 #include "skin-methods.hpp"
 #include "source-rest-graph.hpp"
+#include "text-utf8.hpp"
 #include "texture-set-surface.hpp"
 #include "vrm1-visibility-preview.hpp"
 #include <cstdio>
@@ -42,6 +43,12 @@ constexpr std::array import_options{
     SpatialCommand::ImportNormals, SpatialCommand::ImportMaterials, SpatialCommand::ImportTextureAtlas,
     SpatialCommand::ImportResolution, SpatialCommand::ImportDefaults,
 };
+
+void adjust_creator_field(spatial_workspace::CreatorTray &tray, float value) {
+  const auto &field = humanoid_fields[tray.field];
+  const auto steps = std::round((value - field.minimum) / field.step);
+  field.value(tray.controls) = std::clamp(field.minimum + steps * field.step, field.minimum, field.maximum);
+}
 }
 
 bool Document::spatial_workspace_ready_locked(bool allow_import) const {
@@ -910,7 +917,11 @@ void Document::update_spatial_avatar_locked() {
     view.page = Page::Nodes;
     return;
   }
-  tray.name = scene_.group(tray.instance).name;
+  const auto &group = scene_.group(tray.instance);
+  tray.name = group.name;
+  tray.can_copy_style = group.humanoid &&
+      std::ranges::find(vroid_baselines, group.humanoid->baseline) != vroid_baselines.end() &&
+      command_enabled_locked(Command::CreateFemale);
   const auto &active = scene_.active();
   const auto found = std::ranges::find(parts, active.id, [](const auto *part) { return part->id; });
   const auto active_part = found == parts.end() ? 0 : active.id;
@@ -940,6 +951,21 @@ void Document::update_spatial_avatar_locked() {
       control("Spring settings", Command::SpringSettingsBegin), control("Springs / colliders", Command::SpringStructureBegin),
       control("Constraints", Command::ConstraintBegin), control("Export avatar", Command::ExportAvatar),
   };
+}
+
+void Document::update_spatial_creator_locked() {
+  using namespace spatial_workspace;
+  auto &view = *state_.workspace;
+  auto &tray = view.creator;
+  tray.available = view.draft.kind == Draft::None && !import_view_ &&
+      command_enabled_locked(SpatialCommand::CreateFemale);
+  if (view.page != Page::Creator) return;
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load();
+  tray.can_save = command_enabled_locked(SpatialCommand::Save);
+  const auto source = spatial_workspace_source_locked();
+  if (tray.instance && !tray.result_source) tray.result_source = source;
+  if (source != tray.result_source.value_or(tray.source)) close_spatial_workspace_locked();
 }
 
 void Document::open_spatial_avatar_editor_locked(SpatialCommand command, size_t pointer, const CanvasTransform &head) {
@@ -1099,6 +1125,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
   if (view && (view->draft != spatial_workspace_draft_locked() ||
@@ -1182,6 +1209,27 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
+  else if (view->creator.press) {
+    auto &tray = view->creator;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    const auto &target = targets[press.pointer];
+    const bool tracked = tracked_controller(pointer) && pointer.tracked.aimValid;
+    const bool released = pointer.tracked.trigger <= .25f;
+    if (press.hit == creator_slider_hit) {
+      if (tracked && target && creator_slider_tile.contains(target->u, target->v)) {
+        const auto &field = humanoid_fields[press.field];
+        adjust_creator_field(tray, std::lerp(field.minimum, field.maximum,
+            (target->u - creator_slider_tile.x) / creator_slider_tile.width));
+        if (released && field.value(tray.controls) != press.before) tray.preset.reset();
+      } else if (!tracked || released) {
+        humanoid_fields[press.field].value(tray.controls) = press.before;
+      }
+    } else if (tracked && released && view->hover[press.pointer] == press.hit) {
+      tray.field = press.field;
+    }
+    if (!tracked || released) tray.press.reset();
+  }
   else if (view->bake.press) {
     auto &tray = view->bake;
     const auto press = *tray.press;
@@ -1400,6 +1448,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->avatar = {};
     view->avatar.instance = instance;
     view->page = Page::Avatar;
+  } else if (action == creator_entry_hit || (view->page == Page::Avatar && action == avatar_copy_hit)) {
+    auto &tray = view->creator;
+    tray = {};
+    tray.back = view->page;
+    tray.source = spatial_workspace_source_locked();
+    if (action == avatar_copy_hit) {
+      const auto &group = scene_.group(view->avatar.instance);
+      tray.controls = *group.humanoid;
+      tray.name = text::utf8_prefix(group.name, 123) + " copy";
+      tray.preset.reset();
+    } else tray.controls = humanoid_baseline_defaults(vroid_baselines.front());
+    view->page = Page::Creator;
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
@@ -1424,6 +1484,62 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     std::optional<VrParameter> parameter;
     bool resume_editing = false;
     switch (view->page) {
+    case Page::Creator: {
+      auto &tray = view->creator;
+      if (tray.busy) {
+        if (action == creator_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == creator_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == creator_back_hit) {
+        view->page = tray.back;
+        tray = {};
+      } else if (action == creator_save_hit && tray.instance) command = SpatialCommand::Save;
+      else if (action == creator_apply_hit && tray.instance) {
+        view->avatar = {};
+        view->avatar.instance = tray.instance;
+        view->page = Page::Avatar;
+        tray = {};
+      } else if (action == creator_apply_hit && tray.available) {
+        const auto work = std::make_shared<AssetWork>();
+        tray.work = work;
+        tray.error.clear();
+        try {
+          queue_create_avatar_locked(tray.controls, tray.name, true,
+              {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, work);
+        } catch (const std::exception &error) {
+          auto &failed = state_.workspace->creator;
+          failed.work.reset();
+          failed.error = error.what();
+        }
+      } else if (action == creator_previous_hit || action == creator_next_hit) {
+        if (action == creator_previous_hit) --tray.page;
+        else ++tray.page;
+        tray.field = tray.page * asset_source_page_size;
+      } else if (action == creator_decrease_hit || action == creator_increase_hit) {
+        const auto &field = humanoid_fields[tray.field];
+        const auto old = field.value(tray.controls);
+        adjust_creator_field(tray, old + (action == creator_decrease_hit ? -field.step : field.step));
+        if (old != field.value(tray.controls)) tray.preset.reset();
+      } else if (action == creator_slider_hit) {
+        const auto &field = humanoid_fields[tray.field];
+        tray.press = CreatorPress{pointer_owner, tray.field, action, field.value(tray.controls)};
+        const auto u = targets[pointer_owner]->u;
+        adjust_creator_field(tray, std::lerp(field.minimum, field.maximum,
+            (u - creator_slider_tile.x) / creator_slider_tile.width));
+      } else if (action >= creator_first_base && action < creator_first_preset) {
+        const auto *baseline = vroid_baselines[action - creator_first_base];
+        if (tray.controls.baseline != baseline) {
+          tray.controls = humanoid_baseline_defaults(baseline);
+          tray.preset = HumanoidPreset::Neutral;
+        }
+      } else if (action >= creator_first_preset && action < creator_first_field) {
+        tray.preset = HumanoidPreset(action - creator_first_preset);
+        tray.controls = humanoid_preset(*tray.preset, tray.controls.baseline);
+      } else if (action >= creator_first_field) {
+        tray.press = CreatorPress{pointer_owner,
+            tray.page * asset_source_page_size + size_t(action - creator_first_field), action, 0};
+      }
+      break;
+    }
     case Page::Bake: {
       auto &bake = view->bake;
       if (bake.busy) {

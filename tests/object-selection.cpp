@@ -1044,6 +1044,96 @@ Scene uv_tray_source() {
  return scene;
 }
 
+void spatial_creator_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "creator-tray.dsculpt";
+ const auto original = uv_tray_source();
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A painted project opens for the avatar creator");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](float u, float v) {
+   const auto panel = view().panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile.x + tile.width/2, tile.y + tile.height/2); input.click(1); };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(1));
+ click(function_creator_tile);
+ check(view().page == Page::Creator && view().creator.controls.baseline == vroid_baselines[0] &&
+       view().creator.preset == HumanoidPreset::Neutral, "Functions opens a neutral VRoid female draft");
+ click(creator_baseline_tile(1));
+ click(creator_preset_tile(size_t(HumanoidPreset::Anime)));
+ const auto anime = humanoid_preset(HumanoidPreset::Anime, vroid_baselines[1]);
+ check(view().creator.controls.encode() == anime.encode(), "The other base and anime preset compose in the draft");
+ aim(.66f, .77f); pointer.trigger = 1; input.send();
+ check(view().creator.controls.height != anime.height, "The held ray changes the draft slider");
+ aim(.66f, .70f); pointer.trigger = 0; input.send();
+ check(view().creator.controls.encode() == anime.encode() && view().creator.preset == HumanoidPreset::Anime,
+       "Releasing off the slider restores the exact preset value");
+ click(creator_slider_tile);
+ check(std::abs(view().creator.controls.height - 1.7f) < 1e-5f && !view().creator.preset,
+       "Committing a slider gesture sets the height and marks the preset customized");
+ click(projection_page_tile(true));
+ aim(.5f, .50f); pointer.trigger = 1; input.send();
+ aim(.81f, .50f); pointer.trigger = 0; input.send();
+ check(view().creator.field == 6, "Cross-card release leaves the active field exact");
+ click(asset_source_tile(1));
+ check(view().creator.field == 7, "Field cards use the paged controller selection");
+ click(asset_tray_back_tile);
+ check(view().page == Page::Functions && doc.copy_scene().encode() == original.encode() && !doc.frame().state->can_undo,
+       "Cancel discards all staged creation settings without touching scene or history");
+
+ click(function_creator_tile);
+ click(creator_baseline_tile(1));
+ click(creator_preset_tile(size_t(HumanoidPreset::Anime)));
+ click(creator_slider_tile);
+ for (size_t page = 1; page < creator_pages; ++page) click(projection_page_tile(true));
+ click(asset_source_tile(1));
+ click(creator_decrease_tile);
+ const auto draft = view().creator.controls;
+ check(view().creator.field == 25 && std::abs(draft.hair_color[2] - .99f) < 1e-5f,
+       "The last color channel can be edited in fine steps");
+ click(fit_apply_tile);
+ check(doc.wait_asset(std::chrono::seconds(55)) && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Create publishes the real bundled VRoid avatar through the scene worker");
+ const auto accepted = doc.copy_scene();
+ const auto instance = view().creator.instance;
+ check(instance && accepted.group(instance).humanoid->encode() == draft.encode() &&
+       accepted.active().group == instance && accepted.active().appearance &&
+       accepted.active().deformation && accepted.active().deformation->skin &&
+       accepted.objects().size() > 2 && accepted.groups().size() == 1,
+       "The result owns its exact controls, rig, and source material data");
+ check(accepted.object(original.active().id).painted->encode() == original.active().painted->encode(),
+       "The existing object's paint remains byte equivalent");
+ click(asset_tray_save_tile);
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == accepted.encode(),
+       "Ordered project save retains the complete authored avatar");
+ click(fit_apply_tile);
+ check(view().page == Page::Avatar && view().avatar.instance == instance &&
+       view().avatar.target == accepted.active().id && view().avatar.can_copy_style,
+       "Open Avatar mounts the new instance and its source editors");
+ click(avatar_copy_tile);
+ check(view().page == Page::Creator && view().creator.controls.encode() == draft.encode() &&
+       view().creator.name == "Humanoid copy", "Copy style stages a new draft using the exact creator parameters");
+ click(asset_tray_back_tile);
+ check(view().page == Page::Avatar && view().avatar.instance == instance &&
+       doc.undo() && doc.copy_scene().encode() == original.encode() &&
+       doc.redo() && doc.copy_scene().encode() == accepted.encode(),
+       "A discarded copy leaves the exact single creation edit undoable and redoable");
+ doc.finish_spatial();
+}
+
 void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -2422,6 +2512,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--creator-tray"){spatial_creator_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--creator-tray-fixture"){uv_tray_source().save(argv[2]);return 0;}
  if(argc==4&&std::string_view(argv[1])=="--avatar-tray"){spatial_avatar_tray(argv[2],argv[3]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation"){node_navigation(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation-fixture"){node_navigation_scene().save(argv[2]);return 0;}
