@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "vrm-meta-xr.hpp"
 #include "dome/import.hpp"
-#include "spatial-text-grid.hpp"
 #include "text-utf8.hpp"
 #include "vrm-meta-edit.hpp"
 #include <algorithm>
-#include <charconv>
 #include <sstream>
 
 namespace dome::detail {
@@ -13,14 +11,7 @@ namespace {
 using J = nlohmann::json;
 using C = SpatialCommand;
 using K = VrmMetaKind;
-enum Key { Layout = 40, Space, Erase, Newline, Left, Right, Clear, Unicode, Back, Use };
-constexpr std::array<std::string_view, 3> layouts{
-    "1234567890qwertyuiopasdfghjkl.zxcvbnm/-_",
-    "!@#$%^&*()QWERTYUIOPASDFGHJKL:ZXCVBNM?+=",
-    "`~[]{}<>\\|,;\"'!?+=:@#$%&()*-_/.,;~^<>[]}"};
-constexpr std::string_view hex_keys = "1234567890abcdef";
 constexpr auto text_limit = 1024 * 1024;
-static_assert(layouts[0].size() == Layout && layouts[1].size() == Layout && layouts[2].size() == Layout);
 
 size_t step(size_t count, size_t index, bool forward) {
   return (index + (forward ? 1 : count - 1)) % count;
@@ -42,32 +33,6 @@ std::string value_text(const J &value) {
     result += line.get_ref<const std::string &>();
   }
   return result;
-}
-
-size_t previous_character(std::string_view value, size_t cursor) {
-  if (cursor) do { --cursor; } while (cursor && (uint8_t(value[cursor]) & 0xc0) == 0x80);
-  return cursor;
-}
-
-size_t next_character(std::string_view value, size_t cursor) {
-  if (cursor < value.size()) do { ++cursor; } while (cursor < value.size() && (uint8_t(value[cursor]) & 0xc0) == 0x80);
-  return cursor;
-}
-
-std::string codepoint(std::string_view text) {
-  uint32_t value = 0;
-  const auto result = std::from_chars(text.data(), text.data() + text.size(), value, 16);
-  if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
-      value < 32 || value == 127 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return {};
-  std::string encoded;
-  if (value <= 0x7f) encoded += char(value);
-  else {
-    const int continuation = value <= 0x7ff ? 1 : value <= 0xffff ? 2 : 3;
-    constexpr uint8_t prefix[]{0, 0xc0, 0xe0, 0xf0};
-    encoded += char(prefix[continuation] | (value >> (6 * continuation)));
-    for (int i = continuation - 1; i >= 0; --i) encoded += char(0x80 | ((value >> (6 * i)) & 0x3f));
-  }
-  return encoded;
 }
 
 size_t choice_index(const VrmMetaField &field, const J &value) {
@@ -116,42 +81,12 @@ std::string VrmMetaView::value_label() const {
   return result.empty() ? "Empty" : result;
 }
 
-std::string VrmMetaView::keyboard_label(int key) const {
-  if (key < Layout) {
-    const auto chars = entering_scalar ? hex_keys : layouts[keyboard_layout];
-    return size_t(key) < chars.size() ? std::string(1, chars[size_t(key)]) : "";
-  }
-  static constexpr std::array controls{"Shift", "Space", "Erase", "Enter", "Left", "Right", "Clear", "U+", "Back", "Use"};
-  if (key == Use && entering_scalar) return "Insert";
-  return controls[size_t(key - Layout)];
-}
-
-std::string VrmMetaView::keyboard_text() const {
-  if (entering_scalar) return "U+" + scalar + "|";
-  const auto first_break = cursor ? buffer.rfind('\n', cursor - 1) : std::string::npos;
-  const auto last_break = buffer.find('\n', cursor);
-  size_t first = first_break == std::string::npos ? 0 : first_break + 1;
-  const size_t last = last_break == std::string::npos ? buffer.size() : last_break;
-  if (cursor - first > 54) {
-    first = cursor - 54;
-    while ((uint8_t(buffer[first]) & 0xc0) == 0x80) ++first;
-  }
-  return buffer.substr(first, cursor - first) + "|" + text::utf8_prefix(std::string_view(buffer).substr(cursor, last - cursor), 54);
-}
-
 bool VrmMetaView::enabled(C command) const {
   if (command == C::VrmMetaCancel) return true;
   if (page == vrm_meta_keyboard_page) {
     if (command < C::VrmMetaKeyFirst || command > C::VrmMetaKeyLast) return false;
-    const int key = int(command) - int(C::VrmMetaKeyFirst);
-    if (entering_scalar)
-      return key < int(hex_keys.size()) ? scalar.size() < 6 :
-          key == Back || key == Unicode || key == Erase || key == Clear || key == Use;
-    if (key == Newline) return !entering_path && selected_field().rows > 1;
-    if (key == Left || key == Erase) return cursor != 0;
-    if (key == Right) return cursor != buffer.size();
-    if (key == Clear) return !buffer.empty();
-    return true;
+    return text.enabled(int(command) - int(C::VrmMetaKeyFirst),
+                        !entering_path && selected_field().rows > 1);
   }
   const auto &field = selected_field();
   if (command == C::VrmMetaPrevious || command == C::VrmMetaNext || command == C::VrmMetaSave) return true;
@@ -176,76 +111,40 @@ void VrmMetaView::set_value(J value) {
 }
 
 void VrmMetaView::keyboard(int key) {
-  error.clear();
-  const auto insert = [&](std::string_view text) {
-    if (buffer.size() > text_limit - text.size()) {
-      error = "Text exceeds the metadata size limit";
+  const auto action = text.press(key, !entering_path && selected_field().rows > 1, text_limit, error);
+  if (action == TextAction::Edit) return;
+  const auto &buffer = text.buffer;
+  if (action == TextAction::Use && (entering_path || buffer != value_text(get_value(*this)))) {
+    const auto &field = selected_field();
+    if ((entering_path || field.required) && buffer.empty()) {
+      error = entering_path ? "Enter the PNG or JPEG file path" : "This field is required";
       return;
     }
-    buffer.insert(cursor, text);
-    cursor += text.size();
-  };
-  if (entering_scalar) {
-    if (key < int(hex_keys.size())) scalar += hex_keys[size_t(key)];
-    else if (key == Erase && !scalar.empty()) scalar.pop_back();
-    else if (key == Clear) scalar.clear();
-    else if (key == Back || key == Unicode) entering_scalar = false;
-    else if (key == Use) {
-      const auto encoded = codepoint(scalar);
-      if (encoded.empty()) error = "Enter a valid Unicode code point";
-      else { insert(encoded); entering_scalar = false; }
-    }
-    return;
-  }
-  if (key < Layout) insert(layouts[keyboard_layout].substr(size_t(key), 1));
-  else if (key == Layout) keyboard_layout = (keyboard_layout + 1) % int(layouts.size());
-  else if (key == Space) insert(" ");
-  else if (key == Newline) insert("\n");
-  else if (key == Left) cursor = previous_character(buffer, cursor);
-  else if (key == Right) cursor = next_character(buffer, cursor);
-  else if (key == Erase) {
-    const auto previous = previous_character(buffer, cursor);
-    buffer.erase(previous, cursor - previous);
-    cursor = previous;
-  } else if (key == Clear) {
-    buffer.clear();
-    cursor = 0;
-  } else if (key == Unicode) {
-    scalar.clear();
-    entering_scalar = true;
-  } else {
-    if (key == Use && (entering_path || buffer != value_text(get_value(*this)))) {
-      const auto &field = selected_field();
-      if ((entering_path || field.required) && buffer.empty()) {
-        error = entering_path ? "Enter the PNG or JPEG file path" : "This field is required";
+    if (entering_path) {
+      thumbnail_file = buffer;
+      thumbnail.reset();
+      set_value(nullptr);
+    } else if (field.kind == K::Lines) {
+      auto values = J::array();
+      std::istringstream input(buffer);
+      for (std::string line; std::getline(input, line);)
+        if (!line.empty()) values.push_back(line);
+      if (field.required && values.empty()) {
+        error = "Enter at least one author";
         return;
       }
-      if (entering_path) {
-        thumbnail_file = buffer;
-        thumbnail.reset();
-        set_value(nullptr);
-      } else if (field.kind == K::Lines) {
-        auto values = J::array();
-        std::istringstream input(buffer);
-        for (std::string line; std::getline(input, line);)
-          if (!line.empty()) values.push_back(line);
-        if (field.required && values.empty()) {
-          error = "Enter at least one author";
-          return;
-        }
-        set_value(values.empty() ? J() : std::move(values));
-      } else {
-        if (std::string_view(field.key) == "licenseUrl" &&
-            buffer != defaults->at(field.key).get_ref<const std::string &>() && buffer != vrm1_public_license_url) {
-          error = "Use https://vrm.dev/licenses/1.0/";
-          return;
-        }
-        set_value(buffer.empty() ? J() : J(buffer));
+      set_value(values.empty() ? J() : std::move(values));
+    } else {
+      if (std::string_view(field.key) == "licenseUrl" &&
+          buffer != defaults->at(field.key).get_ref<const std::string &>() && buffer != vrm1_public_license_url) {
+        error = "Use https://vrm.dev/licenses/1.0/";
+        return;
       }
+      set_value(buffer.empty() ? J() : J(buffer));
     }
-    buffer.clear();
-    page = vrm_meta_page;
   }
+  text = {};
+  page = vrm_meta_page;
 }
 
 void VrmMetaView::act(C command) {
@@ -259,10 +158,7 @@ void VrmMetaView::act(C command) {
     field = step(vrm_meta_fields(legacy()).size(), field, command == C::VrmMetaNext);
   } else if (command == C::VrmMetaEdit || command == C::VrmMetaBrowse) {
     entering_path = command == C::VrmMetaBrowse;
-    buffer = entering_path ? thumbnail_file.string() : value_text(get_value(*this));
-    cursor = buffer.size();
-    keyboard_layout = 0;
-    entering_scalar = false;
+    text.open(entering_path ? thumbnail_file.string() : value_text(get_value(*this)));
     page = vrm_meta_keyboard_page;
   } else if (command == C::VrmMetaRestore) {
     draft = defaults;

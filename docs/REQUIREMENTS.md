@@ -4959,3 +4959,12 @@ existing paint. The result opens the new Avatar instance and supports an
 ordered project save. Copy style stages another avatar using the selected
 creator group's controls. Physical controller usability remains pending.
 [Creator tray evidence](validation/spatial-creator-tray-20261209.json)
+
+The spatial graph's Manage node action uses the same controller keyboard as
+VRM metadata to rename editable object cards and native group cards. Object
+visibility and locking act on the selected card while preserving the active
+editing target. Editable native objects support worker-backed duplication
+and confirmed deletion. Rename and Delete confirmation expire when the scene
+or edit authority changes. The accepted operations use named history entries,
+exact Undo and Redo, and the normal project save path.
+[Node management evidence](validation/spatial-node-actions-20261209.json)

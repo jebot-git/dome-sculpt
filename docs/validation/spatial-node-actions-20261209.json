@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-09",
+  "baseline": "e87f339bb3422fca6d0e40e024a53663d7a8d34b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with the installed DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-node-actions",
+    "checks": 17,
+    "device": "Intel UHD 770",
+    "coverage": "Toggle visibility and locks, rename a group, rename an inactive painted object via Unicode entry, reject an empty name, cancel with Back and tracker loss, reject stale delete confirmation, duplicate on the worker, preserve paint and grouping, cancel and confirm deletion, round-trip exact Undo and Redo, and save through the tray.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 17,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-nodes.cpp",
+        "src/document-workspace.cpp",
+        "src/document-vrm-meta.cpp",
+        "src/spatial-text.cpp",
+        "src/vrm-meta-xr.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-actions-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 13,
+    "coverage": "Open object actions from Nodes, use the bitmap keyboard, hide and show the painted object, lock and unlock it, cancel deletion, return to Nodes and save from Functions. The saved project differs from the original in the object name only.",
+    "cross_device_project_sha256": "17859ed7d5a90c0d57d71f430a2a170fc379c58a50eb07ac93c82f091252afee"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 36,
+    "native_and_fixture_setup": 29,
+    "synthetic_openxr": 7,
+    "coverage": "Controller trays and graph history, VRM 0.x and VRM 1.0 metadata, and the standalone VRM 1.0 OpenXR keyboard Apply, Cancel and focus-loss runs."
+  },
+  "remaining": [
+    "Physical headset usability with representative complex hierarchies",
+    "Equivalent direct structural editing for source-owned nodes"
+  ]
+}

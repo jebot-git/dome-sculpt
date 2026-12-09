@@ -79,6 +79,7 @@ struct AssetWork {
   std::atomic<float> progress{0};
   bool held_weight=false; // Immutable job kind; set before queue publication.
   bool accepted_scene=false; // Scene result can be captured by a following Save.
+  spatial_workspace::Edit scene_edit = spatial_workspace::Edit::None;
   std::atomic_bool save_requested{false};
   std::atomic<uint32_t> morph_target{UINT32_MAX};
   // Written/read only by the ordered file worker. Shutdown observes done,
@@ -1027,6 +1028,9 @@ private:
   void advance_spatial_workspace_resume_locked();
   void spatial_workspace_control_locked(VrControlEvent);
   void update_spatial_nodes_locked();
+  void update_spatial_node_actions_locked();
+  void spatial_node_manage_locked(int action, size_t pointer);
+  void focus_spatial_node_copy_locked();
   void update_spatial_object_nodes_locked();
   void select_rig_joint_locked(uint32_t);
   void select_active_layer_locked(uint64_t);

@@ -171,7 +171,7 @@ target_sources(dome-sculpt-core PRIVATE src/vrm1-constraint-edit.cpp src/vrm1-co
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-edit.cpp src/vrm1-visibility-preview.cpp src/vrm1-look-at.cpp
   src/vrm0-view.cpp src/vrm0-curve.cpp src/vrm-meta-edit.cpp)
 target_sources(dome-sculpt-core PRIVATE src/vrm1-view-xr.cpp src/document-vrm-view.cpp)
-target_sources(dome-sculpt-core PRIVATE src/vrm-meta-xr.cpp src/document-vrm-meta.cpp)
+target_sources(dome-sculpt-core PRIVATE src/spatial-text.cpp src/vrm-meta-xr.cpp src/document-vrm-meta.cpp)
 target_include_directories(dome-sculpt-core PUBLIC include third_party/openbrush)
 target_link_libraries(dome-sculpt-core PRIVATE dome-sculpt-paint-gpu)
 target_sources(dome-sculpt-core PRIVATE src/document-paint-blur.cpp)
@@ -2253,6 +2253,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-creator-tray COMMAND dome-sculpt-object-selection-test --creator-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-creator-tray)
   set_tests_properties(spatial-creator-tray PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-node-actions COMMAND dome-sculpt-object-selection-test --node-actions
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-actions)
+  set_tests_properties(spatial-node-actions PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-uv-tray-return COMMAND dome-sculpt-object-selection-test --uv-tray-return
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-uv-tray-return)
   set_tests_properties(spatial-uv-tray-return PROPERTIES TIMEOUT 120)
@@ -2618,7 +2621,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes joint-nodes material-nodes skin-tray files-tray creator-tray)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes joint-nodes material-nodes skin-tray files-tray creator-tray node-actions)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

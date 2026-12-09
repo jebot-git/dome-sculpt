@@ -6,6 +6,7 @@
 #include "dome/native-scene-append.hpp"
 #include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
+#include "../src/spatial-text-grid.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <iostream>
@@ -1042,6 +1043,138 @@ Scene uv_tray_source() {
  paint.stamp(brush, ink);
  if (!paint.end_stroke()) throw std::runtime_error("Expected real UV paint data");
  return scene;
+}
+
+Scene node_actions_source() {
+ auto scene = uv_tray_source();
+ scene.active().name = "Painted panel";
+ scene.active().group = scene.add_group("Panels");
+ const auto reference = scene.add("Reference", Volume{});
+ scene.object(reference).locked = true;
+ scene.object(reference).transform.position.x = .55f;
+ scene.select(scene.objects().front().id);
+ return scene;
+}
+
+void spatial_node_actions(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "node-actions.dsculpt";
+ auto original = node_actions_source();
+ const auto painted = original.active().id, group = original.active().group;
+ const auto reference = original.objects().back().id;
+ original.select(reference);
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A project with a painted panel and locked reference opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto click = [&](Tile tile) {
+   const auto panel = view().panel;
+   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+   input.click(1);
+ };
+ const auto card = [&](NodeKey key) {
+   auto graph = view().graph;
+   const auto found = std::ranges::find(graph.nodes, key, &Node::key);
+   if (found == graph.nodes.end()) throw std::runtime_error("Expected a visible node card");
+   click(node_tile(graph, *found));
+ };
+ const auto action = [&](NodeAction choice) { click(node_actions_tile(size_t(choice))); };
+ const auto key = [&](int index) {
+   using namespace detail;
+   click({spatial_text_left + (index % spatial_text_columns) * spatial_text_cell_w,
+          spatial_text_top + (index / spatial_text_columns) * spatial_text_cell_h,
+          spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
+ };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(4));
+ click(node_actions_entry_tile);
+ check(view().page == Page::NodeActions && view().node_actions.locked &&
+       !view().node_actions.enabled[size_t(NodeAction::Delete)] &&
+       !view().node_actions.enabled[size_t(NodeAction::Duplicate)],
+       "A locked node offers visibility and unlock while structural actions stay disabled");
+ action(NodeAction::Visibility);
+ check(!doc.copy_scene().object(reference).visible && view().previous_edit == Edit::ObjectVisibility,
+       "Hide records a named history entry for the selected card");
+ action(NodeAction::Visibility);
+ action(NodeAction::Lock);
+ check(!doc.copy_scene().object(reference).locked && view().previous_edit == Edit::ObjectLock,
+       "The mounted action toggles the selected object's lock");
+ action(NodeAction::Lock);
+ click(node_actions_back_tile);
+ card({group, true});
+ click(node_actions_entry_tile);
+ action(NodeAction::Rename);
+ key(46); key(10); key(49);
+ check(doc.copy_scene().group(group).name == "q" && doc.copy_scene().active().id == reference,
+       "Renaming a group preserves the active editing object");
+ click(node_actions_back_tile);
+ card({painted, false});
+ click(node_actions_entry_tile);
+ action(NodeAction::Rename);
+ key(46); key(10); key(48);
+ check(doc.copy_scene().object(painted).name == "Painted panel",
+       "The shared keyboard Back action discards the draft name");
+ action(NodeAction::Rename);
+ key(46); key(49);
+ check(view().node_actions.rename && view().node_actions.error == "Enter a name",
+       "An empty object name stays in the editor");
+ key(47); key(5); key(6); key(1); key(7); key(49); key(49);
+ check(doc.copy_scene().object(painted).name == "木" && doc.copy_scene().active().id == reference &&
+       view().previous_edit == Edit::RenameNode,
+       "The shared Unicode keyboard renames the exact inactive object as one edit");
+ action(NodeAction::Rename);
+ key(46); key(10);
+ input.f.hands[1].tracked.valid = false; input.send();
+ input.f.hands[1].tracked.valid = true; input.send();
+ check(!view().node_actions.rename && doc.copy_scene().object(painted).name == "木",
+       "Losing the controller that opened the keyboard discards its draft");
+ action(NodeAction::Delete);
+ check(view().node_actions.confirming_delete && doc.copy_scene().objects().size() == 2,
+       "Choosing Delete opens confirmation without touching the scene");
+ doc.object_visibility(painted, false);
+ check(!view().node_actions.confirming_delete && doc.copy_scene().objects().size() == 2,
+       "A newer scene revision disarms the pending delete");
+ action(NodeAction::Visibility);
+ const auto before_copy = doc.copy_scene();
+ action(NodeAction::Duplicate);
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
+       "Duplicate runs through the background scene worker");
+ const auto copied = doc.copy_scene();
+ const auto copy = copied.active().id;
+ check(copy != painted && copy != reference && view().node_actions.target == NodeKey{copy, false} &&
+       view().previous_edit == Edit::DuplicateObject &&
+       copied.active().name == "木 copy" && copied.active().group == group &&
+       copied.active().painted->encode() == before_copy.object(painted).painted->encode(),
+       "The exact copy owns its paint, stays in the source group and receives scene focus");
+ action(NodeAction::Delete);
+ click(asset_tray_cancel_tile);
+ check(doc.copy_scene().encode() == copied.encode(),
+       "The cancel-default confirmation preserves the complete copy");
+ action(NodeAction::Delete);
+ click(node_actions_confirm_tile);
+ check(view().page == Page::Nodes && view().previous_edit == Edit::DeleteObject &&
+       doc.copy_scene().objects().size() == 2 && doc.copy_scene().active().id == painted,
+       "Confirm removes only the named copy and returns to a surviving node");
+ const auto deleted = doc.copy_scene();
+ check(doc.undo() && doc.copy_scene().encode() == copied.encode() &&
+       doc.undo() && doc.copy_scene().encode() == before_copy.encode() &&
+       doc.redo() && doc.copy_scene().encode() == copied.encode() &&
+       doc.redo() && doc.copy_scene().encode() == deleted.encode(),
+       "Duplicate and delete round-trip exact native scenes through Undo and Redo");
+ click(tab(1)); click(slot(2));
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == deleted.encode(),
+       "The normal tray Save persists the accepted node edits exactly");
+ doc.finish_spatial();
 }
 
 void spatial_creator_tray(const std::filesystem::path &directory) {
@@ -2512,6 +2645,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--node-actions"){spatial_node_actions(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-actions-fixture"){node_actions_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--creator-tray"){spatial_creator_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--creator-tray-fixture"){uv_tray_source().save(argv[2]);return 0;}
  if(argc==4&&std::string_view(argv[1])=="--avatar-tray"){spatial_avatar_tray(argv[2],argv[3]);return 0;}

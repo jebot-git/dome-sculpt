@@ -37,7 +37,7 @@ void Document::vrm_meta_command_locked(SpatialCommand command, const CanvasTrans
         .initial = source.initial, .draft = source.initial, .defaults = source.defaults,
         .initial_thumbnail = source.thumbnail, .thumbnail = source.thumbnail, .default_thumbnail = source.default_thumbnail,
         .creator_vrm1 = creator_vrm1, .has_publication = creator_vrm1 && bool(scene_.group(object.group).creator_vrm1_meta),
-        .thumbnail_file = {}, .buffer = {}, .scalar = {}, .error = {}});
+        .thumbnail_file = {}, .text = {}, .error = {}});
     Transaction transaction(*this);
     state_.vrm_metadata = std::move(view);
     input_.retain_page(vrm_meta_page, owner, 8);

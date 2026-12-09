@@ -174,6 +174,16 @@ and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
 
+**Nodes → Manage node** opens actions for the selected card. Rename an
+editable object or native group using the shared XR keyboard, including
+Unicode entry. Hide, show, lock, and unlock act on the card's object without
+changing the active sculpt target. Duplicate runs on the document worker,
+preserves the source paint and grouping, and selects the new copy.
+Delete asks for confirmation with Cancel highlighted. The scene and
+edit-authority stamps cancel an open rename or confirmation when the
+target changes. Every accepted change appears by name in History.
+[Node management evidence](validation/spatial-node-actions-20261209.json)
+
 Select an object card and choose **Layers** to open its sculpt or paint
 layer graph. The selected object anchors named layer cards with visibility,
 opacity and sculpt lock status. The panel pages through the native stack and

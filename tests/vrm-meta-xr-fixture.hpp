@@ -72,7 +72,7 @@ inline void exercise(Document &doc, const std::filesystem::path &project, bool l
     key(31); key(13); key(41);  // xr and a space.
     key(47); key(5); key(6); key(9); key(7); key(49);  // U+6708.
     key(44); key(45);  // Move over the Unicode scalar in both directions.
-    check(view()->keyboard_text() == "xr 月|", "Ray presses, joystick confirmation and Unicode cursor moves preserve text");
+    check(view()->text.display() == "xr 月|", "Ray presses, joystick confirmation and Unicode cursor moves preserve text");
     key(49);
   };
 

@@ -140,10 +140,32 @@ void SpatialPalette::raster(const EditorState &s) {
   auto tile = [&](spatial_workspace::Tile box, const std::string &label, bool selected = false, bool disabled = false) {
     button(box.x, box.y, box.width, box.height, label, selected, disabled);
   };
+  const auto keyboard = [&](const detail::SpatialText &entry, const std::string &title,
+                            const std::string &error, bool multiline, const auto &selected) {
+    using namespace detail;
+    text(320 * unit_, 29 * unit_, title, fg);
+    text(320 * unit_, 66 * unit_, entry.display(), accent);
+    if (!error.empty()) text(320 * unit_, 106 * unit_, error, fg);
+    else if (entry.entering_scalar) text(320 * unit_, 106 * unit_, "Hexadecimal Unicode code point", fg);
+    for (int key = 0; key < spatial_text_key_count; ++key) {
+      const auto label = entry.label(key);
+      if (label.empty()) continue;
+      button(spatial_text_left + (key % spatial_text_columns) * spatial_text_cell_w,
+             spatial_text_top + (key / spatial_text_columns) * spatial_text_cell_h,
+             spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap,
+             label, selected(key), !entry.enabled(key, multiline));
+    }
+  };
   if (s.workspace) {
     using namespace spatial_workspace;
     const auto &view = *s.workspace;
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
+    if (view.page == Page::NodeActions && view.node_actions.rename) {
+      keyboard(*view.node_actions.rename, view.node_actions.target.group ? "Rename group" : "Rename object",
+               view.node_actions.error, false, [&](int key) { return hovered(node_actions_key_first + key); });
+      tile(close_tab, "Close", hovered(close_hit));
+      return;
+    }
     const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = show_layers_tab(view);
@@ -189,7 +211,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch ||
-         view.page == Page::Bake || view.page == Page::Creator ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -200,6 +222,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files ? "Files" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
+         view.page == Page::NodeActions ? (view.node_actions.target.group ? "Group actions" : "Object actions") :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -217,6 +240,31 @@ void SpatialPalette::raster(const EditorState &s) {
            (object_nodes_page(view.page) && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
+    case Page::NodeActions: {
+      const auto &actions = view.node_actions;
+      text(320 * unit_, 196 * unit_, actions.name, fg, 580 * unit_);
+      if (actions.busy) {
+        asset_progress(node_actions_cancel_work_hit, node_actions_save_hit);
+        return;
+      }
+      tile(node_actions_back_tile, actions.confirming_delete ? "Cancel" : "Scene nodes",
+           hovered(node_actions_back_hit));
+      if (actions.confirming_delete) {
+        text(320 * unit_, 308 * unit_, "Delete this object from the scene?", fg);
+        tile(asset_tray_cancel_tile, "Cancel", true);
+        tile(node_actions_confirm_tile, "Delete object", hovered(node_actions_confirm_hit),
+             !actions.enabled[size_t(NodeAction::Delete)]);
+      } else {
+        const std::array labels{"Rename", actions.visible ? "Hide object" : "Show object",
+            actions.locked ? "Unlock object" : "Lock object", "Duplicate", "Delete"};
+        const size_t count = actions.target.group ? 1 : labels.size();
+        for (size_t i = 0; i < count; ++i)
+          tile(node_actions_tile(i), labels[i], hovered(first_slot + int(i)), !actions.enabled[i]);
+      }
+      const auto &error = actions.error.empty() ? s.error : actions.error;
+      if (!error.empty()) text(320 * unit_, 557 * unit_, error, fg, 574 * unit_);
+      return;
+    }
     case Page::Tools:
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
@@ -555,6 +603,8 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::Nodes: {
       const auto &graph = view.graph;
+      if (view.node_actions.available)
+        tile(node_actions_entry_tile, "Manage node", hovered(node_actions_entry_hit));
       // Draw the same parent edges as the model, behind the movable cards.
       for (const auto &node : graph.nodes) {
         if (!node.key.id) continue;
@@ -579,7 +629,8 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a parent for " + graph.name :
            graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) +
-           (!graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
+           (!view.node_actions.visible ? " / Hidden" : view.node_actions.locked ? " / Locked" :
+            !graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
       const bool children = graph.has_children && graph.selected && graph.children_of != graph.selected->id;
       const bool show_children = show_node_navigation(graph, ShowChildren);
       const bool show_parent = show_node_navigation(graph, ShowParent);
@@ -711,22 +762,10 @@ void SpatialPalette::raster(const EditorState &s) {
     return;
   }
   if (s.menu && s.menu_page == vrm_meta_keyboard_page && s.vrm_metadata) {
-    using namespace detail;
     const auto &meta = *s.vrm_metadata;
     const auto title = meta.entering_path ? "PNG or JPEG path" : meta.selected_field().label;
-    text(320 * unit_, 29 * unit_, title, fg);
-    text(320 * unit_, 66 * unit_, meta.keyboard_text(), accent);
-    if (!meta.error.empty()) text(320 * unit_, 106 * unit_, meta.error, fg);
-    else if (meta.entering_scalar) text(320 * unit_, 106 * unit_, "Hexadecimal Unicode code point", fg);
-    for (int key = 0; key < spatial_text_key_count; ++key) {
-      const auto label = meta.keyboard_label(key);
-      if (label.empty()) continue;
-      const auto action = SpatialCommand(int(SpatialCommand::VrmMetaKeyFirst) + key);
-      button(spatial_text_left + (key % spatial_text_columns) * spatial_text_cell_w,
-             spatial_text_top + (key / spatial_text_columns) * spatial_text_cell_h,
-             spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap,
-             label, key == s.menu_index, !meta.enabled(action));
-    }
+    keyboard(meta.text, title, meta.error, !meta.entering_path && meta.selected_field().rows > 1,
+             [&](int key) { return key == s.menu_index; });
     return;
   }
   if(!s.menu&&s.hierarchy_open){
@@ -1451,9 +1490,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     const auto &meta = *s.vrm_metadata;
     signature += ":vrm-meta:" + std::to_string(meta.creator_vrm1) + ":" + std::to_string(meta.field) + ":" + meta.error;
     if (meta.page == vrm_meta_keyboard_page)
-      signature += ":" + std::to_string(meta.entering_path) + std::to_string(meta.entering_scalar) +
-          std::to_string(meta.keyboard_layout) + ":" + meta.keyboard_text() +
-          ":" + std::to_string(meta.cursor) + ":" + std::to_string(meta.buffer.size());
+      signature += ":" + std::to_string(meta.entering_path) + std::to_string(meta.text.entering_scalar) +
+          std::to_string(meta.text.keyboard_layout) + ":" + meta.text.display() +
+          ":" + std::to_string(meta.text.cursor) + ":" + std::to_string(meta.text.buffer.size());
     else signature += ":" + meta.value_label();
   }
   signature+=":control-domain:"+std::to_string(s.controls.minimum)+":"+std::to_string(s.controls.maximum)+":"+std::to_string(s.controls.components)+":"+std::to_string(s.controls.logarithmic);
@@ -1502,9 +1541,10 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += view.skin.available ? ":skin-available" : ":skin-unavailable";
     if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Joints)
       signature += view.fit.available ? ":fit-available" : ":fit-unavailable";
-    if (view.page == spatial_workspace::Page::Functions)
+    if (view.page == spatial_workspace::Page::Functions) {
       signature += view.files.available ? ":files-available" : ":files-unavailable";
       signature += view.creator.available ? ":creator-available" : ":creator-unavailable";
+    }
     if (view.page == spatial_workspace::Page::Bake) {
       const auto &bake = view.bake;
       signature += ":bake:" + bake.recipient + ":" + bake.sources + ":" + bake.cage + ":" +
@@ -1615,6 +1655,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
           ":" + std::to_string(graph.has_material_nodes);
+      signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
+          std::to_string(view.node_actions.locked);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
@@ -1622,6 +1664,19 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y) +
             ":" + std::to_string(node.parent_page ? *node.parent_page + 1 : 0) +
             ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor);
+      }
+    }
+    if (view.page == spatial_workspace::Page::NodeActions) {
+      const auto &actions = view.node_actions;
+      signature += ":node-actions:" + actions.name + ":" + actions.error + ":" +
+          std::to_string(actions.busy) + std::to_string(actions.confirming_delete) +
+          std::to_string(actions.visible) + std::to_string(actions.locked) +
+          std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
+      for (bool enabled : actions.enabled) signature += enabled ? '1' : '0';
+      if (actions.rename) {
+        const auto &name = *actions.rename;
+        signature += ":name:" + std::to_string(name.entering_scalar) + ":" + std::to_string(name.keyboard_layout) +
+            ":" + std::to_string(name.cursor) + ":" + name.buffer + ":" + name.scalar;
       }
     }
     if (spatial_workspace::object_nodes_page(view.page)) {

@@ -3,6 +3,7 @@
 #include "affine.hpp"
 #include "humanoid-creator.hpp"
 #include "input.hpp"
+#include "spatial-text.hpp"
 #include <bitset>
 #include <limits>
 #include <memory>
@@ -11,8 +12,9 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator };
-enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions };
+enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
+                  RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
 
@@ -322,6 +324,19 @@ struct CreatorTray {
   std::weak_ptr<const AssetWork> work;
 };
 
+enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Count };
+struct NodeActions {
+  NodeKey target;
+  std::array<uint64_t, 4> source{};
+  std::string name, error;
+  std::array<bool, size_t(NodeAction::Count)> enabled{};
+  std::optional<detail::SpatialText> rename;
+  std::weak_ptr<const AssetWork> work;
+  size_t pointer = 0;
+  bool busy = false;
+  bool available = false, confirming_delete = false, visible = true, locked = false;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -341,6 +356,7 @@ struct View {
   FilesTray files;
   AvatarTray avatar;
   CreatorTray creator;
+  NodeActions node_actions;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -398,7 +414,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
   if (view.page == Page::RigFit) return false;
-  if (view.page == Page::Files || view.page == Page::Creator) return false;
+  if (view.page == Page::Files || view.page == Page::Creator || view.page == Page::NodeActions) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
@@ -409,7 +425,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      materials_tab_hit = joints_tab_hit + 1, bake_entry_hit = materials_tab_hit + 1,
                      skin_entry_hit = bake_entry_hit + 1, fit_entry_hit = skin_entry_hit + 1,
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
-                     creator_entry_hit = avatar_entry_hit + 1, first_slot = creator_entry_hit + 1;
+                     creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
+                     first_slot = node_actions_entry_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -547,6 +564,15 @@ inline constexpr int creator_back_hit = first_slot, creator_apply_hit = creator_
                      creator_slider_hit = creator_increase_hit + 1, creator_first_base = creator_slider_hit + 1,
                      creator_first_preset = creator_first_base + int(vroid_baselines.size()),
                      creator_first_field = creator_first_preset + int(humanoid_preset_labels.size());
+inline constexpr Tile node_actions_entry_tile{.67f, .123f, .30f, .044f};
+inline constexpr Tile node_actions_back_tile{.49f, .03f, .31f, .09f};
+inline constexpr Tile node_actions_confirm_tile{.51f, .73f, .46f, .10f};
+inline constexpr Tile node_actions_tile(size_t i) { return slot(i); }
+inline constexpr int node_actions_back_hit = first_slot + int(NodeAction::Count),
+                     node_actions_confirm_hit = node_actions_back_hit + 1,
+                     node_actions_cancel_work_hit = node_actions_confirm_hit + 1,
+                     node_actions_save_hit = node_actions_cancel_work_hit + 1,
+                     node_actions_key_first = node_actions_save_hit + 1;
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -590,6 +616,11 @@ inline const char *edit_label(Edit edit) {
   case Edit::Paint: return "Paint stroke";
   case Edit::Scene: return "Scene edit";
   case Edit::Group: return "New group";
+  case Edit::RenameNode: return "Rename node";
+  case Edit::ObjectVisibility: return "Object visibility";
+  case Edit::ObjectLock: return "Object lock";
+  case Edit::DuplicateObject: return "Duplicate object";
+  case Edit::DeleteObject: return "Delete object";
   case Edit::Parent: return "Connect parent";
   case Edit::Move: return "Move node";
   case Edit::Rotate: return "Rotate node";
@@ -621,6 +652,7 @@ inline size_t action_count(const View &view) {
   case Page::Files: return 0;
   case Page::Avatar: return 0;
   case Page::Creator: return 0;
+  case Page::NodeActions: return 0;
   }
   return 0;
 }
@@ -645,6 +677,8 @@ inline int hit(const View &view, float u, float v) {
   if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
   if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
+  if (page == Page::Nodes && view.node_actions.available && node_actions_entry_tile.contains(u, v))
+    return node_actions_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Bake) {
@@ -758,6 +792,24 @@ inline int hit(const View &view, float u, float v) {
     if (creator_decrease_tile.contains(u, v)) return creator_decrease_hit;
     if (creator_increase_tile.contains(u, v)) return creator_increase_hit;
     if (creator_slider_tile.contains(u, v)) return creator_slider_hit;
+    return -1;
+  }
+  if (page == Page::NodeActions) {
+    const auto &actions = view.node_actions;
+    if (actions.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return node_actions_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return node_actions_save_hit;
+      return -1;
+    }
+    if (actions.rename) return -1;
+    if (node_actions_back_tile.contains(u, v)) return node_actions_back_hit;
+    if (actions.confirming_delete) {
+      if (asset_tray_cancel_tile.contains(u, v)) return node_actions_back_hit;
+      return actions.enabled[size_t(NodeAction::Delete)] && node_actions_confirm_tile.contains(u, v)
+          ? node_actions_confirm_hit : -1;
+    }
+    for (size_t i = 0; i < actions.enabled.size(); ++i)
+      if (actions.enabled[i] && node_actions_tile(i).contains(u, v)) return first_slot + int(i);
     return -1;
   }
   if (page == Page::Nodes) {

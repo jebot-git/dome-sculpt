@@ -6,6 +6,7 @@
 #include "document-transaction.hpp"
 #include "skin-methods.hpp"
 #include "source-rest-graph.hpp"
+#include "spatial-text-grid.hpp"
 #include "text-utf8.hpp"
 #include "texture-set-surface.hpp"
 #include "vrm1-visibility-preview.hpp"
@@ -1126,6 +1127,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
+       (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
+        view->node_actions.work.lock() == asset_work_.load()) ||
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
   if (view && (view->draft != spatial_workspace_draft_locked() ||
@@ -1181,6 +1184,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     target = tracked_controller(pointer) && pointer.tracked.aimValid
         ? panel_ray(view->panel, pointer.tracked.aim) : std::nullopt;
     view->hover[i] = target ? hit(*view, target->u, target->v) : -1;
+    if (target && view->page == Page::NodeActions && view->node_actions.rename && view->hover[i] < 0) {
+      const auto key = detail::spatial_text_hit(target->u, target->v);
+      if (key && view->node_actions.rename->enabled(*key, false)) view->hover[i] = node_actions_key_first + *key;
+    }
     if (view->graph.drag && view->hover[i] != close_hit) view->hover[i] = -1;
     if (!tracked_controller(pointer)) view->ready[i] = false;
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
@@ -1207,6 +1214,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
+  else if (view->page == Page::NodeActions && (view->node_actions.rename || view->node_actions.confirming_delete) &&
+      !tracked_controller(frame.hands[view->node_actions.pointer])) {
+    view->node_actions.rename.reset();
+    view->node_actions.confirming_delete = false;
+    view->node_actions.error.clear();
+  }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->creator.press) {
@@ -1448,6 +1461,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->avatar = {};
     view->avatar.instance = instance;
     view->page = Page::Avatar;
+  } else if (action == node_actions_entry_hit) {
+    view->page = Page::NodeActions;
   } else if (action == creator_entry_hit || (view->page == Page::Avatar && action == avatar_copy_hit)) {
     auto &tray = view->creator;
     tray = {};
@@ -1484,6 +1499,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     std::optional<VrParameter> parameter;
     bool resume_editing = false;
     switch (view->page) {
+    case Page::NodeActions:
+      if (view->node_actions.busy) {
+        if (action == node_actions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == node_actions_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else spatial_node_manage_locked(action, pointer_owner);
+      break;
     case Page::Creator: {
       auto &tray = view->creator;
       if (tray.busy) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "dome/input.hpp"
+#include "dome/spatial-text.hpp"
 #include "vrm-meta-fields.hpp"
 #include <filesystem>
 #include <memory>
@@ -20,10 +21,9 @@ struct VrmMetaView {
   std::filesystem::path thumbnail_file;
   size_t field = 0;
   int page = vrm_meta_page;
-  bool entering_path = false, entering_scalar = false;
-  int keyboard_layout = 0;
-  size_t cursor = 0;
-  std::string buffer, scalar, error;
+  bool entering_path = false;
+  SpatialText text;
+  std::string error;
 
   bool legacy() const;
   const VrmMetaField &selected_field() const;
@@ -32,8 +32,6 @@ struct VrmMetaView {
   bool enabled(SpatialCommand) const;
   void act(SpatialCommand);
   std::string value_label() const;
-  std::string keyboard_label(int key) const;
-  std::string keyboard_text() const;
 
 private:
   void keyboard(int key);

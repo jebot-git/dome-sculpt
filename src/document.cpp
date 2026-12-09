@@ -1055,6 +1055,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
       update_spatial_files_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
+      if (state_.workspace) update_spatial_node_actions_locked();
     }
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
@@ -4712,6 +4713,7 @@ void Document::file_loop() {
             input_.menu_open()&&input_.menu_page()==24;
           if(changed){
             History history{{},transaction.before(),prepared};
+            if (job->work) history.kind = job->work->scene_edit;
             if(job->cut_handoff&&job->cut_handoff->held_source){
               const auto &permit=*job->cut_handoff;
               if(state_.held_object!=permit.held_source||state_.edit_authority==UINT64_MAX)
@@ -4729,6 +4731,9 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Creator &&
               job->work && state_.workspace->creator.work.lock() == job->work)
             state_.workspace->creator.instance = spatial_avatar_instance_locked(scene_.active());
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::NodeActions &&
+              job->work && state_.workspace->node_actions.work.lock() == job->work)
+            focus_spatial_node_copy_locked();
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)
             state_.workspace->files.rebase = true;
