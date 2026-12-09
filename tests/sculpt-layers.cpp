@@ -103,6 +103,7 @@ int main() try {
   require(shape != original,
           "Desktop brushes write to the selected sculpt layer");
   d.sculpt_command(SpatialCommand::SculptVisible);
+  require(d.wait_asset() && d.frame().state->error.empty(), "Sculpt layer visibility worker accepts the edit");
   require(d.copy_volume().voxels() == original && !d.begin_desktop(),
           "Document visibility controls composition and brush permissions");
   require(d.undo() && d.copy_volume().voxels() == shape,
@@ -118,6 +119,18 @@ int main() try {
   require(loaded.active().volume->layers().size() == 2 &&
               loaded.active().volume->voxels() == shape,
           "Scene serialization preserves sculpt layer authoring data");
+  d.sculpt_command(SpatialCommand::SculptOpacity);
+  require(d.wait_asset() && d.frame().state->error.empty() &&
+              d.frame().state->sculpt_layer_opacity == .25f && d.copy_volume().voxels() != shape,
+          "The layer strength shortcut accepts one recomposed field");
+  require(d.undo() && d.copy_volume().voxels() == shape,
+          "Undo restores the exact field before the strength shortcut");
+  d.sculpt_command(SpatialCommand::SculptLock);
+  blocked = false;
+  try { d.sculpt_command(SpatialCommand::SculptDelete); }
+  catch (const std::logic_error &) { blocked = true; }
+  require(blocked && d.frame().state->sculpt_layers.size() == 2,
+          "The direct sculpt commands protect locked layers from deletion");
   return 0;
 } catch (const std::exception &e) {
   std::cerr << e.what() << '\n';

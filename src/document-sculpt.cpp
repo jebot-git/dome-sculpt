@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/polygon-scene.hpp"
+#include "native-read-scope.hpp"
 namespace dome {
 bool Document::sculpt_target_ready_locked() const {
   const auto &o=scene_.active();
@@ -82,5 +83,41 @@ void Document::sculpt_mask_fill(float value, AssetSource expected) {
 }
 void Document::sculpt_mask_invert(AssetSource expected) {
   std::lock_guard lock(model_mutex_); queue_sculpt_mask_locked({},expected);
+}
+
+void Document::queue_sculpt_layer_change_locked(SpatialCommand command, uint64_t id, AssetSource expected) {
+  using spatial_workspace::Edit;
+  using spatial_workspace::Page;
+  const auto object = scene_.active().id;
+  const auto &layers = volume().layers();
+  const auto layer = std::ranges::find(layers, id, &Volume::Layer::id);
+  if (!command_enabled_locked(command) || layer == layers.end() || volume().active_layer() != id)
+    throw std::logic_error("The selected sculpt layer changed");
+  auto work = std::make_shared<AssetWork>();
+  const bool deleting = command == SpatialCommand::SculptDelete;
+  const bool toggling = command == SpatialCommand::SculptVisible;
+  work->scene_edit = deleting ? Edit::DeleteLayer : toggling ? Edit::SculptLayerVisibility : Edit::SculptLayerStrength;
+  const bool visible = toggling ? !layer->visible : layer->visible;
+  const float opacity = command == SpatialCommand::SculptOpacity
+      ? (layer->opacity >= 1 ? .25f : std::min(1.f, layer->opacity + .25f)) : layer->opacity;
+  if (state_.workspace && state_.workspace->page == Page::Layers &&
+      state_.workspace->object_nodes.object == object) {
+    auto &nodes = state_.workspace->object_nodes;
+    nodes.edit_work = work;
+    nodes.edit_error.clear();
+  }
+  const auto label = deleting ? "Delete sculpt layer" : toggling
+      ? (visible ? "Show sculpt layer" : "Hide sculpt layer") : "Change sculpt layer strength";
+  queue_scene_operation_locked(label, [object, id, deleting, visible, opacity](Scene &scene, const auto &cancelled) {
+    detail::NativeReadScope scope(cancelled);
+    detail::NativeReadScope::check();
+    auto &volume = *scene.object(object).volume;
+    const auto &layers = volume.layers();
+    const auto layer = std::ranges::find(layers, id, &Volume::Layer::id);
+    if (layer == layers.end() || volume.active_layer() != id || (deleting && layer->locked))
+      throw std::logic_error("The selected sculpt layer changed");
+    if (deleting) volume.erase_layer(id);
+    else volume.layer_properties(id, layer->name, visible, layer->locked, opacity);
+  }, expected, {}, work);
 }
 } // namespace dome

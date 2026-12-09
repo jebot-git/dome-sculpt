@@ -334,6 +334,14 @@ the full result is ready. Native archive validation runs on the host without
 requiring a GPU to read or verify a file.
 [Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
 
+**Hide layer**, **Show layer**, and the strength shortcut use the same
+background scene worker as deletion. The layer tray stays mounted while the
+GPU prepares the field and offers **Cancel work** or **Save when ready**.
+The last accepted geometry stays visible during the operation. History gives
+visibility and strength their own labels and restores their exact fields.
+The continuous opacity slider still previews synchronously.
+[Layer worker evidence](validation/spatial-layer-worker-20261209.json)
+
 **Nodes → Materials** lists the selected mesh's native material fields with
 shader model, texture resolution and the selected field's triangle count.
 Press and release on a field to make it the paint target. **Paint layers**

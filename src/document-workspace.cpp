@@ -4,7 +4,6 @@
 #include "bake-source-choice.hpp"
 #include "document-retopo-input.hpp"
 #include "document-transaction.hpp"
-#include "native-read-scope.hpp"
 #include "skin-methods.hpp"
 #include "source-rest-graph.hpp"
 #include "spatial-text-grid.hpp"
@@ -785,30 +784,19 @@ void Document::delete_spatial_layer_locked(const spatial_workspace::ObjectNodePr
   if (!nodes.can_delete || state_.workspace->page != spatial_workspace::Page::Layers ||
       target.source != spatial_workspace_source_locked() || target.object != scene_.active().id ||
       target.node != nodes.active || target.field != nodes.field || target.paint != nodes.paint) return;
-  auto work = std::make_shared<AssetWork>();
-  work->scene_edit = spatial_workspace::Edit::DeleteLayer;
-  nodes.edit_work = work;
-  nodes.edit_error.clear();
   const AssetSource expected{target.source[0], target.source[1], target.object, target.source[3]};
   try {
     if (target.paint) {
+      auto work = std::make_shared<AssetWork>();
+      nodes.edit_work = work;
+      nodes.edit_error.clear();
       TextureSetEdit edit;
       edit.action = TextureSetAction::DeleteLayer;
       edit.set = target.field;
       edit.layer = target.node;
       queue_texture_set_locked(std::move(edit), expected, work);
     } else {
-      queue_scene_operation_locked("Delete sculpt layer",
-          [target](Scene &scene, const auto &cancelled) {
-            detail::NativeReadScope scope(cancelled);
-            detail::NativeReadScope::check();
-            auto &volume = *scene.object(target.object).volume;
-            const auto &layers = volume.layers();
-            const auto layer = std::ranges::find(layers, target.node, &Volume::Layer::id);
-            if (volume.active_layer() != target.node || layer == layers.end() || layer->locked)
-              throw std::invalid_argument("The selected sculpt layer changed");
-            volume.erase_layer(target.node);
-          }, expected, {}, work);
+      queue_sculpt_layer_change_locked(SpatialCommand::SculptDelete, target.node, expected);
     }
   } catch (const std::exception &error) {
     if (state_.workspace) state_.workspace->object_nodes.edit_error = error.what();

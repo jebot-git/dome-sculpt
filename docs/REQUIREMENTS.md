@@ -4972,6 +4972,13 @@ The host retains archive validation and a headless reference path. A
 cancelled or failed device edit keeps the prior field and layer state.
 [Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
 
+Visibility toggles, the strength shortcut and deletion queue a detached
+sculpt field on the document worker. The mounted layer graph continues to
+track the controller and offers cancellation and ordered Save. Successful
+edits publish one named history entry. Continuous opacity preview still
+recomposes on the controller input thread.
+[Layer worker evidence](validation/spatial-layer-worker-20261209.json)
+
 Shape-key nodes expose direct selection, signed weights, native weight and
 Mirror controls, and tracked sculpting on the named target. Create,
 Duplicate and Capture mix use the existing document worker. Inactive and

@@ -1155,6 +1155,7 @@ private:
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {});
+  void queue_sculpt_layer_change_locked(SpatialCommand, uint64_t layer, AssetSource);
   bool rig_fit_source_matches_locked() const;
   bool rig_fit_linked_targets_editable_locked(const RigFitView &) const;
   bool rig_fit_command_enabled_locked(SpatialCommand) const;

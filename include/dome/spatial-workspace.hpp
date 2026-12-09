@@ -18,7 +18,7 @@ enum class Page { Tools, Functions, Selection, History, Nodes, Projection, Textu
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
-                  ProceduralDetail, AddSculpt, DeleteLayer };
+                  ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -870,6 +870,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::ProceduralDetail: return "Sculpt detail";
   case Edit::AddSculpt: return "Add sculpt";
   case Edit::DeleteLayer: return "Delete layer";
+  case Edit::SculptLayerVisibility: return "Sculpt layer visibility";
+  case Edit::SculptLayerStrength: return "Sculpt layer strength";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";

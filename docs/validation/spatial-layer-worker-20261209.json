@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-09",
+  "baseline": "73f97924b59b021f904526092a2df02fbe4509f2",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "controller": {
+    "test": "spatial-layer-nodes",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 47,
+    "coverage": "Hold the visibility worker before recomposition of a populated sculpt layer. The mounted tray continues receiving input. Cancel preserves the exact source and current layer. In a separate attempt, use Save when ready and verify the accepted hidden field in the native file. Undo and Redo restore both endpoints. Also exercise sculpt and paint layer deletion, locks and ordered Save."
+  },
+  "shortcuts": {
+    "test": "sculpt-layers",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 28,
+    "coverage": "The direct visibility command queues recomposition. The strength shortcut lowers the selected layer to 25 percent and Undo restores the original field. Direct Delete refuses a locked layer."
+  },
+  "sanitizers": {
+    "device": "Intel Arc A770",
+    "tools": ["ASan", "UBSan"],
+    "instrumented_sources": ["src/document.cpp", "src/document-sculpt.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "checks": 47,
+    "lsan_suppression": "Existing oneAPI Level Zero adapter shutdown allocations, 416 bytes"
+  },
+  "release_regression_Arc_A770": {
+    "passed": 67,
+    "synthetic_openxr_passed": 14,
+    "coverage": "Mounted projects, nodes, selection, tools and History. Native transaction, recovery, stroke, mask, resolution and layer composition checks."
+  },
+  "synthetic_openxr_UHD_770": {
+    "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+    "tests": {
+      "spatial-layer-nodes-openxr": {"frames": 120, "acquires_waits_releases_each": 204},
+      "spatial-sculpt-tools-openxr": {"frames": 54, "acquires_waits_releases_each": 92},
+      "spatial-history-branches-openxr": {"frames": 72, "acquires_waits_releases_each": 122}
+    },
+    "coverage": "Tracked controller input through the OpenXR loader, hardware stereo and balanced swapchains, and exact saved native projects."
+  },
+  "remaining": ["Continuous opacity preview on the input thread", "Physical headset usability and pacing", "CUDA and ROCm device runs"]
+}

@@ -4038,13 +4038,13 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   auto &o = scene_.active();
   if (command >= SpatialCommand::SculptAdd &&
       command <= SpatialCommand::SculptOpacity) {
-    if (state_.asset_busy || o.mesh_active || !o.visible || o.locked)
+    if (state_.asset_busy || o.mesh_active || !object_editable_locked(o.id))
       return false;
     auto n = volume().layers().size();
+    if (command == SpatialCommand::SculptDelete)
+      return n > 1 && !state_.sculpt_layer_locked;
     return command == SpatialCommand::SculptAdd ? n < 16
-           : command == SpatialCommand::SculptDelete ||
-                   command == SpatialCommand::SculptNext ||
-                   command == SpatialCommand::SculptPrevious
+           : command == SpatialCommand::SculptNext || command == SpatialCommand::SculptPrevious
                ? n > 1
                : true;
   }
@@ -4449,29 +4449,19 @@ void Document::command_locked(SpatialCommand command) {
       select_active_layer_locked(layers[(size_t(at - layers.begin()) + offset) % layers.size()].id);
       return;
     }
+    if (command != SpatialCommand::SculptAdd && command != SpatialCommand::SculptLock) {
+      queue_sculpt_layer_change_locked(command, volume().active_layer(),
+          {state_.generation, state_.revision, scene_.active().id, state_.edit_authority});
+      return;
+    }
     Scene before = scene_;
     auto next = std::make_shared<Volume>(volume().geometry_snapshot());
-    auto ls = next->layers();
-    auto i = std::find_if(ls.begin(), ls.end(), [&](auto &l) {
-      return l.id == next->active_layer();
-    });
-    auto l = *i;
-    switch (command) {
-    case SpatialCommand::SculptAdd:
-      next->add_layer("Sculpt " + std::to_string(ls.size() + 1));
-      break;
-    case SpatialCommand::SculptDelete:
-      next->erase_layer(l.id);
-      break;
-    default:
-      next->layer_properties(
-          l.id, l.name,
-          command == SpatialCommand::SculptVisible ? !l.visible : l.visible,
-          command == SpatialCommand::SculptLock ? !l.locked : l.locked,
-          command == SpatialCommand::SculptOpacity
-              ? (l.opacity >= 1 ? .25f : std::min(1.f, l.opacity + .25f))
-              : l.opacity);
-      break;
+    const auto &layers = next->layers();
+    if (command == SpatialCommand::SculptAdd) {
+      next->add_layer("Sculpt " + std::to_string(layers.size() + 1));
+    } else {
+      const auto layer = std::ranges::find(layers, next->active_layer(), &Volume::Layer::id);
+      next->layer_properties(layer->id, layer->name, layer->visible, !layer->locked, layer->opacity);
     }
     scene_.active().volume = std::move(next);
     scene_changed_locked(std::move(before));

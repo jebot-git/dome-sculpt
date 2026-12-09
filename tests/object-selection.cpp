@@ -26,18 +26,25 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-std::atomic_bool arm_layer_delete = false;
-std::binary_semaphore layer_delete_entered{0}, layer_delete_released{0};
-struct HoldLayerDelete {
- HoldLayerDelete() { arm_layer_delete = true; }
- ~HoldLayerDelete() {
-   if (!arm_layer_delete.exchange(false)) layer_delete_released.release();
+enum class LayerWork { None, Delete, Properties };
+std::atomic<LayerWork> layer_work = LayerWork::None;
+std::binary_semaphore layer_worker_entered{0}, layer_worker_released{0};
+struct HoldLayerWorker {
+ explicit HoldLayerWorker(LayerWork operation) { layer_work = operation; }
+ ~HoldLayerWorker() {
+   if (layer_work.exchange(LayerWork::None) == LayerWork::None) layer_worker_released.release();
  }
  void wait_for_worker() {
-   if (!layer_delete_entered.try_acquire_for(std::chrono::seconds(10)))
-     throw std::runtime_error("Layer deletion worker did not start");
+   if (!layer_worker_entered.try_acquire_for(std::chrono::seconds(10)))
+     throw std::runtime_error("Layer worker did not start");
  }
 };
+void pause_layer_worker(LayerWork operation) {
+ if (!layer_work.compare_exchange_strong(operation, LayerWork::None)) return;
+ layer_worker_entered.release();
+ if (!layer_worker_released.try_acquire_for(std::chrono::seconds(20)))
+   throw std::runtime_error("Layer worker test gate timed out");
+}
 int checks=0;
 void check(bool ok,const char*label){if(!ok)throw std::runtime_error(label);++checks;std::cout<<"PASS "<<label<<'\n';}
 template<class F>bool rejects(F f){try{f();return false;}catch(const std::exception&){return true;}}
@@ -551,6 +558,12 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
    if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
      throw std::runtime_error("Layer worker: " + doc.frame().state->error);
  };
+ const auto wait_saved = [&] {
+   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+   while (doc.frame().state->dirty && std::chrono::steady_clock::now() < deadline)
+     std::this_thread::sleep_for(std::chrono::milliseconds(10));
+   check(!doc.frame().state->dirty, "Ordered layer Save completes");
+ };
  mount(); click(tab(4)); click(layers_tab);
  check(doc.frame().state->workspace->page == Page::Layers && layers().object == sculpt && layers().pages == 2,
        "The selected object opens its own paged sculpt layer graph");
@@ -584,7 +597,36 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "A live sculpt opacity preview and Apply return to the same layer card");
  check(doc.undo() && doc.copy_scene().encode() == selected_layer,
        "Undo restores the exact layer before the direct scalar edit");
- click(object_node_control_tile(Page::Layers, 1)); click(object_node_control_tile(Page::Layers, 3));
+ const auto visibility = object_node_control_tile(Page::Layers, 1);
+ {
+   HoldLayerWorker hold(LayerWork::Properties);
+   click(visibility);
+   hold.wait_for_worker();
+   check(layers().edit_busy && doc.copy_scene().encode() == selected_layer,
+         "Hiding a populated layer leaves the accepted field visible during recomposition");
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "The mounted controller cancels the exact visibility worker");
+ }
+ ready();
+ check(doc.copy_scene().encode() == selected_layer && layers().nodes[1].visible,
+       "Cancel preserves the original selected layer and composed field");
+ {
+   HoldLayerWorker hold(LayerWork::Properties);
+   click(visibility);
+   hold.wait_for_worker();
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "Mounted Save waits for layer visibility to commit");
+ }
+ ready();
+ wait_saved();
+ const auto hidden_layer = doc.copy_scene();
+ check(hidden_layer.active().volume->sample(layer_node_detail) > 0 &&
+       doc.frame().state->workspace->previous_edit == Edit::SculptLayerVisibility &&
+       Scene::load(project).encode() == hidden_layer.encode(),
+       "One named visibility edit removes the visible detail and saves its hidden layer");
+ check(doc.undo() && doc.copy_scene().encode() == selected_layer && doc.redo() &&
+       doc.copy_scene().encode() == hidden_layer.encode(), "Visibility Undo and Redo restore the exact fields");
+ click(object_node_control_tile(Page::Layers, 3));
  check(!layers().nodes[1].visible && layers().nodes[1].locked,
        "The graph shows the real visibility and lock of the selected sculpt layer");
  click(object_node_control_tile(Page::Layers, 2));
@@ -595,7 +637,8 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace && !layers().can_delete,
        "A locked sculpt layer offers inspection without deletion");
  click(object_node_control_tile(Page::Layers, 3));
- click(object_node_control_tile(Page::Layers, 1));
+ click(visibility);
+ ready();
  const auto sculpt_before_delete = doc.copy_scene();
  const auto delete_layer = [&] {
    click(layer_delete_tile); click(asset_tray_save_tile);
@@ -623,7 +666,7 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
        "Changing scene authority clears the pressed confirmation");
  check(doc.undo() && doc.copy_scene().encode() == sculpt_before_delete.encode(), "Undo returns to the exact sculpt source");
  {
-   HoldLayerDelete hold;
+   HoldLayerWorker hold(LayerWork::Delete);
    delete_layer();
    hold.wait_for_worker();
    check(layers().edit_busy && doc.frame().state->can_cancel_asset &&
@@ -636,17 +679,15 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == sculpt_before_delete.encode() && layers().can_delete,
        "Canceled recomposition never publishes partial geometry or removes the layer");
  {
-   HoldLayerDelete hold;
+   HoldLayerWorker hold(LayerWork::Delete);
    delete_layer();
    hold.wait_for_worker();
    check(doc.frame().state->can_save_after_asset, "The layer worker offers ordered Save");
    click(asset_tray_save_tile);
-   check(Scene::load(project).encode() == source.encode(), "Queued Save waits for the accepted deletion");
+   check(Scene::load(project).encode() == hidden_layer.encode(), "Queued Save waits for the accepted deletion");
  }
  ready();
- const auto save_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
- while (doc.frame().state->dirty && std::chrono::steady_clock::now() < save_deadline)
-   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ wait_saved();
  const auto sculpt_deleted = doc.copy_scene();
  const auto &remaining = sculpt_deleted.active().volume->layers();
  check(std::ranges::find(remaining, wanted, &Volume::Layer::id) == remaining.end() &&
@@ -3626,12 +3667,16 @@ void nodes(const std::filesystem::path &directory) {
 extern "C" void real_erase_layer(Volume *, uint64_t) asm("__real__ZN4dome6Volume11erase_layerEm");
 extern "C" void wrap_erase_layer(Volume *, uint64_t) asm("__wrap__ZN4dome6Volume11erase_layerEm");
 extern "C" void wrap_erase_layer(Volume *volume, uint64_t id) {
- if (arm_layer_delete.exchange(false)) {
-   layer_delete_entered.release();
-   if (!layer_delete_released.try_acquire_for(std::chrono::seconds(20)))
-     throw std::runtime_error("Layer deletion test gate timed out");
- }
+ pause_layer_worker(LayerWork::Delete);
  real_erase_layer(volume, id);
+}
+extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
+    asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
+extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
+    asm("__wrap__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
+extern "C" void wrap_layer_properties(Volume *volume, uint64_t id, std::string name, bool visible, bool locked, float opacity) {
+ pause_layer_worker(LayerWork::Properties);
+ real_layer_properties(volume, id, std::move(name), visible, locked, opacity);
 }
 int main(int argc,char **argv)try{
  if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}
