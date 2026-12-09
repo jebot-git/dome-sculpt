@@ -111,14 +111,16 @@ extern "C" void wrapped_edit(RetopoWorkspace &w, RetopoAction a, Vec3 p, float m
   real_edit(w, a, p, mm, cancelled);
   if (gate||accepted) queued_fault::publication = true;
 }
-extern "C" void real_publish(Document *, bool, bool) asm("__real__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document *, bool, bool) asm("__wrap__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document *d, bool force, bool checkpoint) {
+extern "C" void real_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__real__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__wrap__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *d, bool force, bool checkpoint, bool preserve_selection, std::optional<size_t> shape) {
   if (worker_fault::worker && queued_fault::publication.exchange(false)) {
     queued_fault::hit = true;
     throw std::bad_alloc(); // Real worker edit has finished; publication has not.
   }
-  real_publish(d, force, checkpoint);
+  real_publish(d, force, checkpoint, preserve_selection, shape);
 }
 namespace {
 constexpr Matrix matrix{-1.3,.1,0,0,.35,.8,.05,0,.1,.15,1.2,0,.15,-.1,.2,1};

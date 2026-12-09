@@ -936,7 +936,7 @@ if(BUILD_TESTING)
     -Wl,--wrap=_ZN4dome8Document11retopo_loopEv
     -Wl,--wrap=_ZN4dome6detail13RetopoSurface7closestENS_4Vec3ERKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15RetopoWorkspace4editENS_12RetopoActionENS_4Vec3EfRKSt8functionIFbvEE
-    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbb)
+    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbbbSt8optionalImE)
   add_test(NAME retopology-worker-faults COMMAND dome-sculpt-retopo-worker-faults-test)
   add_test(NAME retopology-worker-reporter-recovery COMMAND dome-sculpt-retopo-worker-faults-test --persistent)
   add_test(NAME retopology-worker-accepted-publication COMMAND dome-sculpt-retopo-worker-faults-test
@@ -948,7 +948,7 @@ if(BUILD_TESTING)
   target_link_options(dome-sculpt-retopo-caller-admission-test PRIVATE
     -Wl,--wrap=_ZN4dome6unwrapERNS_4MeshEjjRKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15RetopoWorkspace4editENS_12RetopoActionENS_4Vec3EfRKSt8functionIFbvEE
-    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbb)
+    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbbbSt8optionalImE)
   add_test(NAME retopology-caller-admission COMMAND dome-sculpt-retopo-caller-admission-test
     ${CMAKE_CURRENT_BINARY_DIR}/retopology-caller-admission)
   set_tests_properties(retopology-caller-admission PROPERTIES TIMEOUT 300)
@@ -957,7 +957,7 @@ if(BUILD_TESTING)
   target_link_options(dome-sculpt-retopo-input-admission-test PRIVATE
     -Wl,--wrap=_ZN4dome6unwrapERNS_4MeshEjjRKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome15RetopoWorkspace4editENS_12RetopoActionENS_4Vec3EfRKSt8functionIFbvEE
-    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbb
+    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbbbSt8optionalImE
     -Wl,--wrap=_ZN4dome12SpatialInput6updateERKNS_13SpatialSampleE
     -Wl,--wrap=_ZN4dome8Document16RetopoInputScope6commitEv)
   add_test(NAME retopology-input-admission COMMAND dome-sculpt-retopo-input-admission-test
@@ -968,7 +968,7 @@ if(BUILD_TESTING)
   target_link_options(dome-sculpt-retopo-authority-admission-test PRIVATE
     -Wl,--wrap=_ZN4dome6unwrapERNS_4MeshEjjRKSt8functionIFbvEE
     -Wl,--wrap=_ZN4dome12SpatialInput6updateERKNS_13SpatialSampleE
-    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbb)
+    -Wl,--wrap=_ZN4dome8Document14publish_lockedEbbbSt8optionalImE)
   foreach(authority_case grab focus)
     add_test(NAME retopology-authority-${authority_case} COMMAND dome-sculpt-retopo-authority-admission-test
       ${authority_case} fixed ${CMAKE_CURRENT_BINARY_DIR}/retopology-authority-${authority_case}.dsculpt)

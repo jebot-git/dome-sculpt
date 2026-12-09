@@ -29,10 +29,12 @@ void operator delete(void*p,size_t,std::align_val_t)noexcept{std::free(p);}void 
 extern "C" void real_update(SpatialInput&,const SpatialSample&)asm("__real__ZN4dome12SpatialInput6updateERKNS_13SpatialSampleE");
 extern "C" void wrapped_update(SpatialInput&,const SpatialSample&)asm("__wrap__ZN4dome12SpatialInput6updateERKNS_13SpatialSampleE");
 extern "C" void wrapped_update(SpatialInput&i,const SpatialSample&s){failure::input_thread=true;real_update(i,s);}
-extern "C" void real_publish(Document*,bool,bool)asm("__real__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document*,bool,bool)asm("__wrap__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document*d,bool force,bool checkpoint){
-  real_publish(d,force,checkpoint);
+extern "C" void real_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__real__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__wrap__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *d, bool force, bool checkpoint, bool preserve_selection, std::optional<size_t> shape) {
+  real_publish(d, force, checkpoint, preserve_selection, shape);
   if(failure::input_thread&&failure::arm_after_publish.exchange(false)) {
     ++failure::authority_publications;failure::calls=0;failure::boundary=1;failure::enabled=true;
   }

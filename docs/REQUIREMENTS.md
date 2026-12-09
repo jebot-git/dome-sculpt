@@ -4884,6 +4884,13 @@ card, group and transform mode. Retained-source choices reuse the existing
 confirmation and require both participating controllers through confirmation.
 [Mounted picking and move evidence](validation/spatial-mounted-polygon-picking-20261209.json) · [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
 
+**Functions → Retopology** mounts Tools as the reference prepares. Off-panel
+trigger presses use the controller tip and the existing snap distance to
+place, move, or extrude on the guide. Panel presses stay captured. Crossing
+the panel or losing tracking cancels the exact preview. Draft History keeps
+the projected points and edges editable, and Apply or Discard restores the
+ordinary Functions controls. [Mounted retopology evidence](validation/spatial-mounted-retopology-20261209.json)
+
 After **Functions → Edit UVs → Apply**, the mounted Functions tray offers
 ordered Save and Cancel work during the UV paint transfer. Cancellation
 returns the draft to its editor. A successful transfer updates the tray in

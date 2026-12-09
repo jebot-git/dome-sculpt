@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-09",
+  "baseline": "c9f815867c3f876b7bacd9c4318aa84bbe906dda",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "5205a23dd7edc686056d3a8736e72d97d77f9939dc5b445d83c62d572c75a9a4",
+  "native": {
+    "test": "spatial-topology-trays",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 139,
+    "coverage": "Open Tools directly from Functions on the admitted retopology session. A held press from the Place points tile cannot place a point. Three fresh presses reach the worker in order. Move previews cancel across the tray, on loss of aim, and on loss of the tray controller. Releasing away from the tray commits one move. Draft Undo restores the vertices and selection exactly. The mounted boundary extrusion previews and commits one strip, then local Undo removes it. Apply with ordered Save and Discard preserve the original source and leave Functions mounted.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 139,
+      "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-polygon.cpp", "src/document-retopo.cpp", "src/document-worker-errors.cpp", "src/document-transaction.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "12 process-exit allocations totaling 376436 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-retopo-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "script_frames": 84,
+    "coverage": "Mount once, choose Retopology and Place points directly from the controller, and make three quick presses past the panel near the guide. Make Face, Undo, Redo, Apply and Save through the mounted trays. Check the exact retained guide, each projected vertex within the fixture tolerance, and the guide overlay behind the tray in each eye.",
+    "device_runs": [
+      {"renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "frames_ended": 295, "stereo_submissions": 282, "balanced_image_cycles": 564, "fixture_wait_frames": 211},
+      {"renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)", "frames_ended": 244, "stereo_submissions": 231, "balanced_image_cycles": 462, "fixture_wait_frames": 160}
+    ],
+    "baseline_countercheck": "With the preceding Release and the same UHD controller script stopped at 21 delivered frames, the Retopology choice dismisses the tray. Both eyes have zero tray backing pixels at logical frame 17.",
+    "cross_device_saved_project_sha256": "bc769ca571f39f9d889efcb14caa80d1d33330e581e955a086bc6185f117ff08"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "selected": 73,
+    "passed_in_sweep": 72,
+    "synthetic_openxr_passed": 17,
+    "fault_injection_admission": "Restored the Retopology Caller, Input, Worker and Authority tests to the current document publication signature. Those tests pass in the sweep.",
+    "edge_allocation_follow_up": "The preceding edge implementation counted 41713 allocations in a cold bridge measurement. Retry boundary 1444 was unreachable after device initialization, with 1443 allocations reached. The corrected test warms each operation before measuring reachable boundaries. It passes all 3232 persistent allocation denials on the same Arc device."
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for mounted retopology", "Qualification of controller pacing on large production guides"]
+}

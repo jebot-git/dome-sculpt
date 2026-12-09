@@ -381,6 +381,7 @@ bool Document::end_action_locked() {
   if(polygon_stroking_){PolygonJob job;job.action=PolygonAction::EndDrag;queue_polygon_locked(std::move(job));polygon_stroking_=false;return false;}
   if (retopo_stroking_) {
     queue_retopology_locked(RetopoAction::EndGesture);
+    if (state_.workspace) state_.workspace->retopology_pointer.reset();
     retopo_stroking_ = retopo_sampled_ = false; return false;
   }
   if (weight_stroking_) {
@@ -422,6 +423,7 @@ void Document::cancel_action_locked() {
   }
   if (retopo_stroking_) {
     queue_retopology_locked(RetopoAction::CancelGesture);
+    if (state_.workspace) state_.workspace->retopology_pointer.reset();
     retopo_stroking_ = retopo_sampled_ = false; return;
   }
   if (weight_stroking_) {
@@ -1875,7 +1877,7 @@ void Document::rebase_space(std::optional<CanvasTransform> old_from_new) {
   rebase_space_locked(old_from_new,admission);publish_locked();admission.commit();
 }
 void Document::rebase_space_locked(std::optional<CanvasTransform> old_from_new,RetopoInputScope &admission) {
-  if (mounted_polygon_drag_locked()) cancel_action_locked();
+  cancel_mounted_topology_gesture_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
   if (!desktop_) {
@@ -1911,12 +1913,12 @@ void Document::finish_spatial() {
   if (!wait_input())
     throw std::runtime_error("Spatial edit worker did not finish");
   std::lock_guard lock(model_mutex_);
-  if (mounted_polygon_drag_locked()) cancel_action_locked();
+  RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
+  cancel_mounted_topology_gesture_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
   const bool end_gaze = state_.vrm_gaze && state_.vrm_gaze->viewer == VrmGazeViewer::Headset;
   if (end_gaze) clear_vrm_gaze_locked();
-  RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   if (!desktop_) {
     if(state_.expressions)end_expression_preview_locked(false);
     bool accepted_uv = uv_accept_pending_;
@@ -2191,10 +2193,10 @@ void Document::process_locked(const SpatialFrame &incoming) {
 }
 void Document::cancel_spatial_menu() {
   std::lock_guard lock(model_mutex_);
-  if (mounted_polygon_drag_locked()) cancel_action_locked();
+  RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
+  cancel_mounted_topology_gesture_locked();
   close_spatial_workspace_locked();
   cancel_projection_placement_locked();
-  RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   finish_control_locked(false);
   if (!desktop_)
     input_.cancel();
@@ -2231,7 +2233,7 @@ void Document::input_loop() {
           // control. Recovery is independent of long file/authoring jobs.
           if (!worker_notices_[0]) {
             if (reset && !desktop_) {
-              if (mounted_polygon_drag_locked()) cancel_action_locked();
+              cancel_mounted_topology_gesture_locked();
               input_.cancel();
               close_spatial_workspace_locked();
             }

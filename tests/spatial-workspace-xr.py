@@ -389,6 +389,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         topology = json.loads(patch['retopology']['topology'])
         assert len(topology['vertices']) == 3 and len(topology['faces']) == 1, topology
         assert set(topology['faces'][0][1]) == {vertex[0] for vertex in topology['vertices']}
+        expected = ((-.053, -.058, 0), (.054, -.055, 0), (0, .061, 0))
+        for (_, projected, *_), position in zip(topology['vertices'], expected, strict=True):
+            assert math.dist(projected, position) < 1e-6, (projected, position)
     elif joint_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -569,7 +572,7 @@ if creator_tray:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = state.get('retopo_tray_wait_frames', 0)
 if retopo_tools:
-    assert state['retopo_tray_ready'] == dict.fromkeys(('34', '41', '44', '50'), True)
+    assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50'), True)
 physical_frames = frames + wait_frames
 assert state['frames_ended'] == physical_frames
 assert state['stereo_submissions'] == physical_frames - frames // 7 - 1
@@ -590,7 +593,7 @@ samples = {
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
-    'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
+    'retopo-tools': (6, 9, 13, 17, 22, 25, 29, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),

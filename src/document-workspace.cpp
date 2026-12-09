@@ -87,13 +87,12 @@ bool Document::spatial_workspace_ready_locked(bool allow_import) const {
       object_editable_locked(cut_source_.object);
   if (!state_.polygon && !state_.retopology) return selection_ready_locked(allow_import);
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
-      (action_active_locked() && !mounted_polygon_drag_locked()) || state_.cut || uv_ || control_before_ || import_view_) return false;
+      (action_active_locked() && !mounted_polygon_drag_locked() && !mounted_retopology_pointer_locked()) ||
+      state_.cut || uv_ || control_before_ || import_view_) return false;
   if (state_.polygon)
     return state_.polygon->surface && !polygon_accepting_ && !polygon_closing_ &&
         polygon_source_.revision == state_.revision && polygon_source_matches_locked();
-  return state_.retopology->source && !retopo_accepting_ && retopo_source_.generation == state_.generation &&
-      retopo_source_.revision == state_.revision && retopo_source_.object == scene_.active().id &&
-      retopo_source_.edit_authority == state_.edit_authority && object_editable_locked(retopo_source_.object);
+  return state_.retopology->source && !retopo_accepting_ && retopology_source_matches_locked();
 }
 
 bool Document::mounted_polygon_drag_locked() const {
@@ -102,6 +101,19 @@ bool Document::mounted_polygon_drag_locked() const {
   return polygon_stroking_ && polygon_owner_ && view && view->page == Page::Tools &&
       view->draft.kind == Draft::Polygon && view->draft == spatial_workspace_draft_locked() &&
       polygon_source_.revision == state_.revision && polygon_source_matches_locked();
+}
+
+std::optional<size_t> Document::mounted_retopology_pointer_locked() const {
+  using namespace spatial_workspace;
+  const auto &view = state_.workspace;
+  if (retopo_stroking_ && view && view->retopology_pointer && view->page == Page::Tools &&
+      view->draft.kind == Draft::Retopology && view->draft == spatial_workspace_draft_locked() &&
+      retopology_source_matches_locked()) return view->retopology_pointer;
+  return {};
+}
+
+void Document::cancel_mounted_topology_gesture_locked() {
+  if (mounted_polygon_drag_locked() || mounted_retopology_pointer_locked()) cancel_action_locked();
 }
 
 bool Document::owns_spatial_import_locked(const spatial_workspace::View &view) const {
@@ -135,7 +147,7 @@ std::optional<size_t> Document::mounted_shape_selection_locked() const {
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
   using namespace spatial_workspace;
   if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
-  if (state_.retopology) return {Draft::Retopology, retopo_session_.load()};
+  if (state_.retopology) return {Draft::Retopology, state_.retopology->session};
   if (state_.cut) return {Draft::Cut, state_.cut->session};
   return {};
 }
@@ -198,13 +210,14 @@ void Document::update_spatial_tools_locked() {
     add("Connect vertices", Command::PolygonConnect, false, false, vertices && count == 2);
   } else if (state_.retopology) {
     const auto &draft = *state_.retopology;
-    const bool ready = !draft.busy;
+    const bool ready = draft.source && !draft.busy && !retopo_stroking_;
     view.tool_context = "Retopology draft / " + std::to_string(draft.selected.size()) + " selected";
     if (!draft.error.empty()) view.tool_context = draft.error;
+    else if (!draft.source) view.tool_context = "Preparing retopology guide…";
     else if (draft.busy) view.tool_context = "Updating retopology draft…";
-    add("Place points", Command::RetopoPlace, !draft.moving && !draft.extruding, true, ready);
-    add("Move points", Command::RetopoMove, draft.moving, true, ready);
-    add("Extrude edge", Command::RetopoExtrude, draft.extruding, true, ready);
+    add("Place points", Command::RetopoPlace, !draft.moving && !draft.extruding, false, ready);
+    add("Move points", Command::RetopoMove, draft.moving, false, ready);
+    add("Extrude edge", Command::RetopoExtrude, draft.extruding, false, ready);
     const char *wire = draft.selected.size() == 4 ? "Bridge edges" : draft.selected_edge_id ? "Split edge" : "Make edge";
     add("Make face", Command::RetopoFace, false, false, ready);
     add(wire, Command::RetopoWire, false, false, ready);
@@ -318,7 +331,7 @@ void Document::update_spatial_functions_locked() {
         ? (ready ? "Polygon draft" : "Updating polygon draft…") : state_.polygon->error;
   } else if (state_.retopology) {
     add("Apply patch", Command::RetopoApply, false, ready);
-    add("Discard draft", Command::RetopoCancel, true);
+    add("Discard draft", Command::RetopoCancel);
     parameter("Snap distance", VrParameter::RetopoDistance);
     view.draft_status = state_.retopology->error.empty()
         ? (ready ? "Retopology draft" : "Updating retopology draft…") : state_.retopology->error;
@@ -341,7 +354,7 @@ void Document::update_spatial_functions_locked() {
     add("Smaller brush", Command::Smaller);
     add("Larger brush", Command::Larger);
     add("Edit polygons", Command::PolygonBegin, true);
-    add("Retopology", Command::RetopoBegin, true);
+    add("Retopology", Command::RetopoBegin);
     if (scene_.active().mesh_active) parameter("Edit UVs", VrParameter::UvEdit);
   }
 }
@@ -1761,7 +1774,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool valid = frame.focused && frame.head_valid && ob::finite(frame.head) &&
       std::isfinite(frame.time) && frame.time >= 0;
   if (!valid) {
-    if (mounted_polygon_drag_locked()) cancel_action_locked();
+    cancel_mounted_topology_gesture_locked();
     close_spatial_workspace_locked();
     return false;
   }
@@ -1875,6 +1888,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool pending_weights = spatial_weight_work_locked();
   const bool preparing_mounted_polygon = view && view->polygon_return_to_nodes && state_.polygon &&
       !state_.polygon->surface && state_.polygon->busy;
+  const bool mounted_retopology_setup = view && view->draft.kind == Draft::Retopology && state_.retopology &&
+      !state_.retopology->source && retopology_source_matches_locked();
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
@@ -1900,9 +1915,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() ||
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !preparing_mounted_polygon &&
-       !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
+       !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
-    if (mounted_polygon_drag_locked()) cancel_action_locked();
+    cancel_mounted_topology_gesture_locked();
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
     publish_locked(false, false);
@@ -1948,9 +1963,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   int action = -1;
   size_t pointer_owner = 0;
   std::optional<size_t> face_pointer;
-  std::optional<size_t> polygon_pick;
+  std::optional<size_t> topology_pointer;
   const bool polygon_tools = view->page == Page::Tools && view->draft.kind == Draft::Polygon &&
       state_.polygon && state_.polygon->surface && !state_.polygon->busy;
+  // Retopology has an ordered gesture queue. A new press can follow a
+  // release even while the worker is still projecting the previous sample.
+  const bool retopology_tools = view->page == Page::Tools && view->draft.kind == Draft::Retopology &&
+      state_.retopology && state_.retopology->source;
   bool place_cut = false;
   const auto tracked_aim = [&](size_t i) {
     const auto &hand = frame.hands[i];
@@ -1978,8 +1997,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         place_cut = true;
       else if (!target && view->page == Page::TextureSets && state_.texture_face_select && !pointer.joystick &&
           pointer.tracked.aimValid && !face_pointer) face_pointer = i;
-      else if (!target && polygon_tools && !polygon_pick && tracked_aim(i) && !pointer.joystick &&
-          pointer.tracked.squeeze <= .55f) polygon_pick = i;
+      else if (!target && (polygon_tools || retopology_tools) && !topology_pointer && tracked_aim(i) &&
+          !pointer.joystick && pointer.tracked.squeeze <= .55f) topology_pointer = i;
       else if (action < 0) {
         action = view->hover[i];
         pointer_owner = i;
@@ -1994,6 +2013,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     polygon_pointer_locked({aim.position.x, aim.position.y, aim.position.z},
         {direction.x, direction.y, direction.z}, edit, true, false, uint32_t(owner + 1));
   };
+  const auto retopology_tip = [&](size_t owner) {
+    const auto &tracked = frame.hands[owner].tracked;
+    const auto canvas = ob::compose(state_.canvas, state_.retopology->transform);
+    const auto &p = tracked.grip.position;
+    Brush sample;
+    sample.from = sample.to = world_to_model(canvas, {p.x, p.y, p.z});
+    sample.pressure = tracked.trigger;
+    stamp_action_locked(sample);
+  };
+  const auto topology_gesture_cancelled = [&](size_t owner) {
+    const auto &pointer = frame.hands[owner];
+    return !tracked_aim(owner) || targets[owner] || !std::isfinite(pointer.tracked.trigger) ||
+        pointer.tracked.squeeze > .55f || pointer.joystick;
+  };
   const auto select_joint = [&](uint32_t joint) {
     if (view->object_nodes.editable) select_rig_joint_locked(joint);
     else view->object_nodes.joints.inspected = joint;
@@ -2005,21 +2038,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
   if (dismiss || action == close_hit) {
-    if (mounted_polygon_drag_locked()) cancel_action_locked();
+    cancel_mounted_topology_gesture_locked();
     dismiss_spatial_workspace_locked();
     publish_locked(false, false);
     return true;
   }
   if (mounted_polygon_drag_locked()) {
     const auto owner = size_t(polygon_owner_ - 1);
-    const auto &pointer = frame.hands[owner];
-    if (!tracked_aim(owner) || targets[owner] || !std::isfinite(pointer.tracked.trigger) ||
-        pointer.tracked.squeeze > .55f || pointer.joystick)
-      cancel_action_locked();
-    else polygon_ray(owner, pointer.tracked.trigger <= .25f ? PolygonAction::EndDrag : PolygonAction::Drag);
+    if (topology_gesture_cancelled(owner)) cancel_action_locked();
+    else polygon_ray(owner, frame.hands[owner].tracked.trigger <= .25f ? PolygonAction::EndDrag : PolygonAction::Drag);
   }
-  else if (action < 0 && polygon_pick && !opening) {
-    polygon_ray(*polygon_pick, state_.polygon_controls.move_mode ? PolygonAction::BeginDrag : PolygonAction::Pick);
+  else if (const auto owner = mounted_retopology_pointer_locked()) {
+    if (topology_gesture_cancelled(*owner)) cancel_action_locked();
+    else if (frame.hands[*owner].tracked.trigger <= .25f) end_action_locked();
+    else retopology_tip(*owner);
+  }
+  else if (action < 0 && topology_pointer && !opening) {
+    if (polygon_tools) {
+      polygon_ray(*topology_pointer, state_.polygon_controls.move_mode ? PolygonAction::BeginDrag : PolygonAction::Pick);
+    } else {
+      begin_action_locked();
+      view->retopology_pointer = topology_pointer;
+      retopology_tip(*topology_pointer);
+    }
   }
   else if (view->page == Page::Shapes && view->object_nodes.weight_drag) {
     auto &nodes = view->object_nodes;
@@ -3248,7 +3289,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         state_.panel = panel;
         if (view && view->page == Page::Nodes) begin_polygon_locked(false, true);
         else polygon_command_locked(*command, uint32_t(pointer_owner + 1));
-      } else command_locked(*command);
+      } else if (*command == SpatialCommand::RetopoBegin) begin_retopology_locked(true);
+      else command_locked(*command);
       admission.commit();
     }
   } else if (face_pointer && !opening) texture_face_aim_locked(frame.hands[*face_pointer].tracked.aim, frame.time);

@@ -113,7 +113,7 @@ void Document::begin_retopology() {
   begin_retopology_locked();
   admission.commit();
 }
-void Document::begin_retopology_locked() {
+void Document::begin_retopology_locked(bool mount_tools) {
   {
     std::lock_guard lock(retopo_mutex_);
     if(!retopo_jobs_.empty()&&retopo_jobs_.back().acceptance&&
@@ -130,9 +130,13 @@ void Document::begin_retopology_locked() {
                      [source](const auto &object) { return object.id == source; }))
       throw std::logic_error("Retopology reference deleted or unavailable; restore or choose a source");
   }
-  if (retopo_session_.load() == UINT64_MAX) throw std::overflow_error("Retopology session exhausted");
+  const auto session = retopo_session_.load() + 1;
+  if (!session) throw std::overflow_error("Retopology session exhausted");
   auto initial = std::make_shared<const Scene>(scene_.snapshot());
-  auto view = std::make_shared<RetopoView>();view->busy = true;view->snap_mm = retopo_snap_mm_;
+  auto view = std::make_shared<RetopoView>();
+  view->session = session;
+  view->busy = true;
+  view->snap_mm = retopo_snap_mm_;
   {
     std::lock_guard lock(retopo_mutex_);
     if (retopo_jobs_.empty() || !retopo_jobs_.back().acceptance ||
@@ -141,18 +145,32 @@ void Document::begin_retopology_locked() {
       throw std::logic_error("Retopology opening needs its caller transaction");
     if (queued_retopo_cost(retopo_jobs_) >= 254) throw std::length_error("Retopology input queue is full");
     auto &job = retopo_jobs_.back();job.initial = std::move(initial);
-    job.session = retopo_session_.load() + 1;job.snap_mm = retopo_snap_mm_;
+    job.session = session;job.snap_mm = retopo_snap_mm_;
     job.acceptance->next_session = job.session;job.acceptance->counted = true;
     ++retopo_pending_;
   }
   retopo_source_ = {state_.generation, state_.revision, o.id,state_.edit_authority};
   retopo_stroking_ = retopo_sampled_ = retopo_accepting_ = false;
   state_.weights.enabled = false;state_.retopology = std::move(view);
+  if (mount_tools) {
+    using namespace spatial_workspace;
+    auto &tray = *state_.workspace;
+    tray.page = Page::Tools;
+    tray.draft = {Draft::Retopology, session};
+    tray.hover.fill(-1);
+    state_.workspace_release = true;
+  }
   state_.error.clear();state_.message.clear();
   publish_locked(true); // Turn off an existing weight heatmap, if any.
   retopo_source_.revision = state_.revision;
 
 }
+bool Document::retopology_source_matches_locked() const {
+  return retopo_source_.generation == state_.generation && retopo_source_.revision == state_.revision &&
+      retopo_source_.object == scene_.active().id && retopo_source_.edit_authority == state_.edit_authority &&
+      object_editable_locked(retopo_source_.object);
+}
+
 void Document::queue_retopology_locked(RetopoAction action, Vec3 point, bool coalescible) {
   if (!state_.retopology || !state_.retopology->source || retopo_accepting_)
     throw std::logic_error("Wait for the retopology source before editing");
@@ -225,6 +243,13 @@ void Document::end_retopology_locked(bool accept) {
     {std::lock_guard lock(retopo_mutex_);
      if(retopo_session_.load()==UINT64_MAX)throw std::overflow_error("Retopology session exhausted");
      retopo_jobs_.back().acceptance->cancel_workspace = true;}
+    using namespace spatial_workspace;
+    if (auto &view = state_.workspace; view && view->page == Page::Functions &&
+        view->draft == spatial_workspace_draft_locked()) {
+      view->draft = {};
+      view->hover.fill(-1);
+      state_.workspace_release = true;
+    }
     retopo_stroking_ = retopo_sampled_ = retopo_accepting_ = false;
     state_.retopology.reset();desktop_ = false;input_.cancel();state_.error.clear();
     publish_locked(true);return;
@@ -348,14 +373,14 @@ void Document::retopo_loop() {
       if (!job.accept && cancelled()) continue;
       std::lock_guard lock(model_mutex_);
       if (obsolete() || !state_.retopology) continue;
-      if (retopo_source_.generation != state_.generation || retopo_source_.revision != state_.revision ||
-          retopo_source_.object != scene_.active().id) {
+      if (!retopology_source_matches_locked()) {
         cancel_retopology_locked(); state_.error = "Retopology source changed; reopen the workspace"; publish_locked(true); continue;
       }
       --retopo_pending_;
       retired = true;
       if (cancelled()) continue;
       auto view = std::make_shared<RetopoView>(candidate->view());
+      view->session = job.session;
       view->busy = retopo_pending_ != 0; view->committing = retopo_accepting_; view->snap_mm = retopo_snap_mm_;
       const auto previous = state_.retopology;
       auto previous_error = state_.error, previous_message = state_.message;
@@ -405,6 +430,7 @@ void Document::retopo_loop() {
       try {
         auto view = workspace && session == job.session ? std::make_shared<RetopoView>(workspace->view())
                                                        : std::make_shared<RetopoView>(*state_.retopology);
+        view->session = job.session;
         view->error = e.what(); view->busy = retopo_pending_ != 0; view->committing = retopo_accepting_;
         state_.retopology = std::move(view); state_.error = e.what(); publish_locked();
       } catch (...) {

@@ -800,7 +800,8 @@ private:
   mutable std::mutex retopo_mutex_;
   mutable std::condition_variable retopo_changed_;
   std::deque<RetopoJob> retopo_jobs_;
-  void begin_retopology_locked();
+  void begin_retopology_locked(bool mount_tools = false);
+  bool retopology_source_matches_locked() const;
   void end_retopology_locked(bool);
   void cancel_retopology_locked();
   void queue_retopology_locked(RetopoAction, Vec3 = {}, bool coalescible = false);
@@ -1059,6 +1060,8 @@ private:
   bool selection_ready_locked(bool allow_import = false) const;
   bool spatial_workspace_ready_locked(bool allow_import = false) const;
   bool mounted_polygon_drag_locked() const;
+  std::optional<size_t> mounted_retopology_pointer_locked() const;
+  void cancel_mounted_topology_gesture_locked();
   bool spatial_weight_work_locked() const;
   bool spatial_uv_work_locked() const;
   std::optional<size_t> mounted_shape_selection_locked() const;

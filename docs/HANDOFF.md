@@ -142,12 +142,17 @@ Nodes. If a retained source needs a choice first, the existing confirmation
 opens with Cancel selected. The choice requires both participating controllers
 to remain tracked. [Mounted picking and move evidence](validation/spatial-mounted-polygon-picking-20261209.json) · [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
 
-**Apply patch** keeps Functions mounted while the worker accepts the
-retopology draft. **Save when ready** queues a native Save behind that
+**Functions → Retopology** opens Tools on the controller while the guide
+loads. Choose **Place points**, **Move points**, or **Extrude edge**, aim past
+the tray, and work with the controller tip near the guide. The tray stays
+open while you press to place or hold and drag to move or extrude. Crossing
+the tray, closing it, or losing tracking cancels the gesture and restores
+the draft. **Apply patch** keeps Functions mounted while the worker accepts
+the retopology draft. **Save when ready** queues a native Save behind that
 specific patch. **Cancel work** keeps the draft open with its topology intact.
-On success the tray switches to the document controls, with **Save project**
-in the same place and an **Apply retopology** entry in History.
-[Topology tray evidence](validation/spatial-topology-trays-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
+Apply and Discard return to the ordinary Functions controls. The accepted
+patch adds **Apply retopology** to document History.
+[Mounted retopology evidence](validation/spatial-mounted-retopology-20261209.json) · [Ordered Save evidence](validation/spatial-ordered-authoring-20261209.json)
 
 **Functions → Edit UVs** opens the selected mesh in the existing XR UV
 editor. The controller that chose the shortcut owns the editor's stick

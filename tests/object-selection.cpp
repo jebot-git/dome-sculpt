@@ -3065,18 +3065,65 @@ void topology_trays(const std::filesystem::path &directory) {
  const auto retopo_project = directory / "retopology.dsculpt";
  doc.save_async(retopo_project).get();
  input.send(); input.send(); open(); click(tab(1)); command("Retopology"); retopo_ready();
- check(doc.frame().state->retopology && !doc.frame().state->workspace, "Functions starts the admitted retopology worker");
- open();
- check(doc.frame().state->workspace->draft.kind == Draft::Retopology && tile_named("Place points").second.active &&
+ const auto retopo_context = doc.frame().state->workspace->draft;
+ check(doc.frame().state->retopology && doc.frame().state->workspace->page == Page::Tools &&
+       retopo_context == DraftContext{Draft::Retopology, doc.frame().state->retopology->session},
+       "Starting retopology from Functions mounts Tools on the admitted worker session");
+ check(tile_named("Place points").second.active &&
        !tile_named("Extrude edge").second.enabled, "The retopology tray tracks mode and selected edge requirements");
  command("Move points"); retopo_ready();
- check(doc.frame().state->retopology->moving, "The mounted Move action selects the native retopology mode");
- open(); command("Place points"); retopo_ready();
- for (Vec3 position : {Vec3{-.053f,-.058f,0}, Vec3{.054f,-.055f,0}, Vec3{0,.061f,0}}) {
-   check(doc.begin_desktop(), "The tray-selected placement mode accepts a surface point");
-   Brush sample; sample.from = sample.to = position; doc.stamp_desktop(sample); doc.end_desktop(); retopo_ready();
- }
- open(); command("Make face"); retopo_ready();
+ check(doc.frame().state->retopology->moving && doc.frame().state->workspace->draft == retopo_context,
+       "Move points selects the native mode with Tools still mounted");
+ const Vec3 first{-.053f,-.058f,0}, second{.054f,-.055f,0}, third{0,.061f,0};
+ const auto touch = [&](Vec3 p) { input.point(1, p, true); };
+ const auto tap = [&](Vec3 p) { touch(p); input.click(1); retopo_ready(); };
+ aim(tile_named("Place points").first); input.send();
+ pointer.trigger = 1; input.send(); retopo_ready();
+ touch(first); input.send();
+ check(doc.frame().state->retopology->topology->vertices().empty(),
+       "A retopology mode press stays captured when the held trigger reaches the guide");
+ pointer.trigger = 0; input.send();
+ for (auto position : {first, second, third}) { touch(position); input.click(1); }
+ retopo_ready();
+ const auto points = doc.frame().state->retopology;
+ check(points->selected.size() == 3 && points->topology->vertices().size() == 3 &&
+       doc.frame().state->workspace->draft == retopo_context && doc.copy_scene().encode() == reference,
+       "Three fresh off-panel presses place and select projected guide points with the tray mounted");
+ const auto before_retopo_move = points->topology->encode();
+ command("Move points"); retopo_ready();
+ const auto preview_retopo_move = [&] {
+   touch(first); input.send();
+   pointer.trigger = 1; input.send(); retopo_ready();
+   touch({-.027f,-.039f,0}); input.send(); retopo_ready();
+   check(doc.frame().state->retopology->topology->encode() != before_retopo_move && doc.frame().state->stroking &&
+         doc.frame().state->workspace->draft == retopo_context, "A held tip move previews on the guide with the tray mounted");
+ };
+ preview_retopo_move();
+ aim(tile_named("Place points").first); input.send(); retopo_ready();
+ pointer.trigger = 0; input.send();
+ check(doc.frame().state->retopology->moving && doc.frame().state->retopology->topology->encode() == before_retopo_move &&
+       doc.frame().state->retopology->selected == points->selected,
+       "Crossing the tray cancels a preview and restores the exact vertices and selection");
+ preview_retopo_move();
+ pointer.aimValid = false; input.send(); retopo_ready();
+ pointer.aimValid = true; input.send();
+ check(!doc.frame().state->stroking && doc.frame().state->retopology->topology->encode() == before_retopo_move,
+       "Losing the tip aim cancels the gesture and a held trigger on reacquisition cannot start another");
+ pointer.trigger = 0; input.send();
+ preview_retopo_move();
+ input.f.hands[0].tracked.valid = false; input.send(); retopo_ready();
+ input.f.hands[0].tracked.valid = true; input.send();
+ check(!doc.frame().state->workspace && doc.frame().state->workspace_release &&
+       doc.frame().state->retopology->topology->encode() == before_retopo_move,
+       "Losing the tray-side controller closes the tray and cancels the move while the editing trigger is held");
+ pointer.trigger = 0; input.send(); open();
+ preview_retopo_move();
+ pointer.trigger = 0; input.send(); retopo_ready();
+ click(tab(3)); click(history_node(0)); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == before_retopo_move &&
+       doc.frame().state->retopology->selected == points->selected, "One draft Undo restores the vertices and selection after a committed move");
+ click(tab(0)); command("Place points"); retopo_ready();
+ command("Make face"); retopo_ready();
  const auto patch = doc.frame().state->retopology->topology->encode();
  check(doc.frame().state->retopology->topology->faces().size() == 1 && doc.copy_scene().encode() == reference,
        "The mounted Face action builds a draft patch and leaves the source exact");
@@ -3084,6 +3131,17 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->retopology->topology->faces().empty(), "Retopology tray History undoes its own face");
  click(history_node(2)); retopo_ready();
  check(doc.frame().state->retopology->topology->encode() == patch, "Retopology tray History redoes the exact patch");
+ click(tab(0)); tap(first); tap(second);
+ check(tile_named("Extrude edge").second.enabled, "A picked boundary edge exposes the mounted Extrude tool");
+ command("Extrude edge"); retopo_ready();
+ touch((first + second) * .5f); input.send();
+ pointer.trigger = 1; input.send(); retopo_ready();
+ touch({0,-.074f,0}); input.send(); retopo_ready();
+ check(doc.frame().state->retopology->topology->faces().size() == 2 &&
+       doc.frame().state->workspace->draft == retopo_context, "Dragging a selected boundary edge previews a projected strip on the mounted tray");
+ pointer.trigger = 0; input.send(); retopo_ready();
+ click(tab(3)); click(history_node(0)); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == patch, "One draft Undo removes the entire mounted extrusion");
  click(tab(1));
  {
    HoldAuthoringWorker hold(AuthoringWork::Retopology);
@@ -3119,15 +3177,16 @@ void topology_trays(const std::filesystem::path &directory) {
  click(close_tab);
  check(doc.undo() && doc.copy_scene().encode() == reference, "One document Undo removes the accepted patch exactly");
  open(); click(tab(1)); command("Retopology"); retopo_ready();
- open(); click(tab(1)); command("Discard draft");
- check(!doc.frame().state->retopology && !doc.frame().state->workspace && doc.copy_scene().encode() == reference,
-       "Discard from the retopology tray returns to the exact accepted source");
+ click(tab(1)); command("Discard draft");
+ check(!doc.frame().state->retopology && doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
+       doc.frame().state->workspace->draft == DraftContext{} && doc.copy_scene().encode() == reference,
+       "Discard keeps Functions mounted with the exact accepted source");
 
  const auto uv_ready = [&] {
    check(doc.wait_uv() && doc.frame().state->uv && doc.frame().state->uv->valid,
          "The native UV draft is valid after its worker completes");
  };
- open(); click(tab(1)); command("Edit UVs"); uv_ready();
+ command("Edit UVs"); uv_ready();
  check(doc.frame().state->controls.parameter == VrParameter::UvEdit && !doc.frame().state->workspace &&
        !doc.frame().state->uv->can_undo && doc.copy_scene().encode() == reference,
        "The Functions shortcut opens the selected mesh in the native UV editor without modifying it");

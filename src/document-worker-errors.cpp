@@ -121,7 +121,7 @@ void Document::retry_worker_notices_locked(bool input,bool native) noexcept {
       if(notice.input&&same_generation) {
         if(same_held)finish_object_grab_locked(false,true);
         if (same_publication) {
-          if (mounted_polygon_drag_locked()) cancel_action_locked();
+          cancel_mounted_topology_gesture_locked();
           finish_control_locked(false);
           if (!desktop_) input_.cancel();
           close_spatial_workspace_locked();

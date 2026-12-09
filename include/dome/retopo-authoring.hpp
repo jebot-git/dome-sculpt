@@ -21,6 +21,7 @@ struct RetopoView {
   std::vector<TopologyID> selected;
   TopologyID selected_edge_id = 0;
   uint64_t revision = 1;
+  uint64_t session = 0;
   bool moving = false, can_undo = false, can_redo = false, changed = false;
   bool busy = false, committing = false;
   bool extruding = false;

@@ -44,14 +44,16 @@ void operator delete(void *p, std::align_val_t) noexcept { std::free(p); }
 void operator delete[](void *p, std::align_val_t) noexcept { std::free(p); }
 void operator delete(void *p, size_t, std::align_val_t) noexcept { std::free(p); }
 void operator delete[](void *p, size_t, std::align_val_t) noexcept { std::free(p); }
-extern "C" void real_publish(Document *, bool, bool) asm("__real__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document *, bool, bool) asm("__wrap__ZN4dome8Document14publish_lockedEbb");
-extern "C" void wrapped_publish(Document *d, bool force, bool checkpoint) {
+extern "C" void real_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__real__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *, bool, bool, bool, std::optional<size_t>)
+  asm("__wrap__ZN4dome8Document14publish_lockedEbbbSt8optionalImE");
+extern "C" void wrapped_publish(Document *d, bool force, bool checkpoint, bool preserve_selection, std::optional<size_t> shape) {
   if (caller_fault::deny_publication) { caller_fault::deny_publication = false; throw std::bad_alloc(); }
   if (caller_fault::worker_publication) {
     caller_fault::worker_publication = false; caller_fault::worker_hit = true; throw std::bad_alloc();
   }
-  real_publish(d, force, checkpoint);
+  real_publish(d, force, checkpoint, preserve_selection, shape);
 }
 extern "C" void real_edit(RetopoWorkspace &, RetopoAction, Vec3, float, const std::function<bool()> &)
   asm("__real__ZN4dome15RetopoWorkspace4editENS_12RetopoActionENS_4Vec3EfRKSt8functionIFbvEE");

@@ -586,6 +586,7 @@ struct View {
   size_t brush_slider_count = 0;
   std::optional<BrushSliderPress> brush_slider_press;
   DraftContext draft;
+  std::optional<size_t> retopology_pointer;
   std::optional<size_t> cut_placing;
   struct CutPress {
     uint64_t request;

@@ -409,6 +409,10 @@ void SpatialPalette::raster(const EditorState &s) {
             "Aim past the tray and hold to move" : "Aim past the tray and press to select", fg);
         return;
       }
+      if (view.draft.kind == Draft::Retopology && s.retopology && s.retopology->source) {
+        text(320*unit_, 609*unit_, "Aim past the tray and work near the guide", fg);
+        return;
+      }
       break;
     case Page::Functions:
       if (view.cut_committing) {
