@@ -78,7 +78,7 @@ int main(int argc,char **argv) {
   const auto volume=d.copy_volume();
   sculpt->geometry->for_each_chunk([&](const auto &chunk){
     const auto mask=sculpt->masks->find(chunk);
-    require(mask&&mask->geometry==chunk&&mask->mask==sculpt->mask&&
+    require(mask&&mask->geometry==chunk&&
             mask->values.size()==chunk->mesh.positions.size(),
             "Immutable overlay matches the actual vertices of its owning chunk");
     for(size_t i=0;i<mask->values.size();++i){

@@ -15,19 +15,21 @@ bool owner_same(const Volume::GeometryOwner &a,const Volume::GeometryOwner &b) {
   return a.get()==b.get()&&!a.owner_before(b)&&!b.owner_before(a);
 }
 bool scalar_same(float a,float b) {return std::bit_cast<uint32_t>(a)==std::bit_cast<uint32_t>(b);}
+bool valid_mask_position(Vec3 p) {
+  return finite(p)&&std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})<=1001;
+}
+Int3 mask_cell(Vec3 p) {return {int(std::floor(p.x)),int(std::floor(p.y)),int(std::floor(p.z))};}
 Vec3 vector(ob::Vec3 p) {return {p.x,p.y,p.z};}
 ob::Vec3 obvector(Vec3 p) {return {p.x,p.y,p.z};}
 }
 SculptMaskSnapshot::SculptMaskSnapshot(const Volume &v)
     :values_(v.mask_values().owner()),background_(v.mask_default()),voxel_(v.voxel_size()) {}
 float SculptMaskSnapshot::sample(Vec3 p) const {
-  if(!finite(p)||std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)})>1001)
-    throw std::invalid_argument("Invalid sculpt mask sample position");
-  const auto values=Volume::VoxelView(values_);
-  if(values.size()==0)return background_;
-  auto at=[&](Int3 q){auto i=values.find(q);return i==values.end()?background_:i->second;};
+  if(!valid_mask_position(p))throw std::invalid_argument("Invalid sculpt mask sample position");
+  if(values_->empty())return background_;
+  auto at=[&](Int3 q){const auto value=values_->get(q);return value?*value:background_;};
   p=p/voxel_;
-  Int3 q{int(std::floor(p.x)),int(std::floor(p.y)),int(std::floor(p.z))};
+  const auto q=mask_cell(p);
   const auto f=p-Vec3{float(q.x),float(q.y),float(q.z)};
   auto mix=[](float a,float b,float t){return a+(b-a)*t;};
   float planes[2];
@@ -40,6 +42,16 @@ float SculptMaskSnapshot::sample(Vec3 p) const {
 }
 bool SculptMaskSnapshot::same(const SculptMaskSnapshot &b) const {
   return owner_same(values_,b.values_)&&scalar_same(background_,b.background_)&&scalar_same(voxel_,b.voxel_);
+}
+bool SculptMaskSnapshot::shares_samples(const SculptMaskSnapshot &b,const SculptChunkBounds &bounds) const {
+  if(!scalar_same(background_,b.background_)||!scalar_same(voxel_,b.voxel_)||
+      !valid_mask_position(bounds.minimum)||!valid_mask_position(bounds.maximum))return false;
+  // The empty-field fast path returns the exact background. Interpolating a
+  // sparse field with a -0 background can instead produce +0 outside its pages.
+  if(std::signbit(background_)&&values_->empty()!=b.values_->empty())return false;
+  const auto lo=mask_cell(bounds.minimum/voxel_);
+  const auto hi=mask_cell(bounds.maximum/voxel_)+Int3{1,1,1};
+  return values_->shares_pages(*b.values_,lo,hi);
 }
 size_t SculptMaskSnapshot::retained_bytes() const {return sizeof(SculptMaskSnapshot)+128+values_->retained_bytes();}
 Vec3 SculptObjectChunks::placed_position(Vec3 p) const {

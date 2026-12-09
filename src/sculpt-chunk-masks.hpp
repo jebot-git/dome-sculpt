@@ -4,13 +4,11 @@
 namespace dome::detail {
 struct SculptChunkMask {
   SculptSurfaceChunks::Chunk geometry;
-  std::shared_ptr<const SculptMaskSnapshot> mask;
   std::vector<float> values;
   size_t retained_bytes() const {return sizeof(SculptChunkMask)+128+values.capacity()*sizeof(float);}
 };
-// Immutable scalar-only directory. A protection edit cannot become a geometry
-// or placed/BVH key; a changed geometry packet samples only that packet when
-// the scalar owner is unchanged.
+// Immutable scalar-only directory. The capture owns the current field; packets
+// can be shared across fields when their interpolation samples are unchanged.
 class SculptChunkMasks {
 public:
   using Ptr=std::shared_ptr<const SculptChunkMasks>;

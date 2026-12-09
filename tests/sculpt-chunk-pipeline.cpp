@@ -166,6 +166,44 @@ int main(int argc,char **argv)try{
   pipeline_check(scalar.chunks->find(3)->geometry==first.chunks->find(3)->geometry&&scalar.chunks->find(3)->placed==first.chunks->find(3)->placed,"Unrelated object's immutable placed owners remain exact");
   masked->geometry->for_each_chunk([&](const auto &chunk){for(float v:masked->masks->find(chunk)->values)if(v!=.7f)throw std::runtime_error("Real full-mask scalar was not sampled");for(float v:before_masks->find(chunk)->values)if(v!=0)throw std::runtime_error("Previous scalar owner was mutated");});
   pipeline_check(true,"New real protection values coexist with immutable unchanged earlier scalar packets");
+  {
+    auto local=fixture();
+    auto &field=*local.object(1).volume;
+    field.fill_mask(.7f);field.fill_mask(-0.f);
+    auto settings=field.sculpt_settings();settings.mask_edit=true;field.sculpt_settings(settings);
+    const auto unpainted=SculptSceneChunks::capture(local,{7,1,1,true,true});
+    Brush brush;brush.from=brush.to={-.26f,-.02f,.15f};brush.radius=.086f;
+    field.begin_stroke();field.stamp(brush);field.end_stroke();
+    const auto negative_zero=SculptSceneChunks::capture(local,{7,2,1,true,true},unpainted.chunks);
+    auto verify=[&](const SculptScenePreview &current,const SculptScenePreview &previous) {
+      size_t reused=0,replaced=0;
+      const auto &now=*current.chunks->find(1),&old=*previous.chunks->find(1);
+      now.geometry->for_each_chunk([&](const auto &chunk){
+        const auto packet=now.masks->find(chunk),prior=old.masks->find(chunk);
+        bool different=false;
+        for(size_t v=0;v<packet->values.size();++v) {
+          const auto bits=std::bit_cast<uint32_t>(packet->values[v]);
+          if(bits!=std::bit_cast<uint32_t>(field.mask_sample(chunk->mesh.positions[v])))
+            throw std::runtime_error("Local mask differs from independent trilinear sample bits");
+          different|=bits!=std::bit_cast<uint32_t>(prior->values[v]);
+        }
+        if(different==(packet==prior))throw std::runtime_error("Scalar identity does not match the sampled values");
+        if(different)++replaced;else ++reused;
+      });
+      return std::pair{reused,replaced};
+    };
+    pipeline_check(verify(negative_zero,unpainted).second>0,
+        "The first sparse values preserve independent signed-zero interpolation across both shells");
+    brush.from=brush.to={.24f,.02f,.16f};
+    field.begin_stroke();field.stamp(brush);field.end_stroke();
+    const auto two_strokes=SculptSceneChunks::capture(local,{7,3,1,true,true},negative_zero.chunks);
+    const auto [reused,replaced]=verify(two_strokes,negative_zero);
+    pipeline_check(reused>0&&replaced>0,"A local mask crossing negative sample boundaries retains exact unaffected packets");
+    pipeline_check(field.undo(),"The second local mask stroke has a sparse Undo endpoint");
+    const auto one_stroke=SculptSceneChunks::capture(local,{7,4,1,true,true},two_strokes.chunks);
+    pipeline_check(verify(one_stroke,two_strokes)==std::pair{reused,replaced},
+        "Removing sparse pages through Undo invalidates precisely the same scalar packets");
+  }
   scene.object(1).volume->fill_mask(0);stamp(*scene.object(1).volume,{.08f,.04f,0});auto edited=SculptSceneChunks::capture(scene,{7,3,1,true,true},scalar.chunks);corners_equal(scene,edited);
   pipeline_check(edited.chunks->find(3)->placed==scalar.chunks->find(3)->placed,"A local sculpt changes no placed owner in another object");
   size_t polls=0;pipeline_check(fails([&]{SculptSceneChunks::capture(scene,{7,4,1,true,true},edited.chunks,{},[&]{return ++polls>=8;});}),"Cancellation rejects a detached candidate before publication");

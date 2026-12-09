@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-09",
+  "baseline": "bf38d523b7fa1b7a6846bd1f2c5361ab6f7ecc7d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "matched_workload": {
+    "hardware": "Intel Arc A770 for oneAPI Level Zero brush execution and offscreen OpenGL draw",
+    "objects": 4,
+    "visible_triangles": 1035408,
+    "chunks": 2528,
+    "voxel_metres": 0.0125,
+    "runs_in_order": ["baseline", "candidate", "candidate_repeat", "baseline_repeat"],
+    "operations_per_run": {"sculpt_strokes": 8, "local_mask_edits": 4, "global_fill": 1, "global_clear": 1, "view_pairs": 20, "held_pairs": 4, "eye_size": [768, 768]},
+    "local_mask_accepted_snapshot_ms_p50": {"baseline": 20.207, "candidate": 1.465, "candidate_repeat": 1.487, "baseline_repeat": 20.150},
+    "local_mask_and_first_draw_ms_p50": {"baseline": 27.436, "candidate": 6.946, "candidate_repeat": 6.829, "baseline_repeat": 27.939},
+    "local_mask_scalar_capture_ms_p50": {"baseline": 19.195, "candidate": 0.591, "candidate_repeat": 0.695, "baseline_repeat": 19.268},
+    "local_mask_host_to_gl_payload_bytes_per_edit": {"both_baseline_runs": [591872, 591872, 591872, 591872], "both_candidate_runs": [6320, 6320, 3328, 3328]},
+    "coverage": "All four runs passed four independent whole-scene checkpoints. Each run compared 12,425,520 ordered corners along with independent normals, mask samples, typed queries and three framebuffer modes. Exact Cancel, Undo/Redo, ordered Save/reopen and stale-generation checks passed. The four saved native projects were byte-identical.",
+    "native_save_sha256": "2c4c29a88ef4d317f7c496f5c981bdfddd76fd7e9f141ddf728d0030e1b20589",
+    "result_sha256": {
+      "baseline": "e9ee8a98c01bff082de1979d93bbc68e69c92054cbe2deb2c5880a14df3dbf19",
+      "candidate": "bcc5f925451cc642e7c37d3b6acee926ab56bd1d928b5e948dae35fa7761f077",
+      "candidate_repeat": "f0034488fcbdd95f3b9317f59445a29c2fcdce10726dc774f5786089125d6415",
+      "baseline_repeat": "41c30032476458573a9e3ed0dd99f4c5658b01576f3f0da901f1f07b072088e4"
+    },
+    "limits": "The four local edits are a bounded offscreen workload. The GPU arena still copies its old scalar buffer for transactional adoption and whole-background edits still touch the full active surface. Sustained headset pacing is open."
+  },
+  "release_regressions_passed": ["sculpt-mask-document", "sculpt-chunk-pipeline", "authenticated-local-surface", "document-render-buffer-reuse", "sculpt-gpu-arena"],
+  "local_exactness": "The independent Volume sampler matches every mask scalar bit in the negative-coordinate fixture. The test covers signed zero, pages added and removed through Undo, and exact scalar packet reuse. The Document renderer verifies the precise changed packet upload and pixel-exact Undo on Arc A770.",
+  "scoped_host_sanitizers": "ASan and UBSan passed 96 pipeline checks on Intel UHD 770 with sculpt-chunk-masks.cpp, sculpt-scene-chunks.cpp and sculpt-chunk-pipeline.cpp instrumented.",
+  "synthetic_openxr_mask": {
+    "renderer": "Mesa Intel Arc A770 (DG2)",
+    "trigger_pressure_samples": 4,
+    "stereo_submissions": 6,
+    "acquired_waited_released": 12,
+    "stored_mask_samples": 328,
+    "identical_geometry_samples": 20835,
+    "coverage": "The application used the real OpenXR loader with synthetic poses and trigger input. The first accepted stroke saved sparse mask values and preserved all geometry samples, layers and sculpt controls. Both eyes were nonblank."
+  }
+}

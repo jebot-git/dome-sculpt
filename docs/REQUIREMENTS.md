@@ -29,6 +29,14 @@ ordered seam representatives. In matched Arc A770 runs, fewer dirty chunks
 reach assembly and stroke publication is faster. Independent whole-mesh,
 normal, framebuffer and history checks still pass. [Local update evidence](validation/sculpt-local-update-20261209.json)
 
+Local mask capture now retains immutable scalar packets wherever the source
+pages or the resulting samples are unchanged. Matched Arc A770 runs on the
+same million-triangle scene reduce local mask publication to a 1.5 ms median
+and upload only changed scalar packets. Independent sample, renderer and
+exact Undo checks pass. The arena still copies its previous GPU mask buffer
+when adopting a change, and physical pacing remains open.
+[Local mask evidence](validation/sculpt-local-mask-20261209.json)
+
 Animated MToon freehand retopology bounds candidate coverage from seven
 GPU-matched source points per patch triangle. Retopology Apply on Arc A770
 took about half as long on generated guides with 8,192, 18,432 and 32,768

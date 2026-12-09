@@ -328,7 +328,7 @@ int main(int argc,char **argv){
     report["complete_planned_counts"]=full;report["status"]=o.smoke?"smoke-pass-not-production":o.tier=="production"?(full?"production-workload-pass":"bounded-production-pass"):"workload-pass-not-production";
     report["device_witness_final"]=sustained::device::authenticate(o.device);{std::ofstream maps(output/"context-final.maps");maps<<sustained::device::text("/proc/self/maps");require(bool(maps),"Cannot preserve final actual context mappings");}
     rusage usage{};getrusage(RUSAGE_SELF,&usage);report["peak_rss_kib"]=usage.ru_maxrss;
-    report["remaining_costs"]={"whole GPU directory reconciliation","changed-mask object-wide scalar sampling","separate pre-chunk executable baseline","physical headset pacing","affine Volume sculpt mutations remain refused"};write(output/"result.json",report);std::cout<<report["status"]<<'\n';return 0;
+    report["remaining_costs"]={"whole GPU directory reconciliation","GPU mask buffer copy on scalar changes","whole-surface sampling on mask background changes","separate pre-chunk executable baseline","physical headset pacing","affine Volume sculpt mutations remain refused"};write(output/"result.json",report);std::cout<<report["status"]<<'\n';return 0;
   }catch(const Refusal &e){sustained::measuring=false;report["status"]="resource-or-size-refusal";report["reason"]=e.what();if(!output.empty())write(output/"result.json",report);std::cerr<<"REFUSED "<<e.what()<<'\n';return 3;}
   catch(const std::exception &e){sustained::measuring=false;report["status"]="failed";report["reason"]=e.what();if(!output.empty())write(output/"result.json",report);std::cerr<<"FAIL "<<e.what()<<'\n';return 1;}
 }

@@ -273,6 +273,24 @@ public:
       auto p = s->pages.find(c);
       return p == s->pages.end() ? std::shared_ptr<const void>{} : p->second;
     }
+    // Both endpoints are sample coordinates, inclusive. Large queries can
+    // fall back to their normal sampler without walking a huge empty lattice.
+    bool shares_pages(const Storage &other, Key minimum, Key maximum) const {
+      const auto lo=chunk(minimum),hi=chunk(maximum);
+      if(hi.x-lo.x>3||hi.y-lo.y>3||hi.z-lo.z>3)return false;
+      for(int z=lo.z;z<=hi.z;++z)for(int y=lo.y;y<=hi.y;++y)for(int x=lo.x;x<=hi.x;++x) {
+        const Key key{x,y,z};
+        const auto &a=shards_[bucket(key)],&b=other.shards_[bucket(key)];
+        if(a==b)continue;
+        auto page=[&](const auto &shard) -> const Page * {
+          if(!shard)return nullptr;
+          const auto entry=shard->pages.find(key);
+          return entry==shard->pages.end()?nullptr:entry->second.get();
+        };
+        if(page(a)!=page(b))return false;
+      }
+      return true;
+    }
   };
   using Owner = std::shared_ptr<const Storage>;
   class Iterator {

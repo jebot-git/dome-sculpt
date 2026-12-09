@@ -47,8 +47,15 @@ edge representatives. The worker checks neighboring requests when the old
 winner can disappear and keeps the existing exact-position alias rules.
 Matched tests improve stroke publication on the same million-triangle scene
 and produce identical native Save bytes. In two comparisons, median stroke
-publication fell from 48.4 ms to 14.9–15.6 ms. Mask-only latency and
-physical-headset pacing remain open. [Local update evidence](validation/sculpt-local-update-20261209.json)
+publication fell from 48.4 ms to 14.9–15.6 ms. [Local update evidence](validation/sculpt-local-update-20261209.json)
+
+Local mask edits now retain scalar packets wherever their trilinear samples
+remain bit-identical. On the same scene, median publication dropped from
+20.1–20.2 ms to 1.5 ms, and the draw uploaded 19,296 scalar bytes across the
+four measured edits, down from 2,367,488. Global Fill, local Undo and exact
+Save still pass. The GPU arena still copies its existing mask buffer when
+it prepares a changed snapshot. Physical-headset pacing remains open.
+[Local mask evidence](validation/sculpt-local-mask-20261209.json)
 
 ## Current stage — November 27–December 8
 

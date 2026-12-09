@@ -15,6 +15,7 @@ public:
   explicit SculptMaskSnapshot(const Volume &);
   float sample(Vec3) const;
   bool same(const SculptMaskSnapshot &) const;
+  bool shares_samples(const SculptMaskSnapshot &, const SculptChunkBounds &) const;
   size_t retained_bytes() const;
 private:
   Volume::GeometryOwner values_;
