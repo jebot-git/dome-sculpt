@@ -28,13 +28,17 @@ other scene edits, and the saved state. Press a card and release over it to
 jump to that state. It publishes the destination as one transaction across
 scene, sculpt and paint edits. Releasing off the card, tracking loss, or a scene
 change cancels the pending choice. Editing from an earlier state clears the
-adjacent Redo chain and adds its former tip to **Branches**. The six newest
-alternate tips are kept for the open document. Each card identifies the
-endpoint, fork, last edit and saved status. Restoring a tip creates one Undo
-entry and lets Save write that exact scene.
+adjacent Redo chain and adds the discarded path to **Branches**. Its card
+identifies the tip, fork, last edit and saved status. Select the card to
+restore the tip or choose **Browse** to page through the abandoned edits.
+Restore any retained state by pressing and releasing over its card. The
+restore is one undoable edit and Save writes that exact scene. The open
+document keeps six alternate tips and up to 128 intermediate checkpoints.
+When the checkpoint budget fills, older tips can remain after their
+intermediate states expire.
 When the stroke memory budget evicts an edit, the states that require that
 edit to undo expire from the accessible timeline.
-[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch evidence](validation/spatial-history-branches-20261209.json)
+[History timeline evidence](validation/spatial-history-timeline-20261209.json) · [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json)
 
 **Functions** also opens polygon editing and retopology. While a draft is
 open, the trays show its selection, topology operations, parameters and

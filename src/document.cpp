@@ -423,6 +423,7 @@ void Document::record_locked(History entry) {
   if(next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
   entry.from = content_;
   entry.to = next_content_;
+  entry.active_after = scene_.active().id;
   // Allocate the history node before changing redo or content identities.
   // Callers that swap authority before constructing History still need their
   // own staging/rollback; this does not make those generic callers atomic.
@@ -435,26 +436,42 @@ void Document::record_locked(History entry) {
 
 void Document::archive_redo_tip_locked() noexcept {
   auto &branches = history_branches_;
-  if (!branches.redo_tip.scene) return;
+  if (!branches.redo_tip.tip.scene) return;
   branches.count = std::min(branches.count + 1, branches.archived.size());
   const auto end = branches.archived.begin() + branches.count;
   std::move_backward(branches.archived.begin(), end - 1, end);
   branches.redo_tip.fork = content_;
   branches.archived.front() = std::exchange(branches.redo_tip, {});
+  // Keep the six tips and at most one full live timeline's worth of
+  // intermediate states. Older branches can lose their extra checkpoints.
+  size_t remaining = Transaction::history_limit;
+  for (size_t i = 0; i < branches.count; ++i) {
+    auto &earlier = branches.archived[i].earlier;
+    if (!earlier) continue;
+    if (earlier->size() > remaining) earlier.reset();
+    else remaining -= earlier->size();
+  }
 }
 
-void Document::restore_history_branch_locked(uint64_t tip) {
+void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   if (!spatial_workspace_ready_locked() || state_.texture_face_select || state_.polygon || state_.retopology)
     return;
   const auto &branches = history_branches_;
   const auto end = branches.archived.begin() + branches.count;
   const auto entry = std::find_if(branches.archived.begin(), end, [tip](const auto &branch) {
-    return branch.tip == tip;
+    return branch.tip.content == tip;
   });
   if (entry == end) return;
+  const auto *state = &entry->tip;
+  if (content != tip) {
+    if (!entry->earlier) return;
+    const auto found = std::ranges::find(*entry->earlier, content, &HistoryBranchState::content);
+    if (found == entry->earlier->end()) return;
+    state = &*found;
+  }
   // The endpoint was sealed from an accepted scene before its mutable stroke
   // owners were rewound. Reuse its immutable geometry with independent owners.
-  auto restored = entry->scene->snapshot();
+  auto restored = state->scene->snapshot();
   AuthorityTransition authority(*this);
   Transaction transaction(*this);
   invalidate_object_authority_locked();
@@ -537,14 +554,22 @@ bool Document::undo_locked(bool redo, size_t count) {
     state_.held_object = 0;
   }
   Transaction transaction(*this);
-  // A later edit can destroy the owners' Redo deltas. Seal the old head once,
-  // before the first Undo, while its accepted geometry and paint are intact.
-  if (!redo && destination.empty())
-    history_branches_.redo_tip = {std::make_shared<const Scene>(scene_.snapshot()), content_, 0, source.back().edit()};
   using PaintOwner = std::shared_ptr<PaintedMesh>;
   using SculptOwner = std::shared_ptr<Volume>;
   std::unordered_map<PaintOwner, PaintOwner> paints;
   std::unordered_map<SculptOwner, SculptOwner> sculpts;
+  const auto insert_copies = [](Scene &scene, auto member, const auto &copies) {
+    if (copies.empty()) return;
+    for (const auto &object : scene.objects())
+      if (const auto it = copies.find(object.*member); it != copies.end())
+        scene.object(object.id).*member = it->second;
+  };
+  auto &branch = history_branches_.redo_tip;
+  std::vector<HistoryBranchState> earlier;
+  if (!redo) {
+    if (branch.earlier) earlier = *branch.earlier;
+    earlier.reserve(destination.size() + count - 1);
+  }
   // Structural entries share these owners with older strokes. Keep canonical
   // pointers on all intermediate scenes and edit one detached copy per owner.
   const auto step = [&]<class T>(const std::shared_ptr<T> &owner, auto &copies,
@@ -564,6 +589,17 @@ bool Document::undo_locked(bool redo, size_t count) {
   };
   for (size_t i = 0; i < count; ++i) {
     const auto &entry = source[source.size() - 1 - i];
+    if (!redo) {
+      // Rewinding a detached stroke owner leaves canonical pointers in the
+      // structural records. Capture the effective owners at this checkpoint.
+      auto checkpoint = scene_;
+      insert_copies(checkpoint, &SculptObject::painted, paints);
+      insert_copies(checkpoint, &SculptObject::volume, sculpts);
+      if (branch.tip.scene) checkpoint.select(entry.active_after);
+      HistoryBranchState state{std::make_shared<const Scene>(checkpoint.snapshot()), content_, entry.edit()};
+      if (!branch.tip.scene) branch.tip = std::move(state);
+      else earlier.push_back(std::move(state));
+    }
     const auto active = scene_.active().id;
     const bool cut_held = entry.held_before && entry.held_after &&
                           held == (redo ? entry.held_before : entry.held_after);
@@ -578,16 +614,16 @@ bool Document::undo_locked(bool redo, size_t count) {
     content_ = redo ? entry.to : entry.from;
   }
   state_.held_object = held;
-  const auto insert_copies = [&](auto member, const auto &copies) {
-    if (copies.empty()) return;
-    for (const auto &object : scene_.objects())
-      if (const auto it = copies.find(object.*member); it != copies.end())
-        scene_.object(object.id).*member = it->second;
-  };
-  insert_copies(&SculptObject::painted, paints);
-  insert_copies(&SculptObject::volume, sculpts);
+  insert_copies(scene_, &SculptObject::painted, paints);
+  insert_copies(scene_, &SculptObject::volume, sculpts);
   transaction.move_history(source, destination, count);
-  if (redo && count == source.size()) history_branches_.redo_tip = {};
+  if (redo && count == source.size()) branch = {};
+  else {
+    if (redo && branch.earlier)
+      earlier.assign(branch.earlier->begin(), branch.earlier->begin() + (source.size() - count - 1));
+    branch.earlier = earlier.empty() ? nullptr
+        : std::make_shared<const std::vector<HistoryBranchState>>(std::move(earlier));
+  }
   bind_locked();
   publish_locked(true, false);
   // Workers now own a detached snapshot of the destination. Preserve the

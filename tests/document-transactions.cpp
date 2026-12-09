@@ -67,9 +67,14 @@ namespace dome {struct DocumentTransactionTestAccess {
    std::lock_guard lock(d.model_mutex_);
    const auto &branches = d.history_branches_;
    std::array<uint64_t, spatial_workspace::history_branch_limit> tips{};
-   for (size_t i = 0; i < branches.count; ++i) tips[i] = branches.archived[i].tip;
+   std::array<const void *, spatial_workspace::history_branch_limit> paths{};
+   for (size_t i = 0; i < branches.count; ++i) {
+     tips[i] = branches.archived[i].tip.content;
+     paths[i] = branches.archived[i].earlier.get();
+   }
    return std::tuple{d.content_,d.next_content_,d.saved_content_,d.undo_.size(),d.redo_.size(),
-                     d.state_.revision,d.state_.generation,d.recovery_content_,branches.redo_tip.tip,tips};
+                     d.state_.revision,d.state_.generation,d.recovery_content_,
+                     branches.redo_tip.tip.content,branches.redo_tip.earlier.get(),tips,paths};
  }
  static auto source(const Document &d){std::lock_guard lock(d.model_mutex_);return d.native_source_scene_;}
  static size_t recovery_candidate(const Document &d,const std::string &id){std::lock_guard lock(d.model_mutex_);for(size_t i=0;i<d.recovery_catalog_.size();++i)if(d.recovery_catalog_[i].source.id==id)return i;throw std::runtime_error("Fixture recovery candidate missing");}
@@ -84,8 +89,10 @@ namespace dome {struct DocumentTransactionTestAccess {
  }
  static void restore_branch(Document &d) {
    std::lock_guard lock(d.model_mutex_);
-   require(d.history_branches_.count == 1, "A sealed alternate endpoint is available");
-   d.restore_history_branch_locked(d.history_branches_.archived.front().tip);
+   const auto &branch = d.history_branches_.archived.front();
+   require(d.history_branches_.count == 1 && branch.earlier && branch.earlier->size() == 1,
+           "A sealed alternate intermediate state is available");
+   d.restore_history_branch_locked(branch.tip.content, branch.earlier->front().content);
  }
 };}
 namespace {
@@ -136,6 +143,7 @@ std::unique_ptr<Document> setup(const std::string &mode){
   require(d->undo() && d->wait_mesh(), "Mixed history has an existing redo destination");
  }
  if (mode == "history-restore") {
+   require(d->undo(), "Retain a branch with two distinct states");
    properties("Divergent edit");
    require(d->wait_mesh(), "Alternate tip archive is ready");
  }
@@ -269,7 +277,7 @@ int main(int argc,char **argv)try{
    require(d->redo(), "Redo that existed before the failed jump is still available");
   }else if (mode == "history-restore") {
    execute(*d, mode);
-   require(d->copy_scene().encode() == expected, "Branch restores the exact sealed tip after allocation failure");
+   require(d->copy_scene().encode() == expected, "Branch restores the exact intermediate state after allocation failure");
    require(d->undo() && d->copy_scene().encode() == original, "One undo restores the exact divergent edit");
    require(d->redo() && d->copy_scene().encode() == expected, "One redo brings back the sealed endpoint");
   }else require(d->redo(),"Earlier redo remains available after allocation failure");

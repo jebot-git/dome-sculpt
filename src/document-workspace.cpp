@@ -214,13 +214,31 @@ void Document::update_spatial_history_locked() {
   if (view.draft.kind != Draft::None) return;
   timeline.branch_count = history_branches_.count;
   if (!timeline.branch_count) timeline.show_branches = false;
+  const HistoryBranch *opened = nullptr;
   if (timeline.show_branches) {
     for (size_t i = 0; i < timeline.branch_count; ++i) {
       const auto &branch = history_branches_.archived[i];
-      timeline.branches[i] = {branch.tip, branch.fork, branch.edit, branch.scene->active().name,
-                              branch.tip == saved_content_};
+      const auto &tip = branch.tip;
+      timeline.branches[i] = {tip.content, branch.fork, tip.edit, tip.scene->active().name,
+                              tip.content == saved_content_, 1 + (branch.earlier ? branch.earlier->size() : 0)};
+      if (timeline.open_branch == tip.content && branch.earlier) opened = &branch;
     }
   }
+  if (opened) {
+    const auto &earlier = *opened->earlier;
+    const auto total = earlier.size() + 1;
+    timeline.pages = (total + history_page_size - 1) / history_page_size;
+    timeline.branch_page = std::min(timeline.branch_page, timeline.pages - 1);
+    const auto start = timeline.branch_page * history_page_size;
+    timeline.count = std::min(history_page_size, total - start);
+    for (size_t i = 0; i < timeline.count; ++i) {
+      const auto offset = earlier.size() - (start + i);
+      const auto &state = offset ? earlier[offset - 1] : opened->tip;
+      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_};
+    }
+    return;
+  }
+  timeline.open_branch = 0;
   const auto total = view.undo + view.redo + 1;
   timeline.pages = (total + history_page_size - 1) / history_page_size;
   if (timeline.page == history_follow_current)
@@ -661,13 +679,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       auto &timeline = view->history;
       timeline.press.reset();
       if (view->hover[pressed.pointer] == pressed.hit) {
-        if (pressed.branch) {
-          const auto index = size_t(pressed.hit - history_branch_first);
-          if (timeline.show_branches && index < timeline.branch_count &&
-              timeline.branches[index].tip == pressed.card.content) {
+        if (pressed.branch_tip) {
+          const auto branch_index = size_t(pressed.hit - history_branch_first);
+          const auto card_index = size_t(pressed.hit - first_slot) - history_first_card;
+          const bool same_tip = !timeline.open_branch && branch_index < timeline.branch_count &&
+              timeline.branches[branch_index].tip == pressed.branch_tip;
+          const bool same_card = timeline.open_branch == pressed.branch_tip && card_index < timeline.count &&
+              timeline.cards[card_index].content == pressed.card.content;
+          if (timeline.show_branches && (same_tip || same_card)) {
             timeline.show_branches = false;
+            timeline.open_branch = 0;
             timeline.page = history_follow_current;
-            restore_history_branch_locked(pressed.card.content);
+            restore_history_branch_locked(pressed.branch_tip, pressed.card.content);
           }
         } else {
           const auto index = size_t(pressed.hit - first_slot) - history_first_card;
@@ -717,12 +740,25 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Selection: command = selection[slot]; break;
     case Page::History: {
       auto &timeline = view->history;
-      if (action == history_branches_hit) timeline.show_branches = !timeline.show_branches;
-      else if (timeline.show_branches) {
+      if (action == history_branches_hit) {
+        if (timeline.open_branch) timeline.open_branch = 0;
+        else timeline.show_branches = !timeline.show_branches;
+      } else if (timeline.open_branch) {
+        if (slot == history_older && timeline.branch_page) --timeline.branch_page;
+        else if (slot == history_newer && timeline.branch_page + 1 < timeline.pages) ++timeline.branch_page;
+        else if (slot >= history_first_card && slot - history_first_card < timeline.count) {
+          const auto card = timeline.cards[slot - history_first_card];
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, timeline.open_branch};
+        }
+      } else if (timeline.show_branches) {
         const auto index = size_t(action - history_branch_first);
-        if (index < timeline.branch_count) {
+        const auto browse = size_t(action - history_browse_first);
+        if (browse < timeline.branch_count) {
+          timeline.open_branch = timeline.branches[browse].tip;
+          timeline.branch_page = 0;
+        } else if (index < timeline.branch_count) {
           const HistoryCard card{timeline.branches[index].tip};
-          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, true};
+          timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, card.content};
         }
       } else if (slot < history_first_card) {
         timeline.page = history_follow_current;

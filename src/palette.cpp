@@ -267,17 +267,43 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool ready = !s.retopology || !s.retopology->busy;
       const auto &history = view.history;
       if (history_switch)
-        tile(history_branches_tab, history.show_branches ? "Timeline" : "Branches", hovered(history_branches_hit));
+        tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
+             hovered(history_branches_hit));
+      if (!draft && history.open_branch) {
+        text(320*unit_, 236*unit_, "Branch ending at state " + std::to_string(history.open_branch), fg);
+        text(320*unit_, 282*unit_, history.press ? "Release on the state to restore" :
+             "Restore a state as a new edit", fg);
+        for (size_t i = 0; i < history.count; ++i) {
+          const auto &card = history.cards[i];
+          const auto box = history_card_tile(i);
+          const auto index = first_slot + int(history_first_card + i);
+          tile(box, card.content == history.open_branch ? "Tip" : edit_label(card.edit),
+               hovered(index) || (history.press && history.press->hit == index));
+          text(int((box.x + box.width/2)*width_), int((box.y + .080f)*height_),
+               "State " + std::to_string(card.content) + (card.saved ? " / Saved" : ""), fg, int(.29f*width_));
+        }
+        if (history.pages > 1) {
+          tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.branch_page);
+          tile(history_page_tile(true), "Newer", hovered(first_slot + int(history_newer)),
+               history.branch_page + 1 == history.pages);
+          text(320*unit_, 605*unit_, std::to_string(history.branch_page + 1) + " / " + std::to_string(history.pages), fg);
+        }
+        return;
+      }
       if (!draft && history.show_branches) {
         text(320*unit_, 201*unit_, history.press ? "Release on the branch to restore" :
              "Restore a branch as a new edit", fg);
         for (size_t i = 0; i < history.branch_count; ++i) {
           const auto &branch = history.branches[i];
-          const auto box = history_branch_tile(i);
+          auto box = history_branch_tile(i);
           const auto index = history_branch_first + int(i);
+          if (branch.states > 1) {
+            box.width = .71f;
+            tile(history_browse_tile(i), "Browse", hovered(history_browse_first + int(i)));
+          }
           tile(box, branch.object + " / " + edit_label(branch.edit),
                hovered(index) || (history.press && history.press->hit == index));
-          text(320*unit_, int((box.y + .078f)*height_),
+          text(int((box.x + box.width/2)*width_), int((box.y + .078f)*height_),
                "State " + std::to_string(branch.tip) + " from " + std::to_string(branch.fork) +
                (branch.saved ? " / Saved" : ""), fg);
         }
@@ -1247,7 +1273,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &history = view.history;
       signature += ":history:" + std::to_string(history.page) + ":" + std::to_string(history.pages) +
           ":" + std::to_string(history.press ? history.press->hit : -1) + ":" +
-          std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches);
+          std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches) + ":" +
+          std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page);
       for (size_t i = 0; i < history.count; ++i) {
         const auto &card = history.cards[i];
         signature += ":" + std::to_string(card.content) + ":" + std::to_string(card.steps) + ":" +
@@ -1256,7 +1283,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       if (history.show_branches) for (size_t i = 0; i < history.branch_count; ++i) {
         const auto &branch = history.branches[i];
         signature += ":" + std::to_string(branch.tip) + ":" + std::to_string(branch.fork) + ":" +
-            std::to_string(branch.saved) + ":" + std::to_string(branch.object.size()) + ":" + branch.object;
+            std::to_string(branch.saved) + ":" + std::to_string(branch.states) + ":" +
+            std::to_string(branch.object.size()) + ":" + branch.object;
       }
     }
     if (view.page == spatial_workspace::Page::Nodes) {

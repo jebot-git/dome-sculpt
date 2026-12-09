@@ -68,6 +68,7 @@ public:
     if(recorded_||undo_source_)throw std::logic_error("Multiple history changes in one transaction");
     if(d_.next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
     entry.from=d_.content_;entry.to=d_.next_content_;
+    entry.active_after=d_.scene_.active().id;
     d_.undo_.push_back(std::move(entry)); // The only history allocation.
     recorded_=true;d_.archive_redo_tip_locked();redo_.swap(d_.redo_);
     d_.content_=d_.next_content_++;

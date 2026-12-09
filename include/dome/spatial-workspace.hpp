@@ -133,13 +133,14 @@ struct HistoryPress {
   HistoryCard card;
   size_t pointer;
   int hit;
-  bool branch = false;
+  uint64_t branch_tip = 0;
 };
 struct HistoryBranchCard {
   uint64_t tip = 0, fork = 0;
   Edit edit = Edit::None;
   std::string object;
   bool saved = false;
+  size_t states = 0;
 };
 struct HistoryTimeline {
   std::array<HistoryCard, history_page_size> cards{};
@@ -149,6 +150,8 @@ struct HistoryTimeline {
   std::array<HistoryBranchCard, history_branch_limit> branches{};
   size_t branch_count = 0;
   bool show_branches = false;
+  uint64_t open_branch = 0;
+  size_t branch_page = 0;
 };
 
 inline constexpr size_t projection_page_size = 6;
@@ -272,8 +275,13 @@ inline constexpr size_t history_first_card = 3, history_older = history_first_ca
                         history_newer = history_older + 1;
 inline constexpr int history_branches_hit = first_slot + int(history_newer) + 1;
 inline constexpr int history_branch_first = history_branches_hit + 1;
+inline constexpr int history_browse_first = history_branch_first + int(history_branch_limit);
 inline constexpr Tile history_branch_tile(size_t i) {
   return {.03f, .344f + float(i) * .100f, .94f, .087f};
+}
+inline constexpr Tile history_browse_tile(size_t i) {
+  const auto row = history_branch_tile(i);
+  return {.76f, row.y, .21f, row.height};
 }
 inline constexpr Tile history_card_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .648f + float(i / 3) * .105f, .30f, .092f};
@@ -435,9 +443,12 @@ inline int hit(const View &view, float u, float v) {
   }
   if (page == Page::History && view.draft.kind == Draft::None && view.history.branch_count) {
     if (history_branches_tab.contains(u, v)) return history_branches_hit;
-    if (view.history.show_branches) {
-      for (size_t i = 0; i < view.history.branch_count; ++i)
+    if (view.history.show_branches && !view.history.open_branch) {
+      for (size_t i = 0; i < view.history.branch_count; ++i) {
+        if (view.history.branches[i].states > 1 && history_browse_tile(i).contains(u, v))
+          return history_browse_first + int(i);
         if (history_branch_tile(i).contains(u, v)) return history_branch_first + int(i);
+      }
       return -1;
     }
   }
@@ -450,6 +461,7 @@ inline int hit(const View &view, float u, float v) {
       if (history_page_tile(true).contains(u, v)) return first_slot + int(history_newer);
     }
   }
+  if (page == Page::History && view.history.open_branch) return -1;
   for (size_t i = 0; i < action_count(view); ++i) {
     const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::Functions ? function_slot(view, i) :
                       page == Page::History ? history_node(i) :

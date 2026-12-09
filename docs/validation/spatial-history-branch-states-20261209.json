@@ -1,0 +1,91 @@
+{
+  "date": "2026-12-09",
+  "baseline": "278fb4b0e0eb4e589750a7d0dcb0a0822c8f2769",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-history",
+    "checks_passed": 57,
+    "coverage": "Browse an abandoned mixed sculpt, paint and structural path. Restore two successive intermediate states with exact scene, paint and accepted active object. Verify off-card and stale selection cancellation, exact Undo and Redo, ordered Save and cold Open, 127-state pagination after partial Redo, six-tip retention, intermediate budget eviction and archive reset on document replacement.",
+    "allocation_fault_boundaries": {
+      "history-jump": 349,
+      "history-restore": 87
+    },
+    "allocation_fault_scope": "Mixed history jump with an existing Redo destination and direct restoration of an intermediate branch state. Every tested allocation denial preserves exact scene, history paths, cache and lease state and permits retry.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan"
+      ],
+      "device": "Intel UHD 770",
+      "checks_passed": 57,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-transaction.cpp",
+        "src/document-workspace.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-history-branches-openxr",
+    "runtime": "Synthetic stereo and tracked-controller runtime through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [
+      1024,
+      1024
+    ],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "acquired_waited_released_per_run": 122,
+    "sampled_states_per_eye": 11,
+    "coverage": "Move a node twice along X, jump to the original state, and diverge with a Y movement. Browse the alternate branch and restore only the first X movement. The saved project preserves all other axes, rotation, scale, paint and material. Both eyes contain the branch list and detail views. Ordered Save matches shutdown Save and both devices produce the same project bytes.",
+    "cross_device_saved_project_sha256": "ae7e6e46ce36ce3ad9ee823c06cfcb3019521fdb58e857c31f049cbc4df10517"
+  },
+  "release_regressions_passed": [
+    "object-selection",
+    "object-selection-openxr",
+    "projection-tray-openxr",
+    "spatial-history",
+    "spatial-history-branches-openxr",
+    "spatial-joint-nodes",
+    "spatial-joint-nodes-openxr",
+    "spatial-layer-nodes",
+    "spatial-layer-nodes-openxr",
+    "spatial-node-drags",
+    "spatial-node-drags-openxr",
+    "spatial-node-navigation",
+    "spatial-node-navigation-openxr",
+    "spatial-nodes",
+    "spatial-nodes-openxr",
+    "spatial-paint-tools-openxr",
+    "spatial-sculpt-tools-openxr",
+    "spatial-shape-nodes",
+    "spatial-shape-nodes-openxr",
+    "spatial-texture-set-tray",
+    "spatial-texture-set-tray-openxr",
+    "spatial-tool-trays",
+    "spatial-topology-trays",
+    "spatial-workspace",
+    "spatial-workspace-openxr",
+    "transaction-asset",
+    "transaction-control",
+    "transaction-history-jump",
+    "transaction-history-restore",
+    "transaction-open",
+    "transaction-paint-undo",
+    "transaction-postcommit",
+    "transaction-restore",
+    "transaction-save",
+    "transaction-scalar",
+    "transaction-sculpt-undo",
+    "transaction-structural",
+    "transaction-undo"
+  ],
+  "remaining": "Physical controller usability, production-scale archive performance and further node authoring."
+}

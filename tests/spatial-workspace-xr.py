@@ -29,7 +29,9 @@ layer_nodes = mode == 'layer-nodes'
 shape_nodes = mode == 'shape-nodes'
 joint_nodes = mode == 'joint-nodes'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools or layer_nodes or shape_nodes or joint_nodes else 54
+frames = 84 if nodes or retopo_tools else 72 if (
+    paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or joint_nodes
+) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -225,7 +227,7 @@ samples = {
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
-    'history-branches': (6, 13, 18, 20, 23, 31, 34, 37, 41, 46),
+    'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 52),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),

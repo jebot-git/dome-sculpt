@@ -1165,6 +1165,7 @@ void history_tray(const std::filesystem::path &directory) {
  stroke(mesh, {-.04f, 0, 0}, .04f);
  doc.paint_command(SpatialCommand::AddLayer);
  stroke(mesh, {.04f, 0, 0}, .04f);
+ const auto painted_intermediate = doc.copy_scene().encode();
  stroke(clay, {.12f, 0, 0}, .08f);
  const auto intermediate = doc.copy_scene().encode();
  doc.add_object(false);
@@ -1257,6 +1258,22 @@ void history_tray(const std::filesystem::path &directory) {
  const auto prior_restore = doc.copy_scene().encode();
  release();
  check(doc.copy_scene().encode() == prior_restore, "An intervening edit rejects the stale branch gesture");
+ click(history_browse_tile(0));
+ const auto browsed = doc.frame().state->workspace->history;
+ check(browsed.open_branch == branch.tip && browsed.count == 5 && browsed.cards[0].edit == Edit::Paint &&
+       browsed.cards[1].edit == Edit::Sculpt && browsed.cards[4].saved &&
+       doc.copy_scene().encode() == prior_restore, "Browse shows the abandoned edits in order without changing the scene");
+ press(history_card_tile(1)); aim(history_branches_tab); release();
+ check(doc.copy_scene().encode() == prior_restore, "Off-card release cancels an intermediate restoration");
+ click(history_card_tile(1));
+ check(doc.copy_scene().encode() == intermediate, "An intermediate sculpt state restores exactly, including its paint");
+ click(history_node(0)); click(history_node(2));
+ check(doc.copy_scene().encode() == intermediate, "Redo restores the chosen intermediate state exactly");
+ click(history_branches_tab); click(history_browse_tile(0)); click(history_card_tile(0));
+ check(doc.copy_scene().encode() == painted_intermediate, "The preceding paint state restores without the later sculpt");
+ doc.save_async(project).get();
+ check(Scene::load(project).encode() == painted_intermediate, "Ordered Save and cold Open preserve the chosen intermediate state");
+ click(history_branches_tab);
  const auto branch_revision = doc.frame().state->revision;
  click(history_branch_tile(0));
  check(doc.frame().state->revision == branch_revision + 1 &&
@@ -1265,7 +1282,7 @@ void history_tray(const std::filesystem::path &directory) {
  check(doc.frame().state->selected_objects == std::vector<uint64_t>{doc.frame().state->active_object} &&
        !doc.frame().state->held_object, "Restored scenes take selection authority from their own active object");
  click(history_node(0));
- check(doc.copy_scene().encode() == prior_restore, "One Undo returns to the exact divergent edit");
+ check(doc.copy_scene().encode() == painted_intermediate, "One Undo returns to the exact scene before branch restoration");
  click(history_node(2));
  check(doc.copy_scene().encode() == newer, "One Redo restores the alternate tip exactly");
  stroke(mesh, {0, -.04f, 0}, .04f);
@@ -1295,6 +1312,28 @@ void history_tray(const std::filesystem::path &directory) {
  click(card(128));
  check(doc.copy_scene().encode() == full_history,
        "One forward jump restores the exact state across all 128 retained edits");
+
+ const auto live_page = doc.frame().state->workspace->history.page;
+ for (size_t page = 0; page < live_page; ++page) click(history_page_tile(false));
+ click(card(-128)); click(card(1));
+ doc.object_properties(object.id, "Diverge after partial Redo", object.visible, object.locked,
+                       object.transform, object.material);
+ const auto partial_redo_branch = doc.copy_scene().encode();
+ click(history_branches_tab); click(history_browse_tile(0));
+ auto branch_timeline = doc.frame().state->workspace->history;
+ check(branch_timeline.branch_page == 0 && branch_timeline.pages == 22 &&
+       branch_timeline.branches[0].states == 127,
+       "Partial Redo removes its accepted prefix from the abandoned path");
+ check(branch_timeline.branch_count == 2 && branch_timeline.branches[1].states == 1,
+       "The shared checkpoint budget preserves older tips when intermediate states expire");
+ click(history_page_tile(true));
+ branch_timeline = doc.frame().state->workspace->history;
+ check(branch_timeline.branch_page == 1 && branch_timeline.count == history_page_size,
+       "The mounted branch view pages across a long alternate path");
+ click(history_card_tile(0));
+ check(doc.copy_scene().active().name == "History edit 9", "A later page restores the correct archived edit");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == partial_redo_branch, "Undo preserves the exact divergent scene after a paged restore");
 
  click(history_branches_tab);
  const auto first_branch = doc.frame().state->workspace->history.branches[0].tip;

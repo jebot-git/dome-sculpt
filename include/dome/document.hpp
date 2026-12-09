@@ -520,6 +520,7 @@ private:
     std::shared_ptr<Volume> sculpt{};
     std::optional<Scene> before, after;
     uint64_t from = 0, to = 0;
+    uint64_t active_after = 0;
     std::shared_ptr<PaintedMesh> paint{};
     // Only a sealed structural cut may move the corresponding held endpoint.
     uint64_t held_before=0, held_after=0;
@@ -533,10 +534,15 @@ private:
   class Transaction;
   Transaction *transaction_ = nullptr;
   std::deque<History> undo_, redo_;
-  struct HistoryBranch {
+  struct HistoryBranchState {
     std::shared_ptr<const Scene> scene;
-    uint64_t tip = 0, fork = 0;
+    uint64_t content = 0;
     spatial_workspace::Edit edit = spatial_workspace::Edit::None;
+  };
+  struct HistoryBranch {
+    HistoryBranchState tip;
+    std::shared_ptr<const std::vector<HistoryBranchState>> earlier; // Newest first, excludes the fork.
+    uint64_t fork = 0;
   };
   struct HistoryBranches {
     HistoryBranch redo_tip;
@@ -994,7 +1000,7 @@ private:
   void publish_locked(bool force_geometry = false, bool checkpoint = true);
   void record_locked(History);
   void archive_redo_tip_locked() noexcept;
-  void restore_history_branch_locked(uint64_t tip);
+  void restore_history_branch_locked(uint64_t tip, uint64_t content);
   void record_stroke_locked();
   void scene_changed_locked(Scene before, spatial_workspace::Edit edit = spatial_workspace::Edit::None);
   bool undo_locked(bool redo, size_t count = 1);

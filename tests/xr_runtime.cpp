@@ -361,15 +361,16 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (history_branches_fixture()) {
     switch (frame) {
-    case 12: case 26: return {{.887f, .22f}}; // Nodes
-    case 16: return {{.261f, .777f}};         // Move X+
-    case 19: case 33: return {{.694f, .22f}}; // History
-    case 22: return {{.18f, .525f}};          // Undo the X movement
-    case 29: return {{.58f, .777f}};          // Move Y+ to diverge
-    case 36: return {{.645f, .075f}};         // Branches
-    case 39: case 40: return {{.50f, .388f}}; // Press and release on the old X branch
-    case 44: return {{.308f, .22f}};          // Functions
-    case 47: return {{.26f, .55f}};           // Save
+    case 12: case 30: return {{.887f, .22f}}; // Nodes
+    case 16: case 19: return {{.261f, .777f}}; // Move X+ twice
+    case 22: case 36: return {{.694f, .22f}}; // History
+    case 25: case 26: return {{.18f, .694f}}; // Jump to the original state
+    case 33: return {{.58f, .777f}};          // Move Y+ to diverge
+    case 39: return {{.645f, .075f}};         // Branches
+    case 42: return {{.86f, .388f}};          // Browse the alternate X edits
+    case 46: case 47: return {{.18f, .694f}}; // Restore only the first X edit
+    case 51: return {{.308f, .22f}};          // Functions
+    case 55: return {{.26f, .55f}};           // Save
     default: return {};
     }
   }
@@ -1039,8 +1040,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 ||
         frame == 31 || frame == 36 || frame == 41 || frame == 46
       : history_branches_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 31 ||
-        frame == 34 || frame == 37 || frame == 41 || frame == 46
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 ||
+        frame == 34 || frame == 38 || frame == 40 || frame == 43 || frame == 48 || frame == 52
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 37 || frame == 41 || frame == 51 || frame == 55
@@ -1092,7 +1093,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (polygon_tools_fixture() && (frame == 32 || frame == 36)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
-        (history_branches_fixture() && (frame == 37 || frame == 41)) ||
+        (history_branches_fixture() && (frame == 40 || frame == 43)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54));
@@ -1773,7 +1774,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
-        (history_branches_fixture() && frame == 40) ||
+        (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31));
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
