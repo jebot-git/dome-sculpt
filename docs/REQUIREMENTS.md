@@ -5024,7 +5024,13 @@ ordinary Save and retains scene history.
 
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
-projection tool. [Projection workflow](IMAGE-PROJECTION.md)
+projection tool. **Paint on mesh** arms the active editable object, material
+field, paint layer and image settings. The controller can paint past the
+panel while it stays mounted. Crossing the panel, closing the tray, losing
+tracking or changing the target cancels a held stroke. A released stroke uses
+the native paint worker. The tray exposes ordered Save and exact document
+Undo and Redo for the accepted paint.
+[Projection workflow](IMAGE-PROJECTION.md) · [Mounted paint evidence](validation/spatial-projection-paint-20261209.json)
 
 The texture-set tray offers direct paged field selection, native
 material-visible face picking alongside the mounted controls, and field

@@ -222,7 +222,8 @@ void SpatialPalette::raster(const EditorState &s) {
            (nodes.press && nodes.press->hit == layer_delete_confirm), !nodes.can_delete);
       return;
     }
-    const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
+    const bool projection_switch = view.projection.available && !view.projection.paint &&
+        !view.projection.stroke_pointer && (view.page == Page::Tools || view.page == Page::Projection);
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
     const bool shape_switch = layer_switch && show_shapes_tab(view);
@@ -814,6 +815,23 @@ void SpatialPalette::raster(const EditorState &s) {
     case Page::Projection: {
       const auto &tray = view.projection;
       const auto *projection = s.projection.get();
+      if (tray.stroke_pointer) {
+        text(320*unit_, 195*unit_, tray.paint_label, fg, 574*unit_);
+        text(320*unit_, 320*unit_, tray.finishing ? "Finishing stroke…" : "Release away from the tray to keep the stroke", fg);
+        if (tray.finishing)
+          tile(node_document_tile(Page::Projection, 2), "Save when ready", hovered(projection_save_stroke));
+        return;
+      }
+      if (tray.paint) {
+        text(320*unit_, 195*unit_, tray.paint_label, fg, 574*unit_);
+        node_document_controls();
+        text(320*unit_, 365*unit_, "Point past the tray and touch the mesh to paint", fg);
+        tile(projection_paint_tile, "Done painting", hovered(projection_paint_toggle));
+        return;
+      }
+      if (tray.can_paint || (projection && projection->image && projection->panel == ProjectionPanel::Tools &&
+                            !projection->loading && !projection->browsing))
+        tile(projection_paint_tile, "Paint on mesh", hovered(projection_paint_toggle), !tray.can_paint);
       for (size_t i = 0; i < tray.control_count; ++i) {
         const auto &control = tray.controls[i];
         tile(projection_control_tile(tray, i), control.label, control.active || hovered(first_slot + int(i)),
@@ -1976,7 +1994,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size()) + ":" +
         std::to_string(int(view.draft.kind)) + ":" + std::to_string(view.projection.available) + ":" +
         std::to_string(view.texture_sets.available);
-    if (spatial_workspace::node_document_page(view.page)) {
+    if (spatial_workspace::workspace_document_controls(view)) {
       signature += ":node-document:" + std::to_string(s.dirty) + std::to_string(s.project_path.empty()) +
           ":" + std::to_string(view.document_press ? int(view.document_press->control) : -1);
       for (const bool enabled : view.document_enabled) signature += enabled ? '1' : '0';
@@ -1989,7 +2007,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Projection) {
       const auto &tray = view.projection;
       signature += ":projection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
-          std::to_string(tray.entry_count) + ":" + std::to_string(bool(tray.press));
+          std::to_string(tray.entry_count) + ":" + std::to_string(bool(tray.press)) + ":" +
+          std::to_string(tray.can_paint) + std::to_string(bool(tray.paint)) + std::to_string(bool(tray.stroke_pointer)) +
+          std::to_string(tray.finishing) + ":" + tray.paint_label;
       for (size_t i = 0; i < tray.control_count; ++i)
         signature += ":" + std::to_string(tray.controls[i].enabled) + tray.controls[i].label;
     }

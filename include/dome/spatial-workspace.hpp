@@ -13,7 +13,7 @@
 #include <string_view>
 #include <variant>
 
-namespace dome { struct AssetWork; struct ExportWork; }
+namespace dome { struct AssetWork; struct ExportWork; struct ProjectionView; }
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery, AddSculpt, Expressions };
@@ -257,11 +257,20 @@ struct ProjectionEntryPress {
   uint64_t request;
   size_t pointer, index;
 };
+struct ProjectionPaintTarget {
+  std::shared_ptr<const ProjectionView> projection;
+  uint64_t generation, object, authority, layer;
+  uint32_t field;
+};
 struct ProjectionTray {
   bool available = false, browser = false;
   uint64_t request = 0;
   size_t page = 0, pages = 1, entry_count = 0;
   std::optional<ProjectionEntryPress> press;
+  std::optional<ProjectionPaintTarget> paint;
+  std::optional<size_t> stroke_pointer;
+  bool can_paint = false, finishing = false;
+  std::string paint_label;
   std::array<ToolControl, projection_control_count> controls{};
   size_t control_count = 0;
 };
@@ -699,6 +708,9 @@ inline bool object_nodes_page(Page page) {
   return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
 }
 inline bool node_document_page(Page page) { return page == Page::Nodes || object_nodes_page(page); }
+inline bool workspace_document_controls(const View &view) {
+  return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint);
+}
 inline const detail::SpatialText *workspace_keyboard(const View &view) {
   if (view.page == Page::Files && !view.files.importing && view.files.save_as &&
       view.files.save_as->destination.empty())
@@ -709,6 +721,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
 }
 inline bool tab_enabled(const View &view, Page page) {
   if (view.cut_committing || view.functions_work) return false;
+  if (view.page == Page::Projection && view.projection.paint) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
@@ -736,7 +749,10 @@ inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_next = selection_previous + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
-                     projection_next = projection_previous + 1;
+                     projection_next = projection_previous + 1,
+                     projection_paint_toggle = projection_next + 1,
+                     projection_save_stroke = projection_paint_toggle + 1;
+inline constexpr Tile projection_paint_tile{.03f, .89f, .30f, .079f};
 inline constexpr Tile projection_entry_tile(size_t i) {
   return {.03f, .327f + float(i) * .075f, .94f, .066f};
 }
@@ -1157,6 +1173,18 @@ inline int hit(const View &view, float u, float v) {
     if (asset_tray_cancel_tile.contains(u, v)) return layer_delete_cancel;
     if (view.object_nodes.can_delete && asset_tray_save_tile.contains(u, v)) return layer_delete_confirm;
     return -1;
+  }
+  if (page == Page::Projection) {
+    const auto &projection = view.projection;
+    if (projection.stroke_pointer)
+      return projection.finishing && node_document_tile(page, 2).contains(u, v) ? projection_save_stroke : -1;
+    if ((projection.can_paint || projection.paint) && projection_paint_tile.contains(u, v))
+      return projection_paint_toggle;
+    if (projection.paint) {
+      for (size_t i = 0; i < node_document_tiles.size(); ++i)
+        if (view.document_enabled[i] && node_document_tile(page, i).contains(u, v)) return node_document_first + int(i);
+      return -1;
+    }
   }
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
       projection_tab.contains(u, v)) return projection_tab_hit;

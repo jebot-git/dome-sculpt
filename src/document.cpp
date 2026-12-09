@@ -1150,7 +1150,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     const auto &graph = view.graph;
     const auto &nodes = view.object_nodes;
-    const bool document_actions = spatial_workspace::node_document_page(view.page) &&
+    const bool document_actions = spatial_workspace::workspace_document_controls(view) &&
         view.draft.kind == spatial_workspace::Draft::None && !graph.link && !graph.drag && !graph.move &&
         !graph.values && !graph.card_press && !nodes.press && !nodes.weight_drag && !nodes.delete_review &&
         !spatial_workspace::workspace_keyboard(view) && spatial_workspace_ready_locked();
@@ -3085,6 +3085,21 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
     throw std::logic_error("Wait for mesh/UV preparation before saving or exporting");
   auto path = file_destination_locked(export_mesh, format);
   const bool create_parent = path_.empty();
+  if (!export_mesh && native_stroke_ && native_stroke_->accepted.load()) {
+    FileJob job{};
+    job.path = path;
+    job.create_parent = create_parent;
+    job.native_capture = native_stroke_;
+    job.generation = state_.generation;
+    job.operation_label = "Save";
+    {
+      std::lock_guard lock(file_mutex_);
+      if (files_.size() >= 8) throw std::runtime_error("File work queue is full");
+      files_.push_back(std::move(job));
+    }
+    file_changed_.notify_one();
+    return {};
+  }
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
     job.operation_label = "Save";

@@ -907,6 +907,8 @@ private:
   std::array<bool,2> shape_rearmed_{};
   std::array<bool,2> contact_rearmed_{};
   bool process_affine_paint_spatial_locked(const SpatialFrame &);
+  void sample_contact_paint_locked(const SpatialFrame &, size_t);
+  std::optional<size_t> mounted_projection_pointer_locked() const;
   void end_native_locked(bool);
   void cancel_native_locked();
   void drain_native_shutdown();

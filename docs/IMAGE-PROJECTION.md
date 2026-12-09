@@ -22,6 +22,16 @@ release on a row to enter its folder or load its image. The tray also
 provides image activation, Color/Stencil, guide visibility, and parameters.
 **Cancel image load** and **Cancel browsing** stop the pending worker.
 
+**Paint on mesh** arms the current object, material field and paint layer.
+With the wrist tray still open, aim past it, touch the mesh with the
+controller and hold the trigger. Release away from the tray to keep the
+stroke. Starting on the panel consumes the press. Pointing back onto the
+panel, closing it or losing either controller cancels an unaccepted stroke.
+Switching objects or changing the projector settings requires arming again.
+After release, **Save when ready** queues a write for the exact accepted
+stroke. Use Undo, Redo and Save from the mounted controls or choose **Done
+painting** to return to the image and placement settings.
+
 The radial path is **Materials → Paint tools → Controls → Image
 projection**. Its browser uses selection and Open/load. The radial page
 also gives access to the paint color presets and Cancel work.
@@ -91,7 +101,8 @@ update cannot allocate; the error/publication latch recovers once memory returns
 ## Qualification
 
 The mounted tray has separate [controller and synthetic OpenXR evidence](validation/projection-tray-20261209.json)
-for direct file selection, placement, paint, Save and Undo.
+for direct file selection and placement. The [mounted paint evidence](validation/spatial-projection-paint-20261209.json)
+covers contact painting beside the tray, cancellation, Undo, Redo and Save.
 
 The machine-readable source/binary/evidence manifest is
 [validation/IMAGE-PROJECTION.json](validation/IMAGE-PROJECTION.json). It separates

@@ -4,12 +4,132 @@
 #include <nlohmann/json.hpp>
 #include <png.h>
 #include <iostream>
+#include <semaphore>
+#include <thread>
 #include <unistd.h>
 using namespace dome;
 namespace {
 size_t checks=0;void check(bool b,const char*m){if(!b)throw std::runtime_error(m);++checks;std::cout<<"PASS "<<m<<'\n';}
 Scene fixture(){Mesh m;m.positions={{-.5f,-.5f,0},{.5f,-.5f,0},{.5f,.5f,0},{-.5f,.5f,0}};m.normals.assign(4,{0,0,1});m.uv={{{0,0}},{{1,0}},{{1,1}},{{0,1}}};m.indices={0,1,2,0,2,3};Scene s;s.active().painted=std::make_shared<PaintedMesh>(m,64);s.active().mesh_active=true;return s;}
 void settled(Document &d){check(d.wait_native_stroke()&&d.wait_mesh(),"Controller/native workers settle");if(!d.frame().state->error.empty())throw std::runtime_error(d.frame().state->error);}
+
+std::atomic_bool hold_projector;
+std::binary_semaphore projector_entered{0}, projector_released{0};
+struct HoldProjector {
+ HoldProjector() { hold_projector = true; }
+ ~HoldProjector() {
+   if (!hold_projector.exchange(false)) projector_released.release();
+ }
+ void wait_for_worker() {
+   if (!projector_entered.try_acquire_for(std::chrono::seconds(10)))
+     throw std::runtime_error("Projection paint worker did not start");
+ }
+};
+
+void mounted_paint(Document &doc, const std::filesystem::path &root, const std::filesystem::path &image) {
+ using namespace spatial_workspace;
+ const auto project = root / "mounted-paint.dsculpt";
+ const auto original = doc.copy_scene().encode();
+ doc.save_async(project).get();
+ ProjectionCamera camera;
+ camera.pose.position = {0, 0, 1.5f};
+ camera.width = camera.height = 2;
+ doc.load_projection_image(image, camera);
+ check(doc.wait_projection_image() && doc.projection_settings().enabled, "The selected PNG is ready for projected paint");
+ ImportDriver driver(doc);
+ auto &wrist = driver.frame.hands[0];
+ auto &pointer = driver.frame.hands[1];
+ wrist.tracked.valid = true;
+ wrist.tracked.grip.position = {-.22f, 1.4f, -.44f};
+ const auto mount = [&] {
+   wrist.tracked.squeeze = 1; driver.send();
+   wrist.joystick = true; driver.send();
+   wrist.joystick = false; wrist.tracked.squeeze = 0; driver.send();
+ };
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](Tile box) {
+   const auto panel = view().panel;
+   pointer.tracked.aimValid = true;
+   pointer.tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto mesh = [&] {
+   pointer.tracked.grip = doc.frame().state->canvas;
+   pointer.tracked.aimValid = true;
+   pointer.tracked.aim = pointer.tracked.grip;
+ };
+ const auto hold = [&] { driver.send(0, 0, false, 1); };
+ const auto click = [&](Tile box) { aim(box); hold(); driver.send(); };
+ mount(); click(projection_tab); mesh(); hold(); driver.send();
+ check(view().projection.can_paint && !doc.frame().state->native_pending && doc.copy_scene().encode() == original,
+       "The mounted settings capture triggers until Paint on mesh is enabled");
+ click(projection_paint_tile);
+ check(view().projection.paint.has_value() && view().document_enabled[2],
+       "Paint on mesh arms the selected object, field and layer");
+ aim({.45f, .55f, .06f, .06f}); hold(); mesh(); hold(); driver.send();
+ check(!doc.frame().state->native_pending && doc.copy_scene().encode() == original,
+       "A press beginning on an empty part of the panel cannot become a stroke");
+ mesh(); hold();
+ check(view().projection.stroke_pointer == 1 && doc.frame().state->native_accepting,
+       "A fresh off-panel trigger owns a real detached contact stroke with the tray mounted");
+ driver.send(0, 0, false, .15f);
+ check(doc.frame().state->native_accepting, "Light analog pressure keeps the contact stroke open");
+ aim({.45f,.55f,.06f,.06f}); hold(); mesh(); hold(); driver.send(); settled(doc);
+ check(view().projection.paint && doc.copy_scene().encode() == original,
+       "Crossing the tray cancels the exact stroke and requires a fresh press");
+ mesh(); hold(); pointer.tracked.valid = false; hold();
+ pointer.tracked.valid = true; hold(); driver.send(); settled(doc);
+ check(view().projection.paint && doc.copy_scene().encode() == original,
+       "Pointing-hand tracking loss consumes the held trigger and preserves the paint");
+ mesh(); hold(); wrist.tracked.valid = false; hold();
+ check(!doc.frame().state->workspace, "Losing the tray wrist closes the controls and cancels the draft");
+ wrist.tracked.valid = true; driver.send(); settled(doc);
+ check(doc.copy_scene().encode() == original, "Wrist loss leaves the original paint exactly intact");
+ mount(); click(projection_tab); click(projection_paint_tile);
+
+ {
+   HoldProjector worker;
+   mesh(); hold(); worker.wait_for_worker(); driver.send();
+   check(view().projection.finishing && doc.frame().state->native_pending,
+         "Release away keeps the mounted tray open while the detached stroke finishes");
+   click(node_document_tile(Page::Projection, 2));
+   check(Scene::load(project).encode() == original,
+         "Save when ready defers writing until the accepted stroke publishes");
+ }
+ settled(doc);
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ const auto painted = doc.copy_scene();
+ const auto pixel = painted.active().painted->pixel(1, 32, 32);
+ check(view().projection.paint && !view().projection.stroke_pointer && view().previous_edit == Edit::Paint &&
+       pixel.data[0] > 240 && pixel.data[9] > 200 && painted.encode() != original,
+       "The accepted image stroke restores the same tray with real editable paint and one History entry");
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == painted.encode(),
+       "Save when ready writes the exact accepted project without closing the tray");
+ click(node_document_tile(Page::Projection, 0)); settled(doc);
+ check(view().projection.paint && doc.copy_scene().encode() == original, "Mounted Undo removes exactly the projected stroke");
+ click(node_document_tile(Page::Projection, 1)); settled(doc);
+ check(view().projection.paint && doc.copy_scene().encode() == painted.encode(), "Mounted Redo restores exactly the projected stroke");
+ auto settings = doc.projection_settings();
+ settings.preview = !settings.preview;
+ doc.configure_projection(settings);
+ mesh(); hold(); driver.send();
+ check(!view().projection.paint && doc.copy_scene().encode() == painted.encode(),
+       "A changed projector invalidates the armed paint mode");
+ click(projection_paint_tile); click(projection_paint_tile);
+ check(!view().projection.paint && view().page == Page::Projection,
+       "Done painting returns to the image and placement controls");
+ click(projection_paint_tile);
+ const auto other = painted.objects().back().id;
+ doc.select_objects(std::span<const uint64_t>(&other, 1), ObjectSelection::Replace);
+ pointer.tracked.grip = ob::compose(doc.frame().state->canvas, CanvasTransform{{.7f, 0, 0}, {}, 1});
+ pointer.tracked.aim = pointer.tracked.grip;
+ hold(); driver.send(); settled(doc);
+ const auto state = doc.frame().state;
+ check(doc.copy_scene().active().id == other && (!state->workspace || !state->workspace->projection.paint) &&
+       doc.copy_scene().object(other).painted->encode() == painted.object(other).painted->encode(),
+       "Selecting another painted mesh retires the armed mode without painting the new target");
+}
 
 void tray_workflow(Document &doc, const std::filesystem::path &root, const std::filesystem::path &image) {
  using namespace spatial_workspace;
@@ -127,10 +247,36 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  check(doc.undo() && doc.copy_scene().encode() == original, "The projected stroke is one exact Undo");
 }
 }
+PaintProjection real_shared_projector(std::shared_ptr<const Image>, ProjectionCamera, const Mesh &, ProjectionOptions)
+    asm("__real__ZN4dome15PaintProjection17from_shared_imageESt10shared_ptrIKNS_5ImageEENS_16ProjectionCameraERKNS_4MeshENS_17ProjectionOptionsE");
+PaintProjection wrap_shared_projector(std::shared_ptr<const Image>, ProjectionCamera, const Mesh &, ProjectionOptions)
+    asm("__wrap__ZN4dome15PaintProjection17from_shared_imageESt10shared_ptrIKNS_5ImageEENS_16ProjectionCameraERKNS_4MeshENS_17ProjectionOptionsE");
+PaintProjection wrap_shared_projector(std::shared_ptr<const Image> pixels, ProjectionCamera camera, const Mesh &mesh,
+                                      ProjectionOptions options) {
+ if (hold_projector.exchange(false)) {
+   projector_entered.release();
+   if (!projector_released.try_acquire_for(std::chrono::seconds(20)))
+     throw std::runtime_error("Projection worker test gate timed out");
+ }
+ return real_shared_projector(std::move(pixels), camera, mesh, std::move(options));
+}
 int main(int argc, char **argv)try{
  auto root=std::filesystem::temp_directory_path()/("dome-projection-controller-"+std::to_string(getpid()));std::filesystem::create_directories(root);setenv("HOME",root.c_str(),1);setenv("XDG_STATE_HOME",root.c_str(),1);setenv("XDG_CONFIG_HOME",root.c_str(),1);struct Cleanup{std::filesystem::path p;~Cleanup(){std::error_code ec;std::filesystem::remove_all(p,ec);}}cleanup{root};
  const auto image=root/"stencil.png";png_image png{};png.version=PNG_IMAGE_VERSION;png.width=png.height=1;png.format=PNG_FORMAT_RGBA;const uint8_t rgba[]={255,0,0,255};if(!png_image_write_to_file(&png,image.c_str(),0,rgba,0,nullptr))throw std::runtime_error(png.message);
- Document d;d.replace(fixture());settled(d);
+ Document d;
+ if (argc == 2 && std::string_view(argv[1]) == "--mounted-paint") {
+   auto scene = fixture();
+   const auto object = scene.active().id;
+   const auto other = scene.add("Other surface", Volume{}, {{.7f, 0, 0}, {}, 1});
+   scene.object(other).mesh_active = true;
+   scene.object(other).painted = scene.object(object).painted;
+   scene.select(object);
+   d.replace(std::move(scene)); settled(d);
+   mounted_paint(d, root, image);
+   std::cout << checks << " mounted projection paint checks passed\n";
+   return 0;
+ }
+ d.replace(fixture());settled(d);
  if (argc == 2 && std::string_view(argv[1]) == "--tray") {
    tray_workflow(d, root, image);
    std::cout << checks << " projection tray controller checks passed\n";

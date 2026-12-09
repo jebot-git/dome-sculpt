@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "9b0b810b4a359a4c047dae8129efdf7205d80283",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "1b96b661411e3e58bde2314d2dcbdead1fb480e915c2964b8b6d3f6f2b862605",
+  "native": {
+    "test": "projection-mounted-paint-controller",
+    "oneapi_device_configurations": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_configuration": 27,
+    "coverage": "The unarmed tray captures input. Empty areas of the panel capture the whole press. Fresh off-panel contact uses the native worker and preserves the stroke at light analog pressure. Crossing the panel and losing either controller cancel the complete stroke. Save remains in the same position while the accepted stroke finishes and writes its exact paint. Undo and Redo preserve the mounted target. Changing the projector or active object disarms the old target.",
+    "scoped_host_sanitizers": {
+      "oneapi_device_configuration": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 27,
+      "instrumented_sources": ["tests/projection-controller.cpp", "src/document.cpp", "src/document-workspace.cpp", "src/document-transaction.cpp", "src/document-native.cpp", "src/document-contact.cpp", "src/document-projection.cpp", "src/document-worker-errors.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "projection-mounted-paint-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "coverage": "Open the tray, browse the native PNG, place the projector and arm contact painting. Cross the panel to cancel the first stroke. Release the second stroke away from the panel. Undo and Redo remove and restore the actual red pixels in both eyes. Save from the mounted controls, reopen the archive and verify unchanged source geometry, material and placement.",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 13,
+    "frames_ended_per_device": 88,
+    "stereo_submissions_per_device": 75,
+    "balanced_swapchain_cycles_per_device": 150,
+    "saved_project_sha256_on_both_devices": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+    "baseline_countercheck": "The preceding Release on UHD 770 exhausted the gate for the mounted paint and Undo controls."
+  },
+  "arc_release_regressions": {
+    "selection": "Native strokes, affine contact, project Save, projection tools, paint trays, material membership, sculpture detail, selection and history",
+    "distinct_ctest_entries_passed": 34,
+    "openxr_entries_passed": 13
+  },
+  "physical_headset": false,
+  "remaining": ["Physical reach, contact pressure, readability and pacing while painting with a mounted tray"]
+}

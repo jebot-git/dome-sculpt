@@ -6,6 +6,7 @@ from xr_test_graphics import hardware_environment, hardware_renderer
 signal.pthread_sigmask(signal.SIG_SETMASK,[])
 binary,runtime,helper,out=map(lambda p:Path(p).resolve(),sys.argv[1:5]);out.mkdir(parents=True,exist_ok=True);checks=[]
 tray = len(sys.argv) > 5 and sys.argv[5] == 'tray'
+mounted = len(sys.argv) > 5 and sys.argv[5] == 'mounted-paint'
 def check(ok,label):
  checks.append({'passed':bool(ok),'check':label});print(('PASS ' if ok else 'FAIL ')+label,flush=True);(out/'report.json').write_text(json.dumps({'checks':checks,'physical_headset':False},indent=2)+'\n');assert ok,label
 with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
@@ -14,20 +15,52 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
  fixture=home/'source.dsculpt';subprocess.run([str(helper),'--ui-fixture',str(fixture)],check=True,env=env);subprocess.run([str(helper),'--image-fixture',str(home/'projector.png')],check=True,env=env)
  def inspect(p):return json.loads(subprocess.check_output([str(helper),'--inspect',str(p)],env=env))
  original=inspect(fixture)
- for mode in (('tray',) if tray else ('accept','focus')):
+ for mode in (('mounted-paint',) if mounted else ('tray',) if tray else ('accept','focus')):
   original_mtime = fixture.stat().st_mtime_ns
   target=out/(mode+'.dsculpt');report=out/(mode+'.json')
-  input_fixture = {'DOME_XR_FIXTURE_WORKSPACE': 'projection-tray'} if tray else {'DOME_XR_FIXTURE_PROJECTION': mode}
-  with (out/(mode+'.log')).open('w') as log:result=subprocess.run([str(binary),'--xr','--open',str(fixture),'--frames','84' if tray else '96','--save',str(target)],env={**env,**input_fixture,'DOME_XR_FIXTURE_REPORT':str(report)},stdout=log,stderr=subprocess.STDOUT,timeout=90)
+  input_fixture = ({'DOME_XR_FIXTURE_WORKSPACE': 'projection-mounted-paint', 'DOME_XR_FIXTURE_ORDERED_PROJECT': str(fixture)}
+                   if mounted else {'DOME_XR_FIXTURE_WORKSPACE': 'projection-tray'}
+                   if tray else {'DOME_XR_FIXTURE_PROJECTION': mode})
+  frames = '0' if mounted else '84' if tray else '96'
+  with (out/(mode+'.log')).open('w') as log:result=subprocess.run([str(binary),'--xr','--open',str(fixture),'--frames',frames,'--save',str(target)],env={**env,**input_fixture,'DOME_XR_FIXTURE_REPORT':str(report)},stdout=log,stderr=subprocess.STDOUT,timeout=90)
   check(result.returncode==0,'Actual projection '+mode+' loader session closes and saves normally')
   current=inspect(target);r=json.loads(report.read_text())
   check(hardware_renderer(r),'Projection '+mode+' captures the actual hardware OpenGL renderer')
   check(r.get('acquires')==r.get('image_waits')==r.get('releases') and r.get('left_eye_nonblank',0)>0 and r.get('right_eye_nonblank',0)>0 and r.get('tracking_losses',0)==0,'Projection '+mode+' balances actual nonblank stereo swapchains without tracking loss')
-  if mode in ('accept', 'tray'):
+  if mode in ('accept', 'tray', 'mounted-paint'):
    check(current['red']>240 and current['blue']<5 and current['coverage']>200,
          'Controller loads a PNG and paints its color through the native worker')
    a=current['scene']['objects'][0].copy();b=original['scene']['objects'][0].copy();paint=a.pop('painted');before=b.pop('painted');check(a==b and paint['mesh']==before['mesh'],'Actual XR projection retains exact REST/source/material/placement fields')
-   if tray:
+   if mounted:
+    check(r.get('mounted_projection_result_ready') and r.get('mounted_projection_save_ready'),
+          'The tracking script waits for the mounted authoring controls and the exact durable Save')
+    check(fixture.stat().st_mtime_ns > original_mtime and fixture.read_bytes() == target.read_bytes(),
+          'Save on the mounted Projection tray writes the accepted brush stroke')
+    panels = r['workspace_images']
+    for eye in ('0', '1'):
+     check(all(panels[str(f)][eye]['backing_pixels'] > panels['6'][eye]['backing_pixels'] + 1000
+               for f in (13, 18, 24, 37, 44, 46, 51, 66, 71, 76, 85)),
+           f'Eye {eye} keeps the tray visible through paint, cancellation, Undo, Redo and Save')
+     check(panels['44'][eye]['backing_pixels'] == panels['51'][eye]['backing_pixels'] != panels['46'][eye]['backing_pixels'],
+           f'Eye {eye} returns to the idle painting controls after crossing the panel')
+
+     def red_stroke_pixels(frame):
+      path = out / f'{mode}.json.tools-{frame}-{eye}.ppm'
+      header, size, maximum, rgb = path.read_bytes().split(b'\n', 3)
+      assert header == b'P6' and maximum == b'255'
+      width, height = map(int, size.split())
+      # The surface just left of the mounted panel includes the projected stroke in both eyes.
+      count = 0
+      for y in range(int(.49 * height), int(.69 * height)):
+       row = rgb[3 * (y * width + int(.31 * width)):3 * (y * width + int(.49 * width))]
+       count += sum(red > 210 and green < 45 and blue < 110 for red, green, blue in
+                    zip(row[0::3], row[1::3], row[2::3], strict=True))
+      return count
+
+     base, cancelled, applied, undone, redone, saved = map(red_stroke_pixels, (44, 51, 66, 71, 76, 85))
+     check(base == cancelled == undone == 0 and applied == redone == saved and applied > 100,
+           f'Eye {eye} shows the real paint disappear on Undo and return on Redo')
+   elif tray:
     check(fixture.stat().st_mtime_ns > original_mtime and fixture.read_bytes() == target.read_bytes(),
           'The reopened Functions tray writes the accepted projected paint to the active project')
     panels = r['workspace_images']

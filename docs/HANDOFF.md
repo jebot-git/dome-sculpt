@@ -249,9 +249,13 @@ editable, and document History records one Sculpt detail edit.
 painted meshes. Folder and PNG rows are directly selectable across pages.
 The tray provides image and stencil modes, the guide and projection
 parameters. **Place projector** uses the controller that chose it and
-returns to the tray after release. Projected strokes use the native paint
-worker, ordered Save and the document's normal Undo.
-[Projection tray evidence](validation/projection-tray-20261209.json)
+returns to the tray after release. **Paint on mesh** keeps the tray mounted.
+Point past the panel, touch the mesh with the controller and squeeze the
+trigger. Release away from the tray to keep the stroke. Pointing back through
+the panel, losing tracking or closing the tray cancels a held stroke.
+**Save when ready** queues a write for the released stroke. Undo, Redo and
+Save stay in reach, and **Done painting** returns to the image controls.
+[Projection tray evidence](validation/projection-tray-20261209.json) · [Mounted paint evidence](validation/spatial-projection-paint-20261209.json)
 
 **Tools → Texture sets** lists named material fields and their resolutions.
 Choose a field by pressing and releasing over its card. With **Pick faces**
