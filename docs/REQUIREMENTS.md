@@ -4917,7 +4917,8 @@ layer graph exposes the generated layer for ordinary edits.
 The mounted Files tray opens the verified recovery catalog with paging,
 selection, a separate confirmation, cancellation before publication, and
 Save for the current project. Refresh invalidates any held confirmation.
-Restores open as untitled projects with distinct quick-save paths.
+Restores open as untitled projects with distinct quick-save paths. The
+same controller shows fresh Nodes after the verified copy is published.
 [Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json)
 
 The mounted Files tray can also open native projects. It uses the shared
@@ -4925,7 +4926,11 @@ bounded directory scanner and native scene worker, validates the selected
 file and current scene through confirmation and loading, and requires Save
 before opening another project over unsaved work. Successful opens adopt the
 selected path for ordinary Save and reset document history for the newly
-loaded scene. [Mounted project open evidence](validation/spatial-project-tray-20261209.json)
+loaded scene. The controller holding the Projects tray continues in Nodes from
+the accepted scene, with input armed after both hands release. Open and
+Recovery return only to the tray that issued the worker request and stayed
+mounted through publication.
+[Mounted project open evidence](validation/spatial-project-tray-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
 
 The same Projects tray creates a fresh clay sphere or empty sculpt through
 the native project worker. Creation requires a clean source document and a

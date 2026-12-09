@@ -1299,11 +1299,12 @@ void Document::replace(Scene next, bool clean) {
   replace_locked(std::move(next), clean);
 }
 void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopted_path,std::string message,
-                              const AssetWork *starter_work) {
+                              const AssetWork *replacement_work) {
   using spatial_workspace::Page;
   const auto &tray = state_.workspace;
-  const bool continue_on_nodes = starter_work && tray && tray->page == Page::Files &&
-      tray->files.creating_project && tray->files.work.lock().get() == starter_work;
+  const bool continue_on_nodes = replacement_work && tray &&
+      ((tray->page == Page::Files && tray->files.work.lock().get() == replacement_work) ||
+       (tray->page == Page::Recovery && tray->recovery.work.lock().get() == replacement_work));
   const auto tray_owner = continue_on_nodes ? tray->owner : 0;
   const auto tray_panel = continue_on_nodes ? tray->panel : CanvasTransform{};
   AuthorityTransition authority(*this);invalidate_object_authority_locked();state_.held_object=0;
@@ -4952,7 +4953,7 @@ void Document::file_loop() {
                        creating ? "Created untitled project" :
                        package ? "Restored editable package as an unsaved project; save to a new project path"
                                : "Opened " + job->path.string(),
-                       creating ? job->work.get() : nullptr);
+                       job->work.get());
         if (job->completion) job->completion->set_value();
         {
           std::lock_guard file_lock(file_mutex_);
@@ -5126,7 +5127,8 @@ void Document::file_loop() {
           if (job->work->cancelled.load()) throw std::runtime_error("Recovery restore cancelled");
           if (job->generation != state_.generation || job->content != content_)
             throw std::runtime_error("Document changed while recovery was loading");
-          replace_locked(std::move(recovered),false,{},"Recovered as an unsaved project; save to a new path");
+          replace_locked(std::move(recovered), false, {}, "Recovered as an unsaved project; save to a new path",
+                         job->work.get());
         }
         {
           std::lock_guard file_lock(file_mutex_);

@@ -228,11 +228,24 @@ void mounted_recovery(const std::filesystem::path &directory) {
   check(tray().error.empty() && !tray().selected, "Refresh clears a retryable load error and requires a fresh selection");
   select("Checkpoint 1.dsculpt");
   hand.click(recovery_restore_tile); hand.click(recovery_confirm_tile);
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && state()->dirty &&
+  check(doc.wait_asset() && doc.wait_mesh() && state()->dirty &&
         state()->project_path.empty() && !state()->can_undo && doc.copy_scene().active().name == "Checkpoint 1",
         "A verified restore replaces authority with an editable unsaved copy");
   const auto save_copy = [&] {
-    hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
+    const auto snapshot = state();
+    const auto &view = snapshot->workspace.value();
+    check(view.page == Page::Nodes && view.owner == 0 && !view.recovery.selected &&
+          view.graph.selected == NodeKey{snapshot->active_object, false},
+          "A restored checkpoint opens fresh Nodes on the same controller");
+    hand.send();
+    const auto restored = doc.copy_scene().encode();
+    hand.click(graph_control(XUp));
+    check(state()->can_undo && doc.copy_scene().encode() != restored,
+          "The recovered object can be moved directly from Nodes");
+    hand.click(tab(size_t(Page::History))); hand.click(slot(2));
+    check(state()->dirty && doc.copy_scene().encode() == restored,
+          "History restores the exact recovered object while keeping its copy unsaved");
+    hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
     wait([&] { return !state()->dirty; });
   };
   save_copy();
@@ -371,16 +384,30 @@ void mounted_projects(const std::filesystem::path &directory) {
   check(files().error.empty(), "Refreshing a changed-file error leaves the new listing ready");
   select();
   hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->dirty &&
         state()->project_path == project && !state()->can_undo && doc.copy_scene().encode() == replacement.encode(),
         "Opening adopts the verified native project with exact editable scene data and fresh history");
-  hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(tab(size_t(Page::Nodes)));
-  check(state()->workspace->graph.selected == NodeKey{replacement.active().id, false},
-        "The opened project is available immediately in scene Nodes");
+  const auto opened = state();
+  const auto &view = opened->workspace.value();
+  check(view.page == Page::Nodes && view.owner == 0 && !view.files.request && !opened->importing &&
+        view.graph.selected == NodeKey{replacement.active().id, false},
+        "Open hands off directly to the loaded object in fresh Nodes on the same controller");
+  hand.send();
+  hand.click(graph_control(XUp));
+  const auto moved = doc.copy_scene();
+  check(state()->can_undo && std::abs(moved.active().transform.position.x - replacement.active().transform.position.x - .05f) < 1e-6f,
+        "Nodes moves the loaded project's active painted object");
+  hand.click(tab(size_t(Page::History))); hand.click(slot(2));
+  check(doc.copy_scene().encode() == replacement.encode() && !state()->dirty,
+        "History restores the exact saved scene including its paint");
   hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
   wait([&] { return state()->message.starts_with("Saved "); });
   check(Scene::load(project).encode() == replacement.encode() && Scene::load(source).encode() == original,
         "Subsequent Save uses the adopted path and preserves the previous project");
+  doc.open(source);
+  check(doc.wait_mesh() && !state()->workspace && state()->project_path == source &&
+        doc.copy_scene().encode() == original,
+        "Opening outside the mounted browser retires the prior tray without a return to Nodes");
 }
 
 void mounted_save_as(const std::filesystem::path &directory) {

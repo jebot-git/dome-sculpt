@@ -22,11 +22,12 @@ projects for the retopology and weight-paint workflows. Physical headset
 usability remains to be verified.
 [Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
 
-A continuous OpenXR test opens and saves an existing project, creates a clay
-starter, adds an object, selects the sphere from Selection, edits its placement
-in Nodes, and checks Undo and Redo before Save. The starter opens directly in
-Nodes on the same controller. The test reopens the saved archive and checks the
-active object and both placements. [Continuous controller session](validation/spatial-continuous-project-20261209.json)
+A continuous OpenXR test opens a painted project, uses Nodes and History,
+and saves it. It then creates a clay starter, adds an object, selects the sphere
+from Selection, edits its placement in Nodes, and checks Undo and Redo before
+Save. Open and New both continue in Nodes on the same controller. The test
+reopens the saved archive and checks the active object and both placements.
+[Continuous controller session](validation/spatial-continuous-project-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
 
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
@@ -253,9 +254,10 @@ mounted file browser. Choose a file, then use **Review open** and confirm
 its path. **Save current** is available while the workspace has
 unsaved edits. A changed file or scene invalidates the open request.
 The loader uses the native worker and offers **Cancel open** before the new
-document is published. A successful open adopts the selected path, and the
-loaded scene is available in **Nodes** and ordinary Save.
-[Mounted project open evidence](validation/spatial-project-tray-20261209.json)
+document is published. A successful open adopts the selected path and shows
+the loaded scene in a fresh **Nodes** view on the same controller. Both
+hands release to enable input. Ordinary Save uses the selected path.
+[Mounted project open evidence](validation/spatial-project-tray-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
 
 **Projects → New project** offers **Clay sphere** and **Empty sculpt**.
 Choose a starter and release over it to create a clean untitled project.
@@ -284,10 +286,11 @@ and release over a card, then choose **Review restore** to confirm the copy.
 The tray offers **Save current project** if it has unsaved edits. A catalog
 refresh clears the prior selection and confirmation. A restore can be
 canceled during verification before it replaces the document. Successful
-restores open as untitled projects. Reopen **Functions** and choose
-**Save project** to keep the restored copy under its own name in the user
-state directory.
-[Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json)
+restores open the untitled copy in **Nodes** on the same controller. Choose
+**Functions → Save project** to keep it under its own name in the user
+state directory. Closing the tray or losing its controller before the worker
+finishes leaves the tray closed for Open, Recovery, and New.
+[Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json) · [Open and Recovery handoff](validation/spatial-open-recovery-handoff-20261209.json)
 
 **Nodes → Avatar** opens the selected source avatar or creator group.
 The mesh cards keep edits scoped to the owning avatar instance. Choose an

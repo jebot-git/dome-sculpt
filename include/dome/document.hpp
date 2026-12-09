@@ -655,7 +655,7 @@ private:
   uint64_t recovery_content_ = 0;
   std::string recovery_discovery_error_;
   void replace_locked(Scene, bool clean, std::filesystem::path = {}, std::string message = {},
-                      const AssetWork *starter_work = nullptr);
+                      const AssetWork *replacement_work = nullptr);
   void checkpoint_locked();
   void refresh_recovery_locked();
   void restore_recovery_locked(size_t, std::shared_ptr<AssetWork> = {});

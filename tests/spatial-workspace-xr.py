@@ -605,8 +605,8 @@ samples = {
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
-    'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
-    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107,
+    'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
+    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
                      121, 138, 151, 156, 160, 166, 174, 180, 187, 194),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
@@ -706,8 +706,7 @@ for eye in ('0', '1'):
         frames_to_compare = (6, 13, 18, 23, 38, 75, 81, 85)
         assert state['workspace_images']['34'][eye] == before, 'The tray waits for a neutral hand sample'
     elif recovery_tray:
-        frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 73)
-        assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']
+        frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 59, 64, 67, 71, 78)
     elif layer_opacity:
         frames_to_compare = (6, 13, 18, 24, 29, 38, 65, 73)
         body = state['sculpt_opacity_body']
@@ -721,11 +720,10 @@ for eye in ('0', '1'):
         assert min(images[f][eye]['backing_pixels'] for f in ('55', '62')) > images['58'][eye]['backing_pixels']
         assert images['81'][eye]['hash'] == images['89'][eye]['hash'] != images['86'][eye]['hash']
     elif project_tray:
-        frames_to_compare = (6, 13, 18, 23, 26, 31, 36, 41, 73, 81)
-        assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']
+        frames_to_compare = (6, 13, 18, 23, 26, 31, 36, 41, 59, 64, 67, 71, 81)
         images = state['workspace_images']
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
-        assert len({images[str(f)][eye]['hash'] for f in (73, 121, 138, 151, 156, 160, 166)}) == 7
+        assert len({images[str(f)][eye]['hash'] for f in (59, 121, 138, 151, 156, 160, 166)}) == 7
         assert images['174'][eye]['hash'] == images['187'][eye]['hash'] != images['180'][eye]['hash']
     elif project_save_as:
         frames_to_compare = (6, 13, 18, 23, 33, 45, 48, 52, 71)

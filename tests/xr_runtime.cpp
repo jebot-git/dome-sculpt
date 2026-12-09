@@ -343,7 +343,7 @@ bool workspace_open_at(unsigned step) {
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && step == 32) ||
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
-      ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68);
+      (cut_tray_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
@@ -409,9 +409,19 @@ std::optional<std::array<float, 2>> workspace_target() {
     default: return {};
     }
   }
+  if (project_tray_fixture() || recovery_tray_fixture()) {
+    switch (frame) {
+    case 62: return {{.26f, .78f}};           // Move the loaded object's node
+    case 65: return {{.692f, .22f}};          // History
+    case 69: return {{.18f, .525f}};          // Undo the move before saving
+    case 76: return {{.308f, .22f}};          // Functions
+    case 80: return {{.26f, .55f}};           // Save the loaded project or recovered copy
+    default: break;
+    }
+  }
   if (project_tray_fixture()) {
     switch (frame) {
-    case 12: case 76: case 192: return {{.308f, .22f}}; // Functions
+    case 12: case 192: return {{.308f, .22f}}; // Functions
     case 16: case 86: return {{.82f, .95f}};          // Files
     case 20: case 90: return {{.262f, .075f}};        // Projects
     case 24: return {{.50f, .927f}};          // Open Projects folder
@@ -421,8 +431,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 44: case 100: return {{.26f, .78f}}; // Cancel review
     case 48: case 49: return {{.50f, .927f}};  // Review again
     case 52: case 53: return {{.74f, .78f}};   // Confirm project open
-    case 72: case 163: return {{.889f, .22f}}; // Nodes
-    case 80: case 197: return {{.26f, .55f}};  // Save to the current path
+    case 163: return {{.889f, .22f}};        // Nodes from Selection
+    case 197: return {{.26f, .55f}};         // Save to the current path
     case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
     case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     case 136: return {{.50f, .145f}};         // Add sculpt from Nodes
@@ -438,7 +448,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (recovery_tray_fixture()) {
     switch (frame) {
-    case 12: case 72: return {{.308f, .22f}}; // Functions
+    case 12: return {{.308f, .22f}};         // Functions
     case 16: return {{.82f, .95f}};           // Files
     case 20: return {{.13f, .075f}};          // Recovery
     case 30: return {{.82f, .929f}};          // Next page
@@ -447,7 +457,6 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 44: return {{.26f, .78f}};           // Cancel review
     case 48: case 49: return {{.825f, .783f}};// Review again
     case 52: case 53: return {{.74f, .78f}};  // Confirm restore
-    case 76: return {{.26f, .55f}};           // Save the recovered document
     default: return {};
     }
   }
@@ -1627,10 +1636,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 38 || frame == 44 || frame == 75 || frame == 81 || frame == 85 || frame == 87
       : recovery_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 25 || frame == 31 ||
-        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73
+        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
+        frame == 67 || frame == 71 || frame == 78
       : project_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 31 ||
-        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73 || frame == 81 ||
+        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
+        frame == 67 || frame == 71 || frame == 81 ||
         frame == 99 || frame == 101 || frame == 107 || frame == 121 ||
         frame == 138 || frame == 151 || frame == 156 || frame == 160 || frame == 166 ||
         frame == 174 || frame == 180 || frame == 187 || frame == 194
@@ -1753,7 +1764,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (recovery_tray_fixture() && (frame == 31 || frame == 41 || frame == 59)) ||
-        (project_tray_fixture() && (frame == 36 || frame == 41 || frame == 73)) ||
+        (project_tray_fixture() && (frame == 36 || frame == 41 || frame == 59)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {
