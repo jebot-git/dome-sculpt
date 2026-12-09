@@ -176,6 +176,20 @@ bool Document::can_edit_spatial_node_locked(spatial_workspace::NodeKey key) cons
   return true;
 }
 
+void Document::restore_spatial_graph_location_locked(NodeGraph &graph, const TrayLocation &location) const {
+  graph.transform_mode = location.transform_mode;
+  graph.selecting = location.graph_selecting;
+  if (location.active_object != scene_.active().id || !location.node || !exists(scene_, *location.node)) return;
+  graph.selected = location.node;
+  graph.page = location.graph_page;
+  if (!location.children_of) return;
+  const NodeKey anchor{*location.children_of, true};
+  const auto key = *location.node;
+  if (exists(scene_, anchor) && (key == anchor || (key.id && parent_of(scene_, key) == anchor.id)))
+    graph.children_of = anchor.id;
+  else graph.page = node_page(scene_, key);
+}
+
 void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;

@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-09",
+  "baseline": "8b0c91bdf4ce7c95a8a291bb9458d34e1fec204b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-tray-location",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 19,
+    "coverage": "Close Nodes while holding a parent destination. Keep the trigger captured, then make and publish a fresh tracked paint stroke. Reopen on the other controller at the same branch, page and transform mode. Check exact Undo and Redo, refresh History after an intervening visibility edit, retain Selection paging and multi-select, and reopen the mesh layer page. A changed active object reopens the current Nodes target. Focus loss, reference-space reset and project replacement clear the remembered location.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770 configuration",
+      "checks_passed": 19,
+      "instrumented_sources": ["src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-navigation-openxr",
+    "runtime": "Synthetic controllers with hardware stereo through the OpenXR loader",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "physical_headset": false,
+    "frames_ended_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "image_acquires_waits_releases_per_device": 122,
+    "coverage": "Confirm that Close removes the focused Nodes tray, then reopen. Both eye hashes match the focused view before Close. Continue directly to parent selection, cancel one press by releasing elsewhere, connect on release, and save. Native archives preserve world placement and exact paint.",
+    "saved_project_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac"
+  },
+  "release_regression": {
+    "Arc_A770": "104 selected tests passed, including 35 synthetic OpenXR cases and the native document transaction suite.",
+    "UHD_770": "The mounted Plane Cut checks and the ordered remesh save and Nodes fixture pass.",
+    "remesh_fixture": "The fixed-frame result Save was attempted while remeshing was still busy. The fixture now also exercises Save when ready and waits for the project write before opening Nodes. Both GPUs again produce the established remesh archive."
+  },
+  "remaining": ["Physical headset usability for the joined tray, node and history workflow"]
+}

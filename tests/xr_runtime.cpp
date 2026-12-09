@@ -325,6 +325,7 @@ int avatar_tray_sector() {
 }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
+      (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
@@ -452,7 +453,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 26: return {{.50f, .819f}};          // Press Apply
     case 27: return {{.10f, .819f}};          // Cancel by releasing elsewhere
     case 31: case 32: return {{.50f, .819f}}; // Accept Apply on release
-    case 65: return {{.26f, .55f}};           // Save from the result
+    case 36: return {{.74f, .78f}};           // Save when ready
+    case 58: return {{.26f, .55f}};           // Save if the result was already ready
     case 68: return {{.26f, .40f}};           // Open the remesh in Nodes
     default: return {};
     }
@@ -789,12 +791,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 16: return {{.855f, .7175f}}; // Go to the off-page parent
     case 19: return {{.145f, .7175f}}; // Focus its children
     case 22: return {{.50f, .4135f}};  // Select Body from the focused branch
-    case 26: return {{.82f, .315f}};   // Connect parent
-    case 30: return {{.88f, .945f}};   // Next page of groups
-    case 33: case 36: case 37: return {{.155f, .4135f}}; // Delivery group
-    case 34: return {{.50f, .4135f}};  // Release over a different group
-    case 40: return {{.308f, .22f}};   // Functions
-    case 44: return {{.26f, .55f}};    // Save
+    case 25: return {{.895f, .075f}};  // Close the focused graph
+    case 33: return {{.82f, .315f}};   // Connect parent after reopening
+    case 37: return {{.88f, .945f}};   // Next page of groups
+    case 40: case 44: case 45: return {{.155f, .4135f}}; // Delivery group
+    case 41: return {{.50f, .4135f}};  // Release over a different group
+    case 50: return {{.308f, .22f}};   // Functions
+    case 54: return {{.26f, .55f}};    // Save
     default: return {};
     }
   }
@@ -1421,8 +1424,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 33 ||
         frame == 37 || frame == 69
       : node_navigation_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 29 || frame == 32 ||
-        frame == 38 || frame == 47
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 26 ||
+        frame == 31 || frame == 36 || frame == 38 || frame == 47 || frame == 55
       : node_drag_fixture()
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
@@ -1460,7 +1463,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 32 || frame == 37 || frame == 52
       : remesh_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
-        frame == 29 || frame == 33 || frame == 60 || frame == 67 || frame == 71
+        frame == 29 || frame == 33 || frame == 64 || frame == 67 || frame == 71
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 34 || frame == 73 || frame == 81
@@ -1565,7 +1568,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_actions_fixture() && (frame == 18 || frame == 30 || frame == 37 || frame == 53)) ||
         (node_names_fixture() && (frame == 18 || frame == 30 || frame == 54 || frame == 61)) ||
         (node_selection_fixture() && (frame == 22 || frame == 25 || frame == 55)) ||
-        (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 60 || frame == 71)) ||
+        (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 64 || frame == 71)) ||
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (recovery_tray_fixture() && (frame == 31 || frame == 41 || frame == 59)) ||
@@ -1920,23 +1923,24 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 }
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
-  if (creator_tray_fixture()) {
-    const auto *project = getenv("DOME_XR_FIXTURE_CREATOR_PROJECT");
+  if (creator_tray_fixture() || remesh_tray_fixture()) {
+    const auto *project = getenv("DOME_XR_FIXTURE_ORDERED_PROJECT");
     if (!project) return XR_ERROR_RUNTIME_FAILURE;
     std::error_code file_error;
     static const auto original = std::filesystem::last_write_time(project, file_error);
     if (original == std::filesystem::file_time_type::min()) return XR_ERROR_RUNTIME_FAILURE;
-    if (frame == 60) {
-      // Creation is asynchronous. Let the ordered save acknowledge completion
-      // before the fixture sends the Open Avatar input.
+    if (frame == (creator_tray_fixture() ? 60 : 62)) {
+      // The file worker observes the accepted result independently of frame
+      // delivery. Its ordered save acknowledges when the result can be opened.
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
       auto saved = std::filesystem::last_write_time(project, file_error);
       while ((file_error || saved == original) && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(18));
         saved = std::filesystem::last_write_time(project, file_error);
       }
-      report["creator_tray_ordered_save_ready"] = !file_error && saved > original;
-      if (!report.value("creator_tray_ordered_save_ready", false)) {
+      const bool ready = !file_error && saved > original;
+      report[creator_tray_fixture() ? "creator_tray_ordered_save_ready" : "remesh_tray_ordered_save_ready"] = ready;
+      if (!ready) {
         save();
         return XR_ERROR_RUNTIME_FAILURE;
       }
@@ -2286,7 +2290,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142)) ||
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
-        (node_navigation_fixture() && (frame == 34 || frame == 37)) ||
+        (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
         (node_selection_fixture() && frame == 59) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||

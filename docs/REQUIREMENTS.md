@@ -4970,6 +4970,15 @@ The mounted filename keyboard updates both eyes on repeated keypresses with
 stationary aim.
 [Parent confirmation and stationary keyboard evidence](validation/spatial-parent-release-20261209.json)
 
+An intentional close or brush handoff preserves tray navigation for the next
+open. Either hand can mount the tray. Its graph and selection controls
+rebuild from the current document. Opening History after editing follows the
+accepted timeline. A changed active object drops the previous object editor.
+Closing cancels pending gestures, and the original trigger remains captured
+until release. Focus loss, reference-space reset and project replacement
+invalidate the remembered location.
+[Tray reopening evidence](validation/spatial-tray-location-20261209.json)
+
 Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer
 selection, visibility, opacity and sculpt locks through native commands.

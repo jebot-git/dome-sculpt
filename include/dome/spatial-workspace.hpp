@@ -533,6 +533,21 @@ struct View {
   std::string draft_status;
 };
 
+// Browse state only. A reopened tray derives its controls and targets from
+// the current document and receives fresh controller input.
+struct TrayLocation {
+  Page page;
+  DraftContext draft;
+  uint64_t generation, active_object, content;
+  std::optional<NodeKey> node;
+  std::optional<uint64_t> children_of;
+  uint64_t object_node;
+  size_t graph_page, selection_page, history_page, branch_page;
+  uint64_t branch;
+  TransformMode transform_mode;
+  bool graph_selecting, selection_multi, show_branches;
+};
+
 struct Resume {
   std::shared_ptr<const View> view;
   std::array<uint64_t, 4> source;

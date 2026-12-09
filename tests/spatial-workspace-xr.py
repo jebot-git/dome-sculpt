@@ -53,7 +53,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or project_save_as
+    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -67,8 +67,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray:
-        env['DOME_XR_FIXTURE_CREATOR_PROJECT'] = str(project)
+    if creator_tray or remesh_tray:
+        env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
@@ -507,6 +507,8 @@ if creator_tray:
 assert hardware_renderer(state), state.get('gl_renderer')
 assert state['frames_ended'] == frames and state['stereo_submissions'] == frames - frames // 7 - 1
 assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * state['stereo_submissions']
+if remesh_tray:
+    assert state['remesh_tray_ordered_save_ready']
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -515,7 +517,7 @@ assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['fo
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
-    'node-navigation': (6, 13, 18, 20, 29, 32, 38, 47),
+    'node-navigation': (6, 13, 18, 20, 24, 31, 36, 38, 47, 55),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
@@ -531,7 +533,7 @@ samples = {
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
-    'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 60, 67, 71),
+    'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
@@ -555,6 +557,11 @@ for eye in ('0', '1'):
     # Draft geometry can change while the composition layer displays the same controls.
     if polygon_tools:
         frames_to_compare = (6, 13, 29, 36, 39, 46, 65)
+    elif node_navigation:
+        frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 55)
+        images = state['workspace_images']
+        assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
+        assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
     elif uv_tools:
@@ -571,7 +578,7 @@ for eye in ('0', '1'):
         assert images['24'][eye]['hash'] != images['26'][eye]['hash'], (eye, images)
         assert images['36'][eye]['hash'] == images['41'][eye]['hash'], (eye, images)
     elif remesh_tray:
-        frames_to_compare = (6, 13, 18, 20, 24, 60, 71)
+        frames_to_compare = (6, 13, 18, 20, 24, 64, 71)
     elif cut_tray:
         frames_to_compare = (6, 13, 18, 24, 29, 81)
     elif detail_tray:

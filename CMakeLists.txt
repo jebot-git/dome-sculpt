@@ -2263,6 +2263,8 @@ if(BUILD_TESTING)
   add_test(NAME spatial-workspace COMMAND dome-sculpt-object-selection-test --workspace
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-workspace)
   set_tests_properties(spatial-workspace PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-tray-location COMMAND dome-sculpt-object-selection-test --tray-location)
+  set_tests_properties(spatial-tray-location PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-history COMMAND dome-sculpt-object-selection-test --history
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-history)
   set_tests_properties(spatial-history PROPERTIES TIMEOUT 120)

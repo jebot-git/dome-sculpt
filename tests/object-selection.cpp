@@ -2553,6 +2553,120 @@ void node_navigation(const std::filesystem::path &directory) {
  check(Scene::load(project).encode() == with_child.encode(), "The edited hierarchy round-trips through ordered Save and Open");
 }
 
+void tray_location() {
+ using namespace spatial_workspace;
+ Document doc;
+ const auto original = node_navigation_scene();
+ const auto body = original.active().id, parent = original.active().group;
+ doc.replace(original.snapshot());
+ check(doc.wait_mesh(), "The grouped painting fixture is ready");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto stick = [&](size_t owner, float squeeze = 0.f) {
+   auto &hand = input.f.hands[owner];
+   hand.tracked.squeeze = squeeze; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto aim = [&](Tile tile) {
+   const auto panel = view().panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+       (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ stick(0, 1);
+ click(tab(size_t(Page::Nodes)));
+ click(graph_control(ShowParent));
+ click(graph_control(ShowChildren));
+ click(graph_control(PageForward));
+ click(graph_control(RotateMode));
+ check(view().graph.children_of == parent && view().graph.page == 1 &&
+       view().graph.selected == NodeKey{parent, true} && view().graph.transform_mode == TransformMode::Rotate,
+       "Nodes browses the second child page with its own transform mode");
+ click(graph_control(Parent));
+ while (view().graph.page + 1 < view().graph.pages) click(graph_control(PageForward));
+ const auto linking = view().graph;
+ const auto destination = std::ranges::find(linking.nodes, "Delivery group", &Node::name);
+ if (destination == linking.nodes.end()) throw std::runtime_error("Expected a visible parent choice");
+ aim(node_tile(linking, *destination));
+ input.f.hands[1].tracked.trigger = 1; input.send();
+ check(view().graph.card_press && view().graph.link, "Holding a destination arms the parent choice");
+ stick(0);
+ const auto p = original.world_matrix(body).point({});
+ input.point(1, {float(p[0]), float(p[1]), float(p[2])}, true);
+ input.send(); input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->stroking && !doc.frame().state->native_pending &&
+       doc.copy_scene().encode() == original.encode(), "Closing while held cancels the link and captures the trigger");
+ auto &pointer = input.f.hands[1].tracked;
+ pointer.trigger = 0;
+ pointer.grip.position.z -= .02f;
+ input.send();
+ pointer.trigger = 1; input.send();
+ check(doc.frame().state->stroking || doc.frame().state->native_pending, "A fresh trigger starts a paint gesture");
+ pointer.grip.position.x += .03f; input.send();
+ pointer.trigger = 0; input.send();
+ check(doc.wait_native_stroke() && doc.wait_mesh() &&
+       doc.copy_scene().active().painted->encode() != original.active().painted->encode(),
+       "A fresh trigger starts and completes a real paint stroke while the tray is closed");
+ stick(1, 1);
+ check(view().owner == 1 && view().page == Page::Nodes && view().graph.page == 1 &&
+       view().graph.children_of == parent && view().graph.selected == NodeKey{parent, true} &&
+       view().graph.transform_mode == TransformMode::Rotate && !view().graph.link && !view().graph.card_press &&
+       doc.copy_scene().active().group == parent && view().previous_edit == Edit::Paint,
+       "Reopening on the other controller returns to the branch after painting with the old link cleared");
+ click(tab(size_t(Page::History)));
+ const auto painted = doc.copy_scene().encode();
+ click(close_tab);
+ stick(0, 1);
+ check(view().page == Page::History && view().undo == 1 &&
+       view().previous_edit == Edit::Paint, "History reopens on the current accepted paint edit");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == original.encode(), "Undo from the reopened tray restores the exact source");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == painted, "Redo from the reopened tray restores the exact paint");
+ click(close_tab);
+ const auto hidden = original.objects()[2].id;
+ doc.object_visibility(hidden, false);
+ stick(1, 1);
+ check(view().page == Page::History && view().undo == 2 && !doc.copy_scene().object(hidden).visible,
+       "Reopening History follows the accepted timeline after an edit while closed");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == painted, "The reopened timeline undoes only the intervening edit");
+
+ click(tab(size_t(Page::Selection)));
+ click(selection_control(SelectMulti));
+ click(selection_page_tile(true));
+ click(close_tab); stick(0, 1);
+ check(view().page == Page::Selection && view().selection_tray.page == 1 && view().selection_tray.multi,
+       "Selection keeps its browse page and multi-select preference");
+ click(close_tab);
+ input.f.focused = false; input.send();
+ input.f.focused = true; input.send();
+ stick(0, 1);
+ check(view().page == Page::Tools, "Losing session focus discards the saved tray location");
+
+ click(tab(size_t(Page::Nodes))); click(layers_tab);
+ check(view().page == Page::Layers && view().object_nodes.object == body, "The active mesh exposes its layer graph");
+ click(close_tab); stick(0, 1);
+ check(view().page == Page::Layers && view().object_nodes.object == body,
+       "The layer graph reopens on the live mesh and field");
+ click(close_tab);
+ const auto other = original.objects()[1].id;
+ doc.select_object(other);
+ stick(0, 1);
+ check(view().page == Page::Nodes && view().graph.selected == NodeKey{other, false},
+       "Changing the active object drops the old layer target and follows the current node");
+ click(close_tab);
+ doc.rebase_space({});
+ input.send(); input.send(); stick(0, 1);
+ check(view().page == Page::Tools, "A new reference space starts at Tools");
+ click(tab(size_t(Page::Functions)));
+ click(close_tab); doc.replace(original);
+ input.send(); input.send(); stick(0, 1);
+ check(view().page == Page::Tools && !doc.frame().state->can_undo && doc.copy_scene().encode() == original.encode(),
+       "Replacing the document discards the old location and its history");
+}
+
 void history_tray(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -3804,6 +3918,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-fixture"){node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}
+ if(argc==2&&std::string_view(argv[1])=="--tray-location"){tray_location();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray"){texture_set_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-branches-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}

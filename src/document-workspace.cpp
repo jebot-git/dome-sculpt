@@ -12,6 +12,7 @@
 #include "vrm1-visibility-preview.hpp"
 #include <cctype>
 #include <cstdio>
+#include <utility>
 
 namespace dome {
 namespace {
@@ -23,6 +24,23 @@ bool neutral(const SpatialHand &hand) {
   return !hand.joystick && !hand.undo && !hand.redo &&
          hand.tracked.trigger <= .02f && hand.tracked.squeeze <= .25f;
 }
+
+spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
+  using spatial_workspace::Page;
+  switch (view.page) {
+  case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: return Page::Nodes;
+  case Page::Files: return view.files.back == Page::Avatar ? Page::Nodes : Page::Functions;
+  case Page::Recovery: case Page::Creator: case Page::Remesh: return Page::Functions;
+  case Page::Bake: return view.bake.back;
+  case Page::Skin: return view.skin.back;
+  case Page::RigFit: return view.fit.back;
+  case Page::Procedural: return view.procedural.back;
+  case Page::Projection: return Page::Tools;
+  case Page::TextureSets: return view.texture_sets.return_to_materials ? Page::Materials : Page::Tools;
+  default: return view.page;
+  }
+}
+
 struct FileExportChoice {
   const char *label;
   AssetExportFormat format;
@@ -1452,6 +1470,7 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
     state_.importing.reset();
     import_source_ = {};
   }
+  state_.workspace_location.reset();
   state_.workspace_resume.reset();
   if (!state_.workspace) return;
   if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
@@ -1465,6 +1484,45 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
   state_.selection_release.fill(true);
+}
+
+void Document::dismiss_spatial_workspace_locked() {
+  using namespace spatial_workspace;
+  const auto &view = *state_.workspace;
+  const auto &graph = view.graph;
+  const auto &history = view.history;
+  const TrayLocation location{
+    .page = browsing_page(view), .draft = view.draft, .generation = state_.generation,
+    .active_object = scene_.active().id, .content = content_, .node = graph.selected,
+    .children_of = graph.link ? graph.link->children_of : graph.children_of,
+    .object_node = view.object_nodes.object,
+    .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
+    .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
+    .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
+    .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches
+  };
+  close_spatial_workspace_locked();
+  state_.workspace_location = location;
+}
+
+void Document::restore_spatial_tray_location_locked(spatial_workspace::View &view) {
+  using namespace spatial_workspace;
+  const auto location = std::exchange(state_.workspace_location, std::nullopt);
+  if (!location || location->generation != state_.generation || location->draft != view.draft) return;
+  view.page = location->page;
+  view.selection_tray.page = location->selection_page;
+  view.selection_tray.multi = location->selection_multi;
+  if (location->content == content_) {
+    view.history.page = location->history_page;
+    view.history.branch_page = location->branch_page;
+    view.history.show_branches = location->show_branches;
+    view.history.open_branch = location->branch;
+  }
+  restore_spatial_graph_location_locked(view.graph, *location);
+  if (object_nodes_page(view.page)) {
+    if (location->active_object == scene_.active().id) view.object_nodes.object = location->object_node;
+    else view.page = Page::Nodes;
+  }
 }
 
 bool Document::spatial_workspace_resume_target_locked() const {
@@ -1633,6 +1691,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (!owner) return false;
     view.emplace().owner = *owner;
     view->draft = spatial_workspace_draft_locked();
+    restore_spatial_tray_location_locked(*view);
     if (view->draft.kind == Draft::Cut) view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
@@ -1696,7 +1755,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     edit.set = set;
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
-  if (dismiss || action == close_hit) close_spatial_workspace_locked();
+  if (dismiss || action == close_hit) dismiss_spatial_workspace_locked();
   else if (view->cut_placing) {
     const auto hand = *view->cut_placing;
     if (!tracked_aim(hand) || action >= 0 || place_cut)
@@ -2570,7 +2629,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (!control.enabled) break;
       if (const auto brush = std::get_if<Tool>(&control.action)) {
         input_.select_tool(*brush);
-        close_spatial_workspace_locked();
+        dismiss_spatial_workspace_locked();
       } else if (const auto action = std::get_if<SpatialCommand>(&control.action)) {
         if (*action == SpatialCommand::CutHand) view->cut_placing = pointer_owner;
         else if (*action == SpatialCommand::CutApply)
@@ -2769,7 +2828,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       const auto panel = view->panel;
       RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);
       if (resume_editing || *command == SpatialCommand::SelectionMode || *command == SpatialCommand::ObjectHierarchy)
-        close_spatial_workspace_locked();
+        dismiss_spatial_workspace_locked();
       if (*command == SpatialCommand::PolygonBegin) {
         state_.panel = panel;
         polygon_command_locked(*command, uint32_t(pointer_owner + 1));

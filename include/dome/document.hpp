@@ -211,6 +211,7 @@ struct EditorState {
   std::array<bool,2> selection_pressed{true,true}, selection_release{true,true};
   std::optional<spatial_workspace::View> workspace;
   bool workspace_release = false;
+  std::optional<spatial_workspace::TrayLocation> workspace_location;
   std::optional<spatial_workspace::Resume> workspace_resume;
   std::shared_ptr<const PolygonView> polygon, polygon_handoff;
   uint64_t polygon_object = 0, polygon_handoff_object = 0,
@@ -1042,6 +1043,9 @@ private:
   bool selection_ready_locked(bool allow_import = false) const;
   bool spatial_workspace_ready_locked(bool allow_import = false) const;
   void close_spatial_workspace_locked(bool keep_import = false);
+  void dismiss_spatial_workspace_locked();
+  void restore_spatial_tray_location_locked(spatial_workspace::View &);
+  void restore_spatial_graph_location_locked(spatial_workspace::NodeGraph &, const spatial_workspace::TrayLocation &) const;
   bool owns_spatial_import_locked(const spatial_workspace::View &) const;
   bool process_spatial_workspace_locked(const SpatialFrame &);
   bool spatial_workspace_resume_target_locked() const;
