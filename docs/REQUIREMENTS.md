@@ -9,7 +9,9 @@ mounted workflow in [the XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11
 The mounted Rig Joints workflow includes selecting an influence, painting
 with Tools open, cancelling incomplete work, saving the accepted weights
 and returning to the joint graph.
-[Mounting and Save evidence](validation/spatial-mounted-weight-paint-20261209.json)
+Mounted Shape Keys can hand the selected key to Tools, save its accepted
+stroke and return to the same graph page.
+[Mounted weight paint evidence](validation/spatial-mounted-weight-paint-20261209.json) · [Mounted shape sculpt evidence](validation/spatial-mounted-shape-sculpt-20261209.json)
 All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27

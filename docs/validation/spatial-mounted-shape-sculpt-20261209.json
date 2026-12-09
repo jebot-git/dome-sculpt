@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f2e63000109a6b555d469e69b43e1801210ebc3b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "195a02dd7fe232944b8adc6218c5b297cad3c21dd19a671eb4e1fc4571c9d46c",
+  "synthetic_runtime_sha256": "8cfc1dbe3397a145817aa9aef03a971c8dd5d130b949366b5b0a6f0a6fc28354",
+  "native": {
+    "test": "spatial-shape-nodes",
+    "checks_passed_per_device": 63,
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "coverage": "Choose Key 8 and open its mounted brush Tools. Keep the selected key when choosing a brush or returning to its graph. Verify light-pressure stroke admission and prevent a held panel press from becoming a stroke. Check exact cancellation when crossing the tray, losing aim or closing it. Hold the native worker and queue Save. Verify the adopted file only changes after acceptance, and the previous key selection and archive are restored by Undo and Redo.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 63,
+      "instrumented_sources": ["src/document-workspace.cpp", "src/document-shapes.cpp", "src/document-native.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "Intel Level Zero adapter only. Sixteen allocations totaling 334,356 bytes matched."
+    }
+  },
+  "retained_workflows": {
+    "device": "Intel UHD 770",
+    "shapekey_strokes_checks_passed": 29,
+    "retained_texture_set_shapekey_checks_passed": 698
+  },
+  "openxr": {
+    "test": "spatial-shape-nodes-openxr",
+    "renderers": ["Mesa Intel Arc A770", "Mesa Intel UHD Graphics 770"],
+    "frames_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "balanced_image_cycles_per_device": 142,
+    "coverage": "Both eye images retain Tools before, during and after a tracked ray stroke. Save writes the adopted project while Tools is mounted, and Shape keys returns to Key 8's page. The scripted controller duplicates the sculpted key, undoes and redoes through History, and saves the document. Archive checks preserve the other keys, paint, material and authored key weights.",
+    "query_timing": "The mounted brush refreshes the picking surface at 30 ms intervals measured from the recorded controller samples. Preview publication keeps its separate monotonic-clock throttle. Before this correction, the same controller poses on the two devices produced differing sculpt deltas because preview timing changed the mesh seen by the next ray.",
+    "saved_project_sha256_both_devices": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa",
+    "older_build_countercheck": {
+      "application_source": "6d9b9ac73167bf20ba3f2410cfea6c77c5e05827",
+      "application_sha256": "bb9eafaf422ca261a74153e4567b5be7c455763cd743c932ac4e43ea1ed38aa0",
+      "device": "Intel UHD 770",
+      "observed": "Both eyes show Shape keys before Sculpt key. Both tray pixel counts drop to zero when sculpting begins."
+    }
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 32,
+    "synthetic_openxr_passed": 15
+  },
+  "physical_headset_tested": false,
+  "remaining": "Check ray aim, tray reach and stroke pacing in the live DomeD session."
+}

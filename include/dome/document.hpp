@@ -869,6 +869,7 @@ private:
     std::shared_ptr<const detail::TextureSetStrokeLease> texture_set;
     std::shared_ptr<const MeshSnapshot> original_preview;
     std::optional<size_t> shape_target;
+    bool mounted_shape = false;
     uint32_t spatial_owner=0;
     NativeStrokeSpace space=NativeStrokeSpace::Ray;
     int menu_page=24;
@@ -904,6 +905,8 @@ private:
   bool sample_native_locked(NativeStrokeSample);
   void configure_shape_sculpt_locked(bool);
   void process_shape_spatial_locked(const SpatialFrame &);
+  void sample_shape_ray_locked(const SpatialFrame &, size_t);
+  std::optional<size_t> mounted_shape_pointer_locked() const;
   std::array<bool,2> shape_rearmed_{};
   std::array<bool,2> contact_rearmed_{};
   bool process_affine_paint_spatial_locked(const SpatialFrame &);

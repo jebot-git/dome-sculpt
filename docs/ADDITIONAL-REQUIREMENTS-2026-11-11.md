@@ -37,6 +37,8 @@ brushes and make a sculpt stroke with Tools mounted. On a painted mesh,
 change channels, complete a texture stroke and use Save on the same tray.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
+On a mesh with shape keys, select one key, sculpt it with Tools mounted,
+save and return to its card.
 Select multiple objects by row and by pointing past Selection. Open the active
 node and move or reparent it.
 Inspect the active and saved History states, then undo, redo, save and reopen

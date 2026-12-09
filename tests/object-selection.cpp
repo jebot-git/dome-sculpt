@@ -1245,14 +1245,58 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        doc.frame().state->workspace->page == Page::Shapes, "Redo in Shape keys restores the pose without leaving the graph");
  doc.configure_selection(true);
  control(1);
- check(!doc.frame().state->workspace && doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
+ const auto tools = [&] { return doc.frame().state->workspace.value(); };
+ check(tools().page == Page::Tools && tools().shape_brush.object == body &&
+       doc.frame().state->shape_sculpt && doc.frame().state->morph_target == 7 &&
        !doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open && doc.frame().state->selection_focus,
-       "Sculpt key closes the tray and hands off to the real tracked shape stroke");
+       "Sculpt key mounts Tools on the selected key and keeps object focus");
  check(doc.wait_mesh(), "The selected key's immutable sculpt surface is ready");
- input.point(1, {-.073f, -.077f, 0}, false); input.send(); input.send();
- input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
- check(doc.frame().state->native_pending, "A separate tracked trigger starts the native shape stroke");
- input.f.hands[1].tracked.trigger = 0; input.send();
+ click(tool_slot(1));
+ check(tools().page == Page::Tools && tools().tool_controls[1].active && doc.frame().state->morph_target == 7,
+       "Selecting Carve keeps Tools mounted on the current key");
+ click(tool_slot(0));
+ click(joints_tab);
+ check(tools().page == Page::Shapes && key_graph().page == 1 && key_graph().active == 7,
+       "Shape keys returns to the same named key and graph page");
+ click(tab(0));
+ const auto original_preview = doc.frame().surface;
+ const auto depth = tools().undo;
+ const auto tip = [&] { input.point(1, {-.073f, -.077f, 0}, false); input.send(); };
+ const auto squeeze = [&](float pressure) { input.f.hands[1].tracked.trigger = pressure; input.send(); };
+ aim({.45f, .29f, .1f, .02f}); input.send(); squeeze(.3f);
+ tip(); squeeze(1);
+ check(!doc.frame().state->native_pending, "An in-progress tray press cannot start a shape stroke");
+ squeeze(0); squeeze(.3f);
+ check(tools().shape_brush.pointer == 1 && doc.frame().state->native_pending,
+       "Light pressure off the tray admits the actual native shape stroke");
+ aim(tool_slot(2)); input.send();
+ tip(); squeeze(1); squeeze(0);
+ check(doc.wait_native_stroke() && !tools().shape_brush.pointer && doc.frame().surface == original_preview &&
+       tools().undo == depth && doc.copy_scene().encode() == weighted.encode(),
+       "Crossing the tray cancels the stroke exactly and requires a fresh squeeze");
+ squeeze(.3f);
+ input.f.hands[1].tracked.aimValid = false; input.send();
+ input.f.hands[1].tracked.aimValid = true; squeeze(0);
+ check(doc.wait_native_stroke() && !tools().shape_brush.pointer && doc.frame().surface == original_preview &&
+       tools().undo == depth && doc.copy_scene().encode() == weighted.encode(),
+       "Losing the painting hand's aim cancels the draft without changing History");
+ squeeze(.3f);
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; squeeze(0);
+ check(doc.wait_native_stroke() && !doc.frame().state->workspace && doc.copy_scene().encode() == weighted.encode(),
+       "Closing the tray with the other controller cancels the held shape stroke");
+ open(); click(tab(0));
+ check(tools().shape_brush.available && !tools().shape_brush.object,
+       "Reopening Tools requires a deliberate choice before sculpting with the tray");
+ click(paint_with_tray_tile); tip();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
+   squeeze(1); input.send(); squeeze(0); hold.wait_for_worker();
+   check(tools().page == Page::Tools && tools().shape_brush.finishing && tools().shape_brush.can_save,
+         "Releasing while the native worker runs leaves Save when ready on mounted Tools");
+   click(paint_tray_save_tile);
+   check(Scene::load(project).encode() == weighted.encode(), "The queued Save leaves the adopted file intact during the stroke");
+ }
  check(doc.wait_native_stroke(), "The tracked shape stroke reaches its accepted endpoint");
  ready();
  const auto sculpted = doc.copy_scene();
@@ -1265,11 +1309,22 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        sculpted.active().painted->encode() == weighted.active().painted->encode() &&
        sculpted.active().deformation->morph_weights == weighted.active().deformation->morph_weights,
        "The tracked stroke alters the selected key and preserves paint, saved weight and its neighbor");
- open(); control(1);
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ check(tools().page == Page::Tools && !tools().shape_brush.finishing && tools().undo == depth + 1 &&
+       Scene::load(project).encode() == sculpted.encode(), "The mounted Save writes the exact accepted key in one scene edit");
+ click(joints_tab); control(1);
  check(!doc.frame().state->shape_sculpt && doc.frame().state->workspace->page == Page::Shapes,
        "Finish sculpting restores the regular view with the key graph in reach");
  check(doc.frame().state->workspace->previous_edit == Edit::SculptShape,
        "The accepted tracked stroke appears as Sculpt shape key in History");
+ doc.select_shape_target(0);
+ click(node_document_tile(Page::Shapes, 0));
+ check(key_graph().active == 7 && key_graph().page == 1 && doc.copy_scene().encode() == weighted.encode(),
+       "Undo restores the mounted stroke's key and exact original scene after selecting a different key");
+ click(node_document_tile(Page::Shapes, 1));
+ check(key_graph().active == 7 && doc.copy_scene().encode() == sculpted.encode(),
+       "Redo restores the mounted stroke's exact accepted scene and key");
  control(2);
  {
    HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
@@ -1286,7 +1341,7 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    check(key_graph().edit_busy && doc.frame().state->can_save_after_asset,
          "Duplicate keeps the shape graph mounted with Save when ready");
    click(asset_tray_save_tile);
-   check(Scene::load(project).encode() == weighted.encode(), "Queued shape Save waits for the authored result");
+   check(Scene::load(project).encode() == sculpted.encode(), "Queued shape Save waits for the authored result");
  }
  ready();
  const auto duplicated = doc.copy_scene();

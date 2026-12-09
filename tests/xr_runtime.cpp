@@ -346,7 +346,6 @@ bool workspace_open_at(unsigned step) {
       (node_navigation_fixture() && step == 29) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
-      (shape_nodes_fixture() && step == 46) ||
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
@@ -881,6 +880,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{.82f, .928f}};   // Next page of keys
     case 22: case 23: return {{.50f, .498f}}; // Key 8
     case 26: return {{.50f, .753f}};  // Sculpt key
+    case 43: return {{.82f, .926f}};  // Save the released stroke from mounted Tools
+    case 46: return {{.125f, .075f}}; // Return to the same Shape keys page
     case 50: return {{.50f, .753f}};  // Finish sculpting
     case 54: return {{.50f, .836f}};  // Duplicate the sculpted key
     case 62: return {{.692f, .22f}};  // History
@@ -1722,7 +1723,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
         frame == 38 || frame == 46 || frame == 58 || frame == 65 || frame == 73
       : shape_nodes_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 47 || frame == 51 ||
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
+        frame == 29 || frame == 32 || frame == 38 || frame == 47 || frame == 51 ||
         frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74
       : shape_weight_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 26 || frame == 34 || frame == 39 ||
@@ -1831,6 +1833,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
+        (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66)) ||
         (polygon_tools_fixture() && (frame == 13 || frame == 51)) ||
         (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
@@ -1889,7 +1892,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
         (selection_drawer_fixture() && (frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
-        (shape_nodes_fixture() && (frame == 24 || frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
+        (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
+                                   frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66)) ||
@@ -2262,13 +2266,13 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
   if (creator_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
-      material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture()) {
+      material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture() || shape_nodes_fixture()) {
     const auto *project = getenv("DOME_XR_FIXTURE_ORDERED_PROJECT");
     if (!project) return XR_ERROR_RUNTIME_FAILURE;
     std::error_code file_error;
     static const auto original = std::filesystem::last_write_time(project, file_error);
     if (original == std::filesystem::file_time_type::min()) return XR_ERROR_RUNTIME_FAILURE;
-    if (frame == (creator_tray_fixture() ? 60 : cut_tray_fixture() || layer_detail_fixture() ? 79 :
+    if (frame == (shape_nodes_fixture() ? 45 : creator_tray_fixture() ? 60 : cut_tray_fixture() || layer_detail_fixture() ? 79 :
                   node_remesh_fixture() ? 80 : material_membership_fixture() ? 61 : mounted_projection_fixture() ? 83 : 62)) {
       // The file worker observes the accepted result independently of frame
       // delivery. Its ordered save acknowledges when the result can be opened.
@@ -2279,7 +2283,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
         saved = std::filesystem::last_write_time(project, file_error);
       }
       const bool ready = !file_error && saved > original;
-      report[joint_nodes_fixture() ? "weight_tray_save_ready" :
+      report[shape_nodes_fixture() ? "shape_brush_tray_save_ready" :
+             joint_nodes_fixture() ? "weight_tray_save_ready" :
              mounted_projection_fixture() ? "mounted_projection_save_ready" :
              material_membership_fixture() ? "material_membership_save_ready" :
              layer_detail_fixture() ? "layer_detail_save_ready" : creator_tray_fixture() ? "creator_tray_ordered_save_ready" : cut_tray_fixture() ?

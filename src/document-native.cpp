@@ -110,6 +110,9 @@ bool Document::begin_native_locked(uint32_t spatial_owner,NativeStrokeSpace spac
   if(space==NativeStrokeSpace::EvaluatedWorldBrush&&!o.mesh_active)return false;
   if(state_.shape_sculpt&&o.texture_sets&&!detail::texture_set_shape_editable(o))return false;
   if(state_.shape_sculpt){if(!o.deformation||!o.deformation->morphs||state_.morph_target>=o.deformation->morphs->targets.size()||state_.object_grabbing)return false;session->shape_target=state_.morph_target;}
+  const auto &workspace = state_.workspace;
+  session->mounted_shape = spatial_owner && session->shape_target && workspace &&
+      workspace->page == spatial_workspace::Page::Tools && workspace->shape_brush.object == o.id;
   std::lock_guard queue(native_mutex_);
   if(native_jobs_.size()>=8){state_.error="Desktop gesture queue is full; retry after pending cancellation finishes";publish_locked();return false;}
   Transaction transaction(*this);native_jobs_.push_back(session);
@@ -298,7 +301,10 @@ void Document::native_loop(){
           }
         }
       }
-      std::optional<Vec3> previous;size_t processed=0;auto shown=std::chrono::steady_clock::now();
+      std::optional<Vec3> previous;
+      std::optional<double> shape_query_time;
+      size_t processed=0;
+      auto shown=std::chrono::steady_clock::now();
       for(;;){
         std::optional<NativeStrokeSample> sample;CanvasTransform world_from_reference{};bool accept=false;
         {std::unique_lock lock(native_mutex_);native_changed_.wait(lock,[&]{return cancelled()||!session->samples.empty()||!session->accepting;});
@@ -351,27 +357,56 @@ void Document::native_loop(){
         }
         ++processed;
         if(cancelled())throw std::runtime_error("Desktop stroke cancelled");
-        auto now=std::chrono::steady_clock::now();
-        if(now-shown>=std::chrono::milliseconds(30)){
-          auto preview=working.snapshot();
-          if(session->texture_set){TextureSetLimits limits;limits.cancelled=cancelled;detail::adopt_texture_set_stroke(preview,session->texture_set,*paint_target,limits);}
-          if(shape){ShapeKeyEdit edit;edit.action=ShapeKeyAction::Replace;edit.target=*session->shape_target;edit.positions.assign(shape->positions().begin(),shape->positions().end());author_shapekey(preview,o.id,edit,cancelled);detail::shape_sculpt_preview(preview,o.id,*session->shape_target);
-            if(o.texture_sets){
-              const auto frame = detail::vrm1_constraint_preview(preview, cancelled);
-              const auto &posed_preview = frame ? *frame : preview;
-              query=texture_set_query(posed_preview,posed_preview.object(o.id),session->pbr_view,cancelled);
-            }else{
-              auto geometry=shape->preview(cancelled);auto frame=detail::placement_frame(posed_scene,o.id);if(session->affine_world){detail::place_mesh(geometry,frame,cancelled);if(auto positions=source_world_positions(posed_scene,posed,shape.get(),cancelled))geometry.positions=std::move(*positions);}
-              // Keep the original material and its logical-corner paint stream.
-              if(!query_range||geometry.indices.size()!=query_range->count)throw std::logic_error("Shape preview changed its visibility triangle correspondence");
-              query=std::make_unique<MaterialSurfaceQuery>(geometry,std::span<const SurfaceRange>(&*query_range,1),cancelled,query_colors,PaintCornerCoordinates{query_paint});
-            }
+        const auto now=std::chrono::steady_clock::now();
+        const bool show_preview = now-shown>=std::chrono::milliseconds(30);
+        bool refresh_shape_query = shape && show_preview;
+        if (session->mounted_shape) {
+          // The next ray must see the same surface when frame delivery or the
+          // preview worker runs faster or slower than a recorded gesture.
+          const auto time = sample->material_time;
+          if (!shape_query_time) shape_query_time = time;
+          refresh_shape_query = time - *shape_query_time >= .030;
+          if (refresh_shape_query) shape_query_time = time;
+        }
+        std::optional<Scene> preview;
+        if (show_preview || (refresh_shape_query && o.texture_sets)) {
+          preview.emplace(working.snapshot());
+          if(session->texture_set){TextureSetLimits limits;limits.cancelled=cancelled;detail::adopt_texture_set_stroke(*preview,session->texture_set,*paint_target,limits);}
+          if (shape) {
+            ShapeKeyEdit edit;
+            edit.action=ShapeKeyAction::Replace;
+            edit.target=*session->shape_target;
+            edit.positions.assign(shape->positions().begin(),shape->positions().end());
+            author_shapekey(*preview,o.id,edit,cancelled);
+            detail::shape_sculpt_preview(*preview,o.id,*session->shape_target);
           }
+        }
+        if (refresh_shape_query) {
+          if (o.texture_sets) {
+            const auto frame = detail::vrm1_constraint_preview(*preview, cancelled);
+            const auto &posed_preview = frame ? *frame : *preview;
+            query = texture_set_query(posed_preview, posed_preview.object(o.id), session->pbr_view, cancelled);
+          } else {
+            auto geometry = shape->preview(cancelled);
+            if (session->affine_world) {
+              const auto frame = detail::placement_frame(posed_scene, o.id);
+              detail::place_mesh(geometry, frame, cancelled);
+              if (auto positions = source_world_positions(posed_scene, posed, shape.get(), cancelled))
+                geometry.positions = std::move(*positions);
+            }
+            // Keep the original material and its logical-corner paint stream.
+            if (!query_range || geometry.indices.size() != query_range->count)
+              throw std::logic_error("Shape preview changed its visibility triangle correspondence");
+            query = std::make_unique<MaterialSurfaceQuery>(geometry, std::span<const SurfaceRange>(&*query_range, 1),
+                cancelled, query_colors, PaintCornerCoordinates{query_paint});
+          }
+        }
+        if (show_preview) {
           std::lock_guard lock(model_mutex_);
           if(native_stroke_!=session||session->source.generation!=state_.generation||session->source.revision!=state_.revision||scene_.active().id!=session->source.object||scene_.active().deformation!=session->deformation||!same_placement(scene_,session->source.object,session->transform,session->affine_world))throw std::runtime_error("Desktop source or pose changed");
           if(session->texture_set)session->texture_set->authenticate_scene(scene_);
           state_.native_samples=processed;publish_locked();
-          {std::lock_guard mesh(mesh_mutex_);pending_mesh_.emplace(MeshJob{state_.revision,state_.generation,std::move(preview),false,true,0,0,{}, {}});pending_mesh_->sculpt_mask_view=state_.sculpt_mask_visible;pending_mesh_->native_gesture=session->epoch;pending_mesh_->native_samples=processed;pending_mesh_->pbr_view=session->pbr_view;pending_mesh_->view_epoch=session->view_epoch;}
+          {std::lock_guard mesh(mesh_mutex_);pending_mesh_.emplace(MeshJob{state_.revision,state_.generation,std::move(*preview),false,true,0,0,{}, {}});pending_mesh_->sculpt_mask_view=state_.sculpt_mask_visible;pending_mesh_->native_gesture=session->epoch;pending_mesh_->native_samples=processed;pending_mesh_->pbr_view=session->pbr_view;pending_mesh_->view_epoch=session->view_epoch;}
           mesh_changed_.notify_all();shown=now;
         }
       }
@@ -404,9 +439,9 @@ void Document::native_loop(){
           scene_=std::move(working);
           History history{.before = transaction.before(), .after = scene_, .kind = kind};
           const auto &location = state_.workspace_location;
-          if (session->shape_target && session->spatial_owner && location &&
+          if (session->shape_target && (session->mounted_shape || (session->spatial_owner && location &&
               location->page == spatial_workspace::Page::Shapes && location->generation == session->source.generation &&
-              location->active_object == session->source.object)
+              location->active_object == session->source.object)))
             history.shape_selection = HistoryShapeSelection{*session->shape_target, *session->shape_target};
           record_locked(std::move(history));
           bind_locked();

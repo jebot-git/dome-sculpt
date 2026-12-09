@@ -100,16 +100,26 @@ void Document::queue_shape_weight_locked(uint32_t target, float weight, AssetSou
      [object, edit](Scene &scene, const auto &cancelled) { edit_rig(scene, object, edit, cancelled); },
      expected, {}, std::move(work));
 }
+void Document::sample_shape_ray_locked(const SpatialFrame &frame, size_t pointer) {
+ const auto &hand = frame.hands[pointer].tracked;
+ const auto &pose = hand.aimValid ? hand.aim : hand.grip;
+ const auto local_from_world = ob::inverse(state_.canvas);
+ const auto origin = ob::transform(local_from_world, pose.position);
+ const auto direction = ob::rotate(local_from_world.orientation, ob::rotate(pose.orientation, {0, 0, -1}));
+ NativeStrokeSample sample;
+ sample.origin = {origin.x, origin.y, origin.z};
+ sample.direction = {direction.x, direction.y, direction.z};
+ sample.material_time = frame.time;
+ sample.brush.radius = state_.radius / state_.canvas.scale;
+ sample.brush.tool = input_.tool();
+ sample.brush.pressure = std::clamp(hand.trigger, 0.f, 1.f);
+ sample.brush.strength = sample.brush.tool == Tool::Smooth ? .55f : 1;
+ sample_native_locked(std::move(sample));
+}
+
 void Document::process_shape_spatial_locked(const SpatialFrame &f){
  const bool valid=f.focused&&f.head_valid&&ob::finite(f.head)&&std::isfinite(f.time)&&f.time>=0;
  state_.hands=valid?f.hands:detail::history_only_hands(state_.hands);
- auto sample=[&](size_t i){
-  const auto &h=f.hands[i];const auto &pose=h.tracked.aimValid?h.tracked.aim:h.tracked.grip;
-  NativeStrokeSample s;auto p=ob::transform(ob::inverse(state_.canvas),pose.position);s.origin={p.x,p.y,p.z};
-  auto d=ob::rotate(ob::conjugate(state_.canvas.orientation),ob::rotate(pose.orientation,{0,0,-1}));s.direction={d.x,d.y,d.z};
-  s.material_time=f.time;s.brush.radius=state_.radius/state_.canvas.scale;s.brush.tool=input_.tool();s.brush.pressure=std::clamp(h.tracked.trigger,0.f,1.f);s.brush.strength=s.brush.tool==Tool::Smooth?.55f:1;
-  sample_native_locked(std::move(s));
- };
  if(native_stroke_&&native_stroke_->spatial_owner){
   auto session=native_stroke_;auto i=session->spatial_owner-1;const auto &h=f.hands[i];
   if(!valid||!h.tracked.valid||!ob::finite(h.tracked.grip)||!std::isfinite(h.tracked.trigger)||(h.tracked.aimValid&&!ob::finite(h.tracked.aim))){
@@ -121,7 +131,7 @@ void Document::process_shape_spatial_locked(const SpatialFrame &f){
    end_native_locked(true);publish_locked(false,false);return;
   }
   if(h.tracked.trigger<=.02f){shape_rearmed_[i]=true;end_native_locked(true);publish_locked(false,false);return;}
-  try{sample(i);}catch(...){cancel_native_locked();throw;}
+  try{sample_shape_ray_locked(f,i);}catch(...){cancel_native_locked();throw;}
   return;
  }
  if(!valid||input_.menu_open()||state_.controls.parameter!=VrParameter::None||state_.asset_busy||state_.object_grabbing){shape_rearmed_={};return;}
@@ -130,7 +140,7 @@ void Document::process_shape_spatial_locked(const SpatialFrame &f){
   if(!std::isfinite(h.tracked.trigger)||!ob::finite(h.tracked.grip)||(h.tracked.aimValid&&!ob::finite(h.tracked.aim))){shape_rearmed_[i]=false;continue;}
   if(h.tracked.trigger<=.02f&&!h.joystick){shape_rearmed_[i]=true;continue;}
   if(!shape_rearmed_[i]||h.joystick)continue;
-  shape_rearmed_={};if(begin_native_locked(uint32_t(i+1))){try{sample(i);}catch(...){cancel_native_locked();throw;}}return;
+  shape_rearmed_={};if(begin_native_locked(uint32_t(i+1))){try{sample_shape_ray_locked(f,i);}catch(...){cancel_native_locked();throw;}}return;
  }
 }
 } // namespace dome

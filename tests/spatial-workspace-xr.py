@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes:
+    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or shape_nodes:
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
@@ -593,6 +593,8 @@ if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 if joint_nodes:
     assert state['weight_tray_save_ready']
+if shape_nodes:
+    assert state['shape_brush_tray_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
@@ -634,7 +636,7 @@ samples = {
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
-    'shape-nodes': (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 69, 74),
+    'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
@@ -744,8 +746,12 @@ for eye in ('0', '1'):
         assert initial == cancelled == undone and positive == committed == redone, (eye, body)
         assert initial['mask'] != negative['mask'] != positive['mask'] != initial['mask'], (eye, body)
     elif shape_nodes:
-        frames_to_compare = [frame for frame in samples if frame != 69]
+        frames_to_compare = (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 74)
         images = state['workspace_images']
+        assert all(images[f][eye]['backing_pixels'] > 5000 for f in ('29', '32', '38')), (
+            'The Tools tray stays mounted before, during and after the stroke')
+        before_sculpt, returned = (images[f][eye]['node_cards_backing_pixels'] for f in ('24', '47'))
+        assert abs(before_sculpt - returned) < 128, (eye, before_sculpt, returned)
         assert images['64'][eye]['backing_pixels'] == images['69'][eye]['backing_pixels'] != images['66'][eye]['backing_pixels']
     elif node_batch_actions:
         frames_to_compare = [frame for frame in samples if frame != 38]

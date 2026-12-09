@@ -622,6 +622,11 @@ struct View {
   std::weak_ptr<const AssetWork> paint_layer_work;
   std::optional<size_t> contact_paint_pointer;
   bool paint_available = false, paint_save_available = false, contact_paint_finishing = false;
+  struct ShapeBrush {
+    std::optional<uint64_t> object;
+    std::optional<size_t> pointer;
+    bool available = false, finishing = false, can_save = false;
+  } shape_brush;
   struct WeightPaint {
     std::optional<uint64_t> object;
     std::optional<size_t> pointer;
@@ -765,7 +770,10 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      weights_with_tray_hit = paint_with_tray_hit + 1,
                      weight_tray_save_hit = weights_with_tray_hit + 1,
                      weight_tray_cancel_hit = weight_tray_save_hit + 1,
-                     first_slot = weight_tray_cancel_hit + 1;
+                     shape_brush_toggle_hit = weight_tray_cancel_hit + 1,
+                     shape_brush_graph_hit = shape_brush_toggle_hit + 1,
+                     shape_brush_save_hit = shape_brush_graph_hit + 1,
+                     first_slot = shape_brush_save_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -1163,6 +1171,11 @@ inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   if (page == Page::Tools) {
+    const auto &shape = view.shape_brush;
+    if (shape.can_save && paint_tray_save_tile.contains(u, v)) return shape_brush_save_hit;
+    if (shape.pointer) return -1;
+    if (shape.available && paint_with_tray_tile.contains(u, v)) return shape_brush_toggle_hit;
+    if (shape.available && joints_tab.contains(u, v)) return shape_brush_graph_hit;
     const auto &weights = view.weight_paint;
     if (weights.can_save && paint_tray_save_tile.contains(u, v)) return weight_tray_save_hit;
     if (weights.can_cancel && weight_tray_cancel_tile.contains(u, v)) return weight_tray_cancel_hit;

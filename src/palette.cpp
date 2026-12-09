@@ -229,6 +229,7 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool layer_switch = !view.functions_work && show_layers_tab(view);
     const bool shape_switch = layer_switch && show_shapes_tab(view);
     const bool weight_tools = view.page == Page::Tools && view.weight_paint.available;
+    const bool shape_tools = view.page == Page::Tools && view.shape_brush.available;
     const bool joint_switch = (layer_switch && show_joints_tab(view)) || weight_tools;
     const bool material_switch = layer_switch && show_materials_tab(view);
     const bool remesh_switch = view.page == Page::Functions && view.draft.kind == Draft::None;
@@ -278,7 +279,7 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
       text(381 * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_), status, fg, 164 * unit_);
     };
-    if (!joint_switch && (view.page != Page::Files ||
+    if (!joint_switch && !shape_tools && (view.page != Page::Files ||
         (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
          (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
@@ -319,6 +320,7 @@ void SpatialPalette::raster(const EditorState &s) {
     if (joint_switch)
       tile(joints_tab, "Joints", hovered(joints_tab_hit),
            weight_tools && (view.weight_paint.pointer || view.weight_paint.finishing));
+    if (shape_tools) tile(joints_tab, "Shape keys", hovered(shape_brush_graph_hit), view.shape_brush.pointer.has_value());
     if (material_switch) tile(materials_tab, "Materials", hovered(materials_tab_hit));
     if (remesh_switch) tile(remesh_entry_tile, "Remesh", hovered(remesh_entry_hit), !view.remesh.available);
     tile(close_tab, "Close", hovered(close_hit));
@@ -408,7 +410,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.weight_paint.finishing
+      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.weight_paint.finishing || view.shape_brush.finishing
           ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];
@@ -438,6 +440,14 @@ void SpatialPalette::raster(const EditorState &s) {
         if (weights.object && !weights.pointer)
           tile(paint_tray_save_tile, weights.finishing ? "Save when ready" : "Save",
                hovered(weight_tray_save_hit), !weights.can_save);
+      }
+      if (shape_tools) {
+        const auto &shape = view.shape_brush;
+        tile(paint_with_tray_tile, "Sculpt with tray", shape.object.has_value() || hovered(shape_brush_toggle_hit),
+             shape.pointer.has_value());
+        if (shape.object && (!shape.pointer || shape.finishing))
+          tile(paint_tray_save_tile, shape.finishing ? "Save when ready" : "Save",
+               hovered(shape_brush_save_hit), !shape.can_save);
       }
       if (view.texture_sets.available) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit), view.contact_paint_pointer.has_value());
@@ -2062,6 +2072,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":weight-tray:" + std::to_string(weights.available) + std::to_string(weights.object.has_value()) +
           std::to_string(weights.pointer.has_value()) + std::to_string(weights.finishing) +
           std::to_string(weights.can_save) + std::to_string(weights.can_cancel);
+      const auto &shape = view.shape_brush;
+      signature += ":shape-brush:" + std::to_string(shape.available) + std::to_string(shape.object.has_value()) +
+          std::to_string(shape.pointer.has_value()) + std::to_string(shape.finishing) + std::to_string(shape.can_save);
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
