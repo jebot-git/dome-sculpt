@@ -4,6 +4,7 @@
 #include "bake-source-choice.hpp"
 #include "document-retopo-input.hpp"
 #include "document-transaction.hpp"
+#include "skin-methods.hpp"
 #include "texture-set-surface.hpp"
 
 namespace dome {
@@ -585,10 +586,10 @@ void Document::update_spatial_bake_locked() {
   tray.cage = state_.bake_settings.corresponding_topology ? "Matching triangles" :
       cage ? name(cage) : "Normal offset";
   const auto &ids = tray.cages ? state_.bake_cages : state_.bake_sources;
-  tray.pages = std::max(size_t(1), (ids.size() + bake_page_size - 1) / bake_page_size);
+  tray.pages = std::max(size_t(1), (ids.size() + asset_source_page_size - 1) / asset_source_page_size);
   tray.page = std::min(tray.page, tray.pages - 1);
-  const auto start = tray.page * bake_page_size;
-  tray.count = std::min(bake_page_size, ids.size() - start);
+  const auto start = tray.page * asset_source_page_size;
+  tray.count = std::min(asset_source_page_size, ids.size() - start);
   for (size_t i = 0; i < tray.count; ++i) {
     const auto id = ids[start + i];
     const bool selected = tray.cages ? id == cage && !state_.bake_settings.corresponding_topology :
@@ -610,6 +611,66 @@ void Document::update_spatial_bake_locked() {
       parameter("Projection", VrParameter::BakeProjection), parameter("Preparation", VrParameter::BakeColors),
       parameter("Recipe / source", VrParameter::BakeSource), command("Clear baked", Command::ClearBake),
       command("Bake", Command::BakeSurface), command("Save", Command::Save),
+  };
+}
+
+void Document::update_spatial_skin_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.skin;
+  const auto &target = scene_.active();
+  const auto mode = state_.skin_options.mode;
+  tray.available = view.draft.kind == Draft::None && !state_.shape_sculpt && state_.can_configure_skin;
+  if (view.page != Page::Skin) {
+    tray.press.reset();
+    return;
+  }
+  tray.busy = state_.asset_busy;
+  const auto method = detail::skin_method_choice(mode);
+  const auto reference = state_.skin_options.reference;
+  const auto &sources = state_.skin_sources;
+  const auto chosen = std::ranges::find(sources, reference);
+  if (tray.target != target.id || tray.method != method || tray.reference != reference) {
+    if (tray.target != target.id) tray.batch = false;
+    tray.target = target.id;
+    tray.method = method;
+    tray.reference = reference;
+    tray.page = chosen == sources.end() ? 0 : size_t(chosen - sources.begin()) / asset_source_page_size;
+    tray.press.reset();
+  }
+  tray.selected_count = state_.selected_objects.size();
+  tray.allow_batch = tray.selected_count > 1 &&
+      (mode == SkinAuthoringMode::Anatomical || detail::skin_binds_selection(mode));
+  tray.batch = tray.batch && tray.allow_batch;
+  tray.recipient = tray.batch ? std::to_string(tray.selected_count) + " selected meshes" : target.name;
+  tray.can_open_joints = target.mesh_active && target.deformation && target.deformation->skeleton;
+  const auto name = [&](uint64_t id) {
+    const auto at = std::ranges::find(state_.objects, id, &ObjectInfo::id);
+    if (at == state_.objects.end()) return std::string("Unavailable");
+    return at->name + (id == target.id ? " [own rig]" : at->visible ? "" : " [hidden]");
+  };
+  tray.reference_name = chosen == sources.end() ? "No eligible source" : name(reference);
+  tray.pages = std::max(size_t(1), (sources.size() + asset_source_page_size - 1) / asset_source_page_size);
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto start = tray.page * asset_source_page_size;
+  tray.count = std::min(asset_source_page_size, sources.size() - start);
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto id = sources[start + i];
+    tray.rows[i] = {id, name(id), id == reference, tray.available};
+  }
+  const auto parameter = [&](const char *label, VrParameter control) {
+    return ToolControl{label, control, tray.available && parameter_enabled_locked(control)};
+  };
+  const auto bind = tray.available && chosen != sources.end() && (!tray.batch || selected_skin_ready_locked(mode));
+  tray.controls = {
+      parameter("Distances", VrParameter::SkinDistances), parameter("Falloff", VrParameter::SkinFalloff),
+      parameter("Influences", VrParameter::SkinInfluences), parameter("Prune", VrParameter::SkinPrune),
+      ToolControl{state_.skin_use_locks ? "Keep locks" : "Ignore locks", Command::SkinUseLocks,
+                  tray.available && command_enabled_locked(Command::SkinUseLocks), state_.skin_use_locks},
+      ToolControl{tray.batch ? "Selected meshes" : "Active mesh", Command::BindSkin, tray.allow_batch, tray.batch},
+      ToolControl{mode == SkinAuthoringMode::Transfer ? "Transfer" : "Bind", Command::BindSkin, bind},
+      ToolControl{"Save", Command::Save, command_enabled_locked(Command::Save)},
   };
 }
 
@@ -720,7 +781,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
-       (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()));
+       (view->page == Page::Bake && !view->bake.work.expired() && view->bake.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() || (!mounted_asset_update && !spatial_workspace_ready_locked()) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
@@ -834,6 +896,24 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->skin.press) {
+    auto &tray = view->skin;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || tray.busy || view->page != Page::Skin ||
+        press.target != tray.target || press.method != tray.method ||
+        press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      if (view->hover[press.pointer] == skin_first_row + int(press.row) && press.row < tray.count &&
+          tray.rows[press.row].object == press.reference && tray.rows[press.row].enabled) {
+        Transaction transaction(*this);
+        state_.skin_options.reference = press.reference;
+        publish_locked(false, false);
+        transaction.commit(false);
+      }
+    }
+  }
   else if (view->object_nodes.press) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
@@ -922,6 +1002,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->bake.back = view->page;
     view->page = Page::Bake;
     view->bake.additive = state_.bake_donors.size() > 1;
+  } else if (action == skin_entry_hit) {
+    view->skin.back = view->page;
+    view->skin.batch = false;
+    view->page = Page::Skin;
   } else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
@@ -985,6 +1069,45 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto row = size_t(action - bake_first_row);
         bake.press = BakePress{spatial_workspace_source_locked(), bake.target, bake.rows[row].object,
                                bake.field, pointer_owner, row, bake.cages};
+      }
+      break;
+    }
+    case Page::Skin: {
+      auto &skin = view->skin;
+      if (skin.busy) {
+        if (const auto work = skin.work.lock(); work && work == asset_work_.load()) {
+          if (action == skin_cancel_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+          if (action == skin_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        }
+      } else if (slot < skin.controls.size()) {
+        const auto control = skin.controls[slot];
+        if (!control.enabled) break;
+        if (slot == skin_scope_slot) skin.batch = !skin.batch;
+        else if (slot == skin_run_slot) {
+          queue_current_skin_locked(skin.batch, {state_.generation, state_.revision, skin.target, state_.edit_authority});
+          view->skin.work = asset_work_.load();
+        } else if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) command = *candidate;
+        else parameter = std::get<VrParameter>(control.action);
+      } else if (action >= skin_first_method && action < skin_back_hit) {
+        Transaction transaction(*this);
+        state_.skin_options.mode = detail::skin_method_mode(action - skin_first_method);
+        publish_locked(false, false);
+        transaction.commit(false);
+      } else if (action == skin_back_hit || action == skin_joints_hit) {
+        view->page = action == skin_joints_hit ? Page::Joints : skin.back;
+        if (view->page == Page::Joints) {
+          if (action == skin_joints_hit || view->object_nodes.object != skin.target) {
+            view->object_nodes = {};
+            view->object_nodes.object = skin.target;
+          }
+          view->graph.selected = NodeKey{skin.target, false};
+        }
+      } else if (action == skin_back_page) --skin.page;
+      else if (action == skin_next_page) ++skin.page;
+      else if (action >= skin_first_row && size_t(action - skin_first_row) < skin.count) {
+        const auto row = size_t(action - skin_first_row);
+        skin.press = SkinSourcePress{spatial_workspace_source_locked(), skin.target, skin.rows[row].object,
+                                    pointer_owner, row, skin.method};
       }
       break;
     }

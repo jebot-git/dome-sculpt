@@ -298,6 +298,7 @@ bool shape_nodes_fixture() { return workspace_mode() == "shape-nodes"; }
 bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
 bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
+bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
       (projection_tray_fixture() && step == 65) ||
@@ -318,6 +319,19 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (skin_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.308f, .22f}};           // Functions
+    case 16: return {{.50f, .951f}};           // Skin binding
+    case 19: return {{.308f, .335f}};          // Transfer
+    case 22: return {{.82f, .928f}};           // Next donor page
+    case 25: case 26: return {{.18f, .496f}};  // Hidden transfer rig
+    case 32: return {{.623f, .820f}};          // Submit transfer
+    case 48: return {{.864f, .820f}};          // Save accepted result
+    case 54: return {{.645f, .075f}};          // Rig joints
+    default: return {};
+    }
+  }
   if (bake_tray_fixture()) {
     switch (frame) {
     case 12: return {{.308f, .22f}};           // Functions
@@ -805,7 +819,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         sculpt_tools_fixture() || paint_tools_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
-        material_nodes_fixture() || bake_tray_fixture() ||
+        material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -1086,6 +1100,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : bake_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 37 || frame == 52
+      : skin_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
+        frame == 45 || frame == 55
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
@@ -1815,7 +1832,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
-        (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34));
+        (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
+        (skin_tray_fixture() && frame == 26);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||

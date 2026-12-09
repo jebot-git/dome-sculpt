@@ -118,31 +118,31 @@ void verify(const std::filesystem::path &directory) {
   input.click(projection_page_tile(true));
   check(tray().rows[0].object == green && tray().rows[0].name == "Green source [hidden]",
        "A hidden source keeps its name and stable identity on the second page");
-  input.aim(bake_row_tile(0)); input.trigger(1);
-  input.aim(bake_row_tile(1)); input.trigger(0);
+  input.aim(asset_source_tile(0)); input.trigger(1);
+  input.aim(asset_source_tile(1)); input.trigger(0);
   check(document.frame().state->bake_source == blue, "Off-card release preserves the existing source");
-  input.aim(bake_row_tile(0)); input.trigger(1);
+  input.aim(asset_source_tile(0)); input.trigger(1);
   document.object_visibility(scene.objects()[2].id, true);
   input.trigger(0);
   check(document.frame().state->bake_source == blue, "A changed scene cancels the pressed source");
   document.object_visibility(scene.objects()[2].id, false);
-  input.click(bake_additive_tile); input.click(bake_row_tile(0));
+  input.click(bake_additive_tile); input.click(asset_source_tile(0));
   check(document.frame().state->bake_donors == std::vector<uint64_t>{blue, green},
        "Add or remove builds an ordered multi-source selection");
-  input.click(bake_row_tile(0)); input.click(bake_additive_tile); input.click(bake_row_tile(0));
+  input.click(asset_source_tile(0)); input.click(bake_additive_tile); input.click(asset_source_tile(0));
   check(document.frame().state->bake_source == green && document.frame().state->bake_donors.empty(),
        "Replace source leaves the selected hidden donor as the sole source");
-  input.click(bake_cages_tile); input.click(projection_page_tile(true)); input.click(bake_row_tile(2));
+  input.click(bake_cages_tile); input.click(projection_page_tile(true)); input.click(asset_source_tile(2));
   check(tray().rows[2].selected && document.frame().state->bake_settings.cage_object == cage,
        "The cage card stages the real ordered-topology mesh");
-  input.click(bake_control_tile(1));
+  input.click(asset_tray_control_tile(1));
   check(document.frame().state->controls.parameter == VrParameter::BakeQuality,
        "Quality uses the existing bake sliders");
   input.slider(100, 210); input.slider(160, 609);
   check(document.frame().state->workspace && tray().cages && tray().page == 1 &&
        document.frame().state->bake_settings.ao_samples == 16 && document.copy_scene().encode() == original,
        "Cancel returns to the same cage page with exact accepted settings and scene");
-  input.click(bake_control_tile(1));
+  input.click(asset_tray_control_tile(1));
   input.slider(113.125f, 210); input.slider(470, 609);
   check(document.frame().state->workspace && tray().cages && document.frame().state->bake_settings.ao_samples == 8,
        "Apply sets AO quality and returns to the mounted bake");
@@ -150,11 +150,11 @@ void verify(const std::filesystem::path &directory) {
   {
     struct Release { ~Release() { bake_save_gate::entry.release(); } } release;
     bake_save_gate::entry.arm();
-    input.click(bake_control_tile(6));
+    input.click(asset_tray_control_tile(6));
     bake_save_gate::entry.wait();
     check(tray().busy && document.frame().state->can_cancel_asset &&
          document.copy_scene().encode() == original, "The mounted worker leaves accepted paint and geometry intact");
-    input.click(bake_cancel_tile);
+    input.click(asset_tray_cancel_tile);
     check(document.asset_status().cancelling, "The mounted Cancel reaches the exact running worker");
   }
   check(document.wait_asset() && document.copy_scene().encode() == original && !tray().busy,
@@ -163,9 +163,9 @@ void verify(const std::filesystem::path &directory) {
   {
     struct Release { ~Release() { bake_save_gate::entry.release(); } } release;
     bake_save_gate::entry.arm();
-    input.click(bake_control_tile(6));
+    input.click(asset_tray_control_tile(6));
     bake_save_gate::entry.wait();
-    input.click(bake_save_tile);
+    input.click(asset_tray_save_tile);
     save = document.save_async(directory / "ordered.dsculpt");
   }
   save.get();
@@ -185,18 +185,18 @@ void verify(const std::filesystem::path &directory) {
   check(Scene::load(project).encode() == output, "Save while the job was pending writes the exact accepted bake");
   check(document.undo() && document.copy_scene().encode() == original && document.redo() &&
        document.copy_scene().encode() == output, "Baking is one exact Undo and Redo step");
-  input.click(bake_control_tile(5));
+  input.click(asset_tray_control_tile(5));
   check(document.wait_asset() && !document.copy_scene().active().painted->baked() &&
        document.undo() && document.copy_scene().encode() == output,
        "Mounted Clear is undoable and restores the accepted maps and recipe");
-  input.click(bake_sources_tile); input.click(bake_additive_tile); input.click(bake_row_tile(0));
-  input.click(bake_control_tile(6));
+  input.click(bake_sources_tile); input.click(bake_additive_tile); input.click(asset_source_tile(0));
+  input.click(asset_tray_control_tile(6));
   check(document.wait_asset() && document.frame().state->error.empty(), "The ordered multi-source bake completes");
   const auto group = document.copy_scene().active().bake_recipe;
   check(group && group->source.object == green && group->additional_sources.size() == 1 &&
        group->additional_sources.front().object == blue && group->settings.cage_object == cage,
        "The accepted recipe preserves both donors in the controller's order and the chosen cage");
-  input.click(bake_back_tile);
+  input.click(asset_tray_back_tile);
   check(document.frame().state->workspace->page == Page::Materials,
        "Back returns to the material from which the user opened the tray");
   document.finish_spatial();

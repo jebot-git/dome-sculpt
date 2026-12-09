@@ -1042,6 +1042,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     update_spatial_projection_locked();
     update_spatial_object_nodes_locked();
     update_spatial_bake_locked();
+    update_spatial_skin_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
@@ -4213,13 +4214,8 @@ void Document::command_locked(SpatialCommand command) {
   if(command==SpatialCommand::BakeSurface){if(command_enabled_locked(command))queue_bake_locked(detail::current_bake_donors(state_),state_.bake_settings);return;}
   if(command==SpatialCommand::ClearBake){if(command_enabled_locked(command))queue_clear_bake_locked();return;}
   if(command==SpatialCommand::BindSkin) {
-    if(command_enabled_locked(command)) {
-      auto options=state_.skin_options;
-      if(state_.skin_use_locks && state_.can_paint_weights) options.locks=state_.weights.locks;
-      else options.locks.clear();
-      const bool selected=detail::skin_binds_selection(options.mode)&&state_.selected_objects.size()>1;
-      queue_bind_skin_locked(std::move(options),{},selected,selected?state_.selected_objects:std::vector<uint64_t>{});
-    }
+    if (command_enabled_locked(command))
+      queue_current_skin_locked(detail::skin_binds_selection(state_.skin_options.mode) && state_.selected_objects.size() > 1);
     return;
   }
   if(command==SpatialCommand::SkinUseLocks) {

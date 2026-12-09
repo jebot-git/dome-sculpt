@@ -4922,3 +4922,10 @@ release. Document, target, draft and edit-authority changes cancel stale
 returns. Focus, controller tracking and reference-space changes use the
 existing workspace cancellation path.
 [Parameter return evidence](validation/spatial-tray-return-20261209.json)
+
+The controller Skin tray binds the active mesh or an explicit eligible
+selection, transfers weights from a named donor and links to the rig joint
+graph. Its settings use the native parameter editors. A transfer preserves
+accepted geometry, paint and the donor rig. The native worker publishes a
+batch bind as one document edit.
+[Skin tray evidence](validation/spatial-skin-tray-20261209.json)

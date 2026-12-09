@@ -1043,6 +1043,125 @@ Scene uv_tray_source() {
  return scene;
 }
 
+Scene skin_tray_scene() {
+ auto scene = uv_tray_source();
+ const auto target = scene.active().id;
+ scene.active().name = "Painted recipient";
+ const auto mesh = scene.active().painted->mesh();
+ for (size_t i = 0; i < 7; ++i) {
+   const auto id = scene.add(i == 6 ? "Transfer rig" : "Donor " + std::to_string(i + 1), Volume{});
+   auto &object = scene.object(id);
+   object.visible = false;
+   object.mesh_active = true;
+   object.painted = std::make_shared<PaintedMesh>(mesh, 64);
+   DeformationState rig(mesh);
+   rig.skeleton = Skeleton{{{"Pelvis", -1, {{0, -.08f, 0}}, .08f}, {"Spine", 0, {{0, .08f, 0}}, .08f}}};
+   rig.skin.emplace();
+   rig.skin->vertices.assign(mesh.positions.size(), i == 6 ? std::vector<Influence>{{0, .25f}, {1, .75f}} :
+                                                            std::vector<Influence>{{0, 1.f}});
+   scene.set_deformation(id, std::move(rig));
+ }
+ const auto sibling = scene.add("Second mesh", Volume{});
+ scene.object(sibling).painted = std::make_shared<PaintedMesh>(mesh, 64);
+ scene.object(sibling).mesh_active = true;
+ scene.select(target);
+ return scene;
+}
+
+void spatial_skin_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "skin-tray.dsculpt";
+ skin_tray_scene().save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A painted recipient and seven hidden source rigs load");
+ const auto source = doc.copy_scene();
+ const auto target = source.active().id, donor = source.objects()[7].id, sibling = source.objects().back().id;
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto aim = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto tile_aim = [&](Tile tile) { aim(view().panel, tile.x + tile.width/2, tile.y + tile.height/2); };
+ const auto click = [&](Tile tile) { tile_aim(tile); input.click(1); };
+ const auto mount = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   click(tab(1)); click(function_skin_tile);
+ };
+ mount();
+ check(view().page == Page::Skin && view().skin.target == target && view().skin.pages == 2,
+       "Functions opens the active recipient's paged skin tray");
+ click(skin_method_tile(1));
+ check(doc.frame().state->skin_options.mode == SkinAuthoringMode::Transfer && !view().skin.allow_batch,
+       "Transfer offers eligible weighted sources for the active mesh");
+ click(projection_page_tile(true));
+ check(view().skin.rows[0].object == donor && view().skin.rows[0].name == "Transfer rig [hidden]",
+       "The next page exposes the named hidden donor");
+ auto &trigger = input.f.hands[1].tracked.trigger;
+ tile_aim(asset_source_tile(0)); trigger = 1; input.send();
+ tile_aim(asset_source_tile(1)); trigger = 0; input.send();
+ check(view().skin.reference != donor, "An off-card release keeps the previous donor");
+ tile_aim(asset_source_tile(0)); trigger = 1; input.send();
+ doc.object_visibility(sibling, false);
+ trigger = 0; input.send();
+ check(!view().skin.press && view().skin.reference != donor, "A stale donor press is rejected");
+ doc.object_visibility(sibling, true);
+ click(asset_source_tile(0));
+ check(view().skin.reference == donor && view().skin.rows[0].selected, "Releasing over the same card selects its rig");
+ click(asset_tray_control_tile(0));
+ check(doc.frame().state->controls.parameter == VrParameter::SkinDistances, "Distances opens the native parameter editor");
+ aim(doc.frame().state->panel, 160.f/640, 609.f/640); input.click(1); input.send();
+ check(view().page == Page::Skin && view().skin.page == 1 && view().skin.reference == donor &&
+       doc.copy_scene().encode() == source.encode(), "Cancel restores the donor page and keeps the accepted scene exact");
+ click(asset_tray_control_tile(skin_run_slot));
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The skin worker accepts the controller transfer");
+ input.send();
+ const auto transferred = doc.copy_scene();
+ check(transferred.active().deformation && transferred.active().deformation->skin &&
+       transferred.active().deformation->skin->encode() == source.object(donor).deformation->skin->encode(),
+       "The active mesh receives the explicitly chosen donor weights");
+ auto remainder = transferred;
+ remainder.active().deformation = source.active().deformation;
+ remainder.active().rig_source = source.active().rig_source;
+ check(remainder.encode() == source.encode(), "Transfer preserves exact paint, mesh and donor data");
+ click(asset_tray_control_tile(7));
+ doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == transferred.encode(), "Tray Save writes the accepted transfer");
+ click(skin_joints_tile);
+ check(view().page == Page::Joints && view().object_nodes.count == 2, "The accepted rig opens directly in the joint graph");
+ click(joint_children_tile);
+ check(view().object_nodes.joints.scope == 0, "The recipient's root opens its child branch");
+ click(joint_skin_tile);
+ click(skin_back_tile);
+ check(view().page == Page::Joints && view().object_nodes.object == target && view().object_nodes.joints.scope == 0,
+       "Binding can return to the originating joint branch");
+ check(doc.undo() && doc.copy_scene().encode() == source.encode() && doc.redo() &&
+       doc.copy_scene().encode() == transferred.encode(), "Transfer is one exact Undo and Redo step");
+ click(close_tab);
+ doc.configure_selection(true);
+ doc.select_objects(std::array{sibling, target});
+ check(doc.wait_mesh(), "Both explicitly selected meshes are ready");
+ mount();
+ click(skin_method_tile(3));
+ check(view().skin.allow_batch && !view().skin.batch && view().skin.selected_count == 2,
+       "The surface-heat tray defaults to the active mesh even with a multi-selection");
+ click(asset_tray_control_tile(skin_scope_slot));
+ check(view().skin.batch && view().skin.controls[skin_run_slot].enabled, "The controller explicitly opts into binding both meshes");
+ click(asset_tray_control_tile(skin_run_slot));
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The selected surface-heat worker accepts both meshes");
+ const auto bound = doc.copy_scene();
+ check(bound.object(sibling).deformation && bound.object(sibling).deformation->skin &&
+       bound.object(target).deformation && bound.object(target).deformation->skin,
+       "The accepted operation publishes normalized skin on both targets");
+ check(doc.undo() && doc.copy_scene().encode() == transferred.encode(), "Batch binding undoes both targets as one step");
+ doc.finish_spatial();
+}
+
 void uv_tray_return(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -2039,6 +2158,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--joint-nodes-fixture"){joint_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--skin-tray-fixture"){skin_tray_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

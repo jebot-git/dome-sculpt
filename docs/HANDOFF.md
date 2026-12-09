@@ -12,6 +12,9 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Immediate milestone — controller trays and spatial nodes
 
+Controller trays and spatial node editing and history are the immediate
+priority before the next live headset test.
+
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
 paint or weight-paint mode. It gives direct access to brushes and symmetry,
@@ -92,6 +95,16 @@ material maps. The tray displays progress and exposes cancellation and
 ordered Save during the job. Baking and clearing baked maps use document
 Undo and Redo.
 [Bake tray evidence](validation/spatial-bake-tray-20261209.json)
+
+**Functions → Bind / transfer skin** and **Rig joints → Bind / transfer**
+open the mounted Skin tray. Choose a method and a named reference, including
+hidden source rigs. The active mesh is the default target. Anatomical,
+surface-heat and volume-geodesic binding can explicitly use the current
+multi-selection. Distances, falloff, influence limits, pruning and existing
+weight locks use the same controls as the other editors. The tray exposes
+progress, cancellation and ordered Save during work. An accepted rig opens
+directly in the joint graph. Back returns to the originating joint branch.
+[Skin tray evidence](validation/spatial-skin-tray-20261209.json)
 
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even

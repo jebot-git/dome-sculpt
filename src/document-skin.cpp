@@ -55,6 +55,13 @@ void Document::queue_bind_skin_locked(SkinAuthoringOptions options,AssetSource e
 void Document::bind_skin(SkinAuthoringOptions options,AssetSource expected) {
   std::lock_guard lock(model_mutex_);queue_bind_skin_locked(std::move(options),expected);
 }
+void Document::queue_current_skin_locked(bool selected, AssetSource expected) {
+  auto options = state_.skin_options;
+  if (state_.skin_use_locks && state_.can_paint_weights) options.locks = state_.weights.locks;
+  else options.locks.clear();
+  queue_bind_skin_locked(std::move(options), expected, selected,
+      selected ? state_.selected_objects : std::vector<uint64_t>{});
+}
 void Document::bind_skin_selected(SkinAuthoringOptions options,AssetSource expected,std::vector<uint64_t>expected_selection){
  std::lock_guard lock(model_mutex_);queue_bind_skin_locked(std::move(options),expected,true,std::move(expected_selection));
 }

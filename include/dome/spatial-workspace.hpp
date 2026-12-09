@@ -10,7 +10,7 @@
 namespace dome { struct AssetWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -197,8 +197,8 @@ struct TextureSetTray {
   size_t control_count = 0;
 };
 
-inline constexpr size_t bake_page_size = 6;
-struct BakeRow {
+inline constexpr size_t asset_source_page_size = 6;
+struct AssetSourceRow {
   uint64_t object = 0;
   std::string name;
   bool selected = false, enabled = false;
@@ -217,11 +217,31 @@ struct BakeTray {
   size_t page = 0, pages = 1, count = 0;
   bool available = false, busy = false, cages = false, additive = false;
   std::string recipient, sources, cage;
-  std::array<BakeRow, bake_page_size> rows{};
+  std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::optional<BakePress> press;
   std::array<ToolControl, 8> controls{};
   std::weak_ptr<const AssetWork> work;
 };
+
+struct SkinSourcePress {
+  std::array<uint64_t, 4> source;
+  uint64_t target, reference;
+  size_t pointer, row;
+  int method;
+};
+struct SkinTray {
+  uint64_t target = 0, reference = 0;
+  int method = 0;
+  Page back = Page::Functions;
+  size_t page = 0, pages = 1, count = 0, selected_count = 0;
+  bool available = false, busy = false, batch = false, allow_batch = false, can_open_joints = false;
+  std::string recipient, reference_name;
+  std::array<AssetSourceRow, asset_source_page_size> rows{};
+  std::optional<SkinSourcePress> press;
+  std::array<ToolControl, 8> controls{};
+  std::weak_ptr<const AssetWork> work;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -236,6 +256,7 @@ struct View {
   ProjectionTray projection;
   TextureSetTray texture_sets;
   BakeTray bake;
+  SkinTray skin;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -290,6 +311,7 @@ inline bool object_nodes_page(Page page) {
 inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
+  if (view.page == Page::Skin && view.skin.busy) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
@@ -298,7 +320,7 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      texture_sets_tab_hit = projection_tab_hit + 1, layers_tab_hit = texture_sets_tab_hit + 1,
                      shapes_tab_hit = layers_tab_hit + 1, joints_tab_hit = shapes_tab_hit + 1,
                      materials_tab_hit = joints_tab_hit + 1, bake_entry_hit = materials_tab_hit + 1,
-                     first_slot = bake_entry_hit + 1;
+                     skin_entry_hit = bake_entry_hit + 1, first_slot = skin_entry_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -369,16 +391,22 @@ inline constexpr Tile joint_all_tile{.35f, .89f, .30f, .079f};
 inline constexpr Tile material_layers_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile material_faces_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile material_bake_tile{.35f, .89f, .30f, .079f};
-inline constexpr Tile bake_back_tile{.49f, .03f, .31f, .09f};
+inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
+inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
+inline constexpr Tile skin_joints_tile{.49f, .03f, .31f, .09f};
+inline constexpr Tile skin_back_tile{.31f, .03f, .17f, .09f};
+inline constexpr Tile skin_method_tile(size_t i) { return {.025f + float(i) * .193f, .295f, .18f, .08f}; }
+inline constexpr std::array<const char *, 5> skin_methods{"Legacy auto", "Transfer", "Anatomical", "Surface heat", "Volume"};
+inline constexpr Tile asset_tray_back_tile{.49f, .03f, .31f, .09f};
 inline constexpr Tile bake_sources_tile{.03f, .295f, .29f, .08f};
 inline constexpr Tile bake_cages_tile{.35f, .295f, .30f, .08f};
 inline constexpr Tile bake_additive_tile{.68f, .295f, .29f, .08f};
-inline constexpr Tile bake_cancel_tile{.03f, .73f, .46f, .10f};
-inline constexpr Tile bake_save_tile{.51f, .73f, .46f, .10f};
-inline constexpr Tile bake_row_tile(size_t i) {
+inline constexpr Tile asset_tray_cancel_tile{.03f, .73f, .46f, .10f};
+inline constexpr Tile asset_tray_save_tile{.51f, .73f, .46f, .10f};
+inline constexpr Tile asset_source_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .451f + float(i / 3) * .107f, .30f, .09f};
 }
-inline constexpr Tile bake_control_tile(size_t i) {
+inline constexpr Tile asset_tray_control_tile(size_t i) {
   return {.03f + float(i % 4) * .241f, .698f + float(i / 4) * .086f, .222f, .071f};
 }
 inline constexpr int bake_sources_hit = first_slot + 8, bake_cages_hit = bake_sources_hit + 1,
@@ -386,6 +414,11 @@ inline constexpr int bake_sources_hit = first_slot + 8, bake_cages_hit = bake_so
                      bake_back_page = bake_back_hit + 1, bake_next_page = bake_back_page + 1,
                      bake_cancel_hit = bake_next_page + 1, bake_save_hit = bake_cancel_hit + 1,
                      bake_first_row = bake_save_hit + 1;
+inline constexpr size_t skin_scope_slot = 5, skin_run_slot = 6;
+inline constexpr int skin_first_method = first_slot + 8, skin_back_hit = skin_first_method + int(skin_methods.size()),
+                     skin_joints_hit = skin_back_hit + 1, skin_back_page = skin_joints_hit + 1,
+                     skin_next_page = skin_back_page + 1, skin_cancel_hit = skin_next_page + 1,
+                     skin_save_hit = skin_cancel_hit + 1, skin_first_row = skin_save_hit + 1;
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -455,6 +488,7 @@ inline size_t action_count(const View &view) {
   case Page::Joints: return view.object_nodes.control_count;
   case Page::Materials: return view.object_nodes.control_count;
   case Page::Bake: return 0;
+  case Page::Skin: return 0;
   }
   return 0;
 }
@@ -472,25 +506,46 @@ inline int hit(const View &view, float u, float v) {
   if (show_materials_tab(view) && materials_tab.contains(u, v)) return materials_tab_hit;
   if (view.bake.available && ((page == Page::Functions && slot(6).contains(u, v)) ||
       (page == Page::Materials && view.object_nodes.editable && material_bake_tile.contains(u, v)))) return bake_entry_hit;
+  if (view.skin.available && ((page == Page::Functions && function_skin_tile.contains(u, v)) ||
+      (page == Page::Joints && view.object_nodes.editable && joint_skin_tile.contains(u, v)))) return skin_entry_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Bake) {
     const auto &bake = view.bake;
     if (bake.busy) {
-      if (bake_cancel_tile.contains(u, v)) return bake_cancel_hit;
-      if (bake_save_tile.contains(u, v)) return bake_save_hit;
+      if (asset_tray_cancel_tile.contains(u, v)) return bake_cancel_hit;
+      if (asset_tray_save_tile.contains(u, v)) return bake_save_hit;
       return -1;
     }
-    if (bake_back_tile.contains(u, v)) return bake_back_hit;
+    if (asset_tray_back_tile.contains(u, v)) return bake_back_hit;
     if (bake_sources_tile.contains(u, v)) return bake_sources_hit;
     if (bake_cages_tile.contains(u, v)) return bake_cages_hit;
     if (!bake.cages && bake_additive_tile.contains(u, v)) return bake_additive_hit;
     for (size_t i = 0; i < bake.count; ++i)
-      if (bake.rows[i].enabled && bake_row_tile(i).contains(u, v)) return bake_first_row + int(i);
+      if (bake.rows[i].enabled && asset_source_tile(i).contains(u, v)) return bake_first_row + int(i);
     for (size_t i = 0; i < bake.controls.size(); ++i)
-      if (bake.controls[i].enabled && bake_control_tile(i).contains(u, v)) return first_slot + int(i);
+      if (bake.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
     if (bake.page && projection_page_tile(false).contains(u, v)) return bake_back_page;
     if (bake.page + 1 < bake.pages && projection_page_tile(true).contains(u, v)) return bake_next_page;
+    return -1;
+  }
+  if (page == Page::Skin) {
+    const auto &skin = view.skin;
+    if (skin.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return skin_cancel_hit;
+      if (asset_tray_save_tile.contains(u, v)) return skin_save_hit;
+      return -1;
+    }
+    if (skin_back_tile.contains(u, v)) return skin_back_hit;
+    if (skin.can_open_joints && skin_joints_tile.contains(u, v)) return skin_joints_hit;
+    for (size_t i = 0; i < skin_methods.size(); ++i)
+      if (skin_method_tile(i).contains(u, v)) return skin_first_method + int(i);
+    for (size_t i = 0; i < skin.count; ++i)
+      if (skin.rows[i].enabled && asset_source_tile(i).contains(u, v)) return skin_first_row + int(i);
+    for (size_t i = 0; i < skin.controls.size(); ++i)
+      if (skin.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
+    if (skin.page && projection_page_tile(false).contains(u, v)) return skin_back_page;
+    if (skin.page + 1 < skin.pages && projection_page_tile(true).contains(u, v)) return skin_next_page;
     return -1;
   }
   if (page == Page::Nodes) {

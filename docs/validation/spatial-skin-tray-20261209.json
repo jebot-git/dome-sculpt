@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-09",
+  "baseline": "1af704b6e5c50be344de66ba78fde288ed4edcb1",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-skin-tray",
+    "checks": 23,
+    "coverage": "Choose a named hidden donor from a second page; reject an off-card or stale release; restore the same donor after cancelling parameters; transfer exact weights, retain paint and all other scene data, save and undo the transfer; open and return to a joint branch; explicitly bind two selected meshes with surface heat and undo them in one operation.",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 23,
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-skin.cpp",
+        "src/document-workspace.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-skin-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the real OpenXR loader",
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 72,
+    "stereo_submissions_per_run": 61,
+    "sampled_states_per_eye": 8,
+    "coverage": "Open Skin from Functions, select Transfer and a second-page hidden donor, save the accepted weights, and open the resulting joint graph.",
+    "cross_device_saved_project_sha256": "4cae7fb3df6648559b6226985ab33c73ac26193ce26eaeca0879b62944571ef9"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 30,
+    "native": 19,
+    "synthetic_openxr": 11,
+    "coverage": "Workspace, scene history, tools, texture sets, topology, layers, shape keys, joints, materials, UV return, skin and Bake trays, node transforms and navigation, native skin authoring, affine controller binding, and surface-heat authoring and fields."
+  },
+  "remaining": [
+    "Physical headset ergonomics and controller tracking",
+    "Representative rig fit, transfer and binding workloads through the mounted path",
+    "Positive ROCm and CUDA device qualification"
+  ]
+}

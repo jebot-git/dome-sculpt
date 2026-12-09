@@ -1035,6 +1035,7 @@ private:
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();
+  void update_spatial_skin_locked();
   void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
@@ -1117,6 +1118,7 @@ private:
   bool selected_skin_ready_locked(SkinAuthoringMode) const;
   void queue_bind_skin_locked(SkinAuthoringOptions, AssetSource = {},
                               bool selected=false,std::vector<uint64_t> expected_selection={});
+  void queue_current_skin_locked(bool selected, AssetSource = {});
   void queue_voxel_sculpt_locked(float, AssetSource);
   void queue_triangle_remesh_locked(float, AssetSource);
 };

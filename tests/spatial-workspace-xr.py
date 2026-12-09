@@ -30,10 +30,11 @@ shape_nodes = mode == 'shape-nodes'
 joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
+skin_tray = mode == 'skin-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
-    joint_nodes or material_nodes or bake_tray
+    joint_nodes or material_nodes or bake_tray or skin_tray
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -52,7 +53,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray):
+        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -104,6 +105,17 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif skin_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'] for document in (source, saved))
+        assert before[0]['deformation'] is None
+        receiver, donor = after[0]['deformation'], before[7]['deformation']
+        assert before[7]['name'] == 'Transfer rig' and not before[7]['visible']
+        assert receiver['skeleton'] == donor['skeleton']
+        assert all(dict(row) == {0: .25, 1: .75} for row in receiver['skin']['vertices'])
+        assert after[0]['painted'] == before[0]['painted']
+        assert [{k: v for k, v in obj.items() if v is not None} for obj in after[1:]] == [
+            {k: v for k, v in obj.items() if v is not None} for obj in before[1:]]
     elif bake_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -269,6 +281,7 @@ samples = {
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
+    'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):
