@@ -145,15 +145,30 @@ void SpatialPalette::raster(const EditorState &s) {
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
     const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
-    text((projection_switch || history_switch ? 160 : 270)*unit_, 61*unit_,
+    const bool layer_switch = show_layers_tab(view);
+    const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
+      const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height * (vertical ? 1 : .5f)) * height_;
+      const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height * (vertical ? 0 : .5f)) * height_;
+      const auto steps = std::max(1, int(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
+      for (int step = 0; step <= steps; ++step) {
+        const auto t = float(step) / float(steps);
+        rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, color);
+      }
+    };
+    text((projection_switch || history_switch || layer_switch ? 160 : 270)*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
-         view.page == Page::TextureSets ? "Texture sets" : "Controller trays", fg);
+         view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Layers ?
+         (view.layers.paint ? "Paint layers" : "Sculpt layers") : "Controller trays", fg);
     if (projection_switch)
       tile(projection_tab, view.page == Page::Projection ? "Paint tools" : "Image projection", hovered(projection_tab_hit));
+    if (layer_switch)
+      tile(layers_tab, view.page == Page::Layers ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
+           view.page == Page::Layers && view.layers.busy);
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
-           ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)),
+           ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
+           (view.page == Page::Layers && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
     case Page::Tools:
@@ -301,15 +316,7 @@ void SpatialPalette::raster(const EditorState &s) {
         if (!node.key.id) continue;
         const auto parent = std::ranges::find(graph.nodes, NodeKey{node.parent, true}, &Node::key);
         if (parent == graph.nodes.end()) continue;
-        const auto a = node_tile(graph, *parent), b = node_tile(graph, node);
-        const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height / 2) * height_;
-        const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height / 2) * height_;
-        const auto steps = std::max(1, int(std::ceil(std::max(std::abs(bx - ax), std::abs(by - ay)))));
-        auto wire = graph.selected == node.key ? accent : fg;
-        for (int step = 0; step <= steps; ++step) {
-          const auto t = float(step) / float(steps);
-          rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, wire);
-        }
+        connection(node_tile(graph, *parent), node_tile(graph, node), graph.selected == node.key ? accent : fg);
       }
       for (size_t i = 0; i < graph.nodes.size(); ++i) {
         const auto &node = graph.nodes[i];
@@ -378,6 +385,43 @@ void SpatialPalette::raster(const EditorState &s) {
            graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
       if (graph.pages > 1)
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
+      return;
+    }
+    case Page::Layers: {
+      const auto &layers = view.layers;
+      for (size_t i = 0; i < layers.count; ++i)
+        connection(layer_parent_tile, layer_node_tile(i), layers.nodes[i].id == layers.active ? accent : fg, true);
+      tile(layer_parent_tile, layers.material.empty() ? layers.name : "");
+      if (!layers.material.empty()) {
+        const int room = int(layer_parent_tile.width * width_) - 10 * unit_;
+        text(320*unit_, 215*unit_, layers.name, fg, room);
+        text(320*unit_, 236*unit_, layers.material, fg, room);
+      }
+      for (size_t i = 0; i < layers.count; ++i) {
+        const auto &node = layers.nodes[i];
+        const auto box = layer_node_tile(i);
+        const auto id = layer_first_node + int(i);
+        const bool current = node.id == layers.active;
+        tile(box, "", current || hovered(id) || (layers.press && layers.press->hit == id));
+        const int center = int((box.x + box.width / 2) * width_), room = int(box.width * width_) - 10 * unit_;
+        text(center, int((box.y + .045f)*height_), node.name, fg, room);
+        auto detail = std::to_string(int(std::lround(100 * node.opacity))) + "%";
+        if (!node.visible) detail += " / Hidden";
+        if (node.locked) detail += " / Locked";
+        text(center, int((box.y + .084f)*height_), detail, fg, room);
+      }
+      if (layers.busy) text(320*unit_, 511*unit_, s.message, fg);
+      else if (layers.can_activate) tile(layer_activate_tile, "Make active", hovered(layer_activate));
+      else if (!layers.editable) text(320*unit_, 511*unit_, "Read only", fg);
+      else for (size_t i = 0; i < layers.control_count; ++i) {
+        const auto &control = layers.controls[i];
+        tile(layer_control_tile(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
+      }
+      if (layers.pages > 1) {
+        tile(projection_page_tile(false), "Previous", hovered(layer_previous), !layers.page);
+        tile(projection_page_tile(true), "Next", hovered(layer_next), layers.page + 1 == layers.pages);
+        text(320*unit_, 599*unit_, std::to_string(layers.page + 1) + " / " + std::to_string(layers.pages), fg);
+      }
       return;
     }
     }
@@ -1200,6 +1244,23 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             std::to_string(node.parent) + ":" + node.name + ":" + std::to_string(box.x) + ":" + std::to_string(box.y) +
             ":" + std::to_string(node.parent_page ? *node.parent_page + 1 : 0) +
             ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor);
+      }
+    }
+    if (view.page == spatial_workspace::Page::Layers) {
+      const auto &layers = view.layers;
+      signature += ":layer-nodes:" + std::to_string(layers.object) + ":" + std::to_string(layers.field) + ":" +
+          std::to_string(layers.active) + ":" + std::to_string(layers.page) + ":" + std::to_string(layers.pages) + ":" +
+          std::to_string(layers.paint) + std::to_string(layers.busy) + std::to_string(layers.editable) +
+          std::to_string(layers.can_activate) + ":" + std::to_string(layers.press ? layers.press->hit : -1) +
+          ":" + std::to_string(layers.name.size()) + ":" + layers.name + ":" + layers.material;
+      for (size_t i = 0; i < layers.count; ++i) {
+        const auto &node = layers.nodes[i];
+        signature += ":" + std::to_string(node.id) + ":" + std::to_string(node.visible) + std::to_string(node.locked) +
+            ":" + std::to_string(node.opacity) + ":" + std::to_string(node.name.size()) + ":" + node.name;
+      }
+      for (size_t i = 0; i < layers.control_count; ++i) {
+        const auto &control = layers.controls[i];
+        signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
       }
     }
   }

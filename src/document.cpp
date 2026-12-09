@@ -655,6 +655,9 @@ void Document::delete_object() {
 }
 void Document::select_object(uint64_t id) {
   std::lock_guard lock(model_mutex_);
+  select_object_locked(id);
+}
+void Document::select_object_locked(uint64_t id) {
   if(state_.selection_focus){select_objects_locked(std::span<const uint64_t>(&id,1),ObjectSelection::Replace);return;}
   if(state_.object_grabbing&&id!=state_.held_object)throw std::logic_error("Release the moving object before changing selection");
   finish_locked();
@@ -1001,6 +1004,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
     update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
+    update_spatial_layers_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
@@ -3919,6 +3923,34 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
     return true;
   }
 }
+void Document::select_active_layer_locked(uint64_t layer) {
+  auto &object = scene_.active();
+  if (object.mesh_active) {
+    const auto field = active_texture_set(object);
+    if (layer == field.painted->active_layer()) return;
+    if (object.texture_sets) {
+      TextureSetEdit edit;
+      edit.action = TextureSetAction::SelectLayer;
+      edit.set = field.id;
+      edit.layer = layer;
+      queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object.id, state_.edit_authority});
+      return;
+    }
+    auto next = object.painted->snapshot();
+    next->select_layer(layer);
+    Scene before = scene_;
+    object.painted = std::move(next);
+    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer);
+  } else {
+    if (layer == object.volume->active_layer()) return;
+    auto next = std::make_shared<Volume>(object.volume->geometry_snapshot());
+    next->select_layer(layer);
+    Scene before = scene_;
+    object.volume = std::move(next);
+    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer);
+  }
+}
+
 void Document::sculpt_layer_properties(uint64_t object, uint64_t id,
                                        std::string name, bool visible,
                                        bool locked, float opacity) {
@@ -4213,6 +4245,13 @@ void Document::command_locked(SpatialCommand command) {
       command <= SpatialCommand::SculptOpacity) {
     if (!command_enabled_locked(command))
       return;
+    if (command == SpatialCommand::SculptNext || command == SpatialCommand::SculptPrevious) {
+      const auto &layers = volume().layers();
+      const auto at = std::ranges::find(layers, volume().active_layer(), &Volume::Layer::id);
+      const auto offset = command == SpatialCommand::SculptNext ? 1 : layers.size() - 1;
+      select_active_layer_locked(layers[(size_t(at - layers.begin()) + offset) % layers.size()].id);
+      return;
+    }
     Scene before = scene_;
     auto next = std::make_shared<Volume>(volume().geometry_snapshot());
     auto ls = next->layers();
@@ -4223,13 +4262,6 @@ void Document::command_locked(SpatialCommand command) {
     switch (command) {
     case SpatialCommand::SculptAdd:
       next->add_layer("Sculpt " + std::to_string(ls.size() + 1));
-      break;
-    case SpatialCommand::SculptNext:
-    case SpatialCommand::SculptPrevious:
-      next->select_layer(ls[(size_t(i - ls.begin()) + ls.size() +
-                             (command == SpatialCommand::SculptNext ? 1 : -1)) %
-                            ls.size()]
-                             .id);
       break;
     case SpatialCommand::SculptDelete:
       next->erase_layer(l.id);
@@ -4324,23 +4356,25 @@ void Document::command_locked(SpatialCommand command) {
     auto &o = scene_.active();
     if (!o.painted || !o.mesh_active)
       throw std::logic_error("Prepare or select a painting mesh first");
+    if (command == SpatialCommand::NextLayer) {
+      const auto field = active_texture_set(o);
+      const auto &layers = field.painted->layers();
+      if (layers.size() < 2) return;
+      const auto at = std::ranges::find(layers, field.painted->active_layer(), &PaintLayer::id);
+      select_active_layer_locked(layers[(size_t(at - layers.begin()) + 1) % layers.size()].id);
+      return;
+    }
     if(o.texture_sets){
       const auto field=active_texture_set(o);TextureSetEdit edit;edit.set=field.id;edit.layer=field.painted->active_layer();
       if(command==SpatialCommand::AddLayer)edit.action=TextureSetAction::AddLayer;
       else if(command==SpatialCommand::DeleteLayer)edit.action=TextureSetAction::DeleteLayer;
-      else if(command==SpatialCommand::NextLayer)edit.action=TextureSetAction::NextLayer;
       else if(command==SpatialCommand::LayerVisible)edit.action=TextureSetAction::ToggleLayer;
       else{edit.action=TextureSetAction::LayerOpacity;const auto&layers=field.painted->layers();const auto at=std::find_if(layers.begin(),layers.end(),[&](const auto&l){return l.id==edit.layer;});if(at==layers.end())throw std::logic_error("Texture-set layer is unavailable");edit.value=at->opacity>.26f?at->opacity-.25f:1.f;}
       queue_texture_set_locked(std::move(edit));return;
     }
-    if (command == SpatialCommand::NextLayer && o.painted->layers().size() < 2) return;
     Scene before = scene_;
     auto next = o.painted->snapshot();
-    if (command == SpatialCommand::NextLayer) {
-      const auto &layers = next->layers();
-      const auto at = std::ranges::find(layers, next->active_layer(), &PaintLayer::id);
-      next->select_layer(layers[(size_t(at - layers.begin()) + 1) % layers.size()].id);
-    } else if (command == SpatialCommand::AddLayer)
+    if (command == SpatialCommand::AddLayer)
       next->add_layer("Paint " +
                       std::to_string(o.painted->layers().size() + 1));
     else if (command == SpatialCommand::DeleteLayer)

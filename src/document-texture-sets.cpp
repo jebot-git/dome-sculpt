@@ -40,7 +40,7 @@ void Document::edit_texture_set(TextureSetEdit edit,AssetSource expected){
  queue_texture_set_locked(std::move(edit),expected);
 }
 void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected){
- if(edit.action<TextureSetAction::Create||edit.action>TextureSetAction::MToon||edit.faces.size()>2'000'000||edit.name.size()>256||!std::isfinite(edit.value)||
+ if(edit.action<TextureSetAction::Create||edit.action>TextureSetAction::SelectLayer||edit.faces.size()>2'000'000||edit.name.size()>256||!std::isfinite(edit.value)||
     (edit.resolution&&(edit.resolution<64||edit.resolution>2048||(edit.resolution&(edit.resolution-1)))))throw std::invalid_argument("Invalid texture-set request");
  if(edit.action==TextureSetAction::Material)edit.material.validate();
  if(edit.action==TextureSetAction::Resolution&&!edit.resolution)throw std::invalid_argument("Choose a real target field resolution");
@@ -54,13 +54,16 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
    detail::can_resize_native_texture_grid(active);
  const bool set_resize=edit.action==TextureSetAction::Resolution&&active.texture_sets&&
    detail::can_resize_texture_set_grid(texture_set_view(active,edit.set));
- const bool layer_edit=edit.action>=TextureSetAction::LayerOpacity&&edit.action<=TextureSetAction::ToggleLayer&&
+ const bool layer_edit=(edit.action==TextureSetAction::SelectLayer||
+   (edit.action>=TextureSetAction::LayerOpacity&&edit.action<=TextureSetAction::ToggleLayer))&&
    active.texture_sets&&
    detail::texture_set_layer_editable(texture_set_view(active,edit.set));
  const bool membership_edit=(edit.action==TextureSetAction::Create||edit.action==TextureSetAction::AssignFaces||
    (edit.action==TextureSetAction::Rename&&active.texture_sets))&&detail::texture_set_membership_editable(active);
  if(edit.action==TextureSetAction::Select){
   if(!active.texture_sets)throw std::logic_error("Choose an object with material sets");
+ }else if(edit.action==TextureSetAction::SelectLayer){
+  if(!layer_edit||edit.set!=active.texture_sets->active())throw std::logic_error("Choose an editable layer in the active set");
  }else if(!native_resize&&!set_resize&&!layer_edit&&!membership_edit&&!detail::texture_set_editable_fields(active))
   throw std::logic_error("This texture-set edit requires an editable native material");
  if(edit.action==TextureSetAction::MToon&&!scene_.active().texture_sets)
@@ -89,6 +92,12 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   case TextureSetAction::AssignFaces:*changed=assign_texture_set_faces(scene,object,edit.set,edit.faces,limits);break;
   case TextureSetAction::Select:if(cancelled())throw std::runtime_error("Texture-set selection cancelled");*changed=select_texture_set(scene,object,edit.set);break;
   case TextureSetAction::Rename:*changed=rename_texture_set(scene,object,edit.set,edit.name,limits);break;
+  case TextureSetAction::SelectLayer:
+   *changed=dome::edit_texture_set(scene,object,edit.set,[&](PaintedMesh &paint,Material &){
+    if(paint.active_layer()==edit.layer)return false;
+    paint.select_layer(edit.layer);
+    return true;
+   },limits);break;
   case TextureSetAction::AddLayer:case TextureSetAction::DeleteLayer:case TextureSetAction::NextLayer:case TextureSetAction::ToggleLayer:
    *changed=dome::edit_texture_set(scene,object,edit.set,[&](PaintedMesh&p,Material&){
     if(p.active_layer()!=edit.layer)throw std::invalid_argument("The selected texture-set layer changed");

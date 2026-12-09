@@ -276,6 +276,135 @@ void texture_set_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+Scene layer_node_scene() {
+ auto scene = texture_tray_scene(true);
+ const auto material_mesh = scene.active().id;
+ scene.active().name = "Layered material";
+ select_texture_set(scene, material_mesh, 1);
+ edit_texture_set(scene, material_mesh, 1, [](PaintedMesh &paint, Material &) {
+   const auto base = paint.active_layer();
+   paint.add_layer("Ink");
+   paint.add_layer("Highlights");
+   paint.select_layer(base);
+   return true;
+ });
+ Volume clay(.04f);
+ Brush brush; brush.radius = .12f;
+ clay.begin_stroke(); clay.stamp(brush); clay.end_stroke();
+ const auto base = clay.active_layer();
+ for (size_t i = 2; i <= 9; ++i) clay.add_layer("Sculpt " + std::to_string(i));
+ clay.select_layer(base);
+ const auto sculpt = scene.add("Layered sculpt", std::move(clay), {{-.35f, 0, 0}, {}, 1});
+ const auto ordinary = scene.add("Plain paint", Volume{}, {{.9f, 0, 0}, {}, 1});
+ auto paint = std::make_shared<PaintedMesh>(face(), 64);
+ const auto start = paint->active_layer();
+ paint->add_layer("Plain overlay");
+ paint->select_layer(start);
+ scene.object(ordinary).painted = std::move(paint);
+ scene.object(ordinary).mesh_active = true;
+ const auto locked = scene.add("Locked sculpt", Volume{}, {{-1.0f, 0, 0}, {}, 1});
+ scene.object(locked).locked = true;
+ scene.select(sculpt);
+ return scene;
+}
+
+void spatial_layer_nodes(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ const auto source = layer_node_scene();
+ const auto sculpt = source.active().id, split = source.objects()[0].id, plain = source.objects()[2].id;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "layer-nodes.dsculpt";
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The layer graph opens a project with native sculpt and painted meshes");
+ Controller input(doc);
+ const auto mount = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto aim = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected a mounted layer graph");
+   const auto panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+       (.5f - tile.y - tile.height/2) * .6f, .32f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto pick_object = [&](uint64_t id) {
+   const auto state = doc.frame().state;
+   const auto &graph = state->workspace->graph;
+   const auto node = std::ranges::find(graph.nodes, NodeKey{id, false}, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected an object card");
+   click(node_tile(graph, *node));
+   click(layers_tab);
+ };
+ const auto layers = [&] { return doc.frame().state->workspace.value().layers; };
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Layer worker: " + doc.frame().state->error);
+ };
+ mount(); click(tab(4)); click(layers_tab);
+ check(doc.frame().state->workspace->page == Page::Layers && layers().object == sculpt && layers().pages == 2,
+       "The selected object opens its own paged sculpt layer graph");
+ click(projection_page_tile(true));
+ const auto wanted = source.active().volume->layers()[7].id;
+ check(layers().page == 1 && layers().nodes[1].id == wanted, "The second page exposes the real sculpt layer IDs");
+ aim(layer_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ check(layers().press && layers().press->layer == wanted, "The card press captures its stable layer ID");
+ aim(layer_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(layers().active == source.active().volume->active_layer(), "Off-card release leaves the active layer untouched");
+ aim(layer_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.object_visibility(plain, false);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!layers().press && layers().active == source.active().volume->active_layer(),
+       "A newer scene revision rejects an outstanding layer choice");
+ click(layer_node_tile(1));
+ check(layers().active == wanted && doc.copy_scene().active().volume->active_layer() == wanted &&
+       doc.frame().state->workspace->previous_edit == Edit::SelectLayer,
+       "Selecting an exact sculpt node commits its native layer as a history entry");
+ click(layer_control_tile(1)); click(layer_control_tile(3));
+ check(!layers().nodes[1].visible && layers().nodes[1].locked,
+       "The graph shows the real visibility and lock of the selected sculpt layer");
+ click(layer_control_tile(2));
+ check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::SculptOpacity,
+       "Opacity opens the existing native scalar control");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ doc.object_visibility(plain, true);
+ mount(); click(tab(4)); pick_object(plain);
+ check(layers().paint && layers().can_activate && !layers().editable && doc.copy_scene().active().id == sculpt,
+       "Inactive objects can be inspected without redirecting the edit target");
+ click(layer_activate_tile);
+ check(layers().editable && doc.copy_scene().active().id == plain, "Make active invokes native object selection");
+ click(layer_node_tile(1));
+ check(doc.copy_scene().active().painted->active_layer() == layers().nodes[1].id,
+       "A plain painted mesh selects the exact named paint layer");
+ click(layers_tab); pick_object(split); click(layer_activate_tile);
+ check(layers().material == "Field 1" && layers().field == 1 && layers().nodes[2].name == "Highlights",
+       "The material child graph shows layers of the actual active texture set");
+ const auto before_set_edit = doc.copy_scene().encode();
+ click(layer_node_tile(2)); ready();
+ const auto painted = doc.copy_scene();
+ const auto field = active_texture_set(painted.active());
+ const auto after_set_edit = painted.encode();
+ check(layers().active == field.painted->layers()[2].id && field.painted->active_layer() == layers().active &&
+       after_set_edit.at("objects").front().at("texture_sets").at("primary") ==
+       before_set_edit.at("objects").front().at("texture_sets").at("primary"),
+       "The native field worker selects the named layer and preserves the primary paint field exactly");
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == before_set_edit, "One Undo restores the previous active field layer exactly");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == painted.encode(), "Redo restores the chosen field layer exactly");
+ click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == painted.encode(), "Ordered Save preserves layer selection and sculpt flags");
+ click(tab(4)); pick_object(source.objects().back().id);
+ check(!layers().editable && !layers().can_activate && layers().count == 1,
+       "Locked objects keep their layer graph available for read-only inspection");
+ doc.finish_spatial();
+}
+
 Scene tool_scene(bool paint) {
  Scene scene;
  const auto clay = scene.active().id;
@@ -1287,6 +1416,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray"){texture_set_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--texture-set-tray-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history-branches-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--layer-nodes"){spatial_layer_nodes(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--layer-nodes-fixture"){layer_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

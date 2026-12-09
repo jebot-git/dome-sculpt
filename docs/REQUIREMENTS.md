@@ -4878,3 +4878,9 @@ controller can restore it as one undoable edit. Ordinary Save and recovery
 write the accepted scene. Browseable intermediate states on archived branches,
 broader node types and physical usability remain open.
 [Branch evidence](validation/spatial-history-branches-20261209.json)
+
+Object nodes open a scoped layer graph for sculpt and paint stacks, including
+the active field of a texture-set mesh. Named cards expose stable layer
+selection, visibility, opacity and sculpt locks through native commands.
+Layer and field ownership, held isolation and tracking changes are checked
+before edits. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)

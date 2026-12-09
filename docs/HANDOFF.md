@@ -89,6 +89,16 @@ and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
 
+Select an object card and choose **Layers** to open its sculpt or paint
+layer graph. The selected object anchors named layer cards with visibility,
+opacity and sculpt lock status. The panel pages through the native stack and
+shows the active material field when the mesh has texture sets. **Make active**
+gives an eligible object the editing role before a layer can be changed. Choose
+a layer by pressing and releasing over its card. The panel also adds layers,
+toggles visibility and sculpt locks, and opens the existing opacity and paint
+order controls. Layer changes use the same Undo and Save workflow as the
+other editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
+
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing
 controller for translation or rotation. Start scale with both controllers

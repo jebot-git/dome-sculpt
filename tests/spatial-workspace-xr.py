@@ -25,8 +25,9 @@ retopo_tools = mode == 'retopo-tools'
 uv_tools = mode == 'uv-tools'
 texture_set_tray = mode == 'texture-set-tray'
 history_branches = mode == 'history-branches'
+layer_nodes = mode == 'layer-nodes'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools else 54
+frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools or layer_nodes else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -44,7 +45,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or history_branches:
+    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or history_branches or layer_nodes:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -96,6 +97,21 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif layer_nodes:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'] for document in (source, saved))
+        expected_sculpt = before[1]
+        layer = expected_sculpt['volume']['sculpt_layers'][7]
+        assert layer['name'] == 'Sculpt 8' and not layer['locked']
+        layer['locked'] = True
+        expected_sculpt['volume']['active_sculpt_layer'] = layer['id']
+        assert after[1] == expected_sculpt and after[2:] == before[2:]
+        expected_material = before[0]
+        sets = expected_material['texture_sets']
+        field = next(field for field in sets['additional'] if field['id'] == sets['active'])['painted']['payload']
+        highlights = next(layer for layer in field['layers'] if layer['name'] == 'Highlights')
+        field['active'] = highlights['id']
+        assert after[0] == expected_material
     elif history_branches:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
@@ -182,6 +198,7 @@ samples = {
     'uv-tools': (6, 9, 13, 18, 20),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 31, 34, 37, 41, 46),
+    'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

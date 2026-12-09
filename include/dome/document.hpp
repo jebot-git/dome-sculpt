@@ -1014,6 +1014,8 @@ private:
   void close_spatial_workspace_locked();
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
+  void update_spatial_layers_locked();
+  void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
   void update_spatial_functions_locked();
@@ -1031,6 +1033,7 @@ private:
   bool can_edit_spatial_node_locked(spatial_workspace::NodeKey) const;
   void configure_selection_locked(bool);
   void select_objects_locked(std::span<const uint64_t>,ObjectSelection,AssetSource={});
+  void select_object_locked(uint64_t);
   void select_group_locked(uint64_t,ObjectSelection,AssetSource={});
   bool process_object_selection_locked(const SpatialFrame &);
   void selection_hierarchy_locked();
