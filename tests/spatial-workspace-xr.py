@@ -18,6 +18,7 @@ mode = sys.argv[5] if len(sys.argv) > 5 else '1'
 nodes = mode == 'nodes'
 node_drags = mode == 'node-drags'
 node_navigation = mode == 'node-navigation'
+node_values = mode == 'node-values'
 sculpt_tools = mode == 'sculpt-tools'
 brush_sliders = mode == 'brush-sliders'
 paint_tools = mode == 'paint-tools'
@@ -53,7 +54,7 @@ topology_tools = polygon_tools or retopo_tools
 frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
-    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
+    or node_actions or node_names or node_selection or node_batch_actions or node_navigation or node_values or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -136,6 +137,18 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
         assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    elif node_values:
+        def inspect(path):
+            doc = json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
+            return doc.get('payload', doc)
+
+        initial = config / 'before.dsculpt'
+        initial.write_bytes(original)
+        before, after = (inspect(p) for p in (initial, destination))
+        value = after['objects'][0]['translation'][0]
+        assert abs(value - (-.1374)) < 1e-8, value
+        before['objects'][0]['translation'][0] = value
+        assert before == after, 'The edit changes exactly one local coordinate in the affine project'
     elif node_navigation:
         def inspect(path):
             return json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
@@ -518,6 +531,7 @@ samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 36, 38, 47, 55),
+    'node-values': (6, 13, 18, 24, 30, 41, 46, 51, 54, 57, 60, 68),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
@@ -562,6 +576,11 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
         assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
+    elif node_values:
+        frames_to_compare = (6, 13, 18, 24, 30, 41, 51, 54, 57, 68)
+        images = state['workspace_images']
+        assert images['41'][eye]['hash'] == images['46'][eye]['hash'], 'Off-target release must preserve the draft'
+        assert images['54'][eye]['hash'] == images['60'][eye]['hash'], 'Redo must restore the accepted transform'
     elif retopo_tools:
         frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
     elif uv_tools:

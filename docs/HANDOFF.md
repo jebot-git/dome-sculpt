@@ -269,10 +269,20 @@ in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**
 directly. Move applies 5 cm steps, Rotate applies 15° steps, and Scale
 multiplies or divides the uniform scale by 1.1. Rotation and scale use the
 node's origin. Native affine placements retain their affine matrix and apply
-these controls to the editable similarity transform. **Connect parent**
-attaches an eligible card to a group or the scene root while preserving world
-placement. A card with an off-page parent shows that parent's page, and
-**Go to parent** opens its card. **Children** brings a group's direct
+these controls to the editable similarity transform. **Set values** opens a
+numeric keypad for the current transform mode. An individual node accepts
+its local position in metres, rotation offsets in degrees, or uniform scale.
+A selection accepts a world-space move, rotation about the shared centre, or
+a scale factor about that centre. Rotation offsets apply around X, then Y,
+then Z. Release over **Apply** to commit the values as one history entry.
+An off-target release leaves the values open for review. Cancel, tracking
+loss and intervening edits discard the draft.
+[Numeric transform evidence](validation/spatial-node-values-20261209.json)
+
+**Connect parent** attaches an eligible card to a group or the scene root
+while preserving world placement. A card with an off-page parent shows
+that parent's page, and **Go to parent** opens its card.
+**Children** brings a group's direct
 children into view with their parent at the top. **All nodes** returns to the
 selected card's page in the full graph. Parent picking opens the groups at
 the current parent's page and marks unavailable destinations. Cancelling

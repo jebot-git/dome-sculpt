@@ -161,6 +161,30 @@ void SpatialPalette::raster(const EditorState &s) {
     using namespace spatial_workspace;
     const auto &view = *s.workspace;
     const auto hovered = [&](int index) { return view.hover[0] == index || view.hover[1] == index; };
+    if (view.page == Page::Nodes && view.graph.values) {
+      const auto &draft = *view.graph.values;
+      const bool batch = !draft.selection.empty(), scale = draft.mode == TransformMode::Scale;
+      const auto title = draft.mode == TransformMode::Move ? (batch ? "World offset (m)" : "Local position (m)") :
+          draft.mode == TransformMode::Rotate ? (batch ? "Rotate in world axes (°)" : "Rotate local offsets (°)") :
+          batch ? "Scale selection by factor" : "Uniform scale";
+      text(320*unit_, 50*unit_, title, fg, 390*unit_);
+      text(320*unit_, 85*unit_, batch ? std::to_string(draft.selection.size()) + " selected" : view.graph.name,
+           fg, 574*unit_);
+      for (size_t axis = 0; axis < (scale ? 1u : draft.values.size()); ++axis) {
+        std::string label = scale ? "" : std::string(1, "XYZ"[axis]) + " ";
+        label += draft.values[axis].empty() ? "…" : draft.values[axis];
+        tile(transform_value_axis_tile(axis, scale), label,
+             axis == draft.component || hovered(transform_value_axis_first + int(axis)));
+      }
+      for (size_t key = 0; key < transform_value_keys.size(); ++key)
+        tile(transform_value_key_tile(key), std::string(transform_value_keys[key]),
+             hovered(transform_value_key_first + int(key)));
+      if (!draft.error.empty()) text(320*unit_, 411*unit_, draft.error, fg, 574*unit_);
+      tile(transform_value_cancel_tile, "Cancel", true);
+      tile(transform_value_apply_tile, "Apply", hovered(transform_value_apply) || draft.apply_pointer.has_value());
+      tile(close_tab, "Close", hovered(close_hit));
+      return;
+    }
     if (const auto *entry = workspace_keyboard(view)) {
       const auto title = view.page == Page::NodeActions ? (view.node_actions.target.group ? "Rename group" : "Rename object") :
           view.page == Page::Files ? "Save new project" :
@@ -973,12 +997,13 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward),
            graph.page + 1 == graph.pages || graph.drag.has_value());
       constexpr std::array drag_labels{"Hold to move", "Hold to rotate", "Hold to scale"};
-      constexpr std::array selection_drag_labels{"Hold to move selection", "Hold to rotate selection", "Hold to scale selection"};
       if (view.avatar.available)
         tile(graph_control(DragTransform), "Avatar", hovered(avatar_entry_hit));
       else tile(graph_control(DragTransform), graph.drag ? "Release to apply" :
-                (graph.selecting ? selection_drag_labels : drag_labels)[size_t(graph.transform_mode)],
+                drag_labels[size_t(graph.transform_mode)],
                 graph.drag.has_value() || hovered(first_slot + DragTransform), disabled);
+      if (!disabled && !graph.drag)
+        tile(graph_control(SetTransformValues), "Set values", hovered(first_slot + SetTransformValues));
       if (graph.pages > 1 && (!graph.selecting || !graph.selection_count))
         text(320 * unit_, 99 * unit_, std::to_string(graph.page + 1) + " / " + std::to_string(graph.pages), fg);
       return;
@@ -2040,6 +2065,12 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
           ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object);
+      if (graph.values) {
+        const auto &draft = *graph.values;
+        signature += ":transform-values:" + std::to_string(draft.component) + ":" + draft.error + ":" +
+            std::to_string(draft.apply_pointer.has_value());
+        for (const auto &value : draft.values) signature += ":" + value;
+      }
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);

@@ -2434,6 +2434,163 @@ Scene node_navigation_scene() {
  return scene;
 }
 
+Scene node_values_scene() {
+ auto scene = node_scene();
+ scene.active().affine_edit = std::make_shared<const NativeAffineEdit>(
+     AffineTransform(std::array<double, 16>{-1, .2, 0, 0, .35, 1, 0, 0, 0, 0, 1, 0, .05, -.04, 0, 1}));
+ return scene;
+}
+
+void node_values(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ Document doc;
+ const auto original = node_values_scene();
+ const auto id = original.active().id, hair = original.objects()[1].id, locked = original.objects()[2].id;
+ doc.replace(original.snapshot());
+ check(doc.wait_mesh(), "A reflected affine node with paint is ready");
+ Controller input(doc);
+ const auto graph = [&] { return doc.frame().state->workspace->graph; };
+ const auto aim = [&](Tile box) {
+   const auto panel = doc.frame().state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .35f}), panel.orientation, 1};
+ };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto control = [&](int id) { click(graph_control(id)); };
+ const auto key = [&](std::string_view label) {
+   const auto found = std::ranges::find(transform_value_keys, label);
+   if (found == transform_value_keys.end()) throw std::runtime_error("Missing transform keypad button");
+   click(transform_value_key_tile(size_t(found - transform_value_keys.begin())));
+ };
+ const auto set = [&](size_t axis, std::string_view number) {
+   click(transform_value_axis_tile(axis, graph().values->mode == TransformMode::Scale));
+   key("Clear");
+   for (const auto digit : number) key(digit == '-' ? std::string_view("±") : std::string_view(&digit, 1));
+ };
+ const auto select = [&](NodeKey id) {
+   const auto g = graph();
+   const auto card = std::ranges::find(g.nodes, id, &Node::key);
+   if (card == g.nodes.end()) throw std::runtime_error("Missing transform target");
+   click(node_tile(g, *card));
+ };
+ const auto matrix_close = [](const AffineTransform &a, const AffineTransform &b) {
+   for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > 2e-6) return false;
+   return true;
+ };
+ auto &driver = input.f.hands[0];
+ auto &pointer = input.f.hands[1].tracked;
+ const auto trigger = [&](float value) { pointer.trigger = value; input.send(); };
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ control(SetTransformValues);
+ check(graph().values && graph().values->values[0] == "-0.16", "Move starts with the actual local position");
+ click(transform_value_apply_tile);
+ check(!graph().values && !doc.frame().state->can_undo, "Applying unchanged values adds no history");
+ control(SetTransformValues); set(0, "");
+ click(transform_value_apply_tile);
+ check(graph().values && !graph().values->error.empty() && doc.copy_scene().encode() == original.encode(),
+       "A blank decimal stays editable without touching the scene");
+ set(0, "-.1374"); set(1, ".023");
+ aim(transform_value_apply_tile); trigger(1);
+ check(graph().values->apply_pointer && doc.copy_scene().encode() == original.encode(),
+       "Holding Apply leaves the accepted transform and paint intact");
+ aim(transform_value_cancel_tile); trigger(0);
+ check(graph().values && !graph().values->apply_pointer && !doc.frame().state->can_undo,
+       "An off-target release discards the Apply press");
+ click(transform_value_apply_tile);
+ const auto moved = doc.copy_scene();
+ check(!graph().values && moved.active().transform.position.x == -.1374f && moved.active().transform.position.y == .023f &&
+       moved.active().affine_edit->matrix().matrix() == original.active().affine_edit->matrix().matrix() &&
+       moved.active().painted->encode() == original.active().painted->encode() &&
+       doc.frame().state->workspace->previous_edit == Edit::Move,
+       "Exact local translation publishes once with the mirrored shear and paint preserved");
+ check(doc.undo() && doc.copy_scene().encode() == original.encode() &&
+       doc.redo() && doc.copy_scene().encode() == moved.encode(), "Undo and Redo restore the exact numeric move");
+
+ control(ScaleMode); control(SetTransformValues); set(0, "0"); click(transform_value_apply_tile);
+ check(graph().values && graph().values->error == "Scale must be positive", "Zero is rejected with a usable scale error");
+ set(0, "105"); click(transform_value_apply_tile);
+ check(graph().values && graph().values->error == "The transform would exceed the placement limits" &&
+       doc.copy_scene().encode() == moved.encode(), "An out-of-bounds scale keeps all authored values intact");
+ set(0, "2.25"); click(transform_value_apply_tile);
+ check(!graph().values && doc.copy_scene().active().transform.scale == 2.25f, "Uniform scale accepts the exact factor");
+ control(RotateMode); control(SetTransformValues); set(2, "-22.5"); click(transform_value_apply_tile);
+ const auto turned = doc.copy_scene();
+ const auto q = turned.active().transform.orientation;
+ check(std::abs(q.z + .19509032f) < 1e-6 && std::abs(q.w - .98078528f) < 1e-6 &&
+       turned.active().affine_edit->matrix().matrix() == moved.active().affine_edit->matrix().matrix(),
+       "A typed local angle rotates the editable offsets and preserves reflected shear");
+ control(SetTransformValues); set(2, "10.5");
+ aim(transform_value_apply_tile); trigger(1);
+ pointer.valid = false; trigger(0);
+ pointer.valid = true; input.send();
+ check(!graph().values && doc.copy_scene().encode() == turned.encode(),
+       "Losing controller tracking clears a held transform confirmation");
+ control(SetTransformValues); set(2, "12");
+ aim(transform_value_apply_tile); trigger(1);
+ doc.object_visibility(locked, false); trigger(0);
+ check(!graph().values && doc.copy_scene().active().transform.orientation.z == q.z,
+       "An intervening document edit invalidates the remembered source before release");
+ check(doc.undo() && doc.copy_scene().encode() == turned.encode(), "The abandoned transform created no history");
+
+ const auto group = original.active().group;
+ select({group, true});
+ control(ScaleMode); control(SetTransformValues); set(0, "1.25"); click(transform_value_apply_tile);
+ const auto group_scaled = doc.copy_scene();
+ const auto base_group = turned.group(group).transform;
+ auto scaled_group = base_group;
+ scaled_group.scale = 1.25f;
+ const auto group_delta = affine_similarity(scaled_group) * affine_similarity(base_group).inverse();
+ check(group_scaled.group(group).transform.scale == 1.25f &&
+       matrix_close(group_scaled.world_matrix(id), group_delta * turned.world_matrix(id)) &&
+       matrix_close(group_scaled.world_matrix(hair), group_delta * turned.world_matrix(hair)),
+       "A group value moves its descendants through the same native hierarchy");
+ check(doc.undo() && doc.copy_scene().encode() == turned.encode(), "Undo from a group value restores its full subtree");
+
+ control(SelectObjects);
+ select({hair, false});
+ check(graph().selection_count == 2 && graph().editable, "Two selected objects expose the shared numeric transform");
+ const auto before_batch = doc.copy_scene();
+ control(MoveMode); control(SetTransformValues); set(2, ".0185"); click(transform_value_apply_tile);
+ const auto batch_moved = doc.copy_scene();
+ const auto delta = affine_similarity({{0, 0, .0185f}, {}, 1});
+ check(matrix_close(batch_moved.world_matrix(id), delta * before_batch.world_matrix(id)) &&
+       matrix_close(batch_moved.world_matrix(hair), delta * before_batch.world_matrix(hair)),
+       "Selection translation uses the typed offset in world metres");
+ const auto p = batch_moved.world_matrix(id).point({}), r = batch_moved.world_matrix(hair).point({});
+ const ob::Vec3 pivot{float((p[0] + r[0]) / 2), float((p[1] + r[1]) / 2), float((p[2] + r[2]) / 2)};
+ control(RotateMode); control(SetTransformValues); set(0, "30"); set(2, "22.5"); click(transform_value_apply_tile);
+ const auto batch_rotated = doc.copy_scene();
+ const auto spin = ob::multiply({0, 0, .19509032f, .98078528f}, {.25881905f, 0, 0, .96592583f});
+ const auto rotation = affine_similarity({pivot - ob::rotate(spin, pivot), spin, 1});
+ check(matrix_close(batch_rotated.world_matrix(id), rotation * batch_moved.world_matrix(id)) &&
+       matrix_close(batch_rotated.world_matrix(hair), rotation * batch_moved.world_matrix(hair)),
+       "Numeric selection rotation applies X then Z in world axes around the common pivot");
+ control(ScaleMode); control(SetTransformValues); set(0, "200"); click(transform_value_apply_tile);
+ check(graph().values && !graph().values->error.empty() && doc.copy_scene().encode() == batch_rotated.encode(),
+       "A batch scale beyond the tracked transform range preserves the entire selection");
+ set(0, "1.25"); click(transform_value_apply_tile);
+ const auto batch_scaled = doc.copy_scene();
+ const auto scaling = affine_similarity({pivot * -.25f, {}, 1.25f});
+ check(matrix_close(batch_scaled.world_matrix(id), scaling * batch_rotated.world_matrix(id)) &&
+       matrix_close(batch_scaled.world_matrix(hair), scaling * batch_rotated.world_matrix(hair)) &&
+       matrix_close(batch_scaled.world_matrix(locked), original.world_matrix(locked)),
+       "Selection scale preserves its common pivot and leaves unrelated objects alone");
+ check(doc.undo() && doc.copy_scene().encode() == batch_rotated.encode() &&
+       doc.redo() && doc.copy_scene().encode() == batch_scaled.encode(), "Batch values are one exact undoable edit");
+ std::filesystem::create_directories(directory);
+ const auto path = directory / "node-values.dsculpt";
+ doc.save_async(path).get();
+ check(Scene::load(path).encode() == batch_scaled.encode(), "The accepted values round-trip in the native archive");
+ const auto editable = directory / "node-values-editable.glb";
+ doc.export_asset(editable, AssetExportFormat::EditableGlb256).get();
+ const auto recovered = load_scene_file(editable);
+ check(recovered.kind == SceneFileKind::AuthoringPackage && recovered.scene.encode() == batch_scaled.encode(),
+       "Editable GLB recovers the exact typed transforms, hierarchy and paint");
+}
+
 void node_navigation(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  Document doc;
@@ -3904,6 +4061,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--creator-tray-fixture"){uv_tray_source().save(argv[2]);return 0;}
  if(argc==4&&std::string_view(argv[1])=="--avatar-tray"){spatial_avatar_tray(argv[2],argv[3]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation"){node_navigation(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-values"){node_values(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-values-fixture"){node_values_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-navigation-fixture"){node_navigation_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-drags"){node_drags(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--history"){history_tray(argv[2]);return 0;}

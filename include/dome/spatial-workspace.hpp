@@ -9,6 +9,7 @@
 #include <bitset>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <variant>
 
 namespace dome { struct AssetWork; struct ExportWork; }
@@ -82,6 +83,17 @@ struct NodeLink {
   std::optional<uint64_t> children_of;
 };
 
+struct NodeTransformValues {
+  std::array<uint64_t, 4> source;
+  NodeKey node;
+  TransformMode mode;
+  size_t pointer, component = 0;
+  std::vector<uint64_t> selection;
+  std::array<std::string, 3> values;
+  std::optional<size_t> apply_pointer;
+  std::string error;
+};
+
 struct NodeGraph {
   std::vector<Node> nodes;
   size_t page = 0, pages = 1;
@@ -89,6 +101,7 @@ struct NodeGraph {
   std::optional<NodeGesture> move;
   std::optional<NodeCardPress> card_press;
   std::optional<NodeTransformDrag> drag;
+  std::optional<NodeTransformValues> values;
   std::optional<NodeLink> link;
   std::optional<uint64_t> children_of;
   std::string name, parent, notice;
@@ -687,8 +700,8 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt };
-inline constexpr int graph_first_node = AddSculpt + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues };
+inline constexpr int graph_first_node = SetTransformValues + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -865,7 +878,8 @@ inline bool show_node_navigation(const NodeGraph &graph, int action) {
 inline constexpr Tile graph_control(int action) {
   if (action == PageBack) return {.03f, .91f, .18f, .07f};
   if (action == PageForward) return {.79f, .91f, .18f, .07f};
-  if (action == DragTransform) return {.25f, .91f, .50f, .07f};
+  if (action == DragTransform) return {.25f, .91f, .30f, .07f};
+  if (action == SetTransformValues) return {.57f, .91f, .20f, .07f};
   if (action == ShowChildren) return {.03f, .695f, .23f, .045f};
   if (action == ShowParent) return {.74f, .695f, .23f, .045f};
   if (action == SelectObjects) return {.03f, .123f, .30f, .044f};
@@ -878,6 +892,21 @@ inline constexpr Tile graph_control(int action) {
   if (action == ScaleUp) return {.53f, .747f, .22f, .063f};
   return {.027f + float(action - XDown) * .159f, .747f, .151f, .063f};
 }
+
+inline constexpr int transform_value_axis_first = first_slot;
+inline constexpr int transform_value_key_first = transform_value_axis_first + 3;
+inline constexpr std::array<std::string_view, 14> transform_value_keys{
+    "7", "8", "9", "Clear", "4", "5", "6", "Erase", "1", "2", "3", "±", "0", "."};
+inline constexpr int transform_value_cancel = transform_value_key_first + int(transform_value_keys.size());
+inline constexpr int transform_value_apply = transform_value_cancel + 1;
+inline constexpr Tile transform_value_axis_tile(size_t axis, bool scale) {
+  return scale ? Tile{.35f, .211f, .30f, .101f} : Tile{.03f + float(axis) * .32f, .211f, .30f, .101f};
+}
+inline constexpr Tile transform_value_key_tile(size_t key) {
+  return {.03f + float(key % 4) * .24f, .35f + float(key / 4) * .113f, .22f, .098f};
+}
+inline constexpr Tile transform_value_cancel_tile{.03f, .888f, .46f, .08f};
+inline constexpr Tile transform_value_apply_tile{.51f, .888f, .46f, .08f};
 
 inline constexpr Tile node_tile(const NodeGraph &graph, const Node &node) {
   if (node.anchor) return {.36f, .285f, .28f, .064f};
@@ -952,6 +981,16 @@ inline size_t action_count(const View &view) {
 inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
+  if (page == Page::Nodes && view.graph.values) {
+    const bool scale = view.graph.values->mode == TransformMode::Scale;
+    for (size_t axis = 0; axis < (scale ? 1u : 3u); ++axis)
+      if (transform_value_axis_tile(axis, scale).contains(u, v)) return transform_value_axis_first + int(axis);
+    for (size_t key = 0; key < transform_value_keys.size(); ++key)
+      if (transform_value_key_tile(key).contains(u, v)) return transform_value_key_first + int(key);
+    if (transform_value_cancel_tile.contains(u, v)) return transform_value_cancel;
+    if (transform_value_apply_tile.contains(u, v)) return transform_value_apply;
+    return -1;
+  }
   if (workspace_keyboard(view)) return -1;
   if (view.cut_committing) {
     if (asset_tray_cancel_tile.contains(u, v)) return cut_cancel_work_hit;
@@ -1229,6 +1268,7 @@ inline int hit(const View &view, float u, float v) {
       if ((action == SelectObjects || action == ClearObjects) && view.graph.link) continue;
       if (action == ClearObjects && (!view.graph.selecting || !view.graph.selection_count)) continue;
       if (action == AddSculpt && !view.graph.can_add_sculpt) continue;
+      if (action == SetTransformValues && (!view.graph.editable || view.graph.link || view.graph.drag)) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }

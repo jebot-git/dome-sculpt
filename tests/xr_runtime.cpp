@@ -285,6 +285,7 @@ std::string_view workspace_mode() {
 bool nodes_fixture() { return workspace_mode() == "nodes"; }
 bool node_drag_fixture() { return workspace_mode() == "node-drags"; }
 bool node_navigation_fixture() { return workspace_mode() == "node-navigation"; }
+bool node_values_fixture() { return workspace_mode() == "node-values"; }
 bool projection_tray_fixture() { return workspace_mode() == "projection-tray"; }
 bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
 bool brush_sliders_fixture() { return workspace_mode() == "brush-sliders"; }
@@ -347,6 +348,30 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (node_values_fixture()) {
+    const auto number = [](size_t key) -> std::array<float, 2> {
+      return {.14f + float(key % 4) * .24f, .399f + float(key / 4) * .113f};
+    };
+    switch (frame) {
+    case 12: return {{.887f, .22f}};           // Nodes
+    case 16: return {{.67f, .945f}};           // Set values
+    case 20: return number(3);                // Clear
+    case 23: return number(11);               // Sign
+    case 26: return number(13);               // Decimal point
+    case 29: return number(8);                // 1
+    case 32: return number(10);               // 3
+    case 35: return number(0);                // 7
+    case 38: return number(4);                // 4
+    case 43: case 47: case 48: return {{.74f, .928f}}; // Apply
+    case 44: return {{.26f, .928f}};           // Release off Apply
+    case 52: return {{.695f, .22f}};           // History
+    case 55: return {{.18f, .525f}};           // Undo the numeric placement
+    case 58: return {{.82f, .525f}};           // Redo
+    case 62: return {{.308f, .22f}};           // Functions
+    case 66: return {{.26f, .55f}};            // Save
+    default: return {};
+    }
+  }
   const auto key = [](int index) -> std::array<float, 2> {
     using namespace dome::detail;
     return {spatial_text_left + (float(index % spatial_text_columns) + .5f) * spatial_text_cell_w,
@@ -1161,7 +1186,8 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   if (cap < 2)
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
-    const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() || projection_tray_fixture() ||
+    const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() ||
+        node_values_fixture() || projection_tray_fixture() ||
         sculpt_tools_fixture() || paint_tools_fixture() || brush_sliders_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || layer_opacity_fixture() ||
@@ -1426,6 +1452,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : node_navigation_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 26 ||
         frame == 31 || frame == 36 || frame == 38 || frame == 47 || frame == 55
+      : node_values_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
+        frame == 46 || frame == 51 || frame == 54 || frame == 57 || frame == 60 || frame == 68
       : node_drag_fixture()
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
@@ -2291,6 +2320,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
+        (node_values_fixture() && (frame == 44 || frame == 48)) ||
         (node_selection_fixture() && frame == 59) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||

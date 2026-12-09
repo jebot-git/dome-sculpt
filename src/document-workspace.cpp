@@ -1801,6 +1801,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->object_nodes.delete_review.reset();
     view->object_nodes.press.reset();
   }
+  else if (view->graph.values) edit_spatial_node_values_locked(frame, action, pointer_owner);
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.card_press) spatial_node_card_locked(frame);
