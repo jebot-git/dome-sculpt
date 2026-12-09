@@ -150,11 +150,13 @@ void Document::update_spatial_nodes_locked() {
   const auto pick = *graph.selected;
   graph.editable = can_edit_spatial_node_locked(pick);
   graph.has_shape_nodes = false;
+  graph.has_joint_nodes = false;
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||
          (object.deformation && object.deformation->morphs && !object.deformation->morphs->targets.empty()));
+    graph.has_joint_nodes = object.mesh_active && object.painted && object.deformation && object.deformation->skeleton;
   }
   graph.has_children = pick.id && pick.group &&
       (std::ranges::find(groups, pick.id, &SceneGroup::parent) != groups.end() ||

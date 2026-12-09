@@ -1015,6 +1015,7 @@ private:
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
   void update_spatial_object_nodes_locked();
+  void select_rig_joint_locked(uint32_t);
   void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();

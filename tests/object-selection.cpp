@@ -559,6 +559,148 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+Scene joint_node_scene() {
+ Scene scene;
+ const auto primary = scene.active().id;
+ const auto mesh = face();
+ scene.active().name = "Rigged mesh";
+ scene.active().mesh_active = true;
+ scene.active().painted = std::make_shared<PaintedMesh>(mesh, 64);
+ DeformationState deformation(scene.active().painted->mesh());
+ deformation.skeleton.emplace();
+ const std::array names{"Root", "Shoulder", "Elbow", "Hand", "Hip", "Knee", "Foot", "Wrist", "Finger"};
+ const std::array parents{-1, 0, 1, 7, 0, 4, 5, 2, 3};
+ for (size_t i = 0; i < names.size(); ++i) {
+   Bone bone;
+   bone.name = names[i];
+   bone.parent = parents[i];
+   bone.rest.translation.y = .008f * float(i % 3);
+   deformation.skeleton->bones.push_back(std::move(bone));
+ }
+ deformation.skin.emplace();
+ deformation.skin->vertices.assign(mesh.positions.size(), {{0,.6f},{7,.4f}});
+ scene.set_deformation(primary, deformation);
+ const auto reference = scene.add("Locked rig", Volume{}, {{-.30f, 0, 0}, {}, 1});
+ scene.object(reference).mesh_active = true;
+ scene.object(reference).painted = std::make_shared<PaintedMesh>(mesh, 64);
+ scene.set_deformation(reference, std::move(deformation));
+ scene.object(reference).locked = true;
+ scene.add("Reference clay", Volume{}, {{.30f, 0, 0}, {}, 1});
+ scene.select(primary);
+ return scene;
+}
+
+void spatial_joint_nodes(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ const auto source = joint_node_scene();
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "joint-nodes.dsculpt";
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The joint graph opens a real native skinned mesh");
+ Controller input(doc);
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u - .5f) * .6f, (.5f - v) * .6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto aim = [&](Tile tile) {
+   point(doc.frame().state->workspace.value().panel, tile.x + tile.width/2, tile.y + tile.height/2);
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto mount = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto open = [&] { mount(); click(tab(4)); click(joints_tab); };
+ const auto control = [&](size_t i) { click(object_node_control_tile(Page::Joints, i)); };
+ const auto graph = [&] { return doc.frame().state->workspace.value().object_nodes; };
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Rig worker: " + doc.frame().state->error);
+ };
+ open();
+ check(doc.frame().state->workspace->page == Page::Joints && graph().pages == 2 &&
+       graph().nodes[3].name == "Hand" && graph().nodes[3].parent_name == "Wrist",
+       "Joint cards retain their named parent even when that parent is on a different page");
+ click(projection_page_tile(true));
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(doc.frame().state->rig_joint == 0, "Off-card release leaves the brush and pose targets alone");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.object_visibility(source.objects()[2].id, false);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!graph().press && doc.frame().state->rig_joint == 0, "A changed document rejects a held joint card");
+ doc.object_visibility(source.objects()[2].id, true);
+ const auto base = doc.copy_scene().encode();
+ click(object_node_tile(1));
+ check(graph().active == 7 && doc.frame().state->rig_joint == 7 && doc.copy_scene().encode() == base,
+       "Selecting Wrist updates the existing joint target without changing the saved scene");
+ click(joint_children_tile);
+ check(graph().joints.scope == 7 && graph().nodes[0].id == 3 && graph().count == 1,
+       "Children displays the selected joint's immediate hierarchy");
+ click(object_node_tile(0));
+ check(graph().active == 3 && graph().joints.parent == 7, "The child becomes the actual active rig joint");
+ click(joint_parent_tile);
+ check(graph().active == 7 && graph().page == 1 && !graph().joints.scope,
+       "Parent returns to its real card on the other page");
+ click(joint_children_tile); click(object_node_tile(0)); click(joint_all_tile);
+ check(graph().active == 3 && graph().page == 0 && !graph().joints.scope,
+       "All joints preserves the chosen joint and reveals its original page");
+ click(joint_parent_tile);
+ control(0);
+ check(doc.frame().state->controls.parameter == VrParameter::RigRotation &&
+       doc.frame().state->controls.title == "Wrist rotation delta", "Pose rotation binds the named joint to the shared control");
+ point(doc.frame().state->panel, (100.f + 420.f * .75f) / 640.f, 240.f / 640.f); input.click(1);
+ point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
+ const auto posed = doc.copy_scene();
+ const auto &pose = posed.active().deformation->pose;
+ check(std::abs(pose.at(7).rotation.x - std::sqrt(.5f)) < 1e-4f && pose.at(3).rotation.x == 0,
+       "The pose worker rotates Wrist around its local axis and preserves the child's local rotation");
+ check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == posed.encode(),
+       "Joint pose changes have exact Undo and Redo");
+ check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
+ open();
+ control(2);
+ check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
+       "The mounted lock control changes the actual weight lock for Wrist");
+ control(2);
+ check(!doc.frame().state->weights.locks[7], "Unlock clears only the selected influence lock");
+ doc.configure_selection(true);
+ control(1);
+ check(!doc.frame().state->workspace && doc.frame().state->weights.enabled && doc.frame().state->rig_joint == 7 &&
+       !doc.frame().state->selection_mode && !doc.frame().state->hierarchy_open && doc.frame().state->selection_focus,
+       "Paint weights transfers the controller to the selected joint's brush and keeps object focus");
+ check(doc.wait_mesh(), "The matching joint heatmap and picking surface are ready");
+ input.point(1, {-.073f, -.077f, 0}, true);
+ input.f.hands[1].tracked.grip.position.z -= .016f;
+ input.send(); input.send();
+ input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
+ check(doc.frame().state->weight_samples > 0, "A separate tracked trigger contributes an actual weight sample");
+ input.f.hands[1].tracked.trigger = 0; input.send(); ready();
+ const auto painted = doc.copy_scene();
+ const auto &row = painted.active().deformation->skin->vertices[0];
+ const auto wrist = std::ranges::find(row, 7u, &Influence::joint);
+ check(wrist != row.end() && wrist->weight > .4f &&
+       painted.active().painted->encode() == source.active().painted->encode(),
+       "The tracked weight stroke increases Wrist's real influence and preserves texture paint");
+ check(doc.undo() && doc.copy_scene().encode() == base && doc.redo() && doc.copy_scene().encode() == painted.encode(),
+       "The worker records the weight stroke as one exact undoable edit");
+ mount(); click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == painted.encode(), "Ordered Save preserves the accepted wrist weights");
+ click(tab(4));
+ const auto state = doc.frame().state;
+ const auto &object_nodes = state->workspace->graph;
+ const auto reference = std::ranges::find(object_nodes.nodes, NodeKey{source.objects()[1].id, false}, &Node::key);
+ if (reference == object_nodes.nodes.end()) throw std::runtime_error("Expected a locked rig object card");
+ click(node_tile(object_nodes, *reference)); click(joints_tab); click(object_node_tile(3));
+ check(!graph().editable && !graph().can_activate && graph().active == 3 && doc.frame().state->rig_joint == 7,
+       "Locked rig hierarchy inspection leaves the active mesh's joint target intact");
+ doc.finish_spatial();
+}
+
 Scene tool_scene(bool paint) {
  Scene scene;
  const auto clay = scene.active().id;
@@ -1574,6 +1716,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--layer-nodes-fixture"){layer_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--joint-nodes"){spatial_joint_nodes(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--joint-nodes-fixture"){joint_node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);

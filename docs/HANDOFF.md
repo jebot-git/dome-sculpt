@@ -108,6 +108,16 @@ chosen target, and the native workers publish its result through Undo and
 ordered Save. **Finish sculpting** returns to the regular mesh view.
 [Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
 
+**Nodes → Joints** displays the mesh's skeleton. Cards name their actual
+parents across pages. **Children**, **Parent** and **All joints** let the user
+follow the hierarchy and keep the chosen joint in view. A locked rig remains
+available for inspection. The active rig uses the named joint for pose rotation,
+influence locks and the tracked weight brush. Brush strength, target weight and
+linked-part painting use the existing controls. Entering weight painting leaves
+the object selection in effect and transfers trigger input to the weight brush.
+The worker publishes edits through the regular Undo and Save workflow.
+[Joint graph evidence](validation/spatial-joint-nodes-20261209.json)
+
 For a tracked transform, choose **Move**, **Rotate**, or **Scale**, then hold
 the corresponding button with the trigger. Move or turn the pointing
 controller for translation or rotation. Start scale with both controllers

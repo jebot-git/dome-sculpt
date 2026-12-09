@@ -353,8 +353,10 @@ void Document::update_spatial_object_nodes_locked() {
     return;
   }
   const bool shapes = view.page == Page::Shapes;
+  const bool joints = view.page == Page::Joints;
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
-  if (object == scene_.objects().end() || (shapes && (!object->mesh_active || !object->painted))) {
+  if (object == scene_.objects().end() || ((shapes || joints) && (!object->mesh_active || !object->painted)) ||
+      (joints && (!object->deformation || !object->deformation->skeleton))) {
     nodes = {};
     view.page = Page::Nodes;
     return;
@@ -386,6 +388,45 @@ void Document::update_spatial_object_nodes_locked() {
     nodes.controls.at(nodes.control_count++) = {label, control,
         nodes.editable && relevant && parameter_enabled_locked(control), false, false};
   };
+  if (joints) {
+    const auto &bones = object->deformation->skeleton->bones;
+    auto &navigation = nodes.joints;
+    const auto active = std::min(nodes.editable ? state_.rig_joint : size_t(navigation.inspected), bones.size() - 1);
+    navigation.inspected = uint32_t(active);
+    const auto &selected = bones[active];
+    navigation.parent = selected.parent;
+    navigation.has_children = std::ranges::find(bones, int(active), &Bone::parent) != bones.end();
+    const bool clear_scope = navigation.scope && (*navigation.scope >= bones.size() ||
+        (active != *navigation.scope && selected.parent != int(*navigation.scope)));
+    if (clear_scope) navigation.scope.reset();
+    nodes.material = navigation.scope ? "Children of " + bones[*navigation.scope].name : std::string{};
+    std::array<uint32_t, 256> visible;
+    size_t count = 0, selected_card = 0;
+    for (size_t i = 0; i < bones.size(); ++i) {
+      if (navigation.scope && bones[i].parent != int(*navigation.scope)) continue;
+      if (i == active) selected_card = count;
+      visible[count++] = uint32_t(i);
+    }
+    page_cards(count, selected_card, nodes.active != active || clear_scope, [&](size_t row) {
+      const auto i = visible[row];
+      const auto &bone = bones[i];
+      ObjectNode card{i, bone.name, 0.f, true, current && i < state_.weights.locks.size() && state_.weights.locks[i]};
+      card.parent = bone.parent;
+      if (bone.parent >= 0) card.parent_name = bones[size_t(bone.parent)].name;
+      return card;
+    });
+    nodes.active = active;
+    if (!current) return;
+    const bool locked = active < state_.weights.locks.size() && state_.weights.locks[active];
+    parameter("Pose rotation", VrParameter::RigRotation);
+    add(state_.weights.enabled ? "Finish painting" : "Paint weights", Command::WeightToggle,
+        state_.weights.enabled, !state_.weights.enabled);
+    add(locked ? "Unlock joint" : "Lock joint", Command::WeightLock, locked);
+    parameter("Brush strength", VrParameter::WeightStrength);
+    parameter("Target weight", VrParameter::WeightValue);
+    add("Linked parts", Command::WeightLinked, state_.weights.linked);
+    return;
+  }
   if (shapes) {
     const auto &deformation = object->deformation;
     const auto *keys = deformation && deformation->morphs ? &*deformation->morphs : nullptr;
@@ -554,6 +595,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   state_.hands = frame.hands;
   const auto before = published_.load();
+  const auto select_joint = [&](uint32_t joint) {
+    if (view->object_nodes.editable) select_rig_joint_locked(joint);
+    else view->object_nodes.joints.inspected = joint;
+  };
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
@@ -561,7 +606,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !nodes.editable ||
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || (!nodes.editable && view->page != Page::Joints) ||
         press.page != view->page || press.object != nodes.object || press.field != nodes.field || press.paint != nodes.paint ||
         press.source != spatial_workspace_source_locked()) nodes.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
@@ -570,6 +615,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (view->hover[press.pointer] == press.hit && i < nodes.count && nodes.nodes[i].id == press.node) {
         if (press.page == Page::Shapes)
           select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
+        else if (press.page == Page::Joints) select_joint(uint32_t(press.node));
         else select_active_layer_locked(press.node);
       }
     }
@@ -637,13 +683,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == texture_sets_tab_hit) {
     view->page = Page::TextureSets;
-  } else if (action == layers_tab_hit || action == shapes_tab_hit) {
+  } else if (action == layers_tab_hit || action == shapes_tab_hit || action == joints_tab_hit) {
     if (object_nodes_page(view->page)) {
       if (!view->object_nodes.busy) view->page = Page::Nodes;
     } else {
       view->object_nodes = {};
       view->object_nodes.object = view->graph.selected->id;
-      view->page = action == shapes_tab_hit ? Page::Shapes : Page::Layers;
+      view->page = action == shapes_tab_hit ? Page::Shapes : action == joints_tab_hit ? Page::Joints : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
@@ -734,7 +780,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     case Page::Layers:
-    case Page::Shapes: {
+    case Page::Shapes:
+    case Page::Joints: {
       auto &nodes = view->object_nodes;
       if (slot < nodes.control_count) {
         const auto control = nodes.controls[slot];
@@ -751,7 +798,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto object = nodes.object;
         if (state_.selection_focus) select_objects_locked(std::span<const uint64_t>(&object, 1), ObjectSelection::Extend);
         else select_object_locked(object);
-      } else if (nodes.editable && action >= object_node_first && size_t(action - object_node_first) < nodes.count) {
+      } else if (action == joint_children) {
+        nodes.joints.scope = uint32_t(nodes.active);
+        nodes.page = 0;
+      } else if (action == joint_all) {
+        nodes.joints.scope.reset();
+        nodes.page = nodes.active / object_node_page_size;
+      } else if (action == joint_parent) {
+        const auto parent = uint32_t(nodes.joints.parent);
+        nodes.joints.scope.reset();
+        select_joint(parent);
+      } else if ((nodes.editable || view->page == Page::Joints) && action >= object_node_first &&
+                 size_t(action - object_node_first) < nodes.count) {
         const auto &node = nodes.nodes[size_t(action - object_node_first)];
         if (node.id != nodes.active)
           nodes.press = ObjectNodePress{spatial_workspace_source_locked(), nodes.object, node.id, nodes.field,

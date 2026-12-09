@@ -1487,6 +1487,16 @@ void Document::weight_settings(WeightToolSettings settings, std::optional<uint32
   if (joint) state_.rig_joint = *joint;
   publish_locked(true);
 }
+void Document::select_rig_joint_locked(uint32_t joint) {
+  const auto &deformation = scene_.active().deformation;
+  if (!deformation || !deformation->skeleton || joint >= deformation->skeleton->bones.size())
+    throw std::out_of_range("Choose an existing rig joint");
+  if (joint == state_.rig_joint) return;
+  Transaction transaction(*this);
+  state_.rig_joint = joint;
+  publish_locked(state_.weights.enabled, false);
+  transaction.commit(false);
+}
 void Document::paint_command(SpatialCommand command) {
   std::lock_guard lock(model_mutex_);
   if(command==SpatialCommand::BlurColorLayer){PaintBlurOptions options;options.strength=state_.paint.flow;queue_blur_color_locked(options);return;}
@@ -4177,8 +4187,16 @@ void Document::command_locked(SpatialCommand command) {
   }
   if (weight_tool_command(command)) {
     if (!command_enabled_locked(command)) return;
+    Transaction transaction(*this);
     auto &settings = state_.weights;
-    if (command == SpatialCommand::WeightToggle) settings.enabled = !settings.enabled;
+    if (command == SpatialCommand::WeightToggle) {
+      settings.enabled = !settings.enabled;
+      if (settings.enabled) {
+        state_.selection_mode = false;
+        state_.hierarchy_open = state_.hierarchy_anchored = false;
+        state_.selection_hover = {};
+      }
+    }
     if (command == SpatialCommand::WeightLinked) settings.linked = !settings.linked;
     if (command == SpatialCommand::WeightSymmetry) settings.symmetry = !settings.symmetry;
     if (command == SpatialCommand::WeightMode) settings.mode = WeightBrushMode((int(settings.mode) + 1) % 4);
@@ -4188,6 +4206,7 @@ void Document::command_locked(SpatialCommand command) {
       settings.locks.at(state_.rig_joint) = !settings.locks.at(state_.rig_joint);
     }
     publish_locked(command == SpatialCommand::WeightToggle || command == SpatialCommand::WeightLinked);
+    transaction.commit();
     return;
   }
   if (command == SpatialCommand::ExportAvatar) {
@@ -4204,11 +4223,14 @@ void Document::command_locked(SpatialCommand command) {
       }, {}, {});
     } else {
       bool morph = command == SpatialCommand::RigNextMorph || command == SpatialCommand::RigPreviousMorph;
-      auto &index = morph ? state_.morph_target : state_.rig_joint;
+      const auto index = morph ? state_.morph_target : state_.rig_joint;
       auto count = morph ? d.morphs->targets.size() : d.skeleton->bones.size();
       bool next = command == SpatialCommand::RigNextJoint || command == SpatialCommand::RigNextMorph;
-      index = (index + count + (next ? 1 : count - 1)) % count;
-      if ((state_.weights.enabled && !morph)||(state_.shape_sculpt&&morph)) publish_locked(true,false);
+      const auto selected = (index + count + (next ? 1 : count - 1)) % count;
+      if (morph) {
+        state_.morph_target = selected;
+        if (state_.shape_sculpt) publish_locked(true,false);
+      } else select_rig_joint_locked(uint32_t(selected));
     }
     return;
   }

@@ -147,6 +147,7 @@ void SpatialPalette::raster(const EditorState &s) {
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
     const bool layer_switch = show_layers_tab(view);
     const bool shape_switch = show_shapes_tab(view);
+    const bool joint_switch = show_joints_tab(view);
     const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
       const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height * (vertical ? 1 : .5f)) * height_;
       const auto bx = (b.x + b.width / 2) * width_, by = (b.y + b.height * (vertical ? 0 : .5f)) * height_;
@@ -156,9 +157,10 @@ void SpatialPalette::raster(const EditorState &s) {
         rect(int(std::lerp(ax, bx, t)), int(std::lerp(ay, by, t)), 2 * unit_, 2 * unit_, color);
       }
     };
-    text((shape_switch ? 82 : (projection_switch || history_switch || layer_switch ? 160 : 270))*unit_, 61*unit_,
+    if (!joint_switch) text((shape_switch ? 82 : (projection_switch || history_switch || layer_switch ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
+         view.page == Page::Joints ? "Rig joints" :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
          shape_switch ? "Scene nodes" : "Controller trays", fg);
     if (projection_switch)
@@ -167,6 +169,7 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(layers_tab, object_nodes_page(view.page) ? "Scene nodes" : "Layers", hovered(layers_tab_hit),
            object_nodes_page(view.page) && view.object_nodes.busy);
     if (shape_switch) tile(shapes_tab, "Shape keys", hovered(shapes_tab_hit));
+    if (joint_switch) tile(joints_tab, "Joints", hovered(joints_tab_hit));
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
@@ -391,11 +394,22 @@ void SpatialPalette::raster(const EditorState &s) {
       return;
     }
     case Page::Layers:
-    case Page::Shapes: {
+    case Page::Shapes:
+    case Page::Joints: {
       const auto &nodes = view.object_nodes;
       const bool shapes = view.page == Page::Shapes;
-      for (size_t i = 0; i < nodes.count; ++i)
-        connection(object_node_parent_tile, object_node_tile(i), nodes.nodes[i].id == nodes.active ? accent : fg, true);
+      const bool joints = view.page == Page::Joints;
+      for (size_t i = 0; i < nodes.count; ++i) {
+        const auto &node = nodes.nodes[i];
+        const auto color = node.id == nodes.active ? accent : fg;
+        if (!joints || nodes.joints.scope || node.parent < 0)
+          connection(object_node_parent_tile, object_node_tile(i), color, true);
+        else {
+          const auto end = nodes.nodes.begin() + nodes.count;
+          const auto parent = std::find_if(nodes.nodes.begin(), end, [&](const auto &card) { return card.id == uint64_t(node.parent); });
+          if (parent != end) connection(object_node_tile(size_t(parent - nodes.nodes.begin())), object_node_tile(i), color);
+        }
+      }
       tile(object_node_parent_tile, nodes.material.empty() ? nodes.name : "");
       if (!nodes.material.empty()) {
         const int room = int(object_node_parent_tile.width * width_) - 10 * unit_;
@@ -403,6 +417,12 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 236*unit_, nodes.material, fg, room);
       }
       if (shapes && !nodes.count) text(320*unit_, 348*unit_, "No shape keys", fg);
+      if (joints) {
+        if (nodes.joints.parent >= 0)
+          tile(joint_parent_tile, "Parent", hovered(joint_parent), nodes.busy);
+        if (nodes.joints.has_children && nodes.joints.scope != nodes.active)
+          tile(joint_children_tile, "Children", hovered(joint_children), nodes.busy);
+      }
       for (size_t i = 0; i < nodes.count; ++i) {
         const auto &node = nodes.nodes[i];
         const auto box = object_node_tile(i);
@@ -411,7 +431,8 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(box, "", current || hovered(id) || (nodes.press && nodes.press->hit == id));
         const int center = int((box.x + box.width / 2) * width_), room = int(box.width * width_) - 10 * unit_;
         text(center, int((box.y + .045f)*height_), node.name, fg, room);
-        auto detail = (shapes ? "Weight " : "") + std::to_string(int(std::lround(100 * node.value))) + "%";
+        auto detail = joints ? (node.parent < 0 ? "Root" : "Parent " + node.parent_name)
+                             : (shapes ? "Weight " : "") + std::to_string(int(std::lround(100 * node.value))) + "%";
         if (!node.visible) detail += " / Hidden";
         if (node.locked) detail += " / Locked";
         text(center, int((box.y + .084f)*height_), detail, fg, room);
@@ -424,10 +445,12 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(object_node_control_tile(view.page, i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
       if (nodes.pages > 1) {
-        tile(projection_page_tile(false), "Previous", hovered(object_node_previous), !nodes.page);
-        tile(projection_page_tile(true), "Next", hovered(object_node_next), nodes.page + 1 == nodes.pages);
-        text(320*unit_, 599*unit_, std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
+        tile(projection_page_tile(false), "Previous", hovered(object_node_previous), !nodes.page || nodes.busy);
+        tile(projection_page_tile(true), "Next", hovered(object_node_next), nodes.page + 1 == nodes.pages || nodes.busy);
+        if (!joints || !nodes.joints.scope)
+          text(320*unit_, 599*unit_, std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
       }
+      if (joints && nodes.joints.scope) tile(joint_all_tile, "All joints", hovered(joint_all), nodes.busy);
       return;
     }
     }
@@ -1243,7 +1266,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
           ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag)) +
           ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
-          ":" + std::to_string(graph.has_shape_nodes);
+          ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes);
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
@@ -1260,10 +1283,15 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.paint) + std::to_string(nodes.busy) + std::to_string(nodes.editable) +
           std::to_string(nodes.can_activate) + ":" + std::to_string(nodes.press ? nodes.press->hit : -1) +
           ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
+      if (view.page == spatial_workspace::Page::Joints)
+        signature += ":" + std::to_string(nodes.joints.scope.has_value()) + ":" +
+            std::to_string(nodes.joints.scope.value_or(0)) + ":" + std::to_string(nodes.joints.parent) +
+            ":" + std::to_string(nodes.joints.has_children);
       for (size_t i = 0; i < nodes.count; ++i) {
         const auto &node = nodes.nodes[i];
         signature += ":" + std::to_string(node.id) + ":" + std::to_string(node.visible) + std::to_string(node.locked) +
-            ":" + std::to_string(node.value) + ":" + std::to_string(node.name.size()) + ":" + node.name;
+            ":" + std::to_string(node.value) + ":" + std::to_string(node.name.size()) + ":" + node.name +
+            ":" + std::to_string(node.parent) + ":" + node.parent_name;
       }
       for (size_t i = 0; i < nodes.control_count; ++i) {
         const auto &control = nodes.controls[i];

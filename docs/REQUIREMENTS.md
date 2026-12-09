@@ -4890,3 +4890,9 @@ Mirror controls, and tracked sculpting on the named target. Create,
 Duplicate and Capture mix use the existing document worker. Inactive and
 locked meshes remain inspectable through their object cards.
 [Shape graph evidence](validation/spatial-shape-nodes-20261209.json)
+
+Rig joint nodes expose the authored bone hierarchy, including direct parent
+and child navigation across pages. Named targets drive pose rotation and
+weight painting through the same workers as the other editors. Locked rigs can
+be inspected without retargeting the editable mesh.
+[Joint graph evidence](validation/spatial-joint-nodes-20261209.json)
