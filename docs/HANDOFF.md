@@ -257,6 +257,15 @@ and transforms. Locked and source-owned graphs remain available for
 inspection. Live headset usability remains to be tested.
 [Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json) · [Graph navigation evidence](validation/spatial-node-navigation-20261209.json)
 
+**Nodes → Add sculpt** appends a clay sphere or empty sculpt to the scene
+root or the open group's Children view. Release over the chosen starter
+to begin background creation. The new object starts beside the active
+mesh at the same sculpt resolution. **Cancel work** keeps the existing
+scene. **Save when ready** saves the accepted result in queue order.
+The tray returns to the new object's card. History records one **Add
+sculpt** entry and restores the former active object and selection on Undo.
+[Mounted sculpt creation evidence](validation/spatial-add-sculpt-20261209.json)
+
 **Select objects** lets the same graph edit the viewport selection. Press and
 release over an object or group card to toggle its membership. Group cards
 show partial selections. The root card toggles visible objects, and

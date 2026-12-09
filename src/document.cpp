@@ -679,15 +679,7 @@ uint64_t Document::add_object(bool sphere) {
   if(state_.isolate_held && state_.held_object)throw std::logic_error("Release held-object isolation before creating another object");
   finish_locked();
   Scene before = scene_;
-  Volume next(volume().voxel_size());
-  if (sphere) {
-    next.begin_stroke();
-    Brush b;
-    b.radius = .25f;
-    b.blend = 0;
-    next.stamp(b);
-    next.end_stroke();
-  }
+  auto next = sculpt_starter(sphere, volume().voxel_size(), .25f);
   CanvasTransform transform = scene_.world_transform(scene_.active().id);
   transform.position.x += .6f;
   auto id = scene_.add(sphere ? "Clay sphere" : "Empty sculpt", std::move(next),
@@ -1064,6 +1056,16 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
     close_spatial_workspace_locked();
   if (state_.workspace) {
     auto &view = *state_.workspace;
+    if (view.page == spatial_workspace::Page::AddSculpt) {
+      auto &creation = view.sculpt_creation;
+      const auto work = creation.work.lock();
+      creation.busy = state_.asset_busy && work && work == asset_work_.load();
+      if (!creation.busy && creation.source != spatial_workspace_source_locked()) {
+        creation = {};
+        view.page = spatial_workspace::Page::Nodes;
+        view.graph.notice = "Scene changed. Open Add sculpt again.";
+      }
+    }
     view.undo = transaction_ ? transaction_->history_size(false) : undo_.size();
     view.redo = transaction_ ? transaction_->history_size(true) : redo_.size();
     view.previous_edit = view.undo
@@ -1249,21 +1251,20 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   if(recovery_)try{recovery_->set_source(recovery_source_);checkpoint_locked();}catch(...){}
   authority.commit();
 }
-namespace {
-Volume starter_sculpt(bool sphere, const std::function<bool()> &cancelled = {}) {
-  Volume next(.03f);
+Volume Document::sculpt_starter(bool sphere, float voxel_size, float radius,
+                                const std::function<bool()> &cancelled) {
+  Volume next(voxel_size);
   if (!sphere) return next;
   next.begin_stroke();
   Brush b;
-  b.radius = .4f;
+  b.radius = radius;
   b.blend = 0;
   next.stamp(b, 4'000'000, cancelled);
   next.end_stroke();
   return next;
 }
-}
 void Document::seed() {
-  replace(starter_sculpt(true));
+  replace(sculpt_starter(true, .03f, .4f));
 }
 bool Document::begin_desktop() {
   std::lock_guard lock(model_mutex_);
@@ -4629,20 +4630,11 @@ void Document::command_locked(SpatialCommand command) {
   switch (command) {
   case SpatialCommand::NewSphere:
   case SpatialCommand::NewEmpty: {
-    Volume next(volume().voxel_size());
-    if (command == SpatialCommand::NewSphere) {
-      next.begin_stroke();
-      Brush b;
-      b.radius = .25f;
-      b.blend = 0;
-      next.stamp(b);
-      next.end_stroke();
-    }
+    const bool sphere = command == SpatialCommand::NewSphere;
+    auto next = sculpt_starter(sphere, volume().voxel_size(), .25f);
     auto transform = scene_.world_transform(o.id);
     transform.position.x = std::min(100.f, transform.position.x + .6f);
-    scene_.add(command == SpatialCommand::NewSphere ? "Clay sphere"
-                                                    : "Empty sculpt",
-               std::move(next), transform);
+    scene_.add(sphere ? "Clay sphere" : "Empty sculpt", std::move(next), transform);
     break;
   }
   case SpatialCommand::Duplicate: {
@@ -4784,7 +4776,8 @@ void Document::file_loop() {
           if (creating) {
             if (cancelled()) throw std::runtime_error("Project creation cancelled or document changed");
             Scene next;
-            next.active().volume = std::make_shared<Volume>(starter_sculpt(job->project == ProjectAction::Sphere, cancelled));
+            next.active().volume = std::make_shared<Volume>(
+                sculpt_starter(job->project == ProjectAction::Sphere, .03f, .4f, cancelled));
             next.validate();
             return {std::move(next)};
           }
@@ -4882,6 +4875,11 @@ void Document::file_loop() {
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::NodeActions &&
               job->work && state_.workspace->node_actions.work.lock() == job->work)
             finish_spatial_node_operation_locked(job->work->scene_edit == spatial_workspace::Edit::DeleteObject);
+          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::AddSculpt &&
+              job->work && state_.workspace->sculpt_creation.work.lock() == job->work) {
+            state_.workspace->sculpt_creation = {};
+            finish_spatial_node_operation_locked(true);
+          }
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Remesh &&
               job->work && state_.workspace->remesh.work.lock() == job->work) {
             state_.workspace->remesh.result = scene_.active().id;

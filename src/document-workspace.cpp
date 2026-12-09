@@ -1488,6 +1488,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
+       (view->page == Page::AddSculpt && !view->sculpt_creation.work.expired() &&
+        view->sculpt_creation.work.lock() == asset_work_.load()) ||
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
   const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
@@ -1620,6 +1622,15 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.selection_press) spatial_node_select_locked(frame);
+  else if (view->page == Page::AddSculpt && view->sculpt_creation.press) {
+    auto &creation = view->sculpt_creation;
+    const auto press = *creation.press;
+    if (!tracked_aim(press.pointer) || creation.source != spatial_workspace_source_locked()) creation.press.reset();
+    else if (frame.hands[press.pointer].tracked.trigger <= .25f) {
+      creation.press.reset();
+      if (view->hover[press.pointer] == press.hit) add_spatial_sculpt_locked(press.hit == sculpt_sphere_hit);
+    }
+  }
   else if (view->procedural.applying) {
     auto &tray = view->procedural;
     const auto pointer = *tray.applying;
@@ -2039,6 +2050,19 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     std::optional<VrParameter> parameter;
     bool resume_editing = false;
     switch (view->page) {
+    case Page::AddSculpt: {
+      auto &creation = view->sculpt_creation;
+      if (creation.busy) {
+        if (action == node_actions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == node_actions_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == sculpt_back_hit) {
+        creation = {};
+        view->page = Page::Nodes;
+      } else if (action == sculpt_sphere_hit || action == sculpt_empty_hit) {
+        creation.press = SculptCreation::Press{pointer_owner, action};
+      }
+      break;
+    }
     case Page::Procedural: {
       auto &tray = view->procedural;
       if (tray.busy) {

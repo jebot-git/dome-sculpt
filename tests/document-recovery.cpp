@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/source-placement.hpp"
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -487,6 +489,128 @@ void mounted_new_project(const std::filesystem::path &directory) {
         std::filesystem::last_write_time(source) == source_time && Scene::load(source).encode() == original,
         "Independent untitled Saves preserve each other and the previous painted project");
 }
+
+void mounted_add_sculpt(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto root = std::filesystem::absolute(directory) / new_recovery_id();
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path root;
+    ~Cleanup() { std::error_code error; std::filesystem::remove_all(root, error); }
+  } cleanup{root};
+  const auto project = root / "Studies.dsculpt";
+  auto initial = painted_project("Clay study");
+  const auto active = initial.active().id;
+  const auto first = initial.objects().front().id;
+  const auto group = initial.add_group("Studies", {{.2f, .1f, 0}, {}, 1.5f});
+  initial.object(first).group = initial.object(active).group = group;
+  for (int i = 0; i < 4; ++i) {
+    const auto id = initial.add("Reserve " + std::to_string(i + 1), Volume(.05f));
+    initial.object(id).group = group;
+  }
+  initial.select(active);
+  initial.save(project);
+  const auto original = initial.encode();
+  Document doc;
+  doc.open(project);
+  const std::vector<uint64_t> previous_selection{first, active};
+  doc.select_objects(previous_selection, ObjectSelection::Replace);
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto view = [&] { return state()->workspace.value(); };
+  const auto enter = [&] { hand.click(graph_control(AddSculpt)); };
+  hand.mount();
+  hand.click(tab(size_t(Page::Nodes)));
+  hand.click(graph_control(ShowParent));
+  hand.click(graph_control(ShowChildren));
+  check(view().graph.children_of == group && view().graph.can_add_sculpt,
+        "Nodes offers Add sculpt inside the current group");
+  enter();
+  check(view().page == Page::AddSculpt && view().sculpt_creation.destination == "Studies" && !state()->asset_busy,
+        "The starter prompt names the destination before it queues work");
+  hand.click(asset_tray_cancel_tile);
+  check(view().page == Page::Nodes && view().graph.children_of == group && doc.copy_scene().encode() == original,
+        "Cancel returns to the same group without editing the scene");
+  enter();
+  hand.aim(sculpt_sphere_tile); hand.trigger(1);
+  hand.aim(sculpt_empty_tile); hand.trigger(0);
+  check(view().page == Page::AddSculpt && !state()->asset_busy, "A release over another starter leaves the prompt open");
+  hand.aim(sculpt_sphere_tile); hand.trigger(1);
+  hand.frame.hands[1].tracked.valid = false;
+  hand.send();
+  hand.frame.hands[1].tracked.valid = true;
+  hand.trigger(0);
+  check(!view().sculpt_creation.press && !state()->asset_busy, "Losing pointer tracking disarms the starter");
+  hand.aim(sculpt_empty_tile); hand.trigger(1);
+  doc.object_visibility(first, false);
+  hand.trigger(0);
+  check(view().page == Page::Nodes && !state()->asset_busy && doc.copy_scene().objects().size() == initial.objects().size(),
+        "A changed document disarms the starter and returns to Nodes");
+  check(doc.undo() && doc.copy_scene().encode() == original, "Undo restores the original scoped source");
+  enter();
+  {
+    HoldFileLoad gate;
+    hand.click(sculpt_sphere_tile);
+    gate.wait_until_loading();
+    check(view().sculpt_creation.busy && state()->can_cancel_asset && state()->can_save_after_asset &&
+          doc.copy_scene().encode() == original, "The pending GPU sculpt can be canceled or saved when ready");
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "The mounted Cancel reaches the sphere worker");
+  }
+  check(doc.wait_asset() && view().page == Page::AddSculpt && doc.copy_scene().encode() == original &&
+        state()->selected_objects == previous_selection && !state()->dirty,
+        "Cancellation preserves source paint, selection and the clean project");
+  {
+    HoldFileLoad gate;
+    hand.click(sculpt_sphere_tile);
+    gate.wait_until_loading();
+    hand.click(asset_tray_save_tile);
+    check(Scene::load(project).encode() == original, "Save when ready leaves the file intact until creation is accepted");
+  }
+  check(doc.wait_asset() && doc.wait_mesh(), "The sphere worker and its preview finish");
+  wait([&] { return state()->message.starts_with("Saved "); });
+  const auto added = doc.copy_scene();
+  const auto sphere = added.active().id;
+  const auto world = added.world_transform(sphere);
+  const auto prior = initial.world_transform(active);
+  check(added.objects().size() == initial.objects().size() + 1 && added.active().name == "Clay sphere" &&
+        added.active().group == group && added.active().volume->voxel_size() == initial.active().volume->voxel_size() &&
+        !added.active().volume->encode()["samples"].empty() &&
+        std::abs(world.position.x - prior.position.x - .6f) < 1e-5f &&
+        std::abs(world.scale - prior.scale) < 1e-5f, "The sphere inherits resolution and world placement under the scoped parent");
+  check(view().page == Page::Nodes && view().graph.children_of == group && view().graph.page == 1 &&
+        view().graph.selected == NodeKey{sphere, false} && state()->selected_objects == std::vector<uint64_t>{sphere} &&
+        view().previous_edit == Edit::AddSculpt, "The accepted object opens on its Nodes page with one named edit");
+  check(Scene::load(project).encode() == added.encode() &&
+        added.object(active).painted->encode() == initial.object(active).painted->encode(),
+        "Ordered Save writes the exact accepted scene and retains the original paint");
+  hand.click(tab(size_t(Page::History)));
+  hand.click(history_node(0));
+  check(doc.copy_scene().encode() == original && state()->selected_objects == previous_selection &&
+        view().next_edit == Edit::AddSculpt, "Mounted Previous restores the exact source scene and selection");
+  hand.click(history_node(2));
+  check(doc.copy_scene().encode() == added.encode() && state()->selected_objects == std::vector<uint64_t>{sphere},
+        "Mounted Next restores the sculpt and its selection exactly");
+  doc.edit_scene("Affine sculpt placement", [sphere](Scene &draft, const auto &) {
+    auto matrix = AffineTransform{}.matrix();
+    matrix[4] = .15;
+    draft.object(sphere).affine_edit = std::make_shared<const NativeAffineEdit>(AffineTransform(matrix));
+  });
+  check(doc.wait_asset() && doc.copy_scene().has_affine_placement(sphere),
+        "An exact affine active object remains available as a placement anchor");
+  const auto affine_anchor = doc.copy_scene().world_matrix(sphere).point({});
+  hand.click(tab(size_t(Page::Nodes)));
+  hand.click(graph_control(ShowChildren));
+  enter();
+  check(view().page == Page::AddSculpt && view().sculpt_creation.parent == 0, "Add sculpt also stages creation at the scene root");
+  hand.click(sculpt_empty_tile);
+  check(doc.wait_asset() && doc.copy_scene().active().name == "Empty sculpt" && !doc.copy_scene().active().group &&
+        doc.copy_scene().active().volume->encode()["samples"].empty() && view().previous_edit == Edit::AddSculpt,
+        "The empty starter appends an editable root object");
+  const auto empty = doc.copy_scene().active().transform;
+  check(std::abs(empty.position.x - affine_anchor[0] - .6) < 1e-5 && empty.scale == 1.f,
+        "An affine anchor supplies position without skewing the new sculpt");
+}
 }
 extern "C" dome::Scene __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
     const dome::RecoveryCandidate &, dome::RecoveryOptions);
@@ -510,6 +634,10 @@ extern "C" void __wrap__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(
   __real__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(volume, brush, budget, cancelled);
 }
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "--add-sculpt") {
+    mounted_add_sculpt(argv[1]);
+    return 0;
+  }
   if (argc == 3 && std::string_view(argv[2]) == "--new-project") {
     mounted_new_project(argv[1]);
     return 0;

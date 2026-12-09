@@ -14,11 +14,11 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery, AddSculpt };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
-                  ProceduralDetail };
+                  ProceduralDetail, AddSculpt };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -96,7 +96,7 @@ struct NodeGraph {
   size_t selection_count = 0;
   bool selecting = false;
   bool affine = false;
-  bool editable = false, can_add_group = false, has_children = false;
+  bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
 };
 
@@ -435,6 +435,16 @@ struct NodeActions {
   bool available = false, confirming_delete = false, visible = true, locked = false;
 };
 
+struct SculptCreation {
+  struct Press { size_t pointer; int hit; };
+  std::array<uint64_t, 4> source{};
+  uint64_t parent = 0;
+  std::string destination;
+  std::optional<Press> press;
+  std::weak_ptr<const AssetWork> work;
+  bool busy = false;
+};
+
 inline constexpr size_t selection_page_size = 6;
 struct SelectionPress {
   std::array<uint64_t, 4> source{};
@@ -485,6 +495,7 @@ struct View {
   AvatarTray avatar;
   CreatorTray creator;
   NodeActions node_actions;
+  SculptCreation sculpt_creation;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -578,7 +589,8 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
   if (view.page == Page::RigFit || view.page == Page::Remesh || view.page == Page::Procedural) return false;
-  if (view.page == Page::Files || view.page == Page::Recovery || view.page == Page::Creator || view.page == Page::NodeActions) return false;
+  if (view.page == Page::Files || view.page == Page::Recovery || view.page == Page::Creator ||
+      view.page == Page::NodeActions || view.page == Page::AddSculpt) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
@@ -640,8 +652,8 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent, SelectObjects, ClearObjects };
-inline constexpr int graph_first_node = ClearObjects + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt };
+inline constexpr int graph_first_node = AddSculpt + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -792,6 +804,10 @@ inline constexpr int node_actions_back_hit = first_slot + int(NodeAction::Count)
                      node_actions_cancel_work_hit = node_actions_confirm_hit + 1,
                      node_actions_save_hit = node_actions_cancel_work_hit + 1,
                      workspace_key_first = object_node_save_rename + 1;
+inline constexpr int sculpt_sphere_hit = first_slot, sculpt_empty_hit = first_slot + 1,
+                     sculpt_back_hit = first_slot + 2;
+inline constexpr Tile sculpt_sphere_tile{.03f, .47f, .46f, .10f};
+inline constexpr Tile sculpt_empty_tile{.51f, .47f, .46f, .10f};
 inline constexpr Tile object_node_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .445f + float(i / 3) * .143f, .30f, .107f};
 }
@@ -815,7 +831,7 @@ inline constexpr Tile graph_control(int action) {
   if (action == ShowChildren) return {.03f, .695f, .23f, .045f};
   if (action == ShowParent) return {.74f, .695f, .23f, .045f};
   if (action == SelectObjects) return {.03f, .123f, .30f, .044f};
-  if (action == ClearObjects) return {.35f, .123f, .30f, .044f};
+  if (action == ClearObjects || action == AddSculpt) return {.35f, .123f, .30f, .044f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
@@ -843,6 +859,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::IsotropicRemesh: return "Isotropic remesh";
   case Edit::PlaneCut: return "Plane cut";
   case Edit::ProceduralDetail: return "Sculpt detail";
+  case Edit::AddSculpt: return "Add sculpt";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -883,6 +900,7 @@ inline size_t action_count(const View &view) {
   case Page::Avatar: return 0;
   case Page::Creator: return 0;
   case Page::NodeActions: return 0;
+  case Page::AddSculpt: return 0;
   case Page::Remesh: return 0;
   case Page::Procedural: return 0;
   case Page::Recovery: return 0;
@@ -1113,6 +1131,17 @@ inline int hit(const View &view, float u, float v) {
     if (creator_slider_tile.contains(u, v)) return creator_slider_hit;
     return -1;
   }
+  if (page == Page::AddSculpt) {
+    if (view.sculpt_creation.busy) {
+      if (asset_tray_cancel_tile.contains(u, v)) return node_actions_cancel_work_hit;
+      if (asset_tray_save_tile.contains(u, v)) return node_actions_save_hit;
+    } else {
+      if (sculpt_sphere_tile.contains(u, v)) return sculpt_sphere_hit;
+      if (sculpt_empty_tile.contains(u, v)) return sculpt_empty_hit;
+      if (asset_tray_cancel_tile.contains(u, v)) return sculpt_back_hit;
+    }
+    return -1;
+  }
   if (page == Page::NodeActions) {
     const auto &actions = view.node_actions;
     if (actions.busy) {
@@ -1147,6 +1176,7 @@ inline int hit(const View &view, float u, float v) {
       if ((action == ShowChildren || action == ShowParent) && !show_node_navigation(view.graph, action)) continue;
       if ((action == SelectObjects || action == ClearObjects) && view.graph.link) continue;
       if (action == ClearObjects && (!view.graph.selecting || !view.graph.selection_count)) continue;
+      if (action == AddSculpt && !view.graph.can_add_sculpt) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }

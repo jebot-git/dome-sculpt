@@ -4944,6 +4944,14 @@ Save and recovery write the accepted scene. Broader node
 types and physical usability remain open.
 [Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json)
 
+Nodes directly appends a native clay sphere or empty sculpt at the scene
+root or inside an ordinary group. The chosen destination and scene
+authority are checked on trigger release and worker publication. The
+worker supports cancellation and ordered Save. Success opens the created
+object in its graph scope and records an Add sculpt transaction with exact
+Undo and Redo for the scene and shared selection.
+[Mounted sculpt creation evidence](validation/spatial-add-sculpt-20261209.json)
+
 Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer
 selection, visibility, opacity and sculpt locks through native commands.

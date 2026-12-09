@@ -48,7 +48,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 148 if project_tray else 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
+frames = 196 if project_tray else 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
@@ -115,7 +115,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert len(copies) == 1 and destination.read_bytes() == copies[0].read_bytes()
         created = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         objects = created['objects']
-        assert len(objects) == 1 and objects[0]['volume']['samples']
+        assert len(objects) == 2 and objects[0]['volume']['samples']
+        assert objects[1]['name'] == 'Empty sculpt' and not objects[1]['volume']['samples']
+        assert objects[1]['id'] == created['active'] and abs(objects[1]['translation'][0] - .6) < 1e-5
     elif nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         assert saved['version'] == 55 and len(saved['node_layout']) == 1, saved.get('node_layout')
@@ -513,7 +515,7 @@ samples = {
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
-    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107, 134, 142),
+    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107, 134, 138, 151, 157, 162, 170, 183),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -564,6 +566,8 @@ for eye in ('0', '1'):
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
         assert images['121'][eye]['backing_pixels'] == before['backing_pixels']
         assert images['134'][eye]['hash'] != images['73'][eye]['hash']
+        assert len({images[str(f)][eye]['hash'] for f in (134, 138, 151)}) == 3
+        assert images['157'][eye]['hash'] == images['170'][eye]['hash'] != images['162'][eye]['hash']
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

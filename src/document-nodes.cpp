@@ -201,6 +201,9 @@ void Document::update_spatial_nodes_locked() {
       : groups.size() + (graph.link ? 0 : objects.size());
   graph.can_add_group = groups.size() < 128 && spatial_workspace_ready_locked() &&
                         (!scope || ordinary_path(scene_, *scope));
+  graph.can_add_sculpt = !graph.link && !graph.drag && !graph.selecting && objects.size() < 256 &&
+      spatial_workspace_ready_locked() && !(state_.isolate_held && state_.held_object) &&
+      (!scope || ordinary_path(scene_, *scope));
   graph.pages = std::max(size_t(1), (count + graph_page_size - 1) / graph_page_size);
   graph.page = std::min(graph.page, graph.pages - 1);
   const auto pick = *graph.selected;
@@ -381,14 +384,14 @@ void Document::update_spatial_node_actions_locked() {
   actions.available = std::ranges::any_of(enabled, std::identity{});
 }
 
-void Document::finish_spatial_node_operation_locked(bool deleting) {
+void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   auto &view = *state_.workspace;
   const auto &object = scene_.active();
   const NodeKey active{object.id, false};
   view.node_actions.target = active;
   if (!view.node_actions.selection.empty()) view.node_actions.selection = state_.selected_objects;
   view.graph.selected = active;
-  if (deleting) view.page = Page::Nodes;
+  if (return_to_nodes) view.page = Page::Nodes;
   if (view.graph.children_of == object.group) {
     const auto at = std::ranges::find(scene_.objects(), object.id, &SculptObject::id);
     const auto index = std::ranges::count(scene_.groups(), object.group, &SceneGroup::parent) +
@@ -398,6 +401,30 @@ void Document::finish_spatial_node_operation_locked(bool deleting) {
     view.graph.children_of.reset();
     view.graph.page = node_page(scene_, active);
   }
+}
+
+void Document::add_spatial_sculpt_locked(bool sphere) {
+  auto &creation = state_.workspace->sculpt_creation;
+  const auto parent = creation.parent;
+  if (creation.source != spatial_workspace_source_locked() || !spatial_workspace_ready_locked() ||
+      (state_.isolate_held && state_.held_object) || scene_.objects().size() >= 256 ||
+      !ordinary_path(scene_, parent)) return;
+  auto work = std::make_shared<AssetWork>();
+  work->scene_edit = Edit::AddSculpt;
+  creation.work = work;
+  queue_scene_operation_locked("Add sculpt", [parent, sphere, work](Scene &draft, const auto &cancelled) {
+    if (cancelled()) return;
+    const auto &active = draft.active();
+    // Imported affine placement supplies the anchor without skewing the new sculpt.
+    auto placement = draft.has_affine_placement(active.id)
+        ? CanvasTransform{vector(draft.world_matrix(active.id).point({})), {}, 1.f}
+        : draft.world_transform(active.id);
+    placement.position.x = std::min(100.f, placement.position.x + .6f);
+    auto volume = sculpt_starter(sphere, active.volume->voxel_size(), .25f, cancelled);
+    const auto id = draft.add(sphere ? "Clay sphere" : "Empty sculpt", std::move(volume), placement);
+    if (parent) reparent(draft, {id, false}, parent);
+    work->selection_after = std::vector<uint64_t>{id};
+  }, {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, {}, work);
 }
 
 void Document::manage_spatial_node_selection_locked(NodeAction kind) {
@@ -557,8 +584,19 @@ void Document::spatial_node_manage_locked(int action, size_t pointer) {
 }
 
 void Document::spatial_node_action_locked(int action, size_t pointer, const PanelRayHit &hit) {
-  auto &graph = state_.workspace->graph;
+  auto &view = *state_.workspace;
+  auto &graph = view.graph;
   graph.notice.clear();
+  if (action == AddSculpt) {
+    if (!graph.can_add_sculpt) return;
+    auto &creation = view.sculpt_creation;
+    creation = {};
+    creation.source = spatial_workspace_source_locked();
+    creation.parent = graph.children_of.value_or(0);
+    creation.destination = creation.parent ? scene_.group(creation.parent).name : "Scene root";
+    view.page = Page::AddSculpt;
+    return;
+  }
   if (action == SelectObjects) {
     if (graph.link || !spatial_workspace_ready_locked()) return;
     graph.selecting = !graph.selecting;

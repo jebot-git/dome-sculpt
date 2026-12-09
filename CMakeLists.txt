@@ -1656,6 +1656,9 @@ if(BUILD_TESTING)
       add_test(NAME spatial-new-project COMMAND dome-sculpt-document-recovery-test
         ${CMAKE_CURRENT_BINARY_DIR}/spatial-new-project --new-project)
       set_tests_properties(spatial-new-project PROPERTIES TIMEOUT 120)
+      add_test(NAME spatial-add-sculpt COMMAND dome-sculpt-document-recovery-test
+        ${CMAKE_CURRENT_BINARY_DIR}/spatial-add-sculpt --add-sculpt)
+      set_tests_properties(spatial-add-sculpt PROPERTIES TIMEOUT 120)
     endif()
     if(component STREQUAL "weight-edit")
       target_include_directories(dome-sculpt-weight-edit-test PRIVATE src)

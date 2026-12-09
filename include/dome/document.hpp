@@ -1039,7 +1039,10 @@ private:
   void update_spatial_nodes_locked();
   void update_spatial_node_actions_locked();
   void spatial_node_manage_locked(int action, size_t pointer);
-  void finish_spatial_node_operation_locked(bool deleting);
+  void finish_spatial_node_operation_locked(bool return_to_nodes);
+  void add_spatial_sculpt_locked(bool sphere);
+  static Volume sculpt_starter(bool sphere, float voxel_size, float radius,
+                               const std::function<bool()> &cancelled = {});
   void manage_spatial_node_selection_locked(spatial_workspace::NodeAction);
   void update_spatial_object_nodes_locked();
   void spatial_object_node_name_locked(int action, size_t pointer);

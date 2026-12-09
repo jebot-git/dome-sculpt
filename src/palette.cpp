@@ -219,7 +219,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
-         view.page == Page::Procedural || view.page == Page::Recovery ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -233,6 +233,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Recovery ? "Recovery" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
+         view.page == Page::AddSculpt ? "Add sculpt" :
          view.page == Page::NodeActions ? (!view.node_actions.selection.empty() ? "Selection actions" :
              view.node_actions.target.group ? "Group actions" : "Object actions") :
          view.page == Page::Layers ? (view.object_nodes.paint ? "Paint layers" : "Sculpt layers") :
@@ -252,9 +253,23 @@ void SpatialPalette::raster(const EditorState &s) {
            ((view.page == Page::Projection || view.page == Page::TextureSets) && i == size_t(Page::Tools)) ||
            (view.page == Page::Remesh && i == size_t(Page::Functions)) ||
            (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
-           (object_nodes_page(view.page) && i == size_t(Page::Nodes)),
+           ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
            view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     switch (view.page) {
+    case Page::AddSculpt: {
+      const auto &creation = view.sculpt_creation;
+      text(320*unit_, 196*unit_, creation.destination, fg, 580*unit_);
+      if (creation.busy) {
+        asset_progress(node_actions_cancel_work_hit, node_actions_save_hit);
+        return;
+      }
+      const auto armed = [&](int hit) { return hovered(hit) || (creation.press && creation.press->hit == hit); };
+      tile(sculpt_sphere_tile, "Clay sphere", armed(sculpt_sphere_hit));
+      tile(sculpt_empty_tile, "Empty sculpt", armed(sculpt_empty_hit));
+      tile(asset_tray_cancel_tile, "Cancel", true);
+      if (!s.error.empty()) text(320*unit_, 557*unit_, s.error, fg, 574*unit_);
+      return;
+    }
     case Page::NodeActions: {
       const auto &actions = view.node_actions;
       const bool batch = !actions.selection.empty();
@@ -832,6 +847,8 @@ void SpatialPalette::raster(const EditorState &s) {
              graph.drag.has_value());
         if (graph.selecting && graph.selection_count)
           tile(graph_control(ClearObjects), "Clear selection", hovered(first_slot + ClearObjects), graph.drag.has_value());
+        if (graph.can_add_sculpt)
+          tile(graph_control(AddSculpt), "Add sculpt", hovered(first_slot + AddSculpt));
       }
       if (view.node_actions.available)
         tile(node_actions_entry_tile, graph.selecting ? "Manage selected" : "Manage node", hovered(node_actions_entry_hit));
@@ -1969,7 +1986,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &graph = view.graph;
       signature += ":nodes:" + std::to_string(graph.page) + ":" + std::to_string(graph.pages) + ":" + graph.notice +
           ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
-          std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
+          std::to_string(graph.can_add_group) + ":" + std::to_string(graph.can_add_sculpt) + ":" +
+          std::to_string(bool(graph.link)) +
           ":" + std::to_string(int(graph.transform_mode)) + ":" + std::to_string(bool(graph.drag)) +
           ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
@@ -1986,6 +2004,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
             ":" + std::to_string(node.parent_candidate) + ":" + std::to_string(node.anchor) +
             ":" + std::to_string(int(node.membership));
       }
+    }
+    if (view.page == spatial_workspace::Page::AddSculpt) {
+      const auto &creation = view.sculpt_creation;
+      signature += ":add-sculpt:" + creation.destination + ":" + std::to_string(creation.busy) + ":" +
+          std::to_string(creation.press ? creation.press->hit : -1) + ":" + s.error;
+      if (creation.busy)
+        signature += ":" + s.message + ":" + std::to_string(s.asset_progress) + ":" +
+            std::to_string(s.can_cancel_asset) + ":" + std::to_string(s.can_save_after_asset);
     }
     if (view.page == spatial_workspace::Page::NodeActions) {
       const auto &actions = view.node_actions;
