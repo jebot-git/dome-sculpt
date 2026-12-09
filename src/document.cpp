@@ -1094,6 +1094,7 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
       update_spatial_remesh_locked();
       update_spatial_procedural_locked();
       update_spatial_files_locked();
+      update_spatial_recovery_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
       if (state_.workspace) update_spatial_node_actions_locked();
@@ -2870,7 +2871,8 @@ std::filesystem::path Document::file_destination_locked(bool export_mesh, AssetE
         state ? std::filesystem::path(state)
               : std::filesystem::path(home ? home : "/tmp") / ".local/state";
     dir /= "dome-sculpt";
-    path = dir / ("Recovery-" + std::to_string(getpid()) + ".dsculpt");
+    const auto source = recovery_source_.id.empty() ? std::to_string(getpid()) : recovery_source_.id;
+    path = dir / ("Recovery-" + source + ".dsculpt");
   }
   if (export_mesh) {
     if (creator_vrm1_export(format)) {
@@ -4877,22 +4879,39 @@ void Document::file_loop() {
       if (job->discover_recovery || job->restore_recovery) {
         if (job->discover_recovery) {
           auto found = RecoveryService::discover(job->path);
+          std::vector<std::string> names;
+          names.reserve(found.candidates.size());
+          for (const auto &candidate : found.candidates)
+            names.push_back(candidate.source.source_path.empty() ?
+                "Untitled (" + candidate.source.id.substr(0, 8) + ")" : candidate.source.source_path.string());
+          std::string errors;
+          for (const auto &error : found.errors) errors += error + "\n";
           std::lock_guard lock(model_mutex_);
-          recovery_catalog_ = std::move(found.candidates);
-          state_.recovery_candidates.clear();
-          state_.recovery_selected = 0;
-          for (auto &c : recovery_catalog_)
-            state_.recovery_candidates.push_back(c.source.source_path.empty()
-                ? "Untitled (" + c.source.id.substr(0, 8) + ")"
-                : c.source.source_path.string());
-          recovery_discovery_error_.clear();
-          for (auto &error : found.errors) recovery_discovery_error_ += error + "\n";
-          if (found.truncated) recovery_discovery_error_ += "Recovery scan limit reached";
-          state_.recovery_busy = false;
-          publish_locked();
+          if (job->generation == state_.generation) {
+            if (state_.recovery_catalog_revision == UINT64_MAX)
+              throw std::overflow_error("Recovery catalog identity exhausted");
+            Transaction transaction(*this);
+            recovery_catalog_.swap(found.candidates);
+            recovery_discovery_error_.swap(errors);
+            try {
+              state_.recovery_candidates = std::move(names);
+              ++state_.recovery_catalog_revision;
+              state_.recovery_selected = 0;
+              state_.recovery_error = recovery_discovery_error_;
+              state_.recovery_busy = false;
+              publish_locked(false, false);
+              transaction.commit();
+            } catch (...) {
+              recovery_catalog_.swap(found.candidates);
+              recovery_discovery_error_.swap(errors);
+              throw;
+            }
+          }
         } else {
+          if (job->work->cancelled.load()) throw std::runtime_error("Recovery restore cancelled");
           auto recovered = RecoveryService::load(*job->restore_recovery);
           std::lock_guard lock(model_mutex_);
+          if (job->work->cancelled.load()) throw std::runtime_error("Recovery restore cancelled");
           if (job->generation != state_.generation || job->content != content_)
             throw std::runtime_error("Document changed while recovery was loading");
           replace_locked(std::move(recovered),false,{},"Recovered as an unsaved project; save to a new path");

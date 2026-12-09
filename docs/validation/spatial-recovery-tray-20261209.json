@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "94e177eb659a6ce9704fd0b75fb64a66b64c946b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-recovery-tray",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 23,
+    "coverage": "Catalog paging and row release, Back to the same Files browser, Save current project before restore, review and Cancel, stale confirmation after a catalog refresh, worker cancellation while verifying, unavailable payload failure and retry, and two separately saved restored documents.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 23,
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-recovery.cpp", "src/document-worker-errors.cpp", "src/recovery.cpp", "tests/document-recovery.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "spatial-recovery-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "balanced_image_acquires_waits_releases_per_device": 142,
+    "coverage": "Recover a checkpoint from the second page after canceling the first review. Confirm the second review, reopen the tray on the restored project and save it to a new path. Both eyes show the workflow. The restored save matches the verified checkpoint byte for byte, and the previous project is untouched.",
+    "saved_project_sha256": "d8fd7085663b8d91985eebee9d5bb265a161153601c3c3f38db404027d2a9550"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "broad_passed": 91,
+    "broad_synthetic_openxr": 35,
+    "final_recovery_passed": 8,
+    "coverage": "The broad run covers trays, history, authoring, recovery and allocation faults. The final recovery rerun covers the refresh error display and repeatable recovery fixtures added after that sweep."
+  },
+  "remaining": ["Physical headset recovery and control reach"]
+}

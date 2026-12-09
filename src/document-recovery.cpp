@@ -52,7 +52,14 @@ void Document::refresh_recovery_locked() {
   job.content = content_;
   job.discover_recovery = true;
   Transaction transaction(*this);files_.push_back(std::move(job));
-  try{state_.recovery_busy=true;recovery_content_=0;publish_locked(false,false);transaction.commit();}
+  try {
+    state_.recovery_busy = true;
+    recovery_content_ = 0;
+    if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Recovery)
+      state_.error.clear();
+    publish_locked(false, false);
+    transaction.commit();
+  }
   catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
 }
@@ -60,7 +67,7 @@ void Document::restore_recovery(size_t index) {
   std::lock_guard lock(model_mutex_);
   restore_recovery_locked(index);
 }
-void Document::restore_recovery_locked(size_t index) {
+void Document::restore_recovery_locked(size_t index, std::shared_ptr<AssetWork> work) {
   if (!recovery_) throw std::logic_error("Recovery is not enabled");
   if (state_.dirty || action_active_locked() || control_before_ ||
       state_.asset_busy || state_.recovery_busy)
@@ -73,8 +80,18 @@ void Document::restore_recovery_locked(size_t index) {
   job.generation = state_.generation;
   job.content = content_;
   job.restore_recovery = recovery_catalog_[index];
+  if (!work) work = std::make_shared<AssetWork>();
+  job.work = work;
+  job.operation_label = "Restore recovery";
   Transaction transaction(*this);files_.push_back(std::move(job));
-  try{state_.recovery_busy=true;state_.asset_busy=true;publish_locked(false,false);transaction.commit();}
+  try {
+    asset_work_.store(std::move(work));
+    state_.recovery_busy = state_.asset_busy = true;
+    state_.error.clear();
+    state_.message = "Reading recovery checkpoint…";
+    publish_locked(false, false);
+    transaction.commit(false);
+  }
   catch(...){files_.pop_back();throw;}
   file_changed_.notify_one();
 }

@@ -72,7 +72,9 @@ bool Document::spatial_workspace_ready_locked(bool allow_import) const {
 }
 
 bool Document::owns_spatial_import_locked(const spatial_workspace::View &view) const {
-  return view.page == spatial_workspace::Page::Files && import_view_ && view.files.request == import_view_->request;
+  using spatial_workspace::Page;
+  return (view.page == Page::Files || view.page == Page::Recovery) &&
+      import_view_ && view.files.request == import_view_->request;
 }
 
 spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
@@ -1052,6 +1054,7 @@ void Document::update_spatial_files_locked() {
     tray.rebase = false;
   }
   tray.importing = state_.asset_busy;
+  tray.can_recover = bool(recovery_);
   const auto pending_export = tray.export_work.lock();
   tray.exporting = pending_export && pending_export->phase.load() != ExportWork::Phase::Finished;
   tray.can_cancel_export = pending_export && pending_export->cancellable();
@@ -1126,6 +1129,60 @@ void Document::update_spatial_files_locked() {
     tray.apply = "Open folder";
     tray.can_apply = true;
   } else tray.can_apply = current && command_enabled_locked(Command::ImportApply);
+}
+
+void Document::update_spatial_recovery_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  if (view.page != Page::Recovery) return;
+  auto &tray = view.recovery;
+  const auto source = spatial_workspace_source_locked();
+  if (tray.catalog != state_.recovery_catalog_revision) {
+    tray.catalog = state_.recovery_catalog_revision;
+    tray.page = 0;
+    tray.selected.reset();
+    tray.press.reset();
+    tray.confirmation.reset();
+  }
+  tray.busy = state_.recovery_busy;
+  tray.restoring = tray.busy && state_.asset_busy;
+  tray.can_refresh = command_enabled_locked(Command::RecoveryRefresh);
+  tray.can_save = !tray.busy && state_.dirty && command_enabled_locked(Command::Save);
+  tray.can_restore = tray.selected && *tray.selected < recovery_catalog_.size() &&
+      command_enabled_locked(Command::RecoveryRestore);
+  if (tray.confirmation && (!tray.can_restore || *tray.confirmation != source)) {
+    tray.confirmation.reset();
+    tray.press.reset();
+  }
+  if (tray.busy) {
+    tray.press.reset();
+    return;
+  }
+  tray.error = state_.error.empty() ? recovery_discovery_error_ : state_.error;
+  tray.save_path = tray.can_save ? file_destination_locked(false).string() : std::string{};
+  tray.selection.clear();
+  tray.source_path.clear();
+  const auto label = [](const RecoveryCandidate &entry) {
+    const auto &path = entry.source.source_path;
+    auto name = path.filename().string();
+    if (name.empty()) name = path.empty() ? "Untitled" : path.string();
+    return text::utf8_prefix(name, 108) + " · " + entry.source.id.substr(0, 8);
+  };
+  if (tray.selected && *tray.selected < recovery_catalog_.size()) {
+    const auto &candidate = recovery_catalog_[*tray.selected];
+    tray.selection = label(candidate);
+    tray.source_path = candidate.source.source_path.string();
+  }
+  const auto count = recovery_catalog_.size();
+  tray.pages = std::max(size_t(1), (count + asset_source_page_size - 1) / asset_source_page_size);
+  tray.page = std::min(tray.page, tray.pages - 1);
+  const auto first = tray.page * asset_source_page_size;
+  tray.count = std::min(count - first, asset_source_page_size);
+  for (size_t i = 0; i < tray.count; ++i) {
+    const auto index = first + i;
+    tray.rows[i] = {index, label(recovery_catalog_[index]), tray.selected == index, true};
+  }
 }
 
 uint64_t Document::spatial_avatar_instance_locked(const SculptObject &object) const {
@@ -1391,8 +1448,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         view->node_actions.work.lock() == asset_work_.load()) ||
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
+  const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
+      (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() ||
-      (!mounted_fit && !mounted_asset_update && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
+      (!mounted_fit && !mounted_asset_update && !mounted_recovery &&
+       !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
@@ -1714,6 +1774,26 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->recovery.press) {
+    auto &tray = view->recovery;
+    const auto press = *tray.press;
+    if (view->page != Page::Recovery || tray.busy || !tracked_aim(press.pointer) ||
+        tray.catalog != state_.recovery_catalog_revision || press.source != spatial_workspace_source_locked())
+      tray.press.reset();
+    else if (frame.hands[press.pointer].tracked.trigger <= .25f) {
+      tray.press.reset();
+      if (view->hover[press.pointer] == press.hit) {
+        if (press.hit == recovery_restore_hit && tray.can_restore) tray.confirmation = press.source;
+        else if (press.hit == recovery_confirm_hit && tray.confirmation == press.source && tray.can_restore) {
+          tray.confirmation.reset();
+          auto work = std::make_shared<AssetWork>();
+          tray.work = work;
+          restore_recovery_locked(*tray.selected, std::move(work));
+        } else if (press.hit >= recovery_first_row && size_t(press.hit - recovery_first_row) < tray.count)
+          tray.selected = tray.rows[size_t(press.hit - recovery_first_row)].object;
+      }
+    }
+  }
   else if (view->avatar.press) {
     auto &tray = view->avatar;
     const auto press = *tray.press;
@@ -1832,6 +1912,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->files = {};
     view->page = Page::Files;
     browse_import_locked({}, true);
+  } else if (action == recovery_entry_hit) {
+    view->recovery = {};
+    view->page = Page::Recovery;
+    if (command_enabled_locked(SpatialCommand::RecoveryRefresh)) refresh_recovery_locked();
   } else if (action == avatar_entry_hit) {
     const auto instance = view->avatar.instance;
     view->avatar = {};
@@ -2170,6 +2254,22 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         files.press = FilePress{spatial_workspace_source_locked(), files.request, pointer_owner, row,
                                size_t(files.rows[row].object), mode};
       }
+      break;
+    }
+    case Page::Recovery: {
+      auto &tray = view->recovery;
+      if (action == recovery_cancel_hit) {
+        const auto work = tray.work.lock();
+        if (tray.restoring && work && work == asset_work_.load() && state_.can_cancel_asset) cancel_asset_work_locked();
+        else tray.confirmation.reset();
+      } else if (action == recovery_back_hit) view->page = Page::Files;
+      else if (action == recovery_refresh_hit) command = SpatialCommand::RecoveryRefresh;
+      else if (action == recovery_save_hit) command = SpatialCommand::Save;
+      else if (action == recovery_previous_hit) --tray.page;
+      else if (action == recovery_next_hit) ++tray.page;
+      else if (action == recovery_restore_hit || action == recovery_confirm_hit || action >= recovery_first_row)
+        tray.press = RecoveryTray::Press{spatial_workspace_source_locked(), pointer_owner,
+            action >= recovery_first_row ? size_t(action - recovery_first_row) : tray.count, action};
       break;
     }
     case Page::Avatar: {

@@ -1,11 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include <algorithm>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <semaphore>
 #include <unistd.h>
 using namespace dome;
 using namespace std::chrono_literals;
 namespace {
+std::atomic_bool hold_recovery_load = false;
+std::binary_semaphore recovery_load_entered{0}, recovery_load_released{0};
+struct HoldRecoveryLoad {
+  HoldRecoveryLoad() { hold_recovery_load = true; }
+  ~HoldRecoveryLoad() {
+    hold_recovery_load = false;
+    recovery_load_released.release();
+  }
+  void wait_until_loading() {
+    if (!recovery_load_entered.try_acquire_for(10s))
+      throw std::runtime_error("Recovery worker did not reach checkpoint verification");
+  }
+};
+
 void check(bool ok, const char *message) {
   if (!ok) throw std::runtime_error(message);
   std::cout << "PASS " << message << '\n';
@@ -45,9 +61,213 @@ struct Driver {
     sector(8); sector(11); sector(10);
     check(doc.frame().state->menu_page == 8, "Joystick reaches native recovery page");
   }
+  void mount() {
+    auto &left = frame.hands[0];
+    left.tracked.valid = true;
+    left.tracked.grip.position = {-.55f, 1.4f, -.40f};
+    send();
+    left.tracked.squeeze = 1; send();
+    left.joystick = true; send();
+    left.tracked.squeeze = 0; left.joystick = false; send();
+  }
+  void aim(spatial_workspace::Tile tile) {
+    const auto panel = doc.frame().state->workspace.value().panel;
+    auto &pointer = frame.hands[1].tracked;
+    pointer.aimValid = true;
+    const float u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
+    pointer.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+  }
+  void trigger(float value) { frame.hands[1].tracked.trigger = value; send(); }
+  void click(spatial_workspace::Tile tile) { aim(tile); trigger(1); trigger(0); }
 };
+
+Scene recovery_fixture(std::string name, float radius) {
+  Scene scene;
+  Volume volume(.05f);
+  Brush brush;
+  brush.radius = radius;
+  brush.blend = 0;
+  volume.begin_stroke();
+  volume.stamp(brush);
+  volume.end_stroke();
+  volume.fill_mask(.25f);
+  scene.active().name = std::move(name);
+  scene.active().volume = std::make_shared<Volume>(volume.geometry_snapshot());
+  return scene;
+}
+
+void recovery_tray_fixtures(const std::filesystem::path &root) {
+  RecoveryService service(root);
+  for (unsigned i = 0; i < 8; ++i) {
+    const auto name = "Checkpoint " + std::to_string(i);
+    auto scene = recovery_fixture(name, .16f + .02f*i);
+    RecoverySource source{new_recovery_id(), 1, std::filesystem::path("Sculpt studies") / (name + ".dsculpt")};
+    if (!service.set_source(source) || service.enqueue({source, i+1, 1, scene.snapshot()}) != RecoveryEnqueue::Accepted ||
+        !service.flush() || !service.status().error.empty())
+      throw std::runtime_error("Unable to create recovery checkpoints");
+  }
+}
+
+void mounted_recovery(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto root = directory / new_recovery_id();
+  std::filesystem::create_directories(root);
+  struct Cleanup {
+    std::filesystem::path root;
+    ~Cleanup() {
+      std::error_code error;
+      std::filesystem::remove_all(root, error);
+    }
+  } cleanup{root};
+  const auto state_root = root / "state";
+  if (setenv("XDG_STATE_HOME", state_root.c_str(), 1)) throw std::runtime_error("Unable to isolate recovery test state");
+  const auto checkpoints = default_recovery_directory();
+  recovery_tray_fixtures(checkpoints);
+  const auto project = root / "current.dsculpt";
+  recovery_fixture("Current workspace", .42f).save(project);
+  Document doc;
+  doc.open(project);
+  doc.enable_recovery();
+  doc.edit_scene("Rename current workspace", [](Scene &scene, const auto &) { scene.active().name = "Unsaved workspace"; });
+  check(doc.wait_asset() && doc.wait_mesh(), "The current project has a real unsaved authoring edit");
+  const auto unsaved_scene = doc.copy_scene().encode();
+  Driver hand(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto tray = [&] { return state()->workspace.value().recovery; };
+  const auto open = [&](bool mount) {
+    if (mount) { hand.mount(); hand.click(tab(size_t(Page::Functions))); }
+    hand.click(function_files_tile); hand.click(files_recovery_tile);
+    wait([&] { return !state()->recovery_busy; });
+  };
+  const auto select = [&](std::string prefix) {
+    while (true) {
+      auto current = tray();
+      for (size_t i = 0; i < current.count; ++i)
+        if (current.rows[i].name.starts_with(prefix)) {
+          hand.click(asset_source_tile(i));
+          check(tray().selection.starts_with(prefix), "Press and release selects the named checkpoint");
+          return;
+        }
+      if (current.page + 1 == current.pages) throw std::runtime_error("Named checkpoint is missing");
+      hand.click(projection_page_tile(true));
+    }
+  };
+  open(true);
+  check(state()->workspace->page == Page::Recovery && tray().pages > 1 && !tray().selected,
+        "Files opens a paged recovery catalog without arming a checkpoint");
+  const auto browsing = state()->workspace->files.request;
+  hand.click(asset_tray_back_tile);
+  check(state()->workspace->page == Page::Files && state()->workspace->files.request == browsing,
+        "Back returns to the preceding Files browser request");
+  hand.click(files_recovery_tile);
+  wait([&] { return !state()->recovery_busy; });
+  hand.aim(asset_source_tile(0)); hand.trigger(1);
+  hand.aim(asset_source_tile(1)); hand.trigger(0);
+  check(!tray().selected, "Releasing over a different card clears the pending selection");
+  select("Checkpoint 1.dsculpt");
+  check(tray().can_save && tray().save_path == project.string() && !tray().can_restore,
+        "A dirty project must be saved before the restore can be reviewed");
+  hand.click(recovery_restore_tile);
+  check(!tray().confirmation && doc.copy_scene().encode() == unsaved_scene,
+        "A disabled restore leaves the unsaved current project exact");
+  hand.click(recovery_save_tile);
+  wait([&] { return !state()->dirty; });
+  check(Scene::load(project).encode() == unsaved_scene && tray().can_restore,
+        "Save current project writes the named file and enables restore review");
+  hand.click(recovery_restore_tile);
+  check(tray().confirmation && doc.copy_scene().encode() == unsaved_scene,
+        "Review presents a confirmation without replacing the current project");
+  hand.click(asset_tray_cancel_tile);
+  check(!tray().confirmation && doc.copy_scene().encode() == unsaved_scene,
+        "Cancel returns to the selected checkpoint without a restore");
+  hand.click(recovery_restore_tile);
+  hand.aim(recovery_confirm_tile); hand.trigger(1);
+  doc.refresh_recovery();
+  wait([&] { return !state()->recovery_busy; });
+  hand.trigger(0);
+  check(!tray().confirmation && !tray().selected && doc.copy_scene().encode() == unsaved_scene,
+        "A catalog refresh invalidates the displayed confirmation and its held trigger");
+  select("Checkpoint 1.dsculpt");
+  hand.click(recovery_restore_tile);
+  {
+    HoldRecoveryLoad gate;
+    hand.click(recovery_confirm_tile);
+    gate.wait_until_loading();
+    check(tray().restoring && state()->can_cancel_asset && doc.copy_scene().encode() == unsaved_scene,
+          "Reading the checkpoint stays mounted with cancellation and preserves current authority");
+    hand.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "Cancel reaches the exact recovery worker");
+  }
+  check(doc.wait_asset() && !tray().restoring && doc.copy_scene().encode() == unsaved_scene,
+        "Worker cancellation returns to the selected checkpoint without a partial restore");
+  const auto named_candidate = RecoveryService::discover(checkpoints);
+  const auto entry = std::ranges::find_if(named_candidate.candidates, [](const auto &candidate) {
+    return candidate.source.source_path.filename() == "Checkpoint 1.dsculpt";
+  });
+  check(entry != named_candidate.candidates.end(), "The selected checkpoint has a durable payload");
+  auto payload = checkpoints / entry->metadata;
+  payload.replace_extension(".dsculpt");
+  auto parked = payload; parked += ".parked";
+  std::filesystem::rename(payload, parked);
+  hand.click(recovery_restore_tile); hand.click(recovery_confirm_tile);
+  check(doc.wait_asset() && !tray().error.empty() && doc.copy_scene().encode() == unsaved_scene,
+        "An unavailable payload fails verification and leaves the current project mounted and exact");
+  std::filesystem::rename(parked, payload);
+  hand.click(recovery_refresh_tile);
+  wait([&] { return !state()->recovery_busy; });
+  check(tray().error.empty() && !tray().selected, "Refresh clears a retryable load error and requires a fresh selection");
+  select("Checkpoint 1.dsculpt");
+  hand.click(recovery_restore_tile); hand.click(recovery_confirm_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && state()->dirty &&
+        state()->project_path.empty() && !state()->can_undo && doc.copy_scene().active().name == "Checkpoint 1",
+        "A verified restore replaces authority with an editable unsaved copy");
+  const auto save_copy = [&] {
+    hand.mount(); hand.click(tab(size_t(Page::Functions))); hand.click(slot(2));
+    wait([&] { return !state()->dirty; });
+  };
+  save_copy();
+  open(false); select("Checkpoint 2.dsculpt");
+  hand.click(recovery_restore_tile); hand.click(recovery_confirm_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && doc.copy_scene().active().name == "Checkpoint 2",
+        "The same mounted workflow can restore a second checkpoint");
+  save_copy();
+  std::vector<std::string> saved;
+  for (const auto &file : std::filesystem::directory_iterator(state_root / "dome-sculpt"))
+    if (file.path().filename().string().starts_with("Recovery-") && file.path().extension() == ".dsculpt")
+      saved.push_back(Scene::load(file.path()).active().name);
+  std::ranges::sort(saved);
+  check(saved == std::vector<std::string>{"Checkpoint 1", "Checkpoint 2"} &&
+        Scene::load(project).encode() == unsaved_scene,
+        "Quick Save keeps both restored copies and the previously named project intact");
+}
+}
+extern "C" dome::Scene __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
+    const dome::RecoveryCandidate &, dome::RecoveryOptions);
+extern "C" dome::Scene __wrap__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(
+    const dome::RecoveryCandidate &candidate, dome::RecoveryOptions options) {
+  if (hold_recovery_load.exchange(false)) {
+    recovery_load_entered.release();
+    if (!recovery_load_released.try_acquire_for(20s)) throw std::runtime_error("Recovery test gate timed out");
+  }
+  return __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(candidate, std::move(options));
 }
 int main(int argc, char **argv) try {
+  if (argc == 3 && std::string_view(argv[2]) == "--mounted") {
+    mounted_recovery(argv[1]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--tray-fixtures") {
+    recovery_tray_fixtures(argv[2]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--tray-source") {
+    recovery_fixture("Current workspace", .42f).save(argv[2]);
+    return 0;
+  }
+  if (argc == 3 && std::string_view(argv[1]) == "--inspect") {
+    std::cout << Scene::load(argv[2]).encode().dump() << '\n';
+    return 0;
+  }
   if (argc == 3 && std::string(argv[1]) == "--ui-fixtures") {
     RecoveryService service(argv[2]);
     for (const char *name : {"Project", "Project / two"}) {

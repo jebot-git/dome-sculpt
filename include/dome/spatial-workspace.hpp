@@ -14,7 +14,7 @@
 namespace dome { struct AssetWork; struct ExportWork; }
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
@@ -353,7 +353,7 @@ struct FilesTray {
   Page back = Page::Functions;
   uint64_t request = 0;
   size_t page = 0, pages = 1, count = 0, format = 0;
-  bool available = false, scanning = false, importing = false, rebase = false;
+  bool available = false, scanning = false, importing = false, rebase = false, can_recover = false;
   bool exporting = false, can_cancel_export = false, can_apply = false;
   std::string folder, selection, destination, status, error, apply;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
@@ -361,6 +361,23 @@ struct FilesTray {
   std::optional<FilePress> press;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
+};
+
+struct RecoveryTray {
+  struct Press {
+    std::array<uint64_t, 4> source;
+    size_t pointer, row;
+    int hit;
+  };
+  uint64_t catalog = 0;
+  size_t page = 0, pages = 1, count = 0;
+  std::array<AssetSourceRow, asset_source_page_size> rows{};
+  std::optional<size_t> selected;
+  std::optional<Press> press;
+  std::optional<std::array<uint64_t, 4>> confirmation;
+  std::string selection, source_path, save_path, error;
+  bool busy = false, restoring = false, can_refresh = false, can_restore = false, can_save = false;
+  std::weak_ptr<const AssetWork> work;
 };
 
 struct AvatarPress {
@@ -459,6 +476,7 @@ struct View {
   RemeshTray remesh;
   ProceduralTray procedural;
   FilesTray files;
+  RecoveryTray recovery;
   AvatarTray avatar;
   CreatorTray creator;
   NodeActions node_actions;
@@ -555,7 +573,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
   if (view.page == Page::RigFit || view.page == Page::Remesh || view.page == Page::Procedural) return false;
-  if (view.page == Page::Files || view.page == Page::Creator || view.page == Page::NodeActions) return false;
+  if (view.page == Page::Files || view.page == Page::Recovery || view.page == Page::Creator || view.page == Page::NodeActions) return false;
   if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
@@ -568,7 +586,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
                      remesh_entry_hit = node_actions_entry_hit + 1, cut_entry_hit = remesh_entry_hit + 1,
-                     procedural_entry_hit = cut_entry_hit + 1, first_slot = procedural_entry_hit + 1;
+                     procedural_entry_hit = cut_entry_hit + 1, recovery_entry_hit = procedural_entry_hit + 1,
+                     first_slot = recovery_entry_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -715,6 +734,7 @@ inline constexpr int remesh_back_hit = first_slot, remesh_decrease_hit = remesh_
                      remesh_result_again_hit = remesh_result_nodes_hit + 1,
                      remesh_first_mode = remesh_result_again_hit + 1;
 inline constexpr Tile function_files_tile{.67f, .919f, .30f, .065f};
+inline constexpr Tile files_recovery_tile{.03f, .03f, .20f, .09f};
 inline constexpr Tile files_import_tile{.26f, .03f, .17f, .09f};
 inline constexpr Tile files_export_tile{.45f, .03f, .17f, .09f};
 inline constexpr Tile files_back_tile{.64f, .03f, .16f, .09f};
@@ -723,6 +743,15 @@ inline constexpr int files_import_hit = first_slot + 8, files_export_hit = files
                      files_previous_hit = files_apply_hit + 1, files_next_hit = files_previous_hit + 1,
                      files_cancel_work_hit = files_next_hit + 1, files_save_hit = files_cancel_work_hit + 1,
                      files_first_row = files_save_hit + 1;
+inline constexpr Tile recovery_refresh_tile{.03f, .737f, .29f, .093f};
+inline constexpr Tile recovery_save_tile{.35f, .737f, .30f, .093f};
+inline constexpr Tile recovery_restore_tile{.68f, .737f, .29f, .093f};
+inline constexpr Tile recovery_confirm_tile = asset_tray_save_tile;
+inline constexpr int recovery_back_hit = first_slot, recovery_refresh_hit = recovery_back_hit + 1,
+                     recovery_save_hit = recovery_refresh_hit + 1, recovery_restore_hit = recovery_save_hit + 1,
+                     recovery_cancel_hit = recovery_restore_hit + 1, recovery_confirm_hit = recovery_cancel_hit + 1,
+                     recovery_previous_hit = recovery_confirm_hit + 1, recovery_next_hit = recovery_previous_hit + 1,
+                     recovery_first_row = recovery_next_hit + 1;
 inline constexpr int avatar_back_hit = first_slot + 8, avatar_previous_hit = avatar_back_hit + 1,
                      avatar_next_hit = avatar_previous_hit + 1, avatar_copy_hit = avatar_next_hit + 1,
                      avatar_first_row = avatar_copy_hit + 1;
@@ -846,6 +875,7 @@ inline size_t action_count(const View &view) {
   case Page::NodeActions: return 0;
   case Page::Remesh: return 0;
   case Page::Procedural: return 0;
+  case Page::Recovery: return 0;
   }
   return 0;
 }
@@ -993,6 +1023,7 @@ inline int hit(const View &view, float u, float v) {
       if (asset_tray_save_tile.contains(u, v)) return files_save_hit;
       return -1;
     }
+    if (files.can_recover && files_recovery_tile.contains(u, v)) return recovery_entry_hit;
     if (files_back_tile.contains(u, v)) return files_back_hit;
     if (files_import_tile.contains(u, v)) return files_import_hit;
     if (files_export_tile.contains(u, v)) return files_export_hit;
@@ -1003,6 +1034,25 @@ inline int hit(const View &view, float u, float v) {
       if (files.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
     if (files.page && projection_page_tile(false).contains(u, v)) return files_previous_hit;
     if (files.page + 1 < files.pages && projection_page_tile(true).contains(u, v)) return files_next_hit;
+    return -1;
+  }
+  if (page == Page::Recovery) {
+    const auto &tray = view.recovery;
+    if (tray.busy)
+      return tray.restoring && asset_tray_cancel_tile.contains(u, v) ? recovery_cancel_hit : -1;
+    if (tray.confirmation) {
+      if (asset_tray_cancel_tile.contains(u, v)) return recovery_cancel_hit;
+      if (tray.can_restore && recovery_confirm_tile.contains(u, v)) return recovery_confirm_hit;
+      return -1;
+    }
+    if (asset_tray_back_tile.contains(u, v)) return recovery_back_hit;
+    if (tray.can_refresh && recovery_refresh_tile.contains(u, v)) return recovery_refresh_hit;
+    if (tray.can_save && recovery_save_tile.contains(u, v)) return recovery_save_hit;
+    if (tray.can_restore && recovery_restore_tile.contains(u, v)) return recovery_restore_hit;
+    for (size_t i = 0; i < tray.count; ++i)
+      if (asset_source_tile(i).contains(u, v)) return recovery_first_row + int(i);
+    if (tray.page && projection_page_tile(false).contains(u, v)) return recovery_previous_hit;
+    if (tray.page + 1 < tray.pages && projection_page_tile(true).contains(u, v)) return recovery_next_hit;
     return -1;
   }
   if (page == Page::Avatar) {

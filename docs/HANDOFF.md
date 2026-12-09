@@ -183,6 +183,16 @@ commits the chosen format. Eligibility follows the active scene. The tray
 also offers native Save, ordered Save behind an import, and cancellation of
 its own export. [Files tray evidence](validation/spatial-files-tray-20261209.json)
 
+**Functions → Files → Recovery** pages through verified checkpoints. Press
+and release over a card, then choose **Review restore** to confirm the copy.
+The tray offers **Save current project** if it has unsaved edits. A catalog
+refresh clears the prior selection and confirmation. A restore can be
+canceled during verification before it replaces the document. Successful
+restores open as untitled projects. Reopen **Functions** and choose
+**Save project** to keep the restored copy under its own name in the user
+state directory.
+[Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json)
+
 **Nodes → Avatar** opens the selected source avatar or creator group.
 The mesh cards keep edits scoped to the owning avatar instance. Choose an
 editable part to open its metadata, first-person and look-at, expressions,

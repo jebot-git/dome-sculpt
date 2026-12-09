@@ -213,11 +213,12 @@ void SpatialPalette::raster(const EditorState &s) {
       if (!s.error.empty() || (ran_job && !s.message.empty()))
         text(320*unit_, 437*unit_, s.error.empty() ? s.message : s.error, fg, 574*unit_);
     };
-    if (!joint_switch) text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
+    if (!joint_switch && (view.page != Page::Files || !view.files.can_recover || view.files.importing))
+      text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : shape_switch ? 82 :
          (projection_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
-         view.page == Page::Procedural ? 160 : 270))*unit_, 61*unit_,
+         view.page == Page::Procedural || view.page == Page::Recovery ? 160 : 270))*unit_, 61*unit_,
          view.page == Page::Projection ? "Image projection" :
          view.page == Page::TextureSets ? "Texture sets" : view.page == Page::Shapes ? "Shape keys" :
          view.page == Page::Joints ? "Rig joints" :
@@ -228,6 +229,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Remesh ? "Remesh" :
          view.page == Page::Procedural ? "Sculpt detail" :
          view.page == Page::Files ? "Files" :
+         view.page == Page::Recovery ? "Recovery" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Creator ? "Create avatar" :
          view.page == Page::NodeActions ? (!view.node_actions.selection.empty() ? "Selection actions" :
@@ -501,6 +503,7 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       const bool exporting = files.mode == FileMode::Export;
+      if (files.can_recover) tile(files_recovery_tile, "Recovery", hovered(recovery_entry_hit));
       tile(files_import_tile, "Import", !exporting || hovered(files_import_hit));
       tile(files_export_tile, "Export", exporting || hovered(files_export_hit));
       tile(files_back_tile, "Back", hovered(files_back_hit));
@@ -520,6 +523,36 @@ void SpatialPalette::raster(const EditorState &s) {
         if (files.export_work.owner_before(empty_job) || empty_job.owner_before(files.export_work))
           text(320*unit_, 437*unit_, files.status, fg, 574*unit_);
       } else asset_notice(files.work);
+      return;
+    }
+    case Page::Recovery: {
+      const auto &tray = view.recovery;
+      if (tray.busy) {
+        text(320*unit_, 284*unit_, tray.restoring ? s.message : "Scanning recovery checkpoints…", fg, 574*unit_);
+        if (tray.restoring)
+          tile(asset_tray_cancel_tile, "Cancel restore", hovered(recovery_cancel_hit), !s.can_cancel_asset);
+        return;
+      }
+      tile(asset_tray_back_tile, "Files", hovered(recovery_back_hit), tray.confirmation.has_value());
+      if (tray.confirmation) {
+        text(320*unit_, 227*unit_, "Restore this checkpoint as an untitled project?", fg, 574*unit_);
+        text(320*unit_, 298*unit_, tray.selection, fg, 574*unit_);
+        if (!tray.source_path.empty()) text(320*unit_, 341*unit_, tray.source_path, fg, 574*unit_);
+        tile(asset_tray_cancel_tile, "Cancel", true);
+        tile(recovery_confirm_tile, "Restore copy",
+             hovered(recovery_confirm_hit) || (tray.press && tray.press->hit == recovery_confirm_hit));
+        return;
+      }
+      text(320*unit_, 213*unit_, tray.selected && !tray.source_path.empty() ? tray.source_path :
+           tray.selected ? tray.selection : tray.count ? "Choose a checkpoint" : "No recovery checkpoints found", fg, 574*unit_);
+      if (tray.can_save)
+        text(320*unit_, 254*unit_, "Save first to " + tray.save_path, fg, 574*unit_);
+      asset_sources(tray, recovery_first_row, recovery_previous_hit, recovery_next_hit);
+      if (!tray.error.empty()) text(320*unit_, 437*unit_, tray.error, fg, 574*unit_);
+      tile(recovery_refresh_tile, "Refresh", hovered(recovery_refresh_hit), !tray.can_refresh);
+      tile(recovery_save_tile, "Save current project", hovered(recovery_save_hit), !tray.can_save);
+      tile(recovery_restore_tile, "Review restore",
+           hovered(recovery_restore_hit) || (tray.press && tray.press->hit == recovery_restore_hit), !tray.can_restore);
       return;
     }
     case Page::Avatar: {
@@ -1839,6 +1872,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":files:" + files.folder + ":" + files.selection + ":" + files.destination + ":" +
           files.error + ":" + files.status + ":" + files.apply + ":" +
           std::to_string(int(files.mode)) + std::to_string(files.scanning) + std::to_string(files.importing) +
+          std::to_string(files.can_recover) +
           std::to_string(files.can_apply) + ":" + std::to_string(files.page) + ":" + std::to_string(files.pages) +
           ":" + std::to_string(files.press ? int(files.press->row) : -1) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
@@ -1848,6 +1882,16 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);
       }
       for (const auto &control : files.controls) signature += ":" + control.label + std::to_string(control.enabled);
+    }
+    if (view.page == spatial_workspace::Page::Recovery) {
+      const auto &tray = view.recovery;
+      signature += ":recovery:" + std::to_string(tray.catalog) + ":" + std::to_string(tray.page) + ":" +
+          std::to_string(tray.press ? tray.press->hit : -1) + ":" + tray.selection + ":" + tray.source_path + ":" +
+          tray.save_path + ":" + tray.error + ":" + std::to_string(tray.busy) + std::to_string(tray.restoring) +
+          std::to_string(tray.can_refresh) + std::to_string(tray.can_restore) + std::to_string(tray.can_save) +
+          std::to_string(tray.confirmation.has_value()) + std::to_string(s.can_cancel_asset);
+      for (size_t i = 0; i < tray.count; ++i)
+        signature += ":" + tray.rows[i].name + ":" + std::to_string(tray.rows[i].selected);
     }
     if (view.page == spatial_workspace::Page::Nodes)
       signature += view.avatar.available ? ":avatar-available" : ":avatar-unavailable";

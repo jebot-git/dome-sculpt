@@ -35,6 +35,7 @@ bake_tray = mode == 'bake-tray'
 remesh_tray = mode == 'remesh-tray'
 cut_tray = mode == 'cut-tray'
 detail_tray = mode == 'detail-tray'
+recovery_tray = mode == 'recovery-tray'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
@@ -46,7 +47,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray else 72 if (
+frames = 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
@@ -73,6 +74,13 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
     elif cut_tray:
         subprocess.run([sys.argv[6], '--ui-fixture', str(project)], env=env, check=True)
+    elif recovery_tray:
+        subprocess.run([str(helper), '--tray-source', str(project)], env=env, check=True)
+        recovery_state = config / 'state' / 'dome-sculpt'
+        checkpoints = recovery_state / 'recovery'
+        subprocess.run([str(helper), '--tray-fixtures', str(checkpoints)], env=env, check=True)
+        trusted = next(p.with_suffix('.dsculpt') for p in checkpoints.glob('*.recovery')
+                       if Path(json.loads(p.read_bytes())['source_path']).name == 'Checkpoint 1.dsculpt').read_bytes()
     else:
         subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
@@ -85,9 +93,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
-    assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
-    assert project.read_bytes() == destination.read_bytes(), 'Tray Save and shutdown Save must agree'
-    if nodes:
+    if not recovery_tray:
+        assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
+        assert project.read_bytes() == destination.read_bytes(), 'Tray Save and shutdown Save must agree'
+    if recovery_tray:
+        copies = list(recovery_state.glob('Recovery-*.dsculpt'))
+        assert len(copies) == 1, 'Restored project must receive a new file from the Save tile'
+        assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
+        assert destination.read_bytes() == copies[0].read_bytes() == trusted, 'The reviewed checkpoint must restore exactly'
+    elif nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         assert saved['version'] == 55 and len(saved['node_layout']) == 1, saved.get('node_layout')
         is_group, key, position = saved['node_layout'][0]
@@ -483,6 +497,7 @@ samples = {
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 60, 67, 71),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
+    'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -523,6 +538,9 @@ for eye in ('0', '1'):
     elif detail_tray:
         frames_to_compare = (6, 13, 18, 23, 38, 75, 81, 85)
         assert state['workspace_images']['34'][eye] == before, 'The tray waits for a neutral hand sample'
+    elif recovery_tray:
+        frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 73)
+        assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

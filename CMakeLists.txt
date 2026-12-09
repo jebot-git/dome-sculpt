@@ -1642,6 +1642,13 @@ if(BUILD_TESTING)
     if(component STREQUAL "authored-bind")
       target_include_directories(dome-sculpt-${component}-test PRIVATE src)
     endif()
+    if(component STREQUAL "document-recovery")
+      target_link_options(dome-sculpt-document-recovery-test PRIVATE
+        "-Wl,--wrap=_ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE")
+      add_test(NAME spatial-recovery-tray COMMAND dome-sculpt-document-recovery-test
+        ${CMAKE_CURRENT_BINARY_DIR}/spatial-recovery-tray --mounted)
+      set_tests_properties(spatial-recovery-tray PROPERTIES TIMEOUT 120)
+    endif()
     if(component STREQUAL "weight-edit")
       target_include_directories(dome-sculpt-weight-edit-test PRIVATE src)
       target_compile_options(dome-sculpt-weight-edit-test PRIVATE -ffp-contract=off)
@@ -2679,6 +2686,11 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-procedural-document-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-detail-tray-xr detail-tray)
   set_tests_properties(spatial-detail-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-recovery-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-document-recovery-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-recovery-tray-xr recovery-tray)
+  set_tests_properties(spatial-recovery-tray-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

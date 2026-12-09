@@ -4872,6 +4872,12 @@ original sculpt intact, ordered Save follows the accepted result, and the
 layer graph exposes the generated layer for ordinary edits.
 [Mounted sculpt detail evidence](validation/spatial-detail-tray-20261209.json)
 
+The mounted Files tray opens the verified recovery catalog with paging,
+selection, a separate confirmation, cancellation before publication, and
+Save for the current project. Refresh invalidates any held confirmation.
+Restores open as untitled projects with distinct quick-save paths.
+[Mounted recovery evidence](validation/spatial-recovery-tray-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

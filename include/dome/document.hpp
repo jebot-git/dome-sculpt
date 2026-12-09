@@ -131,6 +131,7 @@ struct EditorState {
   std::string recovery_error;
   std::vector<std::string> recovery_candidates;
   bool recovery_busy = false;
+  uint64_t recovery_catalog_revision = 0;
   size_t recovery_selected = 0;
   std::string font_file;
   int font_pixels = 16;
@@ -637,7 +638,7 @@ private:
   void replace_locked(Scene, bool clean, std::filesystem::path = {}, std::string message = {});
   void checkpoint_locked();
   void refresh_recovery_locked();
-  void restore_recovery_locked(size_t);
+  void restore_recovery_locked(size_t, std::shared_ptr<AssetWork> = {});
   std::optional<Scene> control_before_;
   PaintSettings control_settings_;
   WeightToolSettings control_weights_;
@@ -1062,6 +1063,7 @@ private:
   VrControlState remesh_control_locked(VrParameter) const;
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
+  void update_spatial_recovery_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();
   void update_spatial_creator_locked();
