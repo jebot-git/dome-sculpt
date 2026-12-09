@@ -3,9 +3,10 @@
 As of 2026-12-09, controller-mounted tool, function and selection trays and
 spatial node editing and history navigation are the immediate implementation
 priorities. Integrate both and exercise them in native and synthetic OpenXR
-tests before the next live headset tests. Use those live tests to assess
-representative controller workflows and usability. All other production
-requirements remain in scope.
+tests on a GPU Release candidate before the next live headset test. The next
+live test starts with valid stereo and controller tracking, then exercises the
+mounted workflow in [the XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+All other production requirements remain in scope.
 
 ## Required GPU acceleration — 2026-11-27
 

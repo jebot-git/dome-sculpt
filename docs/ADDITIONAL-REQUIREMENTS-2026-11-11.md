@@ -24,10 +24,19 @@ source/generation rejection, ordered saves and crash recovery. Node/tray focus
 must prevent unintended scene strokes and handle tracking/reference/focus loss.
 Respect DomeD universal-menu, bitmap appearance and standard keybinding rules.
 
-Acceptance needs actual native/controller interaction, persistence/history
-correctness and physical-headset usability evidence for representative editing
-and history workflows. A flat desktop node graph, static diagram, controller
-tray alone, or accepted earlier selection UI does not complete this requirement.
+Before a live test, qualify a GPU Release candidate with the native command
+tests and the hardware-rendered synthetic OpenXR workflows. Cover opening the
+trays, moving from Selection to Nodes, changing a node, undoing and redoing
+through History, and saving and reopening the accepted project. Include a
+cancelled gesture and a tracking-loss case that leave the scene exact.
+
+For live acceptance, first verify valid stereo submission and the headset and
+controller tracking needed for the workflow. Mount the tray on each controller
+and check tray position, text readability and reach. On a test project, switch
+tools, select multiple objects, open the active node, and move or reparent it.
+Inspect the active and saved History states, then undo, redo, save and reopen
+the project. Verify that dismissing a tray or cancelling a node edit leaves the
+scene as it was before the gesture.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal

@@ -13,14 +13,18 @@ Update this current summary at milestones rather than prepending more history.
 ## Immediate milestone — controller trays and spatial nodes
 
 The immediate priority is the controller-mounted workflow from project setup
-through selection, spatial node editing, History, and Save. Finish integrating
-it and validate it in native and synthetic OpenXR before the next live headset
-test. The broader Arc Release sweep passed all 108 selected
-checks, including 36 synthetic OpenXR cases, after serial retries of the
-remesh and Plane Cut Save tests. Both Intel GPUs saved byte-identical
-projects for the retopology and weight-paint workflows. Physical headset
-usability remains to be verified.
-[Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
+through selection, spatial node editing, History and Save. Qualify this
+workflow on the GPU Release candidate before the next live headset test. The
+[XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md) cover both
+controllers, graph edits, cancellation and save/reopen.
+
+The current oneAPI Release passed 92 selected checks on Arc A770 across the
+initial run and the rerun after fixing the synthetic remesh timing. These
+include 46 hardware-rendered synthetic OpenXR cases. Both remesh routes now
+wait for the rendered result controls with a limit based on elapsed time. The
+project workflow and remesh saved byte-identical projects on Arc A770 and UHD
+770. Physical stereo, controller reach and readability remain to be verified.
+[Current Release evidence](validation/tray-node-release-preflight-20261209.json)
 
 A continuous OpenXR test opens a painted project, uses Nodes and History,
 and saves it from Nodes. It then creates a clay starter, adds an object, and

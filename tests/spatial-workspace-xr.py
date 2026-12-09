@@ -108,8 +108,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
+    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership else frames
     with application_log.open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh or cut_tray or layer_detail or material_membership else frames), '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frame_limit), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -585,8 +586,8 @@ if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
-    'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'cut_tray_wait_frames', 'layer_detail_wait_frames',
-    'material_membership_wait_frames'))
+    'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
+    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -596,7 +597,7 @@ assert state['acquires'] == state['image_waits'] == state['releases'] == 2 * sta
 if node_remesh:
     assert state['node_remesh_result_ready'] and state['node_remesh_save_ready']
 elif remesh_tray:
-    assert state['remesh_tray_ordered_save_ready']
+    assert state['remesh_tray_result_ready'] and state['remesh_tray_ordered_save_ready']
 elif cut_tray:
     assert all(state[f'cut_tray_{step}_ready'] for step in ('source', 'preview', 'result', 'save'))
 elif layer_detail:

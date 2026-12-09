@@ -1629,7 +1629,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  if ((retopo_tools_fixture() || node_remesh_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
+  if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
        material_membership_fixture() || mounted_projection_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
@@ -1651,6 +1651,11 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     }
     if (node_remesh_fixture() && frame == 62 && tray_label_visible(.267f, .145f))
       report["node_remesh_result_ready"] = true;
+    // The Functions route reveals Scene nodes and Save project after Apply.
+    // Wait with the trigger released before aiming at the result's Save tile.
+    if (remesh_tray_fixture() && !node_remesh_fixture() && frame == 57 &&
+        tray_label_visible(.26f, .40f) && tray_label_visible(.26f, .55f))
+      report["remesh_tray_result_ready"] = true;
     if (layer_detail_fixture() && frame == 60 && tray_label_visible(.12f, .34f))
       report["layer_detail_result_ready"] = true;
     if (material_membership_fixture() && frame == 40 && tray_label_visible(.12f, .339f))
@@ -2150,7 +2155,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   const bool uv_complete = getenv("DOME_XR_FIXTURE_UV") && frame >= 45;
   const bool retopo_complete = getenv("DOME_XR_FIXTURE_RETOPO_EXIT_AFTER_RESUME") &&
       !retopo_mode().empty() && retopo_stage() >= 72;
-  const bool workspace_complete = ((retopo_tools_fixture() || node_remesh_fixture() || cut_tray_fixture() ||
+  const bool workspace_complete = ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
                                     layer_detail_fixture()) && frame >= 84) ||
                                   (material_membership_fixture() && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
@@ -2294,7 +2299,9 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_scene_sliders = getenv("DOME_XR_FIXTURE_SCENE") && frame == 21 && !scene_sliders_seen;
   const bool wait_retopo_tray = retopo_tools_fixture() && retopo_tray_ready != frame &&
       std::ranges::any_of(retopo_tray_gates, [](const auto &gate) { return frame == gate.step; });
-  const bool wait_node_remesh = node_remesh_fixture() && frame == 62 && !report.value("node_remesh_result_ready", false);
+  const bool node_remesh = node_remesh_fixture();
+  const bool wait_remesh_tray = remesh_tray_fixture() && frame == (node_remesh ? 62 : 57) &&
+      !report.value(node_remesh ? "node_remesh_result_ready" : "remesh_tray_result_ready", false);
   const bool wait_layer_detail = layer_detail_fixture() && frame == 60 && !report.value("layer_detail_result_ready", false);
   const bool wait_material_membership = material_membership_fixture() && frame == 40 &&
       !report.value("material_membership_result_ready", false);
@@ -2319,16 +2326,24 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
-  } else if (wait_retopo_tray || wait_node_remesh || wait_cut_tray || wait_layer_detail || wait_material_membership ||
-             wait_mounted_projection) {
+  } else if (wait_remesh_tray) {
+    // The edit runs on a worker. Bound the wait by time so render throughput
+    // does not change how long the worker has to publish the result.
+    static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(70);
+    count(node_remesh ? "node_remesh_wait_frames" : "remesh_tray_wait_frames");
+    if (std::chrono::steady_clock::now() >= deadline) {
+      report["remesh_tray_gate_exhausted"] = true;
+      save();
+      return XR_ERROR_RUNTIME_FAILURE;
+    }
+  } else if (wait_retopo_tray || wait_cut_tray || wait_layer_detail ||
+             wait_material_membership || wait_mounted_projection) {
     count(wait_mounted_projection ? "mounted_projection_wait_frames" :
           wait_material_membership ? "material_membership_wait_frames" :
-          wait_layer_detail ? "layer_detail_wait_frames" : wait_cut_tray ? "cut_tray_wait_frames" :
-          wait_node_remesh ? "node_remesh_wait_frames" : "retopo_tray_wait_frames");
+          wait_layer_detail ? "layer_detail_wait_frames" : wait_cut_tray ? "cut_tray_wait_frames" : "retopo_tray_wait_frames");
     report[wait_mounted_projection ? "mounted_projection_waiting_for" :
            wait_material_membership ? "material_membership_waiting_for" :
-           wait_layer_detail ? "layer_detail_waiting_for" : wait_cut_tray ? "cut_tray_waiting_for" :
-           wait_node_remesh ? "node_remesh_waiting_for" : "retopo_tray_waiting_for"] = frame;
+           wait_layer_detail ? "layer_detail_waiting_for" : wait_cut_tray ? "cut_tray_waiting_for" : "retopo_tray_waiting_for"] = frame;
     if (++retopo_tray_wait >= 480) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
