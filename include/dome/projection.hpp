@@ -43,10 +43,7 @@ struct ProjectionOptions {
 // Pure bounded parameter validation; no image decode, geometry/BVH or callbacks.
 void validate_projection_parameters(const ProjectionCamera &, const ProjectionOptions &);
 struct ProjectionRay { Vec3 origin, direction; float distance = 0; };
-struct ProjectedPaint {
-  PaintSettings settings;
-  float opacity = 0; // Multiplies brush pressure/strength/flow exactly once.
-};
+using ProjectedPaint = PaintSample;
 // Construct on an asset worker: owns immutable image/pose and shared target
 // visibility BVH. Build once per projection, not once per brush stamp. All
 // geometry and positions/normals sampled by the painter must use the same frame.
@@ -61,6 +58,12 @@ public:
                   ProjectionOptions = {});
   std::optional<ProjectedPaint> sample(Vec3 position, Vec3 normal,
                                       const PaintSettings &) const;
+  // Create on the paint worker. The filter keeps the uploaded image for the
+  // stroke, including camera changes for held-object contact. The caller
+  // evaluates visibility after the filter when resolving painted candidates.
+  using StrokeFilter = std::function<void(const PaintProjection &, std::span<const PaintSamplePoint>,
+                                          std::span<std::optional<ProjectedPaint>>)>;
+  StrokeFilter stroke_filter(const PaintSettings &) const;
   // Cheap immutable pose/settings changes reuse image pixels and an existing
   // visibility BVH. Enabling visibility without a cached BVH needs a new worker
   // construction with geometry; these methods never construct a BVH or read files.
@@ -70,6 +73,8 @@ public:
   ProjectionRay camera_ray(Vec3 position) const;
 private:
   struct Impl;
+  friend class PaintedMesh;
+  bool visible(Vec3 position) const;
   explicit PaintProjection(std::shared_ptr<const Impl>);
   std::shared_ptr<const Impl> impl_;
 };

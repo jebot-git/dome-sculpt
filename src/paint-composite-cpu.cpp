@@ -23,7 +23,7 @@ public:
   }
 private:
   void dispatch(std::span<const Coordinate> pending, std::span<uint32_t> result) override {
-    if (format_ == Output::LinearAssociatedRgba) {
+    if (format_ == Output::LinearAssociatedRgba || projection(format_)) {
       const auto image=mapped_source_image(source_,source_.image->rgba.data(),srgb_,format_,Transform::SourceAffine);
       for(size_t i=0;i<pending.size();++i)
         sample_mapped_source(image,pending[i],paint_compute::quantization(),result.data(),i);

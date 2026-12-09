@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/projection.hpp"
 #include "dome/scene.hpp"
+#include "dome/source-maps.hpp"
+#include "source-uv-sampler.hpp"
 #include <atomic>
 #include <fstream>
 #include <iostream>
@@ -19,8 +21,146 @@ Mesh seams(){Mesh m;m.positions={{-1,-1,0},{0,-1,0},{0,1,0},{-1,1,0},{0,-1,0},{1
 ProjectionCamera camera(){ProjectionCamera c;c.pose.position={0,0,2};c.width=c.height=2;return c;}
 Brush brush(){Brush b;b.from={-.2f,0,0};b.to={.2f,0,0};b.normal={0,0,1};b.radius=.5f;return b;}
 struct Temp{std::filesystem::path path;Temp(){std::string p=(std::filesystem::temp_directory_path()/"dome-projection-XXXXXX").string();std::vector<char> n(p.begin(),p.end());n.push_back(0);auto *v=mkdtemp(n.data());if(!v)throw std::runtime_error("Cannot create fixture directory");path=v;}~Temp(){std::error_code ec;std::filesystem::remove_all(path,ec);}};
+using detail::SourceUvSampler;
+size_t projection_uploads=0,projection_batches=0,fail_batch=0;
+class TrackedProjectionSampler final : public SourceUvSampler {
+  std::unique_ptr<SourceUvSampler> sampler_;
+public:
+  TrackedProjectionSampler(std::unique_ptr<SourceUvSampler> sampler,size_t capacity,Output output,size_t pixels)
+      :SourceUvSampler(capacity,output,pixels),sampler_(std::move(sampler)){}
+private:
+  void dispatch(std::span<const Coordinate> coordinates,std::span<uint32_t> result) override {
+    if(++projection_batches==fail_batch)throw std::runtime_error("Injected projection device failure");
+    sampler_->read(coordinates,result);
+  }
+  void rewrite_texels(size_t,const TexelAffine &,std::span<uint32_t>) override {
+    throw std::logic_error("The projection fixture only reads the image");
+  }
+};
+
+void device_filter(){
+  Image pixels{13,9,std::vector<uint8_t>(13*9*4)};
+  for(size_t i=0;i<pixels.rgba.size();++i)
+    pixels.rgba[i]=uint8_t((37*i+17*i/4+251)%256);
+  for(size_t i=3;i<pixels.rgba.size();i+=44)pixels.rgba[i]=0;
+  const auto rgba=std::make_shared<const Image>(std::move(pixels));
+  auto c=camera();
+  std::vector<PaintSamplePoint> points(paint_sample_batch_size);
+  for(size_t i=0;i<points.size();++i){
+    const auto x=float(i%64)/63.f,y=float(i/64)/63.f;
+    points[i]={{2.1f*x-1.05f,2.1f*y-1.05f,i%67==0?3.f:0.f},{0,0,i%31==0?-1.f:1.f}};
+  }
+  // Exact clamp-edge coordinates and the half-texel interior of a nonsquare image.
+  points[0]={{-1,1,0},{0,0,1}};
+  points[1]={{1,-1,0},{0,0,1}};
+  std::vector<std::optional<ProjectedPaint>> actual(points.size());
+  size_t checks=0,inside=0;
+  for(const auto channel:{PaintChannel::Color,PaintChannel::Emission,PaintChannel::Roughness,PaintChannel::Metallic,PaintChannel::Mask}){
+    PaintSettings brush;
+    brush.channel=channel;
+    for(unsigned mode=0;mode<4;++mode){
+      ProjectionOptions options;
+      options.visibility=false;
+      options.tint=true;
+      options.opacity=.73f;
+      options.alpha=mode%2?ProjectionAlpha::ChannelValue:ProjectionAlpha::Coverage;
+      options.usage=mode>=2?ProjectionUsage::Stencil:ProjectionUsage::Color;
+      options.color_space=mode==3?ProjectionColorSpace::SRGB:
+                          mode==2?ProjectionColorSpace::Linear:ProjectionColorSpace::Automatic;
+      options.scalar=mode==2?ProjectionScalar::Alpha:ProjectionScalar::Luminance;
+      auto projection=PaintProjection::from_shared_image(rgba,c,{},options);
+      const auto input=projection_uploads,batches=projection_batches;
+      const auto filter=projection.stroke_filter(brush);
+      auto perspective=c;
+      perspective.mode=ProjectionMode::Perspective;
+      perspective.pose.position={.13f,-.2f,1.5f};
+      options.uv_transform={-.94f,.03f,.02f,.96f,.96f,-.01f};
+      for(const auto &view:{projection,projection.with_camera(perspective,options)}){
+        filter(view,points,actual);
+        for(size_t i=0;i<points.size();++i){
+          const auto &p=points[i];
+          const auto expected=view.sample(p.position,p.normal,brush);
+          if(expected.has_value()!=actual[i].has_value())
+            throw std::runtime_error("Projection device mask differs at sample "+std::to_string(i));
+          if(expected){
+            const auto &a=actual[i]->settings,&e=expected->settings;
+            if(actual[i]->opacity!=expected->opacity||a.color!=e.color||a.emission!=e.emission||
+               a.roughness!=e.roughness||a.metallic!=e.metallic||a.mask!=e.mask)
+              throw std::runtime_error("Projection device values differ at sample "+std::to_string(i));
+            ++inside;
+          }
+          ++checks;
+        }
+      }
+      check(projection_uploads==input+1&&projection_batches==batches+2,
+            "One image upload supplies two candidate batches across an immutable camera change");
+    }
+  }
+  check(inside>100000&&inside<checks,"Scalar reference and device agree exactly for both valid and clipped samples");
+  std::cout<<checks<<" exact projection samples ("<<inside<<" inside)\n";
+
+  auto front=quad(),back=quad();
+  for(auto &p:front.positions){p.x=.18f*p.x+.7f;p.y*=.18f;}
+  for(auto &p:back.positions){p.x*=.18f;p.y*=.18f;}
+  append(front,back);
+  PaintSurfaceOptions authored;
+  authored.policy=PaintUvPolicy::SourceAuthored;
+  auto original_maps=std::make_shared<PaintSourceMaps>();
+  original_maps->color.image=std::make_shared<const Image>(image({20,40,60,255}));
+  const auto mesh=PaintedMesh::from_maps(std::move(front),original_maps,128,authored);
+  auto &overlap=*mesh;
+  check(overlap.surface_diagnostics().additional_candidates>=16000,"Both UV candidates survive the authored raster");
+  auto contact=brush();
+  contact.from=contact.to={.65f,0,0};
+  contact.radius=1;
+  ProjectionOptions options;
+  options.visibility=false;
+  auto narrow=c;
+  narrow.width=narrow.height=.4f;
+  PaintProjection rear(image({255,0,0,255}),narrow,{},options);
+  PaintSettings brush_settings;
+  Material material;
+  auto plain=overlap.composite(material)->color.rgba;
+  overlap.begin_stroke();
+  fail_batch=projection_batches+3;
+  check(rejects([&]{overlap.stamp_projection(contact,brush_settings,rear);})&&projection_batches==fail_batch&&
+       overlap.composite(material)->color.rgba==plain&&!overlap.pending_changes(),
+       "A failed later device batch rolls back the complete stamp without host substitution");
+  fail_batch=0;
+  overlap.stamp_projection(contact,brush_settings,rear);
+  check(overlap.end_stroke()&&overlap.pixel(overlap.active_layer(),64,64).data[9]>40,
+        "A closer off-image face leaves the linked UV candidate eligible for projected paint");
+  check(overlap.undo()&&overlap.composite(material)->color.rgba==plain,
+        "One Undo restores the original sparse tiles after linked device sampling");
+}
 } // namespace
-int main()try{
+std::unique_ptr<SourceUvSampler> real_projection_sampler(const PaintSourceTexture &,bool,SourceUvSampler::Output,
+    size_t,SourceUvSampler::Transform)
+    asm("__real__ZN4dome6detail24upload_source_uv_samplerERKNS_18PaintSourceTextureEbNS0_15SourceUvSampler6OutputEmNS4_9TransformE");
+std::unique_ptr<SourceUvSampler> wrap_projection_sampler(const PaintSourceTexture &,bool,SourceUvSampler::Output,
+    size_t,SourceUvSampler::Transform)
+    asm("__wrap__ZN4dome6detail24upload_source_uv_samplerERKNS_18PaintSourceTextureEbNS0_15SourceUvSampler6OutputEmNS4_9TransformE");
+std::unique_ptr<SourceUvSampler> wrap_projection_sampler(const PaintSourceTexture &source,bool srgb,
+    SourceUvSampler::Output output,size_t capacity,SourceUvSampler::Transform transform){
+  auto sampler=real_projection_sampler(source,srgb,output,capacity,transform);
+  if(!SourceUvSampler::projection(output))return sampler;
+  ++projection_uploads;
+  return std::make_unique<TrackedProjectionSampler>(std::move(sampler),capacity,output,source.image->rgba.size()/4);
+}
+int main(int argc,char **argv)try{
+  if(argc==2&&std::string_view(argv[1])=="--device-filter"){device_filter();return 0;}
+  if(argc==2&&std::string_view(argv[1])=="--missing-projection-device"){
+    ProjectionOptions options;options.visibility=false;
+    PaintProjection projector(image({255,0,0,255}),camera(),{},options);
+    PaintSettings brush;
+    const std::array points{PaintSamplePoint{{0,0,0},{0,0,1}}};
+    std::array<std::optional<ProjectedPaint>,1> result;
+    check(projector.sample(points[0].position,points[0].normal,brush).has_value(),"The missing-device fixture has a valid projected point");
+    const auto filter=projector.stroke_filter(brush);
+    check(rejects([&]{filter(projector,points,result);})&&!result[0]&&projection_uploads==0,
+          "A CPU-only device selector cannot run the production projection filter");
+    return 0;
+  }
   auto surface=quad();PaintSettings settings;settings.color={1,1,1,1};
   Image rgba{2,2,{255,0,0,255,0,255,0,128,0,0,255,0,255,255,255,64}};
   auto png=rgba.png();auto decoded=decode_projection_png(png);

@@ -1611,13 +1611,111 @@ void PaintedMesh::stamp_sampled(const Brush &b,const PaintSettings &settings,con
   const uint64_t source_working=source_sampling_prepared()?SourcePaintAccess::working_bytes(*this):0;
   bool changed = false;
   size_t candidate_checks=0;
+  uint64_t projected_checks=0;
+  struct Choice {
+    float distance=INFINITY;
+    uint32_t face=UINT32_MAX;
+    PaintSample sample;
+  };
+  struct Candidate {
+    size_t cell;
+    uint32_t face;
+    float distance;
+  };
+  struct Linked {
+    size_t cell;
+    uint32_t next;
+  };
+  constexpr auto tile_cells=PaintTile::size*PaintTile::size;
+  constexpr auto tiles_per_batch=paint_sample_batch_size/tile_cells;
+  std::vector<Choice> choices(sampler.filter?tiles_per_batch*tile_cells:0);
+  std::vector<Linked> linked;
+  std::vector<Candidate> pending;
+  std::vector<PaintSamplePoint> points;
+  std::vector<std::optional<PaintSample>> samples;
+  const auto consider=[&](const SurfaceMap::Texel &candidate,const Choice &choice)
+      ->std::optional<std::pair<PaintSamplePoint,float>>{
+    if(!candidate.covered())return {};
+    if((candidate_checks&255)==0)stop();
+    if(++candidate_checks>surface_->options.max_candidate_checks)throw std::length_error("Paint candidate work budget exceeded");
+    if(texture_set_domain_&&!texture_set_domain_->contains(candidate.face))return {};
+    const auto evaluated=evaluation?evaluation->sample(candidate):
+        std::pair{surface_->rest_position(candidate),Vec3{}};
+    const auto position=evaluated.first;
+    const float u=axis2>1e-20f?std::clamp(dot(position-b.from,axis)/axis2,0.f,1.f):0;
+    const float distance=length(position-(b.from+axis*u));
+    if(distance>=radius||distance>choice.distance+1e-7f||
+       (std::abs(distance-choice.distance)<=1e-7f&&candidate.face>=choice.face))return {};
+    const auto normal=evaluation?evaluated.second:
+        (settings.front_only||sampler.filter)?surface_->rest_normal(candidate):Vec3{};
+    if(settings.front_only&&dot(normal,n)<=.05f)return {};
+    return std::pair{PaintSamplePoint{position,normal},distance};
+  };
+  const auto enqueue=[&](size_t cell,const SurfaceMap::Texel &texel){
+    const auto candidate=consider(texel,choices[cell]);
+    if(!candidate)return false;
+    if(++projected_checks>sampler.max_samples)throw std::length_error("Projection stamp sample budget exceeded");
+    pending.push_back({cell,texel.face,candidate->second});
+    points.push_back(candidate->first);
+    return true;
+  };
+  const auto filter_pending=[&]{
+    if(points.empty())return;
+    stop();
+    samples.resize(points.size());
+    sampler.filter(points,samples);
+    stop();
+    for(size_t i=0;i<samples.size();++i){
+      const auto &sample=samples[i];
+      if(sample&&sample->opacity>0&&(!sampler.visible||sampler.visible(points[i].position))){
+        const auto &hit=pending[i];
+        choices[hit.cell]={hit.distance,hit.face,*sample};
+      }
+    }
+    points.clear();
+    pending.clear();
+  };
+  const auto intersects=[&](size_t tile){
+    const auto &bounds=evaluation?evaluation->bounds[tile]:surface_->tiles[tile];
+    return bounds.hi.x>=lo.x&&bounds.hi.y>=lo.y&&bounds.hi.z>=lo.z&&
+           bounds.lo.x<=hi.x&&bounds.lo.y<=hi.y&&bounds.lo.z<=hi.z;
+  };
+  size_t batch_size=0,batch_cursor=0;
   try {
     for (size_t tile = 0; tile < l.tiles.size(); ++tile) {
       stop();
-      auto bounds = evaluation?evaluation->bounds[tile]:surface_->tiles[tile];
-      if (bounds.hi.x < lo.x || bounds.hi.y < lo.y || bounds.hi.z < lo.z ||
-          bounds.lo.x > hi.x || bounds.lo.y > hi.y || bounds.lo.z > hi.z)
-        continue;
+      if(!intersects(tile))continue;
+      if(sampler.filter&&batch_cursor==batch_size){
+        batch_cursor=batch_size=0;
+        std::ranges::fill(choices,Choice{});
+        for(size_t index=tile;index<l.tiles.size()&&batch_size<tiles_per_batch;++index){
+          if(!intersects(index))continue;
+          const auto start=batch_size++*tile_cells;
+          const auto tx=uint32_t(index%surface_->columns)*32,ty=uint32_t(index/surface_->columns)*32;
+          for(uint32_t y=0;y<32;++y)for(uint32_t x=0;x<32;++x){
+            const auto cell=start+y*32+x;
+            const auto texel=size_t(ty+y)*resolution()+tx+x;
+            enqueue(cell,surface_->texels[texel]);
+            const auto found=surface_->linked.find(uint32_t(texel));
+            if(found!=surface_->linked.end())linked.push_back({cell,found->second.first});
+          }
+        }
+        filter_pending();
+        // A linked UV candidate can use the current distance only after its
+        // predecessor passed projection and visibility. Resolve one candidate
+        // per texel in each batch, keeping the original face order and budget.
+        while(!linked.empty()){
+          for(auto &cursor:linked)
+            while(cursor.next!=UINT32_MAX){
+              const auto &candidate=surface_->extra[cursor.next];
+              cursor.next=candidate.next;
+              if(enqueue(cursor.cell,candidate.texel))break;
+            }
+          filter_pending();
+          std::erase_if(linked,[](const Linked &cursor){return cursor.next==UINT32_MAX;});
+        }
+      }
+      const auto choice_start=sampler.filter?batch_cursor++*tile_cells:0;
       auto copy = l.tiles[tile] ? std::make_shared<PaintTile>(*l.tiles[tile])
                                 : std::make_shared<PaintTile>();
       std::shared_ptr<PaintColorTile> color_copy;
@@ -1629,39 +1727,26 @@ void PaintedMesh::stamp_sampled(const Brush &b,const PaintSettings &settings,con
                ty = uint32_t(tile / surface_->columns) * 32;
       for (uint32_t y = 0; y < 32; ++y)
         for (uint32_t x = 0; x < 32; ++x) {
-          size_t index=size_t(ty+y)*resolution()+tx+x;
-          const auto &t=surface_->texels[index];
-          float distance=INFINITY,projection_opacity=1;
-          uint32_t selected_face=UINT32_MAX;auto selected=settings;
-          auto consider=[&](const SurfaceMap::Texel &candidate){
-            if(!candidate.covered())return;
-            if((candidate_checks&255)==0)stop();
-            if(++candidate_checks>surface_->options.max_candidate_checks)throw std::length_error("Paint candidate work budget exceeded");
-            if(texture_set_domain_&&!texture_set_domain_->contains(candidate.face))return;
-            const auto evaluated=evaluation?evaluation->sample(candidate):
-                std::pair{surface_->rest_position(candidate),Vec3{}};
-            const auto position=evaluated.first;
-            float u=axis2>1e-20f?std::clamp(dot(position-b.from,axis)/axis2,0.f,1.f):0;
-            float d=length(position-(b.from+axis*u));
-            if(d>=radius||d>distance+1e-7f||(std::abs(d-distance)<=1e-7f&&candidate.face>=selected_face))return;
-            const auto normal=evaluation?evaluated.second:
-                (settings.front_only||sampler)?surface_->rest_normal(candidate):Vec3{};
-            if(settings.front_only&&dot(normal,n)<=.05f)return;
-            auto value=settings;float opacity=1;
-            if(sampler){auto sample=sampler(position,normal);if(!sample)return;value=sample->settings;opacity=sample->opacity;}
-            if(opacity<=0)return;
-            distance=d;selected_face=candidate.face;selected=value;projection_opacity=opacity;
-          };
-          consider(t);
-          if(!surface_->linked.empty()){
-            auto found=surface_->linked.find(uint32_t(index));
-            if(found!=surface_->linked.end())for(auto at=found->second.first;at!=UINT32_MAX;at=surface_->extra[at].next)
-              consider(surface_->extra[at].texel);
+          Choice choice;
+          if(sampler.filter)choice=choices[choice_start+y*32+x];
+          else {
+            const auto index=size_t(ty+y)*resolution()+tx+x;
+            const auto select=[&](const SurfaceMap::Texel &texel){
+              if(const auto candidate=consider(texel,choice))choice={candidate->second,texel.face,{settings,1}};
+            };
+            select(surface_->texels[index]);
+            if(!surface_->linked.empty()){
+              const auto found=surface_->linked.find(uint32_t(index));
+              if(found!=surface_->linked.end())for(auto at=found->second.first;at!=UINT32_MAX;at=surface_->extra[at].next)
+                select(surface_->extra[at].texel);
+            }
           }
-          if(selected_face==UINT32_MAX)continue;
+          if(choice.face==UINT32_MAX)continue;
+          const auto distance=choice.distance;
+          const auto &selected=choice.sample.settings;
           float edge = 1 - distance * distance / (radius * radius),
                 alpha = std::clamp(edge * edge * b.pressure * b.strength *
-                                       settings.flow * projection_opacity,
+                                       settings.flow * choice.sample.opacity,
                                    0.f, 1.f);
           if (!alpha) continue;
           auto &p = copy->pixels[y * 32 + x];

@@ -1661,6 +1661,17 @@ if(BUILD_TESTING)
     if(component STREQUAL "authored-bind")
       target_include_directories(dome-sculpt-${component}-test PRIVATE src)
     endif()
+    if(component STREQUAL "projection")
+      target_include_directories(dome-sculpt-projection-test PRIVATE src)
+      target_link_options(dome-sculpt-projection-test PRIVATE
+        "-Wl,--wrap=_ZN4dome6detail24upload_source_uv_samplerERKNS_18PaintSourceTextureEbNS0_15SourceUvSampler6OutputEmNS4_9TransformE")
+      add_test(NAME projection-device-filter COMMAND dome-sculpt-projection-test --device-filter)
+      set_tests_properties(projection-device-filter PROPERTIES TIMEOUT 120)
+      if(DOME_COMPUTE_BACKEND STREQUAL "ONEAPI")
+        add_test(NAME projection-missing-device COMMAND dome-sculpt-projection-test --missing-projection-device)
+        set_tests_properties(projection-missing-device PROPERTIES ENVIRONMENT "ONEAPI_DEVICE_SELECTOR=opencl:cpu" TIMEOUT 30)
+      endif()
+    endif()
     if(component STREQUAL "document-recovery")
       target_link_options(dome-sculpt-document-recovery-test PRIVATE
         "-Wl,--wrap=_ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE"

@@ -257,6 +257,12 @@ the panel, losing tracking or closing the tray cancels a held stroke.
 Save stay in reach, and **Done painting** returns to the image controls.
 [Projection tray evidence](validation/projection-tray-20261209.json) · [Mounted paint evidence](validation/spatial-projection-paint-20261209.json)
 
+Projection and stencil strokes filter the decoded image on the selected
+compute backend. A stroke uploads the source once and reuses it as the
+projector moves. The paint worker retains world-space visibility, linked
+UV ordering and exact sparse-layer rollback if a device batch fails.
+[Projection device evidence](validation/projection-device-filter-20261209.json)
+
 **Tools → Texture sets** lists named material fields and their resolutions.
 Choose a field by pressing and releasing over its card. With **Pick faces**
 active, point past the panel at the mesh and use the trigger to toggle a

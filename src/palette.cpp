@@ -327,16 +327,19 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     if (view.functions_work) {
       const bool applying_uvs = s.uv && s.uv->committing;
-      const auto status = s.message.empty() ? (view.draft.kind == Draft::Retopology ? "Applying retopology" :
+      const bool finishing_paint = s.native_pending && !s.asset_busy;
+      const auto status = finishing_paint ? "Finishing projected paint" : !s.message.empty() ? s.message :
+          view.draft.kind == Draft::Retopology ? "Applying retopology" :
           view.draft.kind == Draft::Polygon ? "Applying polygons" :
-          applying_uvs ? "Transferring UV paint" : "Painting skin weights") : s.message;
+          applying_uvs ? "Transferring UV paint" : "Painting skin weights";
       text(320*unit_, 211*unit_, status, fg, 574*unit_);
-      if (!applying_uvs) {
+      if (!applying_uvs && !finishing_paint) {
         rect(95*unit_, 236*unit_, 450*unit_, 10*unit_, button_background);
         rect(95*unit_, 236*unit_, int(450*unit_*std::clamp(s.asset_progress, 0.f, 1.f)), 10*unit_, accent);
       }
-      tile(slot(2), "Save when ready", hovered(functions_save_work_hit), !s.can_save_after_asset);
-      tile(slot(3), "Cancel work", hovered(functions_cancel_work_hit), !s.can_cancel_asset);
+      tile(slot(2), "Save when ready", hovered(functions_save_work_hit), !s.can_save_after_asset && !finishing_paint);
+      if (!finishing_paint)
+        tile(slot(3), "Cancel work", hovered(functions_cancel_work_hit), !s.can_cancel_asset);
       return;
     }
     switch (view.page) {

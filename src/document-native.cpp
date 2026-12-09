@@ -268,10 +268,12 @@ void Document::native_loop(){
       }else o.volume->begin_stroke();
       std::shared_ptr<const MaterialSurfaceQuery> scene_query;
       std::optional<PaintProjection> world_projector;
+      PaintProjection::StrokeFilter projection_filter;
       if(session->projection){
         auto options=session->projection->settings.image;options.visibility=false;options.cancelled=cancelled;
         world_projector=PaintProjection::from_shared_image(session->projection->image->pixels,
             session->projection->settings.camera,Mesh{},std::move(options));
+        projection_filter=world_projector->stroke_filter(session->paint);
         if(!evaluation||!query)throw std::logic_error("Projection requires evaluated native geometry");
         if(session->projection->settings.image.visibility&&session->projection->settings.occlusion==ProjectionOcclusion::VisibleScene){
           const auto &scene=*session->original_preview;
@@ -314,24 +316,24 @@ void Document::native_loop(){
           auto projector=world_projector->with_camera(camera);
           const auto &settings=session->projection->settings;
           const float target_epsilon=settings.image.visibility_epsilon/world_from_reference.scale;
-          uint64_t samples=0;
-          paint_target->stamp_sampled(brush,session->paint,[&](Vec3 p,Vec3 n)->std::optional<PaintedMesh::PaintSample>{
-            if(++samples>projector.max_samples_per_stamp())throw std::length_error("Projection stamp sample budget exceeded");
-            auto projected=projector.sample(p,n,session->paint);if(!projected)return {};
-            if(settings.image.visibility){
+          paint_target->stamp_sampled(brush,session->paint,{
+            [&](auto points,auto result){projection_filter(projector,points,result);},
+            [&](Vec3 p){
+              if(!settings.image.visibility)return true;
               const auto ray=projector.camera_ray(p);
               auto hit=query->raycast(ray.origin,ray.direction,ray.distance+target_epsilon,sample->material_time);
               // Transparent target texels remain paintable. Only a nearer,
               // material-visible target face can occlude this candidate.
-              if(hit&&hit->distance+target_epsilon<ray.distance)return {};
+              if(hit&&hit->distance+target_epsilon<ray.distance)return false;
               if(scene_query){
                 const auto world=point(world_from_reference,p);const auto scene_ray=world_projector->camera_ray(world);
                 auto occluder=scene_query->raycast_excluding_target(scene_ray.origin,scene_ray.direction,
                     scene_ray.distance+settings.image.visibility_epsilon,sample->material_time,session->projection_excluded);
-                if(occluder&&occluder->surface.distance+settings.image.visibility_epsilon<scene_ray.distance)return {};
+                if(occluder&&occluder->surface.distance+settings.image.visibility_epsilon<scene_ray.distance)return false;
               }
-            }
-            return PaintedMesh::PaintSample{projected->settings,projected->opacity};
+              return true;
+            },
+            projector.max_samples_per_stamp()
           },cancelled,evaluation.get());
         };
         if(sample->space==NativeStrokeSpace::EvaluatedWorldBrush){

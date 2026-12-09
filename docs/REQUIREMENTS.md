@@ -5032,6 +5032,12 @@ the native paint worker. The tray exposes ordered Save and exact document
 Undo and Redo for the accepted paint.
 [Projection workflow](IMAGE-PROJECTION.md) · [Mounted paint evidence](validation/spatial-projection-paint-20261209.json)
 
+Projection image filtering uses the selected device for color, scalar
+paint and stencil coverage. One decoded image upload serves the gesture.
+The host retains material visibility checks and the authoritative sparse
+layer merge. Device failure rejects the edit without substituting a
+host filter. [Projection device evidence](validation/projection-device-filter-20261209.json)
+
 The texture-set tray offers direct paged field selection, native
 material-visible face picking alongside the mounted controls, and field
 creation and assignment. Selection captures the stable field ID and its

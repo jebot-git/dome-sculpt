@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-09",
+  "baseline": "9975ac1458d812dd11ac4e69116dd4a0419207ba",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "4e823f5ea95eab589ef58318bee6571b2d39c21bdec9131e5279ac42a836b5ef",
+  "device_filter": {
+    "test": "projection-device-filter",
+    "devices": ["Intel Arc A770 (Level Zero device 0)", "Intel UHD 770 (Level Zero device 1)"],
+    "samples_compared_per_device": 163840,
+    "valid_samples_per_device": 123160,
+    "value_and_presence_mismatches": 0,
+    "level_zero_sampler_launches_per_device": 46,
+    "coverage": "Five paint channels, straight and alpha-associated filtering, automatic and explicit sRGB and linear interpretations, stencil scalar coverage, clipping, transparent fringe, a nonsquare image and two projector poses. One upload serves both poses. Linked overlapping UVs accept the eligible rear sample when the nearer sample misses the image. An injected third-batch failure restores the original sparse tiles, and a successful retry and Undo preserve history and paint.",
+    "missing_device": "With ONEAPI_DEVICE_SELECTOR=opencl:cpu the known-valid sample is rejected at production sampler admission without falling back to the scalar implementation.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 25,
+      "instrumented_sources": ["tests/projection.cpp", "src/projection.cpp", "src/paint.cpp"],
+      "driver_leak_suppression": "Four process-exit allocations totaling 56036 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "projection-mounted-paint-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "checks_per_device": 13,
+    "arc_a770": {"frames_ended": 94, "stereo_submissions": 81, "balanced_swapchain_cycles": 162},
+    "uhd_770": {"frames_ended": 94, "stereo_submissions": 81, "balanced_swapchain_cycles": 162},
+    "project_sha256_on_both_devices_and_baseline": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+    "coverage": "Both eyes show exact cancellation at the controller tray and actual paint changing on Undo and Redo. Mounted Save, shutdown Save and the preceding Release archive agree byte for byte.",
+    "reopened_functions": {
+      "test": "projection-tray-openxr",
+      "checks_per_device": 10,
+      "frames_ended_per_device": 84,
+      "stereo_submissions_per_device": 71,
+      "balanced_swapchain_cycles_per_device": 142,
+      "coverage": "The original close-to-paint route reopens the controller tray and saves the same accepted archive. The native controller test holds the paint worker during reopen and verifies Functions admits the deferred Save while the stroke is still pending.",
+      "native_checks_per_device_configuration": 30,
+      "scoped_host_sanitizers": {
+        "device": "Intel UHD 770",
+        "tools": ["ASan", "UBSan"],
+        "checks_passed": 30,
+        "instrumented_sources": ["tests/projection-controller.cpp", "src/projection.cpp", "src/paint.cpp", "src/document.cpp", "src/document-workspace.cpp"],
+        "driver_leak_suppression": "Four process-exit allocations totaling 56036 bytes matched libur_adapter_level_zero.so."
+      }
+    }
+  },
+  "arc_release_regressions": {
+    "selection": "Projection, paint and related source UV streams, affine contact, native strokes, material and selection trays, project Save and document history",
+    "distinct_ctest_entries_passed": 37,
+    "openxr_entries_passed": 12
+  },
+  "backend_availability": {
+    "cuda": "Configuration stopped because nvcc is unavailable on this host.",
+    "rocm": "Configuration stopped because the HIP SDK is unavailable on this host."
+  },
+  "physical_headset": false,
+  "remaining": ["Physical contact and latency validation", "Device-side material visibility and sparse layer merging", "CUDA and ROCm compile and device validation"]
+}

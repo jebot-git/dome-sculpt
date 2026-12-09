@@ -233,13 +233,26 @@ void tray_workflow(Document &doc, const std::filesystem::path &root, const std::
  check(!doc.frame().state->projection->placing && doc.projection_settings().camera.pose.position.x == placed.position.x,
        "Reference-space changes cancel the unaccepted projector motion exactly");
 
- pointer.tracked.grip = doc.frame().state->canvas;
- driver.send(); driver.send(0, 0, false, 1);
- check(doc.frame().state->native_pending, "A fresh scene trigger starts the actual projection paint worker");
- driver.send();
  const auto destination = root / "tray-paint.dsculpt";
  doc.save_async(destination).get();
+ pointer.tracked.grip = doc.frame().state->canvas;
+ driver.send();
+ {
+   HoldProjector worker;
+   driver.send(0, 0, false, 1);
+   check(doc.frame().state->native_pending, "A fresh scene trigger starts the actual projection paint worker");
+   worker.wait_for_worker();
+   driver.send();
+   mount();
+   const auto state=doc.frame().state;
+   check(state->workspace && state->workspace->page==Page::Functions && state->workspace->functions_work,
+         "Functions can mount while the released projection stroke is finishing");
+   click(slot(2));
+   check(Scene::load(destination).encode()==original,"Functions queues Save behind the accepted projection stroke");
+ }
  settled(doc);
+ for(size_t i=0;i<1000&&doc.frame().state->dirty;++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
  const auto painted = doc.copy_scene();
  const auto pixel = painted.active().painted->pixel(1, 32, 32);
  check(pixel.data[0] > 240 && pixel.data[9] > 200 && Scene::load(destination).encode() == painted.encode(),

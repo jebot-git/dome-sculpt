@@ -126,6 +126,12 @@ struct PaintSettings {
   PaintEmissionUnits emission_units = PaintEmissionUnits::MaterialRelative;
   void validate() const;
 };
+struct PaintSamplePoint { Vec3 position, normal; };
+struct PaintSample {
+  PaintSettings settings;
+  float opacity = 0;
+};
+inline constexpr size_t paint_sample_batch_size = 4096;
 struct PaintPixel {
   // sRGB color RGBA (alpha linear), metal, roughness, sRGB emission,
   // separate coverage for color/metal/rough/emission, then a linear mask.
@@ -327,8 +333,11 @@ private:
   PaintedMesh(Mesh, uint32_t, const PaintSurfaceOptions &);
   PaintedMesh(Mesh, uint32_t, const PaintSurfaceOptions &,std::shared_ptr<const PaintSamplingDomain>);
   PaintedMesh(std::shared_ptr<const Mesh>,uint32_t,const PaintSurfaceOptions &,std::shared_ptr<const PaintSamplingDomain>,std::shared_ptr<const TextureSetFaceDomain> = {});
-  struct PaintSample { PaintSettings settings; float opacity = 1; };
-  using PaintSampler = std::function<std::optional<PaintSample>(Vec3,Vec3)>;
+  struct PaintSampler {
+    std::function<void(std::span<const PaintSamplePoint>, std::span<std::optional<PaintSample>>)> filter;
+    std::function<bool(Vec3)> visible;
+    uint64_t max_samples = 0;
+  };
   void stamp_sampled(const Brush &, const PaintSettings &, const PaintSampler &, const std::function<bool()> &cancelled = {}, const Evaluation * = nullptr);
   void stamp_projected(const Brush &, const PaintSettings &, const PaintProjection &,
                        const Evaluation *, const std::function<bool()> &);

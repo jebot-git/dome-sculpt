@@ -31,6 +31,8 @@ Switching objects or changing the projector settings requires arming again.
 After release, **Save when ready** queues a write for the exact accepted
 stroke. Use Undo, Redo and Save from the mounted controls or choose **Done
 painting** to return to the image and placement settings.
+If you leave the tray to paint, reopening it while the released stroke is
+finishing opens Functions with the same **Save when ready** action.
 
 The radial path is **Materials → Paint tools → Controls → Image
 projection**. Its browser uses selection and Open/load. The radial page
@@ -87,9 +89,14 @@ PNG input is limited to 64 MiB encoded, 16,777,216 decoded pixels and 8192 pixel
 an axis. Reads check cancellation between 64 KiB chunks and around bounded PNG
 decoding. XR directory scans are nonrecursive and bound visited/retained entries
 and UTF-8 filenames. Pixel decoding, evaluated surface preparation and visibility
-queries run on workers. The painter remains the existing bounded CPU tile
-sampler; this component does not claim a GPU painting engine or incremental
-geometry processing.
+queries run on workers. The selected compute backend uploads the decoded
+image for the first eligible batch and reuses it through the stroke, including
+camera motion. Each batch contains up to 4,096 candidates from up to four
+paint tiles. The host still supplies the world-space brush footprint and
+material visibility, and merges the filtered values into the authoritative
+sparse layers. Linked UV candidates retain their original per-texel order.
+A device failure cancels the stamp without a host filtering fallback or a
+partially written tile.
 
 Detached image tasks do not claim an accepted Scene result or make ordinary
 Save unavailable. Admission preserves the previous image/request on allocation
@@ -103,6 +110,8 @@ update cannot allocate; the error/publication latch recovers once memory returns
 The mounted tray has separate [controller and synthetic OpenXR evidence](validation/projection-tray-20261209.json)
 for direct file selection and placement. The [mounted paint evidence](validation/spatial-projection-paint-20261209.json)
 covers contact painting beside the tray, cancellation, Undo, Redo and Save.
+The [device filter evidence](validation/projection-device-filter-20261209.json)
+covers agreement with the scalar reference and rollback after a failed batch.
 
 The machine-readable source/binary/evidence manifest is
 [validation/IMAGE-PROJECTION.json](validation/IMAGE-PROJECTION.json). It separates

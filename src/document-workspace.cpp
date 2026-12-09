@@ -143,6 +143,11 @@ bool Document::spatial_uv_work_locked() const {
       spatial_workspace_owns_work_locked(asset_work_.load());
 }
 
+bool Document::spatial_projection_work_locked() const {
+  return native_stroke_ && native_stroke_->projection && native_stroke_->spatial_owner &&
+      native_stroke_->accepted.load();
+}
+
 std::optional<size_t> Document::mounted_shape_selection_locked() const {
   using spatial_workspace::Page;
   if (state_.workspace && state_.workspace->page == Page::Shapes &&
@@ -309,9 +314,10 @@ void Document::update_spatial_functions_locked() {
   auto &view = *state_.workspace;
   view.cut_available = view.draft.kind == Draft::None && command_enabled_locked(Command::CutBegin);
   view.cut_committing = state_.cut && state_.cut->committing;
-  view.functions_work = state_.asset_busy && ((state_.retopology && state_.retopology->committing) ||
+  view.functions_work = spatial_projection_work_locked() ||
+      (state_.asset_busy && ((state_.retopology && state_.retopology->committing) ||
       (state_.polygon && state_.polygon->committing) ||
-      spatial_weight_work_locked() || spatial_uv_work_locked());
+      spatial_weight_work_locked() || spatial_uv_work_locked()));
   view.function_count = 0;
   if (view.functions_work) return;
   const bool ready = (!state_.polygon || !state_.polygon->busy) && (!state_.retopology || !state_.retopology->busy);
@@ -1928,6 +1934,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
+  const bool pending_projection = spatial_projection_work_locked();
+  const bool mounted_projection_save = view && view->page == Page::Functions && pending_projection;
   const bool preparing_mounted_polygon = view && view->topology_return_to_nodes && state_.polygon &&
       !state_.polygon->surface && state_.polygon->busy;
   const bool mounted_retopology_setup = view && view->draft.kind == Draft::Retopology && state_.retopology &&
@@ -1958,7 +1966,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() ||
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !mounted_projection &&
-       !preparing_mounted_polygon &&
+       !mounted_projection_save && !preparing_mounted_polygon &&
        !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     cancel_mounted_topology_gesture_locked();
@@ -1969,7 +1977,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   const bool opening = !view;
   if (opening) {
-    if (!pending_weights && !spatial_workspace_ready_locked()) return false;
+    if (!pending_weights && !pending_projection && !spatial_workspace_ready_locked()) return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
     for (size_t i = 0; i < frame.hands.size(); ++i) {
@@ -1989,7 +1997,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view.emplace().owner = *owner;
     view->draft = spatial_workspace_draft_locked();
     restore_spatial_tray_location_locked(*view);
-    if (view->draft.kind == Draft::Cut || pending_weights) view->page = Page::Functions;
+    if (view->draft.kind == Draft::Cut || pending_weights || pending_projection) view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
     navigation_.reset();
@@ -2730,7 +2738,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }
   else if (view->functions_work) {
-    if (action == functions_save_work_hit && state_.can_save_after_asset &&
+    if (action == functions_save_work_hit && (state_.can_save_after_asset || pending_projection) &&
         command_enabled_locked(SpatialCommand::Save)) command_locked(SpatialCommand::Save);
     if (action == functions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
   } else if (workspace_document_controls(*view) && action >= node_document_first &&

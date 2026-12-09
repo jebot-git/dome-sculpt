@@ -42,9 +42,46 @@ inline uint64_t source_affine_axis(uint32_t c0,uint32_t c1,uint32_t offset,uint6
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
+inline void sample_projection_channels(MappedSourceImage image, SourceUvSampler::Coordinate uv,
+                                       const paint_compute::Quantization &table, float (&result)[4]) {
+  using namespace paint_compute;
+  // Projection historically rounds the pixel coordinate in binary32 before
+  // subtracting the half-texel. Its associated filter also weights RGB before
+  // multiplying by alpha. Preserve both orders across the device backends.
+  const float x = sub(mul(uv.u, float(image.width)), .5f), y = sub(mul(uv.v, float(image.height)), .5f);
+  const int left = x < 0 ? -1 : int(x), top = y < 0 ? -1 : int(y);
+  const float fx = sub(x, float(left)), fy = sub(y, float(top));
+  const auto clamp_pixel = [](int at, uint32_t size) {
+    return at < 0 ? 0u : uint32_t(at) < size ? uint32_t(at) : size - 1;
+  };
+  const bool associated = image.format == SourceUvSampler::Output::ProjectionAssociatedRgba;
+  for (auto &channel : result) channel = 0;
+  for (unsigned tap = 0; tap < 4; ++tap) {
+    const bool right = tap & 1, bottom = tap & 2;
+    const auto px = clamp_pixel(left + int(right), image.width);
+    const auto py = clamp_pixel(top + int(bottom), image.height);
+    const auto *rgba = image.rgba + (size_t(py) * image.width + px) * 4;
+    const float weight = mul(right ? fx : sub(1, fx), bottom ? fy : sub(1, fy));
+    const float alpha = table.unit[rgba[3]];
+    for (unsigned c = 0; c < 3; ++c) {
+      const float color = image.srgb ? table.srgb[rgba[c]] : table.unit[rgba[c]];
+      result[c] = add(result[c], mul(mul(color, weight), associated ? alpha : 1));
+    }
+    result[3] = add(result[3], mul(alpha, weight));
+  }
+}
+
+#if defined(__CUDACC__) || defined(__HIPCC__)
+__host__ __device__
+#endif
 inline void sample_mapped_source_channels(MappedSourceImage image,
     SourceUvSampler::Coordinate coordinate,const paint_compute::Quantization &table,float (&color)[4]) {
   using namespace paint_compute;
+  using Output = SourceUvSampler::Output;
+  if (image.format == Output::ProjectionRgba || image.format == Output::ProjectionAssociatedRgba) {
+    sample_projection_channels(image, coordinate, table, color);
+    return;
+  }
   auto u = paint_grid::widen_float_bits(bits(coordinate.u));
   auto v = paint_grid::widen_float_bits(bits(coordinate.v));
   if(image.apply_affine){
@@ -79,7 +116,8 @@ inline void sample_mapped_source(MappedSourceImage image,
       rgba |= byte << (8 * c);
     }
     output[at] = rgba;
-  } else if (image.format == Output::LinearRgba || image.format == Output::LinearAssociatedRgba) {
+  } else if (image.format == Output::LinearRgba || image.format == Output::LinearAssociatedRgba ||
+             image.format == Output::ProjectionRgba || image.format == Output::ProjectionAssociatedRgba) {
     for (unsigned c = 0; c < 4; ++c) output[4 * at + c] = bits(color[c]);
   } else {
     output[at] = bits(color[unsigned(image.format)]);
