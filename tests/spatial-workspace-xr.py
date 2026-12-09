@@ -33,6 +33,7 @@ joint_nodes = mode == 'joint-nodes'
 material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
 remesh_tray = mode == 'remesh-tray'
+cut_tray = mode == 'cut-tray'
 skin_tray = mode == 'skin-tray'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
@@ -44,7 +45,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 96 if history_selection else 84 if nodes or retopo_tools or remesh_tray else 72 if (
+frames = 96 if history_selection else 84 if nodes or retopo_tools or remesh_tray or cut_tray else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
@@ -68,6 +69,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     fixture = '--node-fixture' if nodes or node_drags else f'--{mode}-fixture' if mode != '1' else '--fixture'
     if avatar_tray:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
+    elif cut_tray:
+        subprocess.run([sys.argv[6], '--ui-fixture', str(project)], env=env, check=True)
     else:
         subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
@@ -75,7 +78,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
-        node_selection or node_batch_actions or selection_drawer or remesh_tray):
+        node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -394,6 +397,14 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert result['group'] == painted['group'] and result['translation'] == painted['translation']
         paint = result['painted'].get('payload', result['painted'])
         assert any(layer['name'] == 'Editable ink' for layer in paint['layers'])
+    elif cut_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document['scene'] for document in (source, saved))
+        retained, shell, cap = after['objects']
+        assert retained == dict(before['objects'][0], visible=False)
+        assert after['active'] == shell['id'] and shell['group'] == cap['group'] != 0
+        assert after['polygon_sources']['color_bases'] == before['polygon_sources']['color_bases']
+        assert saved['closed'] and abs(saved['x_min'] - .05) < 1e-5 and abs(saved['x_max'] - .2) < 1e-5
     elif brush_sliders:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -451,6 +462,7 @@ samples = {
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 60, 67, 71),
+    'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50),
@@ -486,6 +498,8 @@ for eye in ('0', '1'):
         assert images['36'][eye]['hash'] == images['41'][eye]['hash'], (eye, images)
     elif remesh_tray:
         frames_to_compare = (6, 13, 18, 20, 24, 60, 71)
+    elif cut_tray:
+        frames_to_compare = (6, 13, 18, 24, 29, 81)
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
     else:

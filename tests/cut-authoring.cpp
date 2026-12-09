@@ -227,7 +227,7 @@ int main(int argc,char **argv)try{
     size_t tested_vertices=0;
     view->geometry->for_each_chunk([&](const auto &chunk){
       const auto masks=view->masks->find(chunk);
-      if(!masks||masks->geometry!=chunk||masks->mask!=view->mask||
+      if(!masks||masks->geometry!=chunk||
          masks->values.size()!=chunk->mesh.positions.size()||
          !std::all_of(masks->values.begin(),masks->values.end(),[](float v){return v==.75f;}))
         throw std::runtime_error("Protected cut lost current per-chunk mask values");

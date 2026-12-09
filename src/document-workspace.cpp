@@ -55,6 +55,11 @@ void adjust_creator_field(spatial_workspace::CreatorTray &tray, float value) {
 bool Document::spatial_workspace_ready_locked(bool allow_import) const {
   if (state_.avatar_read_only() || state_.vrm_authoring() || state_.expressions ||
       state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing)) return false;
+  if (state_.cut) return !state_.asset_busy && !state_.recovery_busy && !state_.object_grabbing &&
+      !desktop_ && !action_active_locked() && !uv_ && !control_before_ && !import_view_ &&
+      cut_source_.generation == state_.generation && cut_source_.revision == state_.revision &&
+      cut_source_.object == scene_.active().id && cut_source_.edit_authority == state_.edit_authority &&
+      object_editable_locked(cut_source_.object);
   if (!state_.polygon && !state_.retopology) return selection_ready_locked(allow_import);
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
       action_active_locked() || state_.cut || uv_ || control_before_ || import_view_) return false;
@@ -74,6 +79,7 @@ spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const
   using namespace spatial_workspace;
   if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
   if (state_.retopology) return {Draft::Retopology, retopo_session_.load()};
+  if (state_.cut) return {Draft::Cut, state_.cut->session};
   return {};
 }
 
@@ -87,6 +93,10 @@ void Document::update_spatial_tools_locked() {
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
   view.tool_count = 0;
   view.brush_slider_count = 0;
+  if (view.draft.kind == Draft::Cut) {
+    view.tool_context = "Plane cut controls are in Functions";
+    return;
+  }
   auto slider = [&](VrParameter parameter) {
     view.brush_sliders.at(view.brush_slider_count++) = {
         brush_control_locked(parameter), editable && parameter_enabled_locked(parameter)};
@@ -211,8 +221,11 @@ void Document::update_spatial_tools_locked() {
 }
 
 void Document::update_spatial_functions_locked() {
+  using namespace spatial_workspace;
   using Command = SpatialCommand;
   auto &view = *state_.workspace;
+  view.cut_available = view.draft.kind == Draft::None && command_enabled_locked(Command::CutBegin);
+  view.cut_committing = state_.cut && state_.cut->committing;
   view.function_count = 0;
   const bool ready = (!state_.polygon || !state_.polygon->busy) && (!state_.retopology || !state_.retopology->busy);
   auto add = [&](const char *label, Command command, bool resume = false, bool relevant = true) {
@@ -245,6 +258,20 @@ void Document::update_spatial_functions_locked() {
     parameter("Snap distance", VrParameter::RetopoDistance);
     view.draft_status = state_.retopology->error.empty()
         ? (ready ? "Retopology draft" : "Updating retopology draft…") : state_.retopology->error;
+  } else if (const auto &cut = state_.cut) {
+    add(view.cut_placing ? "Cancel placement" : "Place with hand", Command::CutHand);
+    add("Flip side", Command::CutFlip);
+    add(cut->settings.cap ? "Cap on" : "Cap off", Command::CutCap);
+    parameter("Offset", VrParameter::CutOffset);
+    parameter("Direction", VrParameter::CutDirection);
+    parameter("Cap color", VrParameter::CutCapColor);
+    add("Apply cut", Command::CutApply);
+    add("Discard draft", Command::CutCancel);
+    view.draft_status = view.cut_placing
+        ? (*view.cut_placing == 0 ? "Aim off the tray and squeeze the left trigger" : "Aim off the tray and squeeze the right trigger")
+        : !cut->error.empty() ? cut->error
+        : cut->busy ? "Updating cut preview…"
+        : cut->preview && cut->preview->changed ? "Cut preview ready" : "Move the plane across the source";
   } else {
     add("Save project", Command::Save);
     add("Smaller brush", Command::Smaller);
@@ -1310,6 +1337,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
@@ -1344,6 +1372,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (!owner) return false;
     view.emplace().owner = *owner;
     view->draft = spatial_workspace_draft_locked();
+    if (view->draft.kind == Draft::Cut) view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
     navigation_.reset();
@@ -1361,6 +1390,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   int action = -1;
   size_t pointer_owner = 0;
   std::optional<size_t> face_pointer;
+  bool place_cut = false;
+  const auto tracked_aim = [&](size_t i) {
+    const auto &hand = frame.hands[i];
+    return tracked_controller(hand) && hand.tracked.aimValid && ob::finite(hand.tracked.aim);
+  };
   std::array<std::optional<PanelRayHit>, 2> targets;
   for (size_t i = 0; i < frame.hands.size(); ++i) {
     const auto &pointer = frame.hands[i];
@@ -1379,7 +1413,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
       view->ready[i] = false;
-      if (!target && view->page == Page::TextureSets && state_.texture_face_select && !pointer.joystick &&
+      if (!target && view->cut_placing == i && tracked_aim(i) && !pointer.joystick)
+        place_cut = true;
+      else if (!target && view->page == Page::TextureSets && state_.texture_face_select && !pointer.joystick &&
           pointer.tracked.aimValid && !face_pointer) face_pointer = i;
       else if (action < 0) {
         action = view->hover[i];
@@ -1400,6 +1436,24 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, object, state_.edit_authority});
   };
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
+  else if (view->cut_placing) {
+    const auto hand = *view->cut_placing;
+    if (!tracked_aim(hand) || action >= 0 || place_cut)
+      view->cut_placing.reset();
+    if (place_cut && action < 0 && command_enabled_locked(SpatialCommand::CutHand))
+      cut_from_hand_locked(uint32_t(hand + 1));
+  }
+  else if (view->cut_press) {
+    const auto press = *view->cut_press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_aim(press.pointer) || !state_.cut || press.request != state_.cut->request)
+      view->cut_press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      view->cut_press.reset();
+      if (view->hover[press.pointer] == press.hit && command_enabled_locked(SpatialCommand::CutApply))
+        end_cut_locked(true);
+    }
+  }
   else if (view->page == Page::NodeActions && (view->node_actions.rename || view->node_actions.confirming_delete) &&
       !tracked_controller(frame.hands[view->node_actions.pointer])) {
     view->node_actions.rename.reset();
@@ -1730,6 +1784,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   } else if (action == remesh_entry_hit) {
     view->remesh = {};
     view->page = Page::Remesh;
+  } else if (action == cut_entry_hit) {
+    if (command_enabled_locked(SpatialCommand::CutBegin)) begin_cut_locked(true);
   } else if (action == creator_entry_hit || (view->page == Page::Avatar && action == avatar_copy_hit)) {
     auto &tray = view->creator;
     tray = {};
@@ -2054,6 +2110,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Tools:
     case Page::Functions: {
+      if (view->cut_committing) {
+        if (action == cut_cancel_work_hit && state_.can_cancel_asset) command = SpatialCommand::CutCancel;
+        if (action == cut_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+        break;
+      }
       if (view->page == Page::Tools && action >= brush_slider_first) {
         const auto index = size_t(action - brush_slider_first);
         if (index >= view->brush_slider_count || !view->brush_sliders[index].enabled) break;
@@ -2068,8 +2129,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         input_.select_tool(*brush);
         close_spatial_workspace_locked();
       } else if (const auto action = std::get_if<SpatialCommand>(&control.action)) {
-        command = *action;
-        resume_editing = control.resume_editing;
+        if (*action == SpatialCommand::CutHand) view->cut_placing = pointer_owner;
+        else if (*action == SpatialCommand::CutApply)
+          view->cut_press = View::CutPress{state_.cut->request, pointer_owner, view->hover[pointer_owner]};
+        else {
+          command = *action;
+          resume_editing = control.resume_editing;
+        }
       } else parameter = std::get<VrParameter>(control.action);
       break;
     }

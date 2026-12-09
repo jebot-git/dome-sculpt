@@ -301,6 +301,7 @@ bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
 bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
 bool remesh_tray_fixture() { return workspace_mode() == "remesh-tray"; }
+bool cut_tray_fixture() { return workspace_mode() == "cut-tray"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
@@ -323,7 +324,8 @@ bool workspace_open_at(unsigned step) {
       (paint_tools_fixture() && step == 47) ||
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && (step == 32 || step == 60)) ||
-      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53);
+      (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 53) ||
+      (cut_tray_fixture() && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
@@ -338,6 +340,19 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (cut_tray_fixture()) {
+    switch (frame) {
+    case 12: case 72: return {{.308f, .22f}}; // Functions
+    case 16: return {{.18f, .305f}};         // Plane cut
+    case 22: return {{.82f, .373f}};         // Arm placement
+    case 31: case 32: return {{.82f, .62f}};  // Press Apply
+    case 33: return {{.18f, .62f}};          // Release away
+    case 39: case 40: return {{.82f, .62f}};  // Press and release Apply
+    case 76: return {{.26f, .55f}};          // Save accepted scene
+    case 80: return {{.89f, .22f}};          // Nodes
+    default: return {};
+    }
+  }
   if (remesh_tray_fixture()) {
     switch (frame) {
     case 12: return {{.308f, .22f}};           // Functions
@@ -1039,7 +1054,8 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         sculpt_tools_fixture() || paint_tools_fixture() || brush_sliders_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
-        material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
+        material_nodes_fixture() || bake_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
+        skin_tray_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
@@ -1331,6 +1347,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : remesh_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
         frame == 29 || frame == 33 || frame == 60 || frame == 67 || frame == 71
+      : cut_tray_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
+        frame == 34 || frame == 73 || frame == 81
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
@@ -1417,6 +1436,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_names_fixture() && (frame == 18 || frame == 30 || frame == 54 || frame == 61)) ||
         (node_selection_fixture() && (frame == 22 || frame == 25 || frame == 55)) ||
         (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 60 || frame == 71)) ||
+        (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {
@@ -2124,6 +2144,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
+        (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
@@ -2137,6 +2158,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         (workspace_target().has_value() && !releasing_card) || workspace_surface_point().has_value() ||
+        (cut_tray_fixture() && frame == 26) ||
         (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
     if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))
@@ -2542,6 +2564,13 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
         const auto target = workspace_target();
         if (target) p->pose.position = {.15f + ((*target)[0] - .5f) * .402f,
                                         1.52f + (.5f - (*target)[1]) * .402f, -.40f};
+      }
+      if (cut_tray_fixture() && frame == 26) {
+        if (s->action->name == "aim_pose") p->pose.position = {-.40f, 1.48f, -.40f};
+        if (s->action->name == "grip_pose") {
+          p->pose.position = {.05f, 1.48f, -.85f};
+          p->pose.orientation = {0, .70710678f, 0, .70710678f};
+        }
       }
       if (const auto point = workspace_surface_point()) p->pose.position = *point;
     }

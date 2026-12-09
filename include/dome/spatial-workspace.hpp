@@ -16,9 +16,9 @@ namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
-                  RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh };
+                  RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut };
 enum class TransformMode { Move, Rotate, Scale };
-enum class Draft { None, Polygon, Retopology };
+enum class Draft { None, Polygon, Retopology, Cut };
 
 struct DraftContext {
   Draft kind = Draft::None;
@@ -452,6 +452,14 @@ struct View {
   size_t brush_slider_count = 0;
   std::optional<BrushSliderPress> brush_slider_press;
   DraftContext draft;
+  std::optional<size_t> cut_placing;
+  struct CutPress {
+    uint64_t request;
+    size_t pointer;
+    int hit;
+  };
+  std::optional<CutPress> cut_press;
+  bool cut_available = false, cut_committing = false;
   std::array<ToolControl, 12> function_controls;
   size_t function_count = 0;
   std::string draft_status;
@@ -525,6 +533,7 @@ inline const detail::SpatialText *workspace_keyboard(const View &view) {
   return nullptr;
 }
 inline bool tab_enabled(const View &view, Page page) {
+  if (view.cut_committing) return false;
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
@@ -541,7 +550,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      skin_entry_hit = bake_entry_hit + 1, fit_entry_hit = skin_entry_hit + 1,
                      files_entry_hit = fit_entry_hit + 1, avatar_entry_hit = files_entry_hit + 1,
                      creator_entry_hit = avatar_entry_hit + 1, node_actions_entry_hit = creator_entry_hit + 1,
-                     remesh_entry_hit = node_actions_entry_hit + 1, first_slot = remesh_entry_hit + 1;
+                     remesh_entry_hit = node_actions_entry_hit + 1, cut_entry_hit = remesh_entry_hit + 1,
+                     first_slot = cut_entry_hit + 1;
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
@@ -621,6 +631,7 @@ inline constexpr Tile material_layers_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile material_faces_tile{.79f, .30f, .18f, .079f};
 inline constexpr Tile material_bake_tile{.35f, .89f, .30f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
+inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
 inline constexpr Tile skin_joints_tile{.49f, .03f, .31f, .09f};
 inline constexpr Tile skin_back_tile{.31f, .03f, .17f, .09f};
@@ -632,6 +643,7 @@ inline constexpr Tile bake_cages_tile{.35f, .295f, .30f, .08f};
 inline constexpr Tile bake_additive_tile{.68f, .295f, .29f, .08f};
 inline constexpr Tile asset_tray_cancel_tile{.03f, .73f, .46f, .10f};
 inline constexpr Tile asset_tray_save_tile{.51f, .73f, .46f, .10f};
+inline constexpr int cut_cancel_work_hit = first_slot, cut_save_hit = first_slot + 1;
 inline constexpr Tile asset_source_tile(size_t i) {
   return {.03f + float(i % 3) * .32f, .451f + float(i / 3) * .107f, .30f, .09f};
 }
@@ -764,6 +776,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::SculptResolution: return "Sculpt resolution";
   case Edit::VoxelRemesh: return "Voxel remesh";
   case Edit::IsotropicRemesh: return "Isotropic remesh";
+  case Edit::PlaneCut: return "Plane cut";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -813,6 +826,11 @@ inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   if (workspace_keyboard(view)) return -1;
+  if (view.cut_committing) {
+    if (asset_tray_cancel_tile.contains(u, v)) return cut_cancel_work_hit;
+    if (asset_tray_save_tile.contains(u, v)) return cut_save_hit;
+    return -1;
+  }
   if (object_nodes_page(page) && view.object_nodes.rename_busy) {
     if (asset_tray_cancel_tile.contains(u, v)) return object_node_cancel_rename_work;
     if (asset_tray_save_tile.contains(u, v)) return object_node_save_rename;
@@ -835,6 +853,7 @@ inline int hit(const View &view, float u, float v) {
   if (view.files.available && page == Page::Functions && function_files_tile.contains(u, v)) return files_entry_hit;
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
   if (view.remesh.available && page == Page::Functions && remesh_entry_tile.contains(u, v)) return remesh_entry_hit;
+  if (view.cut_available && page == Page::Functions && function_cut_tile.contains(u, v)) return cut_entry_hit;
   if (page == Page::Nodes && view.avatar.available && graph_control(DragTransform).contains(u, v)) return avatar_entry_hit;
   if (page == Page::Nodes && view.node_actions.available && node_actions_entry_tile.contains(u, v))
     return node_actions_entry_hit;

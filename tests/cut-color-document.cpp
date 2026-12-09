@@ -40,6 +40,163 @@ void outputs(Document &d,const Scene &source){
  check(d.object_editable(cap)&&!d.object_editable(shell),"Explicit selection transfers edit authority to the new cap without changing stored visibility");
  choose[0]=shell;d.select_objects(choose);
 }
+
+struct TrayInput {
+  Document &document;
+  SpatialFrame frame;
+  explicit TrayInput(Document &doc) : document(doc) {
+    frame.focused = frame.head_valid = true;
+    frame.head.position = {0, 1.6f, 0};
+    for (auto &hand : frame.hands) {
+      hand.tracked.valid = hand.tracked.aimValid = true;
+      hand.tracked.grip.position = {-.8f, 1.4f, -.4f};
+      hand.tracked.aim = hand.tracked.grip;
+    }
+    send();
+  }
+  void send() {
+    ++frame.sequence;
+    frame.time += .04;
+    document.submit(frame);
+    if (!document.wait_input()) throw std::runtime_error("Cut tray input timed out");
+  }
+  void mount() {
+    send();
+    auto &owner = frame.hands[0];
+    owner.tracked.squeeze = 1; send();
+    owner.joystick = true; send();
+    owner.tracked.squeeze = 0; owner.joystick = false; send();
+  }
+  void aim(spatial_workspace::Tile tile) {
+    aim(document.frame().state->workspace.value().panel, tile.x + tile.width / 2, tile.y + tile.height / 2);
+  }
+  void aim(CanvasTransform panel, float u, float v) {
+    frame.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+    send();
+  }
+  void trigger(float value) { frame.hands[1].tracked.trigger = value; send(); }
+  void click(spatial_workspace::Tile tile) { aim(tile); trigger(1); trigger(0); }
+};
+
+void mounted_cut(const std::filesystem::path &directory) {
+  using namespace spatial_workspace;
+  const auto source = cut_color_fixture::scene();
+  const auto baseline = source.encode();
+  const auto project = directory / "mounted-cut.dsculpt";
+  source.save(project);
+  Document doc;
+  doc.open(project);
+  if (!doc.wait_mesh()) throw std::runtime_error("Cut tray failed to load its source");
+  TrayInput input(doc);
+  const auto state = [&] { return doc.frame().state; };
+  const auto begin = [&] {
+    input.mount();
+    input.click(tab(size_t(Page::Functions)));
+    input.click(function_cut_tile);
+    ready(doc);
+  };
+  const auto apply = tool_slot(8);
+  const auto discard = tool_slot(9);
+  begin();
+  check(state()->workspace->draft.kind == Draft::Cut && !tab_enabled(*state()->workspace, Page::Nodes),
+        "Functions opens the native cut draft and disables scene graph edits");
+  input.click(tool_slot(2));
+  check(state()->workspace->cut_placing == 1, "The pointer hand owns direct placement");
+  const auto canvas = state()->canvas;
+  input.frame.hands[1].tracked.grip = {ob::transform(canvas, {0, 0, .048f}), canvas.orientation, 1};
+  input.click({1.15f, .4f, .02f, .02f});
+  ready(doc);
+  const auto placement = state()->cut->settings;
+  check(std::abs(placement.offset_mm - 48) < .01f && std::abs(placement.yaw - 90) < .01f,
+        "A deliberately off-panel press sets position and normal from the authorized grip");
+  input.click(tool_slot(2));
+  input.frame.hands[1].tracked.aimValid = false;
+  input.send();
+  input.frame.hands[1].tracked.aimValid = true;
+  input.send();
+  check(!state()->workspace->cut_placing && state()->cut->settings.offset_mm == placement.offset_mm,
+        "Tracking loss clears placement without changing the last accepted preview");
+  const auto draft = state()->workspace->draft;
+  input.click(tool_slot(5));
+  check(!state()->workspace && state()->controls.parameter == VrParameter::CutOffset,
+        "Offset opens the shared tracked parameter editor");
+  input.aim(state()->panel, .27f, .951f); input.trigger(1); input.trigger(0); input.send();
+  check(state()->workspace && state()->workspace->draft == draft &&
+        state()->cut->settings.offset_mm == placement.offset_mm,
+        "Parameter Cancel returns to the same mounted cut draft");
+  input.click(tool_slot(4)); ready(doc);
+  check(!state()->cut->settings.cap, "The mounted cap control updates the native preview");
+  input.click(tab(size_t(Page::History)));
+  input.click(history_node(0)); ready(doc);
+  check(state()->cut->settings.cap, "Mounted History undoes the cut draft's own edits");
+  input.click(history_node(2)); ready(doc);
+  check(!state()->cut->settings.cap, "Mounted History redoes the cut draft's own edits");
+  input.click(close_tab);
+  input.mount();
+  check(state()->workspace->page == Page::Functions && !state()->cut->settings.cap,
+        "Closing and reopening the tray keeps the native draft");
+  input.aim(apply); input.trigger(1);
+  input.aim(tool_slot(7)); input.trigger(0);
+  check(state()->cut && !state()->asset_busy && doc.copy_scene().encode() == baseline,
+        "Releasing Apply away from its button never admits a cut or changes the source");
+  input.aim(apply); input.trigger(1);
+  input.frame.hands[1].tracked.aimValid = false;
+  input.send();
+  input.frame.hands[1].tracked.aimValid = true;
+  input.trigger(0);
+  check(state()->cut && !state()->asset_busy && doc.copy_scene().encode() == baseline,
+        "Releasing Apply after losing aim tracking leaves the original scene intact");
+  input.click(discard);
+  check(!state()->cut && !state()->workspace && !state()->can_undo && doc.copy_scene().encode() == baseline,
+        "Discard restores the exact source without adding document history");
+  {
+    gate.arm();
+    Release guard;
+    auto blocker = doc.save_async(project);
+    gate.wait();
+    begin();
+    input.click(apply);
+    check(state()->workspace->cut_committing && state()->can_cancel_asset && state()->can_save_after_asset,
+          "The tracked tray stays mounted with Cancel and ordered Save during background Apply");
+    input.click(asset_tray_cancel_tile);
+    check(doc.asset_status().cancelling, "Cancel reaches the admitted cut job");
+    gate.release();
+    blocker.get();
+  }
+  check(doc.wait_asset() && state()->cut && !state()->workspace->cut_committing && doc.copy_scene().encode() == baseline,
+        "Cancel work returns to the editable draft and its exact original scene");
+  if (!state()->cut->settings.cap) { input.click(tool_slot(4)); ready(doc); }
+  input.click(discard);
+  {
+    gate.arm();
+    Release guard;
+    auto blocker = doc.save_async(project);
+    gate.wait();
+    begin();
+    input.click(apply);
+    input.click(asset_tray_save_tile);
+    gate.release();
+    blocker.get();
+  }
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->cut && !state()->workspace,
+        "Accepted worker publication exits the draft and its mounted tray");
+  const auto accepted = doc.copy_scene();
+  check(accepted.objects().size() == 3 && !accepted.objects().front().visible &&
+        state()->selected_objects == std::vector<uint64_t>{accepted.active().id},
+        "The cut retains the source behind a selected shell and separate cap");
+  input.mount();
+  input.click(tab(size_t(Page::Nodes)));
+  check(state()->workspace->graph.selected == NodeKey{accepted.active().id, false},
+        "Nodes opens on the accepted shell");
+  input.click(tab(size_t(Page::History)));
+  check(state()->workspace->previous_edit == Edit::PlaneCut, "Document History names the published edit");
+  check(doc.undo() && doc.copy_scene().encode() == baseline && state()->selected_objects.empty() &&
+        doc.redo() && doc.copy_scene().encode() == accepted.encode() &&
+        state()->selected_objects == std::vector<uint64_t>{accepted.active().id},
+        "Document Undo and Redo restore the exact scene and selection");
+  doc.save_async(directory / "cut-save-drained.dsculpt").get();
+  check(Scene::load(project).encode() == accepted.encode(), "The mounted ordered Save stored the accepted cut");
+}
 }
 extern "C" int __real_fsync(int);
 extern "C" int __wrap_fsync(int fd){struct stat status{};if(!fstat(fd,&status)&&S_ISREG(status.st_mode))gate.stop();return __real_fsync(fd);}
@@ -50,6 +207,10 @@ extern "C" void __wrap__ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE
 }
 int main(int argc,char **argv)try{
  std::filesystem::path directory=argc>1?argv[1]:std::filesystem::temp_directory_path()/"dome-colored-cut-doc";std::filesystem::create_directories(directory);
+ if (argc > 2 && std::string_view(argv[2]) == "--mounted") {
+   mounted_cut(directory);
+   return 0;
+ }
  for(bool affine:{false,true})for(bool pose:{false,true}){
   auto original=cut_color_fixture::scene(true,affine);if(pose)cut_color_fixture::pose(original);auto baseline=original.encode();
   Document d;d.replace(original.snapshot());d.configure_selection(true);std::array<uint64_t,1> choose{original.active().id};d.select_objects(choose);d.configure_selection(false);

@@ -670,13 +670,13 @@ private:
   std::optional<CutJob> cut_job_;
   mutable std::mutex cut_mutex_;
   mutable std::condition_variable cut_changed_;
-  void begin_cut_locked();
+  void begin_cut_locked(bool from_tray = false);
   void edit_cut_locked(CutSettings, bool remember = true);
   void end_cut_locked(bool);
   void cancel_cut_locked();
   void cut_history_locked(bool redo);
   void finish_cut_parameter_locked(bool accept);
-  void cut_from_hand_locked();
+  void cut_from_hand_locked(uint32_t owner = 0);
   void cut_loop();
   void drain_asset_shutdown() noexcept;
   float control_resolution_voxel_ = .03f;

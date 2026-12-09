@@ -314,9 +314,15 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       break;
     case Page::Functions:
+      if (view.cut_committing) {
+        asset_progress(cut_cancel_work_hit, cut_save_hit);
+        return;
+      }
       for (size_t i = 0; i < view.function_count; ++i) {
         const auto &control = view.function_controls[i];
-        tile(function_slot(view, i), control.label, hovered(first_slot + int(i)), !control.enabled);
+        const auto id = first_slot + int(i);
+        tile(function_slot(view, i), control.label,
+             hovered(id) || (view.cut_press && view.cut_press->hit == id), !control.enabled);
       }
       if (view.draft.kind == Draft::None)
         text(320*unit_, 198*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
@@ -326,6 +332,7 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.skin.available) tile(function_skin_tile, "Bind / transfer skin", hovered(skin_entry_hit));
       if (view.files.available) tile(function_files_tile, "Files", hovered(files_entry_hit));
       if (view.creator.available) tile(function_creator_tile, "Create avatar", hovered(creator_entry_hit));
+      if (view.cut_available) tile(function_cut_tile, "Plane cut", hovered(cut_entry_hit));
       if (view.fit.available || view.skin.available || view.files.available || view.creator.available) return;
       break;
     case Page::Remesh: {
@@ -688,7 +695,8 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       text(320*unit_, 233*unit_, !draft ? "Document history" :
-           view.draft.kind == Draft::Polygon ? "Polygon draft history" : "Retopology draft history", fg);
+           view.draft.kind == Draft::Polygon ? "Polygon draft history" :
+           view.draft.kind == Draft::Cut ? "Plane cut draft history" : "Retopology draft history", fg);
       rect(170*unit_, 335*unit_, 300*unit_, 3*unit_, accent);
       tile(history_node(0), "Previous", hovered(first_slot), !ready || !s.can_undo);
       tile(history_node(1), "Current", true);
@@ -1690,6 +1698,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     }
     if (view.page == spatial_workspace::Page::Functions) {
       signature += ":functions:" + std::to_string(view.draft_status.size()) + ":" + view.draft_status;
+      signature += ":" + std::to_string(view.cut_available) + std::to_string(view.cut_committing) +
+          std::to_string(view.cut_press ? view.cut_press->hit : -1) +
+          std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (size_t i = 0; i < view.function_count; ++i) {
         const auto &control = view.function_controls[i];
         signature += ":" + std::to_string(control.enabled) + control.label;

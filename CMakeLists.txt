@@ -1032,6 +1032,9 @@ if(BUILD_TESTING)
   target_link_libraries(dome-sculpt-cut-color-document-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-cut-color-document-test PRIVATE -Wl,--wrap=fsync -Wl,--wrap=_ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE)
   add_test(NAME colored-cut-document COMMAND dome-sculpt-cut-color-document-test ${CMAKE_CURRENT_BINARY_DIR}/colored-cut-document)
+  add_test(NAME spatial-cut-tray COMMAND dome-sculpt-cut-color-document-test
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-cut-tray --mounted)
+  set_tests_properties(spatial-cut-tray PROPERTIES TIMEOUT 120)
   set_tests_properties(colored-cut-document PROPERTIES TIMEOUT 180)
   add_executable(dome-sculpt-cut-color-boundaries-test tests/cut-color-boundaries.cpp)
   target_include_directories(dome-sculpt-cut-color-boundaries-test PRIVATE src)
@@ -2662,6 +2665,12 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-spatial-remesh-tray-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-remesh-tray-xr remesh-tray)
   set_tests_properties(spatial-remesh-tray-openxr PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-cut-tray-openxr COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
+    $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
+    $<TARGET_FILE:dome-sculpt-cut-authoring-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-cut-tray-xr cut-tray
+    $<TARGET_FILE:dome-sculpt-cut-color-test>)
+  set_tests_properties(spatial-cut-tray-openxr PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-rig-fit-tray-openxr COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

@@ -220,7 +220,7 @@ void Document::drain_asset_shutdown() noexcept {
   }catch(...) { /* Native synchronization failure cannot escape destruction. */ }
 }
 void Document::begin_cut(){std::lock_guard lock(model_mutex_);finish_locked();begin_cut_locked();}
-void Document::begin_cut_locked(){
+void Document::begin_cut_locked(bool from_tray){
   const auto &o=scene_.active();
   if(state_.shape_sculpt)
     throw std::logic_error("Finish selected-key sculpt mode before plane cutting");
@@ -231,6 +231,7 @@ void Document::begin_cut_locked(){
   cut_settings_.validate();cut_undo_.clear();cut_redo_.clear();cut_base_.reset();cut_bake_source_.reset();
   auto view=std::make_shared<CutView>();view->session=++cut_session_;view->request=++cut_request_;
   view->settings=cut_settings_;state_.cut=view;state_.weights.enabled=false;state_.error.clear();state_.message.clear();
+  if (from_tray) state_.workspace->draft = {spatial_workspace::Draft::Cut, view->session};
   publish_locked(true);
   cut_source_={state_.generation,state_.revision,o.id,state_.edit_authority};
   {std::lock_guard lock(cut_mutex_);cut_job_=CutJob{view->session,view->request,cut_source_,cut_settings_};}
@@ -289,13 +290,17 @@ void Document::end_cut_locked(bool accept){
   auto source=cut_bake_source_;if(!source)throw std::logic_error("Cut source is unavailable");
   auto view=std::make_shared<CutView>(*state_.cut);view->committing=true;
   auto report=std::make_shared<std::string>();auto work=std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::PlaneCut;
   auto handoff=std::make_shared<CutHandoff>();handoff->source=scene_.active().id;
   handoff->draft=state_.cut;handoff->accepting=view;
   if(state_.held_object==handoff->source)handoff->held_source=handoff->source;
-  queue_scene_operation_locked("Apply plane cut",[preview,source,report,work,handoff](Scene &scene,const auto &cancelled){
+  const bool mounted = state_.workspace && state_.workspace->draft ==
+      spatial_workspace::DraftContext{spatial_workspace::Draft::Cut, view->session};
+  queue_scene_operation_locked("Apply plane cut",[preview,source,report,work,handoff,mounted](Scene &scene,const auto &cancelled){
     auto result=publish_cut(scene,*preview,*source,512,cancelled,[work](float p){work->progress.store(p);});
     if(!result.changed||!result.shell)throw std::logic_error("Accepted cut did not create its shell");
     handoff->shell=result.shell;handoff->cap=result.cap;handoff->group=scene.object(result.shell).group;
+    if (mounted) work->selection_after.emplace(1, result.shell);
     handoff->sealed=std::make_shared<const Scene>(scene.snapshot());
     *report=std::to_string(result.projected)+" mapped texels; source retained";
   },cut_source_,report,work,{}, {},0,view->session,handoff);
@@ -309,9 +314,9 @@ void Document::edit_cut_parameter(int component,float normalized){
 void Document::end_cut_parameter(bool accept){
   std::lock_guard lock(model_mutex_);finish_control_locked(accept);desktop_=false;input_.cancel();publish_locked();
 }
-void Document::cut_from_hand_locked(){
+void Document::cut_from_hand_locked(uint32_t owner){
   if(!state_.cut)throw std::logic_error("Start a cut first");
-  auto owner=input_.command_device();
+  if (!owner) owner = input_.command_device();
   auto hand=owner==1?state_.hands[0].tracked:owner==2?state_.hands[1].tracked:
       state_.hands[1].tracked.valid?state_.hands[1].tracked:state_.hands[0].tracked;
   if(!hand.valid)throw std::logic_error("A tracked hand is required to position the plane");

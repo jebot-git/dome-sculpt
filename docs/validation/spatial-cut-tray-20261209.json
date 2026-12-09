@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "8262e21a95aabbeebfa7e76e4e94cf7e8e276d33",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-cut-tray",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 30,
+    "coverage": "Direct tracked grip placement, tracking-loss cancellation, parameter editor return, cap and draft history, guarded Apply, exact worker cancellation and ordered Save. Scene Nodes opens on the accepted shell. Document Undo and Redo restore the exact scene and selection.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 30,
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-cut.cpp", "src/document-assets.cpp", "src/cut-authoring.cpp", "tests/cut-color-document.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-cut-tray-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_device": 84,
+    "stereo_submissions_per_device": 71,
+    "balanced_image_acquires_waits_releases_per_device": 142,
+    "coverage": "Both eyes show the mounted workflow. The left grip sets an independently measured 50 mm cutting plane. The caps close the result. The original source and straight linear corner color basis remain available. Tray Save matches shutdown Save. Saved scenes agree across devices after accounting for the fixture's process-specific source group name."
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 76,
+    "native_and_fixture_setup": 44,
+    "synthetic_openxr": 32,
+    "coverage": "Mounted tools, selection, nodes and history, native and radial plane cutting, resolution controls, and selected texture and VRM authoring suites."
+  },
+  "remaining": ["Physical headset reach and placement precision"]
+}

@@ -4857,6 +4857,13 @@ preserve the source, publish a named history entry, and support cancellation
 and ordered native Save. Accepted results can open directly in Nodes.
 [Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
 
+Functions also mounts the native plane-cut draft. It exposes tracked hand
+placement, side and cap options, the shared parameter editors, local
+history, and guarded Apply and Discard. Cancelled work leaves the draft
+editable. Ordered Save follows the accepted cut. The result retains the
+original source and selects the derived shell for further work in Nodes.
+[Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
+
 The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)

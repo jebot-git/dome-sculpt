@@ -96,6 +96,17 @@ saved, or serve as the source for another remesh. Undo and Redo use the
 normal document history and restore selection with each derived result.
 [Mounted remesh evidence](validation/spatial-remesh-tray-20261209.json)
 
+**Functions → Plane cut** opens the native cut draft. Choose **Place with
+hand**, then point away from the tray and squeeze that hand's trigger to
+set the plane from its grip pose. Offset, Direction and Cap color open the
+shared parameter editor and return to the same draft. Flip and Cap update
+the preview, and History follows the draft. Release over **Apply cut** to
+start background work. While it runs, the tray offers **Cancel work** and
+**Save when ready**. The cut retains the original object and selects its
+derived shell. Reopen the trays and choose Nodes to inspect the result.
+Document History records the scene and selection as one Plane cut edit.
+[Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
+
 **Tools → Image projection** opens a mounted projection tray on editable
 painted meshes. Folder and PNG rows are directly selectable across pages.
 The tray provides image and stencil modes, the guide and projection
