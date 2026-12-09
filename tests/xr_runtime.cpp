@@ -278,11 +278,47 @@ int gaze_sector() {
 }
 bool selection_fixture(){return getenv("DOME_XR_FIXTURE_SELECTION")!=nullptr;}
 bool workspace_fixture() { return getenv("DOME_XR_FIXTURE_WORKSPACE") != nullptr; }
-bool nodes_fixture() {
+std::string_view workspace_mode() {
   const auto *mode = getenv("DOME_XR_FIXTURE_WORKSPACE");
-  return mode && std::string_view(mode) == "nodes";
+  return mode ? mode : "";
+}
+bool nodes_fixture() { return workspace_mode() == "nodes"; }
+bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
+bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
+bool workspace_open_at(unsigned step) {
+  return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
+      (paint_tools_fixture() && step == 47);
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (sculpt_tools_fixture()) {
+    switch (frame) {
+    case 11: return {{.18f, .621f}};   // Mirror X
+    case 16: return {{.50f, .498f}};   // Edit mask
+    case 20: return {{.50f, .375f}};   // Remove protection
+    case 31: return {{.694f, .22f}};   // History
+    case 34: return {{.18f, .525f}};   // Undo the brush choice
+    case 37: return {{.82f, .525f}};   // Restore it
+    case 40: return {{.308f, .22f}};   // Functions
+    case 43: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
+  if (paint_tools_fixture()) {
+    switch (frame) {
+    case 11: return {{.18f, .621f}};   // Add paint layer
+    case 16: return {{.82f, .498f}};   // Eraser
+    case 20: return {{.82f, .375f}};   // Roughness
+    case 29: case 30: case 31: case 32: return {{.18f, .744f}}; // Point at Flow -, click, and hold the aim
+    case 33: return {{.82f, .744f}};   // Weight paint
+    case 36: return {{.82f, .498f}};   // Next joint
+    case 39: case 42: return {{.18f, .621f}}; // Lock and unlock the joint
+    case 44: return {{.82f, .375f}};   // Replace weights
+    case 50: return {{.18f, .744f}};   // Return to texture paint
+    case 53: return {{.308f, .22f}};   // Functions
+    case 57: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
   if (nodes_fixture()) {
     switch (frame) {
     case 11: return {{.887f, .22f}};   // Nodes
@@ -565,7 +601,8 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   if (cap < 2)
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
-    const bool detailed = nodes_fixture() || !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
+    const bool detailed = nodes_fixture() || sculpt_tools_fixture() || paint_tools_fixture() ||
+        !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
     p[i].recommendedImageRectWidth = p[i].recommendedImageRectHeight = detailed ? 1024 : 320;
@@ -814,7 +851,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  const bool workspace_capture = nodes_fixture()
+  const bool workspace_capture = sculpt_tools_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 36 || frame == 38 || frame == 45
+      : paint_tools_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
+        frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 60
+      : nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
         frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
       : frame == 6 || frame == 12 || frame == 20 || frame == 30 || frame == 38 || frame == 46;
@@ -823,9 +865,13 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)] = {
         {"hash", hash}, {"backing_pixels", backing_pixels()}};
-    if (nodes_fixture() && (frame == 41 || frame == 48)) {
+    const bool capture_nodes = nodes_fixture() && (frame == 41 || frame == 48);
+    const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
+        (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37));
+    if (capture_nodes || capture_tools) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
-        std::ofstream capture(std::string(path) + ".nodes-" + std::to_string(frame) + "-" + std::to_string(s->eye) + ".ppm", std::ios::binary);
+        std::ofstream capture(std::string(path) + (capture_nodes ? ".nodes-" : ".tools-") +
+            std::to_string(frame) + "-" + std::to_string(s->eye) + ".ppm", std::ios::binary);
         capture << "P6\n" << s->width << ' ' << s->height << "\n255\n";
         for (int y = int(s->height) - 1; y >= 0; --y)
           for (unsigned x = 0; x < s->width; ++x)
@@ -1323,8 +1369,8 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
   if (workspace_fixture()) {
-    out->currentState = button && frame == 8;
-    out->changedSinceLastSync = button && (frame == 8 || frame == 9);
+    out->currentState = button && workspace_open_at(frame);
+    out->changedSinceLastSync = button && (workspace_open_at(frame) || (frame && workspace_open_at(frame - 1)));
     return XR_SUCCESS;
   }
   if (visibility_fixture() || head_camera_fixture() || gaze_fixture()) {
@@ -1487,10 +1533,12 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
   out->isActive = active;
   out->currentState = 0;
   if (workspace_fixture()) {
-    if (right(p->subactionPath) && a->name == "canvas_grab" && frame >= 7 && frame <= 8) out->currentState = 1;
+    if (right(p->subactionPath) && a->name == "canvas_grab" && (workspace_open_at(frame) || workspace_open_at(frame + 1))) out->currentState = 1;
     const bool trigger = nodes_fixture() ? frame != 19 && workspace_target().has_value() :
-        workspace_target().has_value() || (frame >= 40 && frame <= 42);
-    if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger) out->currentState = 1;
+        workspace_target().has_value() || (workspace_mode() == "1" && frame >= 40 && frame <= 42);
+    const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
+    if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))
+      out->currentState = 1;
     return XR_SUCCESS;
   }
   if (!vrm_meta_mode().empty() && right(p->subactionPath) && a->name == "paint_pressure" && vrm_meta_key() >= 0)

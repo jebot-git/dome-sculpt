@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/texture-sets.hpp"
 
 namespace dome {
 namespace {
@@ -18,6 +19,88 @@ bool Document::spatial_workspace_ready_locked() const {
          !state_.expressions && !state_.avatar_attachment && !state_.rig_fit &&
          (!state_.projection || !state_.projection->placing) &&
          !state_.texture_face_select;
+}
+
+void Document::update_spatial_tools_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  const auto &object = scene_.active();
+  const auto &mask = state_.sculpt_settings;
+  const auto &weights = state_.weights;
+  const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
+  view.tool_count = 0;
+  auto add = [&](const char *label, Command command, bool active = false, bool resume = false) {
+    view.tool_controls.at(view.tool_count++) = {label, command, editable && command_enabled_locked(command), active, resume};
+  };
+  const auto brushes = [&](bool enabled) {
+    for (size_t i = 0; i < tools.size(); ++i)
+      view.tool_controls.at(view.tool_count++) = {tools[i], Tool(i), enabled, state_.tool == Tool(i), true};
+  };
+  const auto mirror = [&] {
+    add("Mirror X", Command::SculptMirrorX, mask.symmetry_axes & 1);
+    add("Mirror Y", Command::SculptMirrorY, mask.symmetry_axes & 2);
+    add("Mirror Z", Command::SculptMirrorZ, mask.symmetry_axes & 4);
+  };
+  if (state_.shape_sculpt) {
+    view.tool_context = "Shape sculpt";
+    brushes(editable);
+    add("Texture paint", Command::ShapeSculpt);
+  } else if (weights.enabled) {
+    const auto joint = state_.rig_joint;
+    const auto &bones = object.deformation->skeleton->bones;
+    view.tool_context = "Weight paint";
+    if (joint < bones.size()) view.tool_context += " / " + bones[joint].name;
+    add("Add", Command::WeightAddBrush, weights.mode == WeightBrushMode::Add, true);
+    add("Remove", Command::WeightSubtractBrush, weights.mode == WeightBrushMode::Subtract, true);
+    add("Replace", Command::WeightReplaceBrush, weights.mode == WeightBrushMode::Replace, true);
+    add("Smooth", Command::WeightSmoothBrush, weights.mode == WeightBrushMode::Smooth, true);
+    add("Previous joint", Command::RigPreviousJoint);
+    add("Next joint", Command::RigNextJoint);
+    add("Lock joint", Command::WeightLock, joint < weights.locks.size() && weights.locks[joint]);
+    add("Mirror weights", Command::WeightSymmetry, weights.symmetry);
+    add("Linked parts", Command::WeightLinked, weights.linked);
+    add("Texture paint", Command::WeightToggle);
+  } else if (object.mesh_active) {
+    view.tool_context = "Texture paint";
+    if (object.painted) {
+      const auto set = active_texture_set(object);
+      const auto &layers = set.painted->layers();
+      const auto layer = std::ranges::find(layers, state_.active_layer, &PaintLayer::id);
+      if (layer != layers.end()) view.tool_context += " / " + layer->name;
+    }
+    view.tool_context += " / Flow " + std::to_string(int(std::lround(100 * state_.paint.flow))) + "%";
+    const auto channel = state_.paint.channel;
+    add("Color", Command::PaintColor, channel == PaintChannel::Color, true);
+    add("Metallic", Command::PaintMetal, channel == PaintChannel::Metallic, true);
+    add("Roughness", Command::PaintRough, channel == PaintChannel::Roughness, true);
+    add("Emission", Command::PaintGlow, channel == PaintChannel::Emission, true);
+    add("Paint mask", Command::PaintMask, channel == PaintChannel::Mask, true);
+    add("Eraser", Command::ErasePaint, state_.paint.erase);
+    add("Add paint layer", Command::AddLayer);
+    add("Next paint layer", Command::NextLayer);
+    add("Layer visible", Command::LayerVisible, state_.layer_visible);
+    add("Flow -", Command::FlowDown);
+    add("Flow +", Command::FlowUp);
+    if (state_.can_paint_weights) add("Weight paint", Command::WeightToggle);
+  } else if (mask.mask_edit) {
+    view.tool_context = "Sculpt mask";
+    add("Add protection", Command::SculptMaskAddBrush, mask.mask_tool == Volume::MaskTool::Add, true);
+    add("Remove protection", Command::SculptMaskSubtractBrush, mask.mask_tool == Volume::MaskTool::Subtract, true);
+    add("Smooth protection", Command::SculptMaskSmoothBrush, mask.mask_tool == Volume::MaskTool::Smooth, true);
+    add("Sculpt", Command::SculptMaskToggle);
+    add("Mask overlay", Command::SculptMaskVisible, mask.mask_visible);
+    add("Invert mask", Command::SculptMaskInvert);
+    mirror();
+    add("Fill mask", Command::SculptMaskFill);
+    add("Clear mask", Command::SculptMaskClear);
+  } else {
+    view.tool_context = "Sculpt / " + state_.sculpt_layer_name;
+    brushes(editable && state_.sculpt_editable);
+    add("Edit mask", Command::SculptMaskToggle);
+    add("Next sculpt layer", Command::SculptNext);
+    mirror();
+  }
 }
 
 void Document::close_spatial_workspace_locked() {
@@ -128,11 +211,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
     std::optional<SpatialCommand> command;
+    bool resume_editing = false;
     switch (view->page) {
-    case Page::Tools:
-      input_.select_tool(Tool(slot));
-      close_spatial_workspace_locked();
+    case Page::Tools: {
+      const auto control = view->tool_controls.at(slot);
+      if (!control.enabled) break;
+      if (const auto brush = std::get_if<Tool>(&control.action)) {
+        input_.select_tool(*brush);
+        close_spatial_workspace_locked();
+      } else {
+        command = std::get<SpatialCommand>(control.action);
+        resume_editing = control.resume_editing;
+      }
       break;
+    }
     case Page::Functions: command = functions[slot]; break;
     case Page::Selection: command = selection[slot]; break;
     case Page::History:
@@ -143,7 +235,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     if (command && command_enabled_locked(*command)) {
-      if (*command == SpatialCommand::SelectionMode || *command == SpatialCommand::ObjectHierarchy)
+      if (resume_editing || *command == SpatialCommand::SelectionMode || *command == SpatialCommand::ObjectHierarchy)
         close_spatial_workspace_locked();
       command_locked(*command);
     }

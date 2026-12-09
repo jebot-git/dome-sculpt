@@ -149,8 +149,11 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)));
     switch (view.page) {
     case Page::Tools:
-      for (size_t i = 0; i < tools.size(); ++i)
-        tile(slot(i), tools[i], int(s.tool) == int(i) || hovered(first_slot + int(i)));
+      for (size_t i = 0; i < view.tool_count; ++i) {
+        const auto &control = view.tool_controls[i];
+        tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
+      }
+      text(320*unit_, 554*unit_, view.tool_context, fg);
       break;
     case Page::Functions:
       for (size_t i = 0; i < functions.size(); ++i)
@@ -992,11 +995,19 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(int(view.previous_edit)) + ":" + std::to_string(int(view.next_edit)) + ":" +
         std::to_string(s.can_undo) + ":" + std::to_string(s.can_redo) + ":" + std::to_string(int(s.tool)) + ":" +
         std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size());
+    if (view.page == spatial_workspace::Page::Tools) {
+      signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
+      for (size_t i = 0; i < view.tool_count; ++i) {
+        const auto &control = view.tool_controls[i];
+        signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
+      }
+    }
     if (view.page == spatial_workspace::Page::Nodes) {
       const auto &graph = view.graph;
       signature += ":nodes:" + std::to_string(graph.page) + ":" + std::to_string(graph.pages) + ":" + graph.notice +
           ":" + graph.name + ":" + graph.parent + ":" + std::to_string(graph.editable) + ":" +
-          std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link));
+          std::to_string(graph.can_add_group) + ":" + std::to_string(bool(graph.link)) +
+          ":" + std::to_string(int(graph.transform_mode));
       if (graph.selected) signature += ":" + std::to_string(graph.selected->id) + ":" + std::to_string(graph.selected->group);
       for (const auto &node : graph.nodes) {
         const auto box = spatial_workspace::node_tile(graph, node);
@@ -1069,10 +1080,9 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
                  GL_UNSIGNED_BYTE, rgba_.data());
     signature_ = signature;
   }
-  // The graph uses closely spaced bitmap labels and thin connections.
-  // Keep them visible when a controller panel projects below texture size.
-  const bool graph = s.workspace && s.workspace->page == spatial_workspace::Page::Nodes;
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, graph ? GL_LINEAR : GL_NEAREST);
+  // Keep one-pixel bitmap strokes visible when the mounted tray projects
+  // below the bitmap texture size. Magnification retains the bitmap grid.
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s.workspace ? GL_LINEAR : GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

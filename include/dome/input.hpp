@@ -155,7 +155,9 @@ enum class SpatialCommand {
   VrmMetaBegin, VrmMetaPrevious, VrmMetaNext, VrmMetaEdit, VrmMetaPreviousValue, VrmMetaNextValue,
   VrmMetaBrowse, VrmMetaClear, VrmMetaCancel, VrmMetaRestore, VrmMetaSave, VrmMetaApply,
   VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49,
-  ExportCreatorVrm1, ExportEditableCreatorVrm1, CreatorVrmMetaBegin
+  ExportCreatorVrm1, ExportEditableCreatorVrm1, CreatorVrmMetaBegin,
+  SculptMaskAddBrush, SculptMaskSubtractBrush, SculptMaskSmoothBrush,
+  WeightAddBrush, WeightSubtractBrush, WeightReplaceBrush, WeightSmoothBrush
 };
 inline bool vrm_meta_command(SpatialCommand command) {
   return command == SpatialCommand::CreatorVrmMetaBegin ||
@@ -190,8 +192,18 @@ inline bool preview_command(SpatialCommand c){return c>=SpatialCommand::PreviewA
 inline bool shape_command(SpatialCommand c){return c>=SpatialCommand::ShapeNew&&c<=SpatialCommand::ShapeSculpt;}
 inline bool polygon_command(SpatialCommand c){return c>=SpatialCommand::PolygonBegin&&c<=SpatialCommand::PolygonCancel;}
 inline bool import_command(SpatialCommand c) {return (c>=SpatialCommand::ImportBrowse && c<=SpatialCommand::ImportCancel)||c==SpatialCommand::ImportTextureAtlas;}
+inline bool sculpt_mask_brush_command(SpatialCommand c) {
+  return c >= SpatialCommand::SculptMaskAddBrush && c <= SpatialCommand::SculptMaskSmoothBrush;
+}
 inline bool sculpt_mask_command(SpatialCommand c) {
-  return c >= SpatialCommand::SculptMaskToggle && c <= SpatialCommand::SculptMaskVisible;
+  return (c >= SpatialCommand::SculptMaskToggle && c <= SpatialCommand::SculptMaskVisible) ||
+      sculpt_mask_brush_command(c);
+}
+inline bool weight_brush_command(SpatialCommand c) {
+  return c >= SpatialCommand::WeightAddBrush && c <= SpatialCommand::WeightSmoothBrush;
+}
+inline bool weight_tool_command(SpatialCommand c) {
+  return (c >= SpatialCommand::WeightToggle && c <= SpatialCommand::WeightLinked) || weight_brush_command(c);
 }
 const std::array<const char *, 12> &spatial_labels(int page);
 std::optional<SpatialCommand> spatial_action(int page, int index);

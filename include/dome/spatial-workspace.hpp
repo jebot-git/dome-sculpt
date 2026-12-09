@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "input.hpp"
+#include <variant>
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes };
@@ -40,6 +41,12 @@ struct NodeGraph {
   bool editable = false, can_add_group = false;
 };
 
+struct ToolControl {
+  const char *label = nullptr;
+  std::variant<Tool, SpatialCommand> action;
+  bool enabled = false, active = false, resume_editing = false;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -49,6 +56,9 @@ struct View {
   size_t undo = 0, redo = 0;
   Edit previous_edit = Edit::None, next_edit = Edit::None;
   NodeGraph graph;
+  std::array<ToolControl, 12> tool_controls;
+  size_t tool_count = 0;
+  std::string tool_context;
 };
 
 struct Tile {
@@ -73,6 +83,7 @@ inline constexpr std::array selection{SpatialCommand::SelectionMode, SpatialComm
                                       SpatialCommand::ObjectHierarchy};
 inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .18f, .1f}; }
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
+inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+float(i/3)*.123f, .30f, .10f}; }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), first_slot = close_hit + 1;
 inline constexpr size_t graph_page_size = 6;
@@ -108,9 +119,9 @@ inline const char *edit_label(Edit edit) {
   return "";
 }
 
-inline size_t action_count(Page page) {
-  switch (page) {
-  case Page::Tools: return tools.size();
+inline size_t action_count(const View &view) {
+  switch (view.page) {
+  case Page::Tools: return view.tool_count;
   case Page::Functions: return functions.size();
   case Page::Selection: return selection.size();
   case Page::History: return 3;
@@ -133,8 +144,10 @@ inline int hit(const View &view, float u, float v) {
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }
-  for (size_t i = 0; i < action_count(page); ++i)
-    if ((page == Page::History ? history_node(i) : slot(i)).contains(u, v)) return first_slot + int(i);
+  for (size_t i = 0; i < action_count(view); ++i) {
+    const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::History ? history_node(i) : slot(i);
+    if (tile.contains(u, v)) return first_slot + int(i);
+  }
   return -1;
 }
 }

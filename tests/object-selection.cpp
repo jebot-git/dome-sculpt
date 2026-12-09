@@ -101,7 +101,7 @@ void workspace(const std::filesystem::path &directory) {
  doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == edited, "Tray Save goes through the ordered project writer");
  click(tab(0));
- aim(doc.frame().state->workspace->panel, slot(1));
+ aim(doc.frame().state->workspace->panel, tool_slot(1));
  input.f.hands[1].tracked.trigger = 1;
  input.send();
  check(!doc.frame().state->workspace && doc.frame().state->tool == Tool::Carve, "The tool tray selects Carve and returns to the scene");
@@ -133,6 +133,134 @@ void workspace(const std::filesystem::path &directory) {
  input.f.focused = false; input.send();
  check(!doc.frame().state->workspace && doc.copy_scene().encode() == edited,
        "Focus loss dismisses the tray and preserves accepted document state");
+ doc.finish_spatial();
+}
+
+Scene tool_scene(bool paint) {
+ Scene scene;
+ const auto clay = scene.active().id;
+ Volume field(.04f);
+ Brush seed; seed.radius = .24f; seed.blend = 0;
+ field.begin_stroke(); field.stamp(seed); field.end_stroke(); field.fill_mask(.7f);
+ scene.active().volume = std::make_shared<Volume>(field.geometry_snapshot());
+ const auto group = scene.add_group("Rig");
+ const auto mesh = scene.add("Skinned surface", Volume{});
+ const auto plane = face();
+ auto painted = std::make_shared<PaintedMesh>(plane, 64);
+ Brush ink; ink.radius = .065f; ink.normal = {0, 0, 1};
+ painted->begin_stroke(); painted->stamp(ink, PaintSettings{});
+ if (!painted->end_stroke()) throw std::runtime_error("Tool tray fixture did not retain the painted base layer");
+ scene.object(mesh).painted = std::move(painted);
+ scene.object(mesh).mesh_active = true;
+ scene.object(mesh).group = group;
+ DeformationState deform(plane);
+ deform.skeleton = Skeleton{{{"Root", -1, {}, .25f}, {"Tip", 0, {{0, .1f, 0}}, .1f}}};
+ deform.skin = SkinWeights{};
+ deform.skin->vertices.assign(plane.positions.size(), {{0, 1}});
+ scene.set_deformation(mesh, deform);
+ scene.select(paint ? mesh : clay);
+ return scene;
+}
+
+void tool_trays() {
+ using namespace spatial_workspace;
+ Document doc;
+ const auto original = tool_scene(false);
+ const auto clay = original.active().id, mesh = original.objects().back().id;
+ doc.replace(original);
+ auto ready = [&] { check(doc.wait_mesh() && doc.frame().state->error.empty(), "The accepted tool state has a current surface"); };
+ ready();
+ Controller input(doc);
+ const auto open = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ };
+ const auto click = [&](Tile box) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected a mounted tool tray");
+   const auto &panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
+   input.click(1);
+ };
+ const auto control = [&](std::string_view label) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected mounted tools");
+   const auto &view = *state->workspace;
+   for (size_t i = 0; i < view.tool_count; ++i)
+     if (label == view.tool_controls[i].label) return std::pair{i, view.tool_controls[i]};
+   throw std::runtime_error("Missing mounted tool " + std::string(label));
+ };
+ const auto tool = [&](std::string_view label) { click(tool_slot(control(label).first)); };
+
+ open();
+ tool("Mirror X");
+ check(control("Mirror X").second.active && doc.copy_volume().sculpt_settings().symmetry_axes == 1,
+       "The mounted sculpt controls toggle the real mask and sculpt mirror axis");
+ tool("Edit mask");
+ check(control("Add protection").second.active && control("Mask overlay").second.active,
+       "The Tools tray switches to mask brushes and shows the active settings");
+ tool("Mask overlay");
+ check(!control("Mask overlay").second.active && !doc.copy_volume().sculpt_settings().mask_visible,
+       "Mask visibility changes through the shared sculpt setting");
+ tool("Remove protection");
+ check(!doc.frame().state->workspace && doc.copy_volume().sculpt_settings().mask_tool == Volume::MaskTool::Subtract,
+       "Picking the subtract mask brush returns to sculpting with the chosen operation");
+ const auto geometry = doc.copy_volume().voxels();
+ Brush mask; mask.from = mask.to = {.12f, 0, .18f}; mask.radius = .085f;
+ check(doc.begin_desktop(), "The selected subtract mask brush can start a real stroke");
+ doc.stamp_desktop(mask); doc.end_desktop(); ready();
+ const auto field = doc.copy_volume();
+ check(field.voxels() == geometry && field.mask_sample(mask.to) < .7f && field.mask_sample({-.12f, 0, .18f}) < .7f,
+       "The selected subtract operation paints both sides while preserving geometry");
+ check(doc.undo() && doc.copy_volume().mask_values().empty(), "The resulting mask stroke undoes exactly");
+
+ doc.select_object(mesh); ready(); open();
+ check(control("Color").second.active && !control("Next paint layer").second.enabled && control("Weight paint").second.enabled,
+       "The painted selection exposes texture channels and enables weights for its rig");
+ tool("Add paint layer");
+ const auto created = doc.copy_scene().encode();
+ check(doc.frame().state->paint_layers.size() == 2 && control("Next paint layer").second.enabled,
+       "Adding a paint layer publishes an authored layer and enables switching");
+ tool("Next paint layer");
+ check(doc.copy_scene().encode() != created && doc.frame().state->workspace->tool_context.find("Paint 2") == std::string::npos,
+       "Switching paint layers updates the actual layer and its tray label");
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == created, "Undo restores the exact former paint layer and its contents");
+ click(tab(0));
+ tool("Eraser"); check(control("Eraser").second.active && doc.frame().state->paint.erase, "The tray eraser shares the paint brush state");
+ tool("Eraser"); tool("Roughness");
+ check(!doc.frame().state->workspace && doc.frame().state->paint.channel == PaintChannel::Roughness,
+       "Selecting a paint channel returns to the scene with that channel active");
+ const auto before_weight = doc.copy_scene();
+ open(); tool("Weight paint"); ready();
+ check(control("Add").second.active && !control("Mirror weights").second.enabled,
+       "The weight tray opens with the actual brush and respects the humanoid mirror requirement");
+ tool("Next joint"); ready();
+ check(doc.frame().state->rig_joint == 1 && doc.frame().state->workspace->tool_context.find("Tip") != std::string::npos,
+       "Joint selection updates the weight overlay target and the tray label");
+ tool("Lock joint"); check(control("Lock joint").second.active, "Weight joint locks are reflected on the mounted controls");
+ tool("Lock joint"); tool("Replace");
+ check(!doc.frame().state->workspace && doc.frame().state->weights.mode == WeightBrushMode::Replace,
+       "Replace directly sets the native weight brush and returns to the scene");
+ Brush weight; weight.from = weight.to = face().positions.front(); weight.radius = .08f;
+ check(doc.begin_desktop(), "The selected weight brush can start a real stroke");
+ doc.stamp_desktop(weight); doc.end_desktop();
+ check(doc.wait_asset(), "Weight transaction drained"); ready();
+ const auto after_weight = doc.copy_scene();
+ check(after_weight.active().deformation->skin->vertices.front() != before_weight.active().deformation->skin->vertices.front() &&
+       after_weight.active().painted->encode() == before_weight.active().painted->encode(),
+       "The selected brush changes joint weights while retaining the exact texture paint archive");
+ check(doc.undo() && doc.copy_scene().encode() == before_weight.encode(), "The accepted weight stroke undoes without changing paint or masks");
+ const auto locked = doc.copy_scene().object(mesh);
+ doc.object_properties(mesh, locked.name, true, true, locked.transform, locked.material); ready(); open();
+ const auto readonly = doc.copy_scene().encode();
+ check(!control("Add paint layer").second.enabled, "The tray displays disabled commands on a locked object");
+ tool("Add paint layer");
+ check(doc.copy_scene().encode() == readonly && doc.copy_scene().object(clay).volume->voxels() == geometry,
+       "A locked tray action leaves both authored objects exact");
  doc.finish_spatial();
 }
 
@@ -338,6 +466,9 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-fixture"){node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}

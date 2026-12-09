@@ -995,6 +995,7 @@ private:
   void close_spatial_workspace_locked();
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
+  void update_spatial_tools_locked();
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);
   std::array<uint64_t, 4> spatial_node_source_locked() const;

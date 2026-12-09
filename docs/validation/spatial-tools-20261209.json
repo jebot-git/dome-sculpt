@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-09",
+  "baseline": "35fe309c2e959cbe5c3d34cc5be48d72f1624aa7e",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-tool-trays",
+    "checks_passed": 30,
+    "coverage": "Mounted choices set the real sculpt mirror, mask brush and overlay, paint channel and eraser, and weight brush and joint lock. The selected mask brush edits both sides and preserves geometry. Paint layer switching uses a separate authored snapshot and can be undone exactly. The selected weight brush edits the target joint and preserves the exact paint archive. Locked objects and unavailable symmetry refuse the corresponding operations.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 30 checks on Intel UHD 770 with document.cpp, document-workspace.cpp and object-selection.cpp instrumented. LeakSanitizer suppressed nine Level Zero adapter allocations totalling 1248 bytes."
+  },
+  "openxr": {
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel Arc A770 (DG2)",
+    "eye_size": [1024, 1024],
+    "sculpt_tools": {
+      "frames_ended": 54,
+      "stereo_submissions": 46,
+      "acquired_waited_released": 92,
+      "sampled_states_per_eye": 8,
+      "coverage": "The synthetic controller enables X mirror, opens mask editing, picks Remove Protection and uses History to undo and redo the brush choice. Tray Save and shutdown Save match, retaining the selected tools without modifying the original geometry or protection values.",
+      "saved_project_sha256": "3c646aac9157e7c331223fd9b0e1bd22d34dcca17dae8b334c7816172d01d420"
+    },
+    "paint_tools": {
+      "frames_ended": 72,
+      "stereo_submissions": 61,
+      "acquired_waited_released": 122,
+      "sampled_states_per_eye": 13,
+      "coverage": "The controller adds a paint layer, changes eraser and paint channel, adjusts flow without moving the pointer, opens the weight tray, changes the joint and lock, chooses Replace and returns to painting. Tray Save and shutdown Save match. The added layer is retained along with exact original paint, rig and geometry. Both eye captures distinguish the tray and selection states.",
+      "saved_project_sha256": "999411d556bc279a977acf2762958b4fb0ccbbd7147899dbebc58050e7623459"
+    }
+  },
+  "release_regressions_passed": ["native-authoring", "sculpt-mask-controller", "sculpt-mask-document", "sculpt-mask-transactions", "weight-authoring", "authoring-save", "document-render-buffer-reuse", "object-selection", "spatial-workspace", "spatial-tool-trays", "spatial-nodes", "object-selection-openxr", "spatial-workspace-openxr", "spatial-nodes-openxr", "spatial-sculpt-tools-openxr", "spatial-paint-tools-openxr"],
+  "remaining": "Physical controller and headset usability remain open."
+}

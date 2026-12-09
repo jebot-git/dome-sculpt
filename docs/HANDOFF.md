@@ -12,13 +12,16 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Immediate milestone — controller trays and spatial nodes
 
-Controller-mounted trays now provide direct access to the four sculpt brushes,
-brush size, Save, Undo and Redo, selection mode, ghosting and the hierarchy.
-Grip plus stick click or the radial menu's **Trays** button opens the panel.
+Grip plus stick click or the radial menu's **Trays** button opens the
+controller-mounted panel. **Tools** follows the current sculpt, mask, texture
+paint or weight-paint mode. It gives direct access to brushes and symmetry,
+mask operations and overlay, paint channels and layers, and weight brushes,
+joint selection and locks. **Functions** provides brush size, Save, Undo and
+Redo. **Selection** provides selection mode, ghosting and the hierarchy.
 The History tab exposes the active document state and adjacent Undo/Redo
 entries. Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
-[Controller tray and history evidence](validation/spatial-workspace-20261209.json)
+[Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json)
 
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even

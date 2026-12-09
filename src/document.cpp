@@ -918,6 +918,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     view.previous_edit = kind(undo_, view.undo);
     view.next_edit = kind(redo_, view.redo);
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
+    if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {
@@ -3684,7 +3685,8 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
     if(command==SpatialCommand::Redo)return !cut_redo_.empty()&&!control_before_;
     return false;
   }
-  if (sculpt_mask_command(command)) return sculpt_target_ready_locked();
+  if (sculpt_mask_command(command)) return sculpt_target_ready_locked() &&
+      (!sculpt_mask_brush_command(command) || volume().sculpt_settings().mask_edit);
   if (command == SpatialCommand::RetopoBegin)
     return state_.retopology ? state_.retopology->source && !retopo_accepting_ && !state_.asset_busy && !control_before_
                              : state_.can_retopologize;
@@ -3717,9 +3719,10 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
     !(detail::skin_binds_selection(state_.skin_options.mode)&&state_.selected_objects.size()>1&&!selected_skin_ready_locked(state_.skin_options.mode));
   if(command==SpatialCommand::SkinUseLocks) return !control_before_ && skin_target_ready_locked() && state_.can_paint_weights;
   if (uv_solving_ && (command == SpatialCommand::Undo || command == SpatialCommand::Redo)) return false;
-  if (command >= SpatialCommand::WeightToggle && command <= SpatialCommand::WeightLinked)
+  if (weight_tool_command(command))
     return !state_.asset_busy && !state_.recovery_busy && !control_before_ && !action_active_locked() &&
-           state_.can_paint_weights && (command != SpatialCommand::WeightSymmetry || bool(scene_.active().deformation->humanoid));
+           state_.can_paint_weights && (!weight_brush_command(command) || state_.weights.enabled) &&
+           (command != SpatialCommand::WeightSymmetry || bool(scene_.active().deformation->humanoid));
   if (command == SpatialCommand::ExportAvatar)
     return !state_.asset_busy && !state_.recovery_busy && !control_before_ && state_.can_export_avatar;
   if (command >= SpatialCommand::RigNextJoint && command <= SpatialCommand::RigResetPose) {
@@ -3996,6 +3999,8 @@ void Document::command_locked(SpatialCommand command) {
       if(command==SpatialCommand::SculptMaskResume) settings.mask_edit=true;
       else if(command==SpatialCommand::SculptMaskToggle) settings.mask_edit=!settings.mask_edit;
       else if(command==SpatialCommand::SculptMaskVisible) settings.mask_visible=!settings.mask_visible;
+      else if(sculpt_mask_brush_command(command))
+        settings.mask_tool=Volume::MaskTool(int(command)-int(SpatialCommand::SculptMaskAddBrush));
       else settings.symmetry_axes ^= command==SpatialCommand::SculptMirrorX?1u:command==SpatialCommand::SculptMirrorY?2u:4u;
       sculpt_settings_locked(settings);
     }
@@ -4044,13 +4049,14 @@ void Document::command_locked(SpatialCommand command) {
     if(command_enabled_locked(command)) state_.skin_use_locks=!state_.skin_use_locks;
     return;
   }
-  if (command >= SpatialCommand::WeightToggle && command <= SpatialCommand::WeightLinked) {
+  if (weight_tool_command(command)) {
     if (!command_enabled_locked(command)) return;
     auto &settings = state_.weights;
     if (command == SpatialCommand::WeightToggle) settings.enabled = !settings.enabled;
     if (command == SpatialCommand::WeightLinked) settings.linked = !settings.linked;
     if (command == SpatialCommand::WeightSymmetry) settings.symmetry = !settings.symmetry;
     if (command == SpatialCommand::WeightMode) settings.mode = WeightBrushMode((int(settings.mode) + 1) % 4);
+    if (weight_brush_command(command)) settings.mode = WeightBrushMode(int(command) - int(SpatialCommand::WeightAddBrush));
     if (command == SpatialCommand::WeightLock) {
       settings.locks.resize(scene_.active().deformation->skeleton->bones.size());
       settings.locks.at(state_.rig_joint) = !settings.locks.at(state_.rig_joint);
@@ -4233,18 +4239,14 @@ void Document::command_locked(SpatialCommand command) {
       else{edit.action=TextureSetAction::LayerOpacity;const auto&layers=field.painted->layers();const auto at=std::find_if(layers.begin(),layers.end(),[&](const auto&l){return l.id==edit.layer;});if(at==layers.end())throw std::logic_error("Texture-set layer is unavailable");edit.value=at->opacity>.26f?at->opacity-.25f:1.f;}
       queue_texture_set_locked(std::move(edit));return;
     }
-    if (command == SpatialCommand::NextLayer) {
-      auto &layers = o.painted->layers();
-      auto i = std::find_if(layers.begin(), layers.end(), [&](auto &l) {
-        return l.id == o.painted->active_layer();
-      });
-      o.painted->select_layer(
-          layers[(size_t(i - layers.begin()) + 1) % layers.size()].id);
-      return;
-    }
+    if (command == SpatialCommand::NextLayer && o.painted->layers().size() < 2) return;
     Scene before = scene_;
     auto next = o.painted->snapshot();
-    if (command == SpatialCommand::AddLayer)
+    if (command == SpatialCommand::NextLayer) {
+      const auto &layers = next->layers();
+      const auto at = std::ranges::find(layers, next->active_layer(), &PaintLayer::id);
+      next->select_layer(layers[(size_t(at - layers.begin()) + 1) % layers.size()].id);
+    } else if (command == SpatialCommand::AddLayer)
       next->add_layer("Paint " +
                       std::to_string(o.painted->layers().size() + 1));
     else if (command == SpatialCommand::DeleteLayer)
