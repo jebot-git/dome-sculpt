@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-09",
+  "baseline": "f1edf193ed44bfb60eef48ecb8721d0c659c91fd",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-texture-set-tray",
+    "checks_passed": 24,
+    "coverage": "Eight field identities across two pages, cancelled off-card and stale releases, guarded field selection, click-through and held-trigger isolation, visible logical face selection, exact creation and reassignment, ordered Save, History Undo and Redo, shared resolution cancellation, clear selection, and tracking-loss cleanup.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 24 checks in the UHD 770 device configuration with document.cpp, document-texture-sets.cpp, document-workspace.cpp and object-selection.cpp instrumented."
+  },
+  "openxr": {
+    "test": "spatial-texture-set-tray-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderers": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "eye_size": [
+      1024,
+      1024
+    ],
+    "frames_ended_per_run": 54,
+    "stereo_submissions_per_run": 46,
+    "acquired_waited_released_per_run": 92,
+    "sampled_states_per_eye": 9,
+    "coverage": "Open Texture sets from Tools, use the tracked aim to select a face while mounted, create a field, select both set cards, then Save from Functions. Both eyes contain the expected sequence of panels. Ordered Save and shutdown Save match, and project inspection verifies the exact two logical face assignments and active set. The final caption build was rerun on Arc.",
+    "arc_saved_project_sha256": "3f4f72ec18e286bd3e281ef2eec3aeb81e6c9699cde467164b5afbf4c19a9903"
+  },
+  "release_regressions_passed": [
+    "dome-sculpt-texture-set-history",
+    "dome-sculpt-texture-set-native",
+    "object-selection",
+    "object-selection-openxr",
+    "projection-allocation",
+    "projection-controller",
+    "projection-held",
+    "projection-load",
+    "projection-native",
+    "projection-openxr",
+    "projection-tray-controller",
+    "projection-tray-openxr",
+    "spatial-history",
+    "spatial-node-drags",
+    "spatial-node-drags-openxr",
+    "spatial-node-navigation",
+    "spatial-node-navigation-openxr",
+    "spatial-nodes",
+    "spatial-nodes-openxr",
+    "spatial-paint-tools-openxr",
+    "spatial-polygon-tools-openxr",
+    "spatial-retopo-tools-openxr",
+    "spatial-sculpt-tools-openxr",
+    "spatial-texture-set-tray",
+    "spatial-texture-set-tray-openxr",
+    "spatial-tool-trays",
+    "spatial-topology-trays",
+    "spatial-uv-tools-openxr",
+    "spatial-workspace",
+    "spatial-workspace-openxr"
+  ],
+  "test_environment_retry": "Six projection-native cases in the first batch could not resolve the relative TMPDIR after CTest changed directories. Those cases and the final link and tray tests passed with the device wrapper invoked by absolute path.",
+  "remaining": "Physical controller and headset usability remain open."
+}

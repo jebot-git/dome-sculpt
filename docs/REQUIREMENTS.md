@@ -4838,6 +4838,13 @@ The image projection tray provides a direct PNG browser, stencil and image
 controls, projection parameters and tracked placement using the native
 projection tool. [Projection workflow](IMAGE-PROJECTION.md)
 
+The texture-set tray offers direct paged field selection, native
+material-visible face picking alongside the mounted controls, and field
+creation and assignment. Selection captures the stable field ID and its
+document revision until release. Membership changes use the same undoable
+scene operations and ordered native Save as the desktop tools.
+[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json)
+
 ## Private VRM1 first source/export route (2026-11-03)
 
 The isolated eec7753 continuation implements and qualifies the guarded source-only

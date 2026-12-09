@@ -7,7 +7,7 @@
 #include <variant>
 
 namespace dome::spatial_workspace {
-enum class Page { Tools, Functions, Selection, History, Nodes, Projection };
+enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets };
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology };
@@ -118,6 +118,25 @@ struct ProjectionTray {
   size_t control_count = 0;
 };
 
+inline constexpr size_t texture_set_page_size = 6;
+inline constexpr int texture_set_control_count = 6;
+struct TextureSetPress {
+  std::array<uint64_t, 4> source;
+  uint64_t object;
+  uint32_t set;
+  size_t pointer;
+  int hit;
+};
+struct TextureSetTray {
+  uint64_t object = 0;
+  uint32_t active = 0;
+  size_t page = 0, pages = 1, count = 0;
+  bool available = false, picking = false, owns_face_pick = false, busy = false, can_select = false;
+  std::optional<TextureSetPress> press;
+  std::array<ToolControl, texture_set_control_count> controls{};
+  size_t control_count = 0;
+};
+
 struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
@@ -129,6 +148,7 @@ struct View {
   HistoryTimeline history;
   NodeGraph graph;
   ProjectionTray projection;
+  TextureSetTray texture_sets;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
@@ -151,6 +171,7 @@ inline constexpr Tile root_tab{.56f, .02f, .17f, .08f};
 inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr Tile projection_tab{.49f, .03f, .31f, .09f};
+inline constexpr Tile texture_sets_tab{.35f, .887f, .30f, .079f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
 inline constexpr std::array selection{SpatialCommand::SelectionMode, SpatialCommand::SelectionFocus,
@@ -162,11 +183,12 @@ inline constexpr Tile function_slot(const View &view, size_t i) {
   return view.draft.kind == Draft::None ? slot(i) : tool_slot(i);
 }
 inline bool tab_enabled(const View &view, Page page) {
+  if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hit + 1,
-                     first_slot = projection_tab_hit + 1;
+                     texture_sets_tab_hit = projection_tab_hit + 1, first_slot = texture_sets_tab_hit + 1;
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1;
@@ -178,6 +200,15 @@ inline constexpr Tile projection_control_tile(const ProjectionTray &tray, size_t
 }
 inline constexpr Tile projection_page_tile(bool next) {
   return {next ? .67f : .03f, .89f, .30f, .079f};
+}
+inline constexpr int texture_set_first = first_slot + texture_set_control_count;
+inline constexpr int texture_set_previous = texture_set_first + int(texture_set_page_size),
+                     texture_set_next = texture_set_previous + 1;
+inline constexpr Tile texture_set_tile(size_t i) {
+  return {.03f + float(i % 2) * .48f, .335f + float(i / 2) * .101f, .46f, .084f};
+}
+inline constexpr Tile texture_set_control_tile(size_t i) {
+  return {.03f + float(i % 3) * .32f, .684f + float(i / 3) * .092f, .30f, .079f};
 }
 inline constexpr size_t history_first_card = 3, history_older = history_first_card + history_page_size,
                         history_newer = history_older + 1;
@@ -244,6 +275,7 @@ inline size_t action_count(const View &view) {
   case Page::History: return 3;
   case Page::Nodes: return 0;
   case Page::Projection: return view.projection.control_count;
+  case Page::TextureSets: return view.texture_sets.control_count;
   }
   return 0;
 }
@@ -253,6 +285,8 @@ inline int hit(const View &view, float u, float v) {
   if (close_tab.contains(u, v)) return close_hit;
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
       projection_tab.contains(u, v)) return projection_tab_hit;
+  if (view.texture_sets.available && page == Page::Tools && texture_sets_tab.contains(u, v))
+    return texture_sets_tab_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
     if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Nodes) {
@@ -274,6 +308,15 @@ inline int hit(const View &view, float u, float v) {
       if (projection_page_tile(true).contains(u, v)) return projection_next;
     }
   }
+  if (page == Page::TextureSets) {
+    const auto &tray = view.texture_sets;
+    for (size_t i = 0; i < tray.count; ++i)
+      if (texture_set_tile(i).contains(u, v)) return texture_set_first + int(i);
+    if (tray.pages > 1) {
+      if (projection_page_tile(false).contains(u, v)) return texture_set_previous;
+      if (projection_page_tile(true).contains(u, v)) return texture_set_next;
+    }
+  }
   if (page == Page::History && view.draft.kind == Draft::None &&
       (view.history.count > 1 || view.history.pages > 1)) {
     for (size_t i = 0; i < view.history.count; ++i)
@@ -286,7 +329,8 @@ inline int hit(const View &view, float u, float v) {
   for (size_t i = 0; i < action_count(view); ++i) {
     const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::Functions ? function_slot(view, i) :
                       page == Page::History ? history_node(i) :
-                      page == Page::Projection ? projection_control_tile(view.projection, i) : slot(i);
+                      page == Page::Projection ? projection_control_tile(view.projection, i) :
+                      page == Page::TextureSets ? texture_set_control_tile(i) : slot(i);
     if (tile.contains(u, v)) return first_slot + int(i);
   }
   return -1;

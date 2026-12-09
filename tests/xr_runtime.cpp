@@ -291,6 +291,7 @@ bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
 bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
 bool uv_tools_fixture() { return workspace_mode() == "uv-tools"; }
+bool texture_set_tray_fixture() { return workspace_mode() == "texture-set-tray"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
       (projection_tray_fixture() && step == 65) ||
@@ -300,6 +301,7 @@ bool workspace_open_at(unsigned step) {
       (uv_tools_fixture() && step == 38);
 }
 std::optional<XrVector3f> workspace_surface_point() {
+  if (texture_set_tray_fixture() && frame == 19) return XrVector3f{.03f, 1.45f, -.75f};
   if (polygon_tools_fixture() && frame == 22) return XrVector3f{0, 1.48f, -.10f};
   if (!retopo_tools_fixture()) return {};
   if (frame == 20) return XrVector3f{-.053f, 1.422f, -.83f};
@@ -308,6 +310,18 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (texture_set_tray_fixture()) {
+    switch (frame) {
+    case 12: return {{.50f, .926f}};   // Texture sets
+    case 16: case 30: return {{.18f, .72f}}; // Pick faces, then Done picking
+    case 22: return {{.82f, .72f}};    // New set from faces
+    case 33: case 34: return {{.26f, .377f}}; // Select the original set
+    case 38: case 39: return {{.74f, .377f}}; // Select the new set
+    case 44: return {{.308f, .22f}};   // Functions
+    case 47: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
   if (projection_tray_fixture()) {
     switch (frame) {
     case 12: return {{.645f, .075f}};   // Image projection
@@ -696,7 +710,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
   for (int i = 0; i < 2; ++i) {
     const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() || projection_tray_fixture() ||
         sculpt_tools_fixture() || paint_tools_fixture() ||
-        polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() ||
+        polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -957,6 +971,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 33 || frame == 39 || frame == 41 || frame == 51
       : uv_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20
+      : texture_set_tray_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 ||
+        frame == 31 || frame == 36 || frame == 41 || frame == 46
       : polygon_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 55 || frame == 65
@@ -998,7 +1015,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
         (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
         (polygon_tools_fixture() && (frame == 32 || frame == 36)) ||
-        (retopo_tools_fixture() && (frame == 38 || frame == 50));
+        (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
+        (texture_set_tray_fixture() && (frame == 20 || frame == 31));
     if (capture_nodes || capture_tools) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
         std::ofstream capture(std::string(path) + (capture_nodes ? ".nodes-" : ".tools-") +
@@ -1675,9 +1693,10 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     }
     const bool transforming = node_drag_fixture() &&
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
+    const bool releasing_set = texture_set_tray_fixture() && (frame == 34 || frame == 39);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
-        workspace_target().has_value() || workspace_surface_point().has_value() ||
+        (workspace_target().has_value() && !releasing_set) || workspace_surface_point().has_value() ||
         (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
     if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))

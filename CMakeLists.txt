@@ -2223,6 +2223,9 @@ if(BUILD_TESTING)
   set_tests_properties(spatial-history PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-tool-trays COMMAND dome-sculpt-object-selection-test --tools)
   set_tests_properties(spatial-tool-trays PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-texture-set-tray COMMAND dome-sculpt-object-selection-test --texture-set-tray
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-texture-set-tray)
+  set_tests_properties(spatial-texture-set-tray PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-topology-trays COMMAND dome-sculpt-object-selection-test --topology-tools
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-topology-trays)
   set_tests_properties(spatial-topology-trays PROPERTIES TIMEOUT 120)
@@ -2584,7 +2587,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

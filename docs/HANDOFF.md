@@ -56,6 +56,16 @@ returns to the tray after release. Projected strokes use the native paint
 worker, ordered Save and the document's normal Undo.
 [Projection tray evidence](validation/projection-tray-20261209.json)
 
+**Tools → Texture sets** lists named material fields and their resolutions.
+Choose a field by pressing and releasing over its card. With **Pick faces**
+active, point past the panel at the mesh and use the trigger to toggle a
+face. The panel remains available to clear the selection, create a field
+from picked faces, or assign them to the active field. **Done picking**
+restores the other tabs. Membership uses the normal worker, History and
+ordered Save. The tray also opens the existing resolution control and
+offers MToon conversion where the current field supports it.
+[Texture-set tray evidence](validation/spatial-texture-set-tray-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

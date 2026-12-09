@@ -18,8 +18,7 @@ bool neutral(const SpatialHand &hand) {
 
 bool Document::spatial_workspace_ready_locked() const {
   if (state_.avatar_read_only() || state_.vrm_authoring() || state_.expressions ||
-      state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing) ||
-      state_.texture_face_select) return false;
+      state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing)) return false;
   if (!state_.polygon && !state_.retopology) return selection_ready_locked();
   if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
       action_active_locked() || state_.cut || uv_ || control_before_ || import_view_) return false;
@@ -121,6 +120,7 @@ void Document::update_spatial_tools_locked() {
     view.tool_context = "Texture paint";
     if (object.painted) {
       const auto set = active_texture_set(object);
+      if (object.texture_sets) view.tool_context += " / " + set.name;
       const auto &layers = set.painted->layers();
       const auto layer = std::ranges::find(layers, state_.active_layer, &PaintLayer::id);
       if (layer != layers.end()) view.tool_context += " / " + layer->name;
@@ -237,7 +237,8 @@ void Document::update_spatial_projection_locked() {
   auto &tray = view.projection;
   const auto &active = scene_.active();
   tray.available = view.draft.kind == Draft::None && active.mesh_active && active.painted &&
-                   !state_.weights.enabled && !state_.shape_sculpt && object_editable_locked(active.id);
+                   !state_.weights.enabled && !state_.shape_sculpt && !state_.texture_face_select &&
+                   object_editable_locked(active.id);
   if (!tray.available && view.page == Page::Projection) view.page = Page::Tools;
   if (view.page != Page::Projection) {
     tray.press.reset();
@@ -289,6 +290,47 @@ void Document::update_spatial_projection_locked() {
   }
 }
 
+void Document::update_spatial_texture_sets_locked() {
+  using namespace spatial_workspace;
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  auto &tray = view.texture_sets;
+  const auto &active = scene_.active();
+  const bool picking = state_.texture_face_select;
+  tray.available = view.draft.kind == Draft::None && !state_.texture_sets.empty() &&
+      (picking || (!state_.weights.enabled && !state_.shape_sculpt)) && object_editable_locked(active.id);
+  if (!tray.available && view.page == Page::TextureSets) view.page = Page::Tools;
+  if (tray.available && picking) view.page = Page::TextureSets;
+  if (view.page != Page::TextureSets) {
+    tray.press.reset();
+    return;
+  }
+  if (tray.object != active.id || tray.active != state_.active_texture_set) {
+    const auto selected = std::ranges::find(state_.texture_sets, state_.active_texture_set, &TextureSetInfo::id);
+    tray.page = size_t(selected - state_.texture_sets.begin()) / texture_set_page_size;
+    tray.press.reset();
+    tray.object = active.id;
+    tray.active = state_.active_texture_set;
+  }
+  tray.picking = picking;
+  tray.busy = state_.asset_busy;
+  tray.can_select = texture_set_command_enabled_locked(Command::TextureNext);
+  tray.pages = (state_.texture_sets.size() + texture_set_page_size - 1) / texture_set_page_size;
+  tray.page = std::min(tray.page, tray.pages - 1);
+  tray.count = std::min(texture_set_page_size, state_.texture_sets.size() - tray.page * texture_set_page_size);
+  tray.control_count = 0;
+  auto add = [&](const char *label, Command command, bool active = false) {
+    tray.controls.at(tray.control_count++) = {label, command, texture_set_command_enabled_locked(command), active, false};
+  };
+  add(picking ? "Done picking" : "Pick faces", Command::TexturePickFaces, picking);
+  add("Clear faces", Command::TextureClearFaces);
+  add("New set from faces", Command::TextureCreate);
+  add("Assign to active set", Command::TextureAssign);
+  add("Use MToon", Command::TextureMToon);
+  tray.controls.at(tray.control_count++) = {"Texture resolution", VrParameter::TextureResolution,
+      !picking && parameter_enabled_locked(VrParameter::TextureResolution), false, false};
+}
+
 CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, size_t owner) {
   const float away = owner == 0 ? -.05f : .05f;
   return {frame.hands[owner].tracked.grip.position + ob::rotate(frame.head.orientation, {away, .16f, -.16f}),
@@ -297,6 +339,7 @@ CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, siz
 
 void Document::close_spatial_workspace_locked() {
   if (!state_.workspace) return;
+  if (state_.workspace->texture_sets.owns_face_pick) state_.texture_face_select = false;
   state_.workspace.reset();
   state_.workspace_release = true;
   state_.selection_pressed.fill(true);
@@ -321,6 +364,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (!hand.tracked.valid) continue;
         if (state_.workspace) state_.workspace->ready[i] = tracked_controller(hand);
         state_.selection_pressed[i] = state_.selection_release[i] = false;
+        texture_face_pressed_[i] = false;
         SpatialSample released;
         released.id = uint32_t(i + 1);
         released.sequence = frame.sequence;
@@ -335,7 +379,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return true;
   }
   auto &view = state_.workspace;
-  if (view && (view->draft != spatial_workspace_draft_locked() || !spatial_workspace_ready_locked() ||
+  const bool texture_update = view && view->page == Page::TextureSets && view->texture_sets.available &&
+      state_.asset_busy && view->texture_sets.object == scene_.active().id;
+  if (view && (view->draft != spatial_workspace_draft_locked() || (!texture_update && !spatial_workspace_ready_locked()) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
@@ -363,6 +409,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     if (!owner) return false;
     view.emplace().owner = *owner;
     view->draft = spatial_workspace_draft_locked();
+    if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
     navigation_.reset();
     object_navigation_.reset();
@@ -376,6 +423,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   view->panel = spatial_workspace_panel(frame, driver);
   int action = -1;
   size_t pointer_owner = 0;
+  std::optional<size_t> face_pointer;
   std::array<std::optional<PanelRayHit>, 2> targets;
   for (size_t i = 0; i < frame.hands.size(); ++i) {
     const auto &pointer = frame.hands[i];
@@ -388,7 +436,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     else if (pointer.tracked.trigger <= .25f) view->ready[i] = true;
     else if (pointer.tracked.trigger > .55f && view->ready[i]) {
       view->ready[i] = false;
-      if (action < 0) {
+      if (!target && view->page == Page::TextureSets && state_.texture_face_select && !pointer.joystick &&
+          pointer.tracked.aimValid && !face_pointer) face_pointer = i;
+      else if (action < 0) {
         action = view->hover[i];
         pointer_owner = i;
       }
@@ -399,6 +449,24 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (dismiss || action == close_hit) close_spatial_workspace_locked();
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
+  else if (view->texture_sets.press) {
+    auto &tray = view->texture_sets;
+    const auto press = *tray.press;
+    const auto &pointer = frame.hands[press.pointer];
+    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || !tray.can_select ||
+        press.object != scene_.active().id || press.source != spatial_workspace_source_locked()) tray.press.reset();
+    else if (pointer.tracked.trigger <= .25f) {
+      tray.press.reset();
+      const auto slot = size_t(press.hit - texture_set_first);
+      const auto index = tray.page * texture_set_page_size + slot;
+      if (view->hover[press.pointer] == press.hit && slot < tray.count && state_.texture_sets[index].id == press.set) {
+        TextureSetEdit edit;
+        edit.action = TextureSetAction::Select;
+        edit.set = press.set;
+        queue_texture_set_locked(std::move(edit), {state_.generation, state_.revision, press.object, state_.edit_authority});
+      }
+    }
+  }
   else if (view->projection.press) {
     const auto press = *view->projection.press;
     const auto &pointer = frame.hands[press.pointer];
@@ -430,6 +498,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   else if (action == projection_tab_hit) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
+  } else if (action == texture_sets_tab_hit) {
+    view->page = Page::TextureSets;
   } else if (action >= 0 && action < int(tabs.size())) {
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
@@ -491,6 +561,26 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
       break;
     }
+    case Page::TextureSets: {
+      auto &tray = view->texture_sets;
+      if (slot < tray.control_count) {
+        const auto control = tray.controls[slot];
+        if (!control.enabled) break;
+        if (const auto candidate = std::get_if<SpatialCommand>(&control.action)) {
+          command = *candidate;
+          if (*candidate == SpatialCommand::TexturePickFaces) tray.owns_face_pick = !state_.texture_face_select;
+        } else parameter = std::get<VrParameter>(control.action);
+      } else if (action == texture_set_previous) {
+        if (!tray.busy && tray.page) --tray.page;
+      } else if (action == texture_set_next) {
+        if (!tray.busy && tray.page + 1 < tray.pages) ++tray.page;
+      } else if (tray.can_select && action >= texture_set_first && size_t(action - texture_set_first) < tray.count) {
+        const auto &entry = state_.texture_sets[tray.page * texture_set_page_size + size_t(action - texture_set_first)];
+        if (entry.id != tray.active)
+          tray.press = TextureSetPress{spatial_workspace_source_locked(), tray.object, entry.id, pointer_owner, action};
+      }
+      break;
+    }
     }
     if (parameter && parameter_enabled_locked(*parameter)) {
       state_.panel = view->panel;
@@ -508,7 +598,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else command_locked(*command);
       admission.commit();
     }
-  }
+  } else if (face_pointer && !opening) texture_face_aim_locked(frame.hands[*face_pointer].tracked.aim, frame.time);
   if (before == published_.load()) publish_locked(false, false);
   return true;
 }

@@ -1639,7 +1639,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
           line(to - y * .6f, to + y * .6f, accent);
         }
       }
-      if(scene&&!state.workspace&&state.polygon&&!state.menu&&h.tracked.aimValid){
+      if(scene&&!state.workspace&&(state.polygon||state.texture_face_select)&&!state.menu&&h.tracked.aimValid){
         auto from=h.tracked.aim.position;
         auto to=from+ob::rotate(h.tracked.aim.orientation,{0,0,-.6f});
         line(from,to,{float((state.accent>>16)&255)/255,float((state.accent>>8)&255)/255,float(state.accent&255)/255});
@@ -1653,7 +1653,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
         line(from,to,hit?accent:Vec3{.45f,.5f,.55f});
         if(hit)for(int axis=0;axis<3;++axis){ob::Vec3 d=axis==0?ob::Vec3{.008f,0,0}:axis==1?ob::Vec3{0,.008f,0}:ob::Vec3{0,0,.008f};line(to-d,to+d,accent);}
       }
-      if (scene && !state.workspace && !state.selection_mode && !state.menu && !state.cut && !state.polygon) {
+      if (scene && !state.workspace && !state.selection_mode && !state.texture_face_select && !state.menu && !state.cut && !state.polygon) {
         float r =
             state.radius * (h.tracked.trigger > .02f
                                 ? .25f + .75f * std::sqrt(h.tracked.trigger)

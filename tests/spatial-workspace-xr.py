@@ -23,6 +23,7 @@ paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
 uv_tools = mode == 'uv-tools'
+texture_set_tray = mode == 'texture-set-tray'
 topology_tools = polygon_tools or retopo_tools
 frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -42,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools or topology_tools or uv_tools:
+    if sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -94,6 +95,14 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected = (s * half, c * half, 0, math.cos(math.pi / 8))
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(after['rotation'], expected, strict=True))
         assert abs(after['scale'] - 1.4) < 1e-6 and after['painted'] == before['painted']
+    elif texture_set_tray:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document)['objects'][0] for document in (source, saved))
+        sets = after['texture_sets']
+        assert sets['active'] == 1 and [(entry['id'], entry['name']) for entry in sets['additional']] == [(1, 'Material 1')]
+        assert struct.unpack('<II', bytes(sets['slots']['bytes'])) == (1, 0), sets['slots']
+        assert after['material'] == before['material']
+        assert after['translation'] == before['translation'] and after['rotation'] == before['rotation']
     elif uv_tools:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial, edited = (document['objects'][0] for document in (source, saved))
@@ -163,6 +172,7 @@ samples = {
     'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
     'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     'uv-tools': (6, 9, 13, 18, 20),
+    'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):

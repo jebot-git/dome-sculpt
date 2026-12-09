@@ -1007,6 +1007,8 @@ private:
   void update_spatial_functions_locked();
   void update_spatial_history_locked();
   void update_spatial_projection_locked();
+  void update_spatial_texture_sets_locked();
+  void texture_face_aim_locked(CanvasTransform, double time);
   static CanvasTransform spatial_workspace_panel(const SpatialFrame &, size_t owner);
   spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);

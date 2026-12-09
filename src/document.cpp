@@ -955,6 +955,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
         ? (transaction_ ? transaction_->history_at(false, view.undo - 1) : undo_[view.undo - 1]).edit()
         : spatial_workspace::Edit::None;
     view.next_edit = view.redo ? redo_[view.redo - 1].edit() : spatial_workspace::Edit::None;
+    update_spatial_texture_sets_locked();
     update_spatial_projection_locked();
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
@@ -1724,9 +1725,8 @@ void Document::process_locked(const SpatialFrame &incoming) {
   }
   if(state_.texture_face_select&&!input_.menu_open()&&!control_before_&&!state_.asset_busy){
     for(size_t i=0;i<2;++i){const auto&h=f.hands[i];const bool pressed=h.tracked.valid&&std::isfinite(h.tracked.trigger)&&h.tracked.trigger>.02f;
-      if(pressed&&!texture_face_pressed_[i]&&!h.joystick){const auto aim=h.tracked.aimValid?h.tracked.aim:h.tracked.grip;if(ob::finite(aim)){
-        const auto local=ob::inverse(state_.canvas);const auto p=ob::transform(local,aim.position);const auto d=ob::rotate(ob::conjugate(state_.canvas.orientation),ob::rotate(aim.orientation,{0,0,-1}));
-        texture_face_pointer_locked({p.x,p.y,p.z},{d.x,d.y,d.z},true,f.time);}}
+      if(pressed&&!texture_face_pressed_[i]&&!h.joystick)
+        texture_face_aim_locked(h.tracked.aimValid?h.tracked.aim:h.tracked.grip,f.time);
       texture_face_pressed_[i]=pressed;
     }
   }

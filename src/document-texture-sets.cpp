@@ -161,6 +161,13 @@ void Document::texture_set_command_locked(SpatialCommand command){
  }
  queue_texture_set_locked(std::move(edit));
 }
+void Document::texture_face_aim_locked(CanvasTransform aim, double time) {
+  if (!ob::finite(aim)) return;
+  const auto local = ob::inverse(state_.canvas);
+  const auto p = ob::transform(local, aim.position);
+  const auto d = ob::rotate(local.orientation, ob::rotate(aim.orientation, {0, 0, -1}));
+  texture_face_pointer_locked({p.x, p.y, p.z}, {d.x, d.y, d.z}, true, time);
+}
 bool Document::texture_face_pointer(Vec3 origin,Vec3 direction,bool additive,double seconds){
  std::lock_guard lock(model_mutex_);if(!state_.texture_face_select)throw std::logic_error("Enable texture face selection first");
  const bool found=texture_face_pointer_locked(origin,direction,additive,seconds);publish_locked(false,false);return found;

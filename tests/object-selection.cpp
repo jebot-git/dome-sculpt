@@ -4,6 +4,7 @@
 #include "dome/material-visibility.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
+#include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
@@ -135,6 +136,143 @@ void workspace(const std::filesystem::path &directory) {
  input.f.focused = false; input.send();
  check(!doc.frame().state->workspace && doc.copy_scene().encode() == edited,
        "Focus loss dismisses the tray and preserves accepted document state");
+ doc.finish_spatial();
+}
+
+Scene texture_tray_scene(bool multiple) {
+ Scene scene;
+ const auto plane = face();
+ scene.active().material.name = "Base";
+ if (!multiple) {
+   scene.active().mesh_active = true;
+   scene.active().painted = std::make_shared<PaintedMesh>(plane, 64);
+   return scene;
+ }
+ Mesh mesh;
+ std::array<TextureSetInitialField, 8> fields;
+ std::vector<TextureSetId> assignments;
+ for (size_t i = 0; i < fields.size(); ++i) {
+   auto &field = fields[i];
+   field.resolution = 64;
+   field.material.name = "Field " + std::to_string(i);
+   const auto offset = uint32_t(mesh.positions.size());
+   for (auto point : plane.positions) {
+     point.x += .20f * float(i % 4);
+     point.y += .20f * float(i / 4);
+     mesh.positions.push_back(point);
+   }
+   mesh.normals.insert(mesh.normals.end(), plane.normals.begin(), plane.normals.end());
+   mesh.uv.insert(mesh.uv.end(), plane.uv.begin(), plane.uv.end());
+   for (auto index : plane.indices) mesh.indices.push_back(offset + index);
+   assignments.insert(assignments.end(), 2, TextureSetId(i));
+ }
+ initialize_texture_sets(scene, scene.active().id, mesh, fields, assignments);
+ return scene;
+}
+
+void texture_set_tray(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "texture-sets.dsculpt";
+ texture_tray_scene(true).save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The texture-set tray opens a native mesh with eight real sets");
+ Controller input(doc);
+ const auto open = [&] {
+   input.f.hands[0].tracked.squeeze = 1; input.send();
+   input.f.hands[0].joystick = true; input.send();
+   input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
+ };
+ const auto aim = [&](Tile tile) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected a mounted texture-set tray");
+   const auto panel = state->workspace->panel;
+   const auto at = ob::transform(panel, {(tile.x + tile.width/2 - .5f) * .6f,
+                                         (.5f - tile.y - tile.height/2) * .6f, .32f});
+   input.f.hands[1].tracked.aim = {at, panel.orientation, 1};
+ };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ const auto tray = [&] { return doc.frame().state->workspace.value().texture_sets; };
+ const auto ready = [&] {
+   if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
+     throw std::runtime_error("Texture-set worker: " + doc.frame().state->error);
+ };
+ open(); click(texture_sets_tab);
+ check(doc.frame().state->workspace->page == Page::TextureSets && tray().count == 6 && tray().pages == 2,
+       "The mounted selector shows six named choices and a second page");
+ check(!tray().controls[2].enabled && !tray().controls[3].enabled,
+       "Membership operations require a face selection");
+ click(projection_page_tile(true));
+ check(tray().page == 1 && tray().count == 2, "Next page exposes the remaining stable set IDs");
+ aim(texture_set_tile(1));
+ input.f.hands[1].tracked.trigger = 1; input.send();
+ check(tray().press && tray().press->set == 7, "The press captures the named field before release");
+ aim(texture_set_tile(0));
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!tray().press && tray().active == 0, "Releasing on another set cancels the queued choice");
+ aim(texture_set_tile(1));
+ input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.edit_scene("Rename tray mesh", [](Scene &scene, const auto &) { scene.active().name = "Renamed mesh"; });
+ ready();
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!tray().press && tray().active == 0, "An intervening document revision invalidates the pressed set card");
+ click(texture_set_tile(1)); ready();
+ check(tray().active == 7 && doc.copy_scene().active().texture_sets->active() == 7,
+       "A valid release selects the exact field through the native worker");
+ const auto selected = doc.copy_scene().encode();
+ click(texture_set_control_tile(0));
+ check(tray().picking && doc.frame().state->texture_face_select && doc.frame().state->texture_faces.empty(),
+       "Pick faces stays mounted and its trigger does not hit the mesh behind the tray");
+ click(tab(0));
+ check(doc.frame().state->workspace->page == Page::TextureSets,
+       "Paint shortcuts remain disabled during face picking");
+ input.point(1, {.03f,-.03f,0}, false); input.click(1);
+ check(doc.frame().state->texture_faces == std::vector<uint64_t>{1} && tray().controls[2].enabled &&
+       tray().controls[3].enabled && doc.copy_scene().encode() == selected,
+       "Pointing off the tray picks the visible logical face and leaves paint unchanged");
+ input.f.hands[1].tracked.trigger = 1; input.send(); input.send();
+ check(doc.frame().state->texture_faces.empty() && !tray().controls[2].enabled,
+       "A second press toggles the face once while a held trigger leaves it alone");
+ input.f.hands[1].tracked.trigger = 0; input.send(); input.click(1);
+ click(texture_set_control_tile(2)); ready();
+ const auto forked = doc.copy_scene();
+ check(tray().active == 8 && forked.active().texture_sets->triangle_sets()[0] == 8 &&
+       forked.active().texture_sets->triangle_sets()[1] == 0,
+       "Creating a field moves just the picked face and activates the new set");
+ click(texture_set_tile(1)); ready();
+ check(tray().active == 7 && tray().controls[3].enabled,
+       "Existing face choices can be reassigned to another directly selected field");
+ const auto before_assign = doc.copy_scene().encode();
+ click(texture_set_control_tile(3)); ready();
+ const auto assigned = doc.copy_scene();
+ check(assigned.active().texture_sets->triangle_sets()[0] == 7 &&
+       assigned.active().texture_sets->triangle_sets()[1] == 0,
+       "Assign sends only selected membership to the active field");
+ if (tray().picking) click(texture_set_control_tile(0));
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == before_assign, "History Undo restores the exact former field and geometry");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == assigned.encode(), "History Redo restores the exact assigned membership");
+ click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
+ check(Scene::load(project).encode() == assigned.encode(), "Mounted Save writes the accepted material assignments");
+ click(tab(0)); click(texture_sets_tab);
+ check(tray().controls[5].enabled, "The active native field exposes its real resolution control");
+ click(texture_set_control_tile(5));
+ check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::TextureResolution,
+       "The mounted resolution shortcut opens the shared scalar control");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ check(doc.copy_scene().encode() == assigned.encode(), "Cancelling texture resolution leaves the native fields exact");
+ open(); click(texture_sets_tab); click(texture_set_control_tile(0));
+ input.point(1, {.03f,-.03f,0}, false); input.click(1);
+ if (doc.frame().state->texture_faces.empty()) input.click(1);
+ check(!doc.frame().state->texture_faces.empty(), "The reopened picker can select an assigned face");
+ click(texture_set_control_tile(1));
+ check(doc.frame().state->texture_faces.empty() && tray().picking && !tray().controls[3].enabled,
+       "Clear faces clears the draft immediately while keeping the picker active");
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->texture_face_select,
+       "Tracking loss releases the tray-owned face mode");
  doc.finish_spatial();
 }
 
@@ -1099,6 +1237,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--nodes"){nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-fixture"){node_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--workspace"){workspace(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--texture-set-tray"){texture_set_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--texture-set-tray-fixture"){texture_tray_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}
  {Scene deep;uint64_t parent=0;for(int i=0;i<32;++i)parent=deep.add_group("Nested "+std::to_string(i),{},parent);
