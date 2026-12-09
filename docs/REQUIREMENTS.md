@@ -4972,6 +4972,12 @@ The host retains archive validation and a headless reference path. A
 cancelled or failed device edit keeps the prior field and layer state.
 [Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
 
+Layer edits limit GPU composition to the edited layer's support, share
+untouched voxel pages and preserve cached sample bits outside the change.
+The authenticated geometry journal supplies changed regions to the local
+surface extractor. Resolution changes still compose the complete field.
+[Local composition evidence](validation/sculpt-layer-local-compose-20261209.json)
+
 Visibility toggles, the strength shortcut and deletion queue a detached
 sculpt field on the document worker. The mounted layer graph continues to
 track the controller and offers cancellation and ordered Save. Successful

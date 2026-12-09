@@ -149,7 +149,8 @@ private:
   CowMap<Int3, double, IntHash> before_delta_;
   Layer &layer(uint64_t);
   double sum(Int3, uint64_t exclude = 0) const;
-  void recompose(const std::function<bool()> &cancelled = {});
+  void recompose(const std::function<bool()> &cancelled = {},
+                 const CowMap<Int3, double, IntHash> *affected = nullptr);
   Voxels archive_layer_field() const;
   void clear_history();
   float voxel_, band_;

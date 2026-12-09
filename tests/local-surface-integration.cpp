@@ -393,6 +393,22 @@ int main(int argc, char **argv) try {
             same(cache->materialize(), surface_mesh(loaded)),
         "Native reload starts unknown ephemeral ancestry and safely rebuilds "
         "without archive changes");
+  {
+    auto layered = sphere();
+    for (const float x : {-1.f, 1.f})
+      stroke(layered, brush({x, 0, 0}, Tool::Clay, .24f));
+    const auto layer = layered.add_layer("Detail");
+    stroke(layered, brush({.32f, 0, .02f}));
+    auto before_layer = layered.geometry_snapshot();
+    auto layer_cache = LocalSurfaceCache::build(layered);
+    layered.layer_properties(layer, "Detail", false, false, 1);
+    complete(before_layer, layered, layered.geometry_change(before_layer.geometry_owner()));
+    layer_cache = layer_cache->update(layered, {}, &report);
+    check(report.kind == LocalSurfaceUpdateReport::Kind::Local &&
+              layer_cache->stats().samples_scanned == 0 &&
+              same(layer_cache->materialize(), surface_mesh(layered)),
+          "Hiding sculpt detail updates only the authenticated tiles and matches whole-surface extraction");
+  }
   auto smaller = Volume::from_samples(.05f, loaded.voxels());
   cache = cache->update(smaller, {}, &report);
   check(report.kind == LocalSurfaceUpdateReport::Kind::Rebuild &&
@@ -527,11 +543,16 @@ int main(int argc, char **argv) try {
         },
         "Redo allocation failure preserves geometry, history and journal "
         "atomically");
-    late_faults([&] { return base.geometry_snapshot(); },
-                [](Volume &v) {
-                  v.layer_properties(v.active_layer(), "opacity", true, false,
-                                     .75f);
-                },
+    const auto compose_layer = [](Volume &v) {
+      v.layer_properties(v.active_layer(), "opacity", true, false, .75f);
+    };
+    // Warm the device buffer capacity used by this larger field before
+    // measuring the repeatable late host allocation boundaries.
+    {
+      auto warm = base.geometry_snapshot();
+      compose_layer(warm);
+    }
+    late_faults([&] { return base.geometry_snapshot(); }, compose_layer,
                 "Layer recomposition allocation failure preserves layers, "
                 "geometry and journal atomically");
     auto active = [&] {

@@ -53,6 +53,30 @@ Volume fixture() {
   return Volume::decode(file);
 }
 
+constexpr Int3 untouched{-28, -19, -7};
+constexpr Int3 detail_left{-96, -81, -82}, detail_right{96, 81, 82};
+
+Volume sparse_fixture(bool legacy_sample = false) {
+  auto file = fixture().encode();
+  file["sculpt_layers"].push_back({{"id", 5}, {"name", "Sparse detail"},
+      {"visible", true}, {"locked", false}, {"opacity", 1},
+      {"delta", json::array({{detail_left.x, detail_left.y, detail_left.z, -.15625},
+                             {detail_right.x, detail_right.y, detail_right.z, -.1875}})}});
+  file["active_sculpt_layer"] = 5;
+  file["next_sculpt_layer"] = 6;
+  auto &samples = file["samples"];
+  samples.push_back({detail_left.x, detail_left.y, detail_left.z, -.03125f});
+  samples.push_back({detail_right.x, detail_right.y, detail_right.z, -.0625f});
+  if (legacy_sample) {
+    const auto sample = std::ranges::find_if(samples, [](const json &cell) {
+      return cell[0] == untouched.x && cell[1] == untouched.y && cell[2] == untouched.z;
+    });
+    if (sample == samples.end()) throw std::logic_error("The legacy fixture lacks its untouched sample");
+    (*sample)[3] = std::nextafter((*sample)[3].get<float>(), band);
+  }
+  return Volume::decode(file);
+}
+
 // Independent host sum over the authored order, without the device merge or
 // binary64 emulation. This file is compiled with contraction disabled.
 bool matches_reference(const Volume &volume) {
@@ -86,6 +110,12 @@ int main(int argc, char **argv) try {
     try { volume.layer_properties(2, "Layer 2", true, false, .625f); }
     catch (const std::exception &) { refused = true; }
     check(refused && volume.encode() == original, "Without a selected GPU the edit fails without changing the source");
+    auto sparse = sparse_fixture();
+    const auto sparse_original = sparse.encode();
+    refused = false;
+    try { sparse.erase_layer(5); }
+    catch (const std::exception &) { refused = true; }
+    check(refused && sparse.encode() == sparse_original, "Empty contribution rows still require the selected GPU");
     return 0;
   }
   const auto original_revision = volume.revision();
@@ -114,6 +144,34 @@ int main(int argc, char **argv) try {
         "Removing the active layer rebuilds the exact field and selects a surviving layer");
   const auto saved = volume.encode();
   check(Volume::decode(saved).encode() == saved, "A device-composed field round-trips through the native archive");
+  auto sparse = sparse_fixture();
+  const auto base = sparse.geometry_owner();
+  const auto base_page = base->page_owner(untouched);
+  const auto left_page = base->page_owner(detail_left);
+  sparse.layer_properties(5, "Sparse detail", true, false, .5f);
+  const auto change = sparse.geometry_change(base);
+  check(base_page && left_page && sparse.geometry_owner()->page_owner(untouched) == base_page &&
+        sparse.geometry_owner()->page_owner(detail_left) != left_page &&
+        change.kind == Volume::GeometryChange::Kind::Local && change.events == 1 && change.count == 2,
+        "Two distant changed coordinates share the untouched page and publish two local regions");
+  check(matches_reference(sparse) && sparse.at(detail_left) == .046875f && sparse.at(detail_right) == .03125f,
+        "Sparse opacity changes match the independent layered field bit for bit");
+  sparse.layer_properties(5, "Sparse detail", false, false, .5f);
+  check(matches_reference(sparse) && !sparse.voxels().contains(detail_left) && !sparse.voxels().contains(detail_right),
+        "Rows without surviving contributions remove their field samples");
+  const auto hidden = sparse.geometry_owner();
+  sparse.layer_properties(5, "Sparse detail", false, false, .25f);
+  sparse.erase_layer(5);
+  check(sparse.geometry_owner() == hidden && sparse.active_layer() == 1 && matches_reference(sparse),
+        "Changing or deleting a hidden layer keeps the exact field and chooses the surviving layer");
+  auto legacy = sparse_fixture(true);
+  const auto legacy_bits = std::bit_cast<uint32_t>(legacy.at(untouched));
+  check(!matches_reference(legacy), "Archive fixture retains a valid cached sample from older arithmetic");
+  legacy.layer_properties(5, "Sparse detail", true, false, .5f);
+  const auto legacy_reopened = Volume::decode(legacy.encode());
+  check(std::bit_cast<uint32_t>(legacy_reopened.at(untouched)) == legacy_bits &&
+        legacy_reopened.at(detail_left) == .046875f,
+        "A sparse layer edit and archive round trip preserve unrelated legacy sample bits");
   std::cout << compute_backend() << " composed " << volume.voxels().size() << " stored samples\n";
   return 0;
 } catch (const std::exception &error) {

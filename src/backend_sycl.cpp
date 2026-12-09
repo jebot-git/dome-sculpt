@@ -122,7 +122,7 @@ void sculpt_layers::Composer::evaluate(std::span<const uint32_t> rows,
   auto *device_values = device.values.get();
   try {
     device.queue.memcpy(device_rows, rows.data(), rows.size_bytes());
-    device.queue.memcpy(device_terms, terms.data(), terms.size_bytes());
+    if (!terms.empty()) device.queue.memcpy(device_terms, terms.data(), terms.size_bytes());
     device.queue.parallel_for(sycl::range<1>{values.size()}, [=](sycl::id<1> id) {
       const auto i = id[0];
       device_values[i] = compose(device_terms, device_rows[i], device_rows[i + 1], band);

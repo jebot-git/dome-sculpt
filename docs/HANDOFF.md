@@ -325,14 +325,22 @@ former active layer.
 [Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Naming evidence](validation/spatial-node-names-20261209.json) · [Deletion evidence](validation/spatial-layer-delete-20261209.json)
 
 Sculpt layer visibility, opacity, deletion and resolution changes compose
-the field on the selected GPU. The host merges the existing sparse pages
-into batches of up to 16,384 points and sends the displacement terms in
-layer order. The GPU uses binary64 arithmetic and returns a single
+the field on the selected GPU. The host groups up to 16,384 points per
+batch and sends displacement terms in layer order. The GPU uses binary64
+arithmetic and returns a single
 binary32 field sample per point. OneAPI reuses the bounded device buffers
 between edits on the same thread. Cancellation keeps the old field until
 the full result is ready. Native archive validation runs on the host without
 requiring a GPU to read or verify a file.
 [Sculpt layer composition evidence](validation/sculpt-layer-composition-20261209.json)
+
+Visibility, opacity and deletion recompose only coordinates from the edited
+layer. Unaffected pages and stored sample bits are preserved, including
+samples from older native archives. Actual sample changes supply the local
+mesher with bounded regions. Large changes can exceed the existing region
+budget and trigger a full surface extraction. Resolution changes compose
+the complete resampled field.
+[Local composition evidence](validation/sculpt-layer-local-compose-20261209.json)
 
 **Hide layer**, **Show layer**, and the strength shortcut use the same
 background scene worker as deletion. The layer tray stays mounted while the

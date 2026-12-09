@@ -27,8 +27,9 @@ void Volume::geometry_include(GeometryChange &change, GeometryRegion region) {
     change.count = 0;
     return;
   }
-  for (size_t i = 0; i < change.count; ++i) {
-    auto &stored = change.samples[i];
+  // Paged edits usually supply consecutive changes within the newest region.
+  for (size_t i = change.count; i != 0; --i) {
+    auto &stored = change.samples[i - 1];
     if (chunk(stored.minimum) != key)
       continue;
     stored.minimum = {std::min(stored.minimum.x, region.minimum.x),

@@ -124,7 +124,7 @@ void sculpt_layers::Composer::evaluate(std::span<const uint32_t> rows,
     std::span<const Contribution> terms, uint32_t band, std::span<uint32_t> values) {
   auto &device = *impl_;
   checked(DS_COPY(device.rows.data, rows.data(), rows.size_bytes(), DS_TO_DEVICE));
-  checked(DS_COPY(device.terms.data, terms.data(), terms.size_bytes(), DS_TO_DEVICE));
+  if (!terms.empty()) checked(DS_COPY(device.terms.data, terms.data(), terms.size_bytes(), DS_TO_DEVICE));
   compose_layers<<<(values.size() + 255) / 256, 256>>>(
       device.rows.data, device.terms.data, device.values.data, values.size(), band);
   checked(DS_LAST_ERROR());

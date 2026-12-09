@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-09",
+  "baseline": "5f3f5d00a9a8fbfe5c653e98d942bea679768c91",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "sculpt-layer-compose",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 13,
+    "coverage": "Bit-exact reference for overlapping support and multiple device batches. Cancel after a device batch. Disjoint edits share an untouched page owner and produce two authenticated dirty regions. Zero-term rows remove old samples, hidden layer edits preserve the exact field owner, and an untouched archive sample retains its original bits through reload.",
+    "missing_device": "Full and sparse authoring edits fail with the original field intact. Empty rows for removing an isolated layer still dispatch through the selected GPU.",
+    "headless_cpu_reference": "All 13 checks also passed with the explicitly relinked CPU reference and accelerator selection disabled."
+  },
+  "local_surface": {
+    "test": "authenticated-local-surface",
+    "device": "Intel Arc A770",
+    "checks": 99,
+    "coverage": "Hiding a detail layer reaches the existing local mesher, scans zero whole-field samples, and exactly matches independent whole-surface extraction. Six late recomposition allocation faults preserve the original layer and field. Prime GPU capacity before counting the late allocations."
+  },
+  "sanitizers": {
+    "tools": ["ASan", "UBSan"],
+    "arc_scope": ["src/backend_sycl.cpp", "src/volume.cpp", "src/volume-geometry.cpp", "tests/sculpt-layer-compose.cpp"],
+    "uhd_scope": ["src/volume.cpp", "src/volume-geometry.cpp", "tests/sculpt-layer-compose.cpp"],
+    "checks_per_device": 13,
+    "uhd_device": "The host sanitizer run uses the optimized Release device kernel. The unoptimized SYCL build on UHD produces an incorrect multi-batch field with both the baseline and the candidate. A relink with only the candidate SYCL translation unit built at -O0 reproduces the failure without sanitizers.",
+    "lsan_suppression": "Existing oneAPI Level Zero adapter shutdown allocations, 416 bytes on each passing run"
+  },
+  "recomposition_benchmark": {
+    "method": "Warm the selected GPU, then measure host wall time for nine alternating strength edits between 0.5 and 1.0, using the same fixture and process invocation for each version. The baseline uses the retained Release core archive. Timing excludes initial field creation, meshing, controller input and rendering.",
+    "fixture": "512000 field samples on an 80-cubed grid and a 310-sample detail stroke",
+    "source_sha256": "fc6981124810988863fcb4d21915fce3f0cbd922f45e032278974eec801fbfc6",
+    "median_ms": {
+      "Arc_A770": {"detail_baseline": 40.2432, "detail_candidate": 0.133292, "base_baseline": 36.0737, "base_candidate": 22.9984},
+      "UHD_770": {"detail_baseline": 48.9081, "detail_candidate": 0.249789, "base_baseline": 43.1808, "base_candidate": 25.5643}
+    },
+    "restored_field_checksum": "7368813583198911288"
+  },
+  "device_regressions": {
+    "Arc_A770": "72 selected Release tests pass, including 15 synthetic OpenXR cases and the paged-volume allocation matrix.",
+    "UHD_770": "Hardware stereo passes the dedicated opacity preview and mounted layer node fixtures. The existing paged-volume continued-stamp fault check still fails at allocation boundary 755/943 before recomposition. A diagnostic records an injected allocation through libstdc++ operator new with std::nothrow. The operation completes with field, edit and Undo/Redo data identical to a successful reference stroke."
+  },
+  "remaining": ["Physical headset latency", "Positive CUDA and ROCm builds and hardware runs"]
+}

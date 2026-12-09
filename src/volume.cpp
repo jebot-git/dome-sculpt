@@ -108,28 +108,36 @@ Volume::Voxels Volume::archive_layer_field() const {
   }
   return result;
 }
-void Volume::recompose(const std::function<bool()> &cancelled) {
+void Volume::recompose(const std::function<bool()> &cancelled,
+                       const CowMap<Int3, double, IntHash> *affected) {
   const auto checkpoint = [&] {
     detail::NativeReadScope::check();
     if (cancelled && cancelled()) throw std::runtime_error("Sculpt layer composition cancelled");
   };
   using DeltaIterator = CowMap<Int3, double, IntHash>::Iterator;
   struct Cursor {
+    const Layer *layer;
     DeltaIterator at;
     uint64_t opacity;
+    bool same_support;
   };
+  const auto support = affected ? affected->owner() : nullptr;
   std::vector<Cursor> cursors;
   size_t term_count = 0;
   for (const auto &layer : layers_) {
     if (!layer.visible || layer.delta.size() == 0) continue;
-    cursors.push_back({layer.delta.begin(), std::bit_cast<uint64_t>(double(layer.opacity))});
+    cursors.push_back({&layer, affected ? DeltaIterator{} : layer.delta.begin(),
+                       std::bit_cast<uint64_t>(double(layer.opacity)), support && layer.delta.owner() == support});
     term_count += layer.delta.size();
   }
   checkpoint();
-  CowMap<Int3, float, IntHash> next;
-  if (term_count) {
-    const auto point_capacity = std::min(term_count, sculpt_layers::batch_points);
-    const auto term_capacity = std::min(term_count, point_capacity * cursors.size());
+  auto next = affected ? cells_ : CowMap<Int3, float, IntHash>{};
+  GeometryChange dirty;
+  if (affected) dirty.kind = GeometryChange::Kind::Local;
+  const auto point_count = affected ? affected->size() : term_count;
+  if (point_count) {
+    const auto point_capacity = std::min(point_count, sculpt_layers::batch_points);
+    const auto term_capacity = std::max(size_t(1), std::min(term_count, point_capacity * cursors.size()));
     std::vector<Int3> keys;
     std::vector<uint32_t> rows{0};
     std::vector<sculpt_layers::Contribution> terms;
@@ -146,37 +154,61 @@ void Volume::recompose(const std::function<bool()> &cancelled) {
       composer.evaluate(rows, terms, band_bits, output);
       for (size_t i = 0; i < keys.size(); ++i) {
         if ((i & 255) == 0) checkpoint();
+        const auto key = keys[i];
         const auto value = std::bit_cast<float>(values[i]);
-        if (value < band()) next.emplace(keys[i], value);
+        if (affected) {
+          const auto prior = cells_.get(key);
+          if (value >= band()) {
+            if (!prior) continue;
+            next.erase(key);
+          } else {
+            if (prior && std::bit_cast<uint32_t>(*prior) == values[i]) continue;
+            next[key] = value;
+          }
+          geometry_include(dirty, key);
+        } else if (value < band()) next.emplace(key, value);
       }
       terms.clear();
       rows.resize(1);
       keys.clear();
     };
-    // Merge the already ordered paged maps. Group samples by coordinate without
-    // flattening the layers, and keep each row in the authored layer order.
-    while (true) {
-      const auto first = std::min_element(cursors.begin(), cursors.end(),
-          [](const Cursor &a, const Cursor &b) { return a.at.precedes(b.at); });
-      if (first->at == DeltaIterator{}) break;
+    const auto queue_point = [&](Int3 point) {
       if ((keys.size() & 255) == 0) checkpoint();
-      const auto point = first->at->first;
       keys.push_back(point);
-      for (auto &cursor : cursors) {
-        if (cursor.at == DeltaIterator{} || cursor.at->first != point) continue;
-        terms.push_back({std::bit_cast<uint64_t>(cursor.at->second), cursor.opacity});
-        ++cursor.at;
-      }
       rows.push_back(uint32_t(terms.size()));
       if (keys.size() == point_capacity) flush();
+    };
+    if (affected) {
+      // Only the changed layer can alter these coordinates. Keep the existing
+      // field values and page owners everywhere else, including legacy archives.
+      for (const auto &[point, displacement] : *affected) {
+        for (const auto &cursor : cursors)
+          if (const auto delta = cursor.same_support ? &displacement : cursor.layer->delta.get(point))
+            terms.push_back({std::bit_cast<uint64_t>(*delta), cursor.opacity});
+        queue_point(point);
+      }
+    } else {
+      // Resolution changes need the complete sorted union of layer support.
+      while (true) {
+        const auto first = std::min_element(cursors.begin(), cursors.end(),
+            [](const Cursor &a, const Cursor &b) { return a.at.precedes(b.at); });
+        if (first->at == DeltaIterator{}) break;
+        const auto point = first->at->first;
+        for (auto &cursor : cursors) {
+          if (cursor.at == DeltaIterator{} || cursor.at->first != point) continue;
+          terms.push_back({std::bit_cast<uint64_t>(cursor.at->second), cursor.opacity});
+          ++cursor.at;
+        }
+        queue_point(point);
+      }
     }
     flush();
   }
   checkpoint();
-  const bool field_changed = next.read() != cells_.read();
+  const bool field_changed = affected ? next.owner() != cells_.owner() : next.read() != cells_.read();
   checkpoint();
   if (field_changed) {
-    auto history = prepare_geometry_history(next, GeometryChange{});
+    auto history = prepare_geometry_history(next, dirty);
     checkpoint();
     cells_ = std::move(next);
     geometry_history_ = std::move(history);
@@ -213,9 +245,13 @@ void Volume::layer_properties(uint64_t id, std::string name, bool visible,
   if (!std::isfinite(opacity) || opacity < 0 || opacity > 1)
     throw std::invalid_argument("Invalid sculpt layer opacity");
   auto &current = layer(id);
-  if (current.visible == visible && current.opacity == opacity) {
+  const float before = current.visible ? current.opacity : 0;
+  const float after = visible ? opacity : 0;
+  if (before == after || current.delta.empty()) {
     current.name = std::move(name);
+    current.visible = visible;
     current.locked = locked;
+    current.opacity = opacity;
     ++revision_;
     clear_history();
     return;
@@ -226,7 +262,7 @@ void Volume::layer_properties(uint64_t id, std::string name, bool visible,
   l.visible = visible;
   l.locked = locked;
   l.opacity = opacity;
-  staged.recompose();
+  staged.recompose({}, &current.delta);
   layers_ = std::move(staged.layers_);
   cells_ = std::move(staged.cells_);
   geometry_history_ = std::move(staged.geometry_history_);
@@ -236,14 +272,15 @@ void Volume::layer_properties(uint64_t id, std::string name, bool visible,
 void Volume::erase_layer(uint64_t id) {
   if (editing_)
     throw std::logic_error("Finish sculpt stroke first");
-  layer(id);
+  const auto &current = layer(id);
   if (layers_.size() == 1)
     throw std::logic_error("Keep at least one sculpt layer");
   auto staged = geometry_snapshot();
   std::erase_if(staged.layers_, [&](const auto &l) { return l.id == id; });
   if (staged.active_ == id)
     staged.active_ = staged.layers_.front().id;
-  staged.recompose();
+  if (current.visible && current.opacity != 0) staged.recompose({}, &current.delta);
+  else ++staged.revision_;
   layers_ = std::move(staged.layers_);
   cells_ = std::move(staged.cells_);
   active_ = staged.active_;
