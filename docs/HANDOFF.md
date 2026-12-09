@@ -22,6 +22,12 @@ projects for the retopology and weight-paint workflows. Physical headset
 usability remains to be verified.
 [Controller workflow regression results](validation/spatial-ordered-authoring-20261209.json)
 
+A continuous OpenXR test opens and saves an existing project, creates a clay
+starter, adds an object, selects the sphere from Selection, edits its placement
+in Nodes, and checks Undo and Redo before Save. The starter opens directly in
+Nodes on the same controller. The test reopens the saved archive and checks the
+active object and both placements. [Continuous controller session](validation/spatial-continuous-project-20261209.json)
+
 Grip plus stick click or the radial menu's **Trays** button opens the
 controller-mounted panel. **Tools** follows the current sculpt, mask, texture
 paint or weight-paint mode. It gives direct access to brushes and symmetry,
@@ -255,10 +261,13 @@ loaded scene is available in **Nodes** and ordinary Save.
 Choose a starter and release over it to create a clean untitled project.
 **Save current** preserves any pending edits before the starter choices
 become available. **Cancel** returns to the project list. **Cancel creation**
-keeps the previous scene while the worker is preparing the starter. Open
-**Nodes** to work on the starter object or use **Save project** to write
-its own native file to the user state directory.
-[Mounted project creation evidence](validation/spatial-new-project-20261209.json)
+keeps the previous scene while the worker is preparing the starter. On
+success, the same controller opens **Nodes** on the starter object. Both
+hands must release before the new tray accepts input. Closing the tray or
+losing the mounting controller during creation leaves the tray closed.
+Use **Save project** to write the starter's own native file to the user
+state directory.
+[Mounted project creation evidence](validation/spatial-new-project-20261209.json) · [Continuous controller session](validation/spatial-continuous-project-20261209.json)
 
 **Projects → Save as new** saves the current scene to the browsed folder.
 Enter a filename with the mounted Unicode keyboard, choose **Use** to review

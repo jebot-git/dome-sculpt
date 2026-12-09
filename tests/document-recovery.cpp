@@ -530,12 +530,12 @@ void mounted_new_project(const std::filesystem::path &directory) {
   check(doc.wait_asset() && state()->generation == generation && doc.copy_scene().encode() == original,
         "A canceled starter preserves the previous scene");
   const auto new_copy = [&] {
-    hand.mount();
-    hand.click(tab(size_t(Page::Nodes)));
-    const auto nodes = state()->workspace->graph;
-    check(nodes.nodes.size() == 2 && nodes.nodes.back().key == nodes.selected &&
-          nodes.selected == NodeKey{doc.copy_scene().active().id, false},
-          "Nodes opens on the starter's only object");
+    auto view = state()->workspace.value();
+    check(view.page == Page::Nodes && view.owner == 0 && !view.files.request &&
+          view.graph.nodes.size() == 2 && view.graph.nodes.back().key == view.graph.selected &&
+          view.graph.selected == NodeKey{doc.copy_scene().active().id, false},
+          "Creation opens fresh Nodes on the original controller and selects the starter");
+    hand.send();
     hand.click(tab(size_t(Page::Functions)));
     hand.click(slot(2));
     constexpr std::string_view saved_prefix = "Saved ";
@@ -547,7 +547,7 @@ void mounted_new_project(const std::filesystem::path &directory) {
   };
   hand.click(new_project);
   hand.click(files_new_empty_tile);
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->dirty &&
         state()->project_path.empty() && state()->generation == generation + 1 && !state()->can_undo &&
         doc.copy_scene().encode() == Scene{}.encode(),
         "Empty sculpt opens a clean untitled native scene with fresh node and history state");
@@ -556,17 +556,48 @@ void mounted_new_project(const std::filesystem::path &directory) {
   hand.click(files_projects_tile);
   wait([&] { return !files().scanning; });
   hand.click(new_project);
-  hand.click(files_new_sphere_tile);
+  {
+    HoldFileLoad gate;
+    hand.click(files_new_sphere_tile);
+    gate.wait_until_loading();
+    hand.aim(graph_control(AddGroup));
+    hand.trigger(1);
+  }
   Document reference;
   reference.seed();
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->dirty &&
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->dirty &&
         state()->project_path.empty() && state()->generation == generation + 2 && !state()->can_undo &&
         doc.copy_scene().encode() == reference.copy_scene().encode(),
         "Clay sphere matches the standard starter exactly with a fresh project identity");
+  const auto prior_panel = state()->workspace.value().panel.position;
+  hand.frame.hands[0].tracked.grip.position.x += .09f;
+  hand.send();
+  check(std::abs(state()->workspace.value().panel.position.x - prior_panel.x - .09f) < 1e-6f,
+        "Nodes follows the mounting hand even while it waits for both hands to release");
+  hand.aim(graph_control(AddGroup));
+  hand.send();
+  hand.trigger(0);
+  check(doc.copy_scene().encode() == reference.copy_scene().encode() && !state()->can_undo,
+        "A trigger already held when the project changes cannot edit the new scene");
   const auto sphere_path = new_copy();
   check(sphere_path != empty_path && Scene::load(empty_path).encode() == Scene{}.encode() &&
         std::filesystem::last_write_time(source) == source_time && Scene::load(source).encode() == original,
         "Independent untitled Saves preserve each other and the previous painted project");
+
+  hand.click(function_files_tile);
+  hand.click(files_projects_tile);
+  wait([&] { return !files().scanning; });
+  hand.click(new_project);
+  {
+    HoldFileLoad gate;
+    hand.click(files_new_sphere_tile);
+    gate.wait_until_loading();
+    hand.frame.hands[0].tracked.valid = false;
+    hand.send();
+  }
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && state()->generation == generation + 3 &&
+        doc.copy_scene().encode() == reference.copy_scene().encode(),
+        "Losing the tray controller during creation keeps the tray closed after the starter is ready");
 }
 
 void mounted_add_sculpt(const std::filesystem::path &directory) {

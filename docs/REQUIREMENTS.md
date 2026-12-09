@@ -4932,8 +4932,11 @@ the native project worker. Creation requires a clean source document and a
 trigger release over the chosen starter. Changes to source authority,
 tracking loss during selection and worker cancellation preserve the
 previous document. Each starter has fresh Nodes and history and a unique
-native Save destination.
-[Mounted project creation evidence](validation/spatial-new-project-20261209.json)
+native Save destination. Creation returns directly to a fresh Nodes view
+whose inputs arm after both hands release. A closed or untracked tray stays
+closed. The native and synthetic controller session can continue from project
+creation through Selection, Nodes, History, and Save.
+[Mounted project creation evidence](validation/spatial-new-project-20261209.json) · [Continuous controller session](validation/spatial-continuous-project-20261209.json)
 
 The mounted Projects tray also saves the current native scene under a new
 Unicode filename in the browsed folder. A separate destination review and

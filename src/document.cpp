@@ -1298,7 +1298,14 @@ void Document::replace(Scene next, bool clean) {
   std::lock_guard lock(model_mutex_);
   replace_locked(std::move(next), clean);
 }
-void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopted_path,std::string message) {
+void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopted_path,std::string message,
+                              const AssetWork *starter_work) {
+  using spatial_workspace::Page;
+  const auto &tray = state_.workspace;
+  const bool continue_on_nodes = starter_work && tray && tray->page == Page::Files &&
+      tray->files.creating_project && tray->files.work.lock().get() == starter_work;
+  const auto tray_owner = continue_on_nodes ? tray->owner : 0;
+  const auto tray_panel = continue_on_nodes ? tray->panel : CanvasTransform{};
   AuthorityTransition authority(*this);invalidate_object_authority_locked();state_.held_object=0;
   if(native_stroke_)cancel_native_locked();
   if(state_.cut){finish_control_locked(false);cancel_cut_locked();}
@@ -1323,6 +1330,14 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   ++state_.input_epoch;state_.error.clear();state_.message=std::move(message);anchored_=false;
   state_.asset_busy=false;state_.recovery_busy=false;content_=next_content_++;
   if(clean)saved_content_=content_;
+  if(continue_on_nodes){
+    auto &view = state_.workspace.emplace();
+    view.owner = tray_owner;
+    view.panel = tray_panel;
+    view.page = Page::Nodes;
+    // Both controllers must release before they can act in the new scene.
+    state_.workspace_release = true;
+  }
   publish_locked(true,false);transaction.commit(false);asset_work_.store({});
   if(recovery_)try{recovery_->set_source(recovery_source_);checkpoint_locked();}catch(...){}
   authority.commit();
@@ -4936,7 +4951,8 @@ void Document::file_loop() {
                        package ? std::filesystem::path{} : job->path,
                        creating ? "Created untitled project" :
                        package ? "Restored editable package as an unsaved project; save to a new project path"
-                               : "Opened " + job->path.string());
+                               : "Opened " + job->path.string(),
+                       creating ? job->work.get() : nullptr);
         if (job->completion) job->completion->set_value();
         {
           std::lock_guard file_lock(file_mutex_);

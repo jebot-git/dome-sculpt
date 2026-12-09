@@ -343,8 +343,7 @@ bool workspace_open_at(unsigned step) {
       (polygon_tools_fixture() && (step == 26 || step == 54)) ||
       (retopo_tools_fixture() && step == 32) ||
       (shape_nodes_fixture() && step == 46) || (joint_nodes_fixture() && step == 48) ||
-      ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68) ||
-      (project_tray_fixture() && step == 128);
+      ((cut_tray_fixture() || recovery_tray_fixture() || project_tray_fixture()) && step == 68);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
@@ -412,7 +411,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (project_tray_fixture()) {
     switch (frame) {
-    case 12: case 76: case 175: return {{.308f, .22f}}; // Functions
+    case 12: case 76: case 192: return {{.308f, .22f}}; // Functions
     case 16: case 86: return {{.82f, .95f}};          // Files
     case 20: case 90: return {{.262f, .075f}};        // Projects
     case 24: return {{.50f, .927f}};          // Open Projects folder
@@ -422,15 +421,18 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 44: case 100: return {{.26f, .78f}}; // Cancel review
     case 48: case 49: return {{.50f, .927f}};  // Review again
     case 52: case 53: return {{.74f, .78f}};   // Confirm project open
-    case 72: case 132: return {{.889f, .22f}}; // Nodes of each project
-    case 80: case 180: return {{.26f, .55f}};  // Save to the current path
+    case 72: case 163: return {{.889f, .22f}}; // Nodes
+    case 80: case 197: return {{.26f, .55f}};  // Save to the current path
     case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
     case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     case 136: return {{.50f, .145f}};         // Add sculpt from Nodes
     case 141: case 142: return {{.74f, .52f}}; // Append empty sculpt
-    case 155: return {{.692f, .22f}};         // History
-    case 160: return {{.18f, .525f}};         // Previous
-    case 168: return {{.82f, .525f}};         // Next
+    case 154: return {{.503f, .22f}};         // Selection
+    case 158: case 159: return {{.50f, .489f}}; // Select the original sphere
+    case 168: return {{.26f, .78f}};          // Move its focused node +X
+    case 172: return {{.692f, .22f}};         // History
+    case 177: return {{.18f, .525f}};         // Undo the move
+    case 184: return {{.82f, .525f}};         // Redo the move
     default: return {};
     }
   }
@@ -1629,8 +1631,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : project_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 31 ||
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 73 || frame == 81 ||
-        frame == 99 || frame == 101 || frame == 107 || frame == 121 || frame == 134 ||
-        frame == 138 || frame == 151 || frame == 157 || frame == 162 || frame == 170 || frame == 183
+        frame == 99 || frame == 101 || frame == 107 || frame == 121 ||
+        frame == 138 || frame == 151 || frame == 156 || frame == 160 || frame == 166 ||
+        frame == 174 || frame == 180 || frame == 187 || frame == 194
       : project_save_as_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 33 ||
         frame == 45 || frame == 48 || frame == 52 || frame == 57 || frame == 64 || frame == 71
@@ -2045,7 +2048,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!resolution_mode().empty())focus_at=resolution_mode()=="focus"?20:90;
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
-  if (project_tray_fixture()) focus_at = 193;
+  if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;
   if(mixed_skin()||skin_mode()=="volume")focus_at=1000;
@@ -2476,7 +2479,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (detail_tray_fixture() && (frame == 43 || frame == 49)) ||
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
-        (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142)) ||
+        (project_tray_fixture() && (frame == 97 || frame == 105 || frame == 111 || frame == 142 || frame == 159)) ||
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||

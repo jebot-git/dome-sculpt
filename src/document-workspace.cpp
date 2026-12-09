@@ -1781,6 +1781,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
   }
   if (state_.workspace_release) {
+    if (auto &view = state_.workspace; view) {
+      if (tracked_controller(frame.hands[view->owner])) view->panel = spatial_workspace_panel(frame, view->owner);
+      else close_spatial_workspace_locked();
+    }
     // Both hands must release, including a hand that temporarily lost tracking.
     // A held input on reacquisition cannot fall through as a scene gesture.
     if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {

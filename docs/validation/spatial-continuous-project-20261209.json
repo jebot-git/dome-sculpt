@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-09",
+  "baseline": "c1ca74daf7b9179f3d439a3133889903deb90a9b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "20cde3bb08805ace31976de84ecd02cfa6fe432e452241ef342b343e8a7aa6ae",
+  "native": {
+    "test": "spatial-new-project",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 20,
+    "coverage": "Create an empty sculpt and a clay sphere. Both open fresh Nodes on the same controller with a new project identity. While a trigger is held, the tray follows the hand and ignores the held input. Tracking loss during creation leaves the tray closed. Cancel, save-before-replace, exact starter bytes and independent Save paths remain covered.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": 20,
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-worker-errors.cpp", "tests/document-recovery.cpp"],
+      "leak_suppression": "Four process-exit allocations totaling 72672 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-project-tray-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_device": 210,
+    "stereo_submissions_per_device": 179,
+    "image_acquires_waits_releases_per_device": 358,
+    "coverage": "Browse and open an existing project. Save it to its original path. Cancel the first starter review, then create a clay sphere. Continue on the same mounted tray, add an empty sculpt and select the sphere in Selection. Move its node five centimetres on X, undo and redo in History, and save through Functions. Both eye draws distinguish the joined workflow and show the same accepted state after Redo. Reopening the archive verifies the active sphere, its exact placement, the unchanged second object, and the original project bytes.",
+    "baseline_countercheck": "With the previous Release application and the same synthetic controller script on UHD 770, the starter finishes with both eye images showing no tray. The mounted save comparison fails, and shutdown Save contains only the sphere starter.",
+    "cross_device_saved_project_sha256": "fd219b34a2e64469ffbda860a08ec461b6e4d95e075891f4d38c9c711931fcb9"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "passed": 64,
+    "synthetic_openxr_passed": 16,
+    "coverage": "Mounted project and recovery files, Save As, tray navigation and return, Selection, Nodes, object editing, History, material, layer and shape editors, and native scene transactions."
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach, readability and pacing for the continuous controller workflow"]
+}

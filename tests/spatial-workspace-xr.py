@@ -54,7 +54,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
+frames = 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
     paint_tools or polygon_tools or uv_tools or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_actions or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
@@ -123,7 +123,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         objects = created['objects']
         assert len(objects) == 2 and objects[0]['volume']['samples']
         assert objects[1]['name'] == 'Empty sculpt' and not objects[1]['volume']['samples']
-        assert objects[1]['id'] == created['active'] and abs(objects[1]['translation'][0] - .6) < 1e-5
+        assert objects[0]['id'] == created['active'], 'Selection must hand the sphere to Nodes and History'
+        assert abs(objects[0]['translation'][0] - .05) < 1e-6, 'The sphere keeps the redone node move'
+        assert abs(objects[1]['translation'][0] - .6) < 1e-6, 'The other node must stay in place'
     elif project_save_as:
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
         named = project.parent / 'Projects' / 'éaa.dsculpt'
@@ -604,7 +606,8 @@ samples = {
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 73),
-    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107, 134, 138, 151, 157, 162, 170, 183),
+    'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 73, 81, 99, 101, 107,
+                     121, 138, 151, 156, 160, 166, 174, 180, 187, 194),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
@@ -722,10 +725,8 @@ for eye in ('0', '1'):
         assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']
         images = state['workspace_images']
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
-        assert images['121'][eye]['backing_pixels'] == before['backing_pixels']
-        assert images['134'][eye]['hash'] != images['73'][eye]['hash']
-        assert len({images[str(f)][eye]['hash'] for f in (134, 138, 151)}) == 3
-        assert images['157'][eye]['hash'] == images['170'][eye]['hash'] != images['162'][eye]['hash']
+        assert len({images[str(f)][eye]['hash'] for f in (73, 121, 138, 151, 156, 160, 166)}) == 7
+        assert images['174'][eye]['hash'] == images['187'][eye]['hash'] != images['180'][eye]['hash']
     elif project_save_as:
         frames_to_compare = (6, 13, 18, 23, 33, 45, 48, 52, 71)
         images = state['workspace_images']
