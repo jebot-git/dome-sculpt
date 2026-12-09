@@ -287,6 +287,7 @@ void SpatialPalette::raster(const EditorState &s) {
          view.page == Page::Procedural ? "Sculpt detail" :
          view.page == Page::Files ? "Files" :
          view.page == Page::Recovery ? "Recovery" :
+         view.page == Page::Functions && view.draft.kind == Draft::Cut ? "Plane cut" :
          view.page == Page::Avatar ? "Avatar" :
          view.page == Page::Expressions ? (view.expressions.inspecting_bindings ? "Shape bindings" : "Expressions") :
          view.page == Page::Creator ? "Create avatar" :
@@ -1053,7 +1054,10 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool children = graph.has_children && graph.selected && graph.children_of != graph.selected->id;
       const bool show_children = show_node_navigation(graph, ShowChildren);
       const bool show_parent = show_node_navigation(graph, ShowParent);
-      text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
+      if (graph.can_cut) {
+        tile(node_cut_tile, "Plane cut", hovered(cut_entry_hit));
+        text(376 * unit_, 463 * unit_, label, fg, 180 * unit_);
+      } else text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
       if (show_children)
         tile(graph_control(ShowChildren), children ? "Children" : "All nodes", hovered(first_slot + ShowChildren));
       if (show_parent)
@@ -2192,7 +2196,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
           ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
-          ":" + std::to_string(graph.can_remesh);
+          ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

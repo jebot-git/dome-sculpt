@@ -4947,6 +4947,13 @@ editable. Ordered Save follows the accepted cut. The result retains the
 original source and selects the derived shell for further work in Nodes.
 [Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
 
+**Nodes → Plane cut** binds that same draft to the active card. The cut
+controls, parameter editors and local History keep the return point.
+Apply focuses the shell inside the cut group, including after a closed tray
+reopens. Discard restores the original card, group and transform mode.
+Cancel work retains the staged preview and retires its dependent Save.
+[Nodes plane-cut evidence](validation/spatial-node-cut-20261209.json)
+
 The mounted Functions and sculpt-layer node trays expose the native
 procedural detail tool. A source-scoped draft stages the projection face,
 pattern, grid, coverage, world depth and seed. A guarded Apply generates a

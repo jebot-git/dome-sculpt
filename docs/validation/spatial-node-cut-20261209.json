@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-09",
+  "baseline": "b0b02945f557e5325fc65dc8af0e06d07bff17c5",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c1b9e1b274dc431863b216bdc3cf1c4b0655cde7c2b236b3d2d08e5ea40aa13b",
+  "native": {
+    "test": "spatial-node-cut-tray",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 42,
+    "coverage": "Open from a grouped painted card. Check direct placement, tracking loss, shared parameter Cancel, draft History, closing and reopening, and rejection of an off-target Apply release. Discard restores the original card, group and rotation mode with byte-exact scene and empty document history. Cancelling accepted work keeps the staged cut and rejects its dependent Save. Accepted work with ordered Save focuses the derived shell next to its cap. Scene Undo and Redo restore both endpoints and their selections. If work finishes with the tray closed, reopening focuses the same shell in the cut group.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 42,
+      "instrumented_sources": ["src/document.cpp", "src/document-cut.cpp", "src/document-assets.cpp", "src/document-worker-errors.cpp", "src/document-transaction.cpp", "src/document-workspace.cpp", "src/document-nodes.cpp", "tests/cut-color-document.cpp"],
+      "leak_suppression": "16 process-exit allocations totaling 159268 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-node-cut-tray-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "script_frames": 84,
+    "coverage": "Open Plane cut from Nodes, place the plane with the tracked grip, release Apply outside the control, and confirm with a new press. Wait for mesh-editing controls on the returned Nodes card. Use document History Undo and Redo and verify both eyes. Save from the controller and verify the result card, closed cut geometry, selected shell, separate cap and original color basis in the reopened project.",
+    "devices": [
+      {"renderer": "Intel Arc A770", "frames_ended": 88, "stereo_submissions": 75, "balanced_image_cycles": 150, "fixture_wait_frames": 4, "saved_sha256": "b2ce7ee12af903a401fd8c3216ae5d180982cb628eb38f8c5d9cedadecf35299"},
+      {"renderer": "Intel UHD 770", "frames_ended": 88, "stereo_submissions": 75, "balanced_image_cycles": 150, "fixture_wait_frames": 4, "saved_sha256": "84bf8a836078b4d1c2bb1d473f81af39c5b0a0f523b4320ff416b82ff2eefb37"}
+    ],
+    "cross_device_comparison": "The reopened archives match after normalizing the imported fixture group name, which contains that fixture process's PID. The controller Save and shutdown Save match byte-for-byte within each run.",
+    "baseline_countercheck": "On the preceding Release the same controller input never opened the cut controls from Nodes. The UHD fixture waited at the source-control gate and rejected the baseline.",
+    "functions_regression": "A parallel run exposed the original Functions script reopening the tray before its accepted cut finished. Both fixtures now wait for the rendered controls, accepted result and file write. The Functions case passed on Arc and UHD with those gates."
+  },
+  "arc_release_regressions": {"passed": 90, "synthetic_openxr_passed": 42},
+  "uhd_regressions": {
+    "functions_tray_native_checks": 30,
+    "functions_tray_openxr": "passed",
+    "plane_cut_authoring_checks": 92,
+    "colored_plane_cut_checks": 72
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for hand placement, Apply and result inspection"]
+}

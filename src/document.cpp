@@ -5032,7 +5032,8 @@ void Document::file_loop() {
           state_.asset_busy=false;
           const bool finishes_retopology = job->retopo_session && job->retopo_session == retopo_session_.load();
           if (finishes_retopology) transaction.finish_retopo();
-          if(job->cut_session&&job->cut_session==cut_session_.load())transaction.finish_cut();
+          const bool finishes_cut = job->cut_session && job->cut_session == cut_session_.load();
+          if (finishes_cut) transaction.finish_cut();
           bool changed=!job->operation_changed||*job->operation_changed;
           // Preserve a still-open tools page and its observed button latches.
           // Clearing devices here would consume the next real selection as a
@@ -5063,6 +5064,8 @@ void Document::file_loop() {
           }
           if (finishes_retopology)
             finish_topology_tray_locked({spatial_workspace::Draft::Retopology, job->retopo_session}, job->object, true);
+          if (finishes_cut)
+            finish_topology_tray_locked({spatial_workspace::Draft::Cut, job->cut_session}, job->object);
           state_.error.clear();state_.message=job->operation_label+" complete";
           if (state_.workspace && state_.workspace->page == spatial_workspace::Page::RigFit &&
               job->work && state_.workspace->fit.work.lock() == job->work)

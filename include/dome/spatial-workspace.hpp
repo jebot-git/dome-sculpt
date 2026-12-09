@@ -122,6 +122,7 @@ struct NodeGraph {
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
   bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false, can_remesh = false;
+  bool can_cut = false;
 };
 
 inline bool active_node_card(const NodeGraph &graph, uint64_t active) {
@@ -801,6 +802,7 @@ inline constexpr Tile material_bake_tile{.35f, .89f, .30f, .079f};
 inline constexpr Tile shape_expressions_tile{.77f, .30f, .20f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
+inline constexpr Tile node_cut_tile{.265f, .695f, .173f, .045f};
 inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
 inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
@@ -1142,7 +1144,8 @@ inline int hit(const View &view, float u, float v) {
   if (view.creator.available && page == Page::Functions && function_creator_tile.contains(u, v)) return creator_entry_hit;
   if ((page == Page::Functions && view.remesh.available && remesh_entry_tile.contains(u, v)) ||
       (page == Page::Nodes && view.graph.can_remesh && node_remesh_tile.contains(u, v))) return remesh_entry_hit;
-  if (view.cut_available && page == Page::Functions && function_cut_tile.contains(u, v)) return cut_entry_hit;
+  if ((page == Page::Functions && view.cut_available && function_cut_tile.contains(u, v)) ||
+      (page == Page::Nodes && view.graph.can_cut && node_cut_tile.contains(u, v))) return cut_entry_hit;
   if (view.procedural.available && ((page == Page::Functions && function_procedural_tile.contains(u, v)) ||
       (page == Page::Layers && view.object_nodes.editable && layer_procedural_tile.contains(u, v))))
     return procedural_entry_hit;

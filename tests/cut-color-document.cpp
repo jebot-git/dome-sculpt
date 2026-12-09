@@ -78,9 +78,12 @@ struct TrayInput {
   void click(spatial_workspace::Tile tile) { aim(tile); trigger(1); trigger(0); }
 };
 
-void mounted_cut(const std::filesystem::path &directory) {
+void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   using namespace spatial_workspace;
-  const auto source = cut_color_fixture::scene();
+  auto source = cut_color_fixture::scene();
+  const auto original = source.active().id;
+  const auto source_group = from_nodes ? source.add_group("Painted parts") : 0;
+  source.active().group = source_group;
   const auto baseline = source.encode();
   const auto project = directory / "mounted-cut.dsculpt";
   source.save(project);
@@ -89,17 +92,41 @@ void mounted_cut(const std::filesystem::path &directory) {
   if (!doc.wait_mesh()) throw std::runtime_error("Cut tray failed to load its source");
   TrayInput input(doc);
   const auto state = [&] { return doc.frame().state; };
+  const auto view = [&] { return state()->workspace.value(); };
+  const auto focused = [&](uint64_t object, uint64_t group) {
+    const auto tray = view();
+    return tray.page == Page::Nodes && tray.draft.kind == Draft::None && !tray.cut_committing &&
+        tray.graph.selected == NodeKey{object, false} && tray.graph.children_of == group &&
+        tray.graph.transform_mode == TransformMode::Rotate;
+  };
   const auto begin = [&] {
-    input.mount();
-    input.click(tab(size_t(Page::Functions)));
-    input.click(function_cut_tile);
+    if (!state()->workspace) input.mount();
+    if (from_nodes) {
+      input.click(tab(size_t(Page::Nodes)));
+      if (view().graph.children_of != source_group) {
+        input.click(graph_control(ShowParent));
+        check(!view().graph.can_cut, "A group card cannot start a cut on its active child");
+        input.click(graph_control(ShowChildren));
+        const auto graph = view().graph;
+        const auto part = std::ranges::find(graph.nodes, NodeKey{original, false}, &Node::key);
+        if (part == graph.nodes.end()) throw std::runtime_error("Expected a cut source card in its group");
+        input.click(node_tile(graph, *part));
+        input.click(graph_control(RotateMode));
+      }
+      check(focused(original, source_group) && view().graph.can_cut, "The active editable Nodes card offers Plane cut");
+      input.click(node_cut_tile);
+    } else {
+      input.click(tab(size_t(Page::Functions)));
+      input.click(function_cut_tile);
+    }
     ready(doc);
   };
   const auto apply = tool_slot(8);
   const auto discard = tool_slot(9);
   begin();
-  check(state()->workspace->draft.kind == Draft::Cut && !tab_enabled(*state()->workspace, Page::Nodes),
-        "Functions opens the native cut draft and disables scene graph edits");
+  check(view().page == Page::Functions && view().draft.kind == Draft::Cut &&
+        view().topology_return_to_nodes == from_nodes && !tab_enabled(view(), Page::Nodes),
+        "The native cut draft remembers its starting tray and suspends scene graph edits");
   input.click(tool_slot(2));
   check(state()->workspace->cut_placing == 1, "The pointer hand owns direct placement");
   const auto canvas = state()->canvas;
@@ -121,7 +148,7 @@ void mounted_cut(const std::filesystem::path &directory) {
   check(!state()->workspace && state()->controls.parameter == VrParameter::CutOffset,
         "Offset opens the shared tracked parameter editor");
   input.aim(state()->panel, .27f, .951f); input.trigger(1); input.trigger(0); input.send();
-  check(state()->workspace && state()->workspace->draft == draft &&
+  check(state()->workspace && state()->workspace->draft == draft && view().topology_return_to_nodes == from_nodes &&
         state()->cut->settings.offset_mm == placement.offset_mm,
         "Parameter Cancel returns to the same mounted cut draft");
   input.click(tool_slot(4)); ready(doc);
@@ -133,7 +160,7 @@ void mounted_cut(const std::filesystem::path &directory) {
   check(!state()->cut->settings.cap, "Mounted History redoes the cut draft's own edits");
   input.click(close_tab);
   input.mount();
-  check(state()->workspace->page == Page::Functions && !state()->cut->settings.cap,
+  check(view().page == Page::Functions && view().topology_return_to_nodes == from_nodes && !state()->cut->settings.cap,
         "Closing and reopening the tray keeps the native draft");
   input.aim(apply); input.trigger(1);
   input.aim(tool_slot(7)); input.trigger(0);
@@ -147,17 +174,26 @@ void mounted_cut(const std::filesystem::path &directory) {
   check(state()->cut && !state()->asset_busy && doc.copy_scene().encode() == baseline,
         "Releasing Apply after losing aim tracking leaves the original scene intact");
   input.click(discard);
-  check(!state()->cut && !state()->workspace && !state()->can_undo && doc.copy_scene().encode() == baseline,
+  check(!state()->cut && (from_nodes ? focused(original, source_group) : !state()->workspace) &&
+        !state()->can_undo && doc.copy_scene().encode() == baseline,
         "Discard restores the exact source without adding document history");
+  const auto cancelled_path = directory / "cancelled.dsculpt";
+  std::future<void> cancelled_save;
+  CutSettings staged;
   {
     gate.arm();
     Release guard;
     auto blocker = doc.save_async(project);
     gate.wait();
     begin();
+    staged = state()->cut->settings;
     input.click(apply);
     check(state()->workspace->cut_committing && state()->can_cancel_asset && state()->can_save_after_asset,
           "The tracked tray stays mounted with Cancel and ordered Save during background Apply");
+    if (from_nodes) {
+      input.click(asset_tray_save_tile);
+      cancelled_save = doc.save_async(cancelled_path);
+    }
     input.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "Cancel reaches the admitted cut job");
     gate.release();
@@ -165,6 +201,14 @@ void mounted_cut(const std::filesystem::path &directory) {
   }
   check(doc.wait_asset() && state()->cut && !state()->workspace->cut_committing && doc.copy_scene().encode() == baseline,
         "Cancel work returns to the editable draft and its exact original scene");
+  if (from_nodes) {
+    bool save_rejected = false;
+    try { cancelled_save.get(); } catch (const std::exception &) { save_rejected = true; }
+    const auto settings = state()->cut->settings;
+    check(save_rejected && !std::filesystem::exists(cancelled_path) && Scene::load(project).encode() == baseline &&
+          settings.offset_mm == staged.offset_mm && settings.cap == staged.cap && view().topology_return_to_nodes,
+          "Cancel rejects dependent Save and preserves the original project and staged plane for retry");
+  }
   if (!state()->cut->settings.cap) { input.click(tool_slot(4)); ready(doc); }
   input.click(discard);
   {
@@ -178,15 +222,18 @@ void mounted_cut(const std::filesystem::path &directory) {
     gate.release();
     blocker.get();
   }
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->cut && !state()->workspace,
-        "Accepted worker publication exits the draft and its mounted tray");
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->cut && bool(state()->workspace) == from_nodes,
+        "Accepted worker publication exits the draft and restores the originating workflow");
   const auto accepted = doc.copy_scene();
   check(accepted.objects().size() == 3 && !accepted.objects().front().visible &&
         state()->selected_objects == std::vector<uint64_t>{accepted.active().id},
         "The cut retains the source behind a selected shell and separate cap");
-  input.mount();
-  input.click(tab(size_t(Page::Nodes)));
-  check(state()->workspace->graph.selected == NodeKey{accepted.active().id, false},
+  if (!from_nodes) {
+    input.mount();
+    input.click(tab(size_t(Page::Nodes)));
+  }
+  check(from_nodes ? focused(accepted.active().id, accepted.active().group) :
+        view().graph.selected == NodeKey{accepted.active().id, false},
         "Nodes opens on the accepted shell");
   input.click(tab(size_t(Page::History)));
   check(state()->workspace->previous_edit == Edit::PlaneCut, "Document History names the published edit");
@@ -196,6 +243,26 @@ void mounted_cut(const std::filesystem::path &directory) {
         "Document Undo and Redo restore the exact scene and selection");
   doc.save_async(directory / "cut-save-drained.dsculpt").get();
   check(Scene::load(project).encode() == accepted.encode(), "The mounted ordered Save stored the accepted cut");
+  if (from_nodes) {
+    check(doc.undo(), "The painted guide is available for a second cut");
+    {
+      gate.arm();
+      Release guard;
+      auto blocker = doc.save_async(project);
+      gate.wait();
+      begin();
+      input.click(apply);
+      input.click(close_tab);
+      check(!state()->workspace && state()->asset_busy, "The tray can close during accepted cut work");
+      gate.release();
+      blocker.get();
+    }
+    check(doc.wait_asset() && doc.copy_scene().encode() == accepted.encode(),
+          "With the tray closed, the cut publishes the same retained source, shell and cap");
+    input.mount();
+    check(focused(accepted.active().id, accepted.active().group),
+          "Reopening after Apply focuses the shell inside the cut group");
+  }
 }
 }
 extern "C" int __real_fsync(int);
@@ -207,8 +274,9 @@ extern "C" void __wrap__ZNSt18condition_variable4waitERSt11unique_lockISt5mutexE
 }
 int main(int argc,char **argv)try{
  std::filesystem::path directory=argc>1?argv[1]:std::filesystem::temp_directory_path()/"dome-colored-cut-doc";std::filesystem::create_directories(directory);
- if (argc > 2 && std::string_view(argv[2]) == "--mounted") {
-   mounted_cut(directory);
+ const std::string_view mode = argc > 2 ? argv[2] : "";
+ if (mode == "--mounted" || mode == "--mounted-nodes") {
+   mounted_cut(directory, mode == "--mounted-nodes");
    return 0;
  }
  for(bool affine:{false,true})for(bool pose:{false,true}){

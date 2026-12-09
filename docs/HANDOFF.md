@@ -208,6 +208,13 @@ derived shell. Reopen the trays and choose Nodes to inspect the result.
 Document History records the scene and selection as one Plane cut edit.
 [Mounted plane-cut evidence](validation/spatial-cut-tray-20261209.json)
 
+**Nodes → Plane cut** opens the same controls on the active editable card.
+Apply returns to Nodes and focuses the shell beside its cap in the cut
+group. Discard returns to the source card in its original group. If Apply
+finishes with the tray closed, reopening focuses the shell. Cancel work
+retains the cut draft and cancels any Save queued for it.
+[Nodes plane-cut evidence](validation/spatial-node-cut-20261209.json)
+
 **Functions → Sculpt detail** and **Sculpt layers → Detail** open the
 procedural detail tray on the active sculpt object. Pattern, face, grid,
 coverage, depth and seed use the shared controls. A confirmed value returns

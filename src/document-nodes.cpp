@@ -287,32 +287,41 @@ void Document::focus_spatial_graph_node_locked(NodeKey key) {
 }
 
 void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous, bool keep_functions_latches) {
-  const auto active = scene_.active().id;
+  const auto &active = scene_.active();
+  const bool cut = draft.kind == Draft::Cut;
   if (auto &location = state_.workspace_location; location && location->topology_return_to_nodes &&
       location->draft == draft && location->generation == state_.generation) {
     location->page = Page::Nodes;
     location->draft = {};
     location->topology_return_to_nodes = false;
-    if (active != previous) {
-      location->active_object = active;
-      location->node = NodeKey{active, false};
-      location->children_of.reset();
-      location->graph_page = node_page(scene_, *location->node);
+    if (active.id != previous) {
+      location->active_object = active.id;
+      location->node = NodeKey{active.id, false};
+      location->children_of = cut ? std::optional{active.group} : std::nullopt;
+      location->graph_page = object_node_page(scene_, active, location->children_of);
     }
   }
   auto &view = state_.workspace;
   if (!view || view->draft != draft) return;
   if (view->topology_return_to_nodes) {
     view->page = Page::Nodes;
-    if (active != previous) focus_spatial_graph_node_locked({active, false});
+    if (active.id != previous) {
+      if (cut) {
+        view->graph.children_of = active.group;
+        finish_spatial_node_operation_locked(true);
+      } else focus_spatial_graph_node_locked({active.id, false});
+    }
     state_.workspace_release = true;
   } else {
-    if (view->page != Page::Functions || (keep_functions_latches && !view->functions_work)) return;
+    if (cut || view->page != Page::Functions || (keep_functions_latches && !view->functions_work)) return;
     if (!keep_functions_latches) state_.workspace_release = true;
   }
   view->draft = {};
   view->topology_return_to_nodes = false;
   view->retopology_pointer.reset();
+  view->cut_placing.reset();
+  view->cut_press.reset();
+  view->cut_committing = false;
   view->hover.fill(-1);
 }
 
@@ -365,6 +374,7 @@ void Document::update_spatial_nodes_locked() {
   graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
   graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
   graph.can_retopologize = active_card && command_enabled_locked(SpatialCommand::RetopoBegin);
+  graph.can_cut = active_card && command_enabled_locked(SpatialCommand::CutBegin);
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.has_material_nodes = object.mesh_active && object.painted;

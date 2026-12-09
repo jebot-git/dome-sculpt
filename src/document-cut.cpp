@@ -231,7 +231,13 @@ void Document::begin_cut_locked(bool from_tray){
   cut_settings_.validate();cut_undo_.clear();cut_redo_.clear();cut_base_.reset();cut_bake_source_.reset();
   auto view=std::make_shared<CutView>();view->session=++cut_session_;view->request=++cut_request_;
   view->settings=cut_settings_;state_.cut=view;state_.weights.enabled=false;state_.error.clear();state_.message.clear();
-  if (from_tray) state_.workspace->draft = {spatial_workspace::Draft::Cut, view->session};
+  if (from_tray) {
+    using namespace spatial_workspace;
+    auto &tray = *state_.workspace;
+    tray.topology_return_to_nodes = tray.page == Page::Nodes;
+    tray.draft = {Draft::Cut, view->session};
+    tray.page = Page::Functions;
+  }
   publish_locked(true);
   cut_source_={state_.generation,state_.revision,o.id,state_.edit_authority};
   {std::lock_guard lock(cut_mutex_);cut_job_=CutJob{view->session,view->request,cut_source_,cut_settings_};}
@@ -282,11 +288,18 @@ void Document::end_cut_locked(bool accept){
     if(!accept&&state_.asset_busy){cancel_asset_work_locked();return;}
     throw std::logic_error("Cancel background work or wait for the accepted cut");
   }
-  if(!accept){finish_control_locked(false);cancel_cut_locked();input_.cancel();desktop_=false;state_.error.clear();return;}
+  if(!accept){
+    finish_control_locked(false);
+    finish_topology_tray_locked(spatial_workspace_draft_locked(), cut_source_.object);
+    cancel_cut_locked();input_.cancel();desktop_=false;state_.error.clear();return;
+  }
   if(control_before_||state_.cut->busy)throw std::logic_error("Finish plane controls and wait for the cut preview");
   auto preview=state_.cut->preview;
   if(!preview||state_.cut->preview_request!=state_.cut->request)throw std::logic_error("Choose a valid cutting plane before Apply");
-  if(!preview->changed){cancel_cut_locked();input_.cancel();return;}
+  if(!preview->changed){
+    finish_topology_tray_locked(spatial_workspace_draft_locked(), cut_source_.object);
+    cancel_cut_locked();input_.cancel();return;
+  }
   auto source=cut_bake_source_;if(!source)throw std::logic_error("Cut source is unavailable");
   auto view=std::make_shared<CutView>(*state_.cut);view->committing=true;
   auto report=std::make_shared<std::string>();auto work=std::make_shared<AssetWork>();

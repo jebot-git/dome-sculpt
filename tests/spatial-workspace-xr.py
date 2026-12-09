@@ -37,7 +37,8 @@ material_nodes = mode == 'material-nodes'
 bake_tray = mode == 'bake-tray'
 node_remesh = mode == 'node-remesh-tray'
 remesh_tray = mode == 'remesh-tray' or node_remesh
-cut_tray = mode == 'cut-tray'
+node_cut = mode == 'node-cut-tray'
+cut_tray = mode == 'cut-tray' or node_cut
 detail_tray = mode == 'detail-tray'
 recovery_tray = mode == 'recovery-tray'
 project_tray = mode == 'project-tray'
@@ -72,7 +73,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray:
+    if creator_tray or remesh_tray or cut_tray:
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
@@ -105,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
-        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh else frames), '--save', str(destination)],
+        subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(0 if retopo_tools or node_remesh or cut_tray else frames), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
     if not (recovery_tray or project_tray or project_save_as):
         assert project.stat().st_mtime_ns > original_mtime, 'Save tile must write the original project path'
@@ -520,6 +521,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     elif cut_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document['scene'] for document in (source, saved))
+        assert len(after['objects']) == 3, 'The saved cut should contain the retained source, shell and cap'
         retained, shell, cap = after['objects']
         assert retained == dict(before['objects'][0], visible=False)
         assert after['active'] == shell['id'] and shell['group'] == cap['group'] != 0
@@ -573,7 +575,7 @@ state = json.loads(report.read_text())
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
-wait_frames = state.get('retopo_tray_wait_frames', 0) + state.get('node_remesh_wait_frames', 0)
+wait_frames = sum(state.get(key, 0) for key in ('retopo_tray_wait_frames', 'node_remesh_wait_frames', 'cut_tray_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
 physical_frames = frames + wait_frames
@@ -584,6 +586,8 @@ if node_remesh:
     assert state['node_remesh_result_ready'] and state['node_remesh_save_ready']
 elif remesh_tray:
     assert state['remesh_tray_ordered_save_ready']
+elif cut_tray:
+    assert all(state[f'cut_tray_{step}_ready'] for step in ('source', 'preview', 'result', 'save'))
 summary = next(line for line in application_log.read_text().splitlines() if line.startswith('XR frames='))
 counters = {key: int(value) for key, value in re.findall(r'([a-z_]+)=(\d+)', summary)}
 assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
@@ -613,6 +617,7 @@ samples = {
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
     'cut-tray': (6, 13, 18, 24, 29, 34, 73, 81),
+    'node-cut-tray': (6, 13, 18, 24, 29, 34, 60, 64, 66, 71, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
     'project-tray': (6, 13, 18, 23, 26, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
@@ -719,6 +724,12 @@ for eye in ('0', '1'):
         assert images['62'][eye]['backing_pixels'] == images['82'][eye]['backing_pixels'], 'Save must preserve the result card'
     elif remesh_tray:
         frames_to_compare = (6, 13, 18, 20, 24, 64, 71)
+    elif node_cut:
+        frames_to_compare = (6, 13, 18, 24, 29, 60, 64, 66, 73)
+        images = state['workspace_images']
+        applied, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('64', '66', '71'))
+        assert applied == redone != undone, 'Undo and Redo must update the document History drawer'
+        assert images['60'][eye]['backing_pixels'] == images['81'][eye]['backing_pixels'], 'Save must preserve the shell card'
     elif cut_tray:
         frames_to_compare = (6, 13, 18, 24, 29, 81)
     elif detail_tray:
