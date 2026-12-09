@@ -3332,10 +3332,14 @@ void Document::finish_control_locked(bool accept) {
   if(state_.controls.parameter==VrParameter::PolygonConversion){
     const auto controls=state_.controls;const auto source=control_source_;
     const unsigned choice=accept?unsigned(std::lround(controls.value[0])):0;
+    const auto &resume = state_.workspace_resume;
+    const bool from_nodes = resume && resume->parameter == VrParameter::PolygonConversion &&
+        resume->view->page == spatial_workspace::Page::Nodes && spatial_workspace_resume_target_locked() &&
+        resume->source == spatial_workspace_source_locked();
     auto before=std::move(control_before_);control_before_.reset();state_.controls={};control_changed_=false;
     try{
       if(choice==2)restore_polygon_source_locked(source);
-      else if(choice==1)begin_polygon_locked(polygon_conversion_required(scene_.active()));
+      else if(choice==1)begin_polygon_locked(polygon_conversion_required(scene_.active()), from_nodes);
     }catch(...){control_before_=std::move(before);state_.controls=controls;input_.resume_control(VrParameter::PolygonConversion);throw;}
     return;
   }

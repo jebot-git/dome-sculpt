@@ -740,7 +740,7 @@ private:
   mutable std::mutex polygon_mutex_;
   mutable std::condition_variable polygon_changed_;
   std::deque<PolygonJob> polygon_jobs_;
-  void begin_polygon_locked(bool convert_source);
+  void begin_polygon_locked(bool convert_source, bool from_nodes = false);
   void end_polygon_locked(bool accept);
   void cancel_polygon_locked(bool cancel_acceptance = true);
   void complete_polygon_accept(const std::shared_ptr<PolygonAccept> &, bool success,

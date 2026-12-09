@@ -63,10 +63,18 @@ AffineVector local_plane_normal(const AffineTransform &world,Vec3 world_normal) 
   for(auto &v:out)v/=length;
   return out;
 }
-void return_polygon_functions(EditorState &state, uint64_t session) {
+void return_polygon_tray(EditorState &state, uint64_t session) {
   using namespace spatial_workspace;
+  const DraftContext draft{Draft::Polygon, session};
+  if (auto &location = state.workspace_location; location && location->polygon_return_to_nodes && location->draft == draft) {
+    location->page = Page::Nodes;
+    location->draft = {};
+    location->polygon_return_to_nodes = false;
+  }
   auto &view = state.workspace;
-  if (!view || view->page != Page::Functions || view->draft != DraftContext{Draft::Polygon, session}) return;
+  if (!view || view->draft != draft || (view->page != Page::Functions && !view->polygon_return_to_nodes)) return;
+  if (view->polygon_return_to_nodes) view->page = Page::Nodes;
+  view->polygon_return_to_nodes = false;
   view->draft = {};
   view->hover.fill(-1);
   state.workspace_release = true;
@@ -121,7 +129,7 @@ void Document::begin_polygon(bool convert_source, AssetSource expected) {
   if(!state_.polygon && !state_.object_grabbing)finish_locked();
   begin_polygon_locked(convert_source);
 }
-void Document::begin_polygon_locked(bool convert_source) {
+void Document::begin_polygon_locked(bool convert_source, bool from_nodes) {
   auto &object = scene_.active();
   if (polygon_closing_)
     throw std::logic_error("The polygon worker is closing");
@@ -143,7 +151,8 @@ void Document::begin_polygon_locked(bool convert_source) {
   view->busy = true;
   auto source = AssetSource{state_.generation, state_.revision, object.id,
                             state_.edit_authority};
-  const auto session = polygon_session_.load() + 1;
+  const auto previous_session = polygon_session_.load();
+  const auto session = previous_session + 1;
   if (!session)
     throw std::overflow_error("Polygon workspace identity exhausted");
   PolygonJob job;
@@ -166,11 +175,23 @@ void Document::begin_polygon_locked(bool convert_source) {
       state_.weights.enabled = false;
       state_.error.clear();
       state_.message = "Preparing polygon workspace...";
+      if (from_nodes) {
+        using namespace spatial_workspace;
+        if (!state_.workspace) state_.workspace.emplace(*state_.workspace_resume->view);
+        state_.workspace_resume.reset();
+        auto &tray = *state_.workspace;
+        tray.page = Page::Tools;
+        tray.draft = {Draft::Polygon, session};
+        tray.polygon_return_to_nodes = true;
+        tray.hover.fill(-1);
+        state_.workspace_release = true;
+      }
+      polygon_session_.store(session);
       publish_locked(had_weights, false);
       polygon_source_.revision = state_.revision;
       transaction.commit(false);
-      polygon_session_.store(session);
     } catch (...) {
+      polygon_session_.store(previous_session);
       polygon_jobs_.pop_back();
       polygon_initial_.reset();
       polygon_pending_ = 0;
@@ -430,7 +451,7 @@ void Document::end_polygon_locked(bool accept) {
   if (!state_.polygon)
     return;
   if (!accept) {
-    return_polygon_functions(state_, polygon_session_.load());
+    return_polygon_tray(state_, polygon_session_.load());
     cancel_polygon_locked();
     state_.error.clear();
     publish_locked(false, false);
@@ -834,7 +855,7 @@ void Document::polygon_loop() {
           held_affine_.reset();desktop_ = false;
           object_navigation_.reset();
         }
-        return_polygon_functions(state_, job.session);
+        return_polygon_tray(state_, job.session);
         transaction.finish_polygon(global_change && view->changed);
         state_.error.clear();
         state_.message = std::move(completion_message);
@@ -904,9 +925,10 @@ void Document::polygon_loop() {
           held_preview_transform_ = held_start_transform_ =
               scene_.object(state_.held_object).transform;
         }
-        if (job.initial && !workspace)
+        if (job.initial && !workspace) {
+          return_polygon_tray(state_, job.session);
           cancel_polygon_locked();
-        else {
+        } else {
           auto view = workspace && session == job.session
                           ? std::make_shared<PolygonView>(workspace->view())
                           : std::make_shared<PolygonView>(*state_.polygon);

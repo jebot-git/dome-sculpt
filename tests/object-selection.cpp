@@ -2844,8 +2844,12 @@ void topology_trays(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
  Document doc;
- const auto original = polygon_test::fixture().encode();
- doc.replace(Scene::decode(original));
+ auto fixture = polygon_test::fixture();
+ const auto group = fixture.add_group("Study");
+ const auto mesh = fixture.active().id;
+ fixture.active().group = group;
+ const auto original = fixture.encode();
+ doc.replace(std::move(fixture));
  const auto project = directory / "committed.dsculpt";
  doc.save_async(project).get();
  check(doc.wait_mesh(), "The polygon tray has an accepted source");
@@ -2884,11 +2888,28 @@ void topology_trays(const std::filesystem::path &directory) {
  };
  const auto polygon_ready = [&] { check(doc.wait_polygon() && doc.frame().state->error.empty(), "Polygon worker consumes the tray action"); };
  const auto retopo_ready = [&] { check(doc.wait_retopology() && doc.frame().state->error.empty(), "Retopology worker consumes the tray action"); };
+ const auto focus_node = [&](NodeKey key) {
+   const auto state = doc.frame().state;
+   const auto &graph = state->workspace->graph;
+   const auto node = std::ranges::find(graph.nodes, key, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected a visible topology card");
+   click(node_tile(graph, *node));
+ };
+ const auto on_origin = [&] {
+   const auto view = doc.frame().state->workspace;
+   return view && view->page == Page::Nodes && view->graph.children_of == group &&
+       view->graph.selected == NodeKey{mesh, false} && view->graph.transform_mode == TransformMode::Rotate &&
+       view->graph.can_edit_polygons;
+ };
 
- open(); click(tab(1)); command("Edit polygons"); polygon_ready();
- check(doc.frame().state->polygon && !doc.frame().state->workspace && doc.copy_scene().encode() == original,
-       "Functions opens the actual polygon draft with the committed source intact");
- open();
+ open(); click(tab(size_t(Page::Nodes)));
+ focus_node({group, true}); click(graph_control(ShowChildren)); focus_node({mesh, false});
+ click(graph_control(RotateMode));
+ check(on_origin(), "The editable mesh in a scoped graph has a direct Polygons control");
+ click(graph_control(EditPolygons)); polygon_ready();
+ check(doc.frame().state->polygon && doc.frame().state->workspace &&
+       doc.frame().state->workspace->page == Page::Tools && doc.copy_scene().encode() == original,
+       "Polygons opens the native draft with its Tools tray still mounted and the source intact");
  const auto polygon_context = doc.frame().state->workspace->draft;
  check(polygon_context.kind == Draft::Polygon && !tile_named("Extrude faces").second.enabled,
        "The mounted polygon controls expose selection-aware edit availability");
@@ -2948,18 +2969,37 @@ void topology_trays(const std::filesystem::path &directory) {
  const auto finished_polygon = doc.frame().state;
  check(!finished_polygon->polygon && applied != original && doc.copy_scene().active().polygon->topology.faces().size() == 10 &&
        finished_polygon->workspace && finished_polygon->workspace->draft == DraftContext{} &&
-       finished_polygon->workspace->previous_edit == Edit::PolygonApply && tile_named("Save project").second.enabled,
-       "Apply publishes one named edit and restores the ordinary Functions controls");
+       finished_polygon->workspace->previous_edit == Edit::PolygonApply && on_origin(),
+       "Apply publishes one named edit and restores the same mesh card, group and transform mode in Nodes");
  doc.save_async(directory / "polygon-save-barrier.dsculpt").get();
  check(Scene::load(project).encode() == applied, "Mounted Save writes the exact accepted polygon archive");
- input.send(); command("Edit polygons");
+ input.send(); click(graph_control(EditPolygons));
  check(doc.frame().state->controls.parameter == VrParameter::PolygonConversion &&
        doc.frame().state->controls.value[0] == 0 && doc.frame().state->controls.maximum == 2,
        "Reopening a retained source through the tray gives the existing Cancel-default conversion choice");
  input.f.hands[1].joystick = true; input.send();
  input.f.hands[1].joystick = false; input.send();
- check(!doc.frame().state->polygon && doc.frame().state->controls.parameter == VrParameter::None && doc.copy_scene().encode() == applied,
-       "The controller that opened the conversion control can confirm its safe default");
+ input.send();
+ check(!doc.frame().state->polygon && doc.frame().state->controls.parameter == VrParameter::None && on_origin() &&
+       doc.copy_scene().encode() == applied, "The safe default returns to the originating mesh card without changing the source");
+ click(graph_control(EditPolygons));
+ modal(320.f / 640, 300.f / 640);
+ const auto choice = doc.frame().state->controls;
+ check(choice.parameter == VrParameter::PolygonConversion && std::lround(choice.value[0]) == 1,
+       "A pointer press selects Edit current polygons on its retained-source control");
+ modal(470.f / 640, 609.f / 640); polygon_ready();
+ check(doc.frame().state->polygon && doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Tools,
+       "Committing the choice mounts the originating mesh's polygon Tools");
+ click(tab(1)); command("Discard draft"); input.send();
+ check(!doc.frame().state->polygon && on_origin() && doc.copy_scene().encode() == applied,
+       "Discard returns to the same scoped card and preserves the accepted topology");
+ click(graph_control(EditPolygons)); modal(520.f / 640, 300.f / 640);
+ check(doc.frame().state->controls.value[0] > 1.5f, "The retained-source Restore choice is staged before confirmation");
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(doc.frame().state->controls.parameter == VrParameter::None && !doc.frame().state->workspace &&
+       !doc.frame().state->polygon && doc.copy_scene().encode() == applied,
+       "Losing the tray-side controller cancels the staged Restore choice");
+ input.f.hands[0].tracked.valid = true; input.send();
  doc.cancel_spatial_menu();
  check(doc.undo() && doc.copy_scene().encode() == original, "One document Undo restores the original paint and hidden sculpt source");
  open(); click(tab(1)); command("Edit polygons"); polygon_ready();

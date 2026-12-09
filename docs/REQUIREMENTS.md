@@ -4875,6 +4875,13 @@ and leaves its queued Save unwritten. Apply and Discard return directly to
 the document controls. History names the accepted edit **Apply polygons**.
 [Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
 
+**Nodes → Polygons** opens the native polygon draft for the active editable
+mesh and keeps Tools mounted while it prepares. After scene picking, opening
+the tray restores the draft controls. Apply and Discard return to the same
+card, group and transform mode. Retained-source choices reuse the existing
+confirmation and require both participating controllers through confirmation.
+[Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
+
 After **Functions → Edit UVs → Apply**, the mounted Functions tray offers
 ordered Save and Cancel work during the UV paint transfer. Cancellation
 returns the draft to its editor. A successful transfer updates the tray in

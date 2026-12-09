@@ -131,6 +131,14 @@ returns to the document controls and adds **Apply polygons** to History.
 **Discard draft** also returns to Functions with the accepted scene intact.
 [Mounted polygon Apply and Save evidence](validation/spatial-polygon-apply-20261209.json)
 
+**Nodes → Polygons** opens the active editable mesh directly in the mounted
+Tools tray. Use its component controls, then close the tray to pick on the
+mesh. The tray reopens with the same draft for operations, History and Apply.
+Apply or Discard returns to the same mesh card, group and transform mode in
+Nodes. If a retained source needs a choice first, the existing confirmation
+opens with Cancel selected. The choice requires both participating controllers
+to remain tracked. [Nodes polygon evidence](validation/spatial-node-polygons-20261209.json)
+
 **Apply patch** keeps Functions mounted while the worker accepts the
 retopology draft. **Save when ready** queues a native Save behind that
 specific patch. **Cancel work** keeps the draft open with its topology intact.

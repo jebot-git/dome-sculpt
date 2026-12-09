@@ -322,9 +322,11 @@ void Document::update_spatial_nodes_locked() {
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
-  graph.can_edit_uv = !graph.selecting && !graph.link && !graph.drag && !graph.move &&
+  const bool active_card = !graph.selecting && !graph.link && !graph.drag && !graph.move &&
       pick == NodeKey{scene_.active().id, false} && spatial_workspace_ready_locked() &&
-      object_editable_locked(pick.id) && parameter_enabled_locked(VrParameter::UvEdit);
+      object_editable_locked(pick.id);
+  graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
+  graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.has_material_nodes = object.mesh_active && object.painted;

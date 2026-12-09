@@ -121,7 +121,7 @@ struct NodeGraph {
   bool affine = false;
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
-  bool can_edit_uv = false;
+  bool can_edit_uv = false, can_edit_polygons = false;
 };
 
 struct ToolControl {
@@ -556,6 +556,7 @@ struct View {
   CanvasTransform panel;
   Page page = Page::Tools;
   size_t owner = 0;
+  bool polygon_return_to_nodes = false;
   std::array<int, 2> hover{-1, -1};
   std::array<bool, 2> ready{};
   size_t undo = 0, redo = 0;
@@ -610,7 +611,7 @@ struct TrayLocation {
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   TransformMode transform_mode;
-  bool graph_selecting, selection_multi, show_branches;
+  bool graph_selecting, selection_multi, show_branches, polygon_return_to_nodes;
 };
 
 struct Resume {
@@ -755,8 +756,8 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs };
-inline constexpr int graph_first_node = EditUvs + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs, EditPolygons };
+inline constexpr int graph_first_node = EditPolygons + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -963,11 +964,17 @@ inline constexpr Tile graph_control(int action) {
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
   if (action == EditUvs) return {.506f, .285f, .144f, .064f};
+  if (action == EditPolygons) return {.524f, .123f, .126f, .044f};
   if (action >= MoveMode && action <= ScaleMode)
     return {.03f + float(action - MoveMode) * .32f, .824f, .30f, .071f};
   if (action == ScaleDown) return {.25f, .747f, .22f, .063f};
   if (action == ScaleUp) return {.53f, .747f, .22f, .063f};
   return {.027f + float(action - XDown) * .159f, .747f, .151f, .063f};
+}
+
+inline constexpr Tile graph_control(const NodeGraph &graph, int action) {
+  if (action == AddSculpt && graph.can_edit_polygons) return {.35f, .123f, .162f, .044f};
+  return graph_control(action);
 }
 
 inline constexpr int transform_value_axis_first = first_slot;
@@ -1392,7 +1399,8 @@ inline int hit(const View &view, float u, float v) {
       if (action == AddSculpt && !view.graph.can_add_sculpt) continue;
       if (action == SetTransformValues && (!view.graph.editable || view.graph.link || view.graph.drag)) continue;
       if (action == EditUvs && !view.graph.can_edit_uv) continue;
-      if (graph_control(action).contains(u, v)) return first_slot + action;
+      if (action == EditPolygons && !view.graph.can_edit_polygons) continue;
+      if (graph_control(view.graph, action).contains(u, v)) return first_slot + action;
     }
   }
   if (page == Page::Projection && view.projection.browser) {

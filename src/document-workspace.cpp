@@ -163,14 +163,17 @@ void Document::update_spatial_tools_locked() {
     add("Mirror Y", Command::SculptMirrorY, mask.symmetry_axes & 2);
     add("Mirror Z", Command::SculptMirrorZ, mask.symmetry_axes & 4);
   };
-  if (state_.polygon && state_.polygon->selection) {
+  if (state_.polygon && !state_.polygon->selection) {
+    view.tool_context = "Preparing polygon workspace…";
+  } else if (state_.polygon) {
     const auto &draft = *state_.polygon;
     const auto mode = draft.selection->mode;
     const auto count = draft.selection->ids.size();
     const bool faces = count && mode == PolygonSelectionMode::Face;
     const bool edges = count && mode == PolygonSelectionMode::Edge;
     const bool vertices = mode == PolygonSelectionMode::Vertex && count >= 2;
-    view.tool_context = "Polygon draft / " + std::to_string(count) + " selected";
+    view.tool_context = (view.polygon_return_to_nodes ? object.name : "Polygon draft") +
+        " / " + std::to_string(count) + " selected";
     if (!draft.error.empty()) view.tool_context = draft.error;
     else if (draft.busy) view.tool_context = "Updating polygon draft…";
     add("Vertices", Command::PolygonVertices, mode == PolygonSelectionMode::Vertex, true);
@@ -1681,7 +1684,8 @@ void Document::dismiss_spatial_workspace_locked() {
     .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
-    .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches
+    .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
+    .polygon_return_to_nodes = view.polygon_return_to_nodes
   };
   close_spatial_workspace_locked();
   state_.workspace_location = location;
@@ -1692,6 +1696,7 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   const auto location = std::exchange(state_.workspace_location, std::nullopt);
   if (!location || location->generation != state_.generation || location->draft != view.draft) return;
   view.page = location->page;
+  view.polygon_return_to_nodes = location->polygon_return_to_nodes;
   view.selection_tray.page = location->selection_page;
   view.selection_tray.multi = location->selection_multi;
   if (location->content == content_) {
@@ -1761,11 +1766,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool shape_control = resume->parameter == VrParameter::ShapeMirror || resume->parameter == VrParameter::MorphWeight;
     const auto shape_parameter = resume->parameter;
     const bool uv_draft = resume->parameter == VrParameter::UvEdit && !uv_accept_pending_;
+    const bool polygon_conversion = resume->parameter == VrParameter::PolygonConversion;
     close_spatial_workspace_locked();
     if (control_before_ && ((procedural && procedural_parameter(state_.controls.parameter)) ||
         (layer_opacity && state_.controls.parameter == VrParameter::SculptOpacity) ||
         (shape_control && state_.controls.parameter == shape_parameter) ||
-        (uv_draft && state_.controls.parameter == VrParameter::UvEdit))) {
+        (uv_draft && state_.controls.parameter == VrParameter::UvEdit) ||
+        (polygon_conversion && state_.controls.parameter == VrParameter::PolygonConversion))) {
       finish_control_locked(false);
       input_.cancel();
       state_.workspace_release = true;
@@ -1857,6 +1864,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
+  const bool preparing_mounted_polygon = view && view->polygon_return_to_nodes && state_.polygon &&
+      !state_.polygon->surface && state_.polygon->busy;
   const bool mounted_asset_update = view && state_.asset_busy &&
       ((view->page == Page::TextureSets && view->texture_sets.available && view->texture_sets.object == scene_.active().id) ||
        (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id) ||
@@ -1881,7 +1890,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
       (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   if (view && (view->draft != spatial_workspace_draft_locked() ||
-      (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery &&
+      (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !preparing_mounted_polygon &&
        !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
       !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
@@ -3059,6 +3068,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Nodes:
       if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
+      else if (slot == EditPolygons && view->graph.can_edit_polygons) {
+        if (parameter_enabled_locked(VrParameter::PolygonConversion)) parameter = VrParameter::PolygonConversion;
+        else command = SpatialCommand::PolygonBegin;
+      }
       else spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
     case Page::Projection: {
@@ -3196,7 +3209,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         dismiss_spatial_workspace_locked();
       if (*command == SpatialCommand::PolygonBegin) {
         state_.panel = panel;
-        polygon_command_locked(*command, uint32_t(pointer_owner + 1));
+        if (view && view->page == Page::Nodes) begin_polygon_locked(false, true);
+        else polygon_command_locked(*command, uint32_t(pointer_owner + 1));
       } else command_locked(*command);
       admission.commit();
     }

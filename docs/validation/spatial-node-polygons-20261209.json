@@ -1,0 +1,34 @@
+{
+  "date": "2026-12-09",
+  "baseline": "c08baf10fc99caadbf78185995829a4e01c3437b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "479bb738fabb5604a3e6fdb09ba5cf3e9dca72ea45de7eb0e9e924bc686e745c",
+  "native": {
+    "test": "spatial-topology-trays",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 85,
+    "coverage": "Open polygon Tools from the active mesh in a scoped group. Select and extrude a face, undo and redo in draft History, and cancel and retry Apply with ordered Save. On acceptance, return to the same card, group and Rotate mode. Confirm the default Cancel and then Edit current polygons on the retained-source panel. Discard returns to the same card. Losing the tray-side controller cancels a staged Restore. Existing Functions entry, document Undo and archive comparisons also pass.",
+    "scoped_host_sanitizers": {
+      "device": "Intel UHD 770",
+      "tools": ["ASan", "UBSan"],
+      "checks_passed": 85,
+      "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-polygon.cpp", "src/document-worker-errors.cpp", "src/document-transaction.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "leak_suppression": "12 process-exit allocations totaling 376436 bytes matched libur_adapter_level_zero.so."
+    }
+  },
+  "openxr": {
+    "test": "spatial-polygon-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "frames_ended_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "Open Tools directly from Nodes, select Faces, pick on the mesh, and reopen the same draft. Extrude, undo and redo in draft History, and Apply. Verify that both eye images return to the same Nodes panel, then use document Undo, Redo and Save. Reopen the result and check all ten faces and exact original sculpt, mask, paint and topology in the source archive.",
+    "baseline_countercheck": "With the preceding Release application and the same UHD controller script, the Nodes shortcut never opens polygon Tools. Both eyes have zero tray backing pixels at the expected return and the script detects no controller Save to the original project path.",
+    "cross_device_saved_project_sha256": "01af5ae3b9f29e4b918cde1efafd6dbd591e185d40abf2d905324c8d44373e6a"
+  },
+  "release_regression": {"device": "Intel Arc A770", "passed": 58, "synthetic_openxr_passed": 15},
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and pacing for the Nodes to polygon Tools workflow"]
+}

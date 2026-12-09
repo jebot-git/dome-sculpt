@@ -960,14 +960,15 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (polygon_tools_fixture()) {
     switch (frame) {
-    case 12: case 44: case 64: return {{.308f, .22f}}; // Functions
-    case 16: return {{.74f, .70f}};    // Edit polygons
+    case 12: return {{.887f, .22f}};   // Nodes
+    case 16: return {{.587f, .145f}};  // Polygons on the active card
+    case 19: return {{.82f, .375f}};   // Faces in the mounted Tools tray
+    case 44: case 64: return {{.308f, .22f}}; // Functions
     case 30: return {{.18f, .621f}};   // Extrude the selected face
     case 34: return {{.694f, .22f}};   // History
     case 38: return {{.18f, .525f}};   // Undo
     case 40: return {{.82f, .525f}};   // Redo
     case 47: return {{.82f, .375f}};   // Apply polygons
-    case 50: return {{.26f, .55f}};    // Save on the same mounted tray
     case 54: return {{.694f, .22f}};   // Document History
     case 58: return {{.18f, .525f}};   // Undo the accepted edit
     case 61: return {{.82f, .525f}};   // Redo the accepted edit
@@ -1687,7 +1688,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
         frame == 38 || frame == 53 || frame == 62 || frame == 67
       : polygon_tools_fixture()
-      ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
         frame == 43 || frame == 46 || frame == 51 || frame == 55 || frame == 59 || frame == 62 || frame == 65
       : retopo_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
