@@ -694,8 +694,14 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 33: case 34: return {{.155f, .4135f}}; // Material object card
     case 39: return {{.50f, .793f}};  // Make material object active
     case 44: case 45: return {{.82f, .498f}}; // Highlights paint layer
-    case 53: return {{.308f, .22f}};  // Functions
-    case 57: return {{.26f, .55f}};   // Save
+    case 53: case 61: return {{.50f, .145f}}; // Review deletion of Highlights
+    case 57: return {{.26f, .78f}};   // Cancel review
+    case 65: case 66: return {{.74f, .78f}}; // Confirm deletion
+    case 79: return {{.692f, .22f}};  // History
+    case 84: return {{.18f, .525f}};  // Previous
+    case 87: return {{.82f, .525f}};  // Next
+    case 96: return {{.308f, .22f}};  // Functions
+    case 104: return {{.26f, .55f}};  // Save
     default: return {};
     }
   }
@@ -1395,7 +1401,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 29 || frame == 34 || frame == 38 || frame == 41 || frame == 45
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
-        frame == 37 || frame == 41 || frame == 51 || frame == 55
+        frame == 37 || frame == 41 || frame == 51 || frame == 55 || frame == 58 ||
+        frame == 62 || frame == 75 || frame == 81 || frame == 86 || frame == 89 || frame == 107
       : shape_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 47 || frame == 51
       : joint_nodes_fixture()
@@ -1808,6 +1815,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (project_tray_fixture()) focus_at = 193;
+  if (layer_nodes_fixture()) focus_at = 117;
   if(mixed_skin()||skin_mode()=="volume")focus_at=1000;
   if(!expression_mode().empty())focus_at=expression_mode()=="focus"?88:1000;
   if(!cage_mode().empty())focus_at=cage_mode()=="focus"?60:1000;
@@ -2231,7 +2239,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27)) ||
-        (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
+        (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45 || frame == 66)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||

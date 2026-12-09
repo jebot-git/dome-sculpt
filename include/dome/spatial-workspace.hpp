@@ -18,7 +18,7 @@ enum class Page { Tools, Functions, Selection, History, Nodes, Projection, Textu
 enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale, Arrange, RestoreBranch, SelectLayer,
                   RenameNode, ObjectVisibility, ObjectLock, DuplicateObject, DeleteObject, RenameLayer,
                   RenameMaterial, RenameShape, GroupSelection, SculptResolution, VoxelRemesh, IsotropicRemesh, PlaneCut,
-                  ProceduralDetail, AddSculpt };
+                  ProceduralDetail, AddSculpt, DeleteLayer };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -141,16 +141,22 @@ struct ObjectNodeRename {
   bool paint;
   detail::SpatialText text;
 };
+struct LayerDeleteReview {
+  ObjectNodePress target;
+  std::string name;
+};
 struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
   bool paint = false, busy = false, editable = false, can_activate = false;
   bool can_edit_faces = false;
   std::optional<uint32_t> inspected_material;
-  std::string name, material, rename_name, rename_error;
+  std::string name, material, rename_name, edit_error;
   std::optional<ObjectNodeRename> rename;
-  std::weak_ptr<const AssetWork> rename_work;
-  bool rename_busy = false;
+  std::optional<LayerDeleteReview> delete_review;
+  bool can_delete = false;
+  std::weak_ptr<const AssetWork> edit_work;
+  bool edit_busy = false;
   size_t page = 0, pages = 1, count = 0;
   std::array<ObjectNode, object_node_page_size> nodes{};
   std::optional<ObjectNodePress> press;
@@ -591,7 +597,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::RigFit || view.page == Page::Remesh || view.page == Page::Procedural) return false;
   if (view.page == Page::Files || view.page == Page::Recovery || view.page == Page::Creator ||
       view.page == Page::NodeActions || view.page == Page::AddSculpt) return false;
-  if (object_nodes_page(view.page) && view.object_nodes.busy) return false;
+  if (object_nodes_page(view.page) && (view.object_nodes.busy || view.object_nodes.delete_review)) return false;
   return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
 }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
@@ -673,9 +679,12 @@ inline constexpr int object_node_previous = object_node_first + int(object_node_
                      object_node_activate = object_node_next + 1, joint_parent = object_node_activate + 1,
                      joint_children = joint_parent + 1, joint_all = joint_children + 1,
                      material_layers = joint_all + 1, material_faces = material_layers + 1,
-                     object_node_rename = material_faces + 1, object_node_cancel_rename_work = object_node_rename + 1,
-                     object_node_save_rename = object_node_cancel_rename_work + 1;
+                     object_node_rename = material_faces + 1, object_node_cancel_edit_work = object_node_rename + 1,
+                     object_node_save_edit = object_node_cancel_edit_work + 1,
+                     layer_delete_hit = object_node_save_edit + 1, layer_delete_cancel = layer_delete_hit + 1,
+                     layer_delete_confirm = layer_delete_cancel + 1;
 inline constexpr Tile object_node_rename_tile{.67f, .123f, .30f, .044f};
+inline constexpr Tile layer_delete_tile{.35f, .123f, .30f, .044f};
 inline constexpr Tile object_node_parent_tile{.24f, .295f, .52f, .09f};
 inline constexpr Tile joint_parent_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_children_tile{.79f, .30f, .18f, .079f};
@@ -803,7 +812,7 @@ inline constexpr int node_actions_back_hit = first_slot + int(NodeAction::Count)
                      node_actions_confirm_hit = node_actions_back_hit + 1,
                      node_actions_cancel_work_hit = node_actions_confirm_hit + 1,
                      node_actions_save_hit = node_actions_cancel_work_hit + 1,
-                     workspace_key_first = object_node_save_rename + 1;
+                     workspace_key_first = layer_delete_confirm + 1;
 inline constexpr int sculpt_sphere_hit = first_slot, sculpt_empty_hit = first_slot + 1,
                      sculpt_back_hit = first_slot + 2;
 inline constexpr Tile sculpt_sphere_tile{.03f, .47f, .46f, .10f};
@@ -860,6 +869,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::PlaneCut: return "Plane cut";
   case Edit::ProceduralDetail: return "Sculpt detail";
   case Edit::AddSculpt: return "Add sculpt";
+  case Edit::DeleteLayer: return "Delete layer";
   case Edit::RenameNode: return "Rename node";
   case Edit::ObjectVisibility: return "Object visibility";
   case Edit::ObjectLock: return "Object lock";
@@ -917,9 +927,14 @@ inline int hit(const View &view, float u, float v) {
     if (asset_tray_save_tile.contains(u, v)) return cut_save_hit;
     return -1;
   }
-  if (object_nodes_page(page) && view.object_nodes.rename_busy) {
-    if (asset_tray_cancel_tile.contains(u, v)) return object_node_cancel_rename_work;
-    if (asset_tray_save_tile.contains(u, v)) return object_node_save_rename;
+  if (object_nodes_page(page) && view.object_nodes.edit_busy) {
+    if (asset_tray_cancel_tile.contains(u, v)) return object_node_cancel_edit_work;
+    if (asset_tray_save_tile.contains(u, v)) return object_node_save_edit;
+    return -1;
+  }
+  if (page == Page::Layers && view.object_nodes.delete_review) {
+    if (asset_tray_cancel_tile.contains(u, v)) return layer_delete_cancel;
+    if (view.object_nodes.can_delete && asset_tray_save_tile.contains(u, v)) return layer_delete_confirm;
     return -1;
   }
   if (view.projection.available && (page == Page::Tools || page == Page::Projection) &&
@@ -1199,6 +1214,7 @@ inline int hit(const View &view, float u, float v) {
   }
   if (object_nodes_page(page)) {
     const auto &layers = view.object_nodes;
+    if (page == Page::Layers && layers.can_delete && layer_delete_tile.contains(u, v)) return layer_delete_hit;
     if (!layers.rename_name.empty() && object_node_rename_tile.contains(u, v)) return object_node_rename;
     if (page == Page::Materials || (page == Page::Layers && layers.paint)) {
       if (layers.busy) return -1;

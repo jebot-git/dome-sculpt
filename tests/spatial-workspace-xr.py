@@ -48,8 +48,8 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 196 if project_tray else 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
-    paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
+frames = 196 if project_tray else 120 if layer_nodes else 96 if history_selection or detail_tray else 84 if nodes or retopo_tools or remesh_tray or cut_tray or recovery_tray else 72 if (
+    paint_tools or polygon_tools or history_branches or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
 ) else 54
@@ -365,7 +365,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         sets = expected_material['texture_sets']
         field = next(field for field in sets['additional'] if field['id'] == sets['active'])['painted']['payload']
         highlights = next(layer for layer in field['layers'] if layer['name'] == 'Highlights')
-        field['active'] = highlights['id']
+        field['layers'].remove(highlights)
+        field['active'] = field['layers'][-1]['id']
         assert after[0] == expected_material
     elif history_branches:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
@@ -506,7 +507,7 @@ samples = {
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 52),
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
-    'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
+    'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 86, 107),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
@@ -559,6 +560,12 @@ for eye in ('0', '1'):
     elif recovery_tray:
         frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 73)
         assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']
+    elif layer_nodes:
+        frames_to_compare = samples
+        images = state['workspace_images']
+        assert images['51'][eye]['backing_pixels'] == images['58'][eye]['backing_pixels']
+        assert min(images[f][eye]['backing_pixels'] for f in ('55', '62')) > images['58'][eye]['backing_pixels']
+        assert images['81'][eye]['hash'] == images['89'][eye]['hash'] != images['86'][eye]['hash']
     elif project_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 31, 36, 41, 73, 81)
         assert state['workspace_images']['59'][eye]['backing_pixels'] == before['backing_pixels']

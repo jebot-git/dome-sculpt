@@ -1081,7 +1081,7 @@ void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection
           nodes.object != draft.object || nodes.field != draft.field || nodes.active != draft.node ||
           nodes.paint != draft.paint || nodes.rename_name.empty()) {
         nodes.rename.reset();
-        nodes.rename_error = "Scene changed. Start the rename again.";
+        nodes.edit_error = "Scene changed. Start the rename again.";
       }
     }
     update_spatial_bake_locked();

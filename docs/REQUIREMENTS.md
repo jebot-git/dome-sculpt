@@ -4956,7 +4956,12 @@ Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer
 selection, visibility, opacity and sculpt locks through native commands.
 Layer and field ownership, held isolation and tracking changes are checked
-before edits. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json)
+before edits. A named confirmation exposes deletion for eligible sculpt
+and paint layers, including the active field of a texture-set mesh. The
+worker supports cancellation and ordered Save. Undo and Redo restore the
+exact layer data and active layer, and other material fields retain
+their original paint.
+[Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Deletion evidence](validation/spatial-layer-delete-20261209.json)
 
 Shape-key nodes expose direct selection, signed weights, native weight and
 Mirror controls, and tracked sculpting on the named target. Create,

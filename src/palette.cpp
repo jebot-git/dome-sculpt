@@ -165,9 +165,21 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto title = view.page == Page::NodeActions ? (view.node_actions.target.group ? "Rename group" : "Rename object") :
           view.page == Page::Materials ? "Rename material field" : view.page == Page::Shapes ? "Rename shape key" :
           view.object_nodes.paint ? "Rename paint layer" : "Rename sculpt layer";
-      const auto &error = view.page == Page::NodeActions ? view.node_actions.error : view.object_nodes.rename_error;
+      const auto &error = view.page == Page::NodeActions ? view.node_actions.error : view.object_nodes.edit_error;
       keyboard(*entry, title, error, false, [&](int key) { return hovered(workspace_key_first + key); });
       tile(close_tab, "Close", hovered(close_hit));
+      return;
+    }
+    if (view.page == Page::Layers && view.object_nodes.delete_review) {
+      const auto &nodes = view.object_nodes;
+      text(320*unit_, 61*unit_, "Delete layer", fg);
+      text(320*unit_, 205*unit_, nodes.name, fg, 574*unit_);
+      if (!nodes.material.empty()) text(320*unit_, 238*unit_, nodes.material, fg, 574*unit_);
+      text(320*unit_, 306*unit_, nodes.delete_review->name, fg, 574*unit_);
+      tile(close_tab, "Close", hovered(close_hit));
+      tile(asset_tray_cancel_tile, "Cancel", true);
+      tile(asset_tray_save_tile, "Delete layer", hovered(layer_delete_confirm) ||
+           (nodes.press && nodes.press->hit == layer_delete_confirm), !nodes.can_delete);
       return;
     }
     const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
@@ -957,14 +969,16 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool shapes = view.page == Page::Shapes;
       const bool joints = view.page == Page::Joints;
       const bool materials = view.page == Page::Materials;
-      if (nodes.rename_busy) {
+      if (nodes.edit_busy) {
         text(320*unit_, 100*unit_, nodes.name, fg, 570*unit_);
-        asset_progress(object_node_cancel_rename_work, object_node_save_rename);
+        asset_progress(object_node_cancel_edit_work, object_node_save_edit);
         return;
       }
       if (!nodes.rename_name.empty())
         tile(object_node_rename_tile, materials ? "Rename field" : shapes ? "Rename key" : "Rename layer",
              hovered(object_node_rename));
+      if (view.page == Page::Layers && nodes.can_delete)
+        tile(layer_delete_tile, "Delete layer", hovered(layer_delete_hit));
       for (size_t i = 0; i < nodes.count; ++i) {
         const auto &node = nodes.nodes[i];
         const auto color = node.id == nodes.active ? accent : fg;
@@ -1030,8 +1044,8 @@ void SpatialPalette::raster(const EditorState &s) {
                std::to_string(nodes.page + 1) + " / " + std::to_string(nodes.pages), fg);
       }
       if (joints && nodes.joints.scope) tile(joint_all_tile, "All joints", hovered(joint_all), nodes.busy);
-      if (!nodes.rename_error.empty() || !s.error.empty())
-        text(320*unit_, 451*unit_, nodes.rename_error.empty() ? s.error : nodes.rename_error, fg, 580*unit_);
+      if (!nodes.edit_error.empty() || !s.error.empty())
+        text(320*unit_, 451*unit_, nodes.edit_error.empty() ? s.error : nodes.edit_error, fg, 580*unit_);
       return;
     }
     }
@@ -2034,9 +2048,10 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.can_activate) + std::to_string(nodes.can_edit_faces) + ":" +
           std::to_string(nodes.press ? nodes.press->hit : -1) +
           ":" + std::to_string(nodes.name.size()) + ":" + nodes.name + ":" + nodes.material;
-      signature += ":name:" + nodes.rename_name + ":" + nodes.rename_error + ":" +
-          std::to_string(nodes.rename_busy) + ":" + std::to_string(s.can_cancel_asset) +
+      signature += ":name:" + nodes.rename_name + ":" + nodes.edit_error + ":" +
+          std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
+      if (nodes.delete_review) signature += ":delete-layer:" + nodes.delete_review->name;
       if (nodes.rename) {
         const auto &entry = nodes.rename->text;
         signature += ":" + std::to_string(entry.entering_scalar) + ":" + std::to_string(entry.keyboard_layout) +

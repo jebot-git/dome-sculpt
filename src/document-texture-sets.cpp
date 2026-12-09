@@ -53,6 +53,7 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
  const auto object=active.id;require_object_editable_locked(object);
  const bool rename_layer=edit.action==TextureSetAction::RenameLayer;
  const bool rename_field=edit.action==TextureSetAction::Rename;
+ const bool delete_layer=edit.action==TextureSetAction::DeleteLayer;
  if((rename_layer||rename_field)&&(edit.name.empty()||edit.name.find('\0')!=std::string::npos||!text::valid_utf8(edit.name)))
   throw std::invalid_argument("Enter a nonempty UTF-8 name");
  const bool native_resize=edit.action==TextureSetAction::Resolution&&edit.set==0&&
@@ -69,7 +70,7 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   if(!active.texture_sets)throw std::logic_error("Choose an object with material sets");
  }else if(edit.action==TextureSetAction::SelectLayer){
   if(!layer_edit||edit.set!=active.texture_sets->active())throw std::logic_error("Choose an editable layer in the active set");
- }else if(rename_layer){
+ }else if(rename_layer||(delete_layer&&!active.texture_sets)){
   if(!active.mesh_active||!active.painted||
      (active.texture_sets?(!layer_edit||edit.set!=active.texture_sets->active()):edit.set!=0))
    throw std::logic_error("Choose an editable layer in the active set");
@@ -81,12 +82,13 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   throw std::logic_error("Choose an object with material sets");
  auto lease=native_resize?nullptr:detail::capture_texture_set_recipient(scene_,object);
  auto changed=std::make_shared<bool>(false);
- if(rename_layer||rename_field){
+ if(rename_layer||rename_field||delete_layer){
   if(!work)work=std::make_shared<AssetWork>();
-  work->scene_edit=rename_layer?spatial_workspace::Edit::RenameLayer:spatial_workspace::Edit::RenameMaterial;
+  work->scene_edit=delete_layer?spatial_workspace::Edit::DeleteLayer:
+    rename_layer?spatial_workspace::Edit::RenameLayer:spatial_workspace::Edit::RenameMaterial;
  }
  const auto source=AssetSource{state_.generation,state_.revision,object,state_.edit_authority};
- const char*label=rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
+ const char*label=delete_layer?"Delete paint layer":rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";
  queue_scene_operation_locked(label,[object,edit=std::move(edit),changed,native_resize](Scene&scene,const auto&cancelled){
   auto limits=edit.action==TextureSetAction::Resolution?detail::native_texture_grid_limits():TextureSetLimits{};
   limits.cancelled=cancelled;
@@ -128,13 +130,23 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
     paint.select_layer(edit.layer);
     return true;
    },limits);break;
-  case TextureSetAction::AddLayer:case TextureSetAction::DeleteLayer:case TextureSetAction::NextLayer:case TextureSetAction::ToggleLayer:
+  case TextureSetAction::DeleteLayer: {
+   const auto erase = [&](PaintedMesh &paint, Material &) {
+    if (paint.active_layer() != edit.layer) throw std::invalid_argument("The selected paint layer changed");
+    paint.delete_layer();
+    return true;
+   };
+   auto &target = scene.object(object);
+   if (target.texture_sets) *changed = dome::edit_texture_set(scene, object, edit.set, erase, limits);
+   else if (!cancelled()) *changed = erase(*target.painted, target.material);
+   break;
+  }
+  case TextureSetAction::AddLayer:case TextureSetAction::NextLayer:case TextureSetAction::ToggleLayer:
    *changed=dome::edit_texture_set(scene,object,edit.set,[&](PaintedMesh&p,Material&){
     if(p.active_layer()!=edit.layer)throw std::invalid_argument("The selected texture-set layer changed");
     const auto&layers=p.layers();const auto at=std::find_if(layers.begin(),layers.end(),[&](const auto&l){return l.id==edit.layer;});
     if(at==layers.end())throw std::invalid_argument("Unknown selected texture-set layer");
     if(edit.action==TextureSetAction::AddLayer)p.add_layer("Paint "+std::to_string(layers.size()+1));
-    else if(edit.action==TextureSetAction::DeleteLayer)p.delete_layer();
     else if(edit.action==TextureSetAction::NextLayer){if(layers.size()<2)return false;p.select_layer(layers[(size_t(at-layers.begin())+1)%layers.size()].id);}
     else p.layer_properties(at->name,!at->visible,at->opacity);return true;
    },limits);break;

@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "bbcae6de0160ef2d618745807924fbd7f418a4d1",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-layer-nodes",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 39,
+    "coverage": "Review the named layer, cancel the review, reject off-target release, tracking loss and stale scene authority, cancel sculpt layer work, save behind accepted deletion, verify composed sculpt samples and exact Undo and Redo, remove a standalone paint overlay, and delete an active material field layer while retaining the primary field and the last paint layer.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 39,
+      "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "src/document-texture-sets.cpp", "src/volume.cpp", "tests/object-selection.cpp"],
+      "lsan_suppression": "Existing oneAPI Level Zero adapter shutdown allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-layer-nodes-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_device": 120,
+    "stereo_submissions_per_device": 102,
+    "image_acquires_waits_releases_per_device": 204,
+    "coverage": "Select and lock a second-page sculpt layer, select Highlights in the other object's active material field, cancel and repeat the delete review, confirm, step backward and forward in History, and save the exact remaining paint layers and untouched objects.",
+    "saved_project_sha256": "d027cc113d5ce286ad62645255dd98408cd7eb430d965b4ad46f5a00a2f7e3d5"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 62,
+    "synthetic_openxr_passed": 13,
+    "coverage": "Mounted layer, shape, joint and material nodes, project and selection workflows, texture-set history, document transactions and native decode cancellation"
+  },
+  "remaining": ["Physical headset usability for the joined tray, node and history workflow"]
+}

@@ -1046,6 +1046,7 @@ private:
   void manage_spatial_node_selection_locked(spatial_workspace::NodeAction);
   void update_spatial_object_nodes_locked();
   void spatial_object_node_name_locked(int action, size_t pointer);
+  void delete_spatial_layer_locked(const spatial_workspace::ObjectNodePress &);
   void select_rig_joint_locked(uint32_t);
   void select_active_layer_locked(uint64_t);
   void cancel_spatial_node_link_locked();

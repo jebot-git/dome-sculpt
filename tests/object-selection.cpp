@@ -14,6 +14,8 @@
 #include <new>
 #include <numbers>
 #include <ranges>
+#include <semaphore>
+#include <thread>
 thread_local int64_t allocation_budget=-1;
 void *operator new(std::size_t size){if(allocation_budget==0)throw std::bad_alloc();if(allocation_budget>0)--allocation_budget;if(auto p=std::malloc(size?size:1))return p;throw std::bad_alloc();}
 void *operator new[](std::size_t n){return ::operator new(n);}
@@ -24,6 +26,18 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
+std::atomic_bool arm_layer_delete = false;
+std::binary_semaphore layer_delete_entered{0}, layer_delete_released{0};
+struct HoldLayerDelete {
+ HoldLayerDelete() { arm_layer_delete = true; }
+ ~HoldLayerDelete() {
+   if (!arm_layer_delete.exchange(false)) layer_delete_released.release();
+ }
+ void wait_for_worker() {
+   if (!layer_delete_entered.try_acquire_for(std::chrono::seconds(10)))
+     throw std::runtime_error("Layer deletion worker did not start");
+ }
+};
 int checks=0;
 void check(bool ok,const char*label){if(!ok)throw std::runtime_error(label);++checks;std::cout<<"PASS "<<label<<'\n';}
 template<class F>bool rejects(F f){try{f();return false;}catch(const std::exception&){return true;}}
@@ -483,8 +497,27 @@ Scene layer_node_scene() {
 
 void spatial_layer_nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
- const auto source = layer_node_scene();
+ auto source = layer_node_scene();
  const auto sculpt = source.active().id, split = source.objects()[0].id, plain = source.objects()[2].id;
+ auto &clay = *source.active().volume;
+ const auto original_layer = clay.active_layer();
+ clay.select_layer(clay.layers()[7].id);
+ Brush bead;
+ bead.radius = .1f;
+ bead.from = bead.to = {.28f, 0, 0};
+ clay.begin_stroke(); clay.stamp(bead); clay.end_stroke();
+ clay.select_layer(original_layer);
+ auto &plain_paint = *source.object(plain).painted;
+ const auto plain_base = plain_paint.active_layer();
+ plain_paint.select_layer(plain_paint.layers().back().id);
+ Brush brush;
+ brush.radius = .06f;
+ PaintSettings ink;
+ ink.color = {.15f, .55f, .85f, 1};
+ ink.front_only = false;
+ plain_paint.begin_stroke(); plain_paint.stamp(brush, ink);
+ if (!plain_paint.end_stroke()) throw std::runtime_error("Unable to paint the standalone overlay fixture");
+ plain_paint.select_layer(plain_base);
  std::filesystem::create_directories(directory);
  const auto project = directory / "layer-nodes.dsculpt";
  source.save(project);
@@ -559,8 +592,75 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::SculptOpacity,
        "Opacity opens the existing native scalar control");
  doc.cancel_spatial_menu(); input.send(); input.send();
+ mount(); click(tab(4)); click(layers_tab);
+ check(doc.frame().state->workspace && !layers().can_delete,
+       "A locked sculpt layer offers inspection without deletion");
+ click(object_node_control_tile(Page::Layers, 3));
+ click(object_node_control_tile(Page::Layers, 1));
+ const auto sculpt_before_delete = doc.copy_scene();
+ const auto delete_layer = [&] {
+   click(layer_delete_tile); click(asset_tray_save_tile);
+ };
+ click(layer_delete_tile);
+ check(layers().delete_review && layers().delete_review->target.node == wanted &&
+       layers().delete_review->name == "Sculpt 8", "Delete review names the exact selected sculpt layer");
+ aim(asset_tray_save_tile); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(asset_tray_cancel_tile); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(layers().delete_review && doc.copy_scene().encode() == sculpt_before_delete.encode(),
+       "Releasing over Cancel does not confirm the proposed deletion");
+ click(asset_tray_cancel_tile);
+ check(!layers().delete_review && !doc.frame().state->asset_busy, "Cancel returns to the layer graph");
+ click(layer_delete_tile);
+ aim(asset_tray_save_tile); input.f.hands[1].tracked.trigger = 1; input.send();
+ input.f.hands[1].tracked.valid = false; input.send();
+ input.f.hands[1].tracked.valid = true; input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!layers().delete_review && doc.copy_scene().encode() == sculpt_before_delete.encode(),
+       "Tracking loss clears a held deletion confirmation");
+ click(layer_delete_tile);
+ aim(asset_tray_save_tile); input.f.hands[1].tracked.trigger = 1; input.send();
  doc.object_visibility(plain, true);
- mount(); click(tab(4)); pick_object(plain);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(!layers().delete_review && doc.copy_scene().active().volume->active_layer() == wanted,
+       "Changing scene authority clears the pressed confirmation");
+ check(doc.undo() && doc.copy_scene().encode() == sculpt_before_delete.encode(), "Undo returns to the exact sculpt source");
+ {
+   HoldLayerDelete hold;
+   delete_layer();
+   hold.wait_for_worker();
+   check(layers().edit_busy && doc.frame().state->can_cancel_asset &&
+         doc.copy_scene().encode() == sculpt_before_delete.encode(),
+         "The cancellable recomposition runs beside the unchanged live scene");
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "Cancel reaches the exact layer worker");
+ }
+ ready();
+ check(doc.copy_scene().encode() == sculpt_before_delete.encode() && layers().can_delete,
+       "Canceled recomposition never publishes partial geometry or removes the layer");
+ {
+   HoldLayerDelete hold;
+   delete_layer();
+   hold.wait_for_worker();
+   check(doc.frame().state->can_save_after_asset, "The layer worker offers ordered Save");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "Queued Save waits for the accepted deletion");
+ }
+ ready();
+ const auto save_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+ while (doc.frame().state->dirty && std::chrono::steady_clock::now() < save_deadline)
+   std::this_thread::sleep_for(std::chrono::milliseconds(10));
+ const auto sculpt_deleted = doc.copy_scene();
+ const auto &remaining = sculpt_deleted.active().volume->layers();
+ check(std::ranges::find(remaining, wanted, &Volume::Layer::id) == remaining.end() &&
+       sculpt_deleted.active().volume->stored_samples() < sculpt_before_delete.active().volume->stored_samples() &&
+       sculpt_before_delete.active().volume->sample(bead.to) < 0 &&
+       sculpt_deleted.active().volume->sample(bead.to) > 0 &&
+       layers().active == original_layer && doc.frame().state->workspace->previous_edit == Edit::DeleteLayer &&
+       !doc.frame().state->dirty && Scene::load(project).encode() == sculpt_deleted.encode(),
+       "Deleting the sculpt layer removes its samples, selects a surviving layer and saves one named edit");
+ check(doc.undo() && doc.copy_scene().encode() == sculpt_before_delete.encode() && doc.redo() &&
+       doc.copy_scene().encode() == sculpt_deleted.encode(), "Sculpt deletion Undo and Redo restore exact geometry and layer selection");
+ doc.object_visibility(plain, true);
+ click(layers_tab); pick_object(plain);
  check(layers().paint && layers().can_activate && !layers().editable && doc.copy_scene().active().id == sculpt,
        "Inactive objects can be inspected without redirecting the edit target");
  click(object_node_activate_tile);
@@ -568,6 +668,13 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  click(object_node_tile(1));
  check(doc.copy_scene().active().painted->active_layer() == layers().nodes[1].id,
        "A plain painted mesh selects the exact named paint layer");
+ const auto plain_before = doc.copy_scene();
+ delete_layer(); ready();
+ check(!layers().can_delete && doc.copy_scene().active().painted->layers().size() == 1 &&
+       doc.frame().state->workspace->previous_edit == Edit::DeleteLayer,
+       "Standalone paint deletion keeps its last layer and records the edit");
+ check(doc.undo() && doc.copy_scene().encode() == plain_before.encode(),
+       "Standalone paint Undo restores the selected overlay");
  click(layers_tab); pick_object(split); click(object_node_activate_tile);
  check(layers().material == "Field 1" && layers().field == 1 && layers().nodes[2].name == "Highlights",
        "The material child graph shows layers of the actual active texture set");
@@ -584,10 +691,23 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == before_set_edit, "One Undo restores the previous active field layer exactly");
  click(history_node(2));
  check(doc.copy_scene().encode() == painted.encode(), "Redo restores the chosen field layer exactly");
+ click(tab(4)); click(layers_tab);
+ delete_layer(); ready();
+ const auto field_deleted = doc.copy_scene();
+ const auto deleted_field = active_texture_set(field_deleted.active());
+ check(deleted_field.id == field.id && deleted_field.painted->layers().size() == field.painted->layers().size() - 1 &&
+       deleted_field.painted->active_layer() == field.painted->layers()[1].id &&
+       field_deleted.encode()["objects"][0]["texture_sets"]["primary"] ==
+       painted.encode()["objects"][0]["texture_sets"]["primary"],
+       "Deleting a field layer preserves its material scope and the primary field exactly");
+ click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == painted.encode(), "Field deletion Undo restores the complete field");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == field_deleted.encode(), "Field deletion Redo removes the same active layer");
  click(tab(1)); click(slot(2)); doc.save_async(directory / "ordered.dsculpt").get();
- check(Scene::load(project).encode() == painted.encode(), "Ordered Save preserves layer selection and sculpt flags");
+ check(Scene::load(project).encode() == field_deleted.encode(), "Ordered Save preserves layer deletion and sculpt flags");
  click(tab(4)); pick_object(source.objects().back().id);
- check(!layers().editable && !layers().can_activate && layers().count == 1,
+ check(!layers().editable && !layers().can_activate && !layers().can_delete && layers().count == 1,
        "Locked objects keep their layer graph available for read-only inspection");
  doc.finish_spatial();
 }
@@ -1283,7 +1403,7 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
        "Rename resolves the chosen shape key beyond the first page");
  click(object_node_rename_tile);
  key(46); key(40); key(27); key(40); key(40); key(12); key(15); key(41); key(0); key(49);
- check(view().object_nodes.rename && view().object_nodes.rename_error == "Choose a unique shape key name",
+ check(view().object_nodes.rename && view().object_nodes.edit_error == "Choose a unique shape key name",
        "A duplicate shape name stays in the keyboard with its draft intact");
  key(46); key(14); key(49); ready();
  const auto renamed = doc.copy_scene();
@@ -3426,6 +3546,16 @@ void nodes(const std::filesystem::path &directory) {
        "Native affine rotation and scale preserve the reflected shear and apply the editable similarity layer");
  doc.finish_spatial();
 }
+}
+extern "C" void real_erase_layer(Volume *, uint64_t) asm("__real__ZN4dome6Volume11erase_layerEm");
+extern "C" void wrap_erase_layer(Volume *, uint64_t) asm("__wrap__ZN4dome6Volume11erase_layerEm");
+extern "C" void wrap_erase_layer(Volume *volume, uint64_t id) {
+ if (arm_layer_delete.exchange(false)) {
+   layer_delete_entered.release();
+   if (!layer_delete_released.try_acquire_for(std::chrono::seconds(20)))
+     throw std::runtime_error("Layer deletion test gate timed out");
+ }
+ real_erase_layer(volume, id);
 }
 int main(int argc,char **argv)try{
  if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}

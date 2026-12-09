@@ -4,6 +4,7 @@
 #include "bake-source-choice.hpp"
 #include "document-retopo-input.hpp"
 #include "document-transaction.hpp"
+#include "native-read-scope.hpp"
 #include "skin-methods.hpp"
 #include "source-rest-graph.hpp"
 #include "spatial-text-grid.hpp"
@@ -571,11 +572,13 @@ void Document::update_spatial_object_nodes_locked() {
   if (!object_nodes_page(view.page)) {
     nodes.press.reset();
     nodes.rename.reset();
+    nodes.delete_review.reset();
     return;
   }
   const bool shapes = view.page == Page::Shapes;
   const bool joints = view.page == Page::Joints;
   const bool materials = view.page == Page::Materials;
+  if (view.page != Page::Layers) nodes.delete_review.reset();
   const auto object = std::ranges::find(scene_.objects(), nodes.object, &SculptObject::id);
   if (object == scene_.objects().end() || ((shapes || joints || materials) && (!object->mesh_active || !object->painted)) ||
       (joints && (!object->deformation || !object->deformation->skeleton))) {
@@ -585,8 +588,8 @@ void Document::update_spatial_object_nodes_locked() {
   }
   nodes.name = object->name;
   nodes.busy = state_.asset_busy;
-  const auto rename_work = nodes.rename_work.lock();
-  nodes.rename_busy = nodes.busy && rename_work && rename_work == asset_work_.load();
+  const auto edit_work = nodes.edit_work.lock();
+  nodes.edit_busy = nodes.busy && edit_work && edit_work == asset_work_.load();
   nodes.rename_name.clear();
   const bool current = object->id == scene_.active().id;
   const bool ready = spatial_workspace_ready_locked();
@@ -594,6 +597,7 @@ void Document::update_spatial_object_nodes_locked() {
       !(state_.isolate_held && state_.held_object && state_.held_object != object->id);
   nodes.editable = ready && current && object_editable_locked(object->id);
   nodes.can_edit_faces = false;
+  nodes.can_delete = false;
   nodes.control_count = 0;
   const auto page_cards = [&](size_t count, size_t active, bool follow_active, const auto &card) {
     if (follow_active) {
@@ -746,6 +750,16 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.field = field_id;
   nodes.material = field && object->texture_sets ? field->name : std::string{};
   nodes.editable = nodes.editable && (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
+  nodes.can_delete = nodes.editable && (paint || !state_.sculpt_layer_locked) &&
+      command_enabled_locked(paint ? Command::DeleteLayer : Command::SculptDelete);
+  if (nodes.delete_review) {
+    const auto &target = nodes.delete_review->target;
+    if (!nodes.can_delete || target.source != spatial_workspace_source_locked() || target.object != nodes.object ||
+        target.node != nodes.active || target.field != nodes.field || target.paint != nodes.paint) {
+      nodes.delete_review.reset();
+      nodes.press.reset();
+    }
+  }
   if (!current) return;
   if (nodes.editable) {
     if (field) {
@@ -766,6 +780,41 @@ void Document::update_spatial_object_nodes_locked() {
   else add(state_.sculpt_layer_locked ? "Unlock layer" : "Lock layer", Command::SculptLock, state_.sculpt_layer_locked);
 }
 
+void Document::delete_spatial_layer_locked(const spatial_workspace::ObjectNodePress &target) {
+  auto &nodes = state_.workspace->object_nodes;
+  if (!nodes.can_delete || state_.workspace->page != spatial_workspace::Page::Layers ||
+      target.source != spatial_workspace_source_locked() || target.object != scene_.active().id ||
+      target.node != nodes.active || target.field != nodes.field || target.paint != nodes.paint) return;
+  auto work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::DeleteLayer;
+  nodes.edit_work = work;
+  nodes.edit_error.clear();
+  const AssetSource expected{target.source[0], target.source[1], target.object, target.source[3]};
+  try {
+    if (target.paint) {
+      TextureSetEdit edit;
+      edit.action = TextureSetAction::DeleteLayer;
+      edit.set = target.field;
+      edit.layer = target.node;
+      queue_texture_set_locked(std::move(edit), expected, work);
+    } else {
+      queue_scene_operation_locked("Delete sculpt layer",
+          [target](Scene &scene, const auto &cancelled) {
+            detail::NativeReadScope scope(cancelled);
+            detail::NativeReadScope::check();
+            auto &volume = *scene.object(target.object).volume;
+            const auto &layers = volume.layers();
+            const auto layer = std::ranges::find(layers, target.node, &Volume::Layer::id);
+            if (volume.active_layer() != target.node || layer == layers.end() || layer->locked)
+              throw std::invalid_argument("The selected sculpt layer changed");
+            volume.erase_layer(target.node);
+          }, expected, {}, work);
+    }
+  } catch (const std::exception &error) {
+    if (state_.workspace) state_.workspace->object_nodes.edit_error = error.what();
+  }
+}
+
 void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
@@ -773,7 +822,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   if (nodes.rename_name.empty() || !nodes.editable) return;
   const auto source = spatial_workspace_source_locked();
   if (action == object_node_rename) {
-    nodes.rename_error.clear();
+    nodes.edit_error.clear();
     nodes.rename.emplace(ObjectNodeRename{source, view.page, nodes.object, nodes.active,
                                            nodes.field, pointer, nodes.paint, {}});
     nodes.rename->text.open(nodes.rename_name);
@@ -781,7 +830,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   }
   if (!nodes.rename || nodes.rename->source != source) return;
   auto &draft = *nodes.rename;
-  const auto pressed = draft.text.press(action - workspace_key_first, false, 256, nodes.rename_error);
+  const auto pressed = draft.text.press(action - workspace_key_first, false, 256, nodes.edit_error);
   if (pressed == detail::TextAction::Edit) return;
   if (pressed == detail::TextAction::Back || draft.text.buffer == nodes.rename_name) {
     nodes.rename.reset();
@@ -789,13 +838,13 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   }
   const auto &name = draft.text.buffer;
   if (name.empty() || !text::valid_utf8(name)) {
-    nodes.rename_error = "Enter a nonempty UTF-8 name";
+    nodes.edit_error = "Enter a nonempty UTF-8 name";
     return;
   }
   if (draft.page == Page::Shapes) {
     const auto &keys = scene_.active().deformation->morphs->targets;
     if (std::ranges::find(keys, name, &MorphTarget::name) != keys.end()) {
-      nodes.rename_error = "Choose a unique shape key name";
+      nodes.edit_error = "Choose a unique shape key name";
       return;
     }
   }
@@ -807,7 +856,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   const bool paint = draft.paint;
   auto accepted_name = std::move(draft.text.buffer);
   nodes.rename.reset();
-  nodes.rename_work = work;
+  nodes.edit_work = work;
   try {
     if (page == Page::Shapes) {
       ShapeKeyEdit edit;
@@ -836,7 +885,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
           }, expected, {}, work);
     }
   } catch (const std::exception &error) {
-    if (state_.workspace) state_.workspace->object_nodes.rename_error = error.what();
+    if (state_.workspace) state_.workspace->object_nodes.edit_error = error.what();
   }
 }
 
@@ -1616,8 +1665,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &nodes = view->object_nodes;
     if (!tracked_controller(frame.hands[nodes.rename->pointer])) {
       nodes.rename.reset();
-      nodes.rename_error.clear();
+      nodes.edit_error.clear();
     } else if (action >= workspace_key_first) spatial_object_node_name_locked(action, pointer_owner);
+  }
+  else if (view->object_nodes.delete_review &&
+      !tracked_controller(frame.hands[view->object_nodes.delete_review->target.pointer])) {
+    view->object_nodes.delete_review.reset();
+    view->object_nodes.press.reset();
   }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
@@ -1893,8 +1947,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         press.source != spatial_workspace_source_locked()) nodes.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       nodes.press.reset();
-      const auto i = size_t(press.hit - object_node_first);
-      if (view->hover[press.pointer] == press.hit && i < nodes.count && nodes.nodes[i].id == press.node) {
+      if (press.hit == layer_delete_confirm) {
+        if (view->hover[press.pointer] == press.hit && nodes.delete_review) {
+          nodes.delete_review.reset();
+          delete_spatial_layer_locked(press);
+        }
+      } else if (const auto i = size_t(press.hit - object_node_first);
+          view->hover[press.pointer] == press.hit && i < nodes.count && nodes.nodes[i].id == press.node) {
         if (press.page == Page::Shapes)
           select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
         else if (press.page == Page::Joints) select_joint(uint32_t(press.node));
@@ -2550,9 +2609,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::Joints:
     case Page::Materials: {
       auto &nodes = view->object_nodes;
-      if (nodes.rename_busy) {
-        if (action == object_node_cancel_rename_work && state_.can_cancel_asset) cancel_asset_work_locked();
-        if (action == object_node_save_rename && state_.can_save_after_asset) command = SpatialCommand::Save;
+      if (nodes.edit_busy) {
+        if (action == object_node_cancel_edit_work && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == object_node_save_edit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (nodes.delete_review) {
+        if (action == layer_delete_cancel) nodes.delete_review.reset();
+        else if (action == layer_delete_confirm) {
+          nodes.press = nodes.delete_review->target;
+          nodes.press->pointer = pointer_owner;
+          nodes.press->hit = action;
+        }
+      } else if (action == layer_delete_hit && nodes.can_delete) {
+        nodes.delete_review = LayerDeleteReview{
+            {spatial_workspace_source_locked(), nodes.object, nodes.active, nodes.field,
+             nodes.paint, pointer_owner, action, view->page}, nodes.rename_name};
       } else if (action == object_node_rename) {
         spatial_object_node_name_locked(action, pointer_owner);
       } else if (slot < nodes.control_count) {
@@ -2573,7 +2643,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (action == material_layers) {
         view->page = view->page == Page::Materials ? Page::Layers : Page::Materials;
         nodes.active = UINT64_MAX;
-        nodes.rename_error.clear();
+        nodes.edit_error.clear();
       } else if (action == material_faces && nodes.can_edit_faces) {
         texture_set_command_locked(SpatialCommand::TexturePickFaces);
         view->texture_sets.owns_face_pick = view->texture_sets.return_to_materials = true;

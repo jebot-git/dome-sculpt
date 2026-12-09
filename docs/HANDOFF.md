@@ -311,8 +311,14 @@ a layer by pressing and releasing over its card. The panel also adds layers,
 toggles visibility and sculpt locks, and opens the existing opacity and paint
 order controls. **Rename layer** opens the shared Unicode keyboard for the
 selected sculpt or paint layer, including layers on an individual material
-field. Layer changes use the same Undo and Save workflow as the other
-editors. [Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Naming evidence](validation/spatial-node-names-20261209.json)
+field. **Delete layer** shows the target name and material field before
+confirmation. Hold and release over **Delete layer** to start the worker.
+The graph keeps at least one layer and protects locked sculpt layers.
+**Cancel work** preserves the original state during preparation, and
+**Save when ready** writes the accepted result. History records a single
+Delete layer edit and can restore the deleted samples or paint and the
+former active layer.
+[Layer graph evidence](validation/spatial-layer-nodes-20261209.json) · [Naming evidence](validation/spatial-node-names-20261209.json) · [Deletion evidence](validation/spatial-layer-delete-20261209.json)
 
 **Nodes → Materials** lists the selected mesh's native material fields with
 shader model, texture resolution and the selected field's triangle count.

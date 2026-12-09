@@ -2237,6 +2237,7 @@ endif()
 if(BUILD_TESTING)
   add_executable(dome-sculpt-object-selection-test tests/object-selection.cpp)
   target_link_libraries(dome-sculpt-object-selection-test PRIVATE dome-sculpt-core)
+  target_link_options(dome-sculpt-object-selection-test PRIVATE "-Wl,--wrap=_ZN4dome6Volume11erase_layerEm")
   add_test(NAME object-selection COMMAND dome-sculpt-object-selection-test)
   set_tests_properties(object-selection PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-workspace COMMAND dome-sculpt-object-selection-test --workspace
