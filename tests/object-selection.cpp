@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/source-placement.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
@@ -181,8 +182,8 @@ void nodes(const std::filesystem::path &directory) {
    input.f.hands[1].tracked.trigger = 1; input.send();
  };
  const auto release = [&] { input.f.hands[1].tracked.trigger = 0; input.send(); };
- const auto world_close = [](const AffineTransform &a, const AffineTransform &b) {
-   for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > 1e-6) return false;
+ const auto world_close = [](const AffineTransform &a, const AffineTransform &b, double tolerance = 1e-6) {
+   for (size_t i = 0; i < 16; ++i) if (std::abs(a.matrix()[i] - b.matrix()[i]) > tolerance) return false;
    return true;
  };
 
@@ -211,26 +212,64 @@ void nodes(const std::filesystem::path &directory) {
        "The X control makes one authored parent-local translation edit");
  check(translated.encode()["payload"]["objects"][0]["painted"] == initial.encode()["objects"][0]["painted"],
        "Graph transform editing preserves the paint archive byte for byte");
+ const auto revision = doc.frame().state->revision;
+ click(graph_control(RotateMode));
+ check(doc.frame().state->workspace->graph.transform_mode == TransformMode::Rotate &&
+       doc.frame().state->revision == revision, "Changing the graph transform mode leaves document history untouched");
+ click(graph_control(ZUp));
+ const auto rotated = doc.copy_scene();
+ const auto &prior_transform = translated.object(body.id).transform;
+ const auto &rotated_transform = rotated.object(body.id).transform;
+ constexpr float cosine = .96592583f, sine = .25881905f;
+ const auto turn = [=](ob::Vec3 p) { return ob::Vec3{cosine*p.x - sine*p.y, sine*p.x + cosine*p.y, p.z}; };
+ check(ob::length(ob::rotate(rotated_transform.orientation, {1, 0, 0}) -
+       turn(ob::rotate(prior_transform.orientation, {1, 0, 0}))) < 1e-6f &&
+       ob::length(rotated_transform.position - prior_transform.position) == 0 && rotated_transform.scale == prior_transform.scale,
+       "Rotation steps around the parent axis without moving the object origin");
+ click(graph_control(ScaleMode)); click(graph_control(ScaleUp));
+ const auto transformed = doc.copy_scene();
+ const auto &scaled = transformed.object(body.id).transform;
+ check(std::abs(scaled.scale - rotated_transform.scale * 1.1f) < 1e-6f &&
+       ob::length(scaled.position - rotated_transform.position) == 0 &&
+       ob::length(ob::rotate(scaled.orientation, {1, 0, 0}) - ob::rotate(rotated_transform.orientation, {1, 0, 0})) == 0 &&
+       transformed.encode()["payload"]["objects"][0]["painted"] == initial.encode()["objects"][0]["painted"],
+       "Uniform scale preserves orientation, origin and the exact paint archive");
  click(tab(3)); click(history_node(0));
+ check(doc.copy_scene().encode() == rotated.encode(), "Undo restores the exact state before scaling");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == translated.encode(), "Undo restores the exact state before rotation");
+ click(history_node(0));
  check(doc.copy_scene().encode() == rewired.encode(), "Spatial history restores the exact state before the transform edit");
  click(history_node(0));
- check(doc.copy_scene().encode() == arranged.encode(), "Second Undo restores the previous link and keeps the card layout");
+ check(doc.copy_scene().encode() == arranged.encode(), "Undo of parenting restores the previous link and keeps the card layout");
  click(history_node(0));
  check(doc.copy_scene().encode() == initial.encode(), "Undo of a card drag restores the legacy archive exactly");
- for (int step = 0; step < 3; ++step) click(history_node(2));
- check(doc.copy_scene().encode() == translated.encode(), "Redo restores layout, connection and transform exactly");
+ for (int step = 0; step < 5; ++step) click(history_node(2));
+ check(doc.copy_scene().encode() == transformed.encode(), "Redo restores layout, connection and all three transforms exactly");
 
  click(tab(4)); click(tile_for(avatar)); click(graph_control(Parent)); click(tile_for(parts));
- check(doc.copy_scene().encode() == translated.encode() && doc.frame().state->workspace->graph.link.has_value(),
+ check(doc.copy_scene().encode() == transformed.encode() && doc.frame().state->workspace->graph.link.has_value(),
        "The graph refuses a parent cycle without creating history");
  click(graph_control(Parent)); click(tile_for(parts)); click(graph_control(Parent)); click(tile_for({}));
  auto linked = doc.copy_scene();
- check(linked.group(parts.id).parent == 0 && world_close(linked.world_matrix(body.id), translated.world_matrix(body.id)),
+ check(linked.group(parts.id).parent == 0 && world_close(linked.world_matrix(body.id), transformed.world_matrix(body.id)),
        "The scene root socket detaches a real group while preserving descendant placement");
+ const auto pivot = linked.group(parts.id).transform.position;
+ const auto before_origin = linked.world_transform(body.id).position;
+ click(graph_control(RotateMode)); click(graph_control(ZDown));
+ click(graph_control(ScaleMode)); click(graph_control(ScaleDown));
+ auto group_edited = doc.copy_scene();
+ const auto offset = before_origin - pivot;
+ const auto expected = pivot + ob::Vec3{cosine*offset.x + sine*offset.y, -sine*offset.x + cosine*offset.y, offset.z} * (1.f / 1.1f);
+ check(ob::length(group_edited.world_transform(body.id).position - expected) < 1e-6f &&
+       ob::length(group_edited.group(parts.id).transform.position - pivot) == 0,
+       "The group's rotation and scale move its child around the actual group origin");
  hold(tile_for(parts)); aim(.49f, .52f); input.send(); release();
  linked = doc.copy_scene();
  check(linked.group(parts.id).node_position.has_value(), "Group cards use their own persistent positions");
- click(tile_for(reference)); click(graph_control(XUp));
+ click(tile_for(reference)); click(graph_control(ScaleUp));
+ click(graph_control(RotateMode)); click(graph_control(XUp));
+ click(graph_control(MoveMode)); click(graph_control(XUp));
  check(doc.copy_scene().encode() == linked.encode() && !doc.frame().state->workspace->graph.editable,
        "Locked nodes remain visible with disabled authored parameters");
  click(graph_control(PageForward));
@@ -278,6 +317,23 @@ void nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().active().group == new_group.id, "A new graph group is a real parent socket for scene objects");
  click(tab(3)); click(history_node(0)); click(history_node(0));
  check(doc.copy_scene().groups().empty() && !doc.copy_scene().active().group, "Group creation and linking undo back to the blank project");
+
+ Scene affine_scene;
+ const AffineTransform shear(std::array<double, 16>{-1, 0, 0, 0, .23, 1.3, 0, 0, .09, .12, .8, 0, .1, -.2, .15, 1});
+ affine_scene.active().affine_edit = std::make_shared<const NativeAffineEdit>(shear);
+ affine_scene.active().transform.scale = 100.f;
+ doc.replace(affine_scene); input.send(); input.send(); enable(); click(tab(4));
+ click(graph_control(ScaleMode)); click(graph_control(ScaleUp));
+ check(doc.frame().state->workspace->graph.affine && !doc.frame().state->can_undo &&
+       doc.copy_scene().encode() == affine_scene.encode(), "Scale at the native limit adds no history and shows the affine offset context");
+ click(graph_control(ScaleDown)); click(graph_control(RotateMode)); click(graph_control(YDown));
+ const auto affine_edited = doc.copy_scene();
+ CanvasTransform local_delta;
+ local_delta.scale = 100.f / 1.1f;
+ local_delta.orientation = {0, -.13052619f, 0, .99144486f};
+ check(affine_edited.active().affine_edit->matrix().matrix() == shear.matrix() &&
+       world_close(affine_edited.world_matrix(affine_edited.active().id), shear * affine_similarity(local_delta), 2e-5),
+       "Native affine rotation and scale preserve the reflected shear and apply the editable similarity layer");
  doc.finish_spatial();
 }
 }

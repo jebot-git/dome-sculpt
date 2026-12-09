@@ -5,6 +5,7 @@
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes };
 enum class Edit { None, Sculpt, Paint, Scene };
+enum class TransformMode { Move, Rotate, Scale };
 
 struct NodeKey {
   uint64_t id = 0;
@@ -33,7 +34,9 @@ struct NodeGraph {
   std::optional<NodeGesture> move;
   std::optional<std::array<uint64_t, 4>> link;
   std::string name, parent, notice;
-  Vec3 translation{};
+  CanvasTransform transform;
+  TransformMode transform_mode = TransformMode::Move;
+  bool affine = false;
   bool editable = false, can_add_group = false;
 };
 
@@ -72,15 +75,20 @@ inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .1
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), first_slot = close_hit + 1;
-inline constexpr int graph_first_node = 16;
 inline constexpr size_t graph_page_size = 6;
-enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup };
+enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
+                   MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp };
+inline constexpr int graph_first_node = ScaleUp + 1;
 
 inline constexpr Tile graph_control(int action) {
   if (action == PageBack) return {.03f, .91f, .18f, .07f};
   if (action == PageForward) return {.79f, .91f, .18f, .07f};
-  if (action == Parent) return {.31f, .824f, .38f, .071f};
-  if (action == AddGroup) return {.03f, .824f, .26f, .071f};
+  if (action == Parent) return {.67f, .285f, .30f, .064f};
+  if (action == AddGroup) return {.03f, .285f, .30f, .064f};
+  if (action >= MoveMode && action <= ScaleMode)
+    return {.03f + float(action - MoveMode) * .32f, .824f, .30f, .071f};
+  if (action == ScaleDown) return {.25f, .747f, .22f, .063f};
+  if (action == ScaleUp) return {.53f, .747f, .22f, .063f};
   return {.027f + float(action - XDown) * .159f, .747f, .151f, .063f};
 }
 
@@ -119,8 +127,11 @@ inline int hit(const View &view, float u, float v) {
   if (page == Page::Nodes) {
     for (size_t i = view.graph.nodes.size(); i > 0; --i)
       if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
-    for (int action = PageBack; action <= AddGroup; ++action)
+    for (int action = PageBack; action < graph_first_node; ++action) {
+      const auto scaled = view.graph.transform_mode == TransformMode::Scale;
+      if ((scaled && action >= XDown && action <= ZUp) || (!scaled && action >= ScaleDown)) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
+    }
   }
   for (size_t i = 0; i < action_count(page); ++i)
     if ((page == Page::History ? history_node(i) : slot(i)).contains(u, v)) return first_slot + int(i);

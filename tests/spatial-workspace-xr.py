@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the mounted trays through the native OpenXR loader on a GPU."""
 import json
+import math
 from pathlib import Path
 import re
 import signal
@@ -13,7 +14,7 @@ from xr_test_graphics import hardware_environment, hardware_renderer
 signal.pthread_sigmask(signal.SIG_SETMASK, [])
 app, runtime, helper, output = (Path(arg).resolve() for arg in sys.argv[1:5])
 nodes = sys.argv[5:] == ['nodes']
-frames = 72 if nodes else 54
+frames = 84 if nodes else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -42,6 +43,9 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         body = next(obj for obj in saved['payload']['objects'] if obj['id'] == key)
         assert body['name'] == 'Body' and body['group'] == 2, (body['name'], body['group'])
         assert abs(body['translation'][0] - (-.16 - .17 + .05)) < 1e-6, body['translation']
+        expected = (0., 0., math.sin(math.pi / 24), math.cos(math.pi / 24))
+        assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
+        assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
     else:
         assert destination.read_bytes() == original, 'Tray gestures must preserve the project'
@@ -56,7 +60,7 @@ assert counters['render_requests'] == state['stereo_submissions'] + 1, summary
 assert counters['invalid_views'] == 1 and counters['unexpected_view_count'] == 0, summary
 assert counters['tracked_head'] > 0 and counters['tracked_head'] <= counters['focused_frames'] <= frames, summary
 for eye in ('0', '1'):
-    samples = (6, 13, 20, 31, 36, 41, 46, 54, 66) if nodes else (6, 12, 20, 30, 38, 46)
+    samples = (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75) if nodes else (6, 12, 20, 30, 38, 46)
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
     assert len({view['hash'] for view in [before, *views]}) == len(samples), (eye, state['workspace_images'])

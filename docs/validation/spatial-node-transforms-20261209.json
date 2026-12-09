@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-09",
+  "baseline": "4018baf17a91c47749fc43f415778f491b4e7aeb",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "native": {
+    "test": "spatial-nodes",
+    "checks_passed": 38,
+    "coverage": "Switching modes leaves the document history intact. Move, Rotate and Scale edit the authored object or group transform and preserve paint. Group rotation and scale move its child around the real group origin. Edits preserve native affine shear and reflection. Protected nodes stay read-only and an increase at the scale limit creates no history. Undo/Redo recover the exact authored states, and Native Open and Editable GLB retain accepted layout and transforms.",
+    "scoped_host_sanitizers": "ASan and UBSan passed 38 checks on Intel UHD 770 with document-nodes.cpp, document-workspace.cpp and object-selection.cpp instrumented. The resulting Native and Editable GLB files match Release byte for byte.",
+    "sha256": {
+      "arranged.dsculpt": "bec90360a4289a9dba46f5294c19102319609b60270c45ebb57d4d313f3b0bd7",
+      "arranged.glb": "ba4be7ed7dca3e6783b624b433c999343be5389152c8cea06b1f626e02cf5e7f"
+    }
+  },
+  "openxr": {
+    "test": "spatial-nodes-openxr",
+    "actual_loader": true,
+    "physical_headset": false,
+    "renderer": "Mesa Intel Arc A770 (DG2)",
+    "frames_ended": 84,
+    "stereo_submissions": 71,
+    "acquired_waited_released": 142,
+    "sampled_states_per_eye": 13,
+    "coverage": "The synthetic controller arranges and links the Body card, moves it 5 cm along X, rotates it 15 degrees along Z, scales it by 1.1, then steps through Undo and Redo and saves from Functions. The accepted project has the expected quaternion, scale, translation and parent. Tray Save and shutdown Save match byte for byte. The replay compares 13 distinct workspace states per eye, including the three transform controls.",
+    "saved_project_sha256": "988e06aecd00a830205e2b5c5dab2254f77a8c249467d43e0044f69994763b74"
+  },
+  "release_regressions_passed": ["native-scene-append", "native-authoring", "authoring-save", "object-selection", "spatial-workspace", "spatial-nodes", "object-selection-openxr", "spatial-workspace-openxr", "spatial-nodes-openxr"],
+  "remaining": "Physical controller and headset usability remain open."
+}

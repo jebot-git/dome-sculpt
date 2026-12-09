@@ -288,16 +288,20 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 11: return {{.887f, .22f}};   // Nodes
     case 16: return {{.845f, .4135f}}; // Pick Body
     case 17: case 18: case 19: return {{.780f, .54f}}; // Drag and release Body
-    case 25: return {{.50f, .86f}};    // Connect parent
+    case 25: return {{.82f, .315f}};   // Connect parent
     case 29: return {{.50f, .4135f}};  // Parts group
     case 33: return {{.261f, .777f}};  // X+
-    case 37: return {{.694f, .22f}};   // History
-    case 40: return {{.18f, .525f}};   // Undo
-    case 44: return {{.82f, .525f}};   // Redo
-    case 48: return {{.887f, .22f}};   // Nodes
-    case 51: return {{.16f, .86f}};    // New group
-    case 56: return {{.308f, .22f}};   // Functions
-    case 59: return {{.26f, .55f}};    // Save
+    case 36: return {{.50f, .86f}};    // Rotate
+    case 39: return {{.897f, .777f}};  // Z+
+    case 43: return {{.82f, .86f}};    // Scale
+    case 46: return {{.64f, .777f}};   // Scale up
+    case 50: return {{.694f, .22f}};   // History
+    case 53: return {{.18f, .525f}};   // Undo
+    case 57: return {{.82f, .525f}};   // Redo
+    case 61: return {{.887f, .22f}};   // Nodes
+    case 64: return {{.16f, .315f}};   // New group
+    case 67: return {{.308f, .22f}};   // Functions
+    case 71: return {{.26f, .55f}};    // Save
     default: return {};
     }
   }
@@ -811,16 +815,17 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return backing;
   };
   const bool workspace_capture = nodes_fixture()
-      ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 36 || frame == 41 || frame == 46 || frame == 54 || frame == 66
+      ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
+        frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
       : frame == 6 || frame == 12 || frame == 20 || frame == 30 || frame == 38 || frame == 46;
   if (workspace_fixture() && workspace_capture) {
     uint64_t hash = 14695981039346656037ull;
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)] = {
         {"hash", hash}, {"backing_pixels", backing_pixels()}};
-    if (nodes_fixture() && frame == 36) {
+    if (nodes_fixture() && (frame == 41 || frame == 48)) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
-        std::ofstream capture(std::string(path) + ".nodes-" + std::to_string(s->eye) + ".ppm", std::ios::binary);
+        std::ofstream capture(std::string(path) + ".nodes-" + std::to_string(frame) + "-" + std::to_string(s->eye) + ".ppm", std::ios::binary);
         capture << "P6\n" << s->width << ' ' << s->height << "\n255\n";
         for (int y = int(s->height) - 1; y >= 0; --y)
           for (unsigned x = 0; x < s->width; ++x)

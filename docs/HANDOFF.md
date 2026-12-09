@@ -22,14 +22,18 @@ they release, and closes on focus, owner tracking or reference-space loss.
 
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
-in a blank project. Use the X/Y/Z controls for 5 cm offsets in the node's
-parent frame. **Connect parent** lets an eligible card attach to a group or the
-scene root while preserving world placement. The graph shows the
-current links and pages through larger scenes. History uses the same scene
-transactions for layout, transforms and connections. Native projects and
-Editable GLB preserve the accepted layout. Locked and source-owned graphs
-remain available for inspection. Live headset usability remains to be tested.
-[Spatial graph evidence](validation/spatial-nodes-20261209.json)
+in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**
+directly. Move applies 5 cm steps, Rotate applies 15° steps, and Scale
+multiplies or divides the uniform scale by 1.1. Rotation and scale use the
+node's origin. Native affine placements retain their affine matrix and apply
+these controls to the editable similarity transform. **Connect parent**
+attaches an eligible card to a group or the scene root while preserving world
+placement. The graph shows the current links and pages through larger scenes.
+History uses the same scene transactions for layout, transforms and
+connections. Native projects and Editable GLB preserve the accepted layout
+and transforms. Locked and source-owned graphs remain available for
+inspection. Live headset usability remains to be tested.
+[Spatial graph evidence](validation/spatial-nodes-20261209.json) · [Transform controls](validation/spatial-node-transforms-20261209.json)
 
 The live preflight connected to WiVRn and completed 240 OpenXR frames on the
 Quest Pro. The runtime requested rendering on 239 frames and returned invalid

@@ -3,6 +3,7 @@
 #include "dome/material-bindings.hpp"
 #include "dome/source-placement.hpp"
 #include "document-transaction.hpp"
+#include <numbers>
 #include <utility>
 
 namespace dome {
@@ -114,14 +115,15 @@ void Document::update_spatial_nodes_locked() {
   graph.editable = can_edit_spatial_node_locked(pick);
   if (pick.id) {
     const auto parent = parent_of(scene_, pick);
-    const auto &transform = pick.group ? scene_.group(pick.id).transform : scene_.object(pick.id).transform;
     graph.name = pick.group ? scene_.group(pick.id).name : scene_.object(pick.id).name;
     graph.parent = parent ? scene_.group(parent).name : "Scene root";
-    graph.translation = {transform.position.x, transform.position.y, transform.position.z};
+    graph.transform = local(scene_, pick);
+    graph.affine = pick.group ? bool(scene_.group(pick.id).affine_edit) : bool(scene_.object(pick.id).affine_edit);
   } else {
     graph.name = "Scene root";
     graph.parent.clear();
-    graph.translation = {};
+    graph.transform = {};
+    graph.affine = false;
   }
   graph.nodes.clear();
   graph.nodes.reserve(graph_page_size + 1);
@@ -191,6 +193,10 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
     scene_changed_locked(std::move(before));
     return;
   }
+  if (action >= MoveMode && action <= ScaleMode) {
+    if (!graph.link) graph.transform_mode = TransformMode(action - MoveMode);
+    return;
+  }
   if (!graph.selected || !can_edit_spatial_node_locked(*graph.selected)) return;
   if (action == Parent) {
     if (graph.link) graph.link.reset();
@@ -201,16 +207,34 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   const auto key = *graph.selected;
   Scene draft = scene_;
   auto &transform = local(draft, key);
-  const std::array<float *, 3> axes{&transform.position.x, &transform.position.y, &transform.position.z};
-  auto &value = *axes.at(size_t(action - XDown) / 2);
-  const auto next = std::clamp(value + ((action - XDown) % 2 ? .05f : -.05f), -100.f, 100.f);
-  if (value == next) return;
-  value = next;
+  if (graph.transform_mode == TransformMode::Scale) {
+    if (action != ScaleUp && action != ScaleDown) return;
+    const auto next = std::clamp(action == ScaleUp ? transform.scale * 1.1f : transform.scale / 1.1f, .001f, 100.f);
+    if (next == transform.scale) return;
+    transform.scale = next;
+  } else {
+    if (action < XDown || action > ZUp) return;
+    const int axis = (action - XDown) / 2;
+    const float direction = (action - XDown) % 2 ? 1.f : -1.f;
+    if (graph.transform_mode == TransformMode::Rotate) {
+      constexpr float half_step = std::numbers::pi_v<float> / 24.f;
+      ob::Quat delta{0, 0, 0, std::cos(half_step)};
+      const std::array axes{&delta.x, &delta.y, &delta.z};
+      *axes[axis] = direction * std::sin(half_step);
+      transform.orientation = ob::multiply(delta, transform.orientation);
+    } else {
+      const std::array axes{&transform.position.x, &transform.position.y, &transform.position.z};
+      auto &value = *axes[axis];
+      const auto next = std::clamp(value + direction * .05f, -100.f, 100.f);
+      if (value == next) return;
+      value = next;
+    }
+  }
   try {
     auto before = std::exchange(scene_, std::move(draft));
     scene_changed_locked(std::move(before));
   } catch (const std::invalid_argument &) {
-    state_.workspace->graph.notice = "The offset would exceed the placement limits.";
+    state_.workspace->graph.notice = "The transform would exceed the placement limits.";
   }
 }
 

@@ -10,6 +10,7 @@
 #include "dome/palette.hpp"
 #include <cstdio>
 #include <bit>
+#include <numbers>
 #include "palette-text.hpp"
 #include "emission-control-scale.hpp"
 #include "source-rigid-pose.hpp"
@@ -21,6 +22,18 @@
 #include "spatial-text-grid.hpp"
 namespace dome {
 namespace {
+std::array<float, 3> orientation_degrees(ob::Quat orientation) {
+  const auto x = ob::rotate(orientation, {1, 0, 0});
+  const auto y = ob::rotate(orientation, {0, 1, 0});
+  const auto z = ob::rotate(orientation, {0, 0, 1});
+  const float horizontal = std::hypot(x.x, x.y);
+  constexpr float degrees = 180.f / std::numbers::pi_v<float>;
+  if (horizontal < 1e-5f)
+    return {degrees * std::atan2(-z.y, y.y), degrees * std::atan2(-x.z, horizontal), 0};
+  return {degrees * std::atan2(y.z, z.z), degrees * std::atan2(-x.z, horizontal),
+          degrees * std::atan2(x.y, x.x)};
+}
+
 GLuint shader(GLenum kind, const char *text) {
   GLuint s = glCreateShader(kind);
   glShaderSource(s, 1, &text, nullptr);
@@ -185,16 +198,33 @@ void SpatialPalette::raster(const EditorState &s) {
              current || hovered(first_slot + graph_first_node + int(i)), graph.link && !node.key.group);
       }
       const auto label = !graph.notice.empty() ? graph.notice : graph.link ? "Choose a group or the scene root" :
-           graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) + (graph.editable ? "" : " / Read only");
+           graph.name + (graph.parent.empty() ? "" : " / Parent: " + graph.parent) +
+           (!graph.editable ? " / Read only" : graph.affine ? " / Affine local offsets" : "");
       text(320 * unit_, 463 * unit_, label, fg);
-      const float values[] = {graph.translation.x, graph.translation.y, graph.translation.z};
-      for (int axis = 0; axis < 3; ++axis) {
-        char down[36], up[36];
-        std::snprintf(down, sizeof down, "%c-", "XYZ"[axis]);
-        std::snprintf(up, sizeof up, "%c+ %.2f", "XYZ"[axis], double(values[axis]));
-        const int action = XDown + axis * 2;
-        tile(graph_control(action), down, hovered(first_slot + action), !graph.editable || graph.link.has_value());
-        tile(graph_control(action + 1), up, hovered(first_slot + action + 1), !graph.editable || graph.link.has_value());
+      const auto disabled = !graph.editable || graph.link.has_value();
+      if (graph.transform_mode == TransformMode::Scale) {
+        char scale[32];
+        std::snprintf(scale, sizeof scale, "+ %.3g×", double(graph.transform.scale));
+        tile(graph_control(ScaleDown), "Scale -", hovered(first_slot + ScaleDown), disabled);
+        tile(graph_control(ScaleUp), scale, hovered(first_slot + ScaleUp), disabled);
+      } else {
+        const auto rotating = graph.transform_mode == TransformMode::Rotate;
+        const auto &p = graph.transform.position;
+        const auto values = rotating ? orientation_degrees(graph.transform.orientation) : std::array{p.x, p.y, p.z};
+        for (int axis = 0; axis < 3; ++axis) {
+          char down[36], up[36];
+          std::snprintf(down, sizeof down, "%c-", "XYZ"[axis]);
+          if (rotating) std::snprintf(up, sizeof up, "%c+ %ld°", "XYZ"[axis], std::lround(values[axis]));
+          else std::snprintf(up, sizeof up, "%c+ %.2f", "XYZ"[axis], double(values[axis]));
+          const int action = XDown + axis * 2;
+          tile(graph_control(action), down, hovered(first_slot + action), disabled);
+          tile(graph_control(action + 1), up, hovered(first_slot + action + 1), disabled);
+        }
+      }
+      for (int mode = MoveMode; mode <= ScaleMode; ++mode) {
+        const std::array labels{"Move", "Rotate", "Scale"};
+        tile(graph_control(mode), labels[mode - MoveMode],
+             graph.transform_mode == TransformMode(mode - MoveMode) || hovered(first_slot + mode), graph.link.has_value());
       }
       tile(graph_control(Parent), graph.link ? "Cancel link" : "Connect parent", hovered(first_slot + Parent), !graph.editable);
       tile(graph_control(AddGroup), "New group", hovered(first_slot + AddGroup), !graph.can_add_group || graph.link.has_value());
