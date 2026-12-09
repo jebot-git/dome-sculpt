@@ -4877,9 +4877,13 @@ intermediate checkpoints for the open document. A divergent edit moves the
 discarded Redo path into **Branches**. **Browse** pages through its retained
 states in edit order. A controller can restore any retained state as one
 undoable edit. Partial Redo removes its accepted prefix from the discarded
-path. Ordinary Save and recovery write the accepted scene. Broader node
+path. Branch tips retain the selection at the point it was abandoned.
+Intermediate batch-edit checkpoints retain the selected endpoints recorded
+by the edit. Restoration, Undo and Redo carry the active object and selection
+for the chosen edit, including an explicitly cleared selection. Ordinary
+Save and recovery write the accepted scene. Broader node
 types and physical usability remain open.
-[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json)
+[Branch browsing evidence](validation/spatial-history-branch-states-20261209.json) · [Selection restoration evidence](validation/spatial-history-selection-20261209.json)
 
 Object nodes open a scoped layer graph for sculpt and paint stacks, including
 the active field of a texture-set mesh. Named cards expose stable layer

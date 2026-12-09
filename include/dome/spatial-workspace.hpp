@@ -164,6 +164,7 @@ struct HistoryCard {
   int steps = 0; // Negative jumps undo and positive jumps redo.
   Edit edit = Edit::None;
   bool saved = false;
+  size_t selected_count = 1;
 };
 struct HistoryPress {
   std::array<uint64_t, 4> source;
@@ -178,6 +179,7 @@ struct HistoryBranchCard {
   std::string object;
   bool saved = false;
   size_t states = 0;
+  size_t selected_count = 1;
 };
 struct HistoryTimeline {
   std::array<HistoryCard, history_page_size> cards{};

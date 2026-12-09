@@ -2265,6 +2265,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-node-batch-actions COMMAND dome-sculpt-object-selection-test --node-batch-actions
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-batch-actions)
   set_tests_properties(spatial-node-batch-actions PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-history-selection COMMAND dome-sculpt-object-selection-test --history-selection
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-history-selection)
+  set_tests_properties(spatial-history-selection PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-uv-tray-return COMMAND dome-sculpt-object-selection-test --uv-tray-return
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-uv-tray-return)
   set_tests_properties(spatial-uv-tray-return PROPERTIES TIMEOUT 120)
@@ -2630,7 +2633,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches layer-nodes shape-nodes joint-nodes material-nodes skin-tray files-tray creator-tray node-actions node-names node-selection node-batch-actions)
+  foreach(tray sculpt-tools paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches history-selection layer-nodes shape-nodes joint-nodes material-nodes skin-tray files-tray creator-tray node-actions node-names node-selection node-batch-actions)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

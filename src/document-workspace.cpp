@@ -259,7 +259,8 @@ void Document::update_spatial_history_locked() {
       const auto &branch = history_branches_.archived[i];
       const auto &tip = branch.tip;
       timeline.branches[i] = {tip.content, branch.fork, tip.edit, tip.scene->active().name,
-                              tip.content == saved_content_, 1 + (branch.earlier ? branch.earlier->size() : 0)};
+                              tip.content == saved_content_, 1 + (branch.earlier ? branch.earlier->size() : 0),
+                              tip.selected_count()};
       if (timeline.open_branch == tip.content && branch.earlier) opened = &branch;
     }
   }
@@ -273,7 +274,7 @@ void Document::update_spatial_history_locked() {
     for (size_t i = 0; i < timeline.count; ++i) {
       const auto offset = earlier.size() - (start + i);
       const auto &state = offset ? earlier[offset - 1] : opened->tip;
-      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_};
+      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count()};
     }
     return;
   }

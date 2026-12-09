@@ -471,18 +471,21 @@ void Document::restore_history_branch_locked(uint64_t tip, uint64_t content) {
   // The endpoint was sealed from an accepted scene before its mutable stroke
   // owners were rewound. Reuse its immutable geometry with independent owners.
   auto restored = state->scene->snapshot();
+  auto selection = std::make_shared<const HistorySelection>(HistorySelection{
+      state_.selected_objects, state->selection ? *state->selection : std::vector<uint64_t>{restored.active().id}});
   AuthorityTransition authority(*this);
   Transaction transaction(*this);
   invalidate_object_authority_locked();
   state_.held_object = 0;
   scene_ = std::move(restored);
-  state_.selected_objects = {scene_.active().id};
+  state_.selected_objects = selection->after;
   state_.collapsed_groups.clear();
   state_.selection_hover = {};
   state_.hierarchy_hover = {-1, -1};
-  record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch});
+  record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::RestoreBranch,
+                 .selection = std::move(selection)});
   bind_locked();
-  publish_locked(true, false);
+  publish_locked(true, false, true);
   transaction.commit();
   authority.commit();
 }
@@ -586,6 +589,9 @@ bool Document::undo_locked(bool redo, size_t count) {
     if (!found) throw std::logic_error("Stroke history target is unavailable");
     return true;
   };
+  const bool selecting = state_.selection_focus || state_.selection_mode ||
+      (state_.workspace && state_.workspace->graph.selecting);
+  bool exact_selection = false;
   for (size_t i = 0; i < count; ++i) {
     const auto &entry = source[source.size() - 1 - i];
     if (!redo) {
@@ -594,8 +600,25 @@ bool Document::undo_locked(bool redo, size_t count) {
       auto checkpoint = scene_;
       insert_copies(checkpoint, &SculptObject::painted, paints);
       insert_copies(checkpoint, &SculptObject::volume, sculpts);
-      if (branch.tip.scene) checkpoint.select(entry.active_after);
-      HistoryBranchState state{std::make_shared<const Scene>(checkpoint.snapshot()), content_, entry.edit()};
+      const bool intermediate = bool(branch.tip.scene);
+      if (intermediate) checkpoint.select(entry.active_after);
+      std::shared_ptr<const std::vector<uint64_t>> selection;
+      if (intermediate && entry.selection) {
+        // Share the exact post-edit set, including an explicit empty set.
+        selection = {entry.selection, &entry.selection->after};
+      } else if (selecting || !state_.selected_objects.empty()) {
+        auto ids = state_.selected_objects;
+        std::erase_if(ids, [&](uint64_t id) {
+          return std::ranges::find(checkpoint.objects(), id, &SculptObject::id) == checkpoint.objects().end();
+        });
+        const auto active = checkpoint.active().id;
+        if (intermediate && state_.selection_focus && !state_.selected_objects.empty() &&
+            std::ranges::find(ids, active) == ids.end())
+          ids = {active};
+        selection = std::make_shared<const std::vector<uint64_t>>(std::move(ids));
+      }
+      HistoryBranchState state{std::make_shared<const Scene>(checkpoint.snapshot()), content_, entry.edit(),
+                               std::move(selection)};
       if (!branch.tip.scene) branch.tip = std::move(state);
       else earlier.push_back(std::move(state));
     }
@@ -608,7 +631,8 @@ bool Document::undo_locked(bool redo, size_t count) {
     } else if (entry.sculpt) {
       if (!step(entry.sculpt, sculpts, &SculptObject::volume, false)) return false;
     } else scene_ = redo ? *entry.after : *entry.before;
-    if (entry.selection) state_.selected_objects = redo ? entry.selection->after : entry.selection->before;
+    exact_selection = bool(entry.selection);
+    if (exact_selection) state_.selected_objects = redo ? entry.selection->after : entry.selection->before;
     else {
       if (held) state_.selected_objects = {held};
       if (state_.selection_focus && scene_.active().id != active) state_.selected_objects = {scene_.active().id};
@@ -627,7 +651,7 @@ bool Document::undo_locked(bool redo, size_t count) {
         : std::make_shared<const std::vector<HistoryBranchState>>(std::move(earlier));
   }
   bind_locked();
-  publish_locked(true, false);
+  publish_locked(true, false, exact_selection);
   // Workers now own a detached snapshot of the destination. Preserve the
   // canonical mutable owners referenced by every live history entry.
   const auto restore_owners = [&](auto member, const auto &copies) {
@@ -743,7 +767,7 @@ void Document::object_properties(uint64_t id, std::string name, bool visible,
   o.material = std::move(material);
   scene_changed_locked(std::move(before));authority.commit();
 }
-void Document::publish_locked(bool force,bool checkpoint) {
+void Document::publish_locked(bool force,bool checkpoint,bool preserve_selection) {
   auto previous_state=state_;
   const auto previous_volume=last_volume_,previous_paint=last_paint_,previous_rig=rig_object_;
   const auto previous_control_changed=control_changed_,previous_solving=uv_solving_;
@@ -752,7 +776,9 @@ void Document::publish_locked(bool force,bool checkpoint) {
   const auto previous_import_source = import_source_;
   try {
   auto &active = scene_.active();
-  if(state_.selection_focus&&active.id!=state_.active_object&&std::find(state_.selected_objects.begin(),state_.selected_objects.end(),active.id)==state_.selected_objects.end())state_.selected_objects={active.id};
+  if (!preserve_selection && state_.selection_focus && active.id != state_.active_object &&
+      std::ranges::find(state_.selected_objects, active.id) == state_.selected_objects.end())
+    state_.selected_objects = {active.id};
   const bool cancel_polygon_publication=state_.polygon &&
     (polygon_source_.generation!=state_.generation || polygon_source_.object!=active.id || polygon_source_.edit_authority!=state_.edit_authority);
   if(cancel_polygon_publication){state_.polygon.reset();state_.polygon_object=0;

@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-09",
+  "baseline": "af2df1ed78c88b67bbb09c5d4f4a42c171855f90",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "native": {
+    "test": "spatial-history-selection",
+    "device": "Intel UHD 770",
+    "checks": 18,
+    "coverage": "Restore an intermediate batch edit and direct branch tips. Verify reflected affine placement, paint, ghosting, exact membership and active object, an explicitly cleared selection, stale controller choices, exact Undo and Redo and cold Open of the saved scene. The live ghosting preference governs restored selections.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel Arc A770",
+      "checks_passed": 192,
+      "tests": ["spatial-history-selection", "spatial-history", "spatial-node-batch-actions", "spatial-node-actions", "spatial-node-selection", "spatial-node-drags", "spatial-nodes"],
+      "instrumented_sources": ["src/document.cpp", "src/document-transaction.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "src/object-selection.cpp", "tests/object-selection.cpp"],
+      "configured_leak_suppression": "Intel Level Zero adapter process-lifetime allocations"
+    }
+  },
+  "openxr": {
+    "test": "spatial-history-selection-openxr",
+    "runtime": "Synthetic tracked controllers and stereo GPU rendering through the OpenXR loader",
+    "physical_headset": false,
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "eye_size": [1024, 1024],
+    "frames_ended_per_run": 96,
+    "stereo_submissions_per_run": 82,
+    "sampled_states_per_eye": 10,
+    "coverage": "Duplicate two painted meshes, move the copies, rewind, diverge, browse to the intermediate duplicate, restore and lock both copies with one action. Verify matching ordered saves, original meshes and the restored paint and placements.",
+    "cross_device_project_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+  },
+  "standard_glb": {
+    "device": "Intel Arc A770",
+    "coverage": "Parse the exported GLB and verify both painted copies, parent groups, UV attributes, base color texture references and restored offsets.",
+    "sha256": "ffb8b5725a7133d3ef018b041e5aee3cf7be9f20b159d08356ee0a2e29968c2d"
+  },
+  "release_regression": {
+    "device": "Intel UHD 770",
+    "passed": 57,
+    "native_and_fixture_setup": 36,
+    "synthetic_openxr": 21,
+    "coverage": "History, scene selection, controller trays, node actions, production CPU build rejection and selected texture and VRM authoring suites"
+  },
+  "remaining": ["Physical headset usability and pacing with representative scenes"]
+}

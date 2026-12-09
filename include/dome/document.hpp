@@ -559,6 +559,8 @@ private:
     std::shared_ptr<const Scene> scene;
     uint64_t content = 0;
     spatial_workspace::Edit edit = spatial_workspace::Edit::None;
+    std::shared_ptr<const std::vector<uint64_t>> selection;
+    size_t selected_count() const { return selection ? selection->size() : 1; }
   };
   struct HistoryBranch {
     HistoryBranchState tip;
@@ -1003,7 +1005,7 @@ private:
   void discover_import_file(const FileJob &);
   void import_listing_error(const FileJob &,const std::exception &);
   void request_worker_stop();
-  void publish_locked(bool force_geometry = false, bool checkpoint = true);
+  void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false);
   void record_locked(History);
   void archive_redo_tip_locked() noexcept;
   void restore_history_branch_locked(uint64_t tip, uint64_t content);

@@ -2459,6 +2459,107 @@ Scene node_selection_scene(bool affine) {
  return scene;
 }
 
+void spatial_history_selection(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "history-selection.dsculpt";
+ const auto original = node_selection_scene(true);
+ const auto first = original.objects()[0].id, second = original.objects()[1].id, reserve = original.objects()[2].id;
+ original.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The spatial History selection fixture opens");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto selected = [&] { return doc.frame().state->selected_objects; };
+ const auto aim = [&](Tile box) {
+   const auto panel = view().panel;
+   const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                 panel.orientation, 1};
+ };
+ const auto click = [&](Tile box) { aim(box); input.click(1); };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ click(graph_control(SelectObjects));
+ const std::vector<uint64_t> pair{first, second};
+ doc.select_objects(pair, ObjectSelection::Replace);
+ const auto fork = doc.copy_scene().encode();
+ click(node_actions_entry_tile);
+ const auto duplicate = std::ranges::find(batch_node_actions, NodeAction::Duplicate);
+ click(node_actions_tile(size_t(duplicate - batch_node_actions.begin())));
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "Both painted copies land in history");
+ const auto copied = doc.copy_scene().encode();
+ const auto copies = selected();
+ check(copies.size() == 2 && doc.copy_scene().active().id == copies.back(), "Duplicate records the exact active copy");
+ click(node_actions_back_tile);
+ click(graph_control(ClearObjects));
+ doc.focus_selection(false);
+ doc.object_visibility(reserve, false);
+ const auto tip = doc.copy_scene().encode();
+ check(selected().empty() && view().graph.selecting && !doc.frame().state->selection_focus,
+       "The abandoned tip has an explicitly empty selection with ghosting disabled");
+ click(tab(size_t(Page::History)));
+ check(view().history.cards[0].steps == -2, "History offers the two-edit jump to the fork");
+ click(history_card_tile(0));
+ check(doc.copy_scene().encode() == fork && selected() == pair, "The jump retains the native selection at the fork");
+ doc.select_objects(std::array{reserve, second}, ObjectSelection::Replace);
+ doc.object_visibility(first, false);
+ click(history_branches_tab);
+ check(view().history.branch_count == 1 && view().history.branches[0].states == 2 &&
+       view().history.branches[0].selected_count == 0, "The archived tip reports an empty selection");
+ click(history_browse_tile(0));
+ check(view().history.cards[0].edit == Edit::DuplicateObject && view().history.cards[0].selected_count == 2 &&
+       view().history.cards[1].selected_count == 0, "Browse distinguishes the two-copy checkpoint from the cleared tip");
+ aim(history_card_tile(0)); input.send();
+ input.f.hands[1].tracked.trigger = 1; input.send();
+ const std::vector<uint64_t> divergent_selection{first, reserve};
+ doc.select_objects(divergent_selection, ObjectSelection::Replace);
+ const auto divergent = doc.copy_scene().encode();
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(doc.copy_scene().encode() == divergent && selected() == divergent_selection,
+       "Changing selection authority disarms a pressed history card");
+ click(history_card_tile(0));
+ check(doc.copy_scene().encode() == copied && selected() == copies &&
+       doc.frame().state->active_object == copies.back() && info(doc, first).ghost &&
+       view().previous_edit == Edit::RestoreBranch, "Restore recovers the checkpoint geometry, paint, selection and ghosting");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == divergent && selected() == divergent_selection,
+       "Undo of a restore recovers both members of the divergent selection");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == copied && selected() == copies, "Redo restores both selected copies");
+ doc.select_objects(divergent_selection, ObjectSelection::Replace);
+ const auto before_empty_restore = doc.copy_scene().encode();
+ click(history_branches_tab);
+ click(history_branch_tile(0));
+ check(doc.copy_scene().encode() == tip && selected().empty() && info(doc, copies.back()).ghost &&
+       doc.frame().state->selection_focus && doc.frame().state->active_object == copies.back(),
+       "An explicitly empty selection restores while retaining its active object and ghosting mode");
+ click(history_node(0));
+ check(doc.copy_scene().encode() == before_empty_restore && selected() == divergent_selection,
+       "Undo restores the prior selection with its different active object");
+ click(history_node(2));
+ check(doc.copy_scene().encode() == tip && selected().empty(), "An empty selection round-trips through Undo and Redo");
+ doc.save_async(project).get();
+ check(Scene::load(project).encode() == tip, "Ordered Save and cold Open preserve the accepted authored scene");
+ doc.select_objects(copies, ObjectSelection::Replace);
+ doc.object_visibility(reserve, true);
+ const auto multi_tip = doc.copy_scene().encode();
+ click(history_node(0));
+ doc.select_objects(pair, ObjectSelection::Replace);
+ doc.object_visibility(first, false);
+ click(history_branches_tab);
+ check(view().history.branches[0].states == 1 && view().history.branches[0].selected_count == 2,
+       "A single-edit branch reports the selection held at its tip");
+ click(history_branch_tile(0));
+ check(doc.copy_scene().encode() == multi_tip && selected() == copies,
+       "Direct branch restore returns both selected objects from the abandoned tip");
+ doc.finish_spatial();
+}
+
 void spatial_batch_node_actions(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -3121,6 +3222,8 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--history-selection"){spatial_history_selection(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--history-selection-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-batch-actions"){spatial_batch_node_actions(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-batch-actions-fixture"){node_selection_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-selection"){spatial_node_selection(argv[2]);return 0;}

@@ -293,6 +293,7 @@ bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
 bool uv_tools_fixture() { return workspace_mode() == "uv-tools"; }
 bool texture_set_tray_fixture() { return workspace_mode() == "texture-set-tray"; }
 bool history_branches_fixture() { return workspace_mode() == "history-branches"; }
+bool history_selection_fixture() { return workspace_mode() == "history-selection"; }
 bool layer_nodes_fixture() { return workspace_mode() == "layer-nodes"; }
 bool shape_nodes_fixture() { return workspace_mode() == "shape-nodes"; }
 bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
@@ -334,6 +335,26 @@ std::optional<XrVector3f> workspace_surface_point() {
   return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (history_selection_fixture()) {
+    switch (frame) {
+    case 12: case 53: case 72: return {{.887f, .22f}}; // Nodes
+    case 16: return {{.18f, .145f}};                  // Select objects
+    case 19: case 20: return {{.155f, .644f}};         // Add panel B
+    case 24: case 75: return {{.82f, .145f}};          // Manage selected
+    case 29: return {{.26f, .70f}};                    // Duplicate
+    case 41: case 81: return {{.65f, .08f}};           // Scene nodes
+    case 44: case 57: return {{.58f, .777f}};          // Move Y+ before and after the fork
+    case 47: case 60: return {{.694f, .22f}};          // History
+    case 50: case 51: return {{.18f, .694f}};          // Jump to the fork
+    case 64: return {{.645f, .075f}};                  // Branches
+    case 66: return {{.86f, .388f}};                   // Browse
+    case 68: case 69: return {{.18f, .694f}};          // Restore just the duplicate checkpoint
+    case 78: return {{.26f, .55f}};                    // Lock the restored selection
+    case 85: return {{.308f, .22f}};                  // Functions
+    case 88: return {{.26f, .55f}};                    // Save
+    default: return {};
+    }
+  }
   if (node_batch_actions_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
@@ -965,7 +986,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
     const bool detailed = nodes_fixture() || node_drag_fixture() || node_navigation_fixture() || projection_tray_fixture() ||
         sculpt_tools_fixture() || paint_tools_fixture() ||
         polygon_tools_fixture() || retopo_tools_fixture() || uv_tools_fixture() || texture_set_tray_fixture() ||
-        history_branches_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
+        history_branches_fixture() || history_selection_fixture() || layer_nodes_fixture() || shape_nodes_fixture() || joint_nodes_fixture() ||
         material_nodes_fixture() || bake_tray_fixture() || skin_tray_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || creator_tray_fixture() || node_actions_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() ||
@@ -1235,6 +1256,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : history_branches_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 ||
         frame == 34 || frame == 38 || frame == 40 || frame == 43 || frame == 48 || frame == 52
+      : history_selection_fixture()
+      ? frame == 6 || frame == 13 || frame == 22 || frame == 25 || frame == 48 ||
+        frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86
       : layer_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 37 || frame == 41 || frame == 51 || frame == 55
@@ -1320,6 +1344,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 40 || frame == 43)) ||
+        (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 54)) ||
@@ -2035,6 +2060,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((frame >= 16 && frame <= 20) || (frame >= 26 && frame <= 31) || (frame >= 36 && frame <= 39));
     const bool releasing_card = (texture_set_tray_fixture() && (frame == 34 || frame == 39)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47)) ||
+        (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69)) ||
         (layer_nodes_fixture() && (frame == 23 || frame == 34 || frame == 45)) ||
         (shape_nodes_fixture() && frame == 23) || (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && frame == 23) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||

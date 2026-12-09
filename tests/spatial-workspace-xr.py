@@ -25,6 +25,7 @@ retopo_tools = mode == 'retopo-tools'
 uv_tools = mode == 'uv-tools'
 texture_set_tray = mode == 'texture-set-tray'
 history_branches = mode == 'history-branches'
+history_selection = mode == 'history-selection'
 layer_nodes = mode == 'layer-nodes'
 shape_nodes = mode == 'shape-nodes'
 joint_nodes = mode == 'joint-nodes'
@@ -40,7 +41,7 @@ node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 84 if nodes or retopo_tools else 72 if (
+frames = 96 if history_selection else 84 if nodes or retopo_tools else 72 if (
     paint_tools or polygon_tools or history_branches or layer_nodes or shape_nodes or
     joint_nodes or material_nodes or bake_tray or skin_tray or rig_fit_tray or files_tray or avatar_tray or creator_tray
     or node_actions or node_names or node_selection or node_batch_actions
@@ -69,7 +70,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
+        history_branches or history_selection or layer_nodes or shape_nodes or joint_nodes or material_nodes or bake_tray or skin_tray or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_names or
         node_selection or node_batch_actions):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
@@ -146,7 +147,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after['objects'][0]['name'] == 'xr'
         before['objects'][0]['name'] = 'xr'
         assert after == before, 'Rename must preserve paint and grouping, and Cancel must preserve the object'
-    elif node_batch_actions:
+    elif node_batch_actions or history_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
         assert after['groups'] == before['groups']
@@ -402,6 +403,7 @@ samples = {
     'uv-tools': (6, 9, 13, 18, 20, 41),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 52),
+    'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55),
     'shape-nodes': (6, 13, 18, 20, 24, 47, 51),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 54, 58),

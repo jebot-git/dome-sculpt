@@ -551,8 +551,10 @@ void SpatialPalette::raster(const EditorState &s) {
           const auto index = first_slot + int(history_first_card + i);
           tile(box, card.content == history.open_branch ? "Tip" : edit_label(card.edit),
                hovered(index) || (history.press && history.press->hit == index));
+          const auto caption = card.selected_count == 1 ? "State " + std::to_string(card.content)
+              : std::to_string(card.selected_count) + " selected";
           text(int((box.x + box.width/2)*width_), int((box.y + .080f)*height_),
-               "State " + std::to_string(card.content) + (card.saved ? " / Saved" : ""), fg, int(.29f*width_));
+               caption + (card.saved ? " / Saved" : ""), fg, int(.29f*width_));
         }
         if (history.pages > 1) {
           tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.branch_page);
@@ -575,9 +577,10 @@ void SpatialPalette::raster(const EditorState &s) {
           }
           tile(box, branch.object + " / " + edit_label(branch.edit),
                hovered(index) || (history.press && history.press->hit == index));
+          auto caption = "State " + std::to_string(branch.tip) + " from " + std::to_string(branch.fork);
+          if (branch.selected_count != 1) caption += " / " + std::to_string(branch.selected_count) + " selected";
           text(int((box.x + box.width/2)*width_), int((box.y + .078f)*height_),
-               "State " + std::to_string(branch.tip) + " from " + std::to_string(branch.fork) +
-               (branch.saved ? " / Saved" : ""), fg);
+               caption + (branch.saved ? " / Saved" : ""), fg, int((box.width - .03f)*width_));
         }
         return;
       }
@@ -1683,12 +1686,14 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       for (size_t i = 0; i < history.count; ++i) {
         const auto &card = history.cards[i];
         signature += ":" + std::to_string(card.content) + ":" + std::to_string(card.steps) + ":" +
-            std::to_string(int(card.edit)) + ":" + std::to_string(card.saved);
+            std::to_string(int(card.edit)) + ":" + std::to_string(card.saved) + ":" +
+            std::to_string(card.selected_count);
       }
       if (history.show_branches) for (size_t i = 0; i < history.branch_count; ++i) {
         const auto &branch = history.branches[i];
         signature += ":" + std::to_string(branch.tip) + ":" + std::to_string(branch.fork) + ":" +
             std::to_string(branch.saved) + ":" + std::to_string(branch.states) + ":" +
+            std::to_string(branch.selected_count) + ":" +
             std::to_string(branch.object.size()) + ":" + branch.object;
       }
     }
