@@ -607,11 +607,10 @@ void XrSculpt::run(unsigned frameLimit) {
                          content.state->light,content.state->objects,polygon_preview.object);
           detail::draw_polygon_preview(*polygons,polygon_preview,model,vp,content.state->accent);
           const bool pointer_overlay = content.state->workspace || content.state->controls.parameter != VrParameter::None;
-          if (!pointer_overlay)
-            cursors->draw(*content.state, vp);
+          cursors->draw(*content.state, vp, pointer_overlay ? CursorRenderer::Pass::Scene : CursorRenderer::Pass::All);
           palette->draw(*content.state, vp);
           if (pointer_overlay)
-            cursors->draw(*content.state, vp);
+            cursors->draw(*content.state, vp, CursorRenderer::Pass::Pointers);
           renderer->resolve();
           glFlush();
           XrSwapchainImageReleaseInfo release{

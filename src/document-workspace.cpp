@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
 #include "dome/texture-sets.hpp"
+#include "document-retopo-input.hpp"
 
 namespace dome {
 namespace {
@@ -15,10 +16,25 @@ bool neutral(const SpatialHand &hand) {
 }
 
 bool Document::spatial_workspace_ready_locked() const {
-  return selection_ready_locked() && !state_.avatar_read_only() && !state_.vrm_authoring() &&
-         !state_.expressions && !state_.avatar_attachment && !state_.rig_fit &&
-         (!state_.projection || !state_.projection->placing) &&
-         !state_.texture_face_select;
+  if (state_.avatar_read_only() || state_.vrm_authoring() || state_.expressions ||
+      state_.avatar_attachment || state_.rig_fit || (state_.projection && state_.projection->placing) ||
+      state_.texture_face_select) return false;
+  if (!state_.polygon && !state_.retopology) return selection_ready_locked();
+  if (state_.asset_busy || state_.recovery_busy || state_.object_grabbing || desktop_ ||
+      action_active_locked() || state_.cut || uv_ || control_before_ || import_view_) return false;
+  if (state_.polygon)
+    return state_.polygon->surface && !polygon_accepting_ && !polygon_closing_ &&
+        polygon_source_.revision == state_.revision && polygon_source_matches_locked();
+  return state_.retopology->source && !retopo_accepting_ && retopo_source_.generation == state_.generation &&
+      retopo_source_.revision == state_.revision && retopo_source_.object == scene_.active().id &&
+      retopo_source_.edit_authority == state_.edit_authority && object_editable_locked(retopo_source_.object);
+}
+
+spatial_workspace::DraftContext Document::spatial_workspace_draft_locked() const {
+  using namespace spatial_workspace;
+  if (state_.polygon) return {Draft::Polygon, polygon_session_.load()};
+  if (state_.retopology) return {Draft::Retopology, retopo_session_.load()};
+  return {};
 }
 
 void Document::update_spatial_tools_locked() {
@@ -30,8 +46,8 @@ void Document::update_spatial_tools_locked() {
   const auto &weights = state_.weights;
   const bool editable = spatial_workspace_ready_locked() && object_editable_locked(object.id);
   view.tool_count = 0;
-  auto add = [&](const char *label, Command command, bool active = false, bool resume = false) {
-    view.tool_controls.at(view.tool_count++) = {label, command, editable && command_enabled_locked(command), active, resume};
+  auto add = [&](const char *label, Command command, bool active = false, bool resume = false, bool relevant = true) {
+    view.tool_controls.at(view.tool_count++) = {label, command, editable && relevant && command_enabled_locked(command), active, resume};
   };
   const auto brushes = [&](bool enabled) {
     for (size_t i = 0; i < tools.size(); ++i)
@@ -42,7 +58,46 @@ void Document::update_spatial_tools_locked() {
     add("Mirror Y", Command::SculptMirrorY, mask.symmetry_axes & 2);
     add("Mirror Z", Command::SculptMirrorZ, mask.symmetry_axes & 4);
   };
-  if (state_.shape_sculpt) {
+  if (state_.polygon && state_.polygon->selection) {
+    const auto &draft = *state_.polygon;
+    const auto mode = draft.selection->mode;
+    const auto count = draft.selection->ids.size();
+    const bool faces = count && mode == PolygonSelectionMode::Face;
+    const bool edges = count && mode == PolygonSelectionMode::Edge;
+    const bool vertices = mode == PolygonSelectionMode::Vertex && count >= 2;
+    view.tool_context = "Polygon draft / " + std::to_string(count) + " selected";
+    if (!draft.error.empty()) view.tool_context = draft.error;
+    else if (draft.busy) view.tool_context = "Updating polygon draft…";
+    add("Vertices", Command::PolygonVertices, mode == PolygonSelectionMode::Vertex, true);
+    add("Edges", Command::PolygonEdges, mode == PolygonSelectionMode::Edge, true);
+    add("Faces", Command::PolygonFaces, mode == PolygonSelectionMode::Face, true);
+    add("Move selection", Command::PolygonMoveMode, state_.polygon_controls.move_mode, true);
+    add("Add to selection", Command::PolygonAdditive, state_.polygon_controls.additive);
+    add("Select all / none", Command::PolygonSelectAll);
+    add("Extrude faces", Command::PolygonExtrude, false, false, faces);
+    add("Inset faces", Command::PolygonInset, false, false, faces);
+    add("Bridge faces", Command::PolygonBridge, false, false, faces && count == 2);
+    add("Weld vertices", Command::PolygonWeld, false, false, vertices);
+    add("Dissolve edges", Command::PolygonDissolve, false, false, edges);
+    add("Connect vertices", Command::PolygonConnect, false, false, vertices && count == 2);
+  } else if (state_.retopology) {
+    const auto &draft = *state_.retopology;
+    const bool ready = !draft.busy;
+    view.tool_context = "Retopology draft / " + std::to_string(draft.selected.size()) + " selected";
+    if (!draft.error.empty()) view.tool_context = draft.error;
+    else if (draft.busy) view.tool_context = "Updating retopology draft…";
+    add("Place points", Command::RetopoPlace, !draft.moving && !draft.extruding, true, ready);
+    add("Move points", Command::RetopoMove, draft.moving, true, ready);
+    add("Extrude edge", Command::RetopoExtrude, draft.extruding, true, ready);
+    const char *wire = draft.selected.size() == 4 ? "Bridge edges" : draft.selected_edge_id ? "Split edge" : "Make edge";
+    add("Make face", Command::RetopoFace, false, false, ready);
+    add(wire, Command::RetopoWire, false, false, ready);
+    add("Relax points", Command::RetopoRelax, false, false, ready);
+    add("Toggle pin", Command::RetopoPin, false, false, ready);
+    add("Toggle seam", Command::RetopoSeam, false, false, ready);
+    add("Delete points", Command::RetopoDelete, false, false, ready);
+    add("Clear selection", Command::RetopoClearSelection, false, false, ready);
+  } else if (state_.shape_sculpt) {
     view.tool_context = "Shape sculpt";
     brushes(editable);
     add("Texture paint", Command::ShapeSculpt);
@@ -103,6 +158,50 @@ void Document::update_spatial_tools_locked() {
   }
 }
 
+void Document::update_spatial_functions_locked() {
+  using Command = SpatialCommand;
+  auto &view = *state_.workspace;
+  view.function_count = 0;
+  const bool ready = (!state_.polygon || !state_.polygon->busy) && (!state_.retopology || !state_.retopology->busy);
+  auto add = [&](const char *label, Command command, bool resume = false, bool relevant = true) {
+    view.function_controls.at(view.function_count++) = {label, command, relevant && command_enabled_locked(command), false, resume};
+  };
+  auto parameter = [&](const char *label, VrParameter control) {
+    view.function_controls.at(view.function_count++) = {label, control, ready && parameter_enabled_locked(control), false, true};
+  };
+  add("Undo", Command::Undo, false, ready);
+  add("Redo", Command::Redo, false, ready);
+  view.draft_status.clear();
+  if (state_.polygon) {
+    const bool selected = state_.polygon->selection && !state_.polygon->selection->ids.empty();
+    const bool faces = selected && state_.polygon->selection->mode == PolygonSelectionMode::Face;
+    const bool edges = selected && state_.polygon->selection->mode == PolygonSelectionMode::Edge;
+    add("Apply polygons", Command::PolygonApply, true);
+    add("Discard draft", Command::PolygonCancel, true);
+    add("Subdivide edges", Command::PolygonCutEdges, false, edges);
+    add("Delete faces", Command::PolygonDelete, false, faces);
+    add("Flip faces", Command::PolygonFlip, false, faces);
+    add("Clear selection", Command::PolygonClear, false, selected);
+    parameter("Operation distance", VrParameter::PolygonDistance);
+    parameter("Subdivision cuts", VrParameter::PolygonCuts);
+    add("Save project", Command::Save);
+    view.draft_status = state_.polygon->error.empty()
+        ? (ready ? "Polygon draft" : "Updating polygon draft…") : state_.polygon->error;
+  } else if (state_.retopology) {
+    add("Apply patch", Command::RetopoApply, true, ready);
+    add("Discard draft", Command::RetopoCancel, true);
+    parameter("Snap distance", VrParameter::RetopoDistance);
+    view.draft_status = state_.retopology->error.empty()
+        ? (ready ? "Retopology draft" : "Updating retopology draft…") : state_.retopology->error;
+  } else {
+    add("Save project", Command::Save);
+    add("Smaller brush", Command::Smaller);
+    add("Larger brush", Command::Larger);
+    add("Edit polygons", Command::PolygonBegin, true);
+    add("Retopology", Command::RetopoBegin, true);
+  }
+}
+
 void Document::close_spatial_workspace_locked() {
   if (!state_.workspace) return;
   state_.workspace.reset();
@@ -142,7 +241,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return true;
   }
   auto &view = state_.workspace;
-  if (view && (!spatial_workspace_ready_locked() || !tracked_controller(frame.hands[view->owner]))) {
+  if (view && (view->draft != spatial_workspace_draft_locked() || !spatial_workspace_ready_locked() ||
+      !tracked_controller(frame.hands[view->owner]))) {
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
     publish_locked(false, false);
@@ -168,6 +268,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     if (!owner) return false;
     view.emplace().owner = *owner;
+    view->draft = spatial_workspace_draft_locked();
     input_.cancel();
     navigation_.reset();
     object_navigation_.reset();
@@ -211,33 +312,46 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
     std::optional<SpatialCommand> command;
+    std::optional<VrParameter> parameter;
     bool resume_editing = false;
     switch (view->page) {
-    case Page::Tools: {
-      const auto control = view->tool_controls.at(slot);
+    case Page::Tools:
+    case Page::Functions: {
+      const auto control = view->page == Page::Tools ? view->tool_controls.at(slot) : view->function_controls.at(slot);
       if (!control.enabled) break;
       if (const auto brush = std::get_if<Tool>(&control.action)) {
         input_.select_tool(*brush);
         close_spatial_workspace_locked();
-      } else {
-        command = std::get<SpatialCommand>(control.action);
+      } else if (const auto action = std::get_if<SpatialCommand>(&control.action)) {
+        command = *action;
         resume_editing = control.resume_editing;
-      }
+      } else parameter = std::get<VrParameter>(control.action);
       break;
     }
-    case Page::Functions: command = functions[slot]; break;
     case Page::Selection: command = selection[slot]; break;
     case Page::History:
-      if (slot != 1) command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
+      if (slot != 1 && (!state_.retopology || !state_.retopology->busy))
+        command = slot == 0 ? SpatialCommand::Undo : SpatialCommand::Redo;
       break;
     case Page::Nodes:
       spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
     }
-    if (command && command_enabled_locked(*command)) {
+    if (parameter && parameter_enabled_locked(*parameter)) {
+      state_.panel = view->panel;
+      close_spatial_workspace_locked();
+      control_event_locked({VrControlEventType::Begin, *parameter});
+      input_.resume_control(*parameter, uint32_t(pointer_owner + 1));
+    } else if (command && command_enabled_locked(*command)) {
+      const auto panel = view->panel;
+      RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);
       if (resume_editing || *command == SpatialCommand::SelectionMode || *command == SpatialCommand::ObjectHierarchy)
         close_spatial_workspace_locked();
-      command_locked(*command);
+      if (*command == SpatialCommand::PolygonBegin) {
+        state_.panel = panel;
+        polygon_command_locked(*command, uint32_t(pointer_owner + 1));
+      } else command_locked(*command);
+      admission.commit();
     }
   }
   if (before == published_.load()) publish_locked(false, false);

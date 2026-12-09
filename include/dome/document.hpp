@@ -689,7 +689,7 @@ private:
   void polygon_loop();
   void process_polygon_pointer_locked(const SpatialFrame &);
   bool polygon_command_enabled_locked(SpatialCommand) const;
-  void polygon_command_locked(SpatialCommand);
+  void polygon_command_locked(SpatialCommand, uint32_t control_owner = 0);
   float retopo_snap_mm_ = 50, control_retopo_mm_ = 50;
   AssetSource retopo_source_{};
   std::atomic<uint64_t> retopo_session_{0};
@@ -996,6 +996,8 @@ private:
   bool process_spatial_workspace_locked(const SpatialFrame &);
   void update_spatial_nodes_locked();
   void update_spatial_tools_locked();
+  void update_spatial_functions_locked();
+  spatial_workspace::DraftContext spatial_workspace_draft_locked() const;
   void spatial_node_action_locked(int, size_t, const PanelRayHit &);
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);
   std::array<uint64_t, 4> spatial_node_source_locked() const;

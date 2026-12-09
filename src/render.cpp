@@ -1568,16 +1568,20 @@ CursorRenderer::~CursorRenderer() {
   glDeleteVertexArrays(1, &vao_);
   glDeleteProgram(program_);
 }
-void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
+void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
   CursorGlState previous;
-  overlay_->prepare(state);
-  overlay_->projection.draw(state,vp,linear_output_);
+  const bool scene = pass != Pass::Pointers;
+  const bool pointers = pass != Pass::Scene;
+  if (scene) {
+    overlay_->prepare(state);
+    overlay_->projection.draw(state,vp,linear_output_);
+  }
   std::vector<CursorVertex> vertices;
   auto line = [&](ob::Vec3 a, ob::Vec3 b, Vec3 color) {
     vertices.push_back({{a.x, a.y, a.z}, color});
     vertices.push_back({{b.x, b.y, b.z}, color});
   };
-  if(state.rig_fit){
+  if(scene && state.rig_fit){
     const auto &view=*state.rig_fit;
     // Required-role display labels include a suffix; landmark keys do not.
     // Keep existing-rig lookup/validation while using raw landmark identity.
@@ -1592,7 +1596,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
       if(role!=human_roles().end()){auto parent=role->parent;while(!parent.empty()&&!view.landmarks.points.contains(parent)){auto pr=std::find_if(human_roles().begin(),human_roles().end(),[&](const auto&r){return r.name==parent;});if(pr==human_roles().end())break;parent=pr->parent;}if(view.landmarks.points.contains(parent))line(point(view.landmarks.points.at(parent)),center,color);}
     }
   }
-  if(state.cut && state.cut->ready){
+  if(scene && state.cut && state.cut->ready){
     auto &view=*state.cut;
     auto plane=view.preview?view.preview->plane:cut_plane(view.settings,view.center);
     auto normal=plane.normal,center=view.center+normal*(plane.offset-dot(normal,view.center));
@@ -1610,8 +1614,8 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
     if (h.tracked.valid) {
       auto p = h.tracked.grip.position;
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
-      line(p, p + axis, {.9f, .75f, .2f});
-      if ((state.workspace || state.controls.parameter != VrParameter::None ||
+      if (pointers) line(p, p + axis, {.9f, .75f, .2f});
+      if (pointers && (state.workspace || state.controls.parameter != VrParameter::None ||
            (state.menu && state.menu_page == vrm_meta_keyboard_page) ||
            (!state.menu && state.hierarchy_open)) && h.tracked.aimValid) {
         auto from = h.tracked.aim.position;
@@ -1635,12 +1639,12 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
           line(to - y * .6f, to + y * .6f, accent);
         }
       }
-      if(state.polygon&&!state.menu&&h.tracked.aimValid){
+      if(scene&&!state.workspace&&state.polygon&&!state.menu&&h.tracked.aimValid){
         auto from=h.tracked.aim.position;
         auto to=from+ob::rotate(h.tracked.aim.orientation,{0,0,-.6f});
         line(from,to,{float((state.accent>>16)&255)/255,float((state.accent>>8)&255)/255,float(state.accent&255)/255});
       }
-      if(!state.workspace&&state.selection_mode&&!state.menu&&state.hierarchy_hover[hand]<0){
+      if(scene&&!state.workspace&&state.selection_mode&&!state.menu&&state.hierarchy_hover[hand]<0){
         const bool hit=state.selection_hover[hand]!=0;
         auto from=h.tracked.aimValid?h.tracked.aim.position:p;
         auto point=state.selection_hit[hand];
@@ -1649,7 +1653,7 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
         line(from,to,hit?accent:Vec3{.45f,.5f,.55f});
         if(hit)for(int axis=0;axis<3;++axis){ob::Vec3 d=axis==0?ob::Vec3{.008f,0,0}:axis==1?ob::Vec3{0,.008f,0}:ob::Vec3{0,0,.008f};line(to-d,to+d,accent);}
       }
-      if (!state.workspace && !state.selection_mode && !state.menu && !state.cut && !state.polygon) {
+      if (scene && !state.workspace && !state.selection_mode && !state.menu && !state.cut && !state.polygon) {
         float r =
             state.radius * (h.tracked.trigger > .02f
                                 ? .25f + .75f * std::sqrt(h.tracked.trigger)
@@ -1699,11 +1703,12 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp) {
       }
     }
   }
-  if(vertices.empty() && !overlay_->count)return;
+  const bool topology = scene && overlay_->count;
+  if(vertices.empty() && !topology)return;
   glDepthMask(GL_FALSE);glUseProgram(program_);
   glUniform1i(glGetUniformLocation(program_,"linear_output"),linear_output_);
   glUniformMatrix4fv(glGetUniformLocation(program_,"vp"),1,GL_FALSE,vp.data());
-  if(overlay_->count) {
+  if(topology) {
     // Topology is source-occluded even while a control ray ignores depth.
     glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);
     auto overlay_model=model_matrix(ob::compose(state.canvas,state.retopology->transform));

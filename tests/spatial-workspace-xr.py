@@ -17,7 +17,10 @@ mode = sys.argv[5] if len(sys.argv) > 5 else '1'
 nodes = mode == 'nodes'
 sculpt_tools = mode == 'sculpt-tools'
 paint_tools = mode == 'paint-tools'
-frames = 84 if nodes else 72 if paint_tools else 54
+polygon_tools = mode == 'polygon-tools'
+retopo_tools = mode == 'retopo-tools'
+topology_tools = polygon_tools or retopo_tools
+frames = 84 if nodes or retopo_tools else 72 if paint_tools or polygon_tools else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
@@ -30,11 +33,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = config / 'source.dsculpt'
-    fixture = '--node-fixture' if nodes else f'--{mode}-fixture' if sculpt_tools or paint_tools else '--fixture'
+    fixture = '--node-fixture' if nodes else f'--{mode}-fixture' if mode != '1' else '--fixture'
     subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
-    if sculpt_tools or paint_tools:
+    if sculpt_tools or paint_tools or topology_tools:
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frames), '--save', str(destination)],
@@ -53,6 +56,28 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(abs(q - ref) < 1e-6 for q, ref in zip(body['rotation'], expected, strict=True)), body['rotation']
         assert abs(body['scale'] - 1.1) < 1e-6, body['scale']
         assert [(g['id'], g['parent']) for g in saved['payload']['groups']] == [(1, 0), (2, 1), (3, 0)]
+    elif topology_tools:
+        after = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        initial = source['objects'][0]
+        retained = after['objects'][0]
+        if polygon_tools:
+            records = after['polygon_sources']
+            current = records['authorities'][retained['polygon']]
+            origin = records['origins'][current['origin']]
+            assert len(current['topology']['faces']) == 10
+            assert records['volumes'][origin['volume']] == initial['volume']
+            assert records['paints'][origin['painted']] == initial['painted']
+            assert records['authorities'][origin['polygon']]['topology'] == source['polygon_sources']['authorities'][initial['polygon']]['topology']
+        else:
+            assert len(after['objects']) == 2
+            assert not retained['visible'] and retained['id'] == initial['id']
+            assert retained['painted'] == initial['painted'] and retained['volume'] == initial['volume']
+            patch = after['objects'][1]['retopology']
+            topology = json.loads(patch['topology'])
+            assert patch['source'] == initial['id'] and len(topology['faces']) == 1
+            expected = ((-.053, -.058, 0), (.054, -.055, 0), (0, .061, 0))
+            for vertex, position in zip(topology['vertices'], expected, strict=True):
+                assert all(abs(a - b) < 1e-6 for a, b in zip(vertex[1], position, strict=True)), vertex
     elif sculpt_tools or paint_tools:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial_scene, final_scene = (document.get('payload', document) for document in (source, saved))
@@ -85,13 +110,31 @@ samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'sculpt-tools': (6, 9, 13, 18, 29, 36, 38, 45),
     'paint-tools': (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 51, 60),
+    'polygon-tools': (6, 9, 13, 29, 32, 36, 39, 43, 46, 55, 65),
+    'retopo-tools': (6, 9, 13, 34, 38, 41, 44, 46, 50, 61, 69),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
 for eye in ('0', '1'):
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
-    # Returning from weights can restore the same paint panel seen after the flow edit.
-    distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in samples if not paint_tools or frame != 51]
+    # Draft geometry can change while the composition layer displays the same controls.
+    if polygon_tools:
+        frames_to_compare = (6, 13, 29, 36, 39, 46, 65)
+    elif retopo_tools:
+        frames_to_compare = (6, 13, 34, 41, 44, 50, 69)
+    else:
+        frames_to_compare = [frame for frame in samples if not paint_tools or frame != 51]
+    distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]
     assert len(set(distinct)) == len(distinct), (eye, state['workspace_images'])
+    if retopo_tools:
+        version, size, maximum, rgb = (output / f'runtime.json.tools-38-{eye}.ppm').read_bytes().split(b'\n', 3)
+        assert version == b'P6' and size == b'1024 1024' and maximum == b'255'
+        # The synthetic patch crosses the Tools buttons in both eyes. Its green
+        # wire must sit behind the opaque bitmap panel while the panel ray is visible.
+        for y in range(444, 678):
+            for x in range(510, 630):
+                offset = 3 * (y * 1024 + x)
+                r, g, b = rgb[offset:offset + 3]
+                assert not (g > 150 and g > r + 70 and g > b + 70), (eye, x, y)
     print(f'PASS eye {eye} shows each distinct workspace state', flush=True)
 print('PASS hardware stereo, balanced swapchains and matching ordered saves', flush=True)

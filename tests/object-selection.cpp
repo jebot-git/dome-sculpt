@@ -4,6 +4,7 @@
 #include "dome/material-visibility.hpp"
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
+#include "polygon-fixture.hpp"
 #include <nlohmann/json.hpp>
 #include <iostream>
 #include <cstdlib>
@@ -264,6 +265,140 @@ void tool_trays() {
  doc.finish_spatial();
 }
 
+Scene retopo_tool_source() {
+ Scene scene;
+ scene.active().painted = std::make_shared<PaintedMesh>(face(), 64);
+ scene.active().mesh_active = true;
+ return scene;
+}
+
+void topology_trays(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ Document doc;
+ const auto original = polygon_test::fixture().encode();
+ doc.replace(Scene::decode(original));
+ const auto project = directory / "committed.dsculpt";
+ doc.save_async(project).get();
+ check(doc.wait_mesh(), "The polygon tray has an accepted source");
+ Controller input(doc);
+ const auto open = [&] {
+   auto &hand = input.f.hands[0];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   if (!doc.frame().state->workspace) throw std::runtime_error("Expected a mounted topology workspace");
+ };
+ const auto click = [&](Tile box) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected a mounted topology tray");
+   const auto &panel = state->workspace->panel;
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+       (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
+   input.click(1);
+ };
+ const auto tile_named = [&](std::string_view label) {
+   const auto state = doc.frame().state;
+   if (!state->workspace) throw std::runtime_error("Expected mounted topology controls");
+   const auto &view = *state->workspace;
+   const bool functions = view.page == Page::Functions;
+   const auto &controls = functions ? view.function_controls : view.tool_controls;
+   const auto count = functions ? view.function_count : view.tool_count;
+   for (size_t i = 0; i < count; ++i)
+     if (label == controls[i].label) return std::pair{functions ? function_slot(view, i) : tool_slot(i), controls[i]};
+   throw std::runtime_error("Missing topology control " + std::string(label));
+ };
+ const auto command = [&](std::string_view label) { click(tile_named(label).first); };
+ const auto polygon_ready = [&] { check(doc.wait_polygon() && doc.frame().state->error.empty(), "Polygon worker consumes the tray action"); };
+ const auto retopo_ready = [&] { check(doc.wait_retopology() && doc.frame().state->error.empty(), "Retopology worker consumes the tray action"); };
+
+ open(); click(tab(1)); command("Edit polygons"); polygon_ready();
+ check(doc.frame().state->polygon && !doc.frame().state->workspace && doc.copy_scene().encode() == original,
+       "Functions opens the actual polygon draft with the committed source intact");
+ open();
+ const auto polygon_context = doc.frame().state->workspace->draft;
+ check(polygon_context.kind == Draft::Polygon && !tile_named("Extrude faces").second.enabled,
+       "The mounted polygon controls expose selection-aware edit availability");
+ click(tab(2)); click(tab(4));
+ check(doc.frame().state->workspace->page == Page::Tools && !doc.frame().state->selection_mode,
+       "Selection and graph tabs respect the live polygon draft");
+ command("Faces"); polygon_ready();
+ input.point(1,{0,0,3},false); input.click(1); polygon_ready();
+ check(doc.frame().state->polygon->selection->ids.size() == 1, "A released tray click cannot select until the next separate scene press");
+ open(); command("Extrude faces"); polygon_ready();
+ const auto extruded = doc.frame().state->polygon->topology->encode();
+ check(doc.frame().state->polygon->topology->faces().size() == 10 && doc.copy_scene().encode() == original,
+       "Mounted extrusion changes the worker-owned draft and preserves the exact accepted project");
+ click(tab(3)); click(history_node(0)); polygon_ready();
+ check(doc.frame().state->polygon->topology->faces().size() == 6, "Polygon tray History undoes the draft extrusion");
+ click(history_node(2)); polygon_ready();
+ check(doc.frame().state->polygon->topology->encode() == extruded, "Polygon tray History redoes the exact draft topology");
+ click(tab(1)); command("Save project"); doc.save_async(project).get();
+ check(Scene::load(project).encode() == original && doc.frame().state->polygon->topology->encode() == extruded,
+       "Save from the polygon tray writes the accepted scene and keeps the open draft");
+ command("Operation distance");
+ check(!doc.frame().state->workspace && doc.frame().state->controls.parameter == VrParameter::PolygonDistance,
+       "The tray hands off to the shared polygon distance control");
+ doc.cancel_spatial_menu(); input.send(); input.send();
+ open(); click(tab(1)); command("Apply polygons"); polygon_ready();
+ const auto applied = doc.copy_scene().encode();
+ check(!doc.frame().state->polygon && applied != original && doc.copy_scene().active().polygon->topology.faces().size() == 10,
+       "Apply from the tray publishes the accepted topology as one scene edit");
+ open(); click(tab(1)); command("Edit polygons");
+ check(doc.frame().state->controls.parameter == VrParameter::PolygonConversion &&
+       doc.frame().state->controls.value[0] == 0 && doc.frame().state->controls.maximum == 2,
+       "Reopening a retained source through the tray gives the existing Cancel-default conversion choice");
+ input.f.hands[1].joystick = true; input.send();
+ input.f.hands[1].joystick = false; input.send();
+ check(!doc.frame().state->polygon && doc.frame().state->controls.parameter == VrParameter::None && doc.copy_scene().encode() == applied,
+       "The controller that opened the conversion control can confirm its safe default");
+ doc.cancel_spatial_menu();
+ check(doc.undo() && doc.copy_scene().encode() == original, "One document Undo restores the original paint and hidden sculpt source");
+ open(); click(tab(1)); command("Edit polygons"); polygon_ready();
+ open(); click(tab(3)); doc.end_polygon(false);
+ check(!doc.frame().state->workspace && doc.frame().state->workspace_release,
+       "Retiring the polygon draft closes its history tray before document history can take over");
+ input.f.hands[1].redo = true; input.send();
+ check(doc.copy_scene().encode() == original, "A held history input from a retired draft cannot redo a document edit");
+ input.f.hands[1].redo = false; input.send();
+
+ const auto reference = retopo_tool_source().encode();
+ doc.replace(Scene::decode(reference)); check(doc.wait_mesh(), "The retopology tray has a current surface");
+ input.send(); input.send(); open(); click(tab(1)); command("Retopology"); retopo_ready();
+ check(doc.frame().state->retopology && !doc.frame().state->workspace, "Functions starts the admitted retopology worker");
+ open();
+ check(doc.frame().state->workspace->draft.kind == Draft::Retopology && tile_named("Place points").second.active &&
+       !tile_named("Extrude edge").second.enabled, "The retopology tray tracks mode and selected edge requirements");
+ command("Move points"); retopo_ready();
+ check(doc.frame().state->retopology->moving, "The mounted Move action selects the native retopology mode");
+ open(); command("Place points"); retopo_ready();
+ for (Vec3 position : {Vec3{-.053f,-.058f,0}, Vec3{.054f,-.055f,0}, Vec3{0,.061f,0}}) {
+   check(doc.begin_desktop(), "The tray-selected placement mode accepts a surface point");
+   Brush sample; sample.from = sample.to = position; doc.stamp_desktop(sample); doc.end_desktop(); retopo_ready();
+ }
+ open(); command("Make face"); retopo_ready();
+ const auto patch = doc.frame().state->retopology->topology->encode();
+ check(doc.frame().state->retopology->topology->faces().size() == 1 && doc.copy_scene().encode() == reference,
+       "The mounted Face action builds a draft patch and leaves the source exact");
+ click(tab(3)); click(history_node(0)); retopo_ready();
+ check(doc.frame().state->retopology->topology->faces().empty(), "Retopology tray History undoes its own face");
+ click(history_node(2)); retopo_ready();
+ check(doc.frame().state->retopology->topology->encode() == patch, "Retopology tray History redoes the exact patch");
+ click(tab(1)); command("Apply patch");
+ check(doc.wait_asset() && !doc.frame().state->retopology && doc.frame().state->error.empty(),
+       "Retopology tray Apply completes the real publication worker");
+ const auto accepted = doc.copy_scene();
+ check(accepted.objects().size() == 2 && accepted.active().retopology->topology.encode() == patch &&
+       accepted.objects().front().painted->encode() == Scene::decode(reference).active().painted->encode(),
+       "The applied patch retains the editable topology and exact original source");
+ check(doc.undo() && doc.copy_scene().encode() == reference, "One document Undo removes the accepted patch exactly");
+ open(); click(tab(1)); command("Retopology"); retopo_ready();
+ open(); click(tab(1)); command("Discard draft");
+ check(!doc.frame().state->retopology && !doc.frame().state->workspace && doc.copy_scene().encode() == reference,
+       "Discard from the retopology tray returns to the exact accepted source");
+ doc.finish_spatial();
+}
+
 Scene node_scene() {
  auto scene = fixture();
  auto &parent = scene.group(scene.groups()[0].id);
@@ -466,6 +601,9 @@ void nodes(const std::filesystem::path &directory) {
 }
 }
 int main(int argc,char **argv)try{
+ if(argc==3&&std::string_view(argv[1])=="--topology-tools"){topology_trays(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--polygon-tools-fixture"){polygon_test::fixture().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--retopo-tools-fixture"){retopo_tool_source().save(argv[2]);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}

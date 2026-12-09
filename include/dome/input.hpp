@@ -157,7 +157,8 @@ enum class SpatialCommand {
   VrmMetaKeyFirst, VrmMetaKeyLast = VrmMetaKeyFirst + 49,
   ExportCreatorVrm1, ExportEditableCreatorVrm1, CreatorVrmMetaBegin,
   SculptMaskAddBrush, SculptMaskSubtractBrush, SculptMaskSmoothBrush,
-  WeightAddBrush, WeightSubtractBrush, WeightReplaceBrush, WeightSmoothBrush
+  WeightAddBrush, WeightSubtractBrush, WeightReplaceBrush, WeightSmoothBrush,
+  RetopoPlace, RetopoMove, RetopoExtrude, RetopoClearSelection
 };
 inline bool vrm_meta_command(SpatialCommand command) {
   return command == SpatialCommand::CreatorVrmMetaBegin ||
@@ -205,6 +206,10 @@ inline bool weight_brush_command(SpatialCommand c) {
 inline bool weight_tool_command(SpatialCommand c) {
   return (c >= SpatialCommand::WeightToggle && c <= SpatialCommand::WeightLinked) || weight_brush_command(c);
 }
+inline bool retopo_tool_command(SpatialCommand c) {
+  return (c >= SpatialCommand::RetopoMode && c <= SpatialCommand::RetopoCancel) ||
+      (c >= SpatialCommand::RetopoPlace && c <= SpatialCommand::RetopoClearSelection);
+}
 const std::array<const char *, 12> &spatial_labels(int page);
 std::optional<SpatialCommand> spatial_action(int page, int index);
 struct SpatialSample {
@@ -251,7 +256,11 @@ public:
     return c;
   }
   uint32_t command_device() const { return command_device_; }
-  void resume_control(VrParameter parameter) {
+  void resume_control(VrParameter parameter, uint32_t owner = 0) {
+    if (owner) {
+      parameter_owner_ = owner;
+      parent_page_ = parent_sector_ = 0;
+    }
     parameter_ = parameter;
     page_ = 5;
     menu_ = true;

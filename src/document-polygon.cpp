@@ -512,13 +512,13 @@ bool Document::polygon_command_enabled_locked(SpatialCommand command) const {
   if(command==SpatialCommand::Save||command==SpatialCommand::Export)return true;
   return polygon_command(command)&&!polygon_stroking_;
 }
-void Document::polygon_command_locked(SpatialCommand command) {
+void Document::polygon_command_locked(SpatialCommand command, uint32_t control_owner) {
   if(!polygon_command_enabled_locked(command))return;
   if(command==SpatialCommand::PolygonBegin){
     if(!state_.polygon){
       if(polygon_conversion_required(scene_.active())||state_.polygon_has_source){
         control_event_locked({VrControlEventType::Begin,VrParameter::PolygonConversion});
-        input_.resume_control(VrParameter::PolygonConversion);
+        input_.resume_control(VrParameter::PolygonConversion, control_owner);
       }else begin_polygon_locked(false);
     }
     return;

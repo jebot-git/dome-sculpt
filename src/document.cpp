@@ -905,6 +905,8 @@ void Document::publish_locked(bool force,bool checkpoint) {
   state_.menu_page = input_.menu_page();
   state_.can_undo = command_enabled_locked(SpatialCommand::Undo);
   state_.can_redo = command_enabled_locked(SpatialCommand::Redo);
+  if (state_.workspace && state_.workspace->draft != spatial_workspace_draft_locked())
+    close_spatial_workspace_locked();
   if (state_.workspace) {
     auto &view = *state_.workspace;
     view.undo = transaction_ ? transaction_->history_size(false) : undo_.size();
@@ -919,6 +921,7 @@ void Document::publish_locked(bool force,bool checkpoint) {
     view.next_edit = kind(redo_, view.redo);
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
+    if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
   for (int i = 0; i < 12; ++i) {
@@ -3690,13 +3693,15 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   if (command == SpatialCommand::RetopoBegin)
     return state_.retopology ? state_.retopology->source && !retopo_accepting_ && !state_.asset_busy && !control_before_
                              : state_.can_retopologize;
-  if (command >= SpatialCommand::RetopoMode && command <= SpatialCommand::RetopoCancel) {
+  if (retopo_tool_command(command)) {
     if (!state_.retopology || control_before_) return false;
     if (command == SpatialCommand::RetopoCancel)
       return !state_.asset_busy || asset_status().cancellable;
     if (retopo_accepting_ || state_.asset_busy) return false;
     auto &v = *state_.retopology;
     if (!v.source || !v.topology) return false;
+    if (command == SpatialCommand::RetopoExtrude) return v.selected_edge_id != 0;
+    if (command == SpatialCommand::RetopoClearSelection) return !v.selected.empty();
     if (command == SpatialCommand::RetopoFace) return v.selected.size() >= 3;
     if (command == SpatialCommand::RetopoWire) return v.selected.size() == 2 || v.selected.size() == 4;
     if (command == SpatialCommand::RetopoSeam) return v.selected.size() == 2;
@@ -4011,13 +4016,17 @@ void Document::command_locked(SpatialCommand command) {
     if (!state_.retopology) begin_retopology_locked();
     return; // Existing workspaces resume through the input menu-close boundary.
   }
-  if (command >= SpatialCommand::RetopoMode && command <= SpatialCommand::RetopoCancel) {
+  if (retopo_tool_command(command)) {
     if (!command_enabled_locked(command)) return;
     if (command == SpatialCommand::RetopoApply || command == SpatialCommand::RetopoCancel)
       end_retopology_locked(command == SpatialCommand::RetopoApply);
     else {
       const auto &view = *state_.retopology;
       auto action = command == SpatialCommand::RetopoMode ? RetopoAction::Mode
+          : command == SpatialCommand::RetopoPlace ? RetopoAction::PlaceMode
+          : command == SpatialCommand::RetopoMove ? RetopoAction::MoveMode
+          : command == SpatialCommand::RetopoExtrude ? RetopoAction::ExtrudeMode
+          : command == SpatialCommand::RetopoClearSelection ? RetopoAction::Clear
           : command == SpatialCommand::RetopoFace ? RetopoAction::Face
           : command == SpatialCommand::RetopoWire ? (view.selected.size() == 4 ? RetopoAction::BridgeEdges :
                 view.selected_edge_id ? RetopoAction::SubdivideEdge : RetopoAction::Wire)

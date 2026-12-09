@@ -23,6 +23,14 @@ entries. Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.
 [Controller tray and history evidence](validation/spatial-workspace-20261209.json) · [Context-aware tool evidence](validation/spatial-tools-20261209.json)
 
+**Functions** also opens polygon editing and retopology. While a draft is
+open, the trays show its selection, topology operations, parameters and
+Apply or Discard. History follows the active draft. Scene Selection and
+Nodes become available again after the draft closes. Opening or dismissing
+a tray preserves the draft. The panel draws above scene guides in XR, and
+the pointing ray remains visible over the controls.
+[Topology tray evidence](validation/spatial-topology-trays-20261209.json)
+
 The **Nodes** tab opens the scene graph on the controller. Drag object and
 group cards to arrange the layout. **New group** creates a native group even
 in a blank project. The tray exposes **Move**, **Rotate**, and **Scale**

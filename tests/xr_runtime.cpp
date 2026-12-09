@@ -285,11 +285,49 @@ std::string_view workspace_mode() {
 bool nodes_fixture() { return workspace_mode() == "nodes"; }
 bool sculpt_tools_fixture() { return workspace_mode() == "sculpt-tools"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
+bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
+bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
 bool workspace_open_at(unsigned step) {
   return step == 8 || ((sculpt_tools_fixture() || paint_tools_fixture()) && step == 26) ||
-      (paint_tools_fixture() && step == 47);
+      (paint_tools_fixture() && step == 47) ||
+      (polygon_tools_fixture() && (step == 26 || step == 54)) ||
+      (retopo_tools_fixture() && (step == 32 || step == 60));
+}
+std::optional<XrVector3f> workspace_surface_point() {
+  if (polygon_tools_fixture() && frame == 22) return XrVector3f{0, 1.48f, -.10f};
+  if (!retopo_tools_fixture()) return {};
+  if (frame == 20) return XrVector3f{-.053f, 1.422f, -.83f};
+  if (frame == 23) return XrVector3f{.054f, 1.425f, -.83f};
+  if (frame == 26) return XrVector3f{0, 1.541f, -.83f};
+  return {};
 }
 std::optional<std::array<float, 2>> workspace_target() {
+  if (polygon_tools_fixture()) {
+    switch (frame) {
+    case 12: case 44: case 57: return {{.308f, .22f}}; // Functions
+    case 16: return {{.74f, .70f}};    // Edit polygons
+    case 30: return {{.18f, .621f}};   // Extrude the selected face
+    case 34: return {{.694f, .22f}};   // History
+    case 38: return {{.18f, .525f}};   // Undo
+    case 40: return {{.82f, .525f}};   // Redo
+    case 47: return {{.82f, .375f}};   // Apply polygons
+    case 60: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
+  if (retopo_tools_fixture()) {
+    switch (frame) {
+    case 12: case 48: case 63: return {{.308f, .22f}}; // Functions
+    case 16: return {{.26f, .85f}};    // Retopology
+    case 36: return {{.18f, .498f}};   // Make face
+    case 39: return {{.694f, .22f}};   // History
+    case 42: return {{.18f, .525f}};   // Undo
+    case 45: return {{.82f, .525f}};   // Redo
+    case 51: return {{.82f, .375f}};   // Apply patch
+    case 67: return {{.26f, .55f}};    // Save
+    default: return {};
+    }
+  }
   if (sculpt_tools_fixture()) {
     switch (frame) {
     case 11: return {{.18f, .621f}};   // Mirror X
@@ -602,6 +640,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
     return XR_ERROR_SIZE_INSUFFICIENT;
   for (int i = 0; i < 2; ++i) {
     const bool detailed = nodes_fixture() || sculpt_tools_fixture() || paint_tools_fixture() ||
+        polygon_tools_fixture() || retopo_tools_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
         !editable_avatar_mode().empty() || !constraint_mode().empty() || visibility_fixture() ||
         head_camera_fixture() || gaze_fixture() || !vrm_view_settings_mode().empty() || !vrm_meta_mode().empty();
@@ -851,7 +890,13 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       }
     return backing;
   };
-  const bool workspace_capture = sculpt_tools_fixture()
+  const bool workspace_capture = polygon_tools_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 29 || frame == 32 || frame == 36 || frame == 39 ||
+        frame == 43 || frame == 46 || frame == 55 || frame == 65
+      : retopo_tools_fixture()
+      ? frame == 6 || frame == 9 || frame == 13 || frame == 34 || frame == 38 || frame == 41 || frame == 44 ||
+        frame == 46 || frame == 50 || frame == 61 || frame == 69
+      : sculpt_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 36 || frame == 38 || frame == 45
       : paint_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
@@ -867,7 +912,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         {"hash", hash}, {"backing_pixels", backing_pixels()}};
     const bool capture_nodes = nodes_fixture() && (frame == 41 || frame == 48);
     const bool capture_tools = (sculpt_tools_fixture() && frame == 18) ||
-        (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37));
+        (paint_tools_fixture() && (frame == 30 || frame == 32 || frame == 37)) ||
+        (polygon_tools_fixture() && (frame == 32 || frame == 36)) ||
+        (retopo_tools_fixture() && (frame == 38 || frame == 50));
     if (capture_nodes || capture_tools) {
       if (const auto *path = getenv("DOME_XR_FIXTURE_REPORT")) {
         std::ofstream capture(std::string(path) + (capture_nodes ? ".nodes-" : ".tools-") +
@@ -1535,7 +1582,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
   if (workspace_fixture()) {
     if (right(p->subactionPath) && a->name == "canvas_grab" && (workspace_open_at(frame) || workspace_open_at(frame + 1))) out->currentState = 1;
     const bool trigger = nodes_fixture() ? frame != 19 && workspace_target().has_value() :
-        workspace_target().has_value() || (workspace_mode() == "1" && frame >= 40 && frame <= 42);
+        workspace_target().has_value() || workspace_surface_point().has_value() ||
+        (workspace_mode() == "1" && frame >= 40 && frame <= 42);
     const bool aiming_at_flow = paint_tools_fixture() && frame >= 29 && frame <= 32;
     if (!right(p->subactionPath) && a->name == "paint_pressure" && trigger && (!aiming_at_flow || frame == 30))
       out->currentState = 1;
@@ -1925,6 +1973,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
         if (target) p->pose.position = {.15f + ((*target)[0] - .5f) * .402f,
                                         1.52f + (.5f - (*target)[1]) * .402f, -.40f};
       }
+      if (const auto point = workspace_surface_point()) p->pose.position = *point;
     }
     return XR_SUCCESS;
   }

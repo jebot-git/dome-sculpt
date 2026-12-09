@@ -7,6 +7,13 @@ namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes };
 enum class Edit { None, Sculpt, Paint, Scene };
 enum class TransformMode { Move, Rotate, Scale };
+enum class Draft { None, Polygon, Retopology };
+
+struct DraftContext {
+  Draft kind = Draft::None;
+  uint64_t session = 0;
+  bool operator==(const DraftContext &) const = default;
+};
 
 struct NodeKey {
   uint64_t id = 0;
@@ -43,7 +50,7 @@ struct NodeGraph {
 
 struct ToolControl {
   const char *label = nullptr;
-  std::variant<Tool, SpatialCommand> action;
+  std::variant<Tool, SpatialCommand, VrParameter> action;
   bool enabled = false, active = false, resume_editing = false;
 };
 
@@ -59,6 +66,10 @@ struct View {
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
   std::string tool_context;
+  DraftContext draft;
+  std::array<ToolControl, 12> function_controls;
+  size_t function_count = 0;
+  std::string draft_status;
 };
 
 struct Tile {
@@ -75,15 +86,17 @@ inline constexpr Tile root_hierarchy{.75f, .02f, .23f, .08f};
 inline constexpr Tile close_tab{.82f, .03f, .15f, .09f};
 inline constexpr std::array<const char *, 5> tabs{"Tools", "Functions", "Selection", "History", "Nodes"};
 inline constexpr std::array<const char *, 4> tools{"Clay", "Carve", "Smooth", "Flatten"};
-inline constexpr std::array functions{SpatialCommand::Undo, SpatialCommand::Redo, SpatialCommand::Save,
-                                      SpatialCommand::Smaller, SpatialCommand::Larger};
-inline constexpr std::array<const char *, functions.size()> function_labels{
-    "Undo", "Redo", "Save project", "Smaller brush", "Larger brush"};
 inline constexpr std::array selection{SpatialCommand::SelectionMode, SpatialCommand::SelectionFocus,
                                       SpatialCommand::ObjectHierarchy};
 inline constexpr Tile tab(size_t i) { return {.025f + float(i) * .193f, .17f, .18f, .1f}; }
 inline constexpr Tile slot(size_t i) { return {.03f+float(i%2)*.48f, .34f+float(i/2)*.15f, .46f, .12f}; }
 inline constexpr Tile tool_slot(size_t i) { return {.03f+float(i%3)*.32f, .325f+float(i/3)*.123f, .30f, .10f}; }
+inline constexpr Tile function_slot(const View &view, size_t i) {
+  return view.draft.kind == Draft::None ? slot(i) : tool_slot(i);
+}
+inline bool tab_enabled(const View &view, Page page) {
+  return view.draft.kind == Draft::None || (page != Page::Selection && page != Page::Nodes);
+}
 inline constexpr Tile history_node(size_t i) { return {.03f+float(i)*.32f, .44f, .30f, .17f}; }
 inline constexpr int close_hit = int(tabs.size()), first_slot = close_hit + 1;
 inline constexpr size_t graph_page_size = 6;
@@ -122,7 +135,7 @@ inline const char *edit_label(Edit edit) {
 inline size_t action_count(const View &view) {
   switch (view.page) {
   case Page::Tools: return view.tool_count;
-  case Page::Functions: return functions.size();
+  case Page::Functions: return view.function_count;
   case Page::Selection: return selection.size();
   case Page::History: return 3;
   case Page::Nodes: return 0;
@@ -134,7 +147,7 @@ inline int hit(const View &view, float u, float v) {
   const auto page = view.page;
   if (close_tab.contains(u, v)) return close_hit;
   for (size_t i = 0; i < tabs.size(); ++i)
-    if (tab(i).contains(u, v)) return int(i);
+    if (tab_enabled(view, Page(i)) && tab(i).contains(u, v)) return int(i);
   if (page == Page::Nodes) {
     for (size_t i = view.graph.nodes.size(); i > 0; --i)
       if (node_tile(view.graph, view.graph.nodes[i - 1]).contains(u, v)) return first_slot + graph_first_node + int(i - 1);
@@ -145,7 +158,8 @@ inline int hit(const View &view, float u, float v) {
     }
   }
   for (size_t i = 0; i < action_count(view); ++i) {
-    const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::History ? history_node(i) : slot(i);
+    const auto tile = page == Page::Tools ? tool_slot(i) : page == Page::Functions ? function_slot(view, i) :
+                      page == Page::History ? history_node(i) : slot(i);
     if (tile.contains(u, v)) return first_slot + int(i);
   }
   return -1;

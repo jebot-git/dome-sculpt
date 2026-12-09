@@ -61,11 +61,12 @@ class CursorRenderer {
   std::unique_ptr<OverlayCache> overlay_;
 
 public:
+  enum class Pass { All, Scene, Pointers };
   CursorRenderer();
   ~CursorRenderer();
   void abandon();
   RetopoOverlayStats retopology_stats() const;
   void set_linear_output(bool value) { linear_output_=value; }
-  void draw(const EditorState &, const Mat4 &);
+  void draw(const EditorState &, const Mat4 &, Pass = Pass::All);
 };
 } // namespace dome

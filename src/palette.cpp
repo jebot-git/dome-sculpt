@@ -146,7 +146,7 @@ void SpatialPalette::raster(const EditorState &s) {
     text(270*unit_, 61*unit_, "Controller trays", fg);
     tile(close_tab, "Close", hovered(close_hit));
     for (size_t i = 0; i < tabs.size(); ++i)
-      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)));
+      tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)), !tab_enabled(view, Page(i)));
     switch (view.page) {
     case Page::Tools:
       for (size_t i = 0; i < view.tool_count; ++i) {
@@ -156,10 +156,13 @@ void SpatialPalette::raster(const EditorState &s) {
       text(320*unit_, 554*unit_, view.tool_context, fg);
       break;
     case Page::Functions:
-      for (size_t i = 0; i < functions.size(); ++i)
-        tile(slot(i), function_labels[i], hovered(first_slot + int(i)),
-             (i == 0 && !s.can_undo) || (i == 1 && !s.can_redo));
-      text(320*unit_, 567*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+      for (size_t i = 0; i < view.function_count; ++i) {
+        const auto &control = view.function_controls[i];
+        tile(function_slot(view, i), control.label, hovered(first_slot + int(i)), !control.enabled);
+      }
+      if (view.draft.kind == Draft::None)
+        text(480*unit_, 550*unit_, "Brush " + std::to_string(int(std::lround(s.radius * 1000))) + " mm", fg);
+      else text(320*unit_, 554*unit_, view.draft_status, fg);
       break;
     case Page::Selection:
       tile(slot(0), s.selection_mode ? "Selection on" : "Selection off", s.selection_mode || hovered(first_slot));
@@ -167,16 +170,22 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(slot(2), "Scene hierarchy", hovered(first_slot + 2));
       text(320*unit_, 567*unit_, std::to_string(s.selected_objects.size()) + " selected", fg);
       break;
-    case Page::History:
-      text(320*unit_, 233*unit_, "Document history", fg);
+    case Page::History: {
+      const auto draft = view.draft.kind != Draft::None;
+      const bool ready = !s.retopology || !s.retopology->busy;
+      text(320*unit_, 233*unit_, !draft ? "Document history" :
+           view.draft.kind == Draft::Polygon ? "Polygon draft history" : "Retopology draft history", fg);
       rect(170*unit_, 335*unit_, 300*unit_, 3*unit_, accent);
-      tile(history_node(0), "Previous", hovered(first_slot), !s.can_undo);
+      tile(history_node(0), "Previous", hovered(first_slot), !ready || !s.can_undo);
       tile(history_node(1), "Current", true);
-      tile(history_node(2), "Next", hovered(first_slot + 2), !s.can_redo);
-      text(115*unit_, 417*unit_, edit_label(view.previous_edit), fg, 185*unit_);
-      text(525*unit_, 417*unit_, edit_label(view.next_edit), fg, 185*unit_);
-      text(320*unit_, 449*unit_, std::to_string(view.undo) + " earlier / " + std::to_string(view.redo) + " later", fg);
+      tile(history_node(2), "Next", hovered(first_slot + 2), !ready || !s.can_redo);
+      if (!draft) {
+        text(115*unit_, 417*unit_, edit_label(view.previous_edit), fg, 185*unit_);
+        text(525*unit_, 417*unit_, edit_label(view.next_edit), fg, 185*unit_);
+        text(320*unit_, 449*unit_, std::to_string(view.undo) + " earlier / " + std::to_string(view.redo) + " later", fg);
+      }
       break;
+    }
     case Page::Nodes: {
       const auto &graph = view.graph;
       // Draw the same parent edges as the model, behind the movable cards.
@@ -994,12 +1003,20 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         std::to_string(view.hover[1]) + ":" + std::to_string(view.undo) + ":" + std::to_string(view.redo) + ":" +
         std::to_string(int(view.previous_edit)) + ":" + std::to_string(int(view.next_edit)) + ":" +
         std::to_string(s.can_undo) + ":" + std::to_string(s.can_redo) + ":" + std::to_string(int(s.tool)) + ":" +
-        std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size());
+        std::to_string(s.radius) + ":" + std::to_string(s.selected_objects.size()) + ":" +
+        std::to_string(int(view.draft.kind));
     if (view.page == spatial_workspace::Page::Tools) {
       signature += ":tools:" + std::to_string(view.tool_context.size()) + ":" + view.tool_context;
       for (size_t i = 0; i < view.tool_count; ++i) {
         const auto &control = view.tool_controls[i];
         signature += ":" + std::to_string(control.enabled) + std::to_string(control.active) + control.label;
+      }
+    }
+    if (view.page == spatial_workspace::Page::Functions) {
+      signature += ":functions:" + std::to_string(view.draft_status.size()) + ":" + view.draft_status;
+      for (size_t i = 0; i < view.function_count; ++i) {
+        const auto &control = view.function_controls[i];
+        signature += ":" + std::to_string(control.enabled) + control.label;
       }
     }
     if (view.page == spatial_workspace::Page::Nodes) {
