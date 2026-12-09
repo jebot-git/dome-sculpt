@@ -142,6 +142,13 @@ History as **Edit UVs**, and Save stays in its usual place. Losing either
 controller before Apply discards the draft.
 [UV shortcut evidence](validation/spatial-uv-shortcut-20261209.json) · [UV transfer and Save evidence](validation/spatial-uv-ordered-save-20261209.json)
 
+**Nodes → Edit UVs** opens the same editor directly from the active painted
+mesh. The tray keeps the graph page, group scope, focused card and transform
+mode. Apply shows **Save when ready** and **Cancel work** on the mounted tray
+during the transfer. Acceptance restores the graph, and canceling a transfer
+restores the same UV draft. A read-only or inactive card cannot start a UV
+edit on another object. [Nodes UV evidence](validation/spatial-node-uv-20261209.json)
+
 **Functions → Remesh** stages sculpt resolution, voxel remesh, or isotropic
 remesh on the mounted controller. Set the world-space voxel size or edge
 length with the logarithmic slider or the step buttons. Release over

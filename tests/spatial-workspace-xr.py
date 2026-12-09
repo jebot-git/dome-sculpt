@@ -653,6 +653,7 @@ for eye in ('0', '1'):
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']
+        assert images['13'][eye]['backing_pixels'] == images['41'][eye]['backing_pixels'] != images['18'][eye]['backing_pixels']
         assert images['44'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'] != images['47'][eye]['backing_pixels']
     elif history_branches:
         frames_to_compare = [frame for frame in samples if frame != 57]

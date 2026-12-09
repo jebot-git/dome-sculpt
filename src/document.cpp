@@ -1137,6 +1137,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     if (view.page == spatial_workspace::Page::Nodes) update_spatial_nodes_locked();
     if (view.page == spatial_workspace::Page::Tools) update_spatial_tools_locked();
     if (view.page == spatial_workspace::Page::Functions) update_spatial_functions_locked();
+    else view.functions_work = view.page == spatial_workspace::Page::Nodes && spatial_uv_work_locked();
     update_spatial_selection_locked();
     if (view.page == spatial_workspace::Page::History) update_spatial_history_locked();
     update_spatial_rig_fit_locked();

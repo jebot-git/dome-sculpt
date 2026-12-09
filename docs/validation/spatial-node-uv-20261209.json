@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-09",
+  "baseline": "bc3a79a57f0b09027bb9f4ceba1e07f05e35e7ba",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "28292f201752a035cc0c4bcdb4642e19317123592806b70a8e590bf35a29ceec",
+  "native": {
+    "test": "spatial-node-uv-return",
+    "devices": ["Intel Arc A770", "Intel UHD 770"],
+    "checks_per_device": 25,
+    "coverage": "Verify that the UV shortcut and the anchor have separate targets in the root and group graph. Focus a locked painted reference without opening the active mesh's editor. Open UVs on the active mesh and retain its group, card and Rotate mode through Cancel and Apply. Cancel a blocked transfer and recover the same draft. Queue Save behind the accepted transfer. Verify that paint follows the rotated island, the reference stays exact, and Undo and Redo preserve exact scene endpoints. Reopen after History navigation and discard on tracking loss.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan"],
+      "device": "Intel UHD 770",
+      "checks_passed": {"spatial-node-uv-return": 25, "spatial-uv-tray-return": 21},
+      "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "src/document-uv-solve.cpp", "src/document-worker-errors.cpp", "tests/object-selection.cpp"]
+    }
+  },
+  "openxr": {
+    "test": "spatial-uv-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "renderers": ["Mesa Intel(R) Arc(tm) A770 Graphics (DG2)", "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"],
+    "frames_ended_per_device": 72,
+    "stereo_submissions_per_device": 61,
+    "balanced_image_cycles_per_device": 122,
+    "coverage": "Open UVs from Nodes, rotate an island, undo and redo in the draft, and apply. Both eyes show the graph, editor and returned graph. Undo and redo from History, then use Functions to save. The saved paint layer follows the rotated coordinates while positions and indices remain exact.",
+    "baseline_countercheck": "With the preceding Release application and the same UHD controller script, the Nodes shortcut is unavailable and the mounted Save check fails.",
+    "cross_device_saved_project_sha256": "2e00bdc523d6c22855733d880f38f0393acf9a56b36a9b0570493a3d399ebf6d"
+  },
+  "release_regression": {
+    "device": "Intel Arc A770",
+    "before_final_hit_target_adjustment": {"passed": 62, "synthetic_openxr_passed": 16},
+    "final_layout": {"passed": 14, "synthetic_openxr_passed": 4},
+    "coverage": "Mounted UV and Nodes workflows, explicit accepted UV Save, document History and transactions. The broader run also covers the other mounted authoring and project workflows."
+  },
+  "physical_headset": false,
+  "remaining": ["Physical headset reach and readability of the Nodes UV shortcut and its transfer controls"]
+}

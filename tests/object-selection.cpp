@@ -2680,11 +2680,25 @@ void spatial_skin_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
-void uv_tray_return(const std::filesystem::path &directory) {
+void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = false) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
  const auto project = directory / "uv-tray.dsculpt";
- uv_tray_source().save(project);
+ auto fixture = uv_tray_source();
+ uint64_t reference = 0, group = 0;
+ if (from_nodes) {
+   const auto active = fixture.active().id;
+   group = fixture.add_group("Study");
+   fixture.object(active).group = group;
+   reference = fixture.add("Locked UV reference", Volume{});
+   auto &object = fixture.object(reference);
+   object.mesh_active = true;
+   object.painted = fixture.object(active).painted;
+   object.transform.position.x = .33f;
+   object.locked = true;
+   fixture.select(active);
+ }
+ fixture.save(project);
  Document doc;
  doc.open(project);
  check(doc.wait_mesh(), "The UV tray opens a painted native mesh");
@@ -2696,7 +2710,7 @@ void uv_tray_return(const std::filesystem::path &directory) {
  };
  const auto click = [&](Tile tile) {
    const auto state = doc.frame().state;
-   if (!state->workspace) throw std::runtime_error("Expected Functions to be mounted");
+   if (!state->workspace) throw std::runtime_error("Expected a mounted tray");
    point(state->workspace->panel, tile.x + tile.width/2, tile.y + tile.height/2);
  };
  const auto modal = [&](float x, float y) { point(doc.frame().state->panel, x/640.f, y/640.f); };
@@ -2704,15 +2718,54 @@ void uv_tray_return(const std::filesystem::path &directory) {
  hand.tracked.squeeze = 1; input.send();
  hand.joystick = true; input.send();
  hand.tracked.squeeze = 0; hand.joystick = false; input.send();
- click(tab(1)); click(slot(7));
+ const auto origin = from_nodes ? Page::Nodes : Page::Functions;
+ const auto open_uv = [&] { click(from_nodes ? graph_control(EditUvs) : slot(7)); };
+ const auto focused_tray = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->page == origin &&
+       (!from_nodes || (state->workspace->graph.selected == NodeKey{original.active().id, false} &&
+                       state->workspace->graph.children_of == group &&
+                       state->workspace->graph.transform_mode == TransformMode::Rotate));
+ };
+ click(tab(size_t(origin)));
+ if (from_nodes) {
+   const auto check_shortcut = [&] {
+     const auto snapshot = doc.frame().state;
+     const auto &view = snapshot->workspace.value();
+     const auto uv = graph_control(EditUvs);
+     const auto anchor = node_tile(view.graph, view.graph.nodes.front());
+     check(hit(view, uv.x + .006f, uv.y + uv.height / 2) == first_slot + EditUvs &&
+           hit(view, uv.x + uv.width - .006f, uv.y + uv.height / 2) == first_slot + EditUvs &&
+           hit(view, anchor.x + anchor.width / 2, anchor.y + anchor.height / 2) == first_slot + graph_first_node,
+           "The complete UV shortcut and the graph anchor have separate controller targets");
+   };
+   check_shortcut();
+   const auto focus = [&](NodeKey key) {
+     const auto snapshot = doc.frame().state;
+     const auto &graph = snapshot->workspace->graph;
+     const auto node = std::ranges::find(graph.nodes, key, &Node::key);
+     if (node == graph.nodes.end()) throw std::runtime_error("Expected a mesh card");
+     click(node_tile(graph, *node));
+   };
+   focus({reference, false});
+   open_uv();
+   check(!doc.frame().state->uv && doc.frame().state->active_object == original.active().id,
+         "A focused reference cannot redirect UV editing to the active mesh");
+   focus({group, true});
+   click(graph_control(ShowChildren));
+   focus({original.active().id, false});
+   click(graph_control(RotateMode));
+   check_shortcut();
+ }
+ open_uv();
  check(doc.frame().state->controls.parameter == VrParameter::UvEdit && doc.wait_uv(),
        "Edit UVs uses the native UV worker and canvas");
  modal(366, 85);
  check(doc.wait_uv(), "The UV worker publishes the rotated draft");
  modal(160, 609); input.send();
- check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
-       doc.copy_scene().encode() == original.encode(), "Cancel returns to Functions and keeps the original painted atlas exact");
- click(slot(7));
+ check(focused_tray() && doc.copy_scene().encode() == original.encode(),
+       "Cancel returns to the originating tray and keeps the original painted atlas exact");
+ open_uv();
  check(doc.wait_uv(), "The same tray can reopen the UV editor directly");
  modal(366, 85);
  check(doc.wait_uv(), "The rotated draft validates before the second Apply");
@@ -2722,15 +2775,15 @@ void uv_tray_return(const std::filesystem::path &directory) {
    modal(470, 609);
    hold.wait_for_worker();
    const auto state = doc.frame().state;
-   check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
+   check(focused_tray() && state->workspace->functions_work &&
          state->can_save_after_asset && state->can_cancel_asset,
-         "A pending UV transfer brings up Functions with ordered Save and Cancel work");
+         "A pending UV transfer restores the originating tray with ordered Save and Cancel work");
    click(slot(3));
    check(!doc.frame().state->can_save_after_asset, "Cancelling disarms Save for that transfer");
  }
  check(doc.wait_asset(), "Cancellation completes the accepted transfer job");
  const auto cancelled = doc.frame().state;
- check(cancelled->uv && !cancelled->workspace, "Cancellation returns to the UV editor from Functions");
+ check(cancelled->uv && !cancelled->workspace, "Cancellation returns to the UV editor from the tray");
  check(cancelled->uv->mesh == uv_draft, "Cancellation restores the exact detached UV draft");
  check(doc.copy_scene().encode() == original.encode(), "Cancellation preserves the accepted scene");
  input.send();
@@ -2751,9 +2804,13 @@ void uv_tray_return(const std::filesystem::path &directory) {
  for (size_t i = 0; i < before_mesh.uv.size() && rotated; ++i)
    rotated = std::abs(after_mesh.uv[i][0] - (1 - before_mesh.uv[i][1])) < 1e-6f &&
              std::abs(after_mesh.uv[i][1] - before_mesh.uv[i][0]) < 1e-6f;
- check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Functions &&
-       !doc.frame().state->workspace->functions_work && doc.frame().state->workspace->previous_edit == Edit::EditUvs && rotated,
-       "The accepted UV worker returns to Functions with the correct atlas rotation and a named History entry");
+ check(focused_tray() && !doc.frame().state->workspace->functions_work &&
+       doc.frame().state->workspace->previous_edit == Edit::EditUvs && rotated,
+       "The accepted UV worker returns to the originating tray with the rotated atlas and a named History entry");
+ if (from_nodes) {
+   check(original.encode().at("objects").back() == edited.encode().at("objects").back(),
+         "UV transfer leaves the inspected reference and its paint exact");
+ }
  const auto first = a.painted->composite(a.material), second = b.painted->composite(b.material);
  const auto blue = [](const Image &image, size_t x, size_t y) {
    const auto px = (y*64+x)*4;
@@ -2771,10 +2828,11 @@ void uv_tray_return(const std::filesystem::path &directory) {
        doc.copy_scene().encode() == edited.encode(), "UV transfer remains one exact document edit");
  doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == edited.encode(), "Save when ready writes the exact accepted atlas to the open project");
- click(slot(7));
- check(doc.wait_uv(), "The UV editor can reopen on the accepted atlas");
+ open_uv();
+ check(doc.wait_uv() && doc.frame().state->uv, "The UV editor can reopen on the accepted atlas");
  modal(366, 85);
- check(doc.wait_uv() && doc.frame().state->uv->can_undo, "The reopened editor holds an unaccepted draft");
+ check(doc.wait_uv() && doc.frame().state->uv && doc.frame().state->uv->can_undo,
+       "The reopened editor holds an unaccepted draft");
  hand.tracked.valid = false;
  input.send();
  check(!doc.frame().state->uv && !doc.frame().state->workspace && doc.copy_scene().encode() == edited.encode(),
@@ -4839,6 +4897,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--retopo-tools-fixture"){retopo_tool_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--uv-tools-fixture"){uv_tray_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--uv-tray-return"){uv_tray_return(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--node-uv-return"){uv_tray_return(argv[2],true);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--sculpt-tools-fixture"){tool_scene(false).save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--paint-tools-fixture"){tool_scene(true).save(argv[2]);return 0;}

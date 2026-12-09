@@ -121,6 +121,7 @@ struct NodeGraph {
   bool affine = false;
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
+  bool can_edit_uv = false;
 };
 
 struct ToolControl {
@@ -754,8 +755,8 @@ inline constexpr Tile history_page_tile(bool newer) {
 inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
-                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues };
-inline constexpr int graph_first_node = SetTransformValues + 1;
+                   ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs };
+inline constexpr int graph_first_node = EditUvs + 1;
 
 inline bool show_layers_tab(const View &view) {
   return object_nodes_page(view.page) || (view.page == Page::Nodes && view.graph.selected &&
@@ -961,6 +962,7 @@ inline constexpr Tile graph_control(int action) {
   if (action == ClearObjects || action == AddSculpt) return {.35f, .123f, .30f, .044f};
   if (action == Parent) return {.67f, .285f, .30f, .064f};
   if (action == AddGroup) return {.03f, .285f, .30f, .064f};
+  if (action == EditUvs) return {.506f, .285f, .144f, .064f};
   if (action >= MoveMode && action <= ScaleMode)
     return {.03f + float(action - MoveMode) * .32f, .824f, .30f, .071f};
   if (action == ScaleDown) return {.25f, .747f, .22f, .063f};
@@ -984,7 +986,7 @@ inline constexpr Tile transform_value_cancel_tile{.03f, .888f, .46f, .08f};
 inline constexpr Tile transform_value_apply_tile{.51f, .888f, .46f, .08f};
 
 inline constexpr Tile node_tile(const NodeGraph &graph, const Node &node) {
-  if (node.anchor) return {.36f, .285f, .28f, .064f};
+  if (node.anchor) return graph.can_edit_uv ? Tile{.35f, .285f, .144f, .064f} : Tile{.36f, .285f, .28f, .064f};
   const auto pos = graph.move && graph.move->key == node.key ? graph.move->preview : node.position;
   return {.025f + pos[0] * .69f, .365f + pos[1] * .23f, .26f, .097f};
 }
@@ -1388,6 +1390,7 @@ inline int hit(const View &view, float u, float v) {
       if (action == ClearObjects && (!view.graph.selecting || !view.graph.selection_count)) continue;
       if (action == AddSculpt && !view.graph.can_add_sculpt) continue;
       if (action == SetTransformValues && (!view.graph.editable || view.graph.link || view.graph.drag)) continue;
+      if (action == EditUvs && !view.graph.can_edit_uv) continue;
       if (graph_control(action).contains(u, v)) return first_slot + action;
     }
   }

@@ -1866,7 +1866,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
-       (view->page == Page::Functions && view->functions_work &&
+       (view->functions_work &&
         (uv_work || pending_weights || (state_.retopology && state_.retopology->committing))) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
@@ -2552,7 +2552,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }
-  else if (action >= first_slot) {
+  else if (view->functions_work) {
+    if (action == functions_save_work_hit && state_.can_save_after_asset &&
+        command_enabled_locked(SpatialCommand::Save)) command_locked(SpatialCommand::Save);
+    if (action == functions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+  } else if (action >= first_slot) {
     const auto slot = size_t(action - first_slot);
     std::optional<SpatialCommand> command;
     std::optional<VrParameter> parameter;
@@ -2962,11 +2966,6 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (action == cut_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
         break;
       }
-      if (view->functions_work) {
-        if (action == functions_save_work_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
-        if (action == functions_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
-        break;
-      }
       if (view->page == Page::Tools && action >= brush_slider_first) {
         const auto index = size_t(action - brush_slider_first);
         if (index >= view->brush_slider_count || !view->brush_sliders[index].enabled) break;
@@ -3057,7 +3056,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       break;
     }
     case Page::Nodes:
-      spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
+      if (slot == EditUvs && view->graph.can_edit_uv) parameter = VrParameter::UvEdit;
+      else spatial_node_action_locked(int(slot), pointer_owner, *targets[pointer_owner]);
       break;
     case Page::Projection: {
       auto &tray = view->projection;

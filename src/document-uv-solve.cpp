@@ -416,8 +416,15 @@ void Document::process_uv_transfer(FileJob &job) {
       throw std::runtime_error("The source mesh changed during UV transfer");
     if(accepted)accepted->recovery=recovery_source_;
     const bool resume_workspace = spatial_workspace_owns_work_locked(job.work);
+    const bool mounted_progress = resume_workspace && state_.workspace;
     Transaction transaction(*this);
     transaction.finish_uv();
+    if (mounted_progress) {
+      // The visible tray already owns the return point. Later edits must not
+      // invalidate a modal that has finished and dismiss the live tray.
+      state_.workspace_resume.reset();
+      if (state_.workspace->page == spatial_workspace::Page::Nodes) state_.workspace_release = true;
+    }
     if(job.uv_desktop)desktop_=false;
     if (changed) {
       scene_ = std::move(prepared);
@@ -426,7 +433,7 @@ void Document::process_uv_transfer(FileJob &job) {
     }
     state_.asset_busy=false;if(asset_work_.load()==job.work)asset_work_.store({});state_.message=scene_.active().material_bindings&&scene_.active().material_bindings->canonical_paint_sampling?"UV layout updated; paint and normal detail retained.":scene_.active().material_bindings&&scene_.active().material_bindings->canonical_attributes?"UV layout updated; original normal detail retained. Native and glTF export supported.":retained_paint?"UV layout updated. Paint and normal detail retained; save the native project to keep editable sources.":job.uv_keep_normals?"UVs updated; original normal detail kept. Save the native project; glTF/VRM export still needs a sampling conversion.":"UVs, paint and deformation identities updated";state_.error.clear();
     publish_locked(changed,false);transaction.commit();
-    if (resume_workspace) advance_spatial_workspace_resume_locked();
+    if (resume_workspace && !mounted_progress) advance_spatial_workspace_resume_locked();
     if(accepted){
       accepted->revision=state_.revision;accepted->content=content_;
       job.work->completed=std::move(accepted);

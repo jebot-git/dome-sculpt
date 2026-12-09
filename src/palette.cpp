@@ -224,10 +224,10 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     const bool projection_switch = view.projection.available && (view.page == Page::Tools || view.page == Page::Projection);
     const bool history_switch = view.page == Page::History && view.draft.kind == Draft::None && view.history.branch_count;
-    const bool layer_switch = show_layers_tab(view);
-    const bool shape_switch = show_shapes_tab(view);
-    const bool joint_switch = show_joints_tab(view);
-    const bool material_switch = show_materials_tab(view);
+    const bool layer_switch = !view.functions_work && show_layers_tab(view);
+    const bool shape_switch = layer_switch && show_shapes_tab(view);
+    const bool joint_switch = layer_switch && show_joints_tab(view);
+    const bool material_switch = layer_switch && show_materials_tab(view);
     const bool remesh_switch = view.page == Page::Functions && view.draft.kind == Draft::None;
     const auto connection = [&](Tile a, Tile b, Color color, bool vertical = false) {
       const auto ax = (a.x + a.width / 2) * width_, ay = (a.y + a.height * (vertical ? 1 : .5f)) * height_;
@@ -314,6 +314,19 @@ void SpatialPalette::raster(const EditorState &s) {
              ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
              view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
     }
+    if (view.functions_work) {
+      const bool applying_uvs = s.uv && s.uv->committing;
+      const auto status = s.message.empty() ? (view.draft.kind == Draft::Retopology ? "Applying retopology" :
+          applying_uvs ? "Transferring UV paint" : "Painting skin weights") : s.message;
+      text(320*unit_, 211*unit_, status, fg, 574*unit_);
+      if (!applying_uvs) {
+        rect(95*unit_, 236*unit_, 450*unit_, 10*unit_, button_background);
+        rect(95*unit_, 236*unit_, int(450*unit_*std::clamp(s.asset_progress, 0.f, 1.f)), 10*unit_, accent);
+      }
+      tile(slot(2), "Save when ready", hovered(functions_save_work_hit), !s.can_save_after_asset);
+      tile(slot(3), "Cancel work", hovered(functions_cancel_work_hit), !s.can_cancel_asset);
+      return;
+    }
     switch (view.page) {
     case Page::AddSculpt: {
       const auto &creation = view.sculpt_creation;
@@ -394,19 +407,6 @@ void SpatialPalette::raster(const EditorState &s) {
     case Page::Functions:
       if (view.cut_committing) {
         asset_progress(cut_cancel_work_hit, cut_save_hit);
-        return;
-      }
-      if (view.functions_work) {
-        const bool applying_uvs = s.uv && s.uv->committing;
-        const auto status = s.message.empty() ? (view.draft.kind == Draft::Retopology ? "Applying retopology" :
-            applying_uvs ? "Transferring UV paint" : "Painting skin weights") : s.message;
-        text(320*unit_, 211*unit_, status, fg, 574*unit_);
-        if (!applying_uvs) {
-          rect(95*unit_, 236*unit_, 450*unit_, 10*unit_, button_background);
-          rect(95*unit_, 236*unit_, int(450*unit_*std::clamp(s.asset_progress, 0.f, 1.f)), 10*unit_, accent);
-        }
-        tile(slot(2), "Save when ready", hovered(functions_save_work_hit), !s.can_save_after_asset);
-        tile(slot(3), "Cancel work", hovered(functions_cancel_work_hit), !s.can_cancel_asset);
         return;
       }
       for (size_t i = 0; i < view.function_count; ++i) {
@@ -1074,6 +1074,8 @@ void SpatialPalette::raster(const EditorState &s) {
            !graph.editable || graph.drag.has_value());
       tile(graph_control(AddGroup), graph.selecting ? "Group selected" : "New group", hovered(first_slot + AddGroup),
            !graph.can_add_group || graph.link.has_value() || graph.drag.has_value());
+      if (graph.can_edit_uv)
+        tile(graph_control(EditUvs), "Edit UVs", hovered(first_slot + EditUvs));
       tile(graph_control(PageBack), "Previous", hovered(first_slot + PageBack), graph.page == 0 || graph.drag.has_value());
       tile(graph_control(PageForward), "Next", hovered(first_slot + PageForward),
            graph.page + 1 == graph.pages || graph.drag.has_value());
@@ -1972,7 +1974,6 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
     if (view.page == spatial_workspace::Page::Functions) {
       signature += ":functions:" + std::to_string(view.draft_status.size()) + ":" + view.draft_status;
       signature += ":" + std::to_string(view.cut_available) + std::to_string(view.cut_committing) +
-          std::to_string(view.functions_work) +
           std::to_string(view.cut_press ? view.cut_press->hit : -1) +
           std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
       for (size_t i = 0; i < view.function_count; ++i) {
@@ -1980,6 +1981,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         signature += ":" + std::to_string(control.enabled) + control.label;
       }
     }
+    if (view.functions_work)
+      signature += ":authoring:" + std::to_string(s.can_cancel_asset) + std::to_string(s.can_save_after_asset);
     if (view.page == spatial_workspace::Page::Functions || view.page == spatial_workspace::Page::Layers)
       signature += view.procedural.available ? ":detail-available" : ":detail-unavailable";
     if (view.page == spatial_workspace::Page::Procedural) {
@@ -2168,7 +2171,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.children_of.value_or(0)) + ":" + std::to_string(graph.has_children) +
           ":" + std::to_string(graph.has_shape_nodes) + ":" + std::to_string(graph.has_joint_nodes) +
           ":" + std::to_string(graph.has_material_nodes) + ":" + std::to_string(graph.selecting) +
-          ":" + std::to_string(graph.selection_count);
+          ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

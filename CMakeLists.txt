@@ -2338,6 +2338,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-uv-tray-return COMMAND dome-sculpt-object-selection-test --uv-tray-return
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-uv-tray-return)
   set_tests_properties(spatial-uv-tray-return PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-node-uv-return COMMAND dome-sculpt-object-selection-test --node-uv-return
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-uv-return)
+  set_tests_properties(spatial-node-uv-return PROPERTIES TIMEOUT 120)
   add_executable(dome-sculpt-spatial-bake-tray-test tests/spatial-bake-tray.cpp)
   target_link_libraries(dome-sculpt-spatial-bake-tray-test PRIVATE dome-sculpt-core)
   target_link_options(dome-sculpt-spatial-bake-tray-test PRIVATE ${dome_bake_entry_wrap})

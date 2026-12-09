@@ -944,8 +944,8 @@ std::optional<std::array<float, 2>> workspace_target() {
   }
   if (uv_tools_fixture()) {
     switch (frame) {
-    case 12: return {{.308f, .22f}};                    // Functions
-    case 16: return {{.74f, .85f}};                    // Edit UVs
+    case 12: return {{.887f, .22f}};                   // Nodes
+    case 16: return {{.578f, .317f}};                  // Edit UVs on the active node
     case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
     case 25: return {{554.f / 640, 85.f / 640}};       // Redo

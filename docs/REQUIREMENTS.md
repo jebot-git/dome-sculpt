@@ -4876,6 +4876,12 @@ place and records **Edit UVs** for document Undo and Redo with the transferred
 paint. The tray and editor require both participating controllers through
 draft acceptance. [UV transfer and Save evidence](validation/spatial-uv-ordered-save-20261209.json)
 
+**Nodes → Edit UVs** uses that same editor and worker for the active
+editable mesh. It returns to the same group, card and transform controls,
+and offers ordered Save and cancellation from the mounted Nodes tray during
+transfer. A different or locked node remains available for inspection.
+[Nodes UV evidence](validation/spatial-node-uv-20261209.json)
+
 Mounted Files supports a named GLB or VRM export to the browsed folder.
 The shared Unicode keyboard reviews the destination with the selected
 format's suffix. Trigger release over the confirmation queues the accepted
