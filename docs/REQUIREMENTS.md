@@ -24,6 +24,11 @@ verified masks, held placement, exact history and ordered Save. Stroke
 publication took 47.6 ms at the median in this run. Continued production
 qualification includes longer workloads and in-headset pacing. [Preflight and performance evidence](validation/live-workspace-preflight-20261209.json)
 
+The host mesh worker now keeps bit-identical local extraction packets and
+ordered seam representatives. In matched Arc A770 runs, fewer dirty chunks
+reach assembly and stroke publication is faster. Independent whole-mesh,
+normal, framebuffer and history checks still pass. [Local update evidence](validation/sculpt-local-update-20261209.json)
+
 Animated MToon freehand retopology bounds candidate coverage from seven
 GPU-matched source points per patch triangle. Retopology Apply on Arc A770
 took about half as long on generated guides with 8,192, 18,432 and 32,768

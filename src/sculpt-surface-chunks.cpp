@@ -25,6 +25,9 @@ using Chunk = SculptSurfaceChunks::Chunk;
 using Tile = std::shared_ptr<const SurfaceTile>;
 using Position = std::array<float,3>;
 Position position(Vec3 p) { return {p.x,p.y,p.z}; }
+bool same_vector(Vec3 a,Vec3 b) {
+  return std::bit_cast<std::array<uint32_t,3>>(a)==std::bit_cast<std::array<uint32_t,3>>(b);
+}
 struct Request {
   Int3 cell;
   uint32_t ordinal = 0;
@@ -118,6 +121,23 @@ using Runs=Directory<Int3,SculptSurfaceRun>;
 using Tiles=Directory<Int3,Tile>;
 template<class T> void scratch_insert(std::set<T> &,const T &,size_t,Work &);
 
+bool same_tile(const SurfaceTile &a,const SurfaceTile &b,Work &w) {
+  if(a.coordinate!=b.coordinate||a.support_halo!=b.support_halo||a.cells.size()!=b.cells.size())return false;
+  for(size_t i=0;i<a.cells.size();++i) {
+    w.tick();
+    const auto &x=a.cells[i],&y=b.cells[i];
+    if(x.coordinate!=y.coordinate||x.indices!=y.indices||x.vertices.size()!=y.vertices.size()||
+        x.outward.size()!=y.outward.size()||!std::equal(x.outward.begin(),x.outward.end(),y.outward.begin(),same_vector))
+      return false;
+    for(size_t v=0;v<x.vertices.size();++v) {
+      w.tick();
+      if(x.vertices[v].edge!=y.vertices[v].edge||!same_vector(x.vertices[v].position,y.vertices[v].position)||
+          !same_vector(x.vertices[v].normal,y.vertices[v].normal))return false;
+    }
+  }
+  return true;
+}
+
 // Geometry-only persistent extraction owner. It never copies the complete
 // legacy std::map on a local update. The initial/replacement factory may use
 // the legacy extractor, then shares its actual immutable tile packets.
@@ -178,11 +198,13 @@ struct TilePackets {
     auto out=std::make_shared<TilePackets>();out->source=std::make_shared<const SurfaceGeometry>(field);
     out->tiles=tiles;out->support_halo=support_halo;out->metrics.source_bytes=out->source->geometry_owner()->retained_bytes();
     out->metrics.tiles_reused=size();
+    w.charge(dirty.size(),sizeof(Int3));changed.reserve(dirty.size());
     for(auto key:dirty) {
       Work::Phase phase(w,"local tile extraction");
       w.tick();
-      if(out->tiles.find(key)) {out->tiles.erase(key,w);--out->metrics.tiles_reused;}
-      const auto retained=out->retained_bytes();
+      const auto old=out->tiles.find(key);
+      const auto replacing=old?(*old)->bytes+sizeof(Tiles::Node)+128:0;
+      const auto retained=out->retained_bytes()-replacing;
       if(retained>limits.bytes)throw std::length_error("Persistent extraction byte limit exceeded");
       // The exact maximum is shared with legacy make_tile. Charge before
       // extraction, even for a packet which ultimately contains no crossing.
@@ -192,18 +214,24 @@ struct TilePackets {
       const auto extracted=extract_sculpt_surface_tile(*out->source,key,limits,limits.bytes-retained,w.cancel);
       out->metrics.cells_evaluated+=extracted.stats.cells_evaluated;
       out->metrics.tiles_built+=extracted.stats.tiles_built;
+      if(old&&extracted.tile&&same_tile(**old,*extracted.tile,w)) {
+        if(out->retained_bytes()>limits.bytes)throw std::length_error("Persistent extraction byte limit exceeded");
+        continue;
+      }
+      if(!old&&!extracted.tile)continue;
+      if(old)--out->metrics.tiles_reused;
       if(extracted.tile) {
-        if(out->size()>=limits.tiles)throw std::length_error("Local surface tile limit exceeded");
+        if(!old&&out->size()>=limits.tiles)throw std::length_error("Local surface tile limit exceeded");
         // The returned immutable tile survives the scratch scope through the
         // next directory. Charge its full retained payload before publishing
         // that pointer; the transient maximum remains charged simultaneously.
         w.charge(extracted.tile->bytes);
         out->tiles.put(key,extracted.tile,w);
         out->support_halo=std::max(out->support_halo,extracted.tile->support_halo);
-      }
+      }else out->tiles.erase(key,w);
+      changed.push_back(key);
       if(out->retained_bytes()>limits.bytes)throw std::length_error("Persistent extraction byte limit exceeded");
     }
-    w.charge(dirty.size(),sizeof(Int3));changed.assign(dirty.begin(),dirty.end());
     out->metrics.bytes=out->retained_bytes();w.stop();return out;
   }
 };
@@ -301,9 +329,8 @@ bool same_chunk(const SculptSurfaceChunk &a,const SculptSurfaceChunk &b,Work &w)
       a.mesh.normals.size()!=b.mesh.normals.size())return false;
   for(size_t i=0;i<a.mesh.indices.size();++i) {w.tick();if(a.mesh.indices[i]!=b.mesh.indices[i])return false;}
   for(size_t i=0;i<a.triangles.size();++i) {w.tick();if(a.triangles[i]!=b.triangles[i])return false;}
-  auto same=[](Vec3 x,Vec3 y){return std::bit_cast<std::array<uint32_t,3>>(x)==std::bit_cast<std::array<uint32_t,3>>(y);};
   for(size_t i=0;i<a.mesh.positions.size();++i) {
-    w.tick();if(!same(a.mesh.positions[i],b.mesh.positions[i])||!same(a.mesh.normals[i],b.mesh.normals[i]))return false;
+    w.tick();if(!same_vector(a.mesh.positions[i],b.mesh.positions[i])||!same_vector(a.mesh.normals[i],b.mesh.normals[i]))return false;
   }
   return true;
 }
@@ -395,36 +422,59 @@ struct SculptSurfaceChunks::State {
     out->base=before;
     out->report.kind=before?SculptChunkReport::Kind::Local:SculptChunkReport::Kind::Rebuild;
     out->report.extraction_directory_copy=false;
-    std::set<SurfaceEdge> dirty_edges;
     std::set<Position> dirty_positions;
     std::set<Int3> dirty_chunks;
-    auto collect_tile=[&](const TilePackets &source,Int3 tile){
-      auto i=source.find(tile);if(!i)return;
-      for(const auto &cell:(*i)->cells)for(const auto &v:cell.vertices)
-        scratch_insert(dirty_edges,v.edge,limits.dependency_edges,w);
-    };
     if(before) {
       out->edges=before->edges;out->positions=before->positions;out->chunks=before->chunks;out->runs=before->runs;
       out->report.vertices=before->report.vertices;out->report.indices=before->report.indices;
-      for(auto tile:changed) {
-        collect_tile(*before->cache,tile);collect_tile(*out->cache,tile);
-        scratch_insert(dirty_chunks,tile,limits.dependency_chunks,w);
-      }
+      for(auto tile:changed)scratch_insert(dirty_chunks,tile,limits.dependency_chunks,w);
     }
     out->report.extracted_tiles=out->cache->stats().tiles_built;
     {
       Work::Phase phase(w,"representative indexes");
       if(before) {
-        for(auto edge:dirty_edges) {
+        Work::Scratch edge_scratch(w,0);
+        std::map<SurfaceEdge,std::optional<EdgeRecord>> dirty_edges;
+        auto collect=[&](const TilePackets &source,Int3 coordinate,bool current) {
+          const auto tile=source.find(coordinate);
+          if(!tile)return;
+          for(const auto &cell:(*tile)->cells)for(size_t i=0;i<cell.vertices.size();++i) {
+            w.tick();
+            const auto &vertex=cell.vertices[i];auto entry=dirty_edges.lower_bound(vertex.edge);
+            if(entry==dirty_edges.end()||vertex.edge<entry->first) {
+              if(dirty_edges.size()>=limits.dependency_edges)
+                throw std::length_error("Sculpt chunk dependency limit exceeded");
+              edge_scratch.add(1,sizeof(decltype(dirty_edges)::value_type)+128);
+              entry=dirty_edges.emplace_hint(entry,vertex.edge,std::nullopt);
+            }
+            const Request request{cell.coordinate,uint32_t(i)};
+            if(current&&(!entry->second||request<entry->second->request))entry->second=EdgeRecord{request,vertex};
+          }
+        };
+        for(auto tile:changed) {
+          collect(*before->cache,tile,false);
+          collect(*out->cache,tile,true);
+        }
+        for(auto &[edge,next]:dirty_edges) {
           w.tick();
-          if(auto old=out->edges.find(edge)) {
+          const auto old=before->edges.find(edge);
+          if(old&&(!next||old->request<next->request)) {
+            // Unchanged tiles cannot introduce an earlier request. Search
+            // adjacent cells only if the previous winner might have gone away.
+            if(!std::binary_search(changed.begin(),changed.end(),LocalSurfaceCache::tile_coordinate(old->request.cell)))continue;
+            next=first_request(*out->cache,edge,w);
+          }
+          if(next&&(!finite(next->vertex.position)||!finite(next->vertex.normal)))
+            throw std::invalid_argument("Nonfinite sculpt representative");
+          if(old&&next&&old->request==next->request&&same_vector(old->vertex.position,next->vertex.position)&&
+              same_vector(old->vertex.normal,next->vertex.normal))continue;
+          if(old) {
             const auto old_key=key(*old);
             scratch_insert(dirty_positions,old_key.point,limits.dependency_edges,w);
-            out->positions.erase(old_key,w);out->edges.erase(edge,w);
+            if(!next||old_key!=key(*next))out->positions.erase(old_key,w);
+            if(!next)out->edges.erase(edge,w);
           }
-          if(auto next=first_request(*out->cache,edge,w)) {
-            if(!finite(next->vertex.position)||!finite(next->vertex.normal))
-              throw std::invalid_argument("Nonfinite sculpt representative");
+          if(next) {
             scratch_insert(dirty_positions,position(next->vertex.position),limits.dependency_edges,w);
             out->edges.put(edge,*next,w);out->positions.put(key(*next),*next,w);
           }
@@ -529,19 +579,23 @@ struct SculptSurfaceChunks::State {
         }
       }
     };
+    auto remove_totals=[&](const Chunk &chunk) {
+      out->report.vertices-=chunk->mesh.positions.size();
+      out->report.indices-=chunk->mesh.indices.size();
+    };
+    auto remove_chunk=[&](Int3 tile,const Chunk &chunk) {
+      if(!chunk)return;
+      erase_runs(chunk);remove_totals(chunk);out->chunks.erase(tile,w);
+      out->changes.push_back({tile,{}});
+    };
     try {
       for(auto tile:dirty_chunks) {
         w.tick();
         Chunk old_chunk;
-        if(auto old=out->chunks.find(tile)) {
-          old_chunk=*old;
-          out->report.vertices-=(*old)->mesh.positions.size();
-          out->report.indices-=(*old)->mesh.indices.size();out->chunks.erase(tile,w);
-        }
+        if(auto old=out->chunks.find(tile))old_chunk=*old;
         auto i=out->cache->find(tile);
         if(!i) {
-          erase_runs(old_chunk);
-          if(before&&old_chunk)out->changes.push_back({tile,{}});
+          remove_chunk(tile,old_chunk);
           continue;
         }
         // Capture ordered cell runs while their final corners are already
@@ -551,23 +605,23 @@ struct SculptSurfaceChunks::State {
         runs.reserve((*i)->cells.size());
         auto chunk=assemble(**i,out->edges,out->positions,runs,w);
         if(chunk->mesh.indices.empty()) {
-          erase_runs(old_chunk);
-          if(before&&old_chunk)out->changes.push_back({tile,{}});
+          remove_chunk(tile,old_chunk);
           continue;
         }
+        ++out->report.assembled_chunks;
         // Geometry-irrelevant source edits can still re-extract a halo. Keep
         // the exact prior owning packet when every corner/provenance bit is
         // unchanged, so GPU clients do not upload merely because Volume COW
         // ownership changed.
-        if(old_chunk&&same_chunk(*old_chunk,*chunk,w))chunk=old_chunk;
-        if(chunk!=old_chunk){erase_runs(old_chunk);add_runs(chunk,runs);}
+        if(old_chunk&&same_chunk(*old_chunk,*chunk,w))continue;
+        if(old_chunk){erase_runs(old_chunk);remove_totals(old_chunk);}
+        add_runs(chunk,runs);
         if(chunk->mesh.positions.size()>limits.extraction.vertices-out->report.vertices||
             chunk->mesh.indices.size()>limits.extraction.indices-out->report.indices)
           throw std::length_error("Sculpt manifest geometry limit exceeded");
         out->report.vertices+=chunk->mesh.positions.size();out->report.indices+=chunk->mesh.indices.size();
         if(before)out->chunks.put(tile,chunk,w);else initial_chunks.emplace_back(tile,chunk);
-        ++out->report.assembled_chunks;
-        if(before&&chunk!=old_chunk)out->changes.push_back({tile,chunk});
+        if(before)out->changes.push_back({tile,chunk});
       }
       if(!before){
         Work::Phase phase(w,"initial chunk and ordered-run indexes");

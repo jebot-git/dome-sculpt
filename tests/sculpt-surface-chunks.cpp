@@ -94,6 +94,17 @@ int main() try {
   auto wrong=expected;if(!wrong.normals.empty())wrong.normals.front()=wrong.normals.front()*-1;
   check(!corner_oracle(actual,wrong),"Independent normal oracle rejects a wrong representative normal");
   check(source->update(field)==source,"Authenticated unchanged field reuses the actual complete manifest owner");
+  auto exterior=field;
+  Brush weak;weak.from=weak.to={.76f,.12f,0};weak.radius=.07f;weak.strength=.08f;weak.blend=0;
+  exterior.begin_stroke();exterior.stamp(weak);exterior.end_stroke();
+  check(exterior.geometry_owner()!=field.geometry_owner()&&same(surface_mesh(exterior),expected),
+        "A real exterior field edit leaves the independently extracted surface exact");
+  auto unchanged=source->update(exterior);size_t unchanged_callbacks=0;
+  check(unchanged->report().kind==SculptChunkReport::Kind::Local&&unchanged->report().extracted_tiles>0&&
+        unchanged->report().dependency_edges==0&&unchanged->report().assembled_chunks==0&&
+        unchanged->for_each_change(source,[&](auto,const auto &){++unchanged_callbacks;})&&unchanged_callbacks==0,
+        "Bit-exact tile packets preserve the edge and chunk directories of an exterior edit");
+  check(same(unchanged->materialize(),expected),"A newer field owner with unchanged packets preserves the exact mesh");
   std::map<Int3,SculptSurfaceChunks::Chunk> old;
   source->for_each_chunk([&](const auto &c){old.emplace(c->coordinate,c);});
   stamp(field,{.08f,.04f,0});auto next=source->update(field);
@@ -123,6 +134,10 @@ int main() try {
     auto mesh=owned->materialize();
     check(same(mesh,surface_mesh(zero)),"Exact-zero seam crossings preserve current global repair and representative semantics");
     check(closed_components(mesh)==2,"Exact-zero separate components retain actual closed orientation");
+    stamp(zero,{float(offset.x+6)*.04f,float(offset.y+4)*.04f,float(offset.z)*.04f});
+    auto seam_edit=owned->update(zero);
+    check(same(seam_edit->materialize(),surface_mesh(zero)),
+          "Editing an exact-zero seam preserves the independent ordered representatives");
   }
   auto tight=SculptChunkLimits{};tight.steps=1;
   check(fails([&]{SculptSurfaceChunks::build(field,tight);}),"Real bounded compiler work refuses without publishing a partial owner");

@@ -42,6 +42,14 @@ at 1,035,408 visible triangles on Arc A770. The median accepted geometry
 snapshot arrived in 47.6 ms after a measured stroke. Cancel, Undo/Redo, ordered
 Save and stale-generation rejection passed. [Production-size workload evidence](validation/live-workspace-preflight-20261209.json)
 
+Local sculpt updates now keep bit-identical extraction tiles and canonical
+edge representatives. The worker checks neighboring requests when the old
+winner can disappear and keeps the existing exact-position alias rules.
+Matched tests improve stroke publication on the same million-triangle scene
+and produce identical native Save bytes. In two comparisons, median stroke
+publication fell from 48.4 ms to 14.9–15.6 ms. Mask-only latency and
+physical-headset pacing remain open. [Local update evidence](validation/sculpt-local-update-20261209.json)
+
 ## Current stage — November 27–December 8
 
 Native VRoid creators can preview eye-bone gaze with **View → VRM look at

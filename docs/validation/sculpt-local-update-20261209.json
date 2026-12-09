@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-09",
+  "baseline": "e8277ef6e7cd603a726d3aedfe90238152c144c5",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "Optimized oneAPI Release with canonical DomeD FLTK and bitmap runtime",
+  "production_sized_workload": {
+    "hardware": "Intel Arc A770 for oneAPI Level Zero brush execution and offscreen OpenGL draw",
+    "workload": {"objects": 4, "visible_triangles": 1035408, "chunks": 2528, "stored_samples": 2354956, "voxel_metres": 0.0125, "strokes": 8, "mask_edits": 4, "view_pairs": 20, "held_pairs": 4, "eye_size": [768, 768]},
+    "run_order": ["baseline", "candidate", "candidate_repeat", "baseline_repeat"],
+    "stroke_accepted_snapshot_ms": {
+      "baseline": {"p50": 48.368, "p95": 54.107},
+      "candidate": {"p50": 15.622, "p95": 16.254},
+      "candidate_repeat": {"p50": 14.894, "p95": 16.293},
+      "baseline_repeat": {"p50": 48.376, "p95": 55.583}
+    },
+    "stroke_and_first_draw_ms": {
+      "baseline": {"p50": 58.965, "p95": 63.867},
+      "candidate": {"p50": 25.503, "p95": 27.439},
+      "candidate_repeat": {"p50": 24.993, "p95": 27.175},
+      "baseline_repeat": {"p50": 58.692, "p95": 64.896}
+    },
+    "chunks_assembled_across_eight_strokes_per_run": {"baseline": 269, "candidate": 42},
+    "ordered_corners_checked_per_run": 12425520,
+    "coverage": "All four runs passed the grouped reference, four independent whole-scene checkpoints and exact Cancel, Undo/Redo, ordered Save/reopen and stale-generation checks. Whole-mesh corner order and normals, queried placement, scalar masks and three framebuffer modes matched the independent reference. The same native project bytes were saved in all four runs.",
+    "native_save_sha256": "2c4c29a88ef4d317f7c496f5c981bdfddd76fd7e9f141ddf728d0030e1b20589",
+    "result_sha256": {"baseline": "7e294697f71e88fb1e938f84b9605bff3aeb42a00735094a9c24d7b305e51338", "candidate": "75fa67f2fa61158362991c7bb0a6f7f7620e38b015a6fd1bcdc3a91c97974690", "candidate_repeat": "493ab50831c30a4c8804bc0c73a130c7b0a9ef9b3658250e406b4199b9e53b66", "baseline_repeat": "fc12f9612f4b6532bbb33da6174399c8ed76a4eb0a66dcf56879389a271245d1"},
+    "limits": "The instrumented runs use a short workload on production-size geometry with the ordinary desktop active. Mask-only and view-pair timings are comparable with the baseline. This scope leaves sustained in-headset pacing and longer workloads open."
+  },
+  "release_regressions_passed": ["sculpt-mask-document", "local-surface", "sculpt-surface-chunks", "sculpt-chunk-pipeline", "authenticated-local-surface", "sculpt-gpu-arena"],
+  "production_reference_checks": {"sculpt_chunk_workspace": 28, "sculpt_placed_workspace": 2075, "reference_triangles": 258852},
+  "synthetic_openxr_stroke": {
+    "renderer": "Mesa Intel Arc A770 (DG2)",
+    "stereo_submissions": 21,
+    "acquired_waited_released": 42,
+    "trigger_pressure_samples": 10,
+    "source_field_hash": "13221446269702639527",
+    "edited_field_hash": "12255290381441361172",
+    "coverage": "The native OpenXR loader replayed a pressure-driven controller stroke and saved a changed sculpt field. A synthetic runtime supplied poses and input."
+  },
+  "scoped_host_sanitizers": "ASan and UBSan passed 27 checks on Intel UHD 770 with sculpt-surface-chunks.cpp and the sculpt-surface-chunks test instrumented. LeakSanitizer suppressed three Level Zero adapter allocations totalling 416 bytes."
+}
