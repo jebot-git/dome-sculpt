@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Texture Sets keeps the picked faces, destination field and browsed page
+through Close or focused tracking loss. The other hand can recover the same
+assignment or creation worker and its Cancel and Save when ready controls.
+When the operation finishes while closed, remounting opens the authored
+field in the originating Materials or Texture Sets tray. The oneAPI Release
+passed 143 selected Arc A770 tests, including 56 hardware-rendered
+synthetic OpenXR cases. Both Intel GPUs reopened the material assignment
+and spatial History replay archives byte for byte. All 50 focused native
+checks passed under scoped host sanitizers, and both native fixtures passed
+ten consecutive runs.
+[Texture Sets handoff evidence](validation/spatial-texture-set-handoff-20261210.json)
+
 Layers, Materials, Shape Keys and Joints restore the same accepted work and
 its Cancel and Save when ready controls after Close or focused grip tracking
 loss. A job that finishes while closed keeps the browsed page and active
@@ -34,10 +46,6 @@ Arc A770 tests, including 56 hardware-rendered synthetic OpenXR cases.
 Both Intel GPUs saved and reopened the same material project byte for byte.
 All 279 focused native checks also passed under scoped host sanitizers.
 [Object editor remount evidence](validation/spatial-object-edit-remount-20261210.json)
-
-Texture Sets still needs the same handoff for face assignment and new sets
-from picked faces. Closing that tray during publication loses access to the
-running worker's controls.
 
 The UV progress tray can close or lose its holder's tracking while a transfer
 is running. Either hand can recover the same worker's Cancel and Save when

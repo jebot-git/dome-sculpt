@@ -1104,7 +1104,12 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       state_.sculpt_layer_opacity = l.opacity;
     }
   }
-  if(texture_face_object_!=active.id||!active.mesh_active||!active.painted||texture_face_geometry_!=active.painted->mesh_owner()){state_.texture_faces.clear();state_.texture_face_select=false;texture_face_geometry_.reset();texture_face_object_=0;}
+  if (!texture_face_source_matches_locked(active)) {
+    state_.texture_faces.clear();
+    state_.texture_face_select = false;
+    texture_face_geometry_.reset();
+    texture_face_object_ = 0;
+  }
   state_.texture_sets.clear();state_.active_texture_set=active.texture_sets?active.texture_sets->active():0;
   state_.texture_material=selected_field?selected_field->material:active.material;
   const bool texture_tools_ready=selected_field&&
@@ -5189,14 +5194,7 @@ void Document::file_loop() {
             finish_spatial_procedural_locked(job->work, changed);
             finish_spatial_creator_locked(job->work, job->object);
           }
-          if (auto &view = state_.workspace; changed && view && view->page == spatial_workspace::Page::TextureSets &&
-              view->texture_sets.return_to_materials && job->work && view->texture_sets.work.lock() == job->work) {
-            state_.texture_face_select = false;
-            view->page = spatial_workspace::Page::Materials;
-            view->object_nodes.active = UINT64_MAX;
-            view->hover.fill(-1);
-            state_.workspace_release = true;
-          }
+          if (changed && job->work) finish_spatial_texture_sets_locked(job->work, job->object, job->edit_authority);
           if(job->operation_report&&!job->operation_report->empty())state_.message+=" | "+*job->operation_report;
           publish_locked(changed, false, false, selected_shape);transaction.commit();asset_work_.store({});
           if (resume_workspace) advance_spatial_workspace_resume_locked();

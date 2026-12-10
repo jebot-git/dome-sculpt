@@ -69,6 +69,13 @@ Verify that the open file still has its original content. On retry, close
 while the edit runs and reopen after it finishes. Check that the browsing
 page and active target are still available, even if the active card was off
 the browsed page. Review the edit in History and reopen the saved project.
+Open **Edit faces** on a material field and select a face. Hold **Assign**,
+close the tray with the other controller, and remount. Check the same picked
+face and destination, then confirm the assignment with a fresh press.
+Remount during the job to try **Cancel work** after queueing Save. Retry and
+close during the accepted job. On remount, check the authored Materials field.
+Repeat with **New set from faces** from the Tools tray. Verify the new set,
+then undo, redo and reopen the saved project.
 Open **Files** and browse to a folder containing OBJ and FBX files.
 Select a model on a later page. Hold **Import**, check its outline and
 release over another entry. Close and remount on the other hand. Check the

@@ -9,6 +9,13 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Texture Sets preserves a staged face selection and its destination when the
+tray closes or the holding controller loses tracking while the session is
+focused. It restores Cancel and Save when ready for the same accepted
+assignment or new-set job. After completion, the tray returns to the
+authored field in Materials or the originating Texture Sets tray.
+[Texture Sets handoff evidence](validation/spatial-texture-set-handoff-20261210.json)
+
 Layers, Materials, Shape Keys and Joints can recover their accepted edits
 after Close or focused grip tracking loss. The remounted tray restores Cancel
 and Save when ready for the same worker. When the edit finishes while closed,

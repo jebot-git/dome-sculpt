@@ -344,10 +344,20 @@ struct TextureSetTray {
   bool available = false, picking = false, owns_face_pick = false, busy = false, can_select = false;
   bool return_to_materials = false;
   std::optional<TextureSetPress> press;
+  std::array<uint64_t, 4> work_source{};
   std::weak_ptr<const AssetWork> work;
   bool membership_busy = false;
   std::array<ToolControl, texture_set_control_count> controls{};
   size_t control_count = 0;
+};
+
+struct TextureSetLocation {
+  std::array<uint64_t, 4> source;
+  uint32_t field;
+  size_t page;
+  bool return_to_materials;
+  std::shared_ptr<const std::vector<uint64_t>> owned_faces;
+  std::weak_ptr<const AssetWork> work;
 };
 
 inline constexpr size_t asset_source_page_size = 6;
@@ -823,6 +833,7 @@ struct TrayLocation {
     std::optional<ObjectNodeInspection> inspection;
   } object_graph;
   std::optional<ObjectNodeWork> object_work;
+  std::optional<TextureSetLocation> texture_sets;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;

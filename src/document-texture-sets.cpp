@@ -213,6 +213,8 @@ void Document::texture_set_action(SpatialCommand command){
 }
 void Document::texture_set_command_locked(SpatialCommand command, std::shared_ptr<AssetWork> work){
  if(!texture_set_command_enabled_locked(command))return;const auto&o=scene_.active();
+ if ((command == SpatialCommand::TexturePickFaces || command == SpatialCommand::TextureClearFaces) &&
+     state_.workspace_location) state_.workspace_location->texture_sets.reset();
  if(command==SpatialCommand::TexturePickFaces){state_.texture_face_select=!state_.texture_face_select;texture_face_geometry_=o.painted->mesh_owner();texture_face_object_=o.id;texture_face_pressed_={true,true};input_.cancel();state_.selection_mode=false;state_.object_grab_mode=false;return;}
  if(command==SpatialCommand::TextureClearFaces){state_.texture_faces.clear();return;}
  TextureSetEdit edit;
@@ -221,12 +223,18 @@ void Document::texture_set_command_locked(SpatialCommand command, std::shared_pt
  }else if(command==SpatialCommand::TexturePrevious||command==SpatialCommand::TextureNext){
   std::vector<TextureSetId>ids{0};for(const auto&s:o.texture_sets->additional())ids.push_back(s.id);const auto at=std::find(ids.begin(),ids.end(),o.texture_sets->active());
   const size_t index=size_t(at-ids.begin()),count=ids.size();edit.action=TextureSetAction::Select;edit.set=ids[(index+count+(command==SpatialCommand::TextureNext?1:-1))%count];
- }else{if(texture_face_geometry_!=o.painted->mesh_owner()||texture_face_geometry_.owner_before(o.painted->mesh_owner())||o.painted->mesh_owner().owner_before(texture_face_geometry_))throw std::logic_error("Texture face selection belongs to an earlier geometry");
+ }else{if(!texture_face_source_matches_locked(o))throw std::logic_error("Texture face selection belongs to an earlier geometry");
   edit.faces=state_.texture_faces;edit.set=o.texture_sets?o.texture_sets->active():0;
   edit.action=command==SpatialCommand::TextureCreate?TextureSetAction::Create:TextureSetAction::AssignFaces;
   edit.name="Material "+std::to_string(o.texture_sets?o.texture_sets->next_id():1);
  }
  queue_texture_set_locked(std::move(edit),{},std::move(work));
+}
+bool Document::texture_face_source_matches_locked(const SculptObject &object) const {
+  if (texture_face_object_ != object.id || !object.mesh_active || !object.painted) return false;
+  const auto &geometry = object.painted->mesh_owner();
+  return texture_face_geometry_ == geometry && !texture_face_geometry_.owner_before(geometry) &&
+      !geometry.owner_before(texture_face_geometry_);
 }
 void Document::texture_face_aim_locked(CanvasTransform aim, double time) {
   if (!ob::finite(aim)) return;

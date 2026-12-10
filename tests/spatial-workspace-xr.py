@@ -469,6 +469,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected, saved = (json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
                            for path in (oracle, destination))
         assert saved == expected, 'The saved project must match the native face assignment and preserve editable paint'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report),
+                                'DOME_XR_FIXTURE_ORDERED_PROJECT': str(destination)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact face assignment'
     elif material_grid:
         oracle = config / 'resized.dsculpt'
         subprocess.run([str(helper), '--material-grid-oracle', str(oracle)], env=env, check=True)
@@ -777,6 +787,7 @@ elif layer_detail:
 elif detail_tray:
     assert state['detail_tray_result_ready'] and state['detail_tray_save_ready']
 elif material_membership:
+    assert state['material_membership_remounted']
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
 elif material_grid:
     assert all(state[f'material_grid_{step}_ready'] for step in ('undo', 'redo', 'save'))
@@ -819,7 +830,7 @@ samples = {
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88, 95, 104, 122, 128),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
-    'material-membership': (6, 13, 18, 20, 24, 30, 33, 40, 46, 53, 60),
+    'material-membership': (6, 13, 18, 20, 24, 30, 33, 41, 46, 53, 64),
     'bake-tray': (6, 13, 18, 20, 24, 29, 32, 37, 52),
     'remesh-tray': (6, 13, 18, 20, 24, 29, 33, 64, 67, 71),
     'node-remesh-tray': (6, 13, 18, 20, 24, 29, 33, 62, 65, 67, 69, 74, 82),
@@ -1186,7 +1197,10 @@ for eye in ('0', '1'):
         solid, ghost, still_ghost, restored = map(panel_a_brightness, (29, 32, 47, 51))
         assert 0 < ghost == still_ghost < solid == restored, (eye, solid, ghost, still_ghost, restored)
     elif material_membership:
-        frames_to_compare = (6, 13, 18, 20, 24, 30, 40, 46, 60)
+        frames_to_compare = (6, 13, 18, 20, 24, 30, 41, 46, 64)
+        images = state['workspace_images']
+        assert images['37'][eye]['backing_pixels'] == 0, 'Close removes the picker from both eyes'
+        assert images['33'][eye]['tray_center_offset'] > 65 and images['41'][eye]['tray_center_offset'] < -65
 
         def caption_pixels(frame, v):
             image = output / f'runtime.json.tools-{frame}-{eye}.ppm'
@@ -1194,13 +1208,14 @@ for eye in ('0', '1'):
             assert header == b'P6' and maximum == b'255'
             width, height = map(int, size.split())
             pixels_per_meter = width * .5 / (.69 * math.tan(.6))
-            x = int(width * .5 + (.182 if eye == '0' else .118) * pixels_per_meter)
+            center = (-.15 if frame >= 39 else .15) + (.032 if eye == '0' else -.032)
+            x = int(width * .5 + center * pixels_per_meter)
             y = int(height * .5 - (-.08 + (.5 - v) * .402) * pixels_per_meter)
             return b''.join(rgb[3 * (row * width + x - 60):3 * (row * width + x + 60)]
                             for row in range(y - 9, y + 8))
 
         assert caption_pixels(30, 421/640) == caption_pixels(33, 421/640), 'Off-target release must preserve the picked face count'
-        accepted, undone, redone, saved = (caption_pixels(frame, 236/640) for frame in (40, 46, 53, 60))
+        accepted, undone, redone, saved = (caption_pixels(frame, 236/640) for frame in (46, 53, 57, 64))
         assert accepted == redone == saved and accepted != undone, 'Undo and Redo must update the visible material member count'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]

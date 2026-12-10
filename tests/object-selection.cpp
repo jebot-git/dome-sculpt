@@ -31,7 +31,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -311,11 +311,23 @@ void texture_set_tray(const std::filesystem::path &directory) {
  check(doc.frame().state->texture_faces.empty() && !tray().controls[2].enabled,
        "A second press toggles the face once while a held trigger leaves it alone");
  input.f.hands[1].tracked.trigger = 0; input.send(); input.click(1);
- click(texture_set_control_tile(2)); ready();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::CreateTextureSet);
+   click(texture_set_control_tile(2)); hold.wait_for_worker();
+   click(close_tab);
+   input.mount(1);
+   check(tray().membership_busy && tray().active == 7 && tray().page == 1 && tray().picking,
+         "The Tools texture tray follows its pending create and face draft to the other hand");
+   click(close_tab);
+ }
+ ready();
+ check(!doc.frame().state->workspace, "Creating a field can finish with the Tools tray closed");
+ input.mount(0);
  const auto forked = doc.copy_scene();
- check(tray().active == 8 && forked.active().texture_sets->triangle_sets()[0] == 8 &&
+ check(!tray().membership_busy && tray().active == 8 && tray().page == 1 &&
+       forked.active().texture_sets->triangle_sets()[0] == 8 &&
        forked.active().texture_sets->triangle_sets()[1] == 0,
-       "Creating a field moves just the picked face and activates the new set");
+       "Reopening Texture Sets focuses the new authored set and preserves the exact membership");
  click(texture_set_tile(1)); ready();
  check(tray().active == 7 && tray().controls[3].enabled,
        "Existing face choices can be reassigned to another directly selected field");
@@ -453,6 +465,16 @@ void spatial_material_membership(const std::filesystem::path &directory) {
  input.f.hands[1].tracked.valid = true; trigger(false);
  check(!view().texture_sets.press && doc.frame().state->texture_faces == std::vector<uint64_t>{1} &&
        doc.copy_scene().encode() == base, "Losing the pointing hand cancels the command and retains the picker draft");
+ aim(assign); trigger(true);
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; trigger(false);
+ check(!doc.frame().state->workspace && !doc.frame().state->texture_face_select &&
+       doc.frame().state->texture_faces.empty() && doc.copy_scene().encode() == base,
+       "Closing while holding Assign parks the faces and discards the unfinished press");
+ input.mount(1);
+ check(view().owner == 1 && view().page == Page::TextureSets && view().texture_sets.picking &&
+       !view().texture_sets.press && doc.frame().state->texture_faces == std::vector<uint64_t>{1},
+       "The other controller recovers the exact staged face with a fresh press state");
 
  const auto rejected_path = directory / "cancelled-membership.dsculpt";
  std::future<void> rejected_save;
@@ -461,6 +483,10 @@ void spatial_material_membership(const std::filesystem::path &directory) {
    click(assign); hold.wait_for_worker();
    check(view().texture_sets.membership_busy && doc.frame().state->can_save_after_asset,
          "The exact repack offers Cancel work and Save when ready");
+   click(close_tab); input.mount(0);
+   check(view().owner == 0 && view().texture_sets.membership_busy && view().texture_sets.active == 7 &&
+         view().texture_sets.page == 1 && doc.frame().state->texture_faces == std::vector<uint64_t>{1},
+         "Closing and remounting keeps the pending assignment, destination and highlighted face");
    click(asset_tray_save_tile);
    rejected_save = doc.save_async(rejected_path);
    click(asset_tray_cancel_tile);
@@ -475,10 +501,26 @@ void spatial_material_membership(const std::filesystem::path &directory) {
  {
    HoldAuthoringWorker hold(AuthoringWork::AssignMaterialFaces);
    click(assign); hold.wait_for_worker();
+   input.f.hands[0].tracked.valid = false;
+   input.f.hands[0].tracked.trigger = 1;
+   input.send();
+   check(!doc.frame().state->workspace && !doc.frame().state->texture_face_select,
+         "Losing the holding controller parks the accepted assignment");
+   input.mount(1);
+   check(view().owner == 1 && view().texture_sets.membership_busy && doc.frame().state->can_save_after_asset,
+         "The remaining controller recovers the accepted assignment and its Save control");
+   input.aim_tray(0, asset_tray_cancel_tile);
+   input.f.hands[0].tracked.valid = true; input.send();
+   input.f.hands[0].tracked.trigger = 0; input.send();
+   check(view().texture_sets.membership_busy && !doc.asset_status().cancelling,
+         "Reacquiring a held trigger over Cancel does not cancel the assignment");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "The queued Save leaves the original archive intact during the repack");
+   click(close_tab);
  }
  ready();
+ check(!doc.frame().state->workspace, "Finishing the assignment keeps the parked tray closed");
+ input.mount(0);
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  const auto expected = material_membership_result().encode();
@@ -495,6 +537,12 @@ void spatial_material_membership(const std::filesystem::path &directory) {
  check(focused(8) && view().previous_edit == Edit::CreateTextureSet &&
        doc.copy_scene().active().texture_sets->triangle_sets()[0] == 8,
        "Creating a field from Materials focuses the new authored field on its page");
+ click(material_faces_tile); pick(); click(close_tab);
+ doc.object_visibility(source.objects().back().id, false);
+ input.mount(1);
+ check(view().page == Page::Materials && !doc.frame().state->texture_face_select &&
+       doc.frame().state->texture_faces.empty(),
+       "An intervening scene edit discards the parked face draft before remounting");
  doc.finish_spatial();
  std::cout << "material-membership checks " << checks << '\n';
 }
@@ -7268,6 +7316,17 @@ bool wrap_assign_material_faces(Scene &scene, uint64_t object, TextureSetId fiel
                                 const TextureSetLimits &limits) {
  pause_authoring_worker(AuthoringWork::AssignMaterialFaces);
  return real_assign_material_faces(scene, object, field, faces, limits);
+}
+TextureSetId real_create_texture_set(Scene &, uint64_t, std::span<const uint64_t>, std::string, uint32_t,
+                                     const TextureSetLimits &)
+    asm("__real__ZN4dome18create_texture_setERNS_5SceneEmSt4spanIKmLm18446744073709551615EENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEjRKNS_16TextureSetLimitsE");
+TextureSetId wrap_create_texture_set(Scene &, uint64_t, std::span<const uint64_t>, std::string, uint32_t,
+                                     const TextureSetLimits &)
+    asm("__wrap__ZN4dome18create_texture_setERNS_5SceneEmSt4spanIKmLm18446744073709551615EENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEjRKNS_16TextureSetLimitsE");
+TextureSetId wrap_create_texture_set(Scene &scene, uint64_t object, std::span<const uint64_t> faces,
+                                     std::string name, uint32_t resolution, const TextureSetLimits &limits) {
+ pause_authoring_worker(AuthoringWork::CreateTextureSet);
+ return real_create_texture_set(scene, object, faces, std::move(name), resolution, limits);
 }
 TextureSetResolutionReport real_resize_texture_set(Scene &, uint64_t, TextureSetId, const TextureSetResolutionOptions &, const TextureSetLimits &)
     asm("__real__ZN4dome20resample_texture_setERNS_5SceneEmjRKNS_27TextureSetResolutionOptionsERKNS_16TextureSetLimitsE");

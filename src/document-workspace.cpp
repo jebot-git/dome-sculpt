@@ -945,7 +945,8 @@ void Document::update_spatial_texture_sets_locked() {
   tray.picking = picking;
   tray.busy = state_.asset_busy;
   const auto work = tray.work.lock();
-  tray.membership_busy = tray.busy && work && work == asset_work_.load();
+  tray.membership_busy = tray.busy && work && work == asset_work_.load() &&
+      tray.work_source == spatial_workspace_source_locked();
   tray.can_select = texture_set_command_enabled_locked(Command::TextureNext);
   tray.pages = (state_.texture_sets.size() + texture_set_page_size - 1) / texture_set_page_size;
   tray.page = std::min(tray.page, tray.pages - 1);
@@ -2169,7 +2170,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
-    .object_work = std::nullopt, .graph_page = graph.link ? graph.link->page : graph.page,
+    .object_work = std::nullopt, .texture_sets = std::nullopt, .graph_page = graph.link ? graph.link->page : graph.page,
     .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .history_return_graph = page == Page::History ? history.return_graph : std::nullopt,
@@ -2182,6 +2183,14 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   };
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
+  if (view.page == Page::TextureSets && view.texture_sets.object == location.active_object) {
+    const auto &tray = view.texture_sets;
+    auto faces = tray.owns_face_pick && tray.picking && texture_face_source_matches_locked(scene_.active())
+        ? std::make_shared<const std::vector<uint64_t>>(state_.texture_faces) : nullptr;
+    location.texture_sets = TextureSetLocation{spatial_workspace_source_locked(), tray.active, tray.page,
+        tray.return_to_materials, std::move(faces),
+        tray.membership_busy ? tray.work : std::weak_ptr<const AssetWork>{}};
+  }
   if (view.page == Page::Remesh && view.remesh.busy) {
     location.remesh = view.remesh;
     location.remesh->press.reset();
@@ -2246,6 +2255,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
 void Document::dismiss_spatial_workspace_locked() {
   auto location = capture_spatial_tray_location_locked(*state_.workspace);
   close_spatial_workspace_locked();
+  if (location.texture_sets && location.texture_sets->owned_faces) state_.texture_faces.clear();
   state_.workspace_location = std::move(location);
 }
 
@@ -2261,11 +2271,38 @@ void Document::finish_spatial_object_edit_locked(const std::shared_ptr<AssetWork
   }
 }
 
+void Document::finish_spatial_texture_sets_locked(const std::shared_ptr<AssetWork> &work, uint64_t object,
+                                                  uint64_t authority) {
+  using spatial_workspace::Page;
+  auto &view = state_.workspace;
+  if (view && view->page == Page::TextureSets && view->texture_sets.return_to_materials &&
+      view->texture_sets.work.lock() == work) {
+    state_.texture_face_select = false;
+    view->page = Page::Materials;
+    view->object_nodes.active = UINT64_MAX;
+    view->hover.fill(-1);
+    state_.workspace_release = true;
+  }
+  auto &location = state_.workspace_location;
+  if (location && location->texture_sets && location->active_object == object && scene_.active().id == object &&
+      location->generation == state_.generation && location->texture_sets->source[3] == authority &&
+      location->texture_sets->work.lock() == work) {
+    location->page = location->texture_sets->return_to_materials ? Page::Materials : Page::TextureSets;
+    location->object_graph.active = UINT64_MAX;
+    location->content = content_;
+    if (location->page == Page::Materials || !texture_face_source_matches_locked(scene_.active()))
+      location->texture_sets.reset();
+    else location->texture_sets->work.reset();
+  }
+}
+
 void Document::restore_spatial_tray_location_locked(spatial_workspace::View &view) {
   using namespace spatial_workspace;
   auto location = std::exchange(state_.workspace_location, std::nullopt);
   if (!location || location->generation != state_.generation || location->draft != view.draft) return;
   view.page = location->page;
+  if (view.page == Page::TextureSets &&
+      (location->active_object != scene_.active().id || location->content != content_)) view.page = Page::Tools;
   view.topology_return_to_nodes = location->topology_return_to_nodes;
   view.selection_tray.page = location->selection_page;
   view.selection_tray.multi = location->selection_multi;
@@ -2408,6 +2445,30 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       nodes.joints.scope = saved.joint_scope;
       if (location->object_work && location->object_work->source == spatial_workspace_source_locked())
         nodes.edit = *location->object_work;
+    }
+  }
+  const bool texture_result = view.page == Page::TextureSets;
+  const auto source = spatial_workspace_source_locked();
+  if (const auto &saved = location->texture_sets; saved && location->active_object == scene_.active().id &&
+      ((texture_result && saved->source[3] == source[3]) ||
+       (saved->source == source && saved->field == state_.active_texture_set)) &&
+      (!saved->owned_faces || (!state_.texture_face_select && texture_face_source_matches_locked(scene_.active())))) {
+    auto &tray = view.texture_sets;
+    view.page = Page::TextureSets;
+    if (!texture_result) {
+      tray.object = location->active_object;
+      tray.active = saved->field;
+      tray.page = saved->page;
+      tray.return_to_materials = saved->return_to_materials;
+      tray.work_source = saved->source;
+      tray.work = saved->work;
+    }
+    if (saved->owned_faces) {
+      state_.texture_faces = *saved->owned_faces;
+      state_.texture_face_select = true;
+      state_.selection_mode = state_.object_grab_mode = false;
+      texture_face_pressed_.fill(true);
+      tray.owns_face_pick = true;
     }
   }
 }
@@ -2620,6 +2681,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::Creator && owns_source_work(view->creator)) ||
          (view->page == Page::AddSculpt && owns_source_work(view->sculpt_creation)) ||
          (view->page == Page::NodeActions && owns_source_work(view->node_actions)) ||
+         (view->page == Page::TextureSets && view->texture_sets.object == scene_.active().id &&
+          view->texture_sets.membership_busy) ||
          (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
           owns_source_work(view->object_nodes.edit)) ||
          (view->page == Page::Files && (view->files.mode == FileMode::Import || view->files.mode == FileMode::Options) &&
@@ -2732,11 +2795,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         owns_source_work(*location->node_actions);
     const bool reopen_object_edit = location && location->object_work && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->object_work);
+    const bool reopen_texture_sets = location && location->texture_sets && location->draft == draft &&
+        location->active_object == scene_.active().id && location->texture_sets->field == state_.active_texture_set &&
+        owns_source_work(*location->texture_sets);
     const bool reopen_import = location && location->files_import && location->draft == draft && !import_view_ &&
         location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
-        !reopen_object_edit && !reopen_import && !spatial_workspace_ready_locked())
+        !reopen_object_edit && !reopen_texture_sets && !reopen_import && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
@@ -3666,6 +3732,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (view->hover[press.pointer] == press.hit) {
         if (press.faces) {
           auto work = std::make_shared<AssetWork>();
+          tray.work_source = press.source;
           tray.work = work;
           texture_set_command_locked(std::get<SpatialCommand>(tray.controls[size_t(press.hit - first_slot)].action),
                                      std::move(work));

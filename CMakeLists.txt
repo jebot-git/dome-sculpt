@@ -2287,6 +2287,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome25bake_vrm1_expression_poseERKNS_5SceneEmRKNS_21Vrm1ExpressionWeightsERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE"
+    "-Wl,--wrap=_ZN4dome18create_texture_setERNS_5SceneEmSt4spanIKmLm18446744073709551615EENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEjRKNS_16TextureSetLimitsE"
     "-Wl,--wrap=_ZN4dome20resample_texture_setERNS_5SceneEmjRKNS_27TextureSetResolutionOptionsERKNS_16TextureSetLimitsE"
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18adopt_polygon_editERNS_5SceneEmRKNS_11PolygonMeshESt10shared_ptrIKNS_17PolygonColorFieldEERKS0_bRKSt8functionIFbvEE"

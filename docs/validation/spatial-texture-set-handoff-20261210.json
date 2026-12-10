@@ -1,0 +1,117 @@
+{
+  "date": "2026-12-10",
+  "baseline": "1819524efe09e96eeafca1b93a75c086867eb8d2",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "70dc9a21ce9cb411951e4d2936dea72703a25f8b3ce729d95184ee9ed439bcba",
+  "synthetic_runtime_sha256": "d198d1c993b8032442180d5efe27f24e7e769bface48d72de30d73010ad417be",
+  "native_helper_sha256": "2f362fff3baf332d9418c8869f05dd27c85d94f8a0fee5112955c2bfda3a56cb",
+  "arc_a770_gpu_release": {
+    "passed": 143,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 56,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-material-membership-openxr",
+      "spatial-material-grid-openxr",
+      "spatial-texture-set-tray-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "material-membership": 24,
+      "texture-set-tray": 26
+    },
+    "consecutive_passing_repetitions": {
+      "material-membership": 10,
+      "texture-set-tray": 10
+    },
+    "scope": "Staged face picks and paged field survive Close with Assign held. Pending assignment and creation remount with the same worker. Grip loss parks an accepted job. Cancel rejects dependent saves and preserves the exact draft, project and paint. Both tray origins recover their accepted field after completion while closed. A stale draft or held trigger cannot submit work."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "material-membership": 24,
+      "texture-set-tray": 26
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-texture-sets.cpp"
+    ],
+    "executable_sha256": "063261805068e93de4495f05b565ffe762606069ffbca1daa5b10706200d77ee",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_material_membership_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 165,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            191.60594010852532,
+            -133.31828649409357
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            122.67922094535531,
+            -201.98979961628652
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "a21c181da374f95ed85d7ea5ce9bd4a4adbcb023e1c397e61529f987cb702917",
+      "reopened_sha256": "a21c181da374f95ed85d7ea5ce9bd4a4adbcb023e1c397e61529f987cb702917"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 162,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            191.60594010852532,
+            -133.31828649409357
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            122.67922094535531,
+            -201.98979961628652
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "a21c181da374f95ed85d7ea5ce9bd4a4adbcb023e1c397e61529f987cb702917",
+      "reopened_sha256": "a21c181da374f95ed85d7ea5ce9bd4a4adbcb023e1c397e61529f987cb702917"
+    },
+    "scope": "Release off a pending Create, close the picker and verify that it disappears in both eyes. Remount on the opposite hand, assign the retained face, undo, redo, and Save. The resulting membership and paint match the native oracle. Cold Open and Save are byte-identical across both GPUs."
+  },
+  "history_saved_archive_cold_reopen": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 6,
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 6,
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "scope": "Independent cold opens and saves of the spatial History selection, Nodes, branch restore and ordered Save replay."
+  },
+  "physical_headset": "Pending"
+}
