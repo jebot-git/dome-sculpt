@@ -352,11 +352,12 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
   if (!right_hand) return (node_navigation_fixture() && step == 35) || (uv_handoff_fixture() && step == 34) ||
       (cut_owner_recovery_fixture() && step == 54) || (bake_tray_fixture() && step == 49) ||
       (skin_cleanup_fixture() && step == 44) || (rig_fit_tray_fixture() && step == 49) ||
-      (detail_tray_fixture() && step == 57);
+      (detail_tray_fixture() && step == 57) || (creator_tray_fixture() && step == 45);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
       (readonly_nodes_fixture() && step == 60) ||
+      (creator_tray_fixture() && step == 74) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47);
 }
@@ -364,7 +365,7 @@ bool workspace_right_pointer() {
   return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34) ||
       (cut_owner_recovery_fixture() && frame >= 54) || (bake_tray_fixture() && frame >= 49) ||
       (skin_cleanup_fixture() && frame >= 44) || (rig_fit_tray_fixture() && frame >= 49) ||
-      (detail_tray_fixture() && frame >= 57);
+      (detail_tray_fixture() && frame >= 57) || (creator_tray_fixture() && frame >= 45 && frame < 74);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (paint_tools_fixture() && frame >= 74 && frame <= 77)
@@ -786,10 +787,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{.66f, .322f}};           // VRoid male
     case 23: return {{.82f, .402f}};           // Anime
     case 25: case 26: return {{.50f, .77f}};   // Finish height slider
-    case 34: return {{.50f, .927f}};           // Create
-    case 39: return {{.74f, .778f}};           // Save when ready or Save project
+    case 34: case 35: case 36: case 37: case 38: return {{.50f, .927f}}; // Hold and release Create
+    case 41: return {{.895f, .075f}};          // Close the accepted Create
+    case 49: return {{.74f, .778f}};           // Save from the other controller
     case 65: return {{.50f, .927f}};           // Open Avatar
     case 68: return {{.15f, .075f}};           // Copy style from the created avatar
+    case 71: return {{.895f, .075f}};          // Park the copied style and remount at 74
+    case 78: return {{.645f, .075f}};          // Cancel the copy and return to the avatar
     default: return {};
     }
   }
@@ -2015,7 +2019,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 79 || frame == 85 || frame == 90 || frame == 93 || frame == 99 || frame == 103
       : creator_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
-        frame == 36 || frame == 62 || frame == 66 || frame == 69
+        frame == 31 || frame == 36 || frame == 37 || frame == 43 || frame == 62 || frame == 66 ||
+        frame == 69 || frame == 72 || frame == 76 || frame == 81
       : node_actions_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 30 ||
         frame == 34 || frame == 37 || frame == 45 || frame == 53 || frame == 57 || frame == 61 || frame == 67 || frame == 73
@@ -2270,7 +2275,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (material_membership_fixture() && (frame == 30 || frame == 33 || frame == 40 || frame == 46 ||
                                            frame == 53 || frame == 60)) ||
-        (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 66 || frame == 69)) ||
+        (creator_tray_fixture() && (frame == 18 || frame == 29 || frame == 31 || frame == 37 ||
+                                    frame == 66 || frame == 69 || frame == 76)) ||
         (node_actions_fixture() && (frame == 18 || frame == 30 || frame == 37 || frame == 53)) ||
         (node_ungroup_fixture() && (frame == 25 || frame == 40)) ||
         (node_names_fixture() && (frame == 18 || frame == 30 || frame == 54 || frame == 61)) ||
@@ -3202,7 +3208,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (skin_cleanup_fixture() && (frame == 30 || frame == 37)) ||
         (rig_fit_tray_fixture() && (frame == 23 || frame == 41)) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
-        (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
+        (avatar_tray_fixture() && (frame == 47 || frame == 59)) ||
+        (creator_tray_fixture() && (frame == 26 || frame == 38)) ||
         (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||
         (node_selection_fixture() && (frame == 18 || frame == 20)) ||
         (node_batch_actions_fixture() && frame == 20);
@@ -3630,7 +3637,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->pose.position = node_navigation_fixture() || (uv_handoff_fixture() && frame >= 34) ||
           (cut_owner_recovery_fixture() && frame >= 54) || (bake_tray_fixture() && frame >= 49) ||
           (skin_cleanup_fixture() && frame >= 44) || (rig_fit_tray_fixture() && frame >= 49) ||
-          (detail_tray_fixture() && frame >= 57) ?
+          (detail_tray_fixture() && frame >= 57) || (creator_tray_fixture() && frame >= 45 && frame < 74) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {

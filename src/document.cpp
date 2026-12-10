@@ -5175,9 +5175,6 @@ void Document::file_loop() {
           if (finishes_cut)
             finish_topology_tray_locked({spatial_workspace::Draft::Cut, job->cut_session}, job->object);
           state_.error.clear();state_.message=job->operation_label+" complete";
-          if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Creator &&
-              job->work && state_.workspace->creator.work.lock() == job->work)
-            state_.workspace->creator.instance = spatial_avatar_instance_locked(scene_.active());
           if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::NodeActions &&
               job->work && view->node_actions.work.lock() == job->work) {
             using namespace spatial_workspace;
@@ -5204,6 +5201,7 @@ void Document::file_loop() {
             finish_spatial_skin_locked(job->work, transaction.before().active());
             finish_spatial_rig_fit_locked(job->work);
             finish_spatial_procedural_locked(job->work, changed);
+            finish_spatial_creator_locked(job->work, job->object);
           }
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)

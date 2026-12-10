@@ -9,6 +9,16 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The mounted Creator confirms **Create** on release over the same button
+with the captured avatar name and settings. Closing the tray or losing
+the holder's grip tracking while focused preserves the draft and discards
+any unfinished slider movement. Either controller can recover the same
+worker's Cancel and Save when ready, or open the avatar after the worker
+finishes with the tray closed. **Open Avatar** focuses the new group in
+Nodes. **Copy style** keeps its originating avatar and parts page available
+when the draft is discarded. History names the creation as a single edit.
+[Creator handoff evidence](validation/spatial-creator-handoff-20261210.json)
+
 Procedural Detail retains its staged grid, seed and pass settings across
 Close or focused grip tracking loss. Interrupting a mounted parameter edit
 rolls back its unconfirmed value and keeps the previous staging available.

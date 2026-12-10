@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/creation.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/material-visibility.hpp"
 #include "dome/native-authoring.hpp"
@@ -29,7 +30,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -2953,17 +2954,22 @@ void spatial_creator_tray(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "A painted project opens for the avatar creator");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
+ size_t pointing = 1;
  const auto aim = [&](float u, float v) {
    const auto panel = view().panel;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
-                                 panel.orientation, 1};
+   input.f.hands[pointing].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+                                        panel.orientation, 1};
  };
- const auto click = [&](Tile tile) { aim(tile.x + tile.width/2, tile.y + tile.height/2); input.click(1); };
- auto &driver = input.f.hands[0];
- auto &pointer = input.f.hands[1].tracked;
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ const auto click = [&](Tile tile) { aim(tile.x + tile.width/2, tile.y + tile.height/2); input.click(pointing); };
+ const auto pressure = [&](float value) { input.f.hands[pointing].tracked.trigger = value; input.send(); };
+ const auto mount = [&](size_t owner) {
+   auto &holder = input.f.hands[owner];
+   holder.tracked.squeeze = 1; input.send();
+   holder.joystick = true; input.send();
+   holder.joystick = false; holder.tracked.squeeze = 0; input.send();
+   pointing = 1 - owner;
+ };
+ mount(0);
  click(tab(1));
  click(function_creator_tile);
  check(view().page == Page::Creator && view().creator.controls.baseline == vroid_baselines[0] &&
@@ -2972,17 +2978,26 @@ void spatial_creator_tray(const std::filesystem::path &directory) {
  click(creator_preset_tile(size_t(HumanoidPreset::Anime)));
  const auto anime = humanoid_preset(HumanoidPreset::Anime, vroid_baselines[1]);
  check(view().creator.controls.encode() == anime.encode(), "The other base and anime preset compose in the draft");
- aim(.66f, .77f); pointer.trigger = 1; input.send();
+ aim(.66f, .77f); pressure(1);
  check(view().creator.controls.height != anime.height, "The held ray changes the draft slider");
- aim(.66f, .70f); pointer.trigger = 0; input.send();
+ aim(.66f, .70f); pressure(0);
  check(view().creator.controls.encode() == anime.encode() && view().creator.preset == HumanoidPreset::Anime,
        "Releasing off the slider restores the exact preset value");
+ aim(.66f, .77f); pressure(1);
+ auto &holder = input.f.hands[0];
+ holder.joystick = true; input.send();
+ holder.joystick = false; pressure(0); input.send();
+ check(!doc.frame().state->workspace, "The holder can close Creator during an unfinished slider gesture");
+ mount(1);
+ check(view().owner == 1 && view().page == Page::Creator && !view().creator.press &&
+       view().creator.controls == anime && view().creator.preset == HumanoidPreset::Anime,
+       "Remount preserves the preset and rolls back the unfinished slider");
  click(creator_slider_tile);
  check(std::abs(view().creator.controls.height - 1.7f) < 1e-5f && !view().creator.preset,
        "Committing a slider gesture sets the height and marks the preset customized");
  click(projection_page_tile(true));
- aim(.5f, .50f); pointer.trigger = 1; input.send();
- aim(.81f, .50f); pointer.trigger = 0; input.send();
+ aim(.5f, .50f); pressure(1);
+ aim(.81f, .50f); pressure(0);
  check(view().creator.field == 6, "Cross-card release leaves the active field exact");
  click(asset_source_tile(1));
  check(view().creator.field == 7, "Field cards use the paged controller selection");
@@ -3000,16 +3015,56 @@ void spatial_creator_tray(const std::filesystem::path &directory) {
  const auto draft = view().creator.controls;
  check(view().creator.field == 25 && std::abs(draft.hair_color[2] - .99f) < 1e-5f,
        "The last color channel can be edited in fine steps");
- click(fit_apply_tile);
+ aim(.5f, .927f); pressure(1);
+ check(view().creator.applying && !doc.frame().state->asset_busy, "Create captures a draft and waits for release");
+ aim(.82f, .88f); pressure(0);
+ check(!view().creator.applying && view().creator.controls == draft && doc.copy_scene().encode() == original.encode(),
+       "Releasing Create away from its button preserves the exact draft");
+ aim(.5f, .927f); pressure(1);
+ auto &pointer = input.f.hands[pointing].tracked;
+ pointer.aimValid = false; input.send();
+ pointer.aimValid = true; pressure(0);
+ check(!view().creator.applying && !doc.frame().state->asset_busy, "Losing aim disarms a held Create");
+ const auto aborted_path = directory / "cancelled-avatar.dsculpt";
+ std::future<void> aborted;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::CreateHumanoid);
+   click(fit_apply_tile); hold.wait_for_worker();
+   auto &lost = input.f.hands[1].tracked;
+   lost.valid = lost.aimValid = false; lost.trigger = 1; input.send(); input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->asset_busy,
+         "Losing the tray holder keeps the accepted avatar job running");
+   mount(0);
+   check(view().owner == 0 && view().creator.busy && view().creator.controls == draft &&
+         view().creator.field == 25 && doc.frame().state->can_save_after_asset,
+         "The tracked hand reopens the same avatar worker and color page");
+   aim(.26f, .78f); lost.valid = lost.aimValid = true; input.send();
+   check(!doc.asset_status().cancelling, "A held trigger on the returning controller cannot cancel the avatar job");
+   pressure(0);
+   click(asset_tray_save_tile);
+   aborted = doc.save_async(aborted_path);
+   click(asset_tray_cancel_tile);
+ }
+ check(rejects([&] { aborted.get(); }) && doc.wait_asset() && !std::filesystem::exists(aborted_path) &&
+       view().creator.controls == draft && Scene::load(project).encode() == original.encode(),
+       "Cancel preserves the Creator draft and rejects the dependent project writes");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::CreateHumanoid);
+   click(fit_apply_tile); hold.wait_for_worker();
+   click(close_tab);
+   check(!doc.frame().state->workspace && doc.frame().state->asset_busy, "The retry can finish with the Creator tray closed");
+ }
  check(doc.wait_asset(std::chrono::seconds(55)) && doc.wait_mesh() && doc.frame().state->error.empty(),
-       "Create publishes the real bundled VRoid avatar through the scene worker");
+       "The retry publishes the real bundled VRoid avatar through the scene worker");
+ mount(1);
  const auto accepted = doc.copy_scene();
  const auto instance = view().creator.instance;
- check(instance && accepted.group(instance).humanoid->encode() == draft.encode() &&
+ check(view().owner == 1 && view().page == Page::Creator && view().previous_edit == Edit::CreateHumanoid &&
+       instance && accepted.group(instance).humanoid->encode() == draft.encode() &&
        accepted.active().group == instance && accepted.active().appearance &&
        accepted.active().deformation && accepted.active().deformation->skin &&
        accepted.objects().size() > 2 && accepted.groups().size() == 1,
-       "The result owns its exact controls, rig, and source material data");
+       "The remounted result owns its exact controls, rig, and source materials and names the creation in History");
  check(accepted.object(original.active().id).painted->encode() == original.active().painted->encode(),
        "The existing object's paint remains byte equivalent");
  click(asset_tray_save_tile);
@@ -3018,14 +3073,25 @@ void spatial_creator_tray(const std::filesystem::path &directory) {
  check(!doc.frame().state->dirty && Scene::load(project).encode() == accepted.encode(),
        "Ordered project save retains the complete authored avatar");
  click(fit_apply_tile);
- check(view().page == Page::Avatar && view().avatar.instance == instance &&
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().graph.selected == NodeKey{instance, true} &&
        view().avatar.target == accepted.active().id && view().avatar.can_copy_style,
        "Open Avatar mounts the new instance and its source editors");
+ const auto original_part_page = view().avatar.page;
+ click(projection_page_tile(original_part_page == 0));
+ const auto part_page = view().avatar.page;
+ check(part_page != original_part_page, "The avatar has another page of parts");
  click(avatar_copy_tile);
  check(view().page == Page::Creator && view().creator.controls.encode() == draft.encode() &&
        view().creator.name == "Humanoid copy", "Copy style stages a new draft using the exact creator parameters");
+ click(close_tab); mount(0);
+ check(view().page == Page::Creator && view().creator.controls == draft &&
+       view().creator.name == "Humanoid copy" && view().creator.back == Page::Avatar,
+       "A remounted copy retains its name, exact style and avatar return action");
  click(asset_tray_back_tile);
- check(view().page == Page::Avatar && view().avatar.instance == instance &&
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.page == part_page,
+       "Cancel returns to the original avatar's parts page");
+ click(close_tab); mount(1);
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.page == part_page &&
        doc.undo() && doc.copy_scene().encode() == original.encode() &&
        doc.redo() && doc.copy_scene().encode() == accepted.encode(),
        "A discarded copy leaves the exact single creation edit undoable and redoable");
@@ -6971,6 +7037,17 @@ size_t wrap_clean_skin_weights(Scene &scene, uint64_t object, WeightLimits limit
                               const std::function<bool()> &cancelled) {
  pause_authoring_worker(AuthoringWork::CleanSkin);
  return real_clean_skin_weights(scene, object, limits, locks, cancelled);
+}
+uint64_t real_append_humanoid(Scene &, const HumanoidControls &, std::string, CanvasTransform, uint32_t,
+                              const std::function<bool()> &)
+    asm("__real__ZN4dome15append_humanoidERNS_5SceneERKNS_16HumanoidControlsENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEN2ob9TransformEjRKSt8functionIFbvEE");
+uint64_t wrap_append_humanoid(Scene &, const HumanoidControls &, std::string, CanvasTransform, uint32_t,
+                              const std::function<bool()> &)
+    asm("__wrap__ZN4dome15append_humanoidERNS_5SceneERKNS_16HumanoidControlsENSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEN2ob9TransformEjRKSt8functionIFbvEE");
+uint64_t wrap_append_humanoid(Scene &scene, const HumanoidControls &controls, std::string name,
+                              CanvasTransform pose, uint32_t resolution, const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::CreateHumanoid);
+ return real_append_humanoid(scene, controls, std::move(name), pose, resolution, cancelled);
 }
 int main(int argc,char **argv)try{
  if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}

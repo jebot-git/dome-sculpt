@@ -64,7 +64,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
                         material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
-    cancel_frame = 40 if rig_fit_tray else 34 if skin_cleanup else 23 if selection_inspect else None
+    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray else 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
@@ -1187,6 +1187,13 @@ for eye in ('0', '1'):
         edge = (.348, .767, .365, .826)
         white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (47, 50)]
         assert white[1] > white[0] + 10, ('Detail outlines the held Apply in each eye', eye, white)
+    if creator_tray:
+        edge = (.348, .899, .365, .951)
+        white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (31, 37)]
+        assert white[1] > white[0] + 10, ('Creator outlines the held Create in each eye', eye, white)
+        images = state['workspace_images']
+        assert images['43'][eye]['backing_pixels'] == images['72'][eye]['backing_pixels'] == 0
+        assert all(images[str(frame)][eye]['backing_pixels'] > 5000 for frame in (62, 76, 81))
     if nodes:
         transformed, earlier, restored = (state['history_body'][str(frame)][eye] for frame in (48, 55, 59))
         assert all(image['pixels'] > 500 for image in (transformed, earlier, restored)), state['history_body']

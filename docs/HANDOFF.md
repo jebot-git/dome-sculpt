@@ -25,6 +25,17 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The mounted Creator restores its draft on either controller and rolls back
+unfinished slider changes. Create confirms on release. The other hand can
+cancel or save the same worker's result, even if the worker finishes with
+the tray closed. Open Avatar focuses the new group in Nodes. Copy Style
+can close and remount while keeping its settings and its return to the
+original avatar's parts page. This GPU Release passed 139 selected Arc A770
+tests, including 53 hardware-rendered synthetic OpenXR cases. Both Intel
+GPUs saved byte-identical avatar projects. All 30 focused native checks
+passed with and without scoped host sanitizers.
+[Creator handoff evidence](validation/spatial-creator-handoff-20261210.json)
+
 Procedural Detail can reopen on either controller with its staged settings
 or the same worker's Cancel and Save when ready controls. Losing tracking
 during a parameter edit discards the unconfirmed value and keeps the prior

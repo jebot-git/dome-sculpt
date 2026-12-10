@@ -30,6 +30,8 @@ void Document::queue_create_avatar_locked(HumanoidControls controls, std::string
     throw std::invalid_argument("Choose a VRoid base model");
   if (name.empty() || name.size() > 128 || name.find('\0') != std::string::npos || !text::valid_utf8(name))
     throw std::invalid_argument("Humanoid name must contain 1 to 128 UTF-8 bytes");
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::CreateHumanoid;
   queue_scene_operation_locked("Create humanoid",
       [controls = std::move(controls), name = std::move(name), retain](Scene &scene, const auto &cancelled) {
         if (!retain) scene = Scene{};

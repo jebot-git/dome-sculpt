@@ -912,6 +912,7 @@ void SpatialPalette::raster(const EditorState &s) {
       tile(projection_page_tile(false), "Previous", hovered(creator_previous_hit), !tray.page);
       tile(projection_page_tile(true), "Next", hovered(creator_next_hit), tray.page + 1 == creator_pages);
       tile(fit_apply_tile, "Create", hovered(creator_apply_hit), !tray.available);
+      if (tray.applying && view.hover[tray.applying->pointer] == creator_apply_hit) tile_outline(fit_apply_tile);
       const auto &error = tray.error.empty() ? s.error : tray.error;
       const std::weak_ptr<const AssetWork> empty_job;
       const bool ran_job = tray.work.owner_before(empty_job) || empty_job.owner_before(tray.work);
@@ -2437,7 +2438,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":creator:" + tray.name + ":" + tray.controls.baseline + ":" +
           std::to_string(tray.preset ? int(*tray.preset) : -1) + ":" + std::to_string(tray.field) + ":" +
           std::to_string(tray.page) + ":" + std::to_string(humanoid_fields[tray.field].value(tray.controls)) + ":" +
-          std::to_string(tray.press ? tray.press->hit : -1) + ":" + std::to_string(tray.instance) + ":" +
+          std::to_string(tray.press ? tray.press->hit : -1) + ":" + std::to_string(bool(tray.applying)) + ":" +
+          std::to_string(tray.instance) + ":" +
           std::to_string(tray.available) + std::to_string(tray.busy) + std::to_string(tray.can_save) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset) + ":" + tray.error + ":" + s.error + ":" + s.message;

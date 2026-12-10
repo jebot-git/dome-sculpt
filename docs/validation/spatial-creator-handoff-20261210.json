@@ -1,0 +1,102 @@
+{
+  "date": "2026-12-10",
+  "baseline": "dfb844fb60fe4ed7bb257b53e4b394af3f8de52f",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "647eea7c58a76e939d6bf5ae01985b663a4a920611a27af0a56cb3014fcc178a",
+  "synthetic_runtime_sha256": "7a4c36d8f4824702a673b26ce8201ff9960c063ed798a9637917498e12737be5",
+  "native_helper_sha256": "c681f64b331eee9c8799ab2b75a3f7da46abb63d09791a2e60a4efbca7e4bc66",
+  "arc_a770_gpu_release": {
+    "passed": 139,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 53,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-creator-tray-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": 30,
+    "scope": "Real worker for the bundled avatar. Check same-button release, unfinished slider rollback, tracking-loss remount, same-job cancellation and ordered Save, publication with the tray closed, group focus in Nodes, same-avatar return after Copy Style, paint preservation and exact undo and redo."
+  },
+  "scoped_host_sanitizers": {
+    "passed": 30,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-assets.cpp"
+    ],
+    "executable_sha256": "253f3a445c35faf3e69db8dbb8a226d5a3886c0c5d4d6892724038cf83cf8273",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_creator_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_creation_pixels": 59885,
+          "closed_copy_pixels": 0,
+          "remounted_copy_pixels": 28609,
+          "returned_avatar_pixels": 32318
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_creation_pixels": 43608,
+          "closed_copy_pixels": 0,
+          "remounted_copy_pixels": 35008,
+          "returned_avatar_pixels": 42515
+        }
+      },
+      "unconfirmed_project_sha256": "4199df04333d07153e9df2d2b202fad17875fd876abe42c71a742b3800a8b483",
+      "saved_sha256": "cf6fe7436597d22df3a209618603a095a9a28f70f5b0f9394a62891b558ab82c"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_creation_pixels": 59885,
+          "closed_copy_pixels": 0,
+          "remounted_copy_pixels": 28609,
+          "returned_avatar_pixels": 32318
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "closed_tray_pixels": 0,
+          "remounted_creation_pixels": 43608,
+          "closed_copy_pixels": 0,
+          "remounted_copy_pixels": 35008,
+          "returned_avatar_pixels": 42515
+        }
+      },
+      "unconfirmed_project_sha256": "4199df04333d07153e9df2d2b202fad17875fd876abe42c71a742b3800a8b483",
+      "saved_sha256": "cf6fe7436597d22df3a209618603a095a9a28f70f5b0f9394a62891b558ab82c"
+    },
+    "scope": "Both eyes render the held Create button and the remounted creation and Copy Style trays. A replay ending before release preserves the entire source. Both GPUs write the same skinned project with the accepted avatar and original paint."
+  },
+  "physical_headset": "Pending"
+}

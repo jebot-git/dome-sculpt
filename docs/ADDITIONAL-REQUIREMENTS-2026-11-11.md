@@ -141,6 +141,16 @@ remains staged. Hold Apply and release away. Repeat over Apply, then close
 and remount during the worker. Check Cancel and Save when ready, and reopen
 the saved fit from disk. For an existing rig, start from a joint branch and
 return to that branch from the result.
+Open **Creator** from Functions and stage a custom name and slider value.
+Start changing a slider again, then interrupt the holder's grip tracking.
+Remount on the other hand and check the last confirmed value. Hold
+**Create**, check its outline and release away. Repeat and release on
+**Create**, then close and remount while avatar generation is in progress.
+Choose **Save when ready** and reopen the saved project. Use **Open Avatar**
+to reveal its group in Nodes. Browse to a later page of avatar parts, open
+**Copy style**, close it and reopen on the other hand. Check the copied
+settings, then choose **Cancel** to return to the same avatar parts page.
+Use History to undo and redo the creation.
 From **Rig joints**, open **Pose rotation** and stage a change. Check that the
 title, axis values and confirmation controls are readable at normal reach on
 both hands. Hold **Apply**, check its outline and release away from it. The

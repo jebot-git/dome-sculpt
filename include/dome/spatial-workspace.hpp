@@ -29,7 +29,8 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
                   CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
-                  BakeSurface, ClearBake, BindSkin, TransferSkin, FitHumanoidRig, FitExistingRig, RestoreOriginalRig };
+                  BakeSurface, ClearBake, BindSkin, TransferSkin, FitHumanoidRig, FitExistingRig, RestoreOriginalRig,
+                  CreateHumanoid };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -627,8 +628,21 @@ struct CreatorTray {
   uint64_t instance = 0;
   bool available = false, busy = false, can_save = false;
   std::optional<CreatorPress> press;
+  struct ApplyPress {
+    std::array<uint64_t, 4> source;
+    uint64_t object;
+    size_t pointer;
+    HumanoidControls controls;
+    std::string name;
+  };
+  std::optional<ApplyPress> applying;
   std::optional<std::array<uint64_t, 4>> result_source;
   std::weak_ptr<const AssetWork> work;
+};
+
+struct AvatarLocation {
+  uint64_t instance, target;
+  size_t page;
 };
 
 enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Show, Unlock, Ungroup, Count };
@@ -795,6 +809,8 @@ struct TrayLocation {
   std::optional<SkinLocation> skin;
   std::optional<RigFitLocation> fit;
   std::optional<ProceduralLocation> procedural;
+  std::optional<CreatorTray> creator;
+  std::optional<AvatarLocation> avatar;
 };
 
 struct Resume {
@@ -1322,6 +1338,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::FitHumanoidRig: return "Fit humanoid rig";
   case Edit::FitExistingRig: return "Fit existing rig";
   case Edit::RestoreOriginalRig: return "Restore original rig";
+  case Edit::CreateHumanoid: return "Create humanoid";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

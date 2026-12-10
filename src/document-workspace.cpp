@@ -85,7 +85,7 @@ spatial_workspace::Page browsing_page(const spatial_workspace::View &view) {
   case Page::NodeActions: case Page::AddSculpt: case Page::Avatar: return Page::Nodes;
   case Page::Expressions: return view.expressions.back == Page::Shapes ? Page::Shapes : Page::Nodes;
   case Page::Files: case Page::Recovery: return view.files.back == Page::Avatar ? Page::Nodes : view.files.back;
-  case Page::Creator: return Page::Functions;
+  case Page::Creator: return view.creator.back == Page::Avatar ? Page::Nodes : Page::Functions;
   case Page::Remesh: return view.remesh.back;
   case Page::Bake: return view.bake.back;
   case Page::Skin: return view.skin.back;
@@ -1939,12 +1939,33 @@ void Document::update_spatial_creator_locked() {
   tray.available = view.draft.kind == Draft::None && !import_view_ &&
       command_enabled_locked(SpatialCommand::CreateFemale);
   if (view.page != Page::Creator) return;
-  const auto work = tray.work.lock();
-  tray.busy = state_.asset_busy && work && work == asset_work_.load();
-  tray.can_save = command_enabled_locked(SpatialCommand::Save);
   const auto source = spatial_workspace_source_locked();
+  const auto work = tray.work.lock();
+  tray.busy = state_.asset_busy && work && work == asset_work_.load() && tray.source == source;
+  tray.can_save = command_enabled_locked(SpatialCommand::Save);
   if (tray.instance && !tray.result_source) tray.result_source = source;
   if (source != tray.result_source.value_or(tray.source)) close_spatial_workspace_locked();
+}
+
+void Document::finish_spatial_creator_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {
+  using namespace spatial_workspace;
+  if (work->scene_edit != Edit::CreateHumanoid) return;
+  auto &view = state_.workspace;
+  auto &location = state_.workspace_location;
+  const bool mounted = view && view->page == Page::Creator && view->creator.work.lock() == work;
+  const bool parked = location && location->creator && location->generation == state_.generation &&
+      location->active_object == previous && location->creator->source[3] == state_.edit_authority &&
+      location->creator->work.lock() == work;
+  if (!mounted && !parked) return;
+  const auto &active = scene_.active();
+  const auto instance = spatial_avatar_instance_locked(active);
+  if (mounted) view->creator.instance = instance;
+  if (parked && instance) {
+    location->content = content_;
+    location->active_object = active.id;
+    location->creator->instance = instance;
+    location->creator->work.reset();
+  }
 }
 
 void Document::update_spatial_expressions_locked() {
@@ -2129,7 +2150,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
     .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt,
-    .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt
+    .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt, .creator = std::nullopt, .avatar = std::nullopt
   };
   if (view.page == Page::Remesh && view.remesh.busy) {
     location.remesh = view.remesh;
@@ -2166,6 +2187,15 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     location.procedural = ProceduralLocation{tray.source, tray.back, tray.options,
         tray.busy ? tray.work : std::weak_ptr<const AssetWork>{}, std::nullopt};
   }
+  if (view.page == Page::Creator && view.creator.result_source.value_or(view.creator.source) == spatial_workspace_source_locked()) {
+    auto &tray = location.creator.emplace(view.creator);
+    if (tray.press && tray.press->hit == creator_slider_hit)
+      humanoid_fields[tray.press->field].value(tray.controls) = tray.press->before;
+    tray.press.reset();
+    tray.applying.reset();
+  }
+  if ((view.page == Page::Avatar || (location.creator && view.creator.back == Page::Avatar)) && view.avatar.instance)
+    location.avatar = AvatarLocation{view.avatar.instance, view.avatar.target, view.avatar.page};
   return location;
 }
 
@@ -2253,6 +2283,23 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       view.procedural.options = procedural->options;
       view.procedural.work = procedural->work;
     }
+  }
+  if (auto &creator = location->creator; creator && location->active_object == scene_.active().id &&
+      location->content == content_ && creator->source[3] == state_.edit_authority) {
+    const auto source = spatial_workspace_source_locked();
+    if ((!creator->instance && creator->source == source) ||
+        (creator->instance && creator->instance == spatial_avatar_instance_locked(scene_.active()))) {
+      view.page = Page::Creator;
+      view.creator = std::move(*creator);
+      if (view.creator.instance) view.creator.result_source = source;
+    }
+  }
+  if (location->avatar && location->content == content_ && (view.page == Page::Creator || !location->creator)) {
+    const auto &avatar = *location->avatar;
+    view.avatar.instance = avatar.instance;
+    view.avatar.target = avatar.target;
+    view.avatar.page = avatar.page;
+    if (view.page != Page::Creator) view.page = Page::Avatar;
   }
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
@@ -2449,6 +2496,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return asset && tray.work.lock() == asset && tray.source == spatial_workspace_source_locked() &&
         tray.object == scene_.active().id;
   };
+  const auto owns_creator = [&](const CreatorTray &tray) {
+    return asset && tray.work.lock() == asset && tray.source == spatial_workspace_source_locked();
+  };
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
@@ -2457,6 +2507,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::Skin && owns_skin(view->skin)) ||
          (view->page == Page::RigFit && (owns_fit(view->fit) || rig_fit_source_matches_locked())) ||
          (view->page == Page::Procedural && owns_procedural(view->procedural)) ||
+         (view->page == Page::Creator && owns_creator(view->creator)) ||
          spatial_workspace_ready_locked());
     cancel_mounted_topology_gesture_locked();
     if (resumable) dismiss_spatial_workspace_locked();
@@ -2512,7 +2563,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Procedural && owns_procedural(view->procedural)) ||
        (view->page == Page::Functions && view->cut_committing && pending_cut) ||
        (view->functions_work && (uv_work || pending_weights || pending_topology)) ||
-       (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Creator && owns_creator(view->creator)) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
        (view->page == Page::AddSculpt && !view->sculpt_creation.work.expired() &&
@@ -2558,8 +2609,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_procedural = asset && location && location->procedural && location->draft == draft &&
         location->active_object == scene_.active().id && location->procedural->source == spatial_workspace_source_locked() &&
         location->procedural->work.lock() == asset;
+    const bool reopen_creator = location && location->creator && location->draft == draft &&
+        location->active_object == scene_.active().id && owns_creator(*location->creator);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
-        !reopen_fit && !reopen_procedural && !spatial_workspace_ready_locked())
+        !reopen_fit && !reopen_procedural && !reopen_creator && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
@@ -3165,12 +3218,38 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->selection_tray.press = SelectionPress{spatial_workspace_source_locked(),
         {state_.selection_hover[pointer], false}, pointer, std::nullopt, graph_selection || toggle_selection(), view->page};
   }
+  else if (view->creator.applying) {
+    auto &tray = view->creator;
+    const auto &staged = *tray.applying;
+    const auto &hand = frame.hands[staged.pointer];
+    if (!tracked_aim(staged.pointer) || !std::isfinite(hand.tracked.trigger) || hand.joystick ||
+        view->page != Page::Creator || !tray.available || tray.instance ||
+        staged.source != spatial_workspace_source_locked() || staged.object != scene_.active().id ||
+        staged.controls != tray.controls || staged.name != tray.name) tray.applying.reset();
+    else if (hand.tracked.trigger <= .25f) {
+      auto press = std::move(*tray.applying);
+      tray.applying.reset();
+      if (view->hover[press.pointer] == creator_apply_hit) {
+        const auto work = std::make_shared<AssetWork>();
+        tray.work = work;
+        tray.error.clear();
+        try {
+          queue_create_avatar_locked(std::move(press.controls), std::move(press.name), true,
+              {press.source[0], press.source[1], press.object, press.source[3]}, work);
+        } catch (const std::exception &error) {
+          auto &failed = state_.workspace->creator;
+          failed.work.reset();
+          failed.error = error.what();
+        }
+      }
+    }
+  }
   else if (view->creator.press) {
     auto &tray = view->creator;
     const auto press = *tray.press;
     const auto &pointer = frame.hands[press.pointer];
     const auto &target = targets[press.pointer];
-    const bool tracked = tracked_controller(pointer) && pointer.tracked.aimValid;
+    const bool tracked = tracked_aim(press.pointer) && std::isfinite(pointer.tracked.trigger);
     const bool released = pointer.tracked.trigger <= .25f;
     if (press.hit == creator_slider_hit) {
       if (tracked && target && creator_slider_tile.contains(target->u, target->v)) {
@@ -3792,22 +3871,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         tray = {};
       } else if (action == creator_save_hit && tray.instance) command = SpatialCommand::Save;
       else if (action == creator_apply_hit && tray.instance) {
+        focus_spatial_graph_node_locked({tray.instance, true});
         view->avatar = {};
         view->avatar.instance = tray.instance;
         view->page = Page::Avatar;
         tray = {};
       } else if (action == creator_apply_hit && tray.available) {
-        const auto work = std::make_shared<AssetWork>();
-        tray.work = work;
-        tray.error.clear();
-        try {
-          queue_create_avatar_locked(tray.controls, tray.name, true,
-              {state_.generation, state_.revision, scene_.active().id, state_.edit_authority}, work);
-        } catch (const std::exception &error) {
-          auto &failed = state_.workspace->creator;
-          failed.work.reset();
-          failed.error = error.what();
-        }
+        tray.applying = CreatorTray::ApplyPress{tray.source, scene_.active().id, pointer_owner, tray.controls, tray.name};
       } else if (action == creator_previous_hit || action == creator_next_hit) {
         if (action == creator_previous_hit) --tray.page;
         else ++tray.page;

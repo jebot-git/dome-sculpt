@@ -17,6 +17,7 @@ struct HumanoidControls {
   std::array<float, 4> skin_color{1, 1, 1, 1};
   std::array<float, 4> iris_color{1, 1, 1, 1};
   std::array<float, 4> hair_color{1, 1, 1, 1};
+  bool operator==(const HumanoidControls &) const = default;
   void validate() const;
   nlohmann::json encode() const;
   static HumanoidControls decode(const nlohmann::json &);
