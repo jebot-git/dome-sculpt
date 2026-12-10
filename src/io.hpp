@@ -6,8 +6,10 @@
 #include <filesystem>
 #include <fcntl.h>
 #include <functional>
+#include <optional>
 #include <span>
 #include <stdexcept>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
 namespace dome {
@@ -18,11 +20,14 @@ struct AtomicWriteOptions {
   std::function<void()> before_commit;
   // An open directory handle selects atomic creation of a new filename.
   int create_in_directory = -1;
+  // Optionally observe the actual written inode after a durable commit.
+  std::optional<struct stat> *committed_file = nullptr;
 };
 namespace detail {
 template<class Produce>
 void atomic_write_generated(const std::filesystem::path &path,
                             const AtomicWriteOptions &options,Produce produce) {
+  if (options.committed_file) options.committed_file->reset();
   auto check=[&]{if(options.cancelled && options.cancelled())
     throw std::runtime_error("Output cancelled");};
   check();
@@ -30,10 +35,11 @@ void atomic_write_generated(const std::filesystem::path &path,
   // commit. In particular, parent_path() may allocate after a successful rename.
   auto parent = path.parent_path();
   if (parent.empty()) parent = ".";
-  struct Directory {
+  struct Descriptor {
     int value = -1;
-    ~Directory() { if (value >= 0) close(value); }
+    ~Descriptor() { if (value >= 0) close(value); }
   } directory;
+  Descriptor written;
   const bool create = options.create_in_directory >= 0;
   const auto filename = create ? path.filename() : std::filesystem::path{};
   if (create) {
@@ -63,6 +69,7 @@ void atomic_write_generated(const std::filesystem::path &path,
     check();
     if (fsync(fd))
       throw std::runtime_error("Cannot sync output file");
+    if (options.committed_file) written.value = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     if (close(fd)) {
       fd = -1;
       throw std::runtime_error("Cannot close output file");
@@ -84,6 +91,10 @@ void atomic_write_generated(const std::filesystem::path &path,
     directory.value = -1;
     if (synced || closed)
       throw std::runtime_error("Cannot sync output directory");
+    if (written.value >= 0) {
+      struct stat metadata{};
+      if (!fstat(written.value, &metadata)) options.committed_file->emplace(metadata);
+    }
   } catch (...) {
     if (fd >= 0)
       close(fd);

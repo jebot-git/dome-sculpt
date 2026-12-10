@@ -25,14 +25,21 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate selects a completed untitled recovery
-Save directly in **History → Projects**. All 93 tray and node checks passed
-on Arc A770, including 46 hardware-rendered synthetic OpenXR cases. Both
-Arc A770 and UHD 770 completed the stereo replay through Save, Open, a
-second node move and Save to the same archive. The native test also covers
-selection past the first page, cancelled Open and a missing recovery file.
+The latest oneAPI Release candidate keeps a Projects row selected and ready
+to review after **Save current** rewrites the selected project. The tray uses
+the committed file's identity and still rejects a replacement made after
+review. All 96 tray, node and persistence checks passed on Arc A770,
+including 46 hardware-rendered synthetic OpenXR cases. Arc A770 and UHD 770
+replayed Save current → Open → a further node move → Save and produced
+byte-identical native archives.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-history-recovery-project-20261210.json)
+[Current Release evidence](validation/spatial-save-review-20261210.json)
+
+The preceding Release candidate added direct selection of an untitled
+recovery copy in **History → Projects**. It passed 93 tray and node checks
+on Arc A770, including 46 hardware-rendered synthetic OpenXR cases. The native
+test covers selection past the first page, cancelled Open and a missing file.
+[Untitled project release evidence](validation/spatial-history-recovery-project-20261210.json)
 
 The preceding Release candidate added direct **Projects** access from
 History and return to the same timeline on Back. It passed 93 tray and node
@@ -155,6 +162,12 @@ that copy on its page. Open uses the normal review and confirmation. If
 the saved copy has been removed, the browser reports it and leaves the
 other files unselected.
 [Untitled project reopen evidence](validation/spatial-history-recovery-project-20261210.json)
+
+When **Save current** rewrites a file in the open Projects listing, the tray
+keeps its selection and updates that file's identity from the completed
+write. Review and Open use the new file without a folder refresh. A file
+replaced outside Dome Sculpt after review still requires a fresh review.
+[Save current and Open evidence](validation/spatial-save-review-20261210.json)
 
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.

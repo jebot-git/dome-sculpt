@@ -1026,6 +1026,7 @@ private:
     std::optional<SceneDirectoryIdentity> new_project_directory{};
     std::optional<SceneDirectoryIdentity> named_export_directory{};
     std::string preferred_project{};
+    uint64_t saved_project_request = 0;
   };
   // One running job plus the bounded eight-entry ordered file queue.
   // Protected by model_mutex_; explicit Cancel owns the phase transition.
@@ -1145,6 +1146,8 @@ private:
   void open_spatial_project_locked(const spatial_workspace::FilePress &);
   void edit_spatial_output_name_locked(int key);
   void write_spatial_named_file_locked(const spatial_workspace::FilePress &);
+  void update_spatial_saved_project_locked(uint64_t request, const SceneDirectoryIdentity &,
+                                           const std::string &filename, const SceneFileIdentity &);
   void update_spatial_recovery_locked();
   uint64_t spatial_avatar_instance_locked(const SculptObject &) const;
   void update_spatial_avatar_locked();

@@ -673,11 +673,36 @@ void mounted_new_project(const std::filesystem::path &directory) {
   hand.click(asset_tray_cancel_tile);
   check(state()->project_path.empty() && state()->recovery_save_path == sphere_path,
         "Cancelling Open leaves the current project untitled and its recovery copy selected");
+  hand.click(files_back_tile);
+  doc.object_properties(doc.copy_scene().active().id, "Updated sphere", true, false, {}, {});
+  const auto updated = doc.copy_scene().encode();
+  hand.click(history_projects_tile);
+  wait([&] { return state()->workspace->page == Page::Files && !files().scanning; });
+  check(files().selection == sphere_path.filename().string() && files().can_save_before_open && !files().can_review_open,
+        "A dirty edit keeps the recovery row selected and requires Save before Open");
+  hand.click(asset_tray_control_tile(2));
+  wait([&] { return !state()->dirty; });
+  const auto listing = state()->importing;
+  check(files().can_review_open && files().selection == sphere_path.filename().string() &&
+        listing->entries.at(listing->selected).project == scene_file_identity(sphere_path) &&
+        Scene::load(sphere_path).encode() == updated,
+        "Save current keeps the selected recovery row and verifies the new file without a rescan");
+  hand.click(fit_apply_tile);
+  std::filesystem::rename(sphere_path, parked);
+  Scene{}.save(sphere_path);
+  hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && files().error.find("Refresh") != std::string::npos &&
+        state()->project_path.empty() && doc.copy_scene().encode() == updated,
+        "Replacing the newly saved file after review leaves the untitled scene intact");
+  hand.click(files_back_tile);
+  std::filesystem::rename(parked, sphere_path);
+  hand.click(history_projects_tile);
+  wait([&] { return state()->workspace->page == Page::Files && !files().scanning; });
   hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
   check(doc.wait_asset() && doc.wait_mesh() && state()->workspace->page == Page::Nodes &&
         state()->project_path == sphere_path && state()->recovery_save_path.empty() &&
-        doc.copy_scene().encode() == reference.copy_scene().encode(),
-        "Confirmed Open adopts the exact recovery copy in fresh Nodes");
+        doc.copy_scene().encode() == updated,
+        "Confirmed Open reads the newly saved edit directly into fresh Nodes");
 
   hand.send();
   hand.click(tab(size_t(Page::Functions)));

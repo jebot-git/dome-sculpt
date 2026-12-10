@@ -5012,6 +5012,12 @@ identity checks. If the file is absent, the browser reports it and leaves
 the other files unselected.
 [Untitled project reopen evidence](validation/spatial-history-recovery-project-20261210.json)
 
+**Save current** keeps the Projects listing and updates the saved file's
+identity when the active browser still matches the save request. Open
+reviews that committed file through the normal confirmation and rejects
+subsequent replacements on disk.
+[Save current and Open evidence](validation/spatial-save-review-20261210.json)
+
 The layer, shape-key, joint and material graphs expose the same guarded
 document commands. History restores the appropriate active card and page in
 the current graph. When editing the active mesh, history that changes it

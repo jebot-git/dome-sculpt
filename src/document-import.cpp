@@ -77,6 +77,28 @@ void Document::import_listing_error(const FileJob &job,const std::exception &err
   auto view=std::make_shared<ImportView>(*import_view_);view->busy=false;view->error=text::utf8_prefix(error.what(),512);
   Transaction transaction(*this);import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }
+void Document::update_spatial_saved_project_locked(uint64_t request, const SceneDirectoryIdentity &directory,
+                                                  const std::string &filename, const SceneFileIdentity &file) {
+  using namespace spatial_workspace;
+  if (!state_.workspace || state_.workspace->page != Page::Files || state_.workspace->files.mode != FileMode::Projects ||
+      !owns_spatial_import_locked(*state_.workspace) || import_view_->request != request ||
+      import_view_->directory_identity != directory) return;
+  const auto &browser = *import_view_;
+  const auto entry = std::ranges::find(browser.entries, filename, &ImportEntry::name);
+  if (entry == browser.entries.end() || !entry->project || *entry->project == file) return;
+  const auto index = size_t(entry - browser.entries.begin());
+  std::shared_ptr<ImportView> next;
+  try { next = std::make_shared<ImportView>(browser); }
+  catch (const std::bad_alloc &) { return; }
+  next->entries[index].project = file;
+  if (browser.selected == index) {
+    auto &tray = state_.workspace->files;
+    tray.open_review.reset();
+    if (tray.press && (tray.press->hit == files_apply_hit || tray.press->hit == files_confirm_open_hit))
+      tray.press.reset();
+  }
+  import_view_ = std::move(next);
+}
 bool Document::import_command_enabled_locked(SpatialCommand c) const {
   if(stopping_.load())return false;
   if(c==SpatialCommand::ImportCancel)return bool(import_view_);

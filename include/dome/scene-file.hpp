@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "scene.hpp"
+#include <optional>
 namespace dome {
 enum class SceneFileKind { Project, AuthoringPackage };
 struct LoadedSceneFile {
@@ -19,6 +20,7 @@ struct SceneDirectoryIdentity {
 // Metadata probed on the file worker, without reading the scene.
 SceneFileIdentity scene_file_identity(const std::filesystem::path &);
 SceneDirectoryIdentity scene_directory_identity(const std::filesystem::path &);
+std::optional<SceneFileIdentity> save_scene_file_with_identity(const Scene &, const std::filesystem::path &);
 void save_new_scene_file(const Scene &, const std::filesystem::path &, SceneDirectoryIdentity);
 // Worker-only bounded project loading. Authenticated interchange containers
 // restore their exact native Scene, rather than becoming another raw source.

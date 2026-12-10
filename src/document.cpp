@@ -3157,6 +3157,9 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
   FileJob job{scene_.snapshot(),path,state_.revision,state_.generation,content_,export_mesh};
   job.recovery_source=recovery_source_;job.create_parent=create_parent;job.export_format=format;job.object=scene_.active().id;
   if(export_mesh)return queue_export_locked(std::move(job));
+  if (const auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Files &&
+      view->files.mode == spatial_workspace::FileMode::Projects && owns_spatial_import_locked(*view))
+    job.saved_project_request = view->files.request;
   std::lock_guard lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   files_.push_back(std::move(job)); // No throwing preparation after handoff.
@@ -5317,7 +5320,9 @@ void Document::file_loop() {
         std::filesystem::create_directories(job->path.parent_path());
         std::filesystem::permissions(job->path.parent_path(), std::filesystem::perms::owner_all);
       }
-      std::string export_diagnostics;
+      std::string export_diagnostics, saved_project_name;
+      std::optional<SceneDirectoryIdentity> saved_project_directory;
+      std::optional<SceneFileIdentity> saved_project_file;
       if (job->export_mesh) {
         // Accepted snapshots drain on close and survive document replacement.
         // Only the explicit Cancel command changes this per-export token.
@@ -5405,6 +5410,13 @@ void Document::file_loop() {
         if (folder) folder->verify();
       } else if (job->new_project_directory)
         save_new_scene_file(job->scene,job->path,*job->new_project_directory);
+      else if (job->saved_project_request) {
+        const auto parent = job->path.has_parent_path() ? job->path.parent_path() : std::filesystem::path{"."};
+        saved_project_name = job->path.filename().string();
+        saved_project_file = save_scene_file_with_identity(job->scene, job->path);
+        try { saved_project_directory = scene_directory_identity(std::filesystem::canonical(parent)); }
+        catch (const std::runtime_error &) { /* The saved file can still be found by refreshing the folder. */ }
+      }
       else
         job->scene.save(job->path);
       std::lock_guard lock(model_mutex_);
@@ -5429,6 +5441,9 @@ void Document::file_loop() {
             if(recovery_&&recovery_source_.source_path!=path_){recovery_source_.source_path=path_;recovery_content_=0;source_changed=true;}
           } else if (path_.empty() && job->create_parent) state_.recovery_save_path = job->path;
         }
+        if (saved_project_directory && saved_project_file)
+          update_spatial_saved_project_locked(job->saved_project_request, *saved_project_directory,
+                                              saved_project_name, *saved_project_file);
         state_.error.clear();state_.message=std::string(job->export_mesh?"Exported ":"Saved ")+job->path.string()+export_diagnostics;
         publish_locked(false,false);transaction.commit(false);
         if (finished_named_save) {

@@ -58,12 +58,18 @@ int main(int argc, char **argv) try {
   size_t baseline = 0, at_commit = 0;
   bool claimed = false;
   dome::AtomicWriteOptions options;
+  std::optional<struct stat> committed;
+  options.committed_file = &committed;
   options.before_commit = [&] { claimed = true; at_commit = fault::calls; };
   {
     fault::Guard guard(SIZE_MAX);
     dome::atomic_write(path, payload, options);
     baseline = fault::calls;
   }
+  struct stat published{};
+  check(!stat(path.c_str(), &published) && committed && committed->st_ino == published.st_ino &&
+        committed->st_dev == published.st_dev && uint64_t(committed->st_size) == payload.size(),
+        "Writer metadata identifies the actual durable output");
   std::cout << "BASELINE_ALLOCATIONS " << baseline << " COMMIT_BOUNDARY " << at_commit
             << " POST_BOUNDARY " << baseline - at_commit << std::endl;
   bool succeeded = false;
@@ -81,7 +87,7 @@ int main(int argc, char **argv) try {
         std::cerr << "FAILED_PREFIX " << prefix << " PUBLISHED_NEW_OUTPUT claimed=" << claimed << std::endl;
         return 1;
       }
-      check(read(path) == prior, "Persistent allocation denial preserves the exact old file");
+      check(read(path) == prior && !committed, "Allocation denial keeps the old file and publishes no new identity");
     } else {
       check(read(path) == payload && claimed, "Successful retry publishes the complete durable output");
       succeeded = true;
@@ -97,7 +103,7 @@ int main(int argc, char **argv) try {
     bool cancelled = false;
     try { dome::atomic_write(path, payload, options); }
     catch (const std::runtime_error &e) { cancelled = std::string_view(e.what()).find("cancelled") != std::string_view::npos; }
-    check(cancelled && !claimed && read(path) == prior,
+    check(cancelled && !claimed && !committed && read(path) == prior,
           "Cancellation during write or immediately before claim preserves old output");
   }
   options.cancelled = {};
@@ -106,7 +112,7 @@ int main(int argc, char **argv) try {
   bool callback_failed = false;
   try { dome::atomic_write(path, payload, options); }
   catch (const std::bad_alloc &) { callback_failed = true; }
-  check(callback_failed && read(path) == prior, "Commit callback allocation failure preserves exact old output");
+  check(callback_failed && !committed && read(path) == prior, "Commit callback allocation failure preserves exact old output");
   size_t temporaries = 0;
   for (const auto &p : std::filesystem::directory_iterator(directory))
     if (p.path().filename().string().find(".tmp-") != std::string::npos) ++temporaries;

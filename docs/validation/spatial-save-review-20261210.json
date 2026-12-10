@@ -1,0 +1,61 @@
+{
+  "date": "2026-12-10",
+  "baseline": "5c159c5b57d09da9ae270a6b8d010a70cf3ebb3d",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "411ba361d8310b294f39875b915358eacb82259b11615022316c9c9653f74dd6",
+  "baseline_application_sha256": "8d181a73d8f5a2dfb84852ac39eb51237db085176f7c32e3d299f9268efa3671",
+  "synthetic_runtime_sha256": "e6d2ad0d3854835e10865631320d0f64a8b5f3feb125250376c47e8235c003f6",
+  "native_helper_sha256": "3f196dab991c1f67e16f8fc8db6a1b7ef96ebc4fc90a64d986b86a4046f3dd1c",
+  "arc_a770_gpu_release": {
+    "passed": 96,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 46,
+    "elapsed_seconds": 348.54,
+    "scope": "Registered spatial tray and authoring tests, object selection, controller-mounted texture paint, atomic write allocation, scene file and durable recovery. The software OpenGL rendering reference is outside this run. Both Intel GPUs produced byte-identical native archives."
+  },
+  "native": {
+    "test": "spatial-new-project",
+    "uhd_770_checks_passed": 29,
+    "coverage": "A dirty edit keeps the recovery file selected. Save current updates the listing with the exact identity of the newly committed file. After review, an external replacement is refused and leaves the current scene and project authority unchanged. A fresh review opens the exact updated scene in Nodes.",
+    "baseline_result": "Save current wrote the expected bytes and retained the selected row, but Open rejected the app's own new file as changed because the listing still had its previous identity.",
+    "atomic_write_allocation": {
+      "checks_passed": 21,
+      "coverage": "The observer identifies the durable output. Allocation failures, cancellation and commit callback refusals produce no new identity, preserve the original bytes and leave no temporary files or open descriptors. The commit boundary still has no subsequent C++ allocation."
+    },
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "device": "Intel UHD Graphics 770",
+      "instrumented_sources": ["src/document.cpp", "src/document-import.cpp", "src/scene-file.cpp", "tests/document-recovery.cpp"],
+      "checks_passed": 29,
+      "executable_sha256": "df308d8e368afb365efcfb346f61cc3bc3c26d77d04c7a76ad890a2d88332d98",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-project-tray-openxr",
+    "coverage": "Move a sphere and save an untitled recovery copy from History. Move it again and open Projects. Save current while its recovery file is selected, then review and confirm without rescanning. Move the sphere a third time in the reopened Nodes tray and save to the adopted path. The earlier sibling project stays untouched and shutdown produces the same archive.",
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 260,
+      "stereo_submissions": 222,
+      "balanced_image_cycles": 444,
+      "sphere_translation_x_metres": 0.15,
+      "final_archive_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 260,
+      "stereo_submissions": 222,
+      "balanced_image_cycles": 444,
+      "sphere_translation_x_metres": 0.15,
+      "final_archive_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44"
+    },
+    "baseline_uhd_770": {
+      "sphere_translation_x_metres": 0.1,
+      "failed_assertion": "Open must load the resaved sphere and allow a third move"
+    }
+  },
+  "remaining_validation": "Physical-headset stereo, tracking, legibility, reach and both-hand ergonomics."
+}

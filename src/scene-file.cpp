@@ -148,6 +148,15 @@ void Scene::save(const std::filesystem::path &path) const {
   (void)detail::write_native_scene(*this,path,detail::maximum_native_scene_bytes,false);
 }
 
+std::optional<SceneFileIdentity> save_scene_file_with_identity(const Scene &scene, const std::filesystem::path &path) {
+  std::optional<struct stat> metadata;
+  AtomicWriteOptions options;
+  options.committed_file = &metadata;
+  (void)write_scene(scene, path, detail::maximum_native_scene_bytes, false, options);
+  if (!metadata) return std::nullopt;
+  return identity(*metadata);
+}
+
 SceneFileIdentity scene_file_identity(const std::filesystem::path &path) {
   struct stat metadata{};
   if (::stat(path.c_str(), &metadata)) throw std::runtime_error("Cannot inspect project file");
