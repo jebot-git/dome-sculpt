@@ -151,13 +151,14 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   check(!state()->workspace->cut_placing && state()->cut->settings.offset_mm == placement.offset_mm,
         "Tracking loss clears placement without changing the last accepted preview");
   const auto draft = state()->workspace->draft;
+  const auto original_history = state()->cut->history;
   input.click(tool_slot(5));
   check(!state()->workspace && state()->controls.parameter == VrParameter::CutOffset,
         "Offset opens the shared tracked parameter editor");
   input.aim(state()->panel, .27f, .951f); input.trigger(1); input.trigger(0); input.send();
   check(state()->workspace && state()->workspace->draft == draft && view().topology_return_to_nodes == from_nodes &&
-        state()->cut->settings.offset_mm == placement.offset_mm,
-        "Parameter Cancel returns to the same mounted cut draft");
+        state()->cut->settings.offset_mm == placement.offset_mm && state()->cut->history == original_history,
+        "Parameter Cancel returns to the same mounted cut draft and history");
   input.click(tool_slot(4)); ready(doc);
   check(!state()->cut->settings.cap, "The mounted cap control updates the native preview");
   input.click(tab(size_t(Page::History)));
@@ -165,10 +166,66 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
   check(state()->cut->settings.cap, "Mounted History undoes the cut draft's own edits");
   input.click(history_node(2)); ready(doc);
   check(!state()->cut->settings.cap, "Mounted History redoes the cut draft's own edits");
+  check(state()->cut->history->states == std::vector<std::string_view>{"Initial plane", "Place with hand", "Disable cap"} &&
+        state()->cut->history->current == 2,
+        "Draft cards name the initial plane, tracked placement and cap edit");
+  const auto latest = state()->cut->settings;
+  for (int i = 1; i <= 5; ++i) {
+    auto settings = latest;
+    settings.offset_mm -= i;
+    doc.edit_cut(settings);
+  }
+  doc.edit_cut(latest); ready(doc);
+  check(view().history.pages == 2 && view().history.page == 1 && state()->cut->history->current == 8,
+        "History follows the current plane to its second page after successive edits");
+  input.click(history_page_tile(false));
+  const auto checkpoint_request = state()->cut->request;
+  input.aim(history_card_tile(0)); input.trigger(1);
+  input.aim(history_card_tile(1)); input.trigger(0);
+  check(state()->cut->request == checkpoint_request && state()->cut->history->current == 8,
+        "Releasing over a different card keeps the current plane and preview request");
+  input.aim(history_card_tile(0)); input.trigger(1);
+  input.frame.hands[1].tracked.aimValid = false; input.send();
+  input.frame.hands[1].tracked.aimValid = true; input.trigger(0);
+  check(state()->cut->request == checkpoint_request && state()->cut->history->current == 8,
+        "Losing aim before release clears the checkpoint gesture");
+  input.aim(history_card_tile(0)); input.trigger(1);
+  auto newer = latest;
+  newer.offset_mm += 2;
+  doc.edit_cut(newer); ready(doc);
+  input.trigger(0);
+  check(state()->cut->history->current == 9 && state()->cut->request == checkpoint_request + 1 &&
+        state()->cut->preview->settings.offset_mm == newer.offset_mm,
+        "An edit made during a card press invalidates the captured checkpoint");
   input.click(close_tab);
-  input.mount();
-  check(view().page == Page::Functions && view().topology_return_to_nodes == from_nodes && !state()->cut->settings.cap,
-        "Closing and reopening the tray keeps the native draft");
+  input.mount(1);
+  check(view().page == Page::History && view().history.page == 0 && view().owner == 1 &&
+        view().topology_return_to_nodes == from_nodes && view().draft == draft,
+        "The other hand reopens the older History page on the same cut draft");
+  const auto before_jump = state()->cut->request;
+  input.click(history_card_tile(0)); ready(doc);
+  check(state()->cut->history->current == 0 && state()->cut->request == before_jump + 1 &&
+        state()->cut->preview_request == state()->cut->request && state()->cut->preview->settings.cap &&
+        state()->cut->preview->settings.yaw == 0 && doc.copy_scene().encode() == baseline,
+        "A direct jump restores the initial plane in one preview request and preserves the accepted scene");
+  input.click(history_page_tile(true));
+  input.click(history_card_tile(2)); ready(doc);
+  check(state()->cut->history->current == 8 && state()->cut->request == before_jump + 2 &&
+        !state()->cut->preview->settings.cap && state()->cut->preview->settings.offset_mm == latest.offset_mm,
+        "Jumping forward across pages restores the authored cap and physical placement");
+  input.click(history_page_tile(false)); input.click(history_card_tile(2));
+  const bool visited_earlier_plane = state()->cut->history->current == 2;
+  input.click(history_page_tile(true)); input.click(history_card_tile(2));
+  check(visited_earlier_plane && state()->cut->history->current == 8 && state()->cut->request == before_jump + 2,
+        "Identical planes at different checkpoints move the cursor without restarting the preview");
+  auto branch = latest;
+  branch.offset_mm -= 2;
+  doc.edit_cut(branch);
+  doc.edit_cut(latest); ready(doc);
+  check(state()->cut->history->current == 10 && state()->cut->history->states.size() == 11 && !state()->cut->can_redo,
+        "Editing from an older plane replaces its discarded redo path");
+  input.click(close_tab); input.mount();
+  input.click(tab(size_t(Page::Functions)));
   input.aim(apply); input.trigger(1);
   input.aim(tool_slot(7)); input.trigger(0);
   check(state()->cut && !state()->asset_busy && doc.copy_scene().encode() == baseline,

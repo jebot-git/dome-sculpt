@@ -26,6 +26,12 @@ and retires dependent saves. Functions returns to its document controls and
 Nodes returns to the shell card in the cut group. The chosen return remains
 available if the worker completes with the tray closed.
 [Plane cut remount evidence](validation/spatial-cut-remount-20261210.json)
+Plane Cut History offers named, paged checkpoints for the initial plane,
+tracked placement, cap edits and confirmed parameter changes. Release on a
+card to restore its staged settings. The preview worker publishes the chosen
+plane. Closing and remounting keeps the browsed page on either controller.
+Apply records the accepted cut in document History.
+[Plane Cut draft History evidence](validation/spatial-cut-history-20261210.json)
 Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
 use same-button release confirmation with the captured node and source.
 The held button outlines on the tray. Off-target release and tracking loss

@@ -1590,7 +1590,7 @@ bool Document::undo() {
   std::lock_guard lock(model_mutex_);
   if(state_.polygon){if(polygon_accepting_||!state_.polygon->surface)return false;bool available=state_.polygon->can_undo||polygon_stroking_;PolygonJob job;job.action=polygon_stroking_?PolygonAction::CancelDrag:PolygonAction::Undo;queue_polygon_locked(std::move(job));polygon_stroking_=false;return available;}
   if(native_stroke_){cancel_native_locked();publish_locked();return true;}
-  if(state_.cut){bool available=!cut_undo_.empty()||bool(control_before_);cut_history_locked(false);publish_locked();return available;}
+  if(state_.cut){const bool changed=cut_history_locked(false);if(changed)publish_locked();return changed;}
   if (state_.retopology) {
     if (retopo_accepting_ || !state_.retopology->source) return false;
     RetopoInputScope admission(*this,true);
@@ -1619,7 +1619,7 @@ bool Document::undo() {
 bool Document::redo() {
   std::lock_guard lock(model_mutex_);
   if(state_.polygon){if(polygon_accepting_||polygon_stroking_||!state_.polygon->surface)return false;bool available=state_.polygon->can_redo;PolygonJob job;job.action=PolygonAction::Redo;queue_polygon_locked(std::move(job));return available;}
-  if(state_.cut){bool available=!cut_redo_.empty()&&!control_before_;cut_history_locked(true);publish_locked();return available;}
+  if(state_.cut){const bool changed=cut_history_locked(true);if(changed)publish_locked();return changed;}
   if (state_.retopology) {
     if (retopo_accepting_ || retopo_stroking_ || !state_.retopology->source) return false;
     RetopoInputScope admission(*this,true);
@@ -4009,7 +4009,7 @@ void Document::control_event_locked(VrControlEvent event, const ProceduralSculpt
     if(c.parameter==VrParameter::CutOffset)settings.offset_mm=value;
     else if(c.parameter==VrParameter::CutDirection){settings.yaw=c.value[0];settings.pitch=c.value[1];}
     else settings.cap_material.color=c.value;
-    edit_cut_locked(std::move(settings),false);break;
+    edit_cut_locked(std::move(settings), {});break;
   }
   case VrParameter::PolygonDistance:
   case VrParameter::PolygonCuts:
@@ -4245,8 +4245,8 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
   }
   if(state_.cut){
     if(state_.cut->committing)return false;
-    if(command==SpatialCommand::Undo)return !cut_undo_.empty()||bool(control_before_);
-    if(command==SpatialCommand::Redo)return !cut_redo_.empty()&&!control_before_;
+    if(command==SpatialCommand::Undo)return state_.cut->can_undo||bool(control_before_);
+    if(command==SpatialCommand::Redo)return state_.cut->can_redo&&!control_before_;
     return false;
   }
   if (sculpt_mask_command(command)) return sculpt_target_ready_locked() &&
@@ -4580,7 +4580,17 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
     if(!command_enabled_locked(command))return;
     if(command==SpatialCommand::CutHand)cut_from_hand_locked();
     else if(command==SpatialCommand::CutApply||command==SpatialCommand::CutCancel)end_cut_locked(command==SpatialCommand::CutApply);
-    else{auto settings=cut_settings_;if(command==SpatialCommand::CutFlip)settings.flipped=!settings.flipped;else settings.cap=!settings.cap;edit_cut_locked(settings);}
+    else {
+      auto settings = cut_settings_;
+      if (command == SpatialCommand::CutFlip) {
+        settings.flipped = !settings.flipped;
+        edit_cut_locked(std::move(settings), "Flip cut side");
+      } else {
+        settings.cap = !settings.cap;
+        const auto label = settings.cap ? "Enable cap" : "Disable cap";
+        edit_cut_locked(std::move(settings), label);
+      }
+    }
     return;
   }
   if(state_.cut&&(command==SpatialCommand::Undo||command==SpatialCommand::Redo)){cut_history_locked(command==SpatialCommand::Redo);return;}

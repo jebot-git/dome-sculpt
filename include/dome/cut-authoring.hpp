@@ -2,6 +2,7 @@
 #pragma once
 #include "retopo.hpp"
 #include "bake.hpp"
+#include "topology-history.hpp"
 namespace dome {
 struct CutSettings {
   float yaw = 0, pitch = 0, offset_mm = 1;
@@ -26,6 +27,8 @@ struct CutView {
   Vec3 center{};
   float radius = .5f, offset_limit_mm = 1000;
   std::shared_ptr<const CutPreview> preview;
+  std::shared_ptr<const TopologyHistory> history;
+  std::shared_ptr<const std::vector<CutSettings>> checkpoints;
   bool ready = false, busy = true, committing = false, can_undo = false, can_redo = false;
   std::string error;
 };

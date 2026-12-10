@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Plane Cut History now shows named checkpoints for the initial plane, tracked
+placement, cap changes and confirmed parameter edits. Release on a card to
+preview that plane directly. The same draft page can reopen on either hand.
+Releasing away, losing tracking or changing the draft during the press
+preserves the current settings. Apply records the accepted cut in document
+History as one edit. Arc A770 and UHD 770 show matching checkpoint
+highlights in both eyes and preserve the previously accepted cut after
+normalizing the fixture group name. The current Arc A770 Release passed all
+118 selected checks, including 51 hardware-rendered synthetic OpenXR cases.
+Physical stereo, tracking, reach and text readability on both controllers
+remain to be verified.
+[Plane Cut draft History evidence](validation/spatial-cut-history-20261210.json)
+
 After **Apply cut**, either controller can reopen the same draft's progress
 controls. Cancel work preserves the staged plane and retires its dependent
 Save. An accepted cut restores the originating Functions tray or focuses
@@ -33,9 +46,8 @@ Native controller checks cover both handoff directions, tracking loss of
 the previous hand, and reusing the same staged plane after cancellation.
 The Arc A770 and UHD 770 replays verify the returned controls in both eyes
 and write the accepted shell and cap through their originating trays. The
-current Arc A770 Release passed all 118 selected checks, including 51
-hardware-rendered synthetic OpenXR cases. Physical stereo, tracking, reach
-and text readability on both controllers remain to be verified.
+remount checkpoint passed 118 selected Arc A770 checks, including 51
+hardware-rendered synthetic OpenXR cases.
 [Plane cut remount evidence](validation/spatial-cut-remount-20261210.json)
 
 After **Apply remesh**, either controller can reopen the tray while the

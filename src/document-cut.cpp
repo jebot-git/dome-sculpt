@@ -12,6 +12,32 @@
 #include <set>
 namespace dome {
 namespace {
+constexpr size_t cut_checkpoint_limit = 129;
+constexpr std::string_view initial_cut_label = "Initial plane";
+
+void set_cut_history(CutView &view, std::shared_ptr<const TopologyHistory> history) {
+  view.can_undo = history->current > 0;
+  view.can_redo = history->current + 1 < history->states.size();
+  view.history = std::move(history);
+}
+
+void append_cut_checkpoint(CutView &view, const CutSettings &settings, std::string_view label) {
+  const auto end = view.history->current + 1;
+  const auto count = std::min(end, cut_checkpoint_limit - 1);
+  const auto start = end - count;
+  auto checkpoints = std::make_shared<std::vector<CutSettings>>();
+  checkpoints->reserve(count + 1);
+  checkpoints->insert(checkpoints->end(), view.checkpoints->begin() + start, view.checkpoints->begin() + end);
+  checkpoints->push_back(settings);
+  auto history = std::make_shared<TopologyHistory>();
+  history->states.reserve(count + 1);
+  history->states.insert(history->states.end(), view.history->states.begin() + start, view.history->states.begin() + end);
+  history->states.push_back(label);
+  history->current = count;
+  view.checkpoints = std::move(checkpoints);
+  set_cut_history(view, std::move(history));
+}
+
 bool same(const CutSettings &a,const CutSettings &b){
   return a.yaw==b.yaw&&a.pitch==b.pitch&&a.offset_mm==b.offset_mm&&a.cap==b.cap&&a.flipped==b.flipped&&
          a.cap_material.color==b.cap_material.color&&a.cap_material.metallic==b.cap_material.metallic&&
@@ -232,8 +258,12 @@ void Document::begin_cut_locked(bool from_tray){
   if(state_.cut||state_.retopology||state_.asset_busy||state_.recovery_busy||control_before_||action_active_locked()||
      !object_editable_locked(o.id)||(!o.mesh_active&&o.volume->voxels().empty())||scene_.objects().size()>254||scene_.groups().size()>=128)
     throw std::logic_error("Finish the current action; show and unlock a source with room for cut outputs");
-  cut_settings_.validate();cut_undo_.clear();cut_redo_.clear();cut_base_.reset();cut_bake_source_.reset();
-  auto view=std::make_shared<CutView>();view->session=++cut_session_;view->request=++cut_request_;
+  cut_settings_.validate();
+  auto view=std::make_shared<CutView>();
+  view->history = std::make_shared<const TopologyHistory>(TopologyHistory{{initial_cut_label}, 0});
+  view->checkpoints = std::make_shared<const std::vector<CutSettings>>(1, cut_settings_);
+  cut_base_.reset();cut_bake_source_.reset();
+  view->session=++cut_session_;view->request=++cut_request_;
   view->settings=cut_settings_;state_.cut=view;state_.weights.enabled=false;state_.error.clear();state_.message.clear();
   if (from_tray) {
     using namespace spatial_workspace;
@@ -245,36 +275,67 @@ void Document::begin_cut_locked(bool from_tray){
   publish_locked(true);
   cut_source_={state_.generation,state_.revision,o.id,state_.edit_authority};
   {std::lock_guard lock(cut_mutex_);cut_job_=CutJob{view->session,view->request,cut_source_,cut_settings_};}
-  cut_changed_.notify_one();
+  cut_changed_.notify_all();
 }
 void Document::edit_cut(CutSettings settings){std::lock_guard lock(model_mutex_);edit_cut_locked(std::move(settings));publish_locked();}
-void Document::edit_cut_locked(CutSettings settings,bool remember){
+void Document::edit_cut_locked(CutSettings settings, std::string_view label) {
   settings.validate();if(!state_.cut||state_.cut->committing)throw std::logic_error("Open an editable plane-cut workspace");
   if(same(settings,cut_settings_))return;
-  if(remember){cut_undo_.push_back(cut_settings_);if(cut_undo_.size()>128)cut_undo_.erase(cut_undo_.begin());cut_redo_.clear();}
-  cut_settings_=std::move(settings);auto view=std::make_shared<CutView>(*state_.cut);
-  view->settings=cut_settings_;view->request=++cut_request_;view->busy=true;view->error.clear();
-  view->can_undo=!cut_undo_.empty();view->can_redo=!cut_redo_.empty();state_.cut=view;state_.error.clear();
-  {std::lock_guard lock(cut_mutex_);cut_job_=CutJob{view->session,view->request,cut_source_,cut_settings_};}
-  cut_changed_.notify_one();
+  auto view = std::make_shared<CutView>(*state_.cut);
+  if (!label.empty()) append_cut_checkpoint(*view, settings, label);
+  queue_cut_preview_locked(std::move(settings), std::move(view));
 }
-void Document::cut_history_locked(bool redo){
-  if(!state_.cut||state_.cut->committing)return;
-  if(control_before_){finish_control_locked(false);input_.cancel();return;}
-  auto &from=redo?cut_redo_:cut_undo_,&to=redo?cut_undo_:cut_redo_;
-  if(from.empty())return;
-  auto settings=from.back();from.pop_back();to.push_back(cut_settings_);
-  edit_cut_locked(std::move(settings),false);
+
+void Document::queue_cut_preview_locked(CutSettings settings, std::shared_ptr<CutView> view) {
+  if (same(settings, cut_settings_)) {
+    state_.cut = std::move(view);
+    return;
+  }
+  view->settings = settings;
+  CutJob job{view->session, 0, cut_source_, settings};
+  std::lock_guard lock(cut_mutex_);
+  job.request = view->request = ++cut_request_;
+  view->busy = true;
+  view->error.clear();
+  cut_settings_ = std::move(settings);
+  state_.cut = std::move(view);
+  state_.error.clear();
+  cut_job_ = std::move(job);
+  cut_changed_.notify_all();
+}
+
+bool Document::cut_history_locked(bool redo, size_t steps) {
+  if (!state_.cut || state_.cut->committing || !steps) return false;
+  if (control_before_) {
+    if (redo) return false;
+    finish_control_locked(false);
+    input_.cancel();
+    return true;
+  }
+  const auto current = state_.cut->history->current;
+  if (steps > (redo ? state_.cut->history->states.size() - current - 1 : current)) return false;
+  const auto target = redo ? current + steps : current - steps;
+  auto view = std::make_shared<CutView>(*state_.cut);
+  auto settings = view->checkpoints->at(target);
+  auto history = std::make_shared<TopologyHistory>(*view->history);
+  history->current = target;
+  set_cut_history(*view, std::move(history));
+  queue_cut_preview_locked(std::move(settings), std::move(view));
+  return true;
 }
 void Document::finish_cut_parameter_locked(bool accept){
-  if(accept&&!same(cut_settings_,control_cut_settings_)){
-    cut_undo_.push_back(control_cut_settings_);if(cut_undo_.size()>128)cut_undo_.erase(cut_undo_.begin());cut_redo_.clear();
-  }else if(!accept&&state_.cut)edit_cut_locked(control_cut_settings_,false);
-  if(state_.cut){auto view=std::make_shared<CutView>(*state_.cut);view->can_undo=!cut_undo_.empty();view->can_redo=!cut_redo_.empty();state_.cut=view;}
+  if (state_.cut && accept && !same(cut_settings_, control_cut_settings_)) {
+    auto view = std::make_shared<CutView>(*state_.cut);
+    const auto parameter = state_.controls.parameter;
+    const auto label = parameter == VrParameter::CutOffset ? "Set cut offset" :
+        parameter == VrParameter::CutDirection ? "Set cut direction" : "Set cap color";
+    append_cut_checkpoint(*view, cut_settings_, label);
+    state_.cut = std::move(view);
+  } else if (state_.cut && !accept) edit_cut_locked(control_cut_settings_, {});
   control_before_.reset();control_changed_=false;state_.controls={};
 }
 void Document::cancel_cut_locked(){
-  ++cut_session_;++cut_request_;state_.cut.reset();cut_undo_.clear();cut_redo_.clear();cut_bake_source_.reset();
+  ++cut_session_;++cut_request_;state_.cut.reset();cut_bake_source_.reset();
   {std::lock_guard lock(mesh_mutex_);
     if(cut_base_&&cut_base_->generation==state_.generation&&cut_base_->revision==state_.revision)mesh_.store(cut_base_);
     cut_base_.reset();mesh_changed_.notify_all();}
@@ -343,7 +404,7 @@ void Document::cut_from_hand_locked(uint32_t owner){
   constexpr float degrees=180/3.14159265358979323846f;
   settings.yaw=std::atan2(normal.z,normal.x)*degrees;settings.pitch=std::asin(std::clamp(normal.y,-1.f,1.f))*degrees;
   settings.offset_mm=dot(normal,p-state_.cut->center)*1000;
-  edit_cut_locked(std::move(settings));
+  edit_cut_locked(std::move(settings), "Place with hand");
 }
 bool Document::wait_cut(std::chrono::milliseconds timeout) const {
   std::unique_lock lock(cut_mutex_);return cut_changed_.wait_for(lock,timeout,[&]{
@@ -380,11 +441,13 @@ void Document::cut_loop(){
         cut_base_=base;cut_bake_source_=source;auto view=std::make_shared<CutView>(*state_.cut);
         view->center=center;view->radius=radius;view->ready=true;view->offset_limit_mm=std::min(100'000.f,std::max(1.f,radius*1000));state_.cut=view;publish_locked();
       }
-      auto preview=std::make_shared<const CutPreview>(preview_cut(source->mesh,job.settings,cancelled));
+      const auto preview_cancelled = [&] { return cancelled() || job.request != cut_request_.load(); };
+      if (preview_cancelled()) continue;
+      auto preview=std::make_shared<const CutPreview>(preview_cut(source->mesh,job.settings,preview_cancelled));
       auto snapshot=preview_snapshot(*base,*preview,job.session,job.request,job.expected.object);
-      std::lock_guard lock(model_mutex_);if(cancelled()||!state_.cut)continue;
+      std::lock_guard lock(model_mutex_);if(preview_cancelled()||!state_.cut)continue;
       auto view=std::make_shared<CutView>(*state_.cut);view->preview=preview;view->preview_request=job.request;
-      view->busy=job.request!=cut_request_.load();if(!view->busy){view->error.clear();state_.error.clear();}
+      view->busy=false;view->error.clear();state_.error.clear();
       state_.cut=view;{std::lock_guard mesh_lock(mesh_mutex_);mesh_.store(snapshot);mesh_changed_.notify_all();}publish_locked();
     }catch(const std::exception &e){
       std::lock_guard lock(model_mutex_);if(cancelled()||!state_.cut||job.request!=cut_request_.load())continue;

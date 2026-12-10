@@ -130,9 +130,16 @@ int main(int argc,char **argv)try{
   check(doc.redo()&&doc.wait_cut()&&doc.frame().state->cut->settings.flipped,"Universal Redo restores the local flip setting");
   s=doc.frame().state->cut->settings;s.flipped=false;s.offset_mm=30;doc.edit_cut(s);check(doc.wait_cut(),"A valid cutting plane is restored");
   auto original_offset=doc.frame().state->cut->settings.offset_mm;
+  const auto original_history = doc.frame().state->cut->history;
   doc.begin_cut_parameter(VrParameter::CutOffset);doc.edit_cut_parameter(0,.55f);doc.end_cut_parameter(false);
-  check(doc.wait_cut()&&doc.frame().state->cut->settings.offset_mm==original_offset&&doc.copy_scene().encode()==before,
-        "Cancel from a live native plane slider restores settings without changing the scene");
+  check(doc.wait_cut()&&doc.frame().state->cut->settings.offset_mm==original_offset&&doc.copy_scene().encode()==before&&
+        doc.frame().state->cut->history==original_history,
+        "Cancel from a live native plane slider restores settings and the exact draft history");
+  doc.begin_cut_parameter(VrParameter::CutOffset);doc.edit_cut_parameter(0,.55f);doc.end_cut_parameter(true);
+  check(doc.wait_cut()&&doc.frame().state->cut->history->states.back()=="Set cut offset"&&
+        doc.frame().state->cut->history->current==original_history->current+1&&doc.undo()&&doc.wait_cut()&&
+        doc.frame().state->cut->settings.offset_mm==original_offset,
+        "Confirming the native slider records one named offset checkpoint and Undo restores the original plane");
   s=doc.frame().state->cut->settings;s.offset_mm=2000;doc.edit_cut(s);
   check(doc.wait_cut()&&!doc.frame().state->cut->error.empty()&&rejects([&]{doc.end_cut(true);})&&doc.copy_scene().encode()==before,
         "An empty/invalid preview reports feedback and cannot apply the previous valid plane accidentally");

@@ -678,9 +678,10 @@ void Document::update_spatial_history_locked() {
   if (view.draft.kind != Draft::None) {
     const auto &polygon = state_.polygon;
     const auto &retopology = state_.retopology;
-    timeline.draft_history = polygon ? polygon->history : retopology ? retopology->history : nullptr;
+    const auto &cut = state_.cut;
+    timeline.draft_history = polygon ? polygon->history : retopology ? retopology->history : cut ? cut->history : nullptr;
     timeline.draft_ready = timeline.draft_history && !state_.asset_busy && !action_active_locked() &&
-        (polygon ? !polygon->busy : !retopology->busy);
+        (polygon ? !polygon->busy : retopology ? !retopology->busy : cut && !cut->busy && !cut->committing);
     const auto &draft = timeline.draft_history;
     if (!draft) return;
     const auto total = draft->states.size();
@@ -2352,7 +2353,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view.emplace().owner = *owner;
     view->draft = draft;
     restore_spatial_tray_location_locked(*view);
-    if (view->draft.kind == Draft::Cut || pending_weights || pending_paint) view->page = Page::Functions;
+    if ((view->draft.kind == Draft::Cut && view->page != Page::History) || pending_weights || pending_paint)
+      view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
     navigation_.reset();
@@ -3239,6 +3241,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
               queue_polygon_locked(std::move(job));
             } else if (view->draft.kind == Draft::Retopology) {
               queue_retopology_locked(redo ? RetopoAction::Redo : RetopoAction::Undo, {}, false, steps);
+            } else if (view->draft.kind == Draft::Cut) {
+              cut_history_locked(redo, steps);
             } else undo_locked(redo, steps);
           }
         }

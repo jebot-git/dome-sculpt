@@ -699,7 +699,6 @@ private:
   void invalidate_weight_view_locked(bool restore);
   float control_voxel_mm_ = 30;
   CutSettings cut_settings_, control_cut_settings_;
-  std::vector<CutSettings> cut_undo_, cut_redo_;
   AssetSource cut_source_{};
   std::shared_ptr<const MeshSnapshot> cut_base_;
   std::shared_ptr<const BakeSource> cut_bake_source_;
@@ -709,10 +708,11 @@ private:
   mutable std::mutex cut_mutex_;
   mutable std::condition_variable cut_changed_;
   void begin_cut_locked(bool from_tray = false);
-  void edit_cut_locked(CutSettings, bool remember = true);
+  void edit_cut_locked(CutSettings, std::string_view label = "Edit cut plane");
+  void queue_cut_preview_locked(CutSettings, std::shared_ptr<CutView>);
   void end_cut_locked(bool);
   void cancel_cut_locked();
-  void cut_history_locked(bool redo);
+  bool cut_history_locked(bool redo, size_t steps = 1);
   void finish_cut_parameter_locked(bool accept);
   void cut_from_hand_locked(uint32_t owner = 0);
   void cut_loop();

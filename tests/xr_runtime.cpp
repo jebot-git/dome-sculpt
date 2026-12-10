@@ -546,7 +546,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: return {{.82f, .373f}};         // Arm placement
     case 31: case 32: return {{.82f, .62f}};  // Press Apply
     case 33: return {{.18f, .62f}};          // Release away
-    case 39: case 40: return {{.82f, .62f}};  // Press and release Apply
+    case 35: if (!node_cut_fixture()) return {{.694f, .22f}}; break; // Draft History
+    case 37: case 38: if (!node_cut_fixture()) return {{.18f, .694f}}; break;
+    case 39: if (node_cut_fixture()) return {{.82f, .62f}}; break;
+    case 40: return node_cut_fixture() ? std::array{.82f, .62f} : std::array{.50f, .694f};
+    case 41: if (!node_cut_fixture()) return {{.50f, .694f}}; break;
+    case 45: if (!node_cut_fixture()) return {{.308f, .22f}}; break;
+    case 47: case 48: if (!node_cut_fixture()) return {{.82f, .62f}}; break;
     case 72: return {{.308f, .22f}};        // Functions
     case 76: return {{.26f, .55f}};          // Save accepted scene
     case 80: return {{.89f, .22f}};          // Nodes
@@ -1847,6 +1853,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if (cut_tray_fixture()) {
       if (frame == 20 && tray_label_visible(.82f, .375f)) report["cut_tray_source_ready"] = true;
       if (frame == 30 && tray_label_visible(.82f, .620f)) report["cut_tray_preview_ready"] = true;
+      if (!node_cut_fixture() && frame == 39 && tray_label_visible(.50f, .694f))
+        report["cut_tray_history_initial_ready"] = true;
+      if (!node_cut_fixture() && frame == 43 && tray_label_visible(.18f, .694f))
+        report["cut_tray_history_placed_ready"] = true;
       // Wait for either the shell card or the ordinary Functions save control.
       if (frame == 60 && (node_cut_fixture() ? tray_label_visible(.587f, .145f) : tray_label_visible(.26f, .55f)))
         report["cut_tray_result_ready"] = true;
@@ -1934,7 +1944,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 60 || frame == 65 || frame == 69 || frame == 73 || frame == 81
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
-        frame == 34 || frame == 60 || frame == 73 || frame == 81
+        frame == 34 || frame == 36 || frame == 39 || frame == 43 || frame == 60 || frame == 73 || frame == 81
       : layer_detail_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 34 || frame == 38 ||
         frame == 44 || frame == 60 || frame == 65 || frame == 69 || frame == 81
@@ -2239,6 +2249,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_selection_fixture() && (frame == 17 || frame == 18 || frame == 22 || frame == 25 || frame == 55)) ||
         (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 64 || frame == 71)) ||
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
+        (cut_tray_fixture() && !node_cut_fixture() && (frame == 36 || frame == 39 || frame == 43)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (recovery_tray_fixture() && (frame == 31 || frame == 41 || frame == 59)) ||
         (project_tray_fixture() && (frame == 13 || frame == 22 || frame == 36 || frame == 41 || frame == 59 ||
@@ -2702,6 +2713,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_cut_tray = cut_tray_fixture() && (
       (frame == 20 && !report.value("cut_tray_source_ready", false)) ||
       (frame == 30 && !report.value("cut_tray_preview_ready", false)) ||
+      (!node_cut_fixture() && frame == 39 && !report.value("cut_tray_history_initial_ready", false)) ||
+      (!node_cut_fixture() && frame == 43 && !report.value("cut_tray_history_placed_ready", false)) ||
       (frame == 60 && !report.value("cut_tray_result_ready", false)));
   if (getenv("DOME_XR_FIXTURE_UV") && frame == 13 && !uv_atlas_ready) {
     report["uv_atlas_wait_frames"] = ++uv_atlas_wait;
@@ -3094,7 +3107,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (polygon_tools_fixture() && frame == 33) ||
         (retopo_tools_fixture() && (frame == 44 || frame == 46)) ||
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
-        (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
+        (cut_tray_fixture() && (frame == 33 || (node_cut_fixture() && frame == 40) ||
+                                (!node_cut_fixture() && (frame == 38 || frame == 41 || frame == 48)))) ||
         (node_cut_fixture() && (frame == 64 || frame == 67 || frame == 71 || frame == 76)) ||
         (detail_tray_fixture() && (frame == 35 || frame == 43 || frame == 49)) ||
         (layer_detail_fixture() && (frame == 63 || frame == 67 || frame == 76)) ||

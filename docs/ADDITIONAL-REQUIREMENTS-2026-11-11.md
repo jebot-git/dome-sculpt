@@ -64,6 +64,10 @@ and remount it on the other hand. Use Cancel work after queueing Save, then
 check the original file and staged plane. Retry with Save when ready. Check
 that Functions stays mounted from its own shortcut and that the Nodes shortcut
 opens the shell beside its cap in the cut group.
+While staging a plane, open History and compare the named placement, cap and
+parameter checkpoints. Jump back several edits, then jump forward and check
+the restored preview. Release away from a held card and try again after
+tracking loss. Close on an older page and reopen it on the other hand.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and
