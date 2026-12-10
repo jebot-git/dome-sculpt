@@ -31,6 +31,10 @@ the current document while browsing archived states and hands the restored
 active object and selection back to Nodes. Each card names its destination
 object, and pointing at it shows the field and layer saved with that state.
 [History review evidence](validation/spatial-history-review-20261209.json) · [History destination evidence](validation/spatial-history-targets-20261210.json)
+Shape-key cards show the key at the reviewed endpoint. Joint pose and weight
+stroke cards identify the joint used by the recorded edit. The timeline and
+archived branches retain the recorded names when the live selection changes.
+[History shape and joint evidence](validation/spatial-history-deformation-detail-20261210.json)
 Mounted single-object and batch Delete require a release over the confirmation.
 The native worker preserves the scene on cancel. **Save when ready** writes
 the accepted removal in queue order. Undo restores the removed objects and

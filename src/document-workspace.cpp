@@ -596,8 +596,17 @@ void Document::update_spatial_selection_locked() {
   tray.can_toggle_isolation = tray.isolated || object_editable_locked(scene_.active().id);
 }
 
-spatial_workspace::HistoryTarget Document::history_target(const SculptObject &object) {
+spatial_workspace::HistoryTarget Document::history_target(const SculptObject &object, std::optional<size_t> shape,
+                                                          std::optional<uint32_t> edited_joint) {
   spatial_workspace::HistoryTarget target{.object = object.name};
+  const auto &deformation = object.deformation;
+  if (shape) {
+    target.shape_key.emplace();
+    if (deformation && deformation->morphs && *shape < deformation->morphs->targets.size())
+      target.shape_key = deformation->morphs->targets[*shape].name;
+  }
+  if (edited_joint && deformation && deformation->skeleton && *edited_joint < deformation->skeleton->bones.size())
+    target.joint = deformation->skeleton->bones[*edited_joint].name;
   if (object.mesh_active && object.painted) {
     const auto set = active_texture_set(object);
     if (object.texture_sets) target.field = set.name;
@@ -624,7 +633,7 @@ void Document::update_spatial_history_locked() {
     for (size_t i = 0; i < timeline.branch_count; ++i) {
       const auto &branch = history_branches_.archived[i];
       const auto &tip = branch.tip;
-      timeline.branches[i] = {tip.content, branch.fork.content, tip.edit, tip.scene->active().name,
+      timeline.branches[i] = {tip.content, branch.fork.content, tip.edit, tip.target,
                               tip.content == saved_content_, 1 + (branch.earlier ? branch.earlier->size() : 0),
                               tip.selected_count()};
       if (timeline.open_branch == tip.content) opened = &branch;
@@ -632,8 +641,7 @@ void Document::update_spatial_history_locked() {
   }
   if (opened) {
     const auto &fork = opened->fork;
-    timeline.fork = HistoryCard{fork.content, 0, fork.edit, fork.content == saved_content_, fork.selected_count(),
-                                history_target(fork.scene->active())};
+    timeline.fork = HistoryCard{fork.content, 0, fork.edit, fork.content == saved_content_, fork.selected_count(), fork.target};
     const auto total = 1 + (opened->earlier ? opened->earlier->size() : 0);
     timeline.pages = (total + history_page_size - 1) / history_page_size;
     timeline.branch_page = std::min(timeline.branch_page, timeline.pages - 1);
@@ -642,8 +650,7 @@ void Document::update_spatial_history_locked() {
     for (size_t i = 0; i < timeline.count; ++i) {
       const auto offset = total - 1 - (start + i);
       const auto &state = offset ? (*opened->earlier)[offset - 1] : opened->tip;
-      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count(),
-                           history_target(state.scene->active())};
+      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count(), state.target};
     }
     return;
   }
@@ -666,7 +673,15 @@ void Document::update_spatial_history_locked() {
     } else if (steps > 0) {
       const auto &entry = redo_[view.redo - size_t(steps)];
       card = {entry.to, steps, entry.edit(), entry.to == saved_content_, 1, entry.after_target};
-    } else card = {content_, 0, Edit::None, content_ == saved_content_, 1, history_target(scene_.active())};
+    } else {
+      const auto &object = scene_.active();
+      const History *last = view.undo ? &(transaction_ ? transaction_->history_at(false, view.undo - 1) : undo_.back()) : nullptr;
+      if (last && last->active_after != object.id) last = nullptr;
+      auto target = history_target(object, state_.shape_sculpt || (last && last->after_target.shape_key)
+          ? std::optional{state_.morph_target} : std::nullopt);
+      if (last) target.joint = last->after_target.joint;
+      card = {content_, 0, Edit::None, content_ == saved_content_, 1, std::move(target)};
+    }
   }
 }
 
@@ -3600,7 +3615,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           timeline.open_branch = timeline.branches[browse].tip;
           timeline.branch_page = 0;
         } else if (index < timeline.branch_count) {
-          const HistoryCard card{.content = timeline.branches[index].tip, .target = {}};
+          const auto &branch = timeline.branches[index];
+          const HistoryCard card{branch.tip, 0, branch.edit, branch.saved, branch.selected_count, branch.target};
           timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, card.content};
         }
       } else if (slot < history_first_card) {

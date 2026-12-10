@@ -883,6 +883,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     }
   }
   if (shape_nodes_fixture()) {
+    if (frame >= 106 && frame <= 109) return {{.50f, .69f}}; // Source key before duplication
+    if (frame >= 115 && frame <= 118) return {{.82f, .69f}}; // Duplicate in Redo
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
     case 16: return {{.36f, .075f}};   // Shape keys
@@ -899,6 +901,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 82: return {{.887f, .22f}};  // Nodes
     case 86: return {{.36f, .075f}};  // Shape keys
     case 89: return {{.50f, .753f}};  // Sculpt the duplicate
+    case 103: return {{.692f, .22f}}; // Review the saved edit on History
     default: return {};
     }
   }
@@ -1782,7 +1785,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : shape_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
         frame == 29 || frame == 32 || frame == 38 || frame == 47 || frame == 51 ||
-        frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74 || frame == 92 || frame == 97
+        frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74 ||
+        frame == 92 || frame == 97 || frame == 108 || frame == 117
       : shape_weight_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 26 || frame == 34 || frame == 39 ||
         frame == 47 || frame == 57 || frame == 62 || frame == 66 || frame == 71 || frame == 75
@@ -1893,6 +1897,24 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (shape_nodes_fixture() && (frame == 108 || frame == 117)) {
+      // Capture the History heading above the timeline, clear of the cards and pointer.
+      const auto perspective = .69f * std::tan(.6f);
+      const float eye = s->eye ? -.032f : .032f;
+      const auto x = [&](float u) { return int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)); };
+      const auto y = [&](float v) { return int(s->height * .5f * (1 + (-.08f + (.5f - v) * .402f) / perspective)); };
+      uint64_t heading = 14695981039346656037ull;
+      size_t glyph_pixels = 0;
+      for (int row = y(.37f); row < y(.327f); ++row)
+        for (int col = x(.04f); col < x(.96f); ++col) {
+          const auto at = (size_t(row) * s->width + col) * 4;
+          const bool bright = displayed(bytes[at]) > 200 && displayed(bytes[at + 1]) > 200 && displayed(bytes[at + 2]) > 200;
+          glyph_pixels += bright;
+          heading = (heading ^ bright) * 1099511628211ull;
+        }
+      image["history_heading"] = heading;
+      image["history_heading_pixels"] = glyph_pixels;
+    }
     if (history_branches_fixture() && frame == 23) {
       // Sample the lower middle of the first timeline card, clear of its title and Saved badge.
       const auto perspective = .69f * std::tan(.6f);
@@ -2031,7 +2053,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
-                                   frame == 47 || frame == 57 || frame == 66 || frame == 69)) ||
+                                   frame == 47 || frame == 57 || frame == 66 || frame == 69 || frame == 108 || frame == 117)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66)) ||
@@ -2346,7 +2368,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 99;
-  if (shape_nodes_fixture()) focus_at = 104;
+  if (shape_nodes_fixture()) focus_at = 125;
   if (node_navigation_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
@@ -2656,8 +2678,8 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
     }
     if (shape_nodes_fixture() && right(p->subactionPath) && (a->name == "undo" || a->name == "redo")) {
       const auto pressed = [&](unsigned step) {
-        if (a->name == "undo") return (step >= 65 && step <= 66) || (step >= 94 && step <= 95);
-        return (step >= 68 && step <= 70) || (step >= 99 && step <= 100);
+        if (a->name == "undo") return (step >= 65 && step <= 66) || (step >= 94 && step <= 95) || (step >= 111 && step <= 112);
+        return (step >= 68 && step <= 70) || (step >= 99 && step <= 100) || (step >= 120 && step <= 121);
       };
       out->currentState = pressed(frame);
       out->changedSinceLastSync = frame && pressed(frame - 1) != pressed(frame);
@@ -2876,7 +2898,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_actions_fixture() && (frame == 55 || frame == 59 || frame == 65 || frame == 70)) ||
         ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
-        (shape_nodes_fixture() && frame == 23) ||
+        (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
         (joint_nodes_fixture() && (frame == 23 || frame == 31)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||

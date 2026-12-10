@@ -84,6 +84,7 @@ struct AssetWork {
   std::atomic_bool save_requested{false};
   std::atomic<uint32_t> morph_target{UINT32_MAX};
   std::optional<size_t> shape_before;
+  std::optional<uint32_t> edited_joint;
   // Written/read only by the ordered file worker. Shutdown observes done,
   // published with file_mutex_, even if diagnostic allocation fails.
   std::shared_ptr<const AssetAcceptedSnapshot> completed;
@@ -581,6 +582,7 @@ private:
     spatial_workspace::Edit edit = spatial_workspace::Edit::None;
     std::shared_ptr<const std::vector<uint64_t>> selection;
     size_t shape = 0;
+    spatial_workspace::HistoryTarget target;
     size_t selected_count() const { return selection ? selection->size() : 1; }
   };
   struct HistoryBranch {
@@ -1046,7 +1048,8 @@ private:
   void request_worker_stop();
   void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false,
                       std::optional<size_t> selected_shape = {});
-  void record_locked(History);
+  void record_locked(History, std::optional<HistoryShapeSelection> shape_keys = {},
+                     std::optional<uint32_t> edited_joint = {});
   void archive_redo_tip_locked() noexcept;
   void restore_history_branch_locked(uint64_t tip, uint64_t content);
   void record_stroke_locked();
@@ -1111,7 +1114,8 @@ private:
   void toggle_hierarchy_group_locked(uint64_t);
   void select_visible_objects_locked();
   void update_spatial_history_locked();
-  static spatial_workspace::HistoryTarget history_target(const SculptObject &);
+  static spatial_workspace::HistoryTarget history_target(const SculptObject &, std::optional<size_t> shape = {},
+                                                         std::optional<uint32_t> edited_joint = {});
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();

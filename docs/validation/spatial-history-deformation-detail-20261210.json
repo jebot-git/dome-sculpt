@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-10",
+  "baseline": "ee56b308fab2024e9dbf6133c16f507c6e22659c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c875910570998ce6b61d85c3690368ac8cd1a2427d7afd7c9c813162c15f46d8",
+  "synthetic_runtime_sha256": "a7c225969bc40e1f5e429d6f259879b16af39392dab117a22f74b70b481e5fd7",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30,
+    "fixture_timing": "The shape replay holds the ray over each card for several frames so both headings are captured after input publication. The full suite was rerun on the final build."
+  },
+  "native_uhd_770": {
+    "spatial-shape-nodes_checks_passed": 74,
+    "spatial-joint-nodes_checks_passed": 47,
+    "spatial-history_checks_passed": 72,
+    "coverage": "Shape duplication identifies the original and new keys at the recorded endpoints after the live key changes. The archived fork and tip name the keys they restore. Pose and weight-stroke cards identify Wrist, and weight history still names Wrist after selecting a different joint and archiving the stroke. Existing sculpt, paint, selection, Undo and saved-scene checks pass."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-shape-nodes_checks_passed": 74,
+    "spatial-joint-nodes_checks_passed": 47,
+    "spatial-history_checks_passed": 72,
+    "instrumented_sources": ["src/document.cpp", "src/document-native.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "7de62c191826c5cb1d1e4455ffaae1abf01731b33e541a1e3aafcf4c1729382d",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The shape, joint and history replays matched 16 allocations (334356 bytes), 12 allocations (312460 bytes), and four allocations (72672 bytes) respectively."
+  },
+  "openxr": {
+    "test": "spatial-shape-nodes-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 129,
+      "stereo_submissions": 110,
+      "balanced_image_cycles": 220
+    },
+    "arc_a770": {
+      "frames": 129,
+      "stereo_submissions": 110,
+      "balanced_image_cycles": 220
+    },
+    "coverage": "Pointing at the two reachable History endpoints shows Key 8 and its duplicate Shape 1 in both eyes. The replay restores the accepted state and shutdown Save matches the ordered tray save byte for byte.",
+    "visual_review": "Both shape-key names are readable in the heading. The saved and unsaved status text is clear beside Save current.",
+    "saved_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "baseline_countercheck": "With the same saved document and controller inputs, the baseline showed the same paint-layer heading at both endpoints."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}

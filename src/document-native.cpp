@@ -438,12 +438,14 @@ void Document::native_loop(){
           const auto kind = shape ? Edit::SculptShape : working.active().mesh_active ? Edit::Paint : Edit::Sculpt;
           scene_=std::move(working);
           History history{.before = transaction.before(), .after = scene_, .kind = kind};
+          const auto shape_keys = session->shape_target ?
+              std::optional{HistoryShapeSelection{*session->shape_target, *session->shape_target}} : std::nullopt;
           const auto &location = state_.workspace_location;
           if (session->shape_target && (session->mounted_shape || (session->spatial_owner && location &&
               location->page == spatial_workspace::Page::Shapes && location->generation == session->source.generation &&
               location->active_object == session->source.object)))
-            history.shape_selection = HistoryShapeSelection{*session->shape_target, *session->shape_target};
-          record_locked(std::move(history));
+            history.shape_selection = shape_keys;
+          record_locked(std::move(history), shape_keys);
           bind_locked();
         }else{
           std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();

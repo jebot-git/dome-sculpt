@@ -203,8 +203,9 @@ document authority, clears the return point.
 retained states. The cards identify sculpt and paint strokes, node edits,
 other scene edits, and the saved state. Each card names the object that
 will be active after restoration. Point at a card to see its active material
-field and layer when applicable. The timeline and archived branches retain
-the names from their own states. Press a card and release over it to jump
+field and layer, its destination shape key, or the joint used by a pose or
+weight stroke. The timeline and archived branches retain the names from
+their own states. Press a card and release over it to jump
 to that state. It publishes the destination as one transaction across
 scene, sculpt and paint edits. Releasing off the card, tracking loss, or a scene
 change cancels the pending choice. **Show current** returns to the page
@@ -214,6 +215,7 @@ to confirm. When Undo, Redo or a branch restore changes the active object
 or moves its focused card to another page, returning to Nodes reveals the
 restored card and keeps its selection.
 [History review evidence](validation/spatial-history-review-20261209.json) · [History destination evidence](validation/spatial-history-targets-20261210.json)
+[History shape and joint evidence](validation/spatial-history-deformation-detail-20261210.json)
 
 Editing from an earlier state clears the
 adjacent Redo chain and adds the discarded path to **Branches**. Its card

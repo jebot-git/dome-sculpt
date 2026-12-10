@@ -23,7 +23,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
-                  CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask };
+                  CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -220,6 +220,8 @@ inline constexpr size_t history_branch_limit = 6;
 inline constexpr size_t history_follow_current = std::numeric_limits<size_t>::max();
 struct HistoryTarget {
   std::string object, field, layer;
+  std::optional<std::string> shape_key;
+  std::string joint;
 };
 struct HistoryCard {
   uint64_t content = 0;
@@ -239,7 +241,7 @@ struct HistoryPress {
 struct HistoryBranchCard {
   uint64_t tip = 0, fork = 0;
   Edit edit = Edit::None;
-  std::string object;
+  HistoryTarget target;
   bool saved = false;
   size_t states = 0;
   size_t selected_count = 1;
@@ -1133,6 +1135,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::Retopology: return "Apply retopology";
   case Edit::PolygonApply: return "Apply polygons";
   case Edit::PaintWeights: return "Paint skin weights";
+  case Edit::PoseJoint: return "Pose joint";
   case Edit::EditUvs: return "Edit UVs";
   case Edit::Ungroup: return "Ungroup";
   case Edit::CreateShape: return "New shape key";

@@ -285,12 +285,13 @@ void SpatialPalette::raster(const EditorState &s) {
            status, fg, (node_paint ? 75 : 164) * unit_);
     };
     const bool node_sculpt = view.page == Page::Nodes && view.graph.can_sculpt;
-    if (!joint_switch && !shape_tools && !tools_layers && !node_sculpt && (view.page != Page::Files ||
+    const bool history_status = view.page == Page::History && view.draft.kind == Draft::None;
+    if (!history_status && !joint_switch && !shape_tools && !tools_layers && !node_sculpt && (view.page != Page::Files ||
         (!view.files.open_review && !view.files.new_review && !view.files.save_as &&
          (!view.files.can_recover || view.files.importing))))
       text(((view.page == Page::Skin || view.page == Page::Joints || view.page == Page::RigFit ||
          view.page == Page::Files) ? 100 : layer_brush ? 320 : shape_switch ? 82 :
-         (projection_switch || sculpt_switch || history_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
+         (projection_switch || sculpt_switch || layer_switch || remesh_switch || view.page == Page::Remesh ||
          view.page == Page::Bake || view.page == Page::Creator || view.page == Page::NodeActions ||
          view.page == Page::Procedural || view.page == Page::Recovery || view.page == Page::AddSculpt ||
          view.page == Page::Selection || view.page == Page::Expressions ? 160 : 270))*unit_, 61*unit_,
@@ -1012,14 +1013,22 @@ void SpatialPalette::raster(const EditorState &s) {
           if (hovered(first_slot + int(history_first_card + i))) return &history.cards[i];
         return nullptr;
       };
+      const auto describe_target = [](const HistoryTarget &target, size_t selected) {
+        std::string detail;
+        if (target.shape_key)
+          detail = (target.shape_key->empty() ? "No shape key" : "Shape key " + *target.shape_key) + " / ";
+        if (!target.joint.empty()) detail += "Edited joint " + target.joint + " / ";
+        detail += target.object;
+        if (!target.shape_key && target.joint.empty()) {
+          if (!target.field.empty()) detail += " / " + target.field;
+          if (!target.layer.empty()) detail += " / " + target.layer;
+        }
+        if (selected != 1) detail += " / " + std::to_string(selected) + " selected";
+        return detail;
+      };
       const auto heading = [&](std::string fallback) {
         const auto *card = focused_card();
-        if (!card || card->target.object.empty()) return fallback;
-        auto detail = card->target.object;
-        if (!card->target.field.empty()) detail += " / " + card->target.field;
-        if (!card->target.layer.empty()) detail += " / " + card->target.layer;
-        if (card->selected_count != 1) detail += " / " + std::to_string(card->selected_count) + " selected";
-        return detail;
+        return card && !card->target.object.empty() ? describe_target(card->target, card->selected_count) : fallback;
       };
       const auto draw_state = [&](const HistoryCard &card, Tile box, const std::string &label, bool marked) {
         tile(box, "", marked);
@@ -1071,15 +1080,23 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       if (!draft && history.show_branches) {
-        text(320*unit_, 201*unit_, history.press ? "Release on the branch to restore" :
-             "Restore a branch as a new edit", fg);
+        auto detail = history.press ? heading("Release on the branch to restore") : std::string("Restore a branch as a new edit");
+        if (!history.press) {
+          for (size_t i = 0; i < history.branch_count; ++i) {
+            if (!hovered(history_branch_first + int(i)) && !hovered(history_browse_first + int(i))) continue;
+            const auto &branch = history.branches[i];
+            detail = describe_target(branch.target, branch.selected_count);
+            break;
+          }
+        }
+        text(320*unit_, 201*unit_, detail, fg);
         for (size_t i = 0; i < history.branch_count; ++i) {
           const auto &branch = history.branches[i];
           auto box = history_branch_tile(i);
           const auto index = history_branch_first + int(i);
           box.width = .71f;
           tile(history_browse_tile(i), "Browse", hovered(history_browse_first + int(i)));
-          tile(box, branch.object + " / " + edit_label(branch.edit),
+          tile(box, branch.target.object + " / " + edit_label(branch.edit),
                hovered(index) || (history.press && history.press->hit == index));
           auto caption = "State " + std::to_string(branch.tip) + " from " + std::to_string(branch.fork);
           if (branch.selected_count != 1) caption += " / " + std::to_string(branch.selected_count) + " selected";
@@ -2337,12 +2354,17 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(history.press ? history.press->hit : -1) + ":" +
           std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches) + ":" +
           std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page);
+      const auto add_target = [&](const spatial_workspace::HistoryTarget &target) {
+        for (const auto *name : {&target.object, &target.field, &target.layer, &target.joint})
+          signature += ":" + std::to_string(name->size()) + ":" + *name;
+        signature += ":" + std::to_string(bool(target.shape_key));
+        if (target.shape_key) signature += ":" + std::to_string(target.shape_key->size()) + ":" + *target.shape_key;
+      };
       const auto add_card = [&](const spatial_workspace::HistoryCard &card) {
         signature += ":" + std::to_string(card.content) + ":" + std::to_string(card.steps) + ":" +
             std::to_string(int(card.edit)) + ":" + std::to_string(card.saved) + ":" +
             std::to_string(card.selected_count);
-        for (const auto *name : {&card.target.object, &card.target.field, &card.target.layer})
-          signature += ":" + std::to_string(name->size()) + ":" + *name;
+        add_target(card.target);
       };
       for (size_t i = 0; i < history.count; ++i) add_card(history.cards[i]);
       if (history.fork)
@@ -2351,8 +2373,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
         const auto &branch = history.branches[i];
         signature += ":" + std::to_string(branch.tip) + ":" + std::to_string(branch.fork) + ":" +
             std::to_string(branch.saved) + ":" + std::to_string(branch.states) + ":" +
-            std::to_string(branch.selected_count) + ":" +
-            std::to_string(branch.object.size()) + ":" + branch.object;
+            std::to_string(branch.selected_count);
+        add_target(branch.target);
       }
     }
     if (view.page == spatial_workspace::Page::Nodes) {

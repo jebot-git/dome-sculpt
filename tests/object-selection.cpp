@@ -1128,6 +1128,15 @@ void spatial_shape_weight_load() {
  doc.finish_spatial();
 }
 
+spatial_workspace::HistoryCard displayed_history_card(const Document &doc, int steps) {
+ const auto frame = doc.frame();
+ const auto &timeline = frame.state->workspace->history;
+ const auto cards = std::span(timeline.cards).first(timeline.count);
+ const auto card = std::ranges::find(cards, steps, &spatial_workspace::HistoryCard::steps);
+ if (card == cards.end()) throw std::runtime_error("Expected a visible History card");
+ return *card;
+}
+
 void spatial_shape_nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -1420,13 +1429,30 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  check(doc.undo() && doc.copy_scene().encode() == sculpted.encode() && key_graph().active == 7 &&
        doc.redo() && doc.copy_scene().encode() == duplicated.encode() && key_graph().active == 9,
        "Undo and Redo restore the exact original and duplicated key selections");
+ const auto duplicate_name = duplicated.active().deformation->morphs->targets[9].name;
+ click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).target.shape_key == "Key 8" &&
+       displayed_history_card(doc, 0).target.shape_key == duplicate_name,
+       "History names the source and duplicate shape keys at their respective scene states");
  doc.select_shape_target(1);
- check(doc.undo() && key_graph().active == 7, "The edit restores its original target after an intervening key selection");
+ check(displayed_history_card(doc, 0).target.shape_key == "Key 2" &&
+       displayed_history_card(doc, -1).target.shape_key == "Key 8",
+       "Changing the live key leaves the historical shape label intact");
+ check(doc.undo() && doc.frame().state->morph_target == 7 &&
+       displayed_history_card(doc, 1).target.shape_key == duplicate_name,
+       "Undo restores the original key and the Redo card names the duplicate");
+ click(tab(size_t(Page::Nodes))); click(shapes_tab);
  control(5); ready();
  const auto captured = doc.copy_scene();
  check(key_graph().active == 9 && doc.frame().state->workspace->previous_edit == Edit::CaptureShapeMix,
        "Capture mix publishes its resulting key and named edit");
- click(tab(size_t(Page::History))); click(history_branches_tab); click(history_browse_tile(0)); click(history_fork_tile);
+ click(tab(size_t(Page::History))); click(history_branches_tab);
+ check(tools().history.branches[0].target.shape_key == "Key 2",
+       "The archived branch labels the exact key that was selected before abandoning it");
+ click(history_browse_tile(0));
+ check(tools().history.fork && tools().history.fork->target.shape_key == "Key 8" &&
+       tools().history.cards[0].target.shape_key == "Key 2", "The archived fork and tip name distinct restored keys");
+ click(history_fork_tile);
  check(doc.copy_scene().encode() == sculpted.encode() && doc.frame().state->morph_target == 7,
        "The branch fork restores the original key selection with its exact scene");
  check(doc.undo() && doc.copy_scene().encode() == captured.encode() && doc.frame().state->morph_target == 9,
@@ -1564,6 +1590,11 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  click(node_document_tile(Page::Joints, 1));
  check(doc.copy_scene().encode() == posed.encode() && doc.frame().state->workspace->page == Page::Joints,
        "Redo in Rig joints keeps the pose controls in reach");
+ click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).edit == Edit::PoseJoint &&
+       displayed_history_card(doc, -1).target.joint == "Wrist" && displayed_history_card(doc, 0).target.joint == "Wrist",
+       "History records the authored pose as a joint edit and names Wrist");
+ click(tab(size_t(Page::Nodes))); click(joints_tab);
  check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
  control(2);
  check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
@@ -1662,10 +1693,19 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(Scene::load(project).encode() == painted.encode() && tools().page == Page::Tools &&
        !tools().weight_paint.finishing && tools().previous_edit == Edit::PaintWeights,
        "Ordered Save preserves the accepted wrist weights and the mounted History records the stroke by name");
+ click(tool_slot(4)); click(tab(size_t(Page::History)));
+ check(doc.frame().state->rig_joint == 6 && displayed_history_card(doc, -1).target.joint == "Wrist" &&
+       displayed_history_card(doc, 0).target.joint == "Wrist",
+       "History names the joint painted by the stroke after the live joint changes");
+ click(tab(size_t(Page::Tools))); click(tool_slot(5));
  check(doc.undo(), "The weight stroke can become an archived branch");
  doc.object_visibility(source.objects()[2].id, false);
  const auto forked = doc.copy_scene().encode();
- click(tab(size_t(Page::History))); click(history_branches_tab); click(history_branch_tile(0));
+ click(tab(size_t(Page::History))); click(history_branches_tab);
+ check(tools().history.branches[0].target.joint == "Wrist", "The branch list keeps the accepted stroke's joint");
+ click(history_browse_tile(0));
+ check(tools().history.cards[0].target.joint == "Wrist", "Browsing the archived state previews the painted joint");
+ click(history_card_tile(0));
  click(tab(size_t(Page::Tools)));
  check(tools().weight_paint.available && !tools().weight_paint.object && doc.frame().state->rig_joint == 7 &&
        doc.copy_scene().encode() == painted.encode(),
