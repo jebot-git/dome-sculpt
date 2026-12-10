@@ -5139,9 +5139,13 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(selected().empty() && view().graph.selecting && !doc.frame().state->selection_focus,
        "The abandoned tip has an explicitly empty selection with ghosting disabled");
  click(tab(size_t(Page::History)));
- check(view().history.cards[0].steps == -2, "History offers the two-edit jump to the fork");
+ check(view().history.cards[0].steps == -2 && displayed_history_card(doc, -2).selected_count == 2 &&
+       displayed_history_card(doc, -1).selected_count == 0 && displayed_history_card(doc, 0).selected_count == 0,
+       "History previews the restored batch selection, the adjacent empty selection and the empty current state");
  click(history_card_tile(0));
  check(doc.copy_scene().encode() == fork && selected() == pair, "The jump retains the native selection at the fork");
+ check(displayed_history_card(doc, 1).selected_count == 2 && displayed_history_card(doc, 2).selected_count == 2,
+       "Both Redo paths preview the batch selection carried through the later visibility edit");
  doc.select_objects(std::array{reserve, second}, ObjectSelection::Replace);
  doc.object_visibility(first, false);
  click(history_branches_tab);
@@ -5192,9 +5196,12 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == tip && selected().empty() && info(doc, copies.back()).ghost &&
        doc.frame().state->selection_focus && doc.frame().state->active_object == copies.back(),
        "An explicitly empty selection restores while retaining its active object and ghosting mode");
+ check(displayed_history_card(doc, -1).selected_count == divergent_selection.size() &&
+       displayed_history_card(doc, 0).selected_count == 0, "The live timeline distinguishes a branch restore from its earlier selection");
  click(history_node(0));
  check(doc.copy_scene().encode() == before_empty_restore && selected() == divergent_selection,
        "Undo restores the prior selection with its different active object");
+ check(displayed_history_card(doc, 1).selected_count == 0, "Redo previews the archived state's explicitly empty selection");
  click(history_node(2));
  check(doc.copy_scene().encode() == tip && selected().empty(), "An empty selection round-trips through Undo and Redo");
  doc.save_async(project).get();
@@ -5211,6 +5218,50 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  click(history_branch_tile(0));
  check(doc.copy_scene().encode() == multi_tip && selected() == copies,
        "Direct branch restore returns both selected objects from the abandoned tip");
+ doc.select_object(reserve);
+ const auto before_add = doc.copy_scene().encode();
+ const auto added = doc.add_object(false);
+ doc.select_objects(std::array{copies.front(), added}, ObjectSelection::Replace);
+ doc.focus_selection(false);
+ click(history_node(1));
+ check(displayed_history_card(doc, 0).selected_count == 2, "Current shows both live selected IDs");
+ if (view().undo % history_page_size == 0) click(history_page_tile(false));
+ check(displayed_history_card(doc, -1).selected_count == 1,
+       "An adjacent Undo preview filters selected IDs absent from its destination scene");
+ click(history_node(0));
+ check(selected() == std::vector<uint64_t>{copies.front()} && doc.copy_scene().encode() == before_add,
+       "The actual Undo retains only the selected object that still exists");
+
+ Scene clay;
+ const auto left = clay.active().id;
+ clay.active().name = "Left clay";
+ const auto right = clay.add("Right clay", Volume(.03f));
+ doc.replace(std::move(clay));
+ const auto stroke = [&](uint64_t object) {
+   doc.select_object(object);
+   check(doc.begin_desktop(), "The selection preview fixture begins a detached clay stroke");
+   Brush brush;
+   brush.radius = .12f;
+   doc.stamp_desktop(brush);
+   doc.end_desktop();
+   check(doc.wait_mesh(), "The detached clay stroke has published");
+ };
+ stroke(left); stroke(right);
+ doc.select_objects(std::array{left, right}, ObjectSelection::Replace);
+ input.send(); input.send();
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).selected_count == 2 &&
+       displayed_history_card(doc, -2).selected_count == 1 && displayed_history_card(doc, -2).target.object == "Left clay",
+       "The distant detached stroke previews the single object made active by the jump");
+ click(history_card_tile(0));
+ check(selected() == std::vector<uint64_t>{left} && displayed_history_card(doc, 2).selected_count == 1 &&
+       displayed_history_card(doc, 2).target.object == "Right clay",
+       "Undo and the next Redo preview follow the stroke objects without borrowing the live selection");
+ click(history_card_tile(2));
+ check(selected() == std::vector<uint64_t>{right}, "A Redo jump reactivates the exact object shown in its preview");
  doc.finish_spatial();
 }
 

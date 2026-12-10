@@ -1915,20 +1915,24 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       image["history_heading"] = heading;
       image["history_heading_pixels"] = glyph_pixels;
     }
-    if (history_branches_fixture() && frame == 23) {
-      // Sample the lower middle of the first timeline card, clear of its title and Saved badge.
+    const bool captures_history_target = history_branches_fixture() && frame == 23;
+    const bool captures_live_selection = history_selection_fixture() && frame == 48;
+    if (captures_history_target || captures_live_selection) {
+      // Sample the object name or the selection count below the title and Saved badge.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
       const auto x = [&](float u) { return int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)); };
       const auto y = [&](float v) { return int(s->height * .5f * (1 + (-.08f + (.5f - v) * .402f) / perspective)); };
+      const auto ink_threshold = captures_live_selection ? 200 : 170;
       unsigned foreground = 0;
       for (int row = y(.731f); row < y(.708f); ++row)
-        for (int col = x(.09f); col < x(.245f); ++col) {
+        for (int col = x(captures_live_selection ? .225f : .046f); col < x(captures_live_selection ? .315f : .195f); ++col) {
           const auto at = (size_t(row) * s->width + col) * 4;
-          if (displayed(bytes[at]) > 200 && displayed(bytes[at + 1]) > 200 && displayed(bytes[at + 2]) > 200)
+          if (displayed(bytes[at]) > ink_threshold && displayed(bytes[at + 1]) > ink_threshold &&
+              displayed(bytes[at + 2]) > ink_threshold)
             ++foreground;
         }
-      image["history_target_pixels"] = foreground;
+      image[captures_live_selection ? "history_selection_pixels" : "history_target_pixels"] = foreground;
     }
     const bool captured_shape_arm = shape_nodes_fixture() && (frame == 92 || frame == 97);
     const bool captured_paint_arm = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 ||
@@ -2048,8 +2052,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (polygon_tools_fixture() && (frame == 29 || frame == 31)) ||
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
-        (history_branches_fixture() && (frame == 40 || frame == 43)) ||
-        (history_selection_fixture() && (frame == 65 || frame == 67 || frame == 80)) ||
+        (history_branches_fixture() && (frame == 23 || frame == 40 || frame == 43)) ||
+        (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80)) ||
         (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||

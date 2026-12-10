@@ -560,6 +560,7 @@ private:
     std::optional<Scene> before, after;
     uint64_t from = 0, to = 0;
     uint64_t active_after = 0;
+    uint64_t stroke_active = 0; // Detached strokes reactivate the last object with their owner.
     std::shared_ptr<PaintedMesh> paint{};
     // Only a sealed structural cut may move the corresponding held endpoint.
     uint64_t held_before=0, held_after=0;
@@ -571,6 +572,13 @@ private:
       using spatial_workspace::Edit;
       return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
     }
+  };
+  struct HistorySelectionCursor {
+    std::vector<uint64_t> objects;
+    uint64_t active, held;
+    bool exact = false;
+    void step(const History &, bool redo, uint64_t next_active, bool focus);
+    bool selects_active(uint64_t starting_active, bool focus) const;
   };
   class AuthorityTransition;
   class Transaction;

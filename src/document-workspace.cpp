@@ -663,26 +663,53 @@ void Document::update_spatial_history_locked() {
   timeline.page = std::min(timeline.page, timeline.pages - 1);
   const auto start = timeline.page * history_page_size;
   timeline.count = std::min(history_page_size, total - start);
+  const auto entry_at = [&](bool redo, size_t index) -> const History & {
+    if (transaction_) return transaction_->history_at(redo, index);
+    return (redo ? redo_ : undo_)[index];
+  };
   for (size_t i = 0; i < timeline.count; ++i) {
     const auto index = start + i;
     const auto steps = int(index) - int(view.undo);
     auto &card = timeline.cards[i];
     if (steps < 0) {
-      const auto &entry = transaction_ ? transaction_->history_at(false, index) : undo_[index];
+      const auto &entry = entry_at(false, index);
       card = {entry.from, steps, entry.edit(), entry.from == saved_content_, 1, entry.before_target};
     } else if (steps > 0) {
-      const auto &entry = redo_[view.redo - size_t(steps)];
+      const auto &entry = entry_at(true, view.redo - size_t(steps));
       card = {entry.to, steps, entry.edit(), entry.to == saved_content_, 1, entry.after_target};
     } else {
       const auto &object = scene_.active();
-      const History *last = view.undo ? &(transaction_ ? transaction_->history_at(false, view.undo - 1) : undo_.back()) : nullptr;
+      const History *last = view.undo ? &entry_at(false, view.undo - 1) : nullptr;
       if (last && last->active_after != object.id) last = nullptr;
       auto target = history_target(object, state_.shape_sculpt || (last && last->after_target.shape_key)
           ? std::optional{state_.morph_target} : std::nullopt);
       if (last) target.joint = last->after_target.joint;
-      card = {content_, 0, Edit::None, content_ == saved_content_, 1, std::move(target)};
+      card = {content_, 0, Edit::None, content_ == saved_content_, state_.selected_objects.size(), std::move(target)};
     }
   }
+  const auto end = start + timeline.count;
+  const auto preview_selection = [&](bool redo, size_t steps) {
+    const auto active = scene_.active().id;
+    const bool focus = state_.selection_focus;
+    HistorySelectionCursor cursor{state_.selected_objects, active, state_.held_object};
+    const Scene *endpoint = &scene_;
+    for (size_t step = 1; step <= steps; ++step) {
+      const auto &entry = entry_at(redo, (redo ? view.redo : view.undo) - step);
+      // Only structural edits change which IDs exist. Paint and sculpt restore
+      // their recorded object without rewinding geometry to build the preview.
+      if (!entry.stroke_active) endpoint = redo ? &*entry.after : &*entry.before;
+      cursor.step(entry, redo, entry.stroke_active ? entry.stroke_active : endpoint->active().id, focus);
+      const auto index = redo ? view.undo + step : view.undo - step;
+      if (index >= start && index < end) {
+        timeline.cards[index - start].selected_count = cursor.selects_active(active, focus) ? 1 :
+            size_t(std::ranges::count_if(cursor.objects, [&](uint64_t id) {
+              return std::ranges::find(endpoint->objects(), id, &SculptObject::id) != endpoint->objects().end();
+            }));
+      }
+    }
+  };
+  if (start < view.undo) preview_selection(false, view.undo - start);
+  if (end > view.undo + 1) preview_selection(true, end - view.undo - 1);
 }
 
 void Document::update_spatial_projection_locked() {

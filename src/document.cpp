@@ -455,8 +455,9 @@ void Document::invalidate_weight_view_locked(bool restore) {
 void Document::record_locked(History entry, std::optional<HistoryShapeSelection> shape_keys,
                              std::optional<uint32_t> edited_joint) {
   entry.active_after = scene_.active().id;
-  entry.after_target = history_target(entry.after ? entry.after->active() : scene_.active(),
-                                      shape_keys ? std::optional{shape_keys->after} : std::nullopt, edited_joint);
+  const auto &after = entry.after ? entry.after->active()
+      : scene_.object(entry.stroke_active ? entry.stroke_active : entry.active_after);
+  entry.after_target = history_target(after, shape_keys ? std::optional{shape_keys->after} : std::nullopt, edited_joint);
   entry.before_target = entry.before ? history_target(entry.before->active(),
       shape_keys ? std::optional{shape_keys->before} : std::nullopt, edited_joint) : entry.after_target;
   if(transaction_){transaction_->record(std::move(entry));return;}
@@ -540,6 +541,11 @@ void Document::record_stroke_locked() {
     h.paint = scene_.active().painted;
   else
     h.sculpt = scene_.active().volume;
+  const auto objects = scene_.objects() | std::views::reverse;
+  const auto target = std::ranges::find_if(objects, [&](const SculptObject &object) {
+    return h.paint ? object.painted == h.paint : object.volume == h.sculpt;
+  });
+  h.stroke_active = target->id;
   auto volume_target = h.sculpt;
   auto paint_target = h.paint;
   record_locked(std::move(h));
@@ -588,14 +594,28 @@ void Document::scene_changed_locked(Scene before, spatial_workspace::Edit edit) 
   record_locked({.before = transaction.before(), .after = scene_, .kind = edit});
   bind_locked();publish_locked(true,false);transaction.commit();
 }
+void Document::HistorySelectionCursor::step(const History &entry, bool redo, uint64_t next_active, bool focus) {
+  const auto from_held = redo ? entry.held_before : entry.held_after;
+  held = held == from_held && from_held ? (redo ? entry.held_after : entry.held_before) : 0;
+  exact = bool(entry.selection);
+  if (exact) objects = redo ? entry.selection->after : entry.selection->before;
+  else if (focus && active != next_active) objects = {next_active};
+  else if (held) objects = {held};
+  active = next_active;
+}
+
+bool Document::HistorySelectionCursor::selects_active(uint64_t starting_active, bool focus) const {
+  return !exact && focus && active != starting_active && std::ranges::find(objects, active) == objects.end();
+}
+
 bool Document::undo_locked(bool redo, size_t count) {
   if (state_.avatar_read_only()) return false;
   auto &source = redo ? redo_ : undo_;
   auto &destination = redo ? undo_ : redo_;
   if (!count || count > source.size()) return false;
   AuthorityTransition authority(*this);
-  auto held = state_.held_object;
-  if (held) {
+  HistorySelectionCursor cursor{state_.selected_objects, scene_.active().id, state_.held_object};
+  if (cursor.held) {
     invalidate_object_authority_locked();
     state_.held_object = 0;
   }
@@ -637,7 +657,6 @@ bool Document::undo_locked(bool redo, size_t count) {
       (state_.workspace && state_.workspace->graph.selecting);
   auto shape = state_.morph_target;
   bool recorded_shape = false;
-  bool exact_selection = false;
   bool branch_restore = false;
   for (size_t i = 0; i < count; ++i) {
     const auto &entry = source[source.size() - 1 - i];
@@ -654,13 +673,13 @@ bool Document::undo_locked(bool redo, size_t count) {
       if (intermediate && entry.selection) {
         // Share the exact post-edit set, including an explicit empty set.
         selection = {entry.selection, &entry.selection->after};
-      } else if (selecting || !state_.selected_objects.empty()) {
-        auto ids = state_.selected_objects;
+      } else if (selecting || !cursor.objects.empty()) {
+        auto ids = cursor.objects;
         std::erase_if(ids, [&](uint64_t id) {
           return std::ranges::find(checkpoint.objects(), id, &SculptObject::id) == checkpoint.objects().end();
         });
         const auto active = checkpoint.active().id;
-        if (intermediate && state_.selection_focus && !state_.selected_objects.empty() &&
+        if (intermediate && state_.selection_focus && !cursor.objects.empty() &&
             std::ranges::find(ids, active) == ids.end())
           ids = {active};
         selection = std::make_shared<const std::vector<uint64_t>>(std::move(ids));
@@ -679,9 +698,6 @@ bool Document::undo_locked(bool redo, size_t count) {
       else earlier.push_back(std::move(state));
     }
     const auto active = scene_.active().id;
-    const bool cut_held = entry.held_before && entry.held_after &&
-                          held == (redo ? entry.held_before : entry.held_after);
-    held = cut_held ? (redo ? entry.held_after : entry.held_before) : 0;
     if (entry.paint) {
       if (!step(entry.paint, paints, &SculptObject::painted, true)) return false;
     } else if (entry.sculpt) {
@@ -692,15 +708,12 @@ bool Document::undo_locked(bool redo, size_t count) {
       recorded_shape = true;
     } else if (active != scene_.active().id) shape = 0;
     shape = shape_slot(scene_.active(), shape);
-    exact_selection = bool(entry.selection);
-    if (exact_selection) state_.selected_objects = redo ? entry.selection->after : entry.selection->before;
-    else {
-      if (held) state_.selected_objects = {held};
-      if (state_.selection_focus && scene_.active().id != active) state_.selected_objects = {scene_.active().id};
-    }
+    cursor.step(entry, redo, scene_.active().id, state_.selection_focus);
     content_ = redo ? entry.to : entry.from;
   }
-  state_.held_object = held;
+  const bool select_active = cursor.selects_active(state_.active_object, state_.selection_focus);
+  state_.held_object = cursor.held;
+  state_.selected_objects = std::move(cursor.objects);
   insert_copies(scene_, &SculptObject::painted, paints);
   insert_copies(scene_, &SculptObject::volume, sculpts);
   transaction.move_history(source, destination, count);
@@ -716,8 +729,7 @@ bool Document::undo_locked(bool redo, size_t count) {
     // owners. Archiving on a later edit only moves the prepared snapshots.
     auto ids = state_.selected_objects;
     const auto active = scene_.active().id;
-    if (!exact_selection && state_.selection_focus && active != state_.active_object &&
-        std::ranges::find(ids, active) == ids.end()) ids = {active};
+    if (select_active) ids = {active};
     std::erase_if(ids, [&](uint64_t id) {
       return std::ranges::find(scene_.objects(), id, &SculptObject::id) == scene_.objects().end();
     });
@@ -729,7 +741,7 @@ bool Document::undo_locked(bool redo, size_t count) {
   }
   focus_spatial_history_result_locked(transaction.before(), branch_restore, restored_shape);
   bind_locked();
-  publish_locked(true, false, exact_selection, recorded_shape ? std::optional<size_t>{shape} : std::nullopt);
+  publish_locked(true, false, cursor.exact, recorded_shape ? std::optional<size_t>{shape} : std::nullopt);
   // Workers now own a detached snapshot of the destination. Preserve the
   // canonical mutable owners referenced by every live history entry.
   const auto restore_owners = [&](auto member, const auto &copies) {

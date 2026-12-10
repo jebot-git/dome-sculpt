@@ -69,7 +69,9 @@ Verify that only the second gesture starts Delete and that Undo restores the
 object and its selection.
 Inspect the active and saved History states, then undo and redo. Use
 **Show current** after paging away and **Save current** while browsing
-an alternate branch. Point at a paint state to check the destination
+an alternate branch. Compare the previewed selection count with the scene
+after a jump across a batch edit and after restoring an empty selection.
+Point at a paint state to check the destination
 object, field and layer before restoring it. Compare the key names on both
 sides of a shape-key duplication. Check that the joint named for a pose or
 weight stroke stays the same when the live joint changes. Return to Nodes

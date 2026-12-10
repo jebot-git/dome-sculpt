@@ -1,0 +1,55 @@
+{
+  "date": "2026-12-10",
+  "baseline": "bb0e57a4cfc6887c8d7c7fa30a85e6310444d1a6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c9d226113fbfd3d084fb0461877e4be61e8b6c1e461795c524186d0e4d85c180",
+  "synthetic_runtime_sha256": "427be6e65db8fe4f3770610f04da65d26a8838c0114f4ba0bbe63e82a9bc5d89",
+  "arc_a770_release": {
+    "wide_run_passed": 65,
+    "targeted_rerun_passed": 2,
+    "unique_ctest_cases_passed": 66,
+    "hardware_rendered_synthetic_openxr_cases": 32,
+    "fixture_adjustment": "The first run's archived-History fixture sampled the center of the card. Visual review confirmed the object name had moved left beside the new empty-selection count. The rerun checks the name in that position and includes the new live selection preview fixture."
+  },
+  "native_uhd_770": {
+    "spatial-history-selection_checks_passed": 36,
+    "spatial-history_checks_passed": 72,
+    "spatial-native-history_checks_passed": 29,
+    "colored-cut-document_checks_passed": 157,
+    "coverage": "Live cards distinguish a batch restore from an empty selection. Redo carries the selection through a later implicit edit. A destination on the earlier page filters an object that Undo removes. Multi-step Undo and Redo follow the active object of detached strokes with selection focus. Branch restoration still preserves exact geometry, paint and archived selection.",
+    "held_cut_coverage": "Undo and Redo still transfer the matching held cut endpoint. Explicit unhold remains in effect, and cancellation preserves the authored scene and history.",
+    "baseline_countercheck": "A live timeline with a batch restore and two empty endpoints assigned all three cards the count of one."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-history-selection_checks_passed": 36,
+    "spatial-history_checks_passed": 72,
+    "spatial-native-history_checks_passed": 29,
+    "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "aad73e8e782529dd193429271615249790559abf7f4f01231a4de1979715e60f",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. Each replay matched four allocations totaling 72672 bytes."
+  },
+  "openxr": {
+    "test": "spatial-history-selection-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "undo_count_glyph_pixels": [31, 45]
+    },
+    "arc_a770": {
+      "frames": 96,
+      "stereo_submissions": 82,
+      "balanced_image_cycles": 164,
+      "undo_count_glyph_pixels": [31, 45]
+    },
+    "coverage": "The live Undo card shows 2 selected in both eyes. The replay then restores the archived two-copy selection, locks both copies and saves from mounted History. Both originals retain their paint and flags.",
+    "saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "baseline_countercheck": "The baseline saved the same archive with the paired fixture, but the live Undo card omitted the selection count."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}

@@ -35,6 +35,9 @@ Shape-key cards show the key at the reviewed endpoint. Joint pose and weight
 stroke cards identify the joint used by the recorded edit. The timeline and
 archived branches retain the recorded names when the live selection changes.
 [History shape and joint evidence](validation/spatial-history-deformation-detail-20261210.json)
+Live History cards preview how many objects each Undo or Redo jump will
+select, including multi-object edits and empty selections.
+[Live History selection evidence](validation/spatial-history-selection-preview-20261210.json)
 Mounted single-object and batch Delete require a release over the confirmation.
 The native worker preserves the scene on cancel. **Save when ready** writes
 the accepted removal in queue order. Undo restores the removed objects and

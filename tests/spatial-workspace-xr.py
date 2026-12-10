@@ -690,6 +690,10 @@ for eye in ('0', '1'):
         frames_to_compare = samples
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
             'The timeline card must show the destination object below its edit title')
+    elif history_selection:
+        frames_to_compare = samples
+        assert state['workspace_images']['48'][eye]['history_selection_pixels'] > 30, (
+            'The live Undo card must show the restored batch selection beside its object')
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 51, 59)
         images = state['workspace_images']
