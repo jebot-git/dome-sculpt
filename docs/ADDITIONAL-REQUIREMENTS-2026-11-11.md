@@ -145,6 +145,12 @@ load to try **Cancel image load** and check that the previous image and
 page return. Place the projector, interrupt either controller while holding
 the trigger, and remount. The previous pose should return and the held
 trigger should require release before another action.
+Release a paint stroke from Tools or Projection and interrupt the tray
+holder's tracking while the stroke finishes. Remount on the other hand
+and check the object, field and layer. In Projection also check the loaded
+image and pose. Queue Save and cancel the stroke to check the prior file
+and surface. Retry and let the stroke finish with the tray closed. Remount,
+undo and redo the stroke, then save and reopen the project.
 From **Materials**, resize a field with paint that supports the target grid.
 While the resize is pending, check the field name and try **Save when ready**
 after moving the tray to the other hand. Check the named resize and field in

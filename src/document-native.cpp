@@ -454,6 +454,12 @@ void Document::native_loop(){
           std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();
         }
         auto &location = state_.workspace_location;
+        if (location && location->generation == session->source.generation &&
+            location->active_object == session->source.object && state_.edit_authority == session->source.edit_authority &&
+            location->contact_paint_epoch == session->epoch) {
+          location->content = content_;
+          location->contact_paint_epoch.reset();
+        }
         if (session->mounted_shape && location && location->page == spatial_workspace::Page::Tools &&
             location->generation == session->source.generation && location->active_object == session->source.object &&
             location->tools && location->tools->authority == session->source.edit_authority &&

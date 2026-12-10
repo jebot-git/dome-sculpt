@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Texture paint and Image Projection keep a released stroke in its
+originating tray across Close, Escape and focused grip loss. The other
+controller can cancel the work or save its accepted result. If it
+finishes while closed, the brush returns to the same field and layer.
+Projection also restores the same image and settings. The 125 mounted
+texture and 37 mounted projection checks passed ten consecutive Release
+runs. Both fixtures and 39 image-tray checks passed under scoped host
+sanitizers. The Arc A770 oneAPI Release passed all 177 selected checks,
+including 65 hardware-rendered synthetic OpenXR cases. Both Intel GPUs
+showed the remounted Projection tray in stereo and saved and reopened the
+same project byte for byte. Physical headset acceptance remains pending.
+[Paint stroke handoff evidence](validation/spatial-contact-paint-handoff-20261210.json)
+
 Shape-key Tools keeps the released stroke on the same named key when the
 tray closes or the holding controller loses tracking. The other hand can
 remount and choose **Cancel work** or **Save when ready**. Cancel rejects

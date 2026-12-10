@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
   check(result.returncode==0,'Actual projection '+mode+' loader session closes and saves normally')
   current=inspect(target);r=json.loads(report.read_text())
   check(hardware_renderer(r),'Projection '+mode+' captures the actual hardware OpenGL renderer')
-  check(r.get('acquires')==r.get('image_waits')==r.get('releases') and r.get('left_eye_nonblank',0)>0 and r.get('right_eye_nonblank',0)>0 and r.get('tracking_losses',0)==0,'Projection '+mode+' balances actual nonblank stereo swapchains without tracking loss')
+  check(r.get('acquires')==r.get('image_waits')==r.get('releases') and r.get('left_eye_nonblank',0)>0 and r.get('right_eye_nonblank',0)>0 and r.get('tracking_losses',0)==0,'Projection '+mode+' balances nonblank stereo swapchains while headset tracking stays valid')
   if mode in ('accept', 'tray', 'mounted-paint'):
    check(current['red']>240 and current['blue']<5 and current['coverage']>200,
          'Controller loads a PNG and paints its color through the native worker')
@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
    if mounted:
     check(r.get('mounted_projection_result_ready') and r.get('mounted_projection_save_ready'),
           'The tracking script waits for the mounted authoring controls and the exact durable Save')
+    check(r.get('mounted_projection_holder_lost'), 'Tracking loss interrupts the original tray holder after release')
     check(fixture.stat().st_mtime_ns > original_mtime and fixture.read_bytes() == target.read_bytes(),
           'Save on the mounted Projection tray writes the accepted brush stroke')
     panels = r['workspace_images']
@@ -43,6 +44,10 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
            f'Eye {eye} keeps the tray visible through paint, cancellation, Undo, Redo and Save')
      check(panels['44'][eye]['backing_pixels'] == panels['51'][eye]['backing_pixels'] != panels['46'][eye]['backing_pixels'],
            f'Eye {eye} returns to the idle painting controls after crossing the panel')
+     check(panels['60'][eye]['backing_pixels'] == 0 and
+           panels['51'][eye]['tray_center_offset'] > 65 and panels['64'][eye]['tray_center_offset'] < -65 and
+           panels['66'][eye]['tray_center_offset'] > 65,
+           f'Eye {eye} sees the paint tray remount and return after tracking loss')
 
      def red_stroke_pixels(frame):
       path = out / f'{mode}.json.tools-{frame}-{eye}.ppm'
@@ -73,11 +78,13 @@ with tempfile.TemporaryDirectory(prefix='dome-projection-xr-') as directory:
            f'Eye {eye} sees the closed file browser reopen on the other hand')
      check(panels['41'][eye]['backing_pixels'] < panels['36'][eye]['backing_pixels'],
            f'Eye {eye} shows projector placement with the tray dismissed')
+   if mounted or tray:
     reopened = out / 'reopened.dsculpt'
     reopened_report = out / 'reopen-runtime.json'
     with (out / 'reopen.log').open('w') as stream:
      subprocess.run([str(binary), '--xr', '--open', str(target), '--frames', '6', '--save', str(reopened)],
-                    env={**env, **input_fixture, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                    env={**env, **input_fixture, 'DOME_XR_FIXTURE_ORDERED_PROJECT': str(target),
+                         'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
                     stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
     reopened_state = json.loads(reopened_report.read_text())
     check(hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4

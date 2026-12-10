@@ -1099,6 +1099,7 @@ private:
   bool park_spatial_uv_work_locked();
   bool park_spatial_avatar_apply_locked();
   bool spatial_contact_paint_work_locked() const;
+  bool spatial_contact_paint_location_locked(const spatial_workspace::TrayLocation &) const;
   std::optional<size_t> mounted_shape_selection_locked() const;
   void close_spatial_workspace_locked(bool keep_import = false);
   void dismiss_spatial_workspace_locked();

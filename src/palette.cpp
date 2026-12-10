@@ -455,8 +455,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.contact_paint_finishing
-          ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
+      text(320*unit_, 197*unit_, view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];
         const auto &control = slider.control;
@@ -475,6 +474,8 @@ void SpatialPalette::raster(const EditorState &s) {
         if (view.paint_target && (!view.contact_paint_pointer || view.contact_paint_finishing))
           tile(paint_tray_save_tile, view.contact_paint_finishing || s.asset_busy ? "Save when ready" : "Save",
                hovered(contact_paint_save_hit), !view.paint_save_available && !view.contact_paint_finishing);
+        if (view.contact_paint_finishing)
+          tile(contact_paint_cancel_tile(Page::Tools), "Cancel work", hovered(contact_paint_cancel_hit));
       }
       if (view.sculpt_target && !view.sculpt_stroke)
         tile(paint_tray_save_tile, "Save", hovered(sculpt_tray_save_hit), !view.sculpt_save_available);
@@ -498,7 +499,7 @@ void SpatialPalette::raster(const EditorState &s) {
           tile(paint_tray_save_tile, shape.finishing ? "Save when ready" : "Save",
                hovered(shape_brush_save_hit), !shape.can_save);
       }
-      if (view.texture_sets.available) {
+      if (view.texture_sets.available && !view.contact_paint_finishing) {
         tile(texture_sets_tab, "Texture sets", hovered(texture_sets_tab_hit), view.contact_paint_pointer.has_value());
         return;
       }
@@ -938,8 +939,10 @@ void SpatialPalette::raster(const EditorState &s) {
       if (view.contact_paint_pointer) {
         text(320*unit_, 195*unit_, tray.paint_label, fg, 574*unit_);
         text(320*unit_, 320*unit_, view.contact_paint_finishing ? "Finishing stroke…" : "Release away from the tray to keep the stroke", fg);
-        if (view.contact_paint_finishing)
+        if (view.contact_paint_finishing) {
+          tile(contact_paint_cancel_tile(Page::Projection), "Cancel work", hovered(contact_paint_cancel_hit));
           tile(node_document_tile(Page::Projection, 2), "Save when ready", hovered(contact_paint_save_hit));
+        }
         return;
       }
       if (tray.paint) {

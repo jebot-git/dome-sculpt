@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+A released texture or projection stroke can remount on either controller
+from its original tray after Close, Escape or focused grip tracking loss.
+**Cancel work** restores the prior paint and retires the dependent Save.
+**Save when ready** writes the accepted stroke. If the worker finishes
+while closed, the brush returns to the same field and layer on remount.
+Projection also requires the same image and settings. Losing the tray
+while the trigger is held cancels the draft and disarms that brush.
+[Paint stroke handoff evidence](validation/spatial-contact-paint-handoff-20261210.json)
+
 A released shape-key stroke keeps the original key and the **Cancel work**
 and **Save when ready** controls across Close, Escape and focused grip
 tracking loss. Cancel restores the accepted preview and rejects the queued

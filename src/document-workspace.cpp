@@ -229,6 +229,24 @@ bool Document::spatial_contact_paint_work_locked() const {
       native_stroke_->accepted.load();
 }
 
+bool Document::spatial_contact_paint_location_locked(const spatial_workspace::TrayLocation &location) const {
+  using namespace spatial_workspace;
+  if (!spatial_contact_paint_work_locked() || location.contact_paint_epoch != native_stroke_->epoch ||
+      location.generation != state_.generation || location.active_object != scene_.active().id ||
+      location.content != content_) return false;
+  const auto &source = native_stroke_->source;
+  if (source.generation != state_.generation || source.revision != state_.revision ||
+      source.object != location.active_object || source.edit_authority != state_.edit_authority) return false;
+  if (location.page == Page::Tools && location.tools && location.tools->authority == state_.edit_authority)
+    return location.tools->paint == PaintBrushTarget{source.object, state_.active_texture_set, state_.active_layer};
+  if (location.page == Page::Projection && location.projection && location.projection->paint) {
+    const auto &paint = *location.projection->paint;
+    return paint.projection == native_stroke_->projection && paint.projection == state_.projection &&
+        paint.field == state_.active_texture_set && paint.layer == state_.active_layer;
+  }
+  return false;
+}
+
 std::optional<size_t> Document::mounted_shape_selection_locked() const {
   using spatial_workspace::Page;
   if (state_.workspace && state_.workspace->page == Page::Shapes &&
@@ -871,7 +889,12 @@ void Document::update_spatial_projection_locked() {
                    object_editable_locked(active.id);
   const auto stroke = mounted_contact_paint_pointer_locked();
   if (!stroke) view.contact_paint_pointer.reset();
-  view.contact_paint_finishing = stroke && native_stroke_->accepted.load();
+  const bool finishing = stroke && native_stroke_->accepted.load();
+  if (view.contact_paint_finishing && !finishing) {
+    view.hover.fill(-1);
+    state_.workspace_release = true;
+  }
+  view.contact_paint_finishing = finishing;
   if (!tray.available && view.page == Page::Projection && !stroke) view.page = Page::Tools;
   if (view.page != Page::Projection) {
     tray.press.reset();
@@ -2219,6 +2242,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
     .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt, .tools = std::nullopt,
+    .contact_paint_epoch = std::nullopt,
     .graph_page = graph.link ? graph.link->page : graph.page,
     .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
@@ -2233,9 +2257,11 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   };
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
+  const bool released_paint = view.contact_paint_pointer && spatial_contact_paint_work_locked();
+  if (released_paint) location.contact_paint_epoch = native_stroke_->epoch;
   if (view.page == Page::Tools) {
     const auto sculpt = view.sculpt_stroke ? std::nullopt : view.sculpt_target;
-    const auto paint = view.contact_paint_pointer ? std::nullopt : view.paint_target;
+    const auto paint = !view.contact_paint_pointer || released_paint ? view.paint_target : std::nullopt;
     const auto weight_joint = view.weight_paint.object == location.active_object &&
         (!view.weight_paint.pointer || view.weight_paint.finishing) ? std::optional{state_.rig_joint} : std::nullopt;
     std::optional<ShapeBrushLocation> shape;
@@ -2247,8 +2273,10 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   }
   if (view.page == Page::Projection) {
     const auto &tray = view.projection;
+    const auto paint = !view.contact_paint_pointer || released_paint ? tray.paint : std::nullopt;
+    if (paint) location.page = Page::Projection;
     location.projection = ProjectionLocation{spatial_workspace_source_locked(), tray.request,
-                                             tray.directory_request, tray.page};
+                                             tray.directory_request, tray.page, paint};
   }
   if (view.page == Page::TextureSets && view.texture_sets.object == location.active_object) {
     const auto &tray = view.texture_sets;
@@ -2409,6 +2437,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   auto location = std::exchange(state_.workspace_location, std::nullopt);
   if (!location || location->generation != state_.generation || location->draft != view.draft) return;
   view.page = location->page;
+  if (spatial_contact_paint_location_locked(*location))
+    view.contact_paint_pointer = native_stroke_->spatial_owner - 1;
   if (view.page == Page::TextureSets &&
       (location->active_object != scene_.active().id || location->content != content_)) view.page = Page::Tools;
   view.topology_return_to_nodes = location->topology_return_to_nodes;
@@ -2542,13 +2572,17 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     import_view_ = std::move(files->browser);
     import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
   }
-  if (const auto &saved = location->projection; saved && location->active_object == scene_.active().id &&
-      saved->source == spatial_workspace_source_locked() &&
-      saved->request == (state_.projection ? state_.projection->request : 0)) {
-    view.page = Page::Projection;
-    view.projection.request = saved->request;
-    view.projection.directory_request = saved->directory_request;
-    view.projection.page = saved->page;
+  if (const auto &saved = location->projection; saved && location->active_object == scene_.active().id) {
+    if (saved->source == spatial_workspace_source_locked() &&
+        saved->request == (state_.projection ? state_.projection->request : 0)) {
+      view.page = Page::Projection;
+      view.projection.request = saved->request;
+      view.projection.directory_request = saved->directory_request;
+      view.projection.page = saved->page;
+    }
+    if (view.page == Page::Projection && location->content == content_ && saved->source[3] == state_.edit_authority &&
+        (!native_stroke_ || view.contact_paint_pointer))
+      view.projection.paint = saved->paint;
   }
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
   if (object_nodes_page(view.page) || view.history.return_graph ||
@@ -2843,7 +2877,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::Skin && owns_skin(view->skin)) ||
          (view->page == Page::RigFit && (owns_fit(view->fit) || rig_fit_source_matches_locked())) ||
          (view->page == Page::Procedural && owns_procedural(view->procedural)) ||
-         (view->page == Page::Projection && mounted_contact_paint_pointer_locked()) ||
+         mounted_contact_paint_pointer_locked() ||
          (view->page == Page::Creator && owns_source_work(view->creator)) ||
          (view->page == Page::AddSculpt && owns_source_work(view->sculpt_creation)) ||
          (view->page == Page::NodeActions && owns_source_work(view->node_actions)) ||
@@ -2970,6 +3004,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         location->content == content_ && location->tools && location->tools->authority == state_.edit_authority &&
         location->tools->shape && location->tools->shape->key == state_.morph_target &&
         spatial_shape_work_locked() && location->tools->shape->stroke_epoch == native_stroke_->epoch;
+    const bool reopen_paint_work = location && location->draft == draft &&
+        spatial_contact_paint_location_locked(*location);
     const bool reopen_expression_apply = location && location->expression_apply && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->expression_apply);
     const bool reopen_avatar_apply = location && location->avatar && location->avatar->apply && location->draft == draft &&
@@ -3004,7 +3040,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->draft = draft;
     restore_spatial_tray_location_locked(*view);
     if ((view->draft.kind == Draft::Cut && view->page != Page::History) ||
-        (pending_weights && !reopen_tools_work) || pending_paint)
+        (pending_weights && !reopen_tools_work) || (pending_paint && !reopen_paint_work))
       view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;
     input_.cancel();
@@ -3295,7 +3331,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const auto pointer = *mounted_native;
     const auto &controller = frame.hands[pointer];
     if (native_stroke_->accepted.load()) {
-      if (mounted_shape && action == shape_brush_cancel_hit) cancel_native_locked();
+      if (action == (mounted_shape ? shape_brush_cancel_hit : contact_paint_cancel_hit)) cancel_native_locked();
       else if (action == (mounted_shape ? shape_brush_save_hit : contact_paint_save_hit)) file_locked(false);
     } else if ((mounted_shape ? !shape_tools || native_stroke_->shape_target != state_.morph_target : !paint_tools) ||
                scene_gesture_cancelled(pointer)) {

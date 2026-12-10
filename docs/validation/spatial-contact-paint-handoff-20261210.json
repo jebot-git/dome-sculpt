@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-10",
+  "baseline": "9a11fb3c51aaab3681ca212476d65c9827c5f456",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "09f8dca72865dad17051e69d9ae5cbac87844fddc44cbb8b4ffcb8d7607ccc71",
+  "synthetic_runtime_sha256": "c7961aac63cf24dd6a3adecb96e6a3a63d975dc084b157c8e7fda77674f84a77",
+  "native_helper_sha256": "6df87e53eb8a84e3c00f7ac5355bfb809cf903c04ca9a9a1132ef64fc2d10cae",
+  "arc_a770_gpu_release": {
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "texture-paint-mounted-controller",
+      "projection-mounted-paint-controller",
+      "projection-mounted-paint-openxr",
+      "projection-tray-controller",
+      "projection-tray-openxr",
+      "projection-native",
+      "projection-held",
+      "spatial-paint-tools-openxr",
+      "spatial-paint-layer-handoff-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-project-tray-openxr",
+      "transaction-native-save-queue"
+    ]
+  },
+  "native_uhd_770": {
+    "mounted_texture_checks": 125,
+    "mounted_projection_checks": 37,
+    "consecutive_passing_repetitions_each": 10,
+    "scope": "Remount accepted texture work after Escape, recover the original projector after holder tracking loss, reject a held trigger, cancel an ordered Save, and finish strokes while their trays are closed. Verify exact Undo, Redo, History targets and isolation of the other texture field."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "texture": 125,
+      "projection": 37,
+      "image_tray": 39
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/projection-controller.cpp",
+      "src/document-native.cpp",
+      "src/document-workspace.cpp"
+    ],
+    "executable_sha256": "4d67820cafa65affd15873b0048ca466c82f349b94c1b11d97cd68feb8120ae5",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_projection_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 76,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            192.9575528194318,
+            -133.01002987422856,
+            192.9412435660267
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            124.00738958748659,
+            -201.81035354481105,
+            123.9895390869953
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+      "reopened_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 76,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            192.9575528194318,
+            -133.01002987422856,
+            192.9412435660267
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            124.00738958748659,
+            -201.81035354481105,
+            123.9895390869953
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97",
+      "reopened_sha256": "fa3843b8cecd9750a16646f1e827493a18b6805f073841dbc97139ca122c0d97"
+    },
+    "scope": "Open a PNG in Projection, cancel the first stroke by crossing the tray, release the second and interrupt the holder. Remount on the other hand, return to the original hand, show the painted surface before Undo and after Redo in both eyes, and save and reopen the same project."
+  },
+  "physical_headset": "Pending"
+}

@@ -229,10 +229,18 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    click(tools_materials_tab);
    check(view().page == Page::Tools && view().contact_paint_finishing,
          "Materials waits until the accepted stroke has finished");
-   click(paint_tray_save_tile);
+   doc.cancel_spatial_menu();
+   check(!doc.frame().state->workspace, "Escape parks the accepted texture stroke");
+   driver.mount_tray(1);
+   check(view().page == Page::Tools && view().owner == 1 && view().contact_paint_finishing && armed(),
+         "The other hand reopens the same texture field and stroke in Tools");
+   driver.click_tray(paint_tray_save_tile, 0);
    check(Scene::load(project).encode() == before, "Save waits for the accepted texture stroke");
+   driver.click_tray(close_tab, 0);
  }
  settled(doc);
+ check(!doc.frame().state->workspace, "The accepted texture stroke finishes while Tools is closed");
+ driver.mount_tray(0);
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  const auto painted = doc.copy_scene();
@@ -304,6 +312,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
          "A new branch can reuse the same paint layer ID");
    mesh(); press(.65f); driver.send();
    settled(doc);
+   driver.send();
    const auto divergent = doc.copy_scene().encode();
    check(divergent != with_extra_layer, "The reused paint layer has distinct content on its new branch");
    click(tab(size_t(Page::History)));
@@ -387,6 +396,37 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
        "Reopening after wrist loss returns to Projection with the brush disarmed");
  click(projection_paint_tile);
 
+ const auto cancelled_path = root / "cancelled-projection.dsculpt";
+ std::future<void> rejected_save;
+ {
+   HoldPaintWorker worker;
+   mesh(); hold(); worker.wait_for_worker(); driver.send();
+   check(view().contact_paint_finishing && view().projection.paint,
+         "Release accepts the Projection stroke before the holder loses tracking");
+   wrist.tracked.valid = wrist.tracked.aimValid = false;
+   wrist.tracked.trigger = 1; driver.send();
+   check(!doc.frame().state->workspace, "Grip loss parks a released Projection stroke");
+   driver.mount_tray(1);
+   check(view().page == Page::Projection && view().owner == 1, "The other hand remounts Projection");
+   check(view().contact_paint_finishing, "The remounted Projection tray tracks the accepted worker");
+   check(view().projection.paint && view().projection.paint->projection == doc.frame().state->projection,
+         "The remounted Projection brush keeps the exact projector");
+   driver.aim_tray(contact_paint_cancel_tile(Page::Projection), 0);
+   wrist.tracked.valid = true; driver.send();
+   wrist.tracked.trigger = 0; driver.send();
+   check(view().contact_paint_finishing, "The returning hand must release before cancelling the recovered stroke");
+   driver.click_tray(node_document_tile(Page::Projection, 2), 0);
+   rejected_save = doc.save_async(cancelled_path);
+   driver.click_tray(contact_paint_cancel_tile(Page::Projection), 0);
+ }
+ settled(doc);
+ bool rejected = false;
+ try { rejected_save.get(); } catch (const std::exception &) { rejected = true; }
+ check(rejected && !std::filesystem::exists(cancelled_path) && view().projection.paint &&
+       Scene::load(project).encode() == original && doc.copy_scene().encode() == original,
+       "Cancelling the remounted Projection stroke rejects its saves and restores the exact paint");
+ driver.mount_tray(0);
+
  {
    HoldPaintWorker worker;
    mesh(); hold(); worker.wait_for_worker(); driver.send();
@@ -395,8 +435,11 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
    click(node_document_tile(Page::Projection, 2));
    check(Scene::load(project).encode() == original,
          "Save when ready defers writing until the accepted stroke publishes");
+   click(close_tab);
  }
  settled(doc);
+ check(!doc.frame().state->workspace, "Projection can finish with the tray closed");
+ driver.mount_tray(0);
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  const auto painted = doc.copy_scene();
@@ -412,7 +455,9 @@ void mounted_paint(Document &doc, const std::filesystem::path &root, const std::
  check(view().projection.paint && doc.copy_scene().encode() == painted.encode(), "Mounted Redo restores exactly the projected stroke");
  auto settings = doc.projection_settings();
  settings.preview = !settings.preview;
+ click(close_tab);
  doc.configure_projection(settings);
+ driver.mount_tray(0);
  mesh(); hold(); driver.send();
  check(!view().projection.paint && doc.copy_scene().encode() == painted.encode(),
        "A changed projector invalidates the armed paint mode");

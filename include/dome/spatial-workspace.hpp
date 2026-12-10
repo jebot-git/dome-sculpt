@@ -346,6 +346,7 @@ struct ProjectionLocation {
   std::array<uint64_t, 4> source;
   uint64_t request, directory_request;
   size_t page;
+  std::optional<ProjectionPaintTarget> paint;
 };
 
 inline constexpr size_t texture_set_page_size = 6;
@@ -870,6 +871,7 @@ struct TrayLocation {
   std::optional<TextureSetLocation> texture_sets;
   std::optional<ProjectionLocation> projection;
   std::optional<ToolsLocation> tools;
+  std::optional<uint64_t> contact_paint_epoch;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;
@@ -1044,7 +1046,8 @@ inline constexpr int projection_entry_first = first_slot + projection_control_co
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1,
                      projection_paint_toggle = projection_next + 1,
-                     contact_paint_save_hit = projection_paint_toggle + 1;
+                     contact_paint_save_hit = projection_paint_toggle + 1,
+                     contact_paint_cancel_hit = contact_paint_save_hit + 1;
 inline constexpr Tile projection_paint_tile{.03f, .89f, .30f, .079f};
 inline constexpr Tile projection_entry_tile(size_t i) {
   return {.03f, .327f + float(i) * .075f, .94f, .066f};
@@ -1140,6 +1143,9 @@ inline constexpr Tile node_document_tile(Page page, size_t i) {
   auto tile = node_document_tiles[i];
   if (page != Page::Nodes) tile.y = .392f;
   return tile;
+}
+inline constexpr Tile contact_paint_cancel_tile(Page page) {
+  return page == Page::Projection ? node_document_tile(page, 0) : weight_tray_cancel_tile;
 }
 inline constexpr Tile function_procedural_tile{.35f, .28f, .30f, .055f};
 inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
@@ -1495,8 +1501,11 @@ inline int hit(const View &view, float u, float v) {
     if (weights.available && joints_tab.contains(u, v)) return joints_tab_hit;
   }
   if (view.contact_paint_pointer) {
+    if (!view.contact_paint_finishing) return -1;
     const auto save = page == Page::Projection ? node_document_tile(page, 2) : paint_tray_save_tile;
-    return view.contact_paint_finishing && save.contains(u, v) ? contact_paint_save_hit : -1;
+    if (save.contains(u, v)) return contact_paint_save_hit;
+    if (contact_paint_cancel_tile(page).contains(u, v)) return contact_paint_cancel_hit;
+    return -1;
   }
   if (page == Page::Nodes && view.graph.values) {
     const bool scale = view.graph.values->mode == TransformMode::Scale;
