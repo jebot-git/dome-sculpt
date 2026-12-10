@@ -223,6 +223,14 @@ save and return to its card. Duplicate a key, arm its brush and Undo with
 Tools mounted. Check that the restored key is named and must be armed before
 sculpting. With weight painting armed, restore an archived branch and check
 that the brush needs to be armed again even if the same joint is selected.
+Open **Expressions** from a source VRM 1.0 avatar and set a weight. Hold
+**Apply pose** and release away to check that the preview stays open.
+Confirm Apply, then close the tray or interrupt the holding controller's
+tracking. Remount to check **Cancel work** and **Save when ready**. Cancel
+after queueing Save and verify the prior pose and project. Retry and let
+Apply finish while closed, then reopen to the same Avatar part. Repeat from
+Shape keys and check the same key and page after remount. Undo, redo, save
+and reopen the accepted pose.
 Select multiple objects by row and by pointing past Selection. In Nodes,
 turn on **Select objects** (shown as **Select** beside Remesh) and point at a
 ghosted mesh past the tray. Check

@@ -1103,6 +1103,7 @@ private:
   spatial_workspace::TrayLocation capture_spatial_tray_location_locked(const spatial_workspace::View &) const;
   void finish_spatial_object_edit_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
   void finish_spatial_texture_sets_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
+  void finish_spatial_expression_apply_locked(const std::shared_ptr<AssetWork> &, uint64_t object, uint64_t authority);
   void restore_spatial_tray_location_locked(spatial_workspace::View &);
   void restore_spatial_graph_location_locked(spatial_workspace::NodeGraph &, const spatial_workspace::TrayLocation &) const;
   void focus_spatial_graph_node_locked(spatial_workspace::NodeKey);

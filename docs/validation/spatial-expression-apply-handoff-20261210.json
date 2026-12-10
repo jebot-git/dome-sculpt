@@ -1,0 +1,135 @@
+{
+  "date": "2026-12-10",
+  "baseline": "b4de4689555b2664dfffefa52dd72a69551ab072",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "a6ece1b192a2f91de00b504eed31130b8b79e2d852d9648e1b9a740ff649b5fe",
+  "synthetic_runtime_sha256": "563bc32e0a81ab65b266fabbd4323c888c43ea8d78a092ae75a000bd80818f62",
+  "native_avatar_helper_sha256": "aa2f46fd29f30f081224fe8b1c5bbfee6a6afe97e8ce17c36da54840622881dc",
+  "original_avatar_fixture_sha256": "60c7df82f7af07d7181ed751970cd11636d87d2354408877f338a10301c7b406",
+  "arc_a770_gpu_release": {
+    "passed": 155,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 59,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-avatar-tray",
+      "spatial-avatar-tray-openxr",
+      "spatial-expression-tray-openxr",
+      "vrm1-expressions",
+      "vrm1-source-export"
+    ],
+    "scope": "Selected spatial, projection, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "avatar_and_expression_checks_passed": 75,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Remount the exact accepted expression worker after closing or losing its holder. Cancel queued saves, reject a stale held trigger and return to the same Avatar part or Shape keys page after the worker finishes while closed. Match the native pose evaluator and retain exact Undo, Redo and saved paint. Unconfirmed previews retain their cancellation behavior."
+  },
+  "scoped_host_sanitizers": {
+    "passed": 75,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-expressions.cpp"
+    ],
+    "executable_sha256": "d0a149fd78157934eb8f6b30a301142957a3fde977a9f58c8c4f1b33ef93d46c",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_expression_apply_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 102,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            181.403271259807,
+            -136.12797626345602
+          ],
+          "closed_tray_pixels": 0,
+          "shape_cards_pixels_on_return": 10815,
+          "history_panel_pixels": [
+            25031,
+            25431,
+            25031
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            112.44986679310034,
+            -204.53930516708377
+          ],
+          "closed_tray_pixels": 0,
+          "shape_cards_pixels_on_return": 16473,
+          "history_panel_pixels": [
+            33924,
+            34320,
+            33924
+          ]
+        }
+      },
+      "saved_sha256": "6b681791b7d79a4a018ca6836849ecb8fa48ce52b064b3676ff6286143736dc8",
+      "reopened_sha256": "6b681791b7d79a4a018ca6836849ecb8fa48ce52b064b3676ff6286143736dc8"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 102,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            181.403271259807,
+            -136.12797626345602
+          ],
+          "closed_tray_pixels": 0,
+          "shape_cards_pixels_on_return": 10815,
+          "history_panel_pixels": [
+            25031,
+            25431,
+            25031
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            112.44986679310034,
+            -204.53930516708377
+          ],
+          "closed_tray_pixels": 0,
+          "shape_cards_pixels_on_return": 16473,
+          "history_panel_pixels": [
+            33924,
+            34320,
+            33924
+          ]
+        }
+      },
+      "saved_sha256": "6b681791b7d79a4a018ca6836849ecb8fa48ce52b064b3676ff6286143736dc8",
+      "reopened_sha256": "6b681791b7d79a4a018ca6836849ecb8fa48ce52b064b3676ff6286143736dc8"
+    },
+    "scope": "Browse source bindings, follow a key into Shapes, confirm an expression pose and close the tray. Reopen on the other hand, return to the same Shapes graph, then use History Undo and Redo and Functions Save. Stereo readback and native oracle, Save and cold Open pass on both Intel GPUs."
+  },
+  "history_saved_archive_cold_reopen": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 6,
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 6,
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "scope": "Independent cold opens and saves of the spatial History selection, Nodes, branch restore and ordered Save replay."
+  },
+  "physical_headset": "Pending"
+}

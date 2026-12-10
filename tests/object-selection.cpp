@@ -3445,11 +3445,26 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  pointer.tracked.valid = true; pointer.tracked.trigger = 0; input.send();
  check(view().page == Page::Expressions && !view().expressions.press && doc.copy_scene().encode() == accepted_project,
        "Losing the pointing controller disarms an unconfirmed pose Apply");
+ const auto rejected_path = directory / "cancelled-expression.dsculpt";
+ std::future<void> rejected_save;
  {
    HoldAuthoringWorker hold(AuthoringWork::Expressions);
    click(expression_apply_tile); hold.wait_for_worker();
+   click(close_tab);
+   check(!doc.frame().state->workspace && !doc.frame().state->expressions,
+         "Close parks the accepted expression job with the preview cleared");
+   input.mount(1);
+   check(view().page == Page::Expressions && view().owner == 1 && view().expressions.busy &&
+         view().avatar.instance == instance && view().avatar.target == base_part &&
+         doc.frame().state->can_cancel_asset && doc.frame().state->can_save_after_asset,
+         "Remounting restores the same Apply job and source avatar on the other hand");
+   click(asset_tray_save_tile);
+   rejected_save = doc.save_async(rejected_path);
    click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "The remounted Cancel stops the same accepted expression job");
  }
+ check(rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_path) &&
+       Scene::load(project).encode() == original.encode(), "Cancelling the remounted Apply rejects its dependent saves");
  check(doc.wait_asset() && doc.wait_mesh() && view().page == Page::Avatar && doc.copy_scene().encode() == accepted_project,
        "Cancel work restores the prior authored pose and avatar scope");
  click(asset_tray_control_tile(3)); expressions_ready();
@@ -3460,11 +3475,26 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
    click(expression_apply_tile); hold.wait_for_worker();
    check(view().expressions.busy && doc.frame().state->can_save_after_asset,
          "Pose Apply keeps Cancel work and Save when ready on the mounted tray");
+   pointer.tracked.valid = false;
+   pointer.tracked.trigger = 1;
+   input.send();
+   check(!doc.frame().state->workspace, "Losing the holder parks a confirmed expression Apply");
+   input.mount(0);
+   check(view().page == Page::Expressions && view().owner == 0 && view().expressions.busy &&
+         doc.frame().state->can_save_after_asset, "The remaining controller recovers the same Apply and Save controls");
+   input.aim_tray(1, asset_tray_cancel_tile);
+   pointer.tracked.valid = true; input.send();
+   pointer.tracked.trigger = 0; input.send();
+   check(view().expressions.busy && !doc.asset_status().cancelling,
+         "A held trigger on the recovered controller cannot press Cancel");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == original.encode(), "Queued Save waits for the authored pose");
+   click(close_tab);
  }
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
        "Static expression Apply finishes on the source worker");
+ check(!doc.frame().state->workspace, "Finishing a parked expression leaves the tray closed");
+ input.mount(1);
  doc.save_async(directory / "expression-ordered.dsculpt").get();
  input.send();
  const auto posed = doc.copy_scene().encode();
@@ -3475,6 +3505,31 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
        Scene::load(project).encode() == posed, "The authored pose matches the native evaluator and ordered Save exactly");
  check(doc.undo() && doc.copy_scene().encode() == accepted_project && doc.redo() && doc.copy_scene().encode() == posed,
        "The mounted pose has exact Undo and Redo");
+ check(doc.undo() && doc.wait_mesh(), "The source pose is ready for an Apply from Shapes");
+ click(asset_tray_control_tile(3)); expressions_ready();
+ pick_expression("Soft smile 6");
+ click(expression_bindings_tile);
+ click(expression_binding_tile(0));
+ const auto origin = view().object_nodes;
+ check(view().page == Page::Shapes && origin.object == base_part, "The original bound key opens its native Shapes graph");
+ click(shape_expressions_tile); expressions_ready();
+ pick_expression("happy");
+ click(expression_weight_tile); expressions_ready();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::Expressions);
+   click(expression_apply_tile); hold.wait_for_worker();
+   click(close_tab); input.mount(0);
+   check(view().expressions.busy && view().expressions.back == Page::Shapes &&
+         view().object_nodes.active == origin.active && view().object_nodes.page == origin.page,
+         "A remounted Apply from Shapes keeps the original key and browsed page");
+   click(close_tab);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && !doc.frame().state->workspace,
+       "Apply from Shapes can finish with the tray closed");
+ input.mount(1);
+ check(view().page == Page::Shapes && view().object_nodes.object == base_part &&
+       view().object_nodes.active == origin.active && view().object_nodes.page == origin.page &&
+       doc.copy_scene().encode() == posed, "Reopening returns to the original Shapes graph and exact accepted pose");
  doc.finish_spatial();
 }
 

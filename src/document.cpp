@@ -5184,6 +5184,7 @@ void Document::file_loop() {
           state_.error.clear();state_.message=job->operation_label+" complete";
           if (job->work) {
             finish_spatial_object_edit_locked(job->work, job->object, job->edit_authority);
+            finish_spatial_expression_apply_locked(job->work, job->object, job->edit_authority);
             finish_spatial_node_actions_locked(job->work, transaction.before(), job->edit_authority);
             finish_spatial_import_locked(job->work, job->object);
             finish_spatial_sculpt_creation_locked(job->work, job->object);

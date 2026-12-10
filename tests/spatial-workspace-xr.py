@@ -67,7 +67,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -266,6 +266,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         subprocess.run([str(helper), '--expression-tray-expected', sys.argv[6], str(expected)], env=env, check=True)
         assert expected.read_bytes() != original
         assert destination.read_bytes() == expected.read_bytes(), 'Redo and Save must preserve the exact native VRM pose'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open must retain the exact static expression pose'
     elif node_actions:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -848,7 +857,7 @@ samples = {
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'files-import-handoff': (6, 13, 18, 23, 26, 32, 37, 47, 54, 59, 62, 67, 71, 74),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
-    'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 85, 90, 93, 99, 103),
+    'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 90, 94, 97, 101, 106, 110),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'add-sculpt': (6, 13, 20, 25, 30, 41, 55, 59, 64, 67, 71),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 69, 74, 81),
@@ -996,15 +1005,17 @@ for eye in ('0', '1'):
     elif avatar_tray:
         frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
     elif expression_tray:
-        frames_to_compare = (6, 13, 18, 23, 26, 39, 45, 55, 90, 93, 103)
+        frames_to_compare = (6, 13, 18, 23, 26, 39, 45, 55, 90, 97, 101, 110)
         images = state['workspace_images']
         assert images['23'][eye] == images['30'][eye], 'Paging back returns to the neutral expression catalog'
         assert images['45'][eye] == images['51'][eye], 'Off-card release must leave the binding browser open'
         assert images['23'][eye] == images['61'][eye], 'Returning from Shapes starts from the original pose'
         assert images['73'][eye]['backing_pixels'] == images['79'][eye]['backing_pixels'], 'Off-target Apply release leaves the weighted preview'
-        assert images['85'][eye]['object_cards_backing_pixels'] == images['55'][eye]['object_cards_backing_pixels'], (
+        assert state['expression_apply_remounted'] and images['85'][eye]['backing_pixels'] == 0
+        assert images['79'][eye]['tray_center_offset'] > 65 and images['90'][eye]['tray_center_offset'] < -65
+        assert images['94'][eye]['object_cards_backing_pixels'] == images['55'][eye]['object_cards_backing_pixels'], (
             'Apply returns to the originating Shapes graph')
-        assert images['90'][eye]['backing_pixels'] == images['99'][eye]['backing_pixels'] != images['93'][eye]['backing_pixels'], 'Redo restores the accepted pose history'
+        assert images['97'][eye]['backing_pixels'] == images['106'][eye]['backing_pixels'] != images['101'][eye]['backing_pixels'], 'Redo restores the accepted pose history'
     elif files_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
         images = state['workspace_images']

@@ -25,6 +25,16 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Expressions can remount a confirmed Apply after Close or focused grip
+tracking loss. **Cancel work** and **Save when ready** follow the same job.
+When work finishes while closed, remounting returns to the originating
+Avatar part or Shape keys page. Cancel requires a fresh press after tracking
+recovery. The oneAPI Release passed 155 selected Arc A770 tests, including 59
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved and reopened
+the same posed project byte for byte. All 75 native avatar checks passed
+under scoped host sanitizers, and the fixture passed ten consecutive runs.
+[Expressions Apply handoff evidence](validation/spatial-expression-apply-handoff-20261210.json)
+
 Image Projection retains the folder, page and in-flight file request across
 Close or focused tracking loss. Cancel image load keeps the previous PNG
 and library page. A successful load can finish while the tray is closed.
@@ -37,9 +47,6 @@ the projected paint byte for byte. All 117 focused native checks passed under
 scoped host sanitizers, and the three native fixtures passed ten consecutive
 runs each.
 [Image Projection handoff evidence](validation/spatial-projection-handoff-20261210.json)
-
-Expressions still needs to recover its running Apply job after the tray
-closes or loses its holding controller.
 
 Texture Sets keeps the picked faces, destination field and browsed page
 through Close or focused tracking loss. The other hand can recover the same
@@ -909,8 +916,9 @@ The mesh cards keep edits scoped to the owning avatar instance. Choose an
 editable part to open its metadata, first-person and look-at, expressions,
 spring settings and structure, or constraints. The controller that chose
 the editor owns it. Cancel returns to the same part. Apply returns after
-the accepted worker transaction and both controllers release. Losing the
-tray or editor controller discards the pending return and any open draft.
+the accepted worker transaction and both controllers release. The modal
+metadata, view, spring and constraint editors still discard their pending
+return and any open draft when the tray or editor controller loses tracking.
 Expressions that change texture transforms require a prepared paint atlas.
 **Export avatar** opens Files on VRM for that part's avatar and returns
 to the same tray. [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)

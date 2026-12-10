@@ -56,7 +56,10 @@ void Document::end_expression_preview_locked(bool apply,uint64_t session,AssetSo
   auto work = std::make_shared<AssetWork>();
   work->scene_edit = spatial_workspace::Edit::ApplyExpressions;
   if(auto &workspace=state_.workspace;workspace && workspace->page==spatial_workspace::Page::Expressions &&
-      workspace->expressions.session==view->session) workspace->expressions.work=work;
+      workspace->expressions.session==view->session) {
+   workspace->expressions.work_source=spatial_workspace_source_locked();
+   workspace->expressions.work=work;
+  }
   state_.expressions.reset();state_.view_epoch=next_view;state_.input_epoch=next_input;input_.cancel();
   try{queue_scene_operation_locked("Apply static VRM1 expressions",[view](Scene &scene,const auto &cancelled){scene=bake_vrm1_expression_pose(*view->baseline_,view->object,view->weights_,cancelled);},AssetSource{view->generation,view->revision,view->object,view->edit_authority},{},std::move(work));}
   catch(...){state_=std::move(previous);input_=std::move(old_input);throw;}

@@ -642,6 +642,13 @@ struct ExpressionTray {
   bool binary = false, ready = false, has_weights = false, busy = false;
   bool can_show_bindings = false, inspecting_bindings = false;
   std::optional<Press> press;
+  std::array<uint64_t, 4> work_source{};
+  std::weak_ptr<const AssetWork> work;
+};
+
+struct ExpressionApplyLocation {
+  std::array<uint64_t, 4> source;
+  Page back;
   std::weak_ptr<const AssetWork> work;
 };
 
@@ -853,6 +860,7 @@ struct TrayLocation {
   std::optional<ProceduralLocation> procedural;
   std::optional<CreatorTray> creator;
   std::optional<AvatarLocation> avatar;
+  std::optional<ExpressionApplyLocation> expression_apply;
   std::optional<SculptCreation> sculpt_creation;
   std::optional<NodeActionsLocation> node_actions;
   std::optional<FilesImportLocation> files_import;

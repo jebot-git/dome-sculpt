@@ -9,6 +9,13 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Expressions can recover the same confirmed **Apply pose** job after the tray
+closes or loses its controller while the session is focused. Either hand can
+cancel the job or queue **Save when ready**. After completion, reopening
+returns to the original Avatar part or Shape keys page. A closed or
+interrupted preview discards its unconfirmed weights.
+[Expressions Apply handoff evidence](validation/spatial-expression-apply-handoff-20261210.json)
+
 Image Projection restores the folder and page through tray Close or focused
 tracking loss. Either controller can recover and cancel the same directory
 scan or PNG load. A finished load appears on the next mount. Losing either
