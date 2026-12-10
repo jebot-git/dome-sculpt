@@ -113,6 +113,10 @@ void Document::begin_retopology() {
   begin_retopology_locked();
   admission.commit();
 }
+bool Document::retopology_source_supported_locked(const SculptObject &object) const {
+  return scene_.objects().size() < 256 && (object.mesh_active || !object.volume->voxels().empty()) &&
+      (!object.retopology || std::ranges::find(scene_.objects(), object.retopology->source, &SculptObject::id) != scene_.objects().end());
+}
 void Document::begin_retopology_locked(bool mount_tools) {
   {
     std::lock_guard lock(retopo_mutex_);

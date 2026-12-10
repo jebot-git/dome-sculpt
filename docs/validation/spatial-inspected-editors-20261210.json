@@ -1,0 +1,90 @@
+{
+  "date": "2026-12-10",
+  "baseline": "88902cad7267245f1c568ac05045667cf463a3e5",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "7c44e537b9c5c7ea093110eeeae84de0b959b6bdb329e3dff2418996fa7b7768",
+  "synthetic_runtime_sha256": "ad40098552855d1eefe766fff57ac9a6e1f559b86e51dfd95ec158b9fe5d8961",
+  "native_helper_sha256": "723133b50c5a965a9dc8424190d5b3e245c94fd3b011d7a1bb71a6e548438fe2",
+  "arc_a770_gpu_release": {
+    "passed": 112,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap, topology and UV interoperability checks. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": {
+      "topology-tools": 214,
+      "node-uv-return": 43
+    },
+    "coverage": "Verify the separate Make active and Plane cut targets, same-button trigger release, cancellation, multi-selection, direct Remesh settings and verified Cut, Polygon, Retopo and UV drafts on a previously inactive source. Discard preserves authored geometry and History.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan",
+        "LSan"
+      ],
+      "instrumented_sources": [
+        "src/document.cpp",
+        "src/document-workspace.cpp",
+        "src/document-nodes.cpp",
+        "src/document-sculpt.cpp",
+        "src/document-cut.cpp",
+        "src/document-retopo.cpp",
+        "tests/object-selection.cpp"
+      ],
+      "checks_passed": {
+        "topology-tools": 214,
+        "node-uv-return": 43
+      },
+      "executable_sha256": "3bac8ede53d738dc516ee4b6ddc4b84cdf8508b695fe032bed8e1ba4b0c83831",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "uv_handoff_coverage": "Inspect the inactive painted mesh and confirm Edit UVs. Rotate its UVs and transfer paint, remount on the other hand, lose the original hand, undo and redo, then save and reopen the same archive. The unrelated object remains exact.",
+    "uv_handoff": {
+      "Arc A770": {
+        "editing": {
+          "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+          "stereo_submissions": 61,
+          "balanced_image_cycles": 122
+        },
+        "reopen": {
+          "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+          "stereo_submissions": 6,
+          "balanced_image_cycles": 12
+        }
+      },
+      "UHD 770": {
+        "editing": {
+          "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+          "stereo_submissions": 61,
+          "balanced_image_cycles": 122
+        },
+        "reopen": {
+          "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+          "stereo_submissions": 6,
+          "balanced_image_cycles": 12
+        }
+      }
+    },
+    "uv_saved_and_reopened_sha256": "133bf06251f0e4ba8192679c6923ea069bfb5a02f5ca8cd85e7b5b7c37bdf531",
+    "project_tray_coverage": "Move from Selection through Nodes and History, write the accepted project, reopen it and resume editing.",
+    "project_tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 222,
+        "balanced_image_cycles": 444
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 222,
+        "balanced_image_cycles": 444
+      }
+    },
+    "project_tray_archive_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44"
+  },
+  "remaining_validation": "Physical stereo and controller tracking, reach, text readability and task completion on both hands."
+}

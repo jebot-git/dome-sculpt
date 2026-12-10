@@ -220,6 +220,10 @@ void Document::drain_asset_shutdown() noexcept {
   }catch(...) { /* Native synchronization failure cannot escape destruction. */ }
 }
 void Document::begin_cut(){std::lock_guard lock(model_mutex_);finish_locked();begin_cut_locked();}
+bool Document::cut_source_supported_locked(const SculptObject &object) const {
+  return detail::cut_color_supported(object) && scene_.objects().size() <= 254 && scene_.groups().size() < 128 &&
+      (object.mesh_active || !object.volume->voxels().empty());
+}
 void Document::begin_cut_locked(bool from_tray){
   const auto &o=scene_.active();
   if(state_.shape_sculpt)

@@ -145,10 +145,6 @@ struct NodeGraph {
   bool can_show_active = false;
 };
 
-inline bool active_node_card(const NodeGraph &graph, uint64_t active) {
-  return !graph.selecting && !graph.link && !graph.drag && !graph.move && graph.selected == NodeKey{active, false};
-}
-
 struct ToolControl {
   const char *label = nullptr;
   std::variant<Tool, SpatialCommand, VrParameter> action;
@@ -970,6 +966,9 @@ inline constexpr Tile shape_expressions_tile{.77f, .30f, .20f, .079f};
 inline constexpr Tile function_skin_tile{.35f, .919f, .30f, .065f};
 inline constexpr Tile function_cut_tile{.03f, .28f, .30f, .055f};
 inline constexpr Tile node_cut_tile{.265f, .695f, .173f, .045f};
+inline constexpr Tile node_cut_button(const NodeGraph &graph) {
+  return graph.can_activate ? Tile{.46f, .695f, .173f, .045f} : node_cut_tile;
+}
 inline constexpr Tile node_paint_tile{.47f, .64f, .13f, .048f};
 inline constexpr std::array<Tile, node_document_commands.size()> node_document_tiles{{
     {.03f, .64f, .20f, .048f}, {.25f, .64f, .20f, .048f}, {.74f, .64f, .23f, .048f}}};
@@ -1171,12 +1170,12 @@ inline constexpr Tile graph_control(const NodeGraph &graph, int action) {
   return graph_control(action);
 }
 
-inline constexpr std::optional<Tile> node_editor_tile(int hit) {
+inline constexpr std::optional<Tile> node_editor_tile(const NodeGraph &graph, int hit) {
   switch (hit) {
   case node_sculpt_hit: return node_sculpt_tile;
   case node_paint_hit: return node_paint_tile;
   case remesh_entry_hit: return node_remesh_tile;
-  case cut_entry_hit: return node_cut_tile;
+  case cut_entry_hit: return node_cut_button(graph);
   case first_slot + EditUvs: return graph_control(EditUvs);
   case first_slot + EditPolygons: return graph_control(EditPolygons);
   case first_slot + Retopologize: return graph_control(Retopologize);
@@ -1399,7 +1398,7 @@ inline int hit(const View &view, float u, float v) {
   if ((page == Page::Functions && view.remesh.available && remesh_entry_tile.contains(u, v)) ||
       (page == Page::Nodes && view.graph.can_remesh && node_remesh_tile.contains(u, v))) return remesh_entry_hit;
   if ((page == Page::Functions && view.cut_available && function_cut_tile.contains(u, v)) ||
-      (page == Page::Nodes && view.graph.can_cut && node_cut_tile.contains(u, v))) return cut_entry_hit;
+      (page == Page::Nodes && view.graph.can_cut && node_cut_button(view.graph).contains(u, v))) return cut_entry_hit;
   if (view.procedural.available && ((page == Page::Functions && function_procedural_tile.contains(u, v)) ||
       (page == Page::Layers && view.object_nodes.editable && layer_procedural_tile.contains(u, v))))
     return procedural_entry_hit;

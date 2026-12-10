@@ -1250,6 +1250,9 @@ private:
   bool sculpt_target_ready_locked() const;
   bool sculpt_volume_editable_locked(const SculptObject &) const;
   bool resolution_target_ready_locked() const;
+  bool remesh_source_supported_locked(VrParameter, const SculptObject &) const;
+  bool cut_source_supported_locked(const SculptObject &) const;
+  bool retopology_source_supported_locked(const SculptObject &) const;
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {}, bool from_spatial_tools = false);

@@ -495,14 +495,12 @@ void Document::update_spatial_functions_locked() {
 void Document::update_spatial_remesh_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
-  const bool nodes = view.page == Page::Nodes;
-  if (view.page != Page::Functions && view.page != Page::Remesh && !nodes) return;
+  if (view.page != Page::Functions && view.page != Page::Remesh) return;
   auto &tray = view.remesh;
   const auto work = tray.work.lock();
   tray.busy = state_.asset_busy && work && work == asset_work_.load();
   if (tray.busy) return;
-  const bool ready = view.draft.kind == Draft::None && spatial_workspace_ready_locked() &&
-      (!nodes || active_node_card(view.graph, scene_.active().id));
+  const bool ready = view.draft.kind == Draft::None && spatial_workspace_ready_locked();
   const bool isolated = state_.isolate_held && state_.held_object;
   for (size_t i = 0; i < remesh_modes.size(); ++i) {
     const auto parameter = remesh_modes[i].parameter;
@@ -511,7 +509,6 @@ void Document::update_spatial_remesh_locked() {
   }
   const auto first = std::ranges::find(tray.enabled, true);
   tray.available = first != tray.enabled.end();
-  if (nodes) view.graph.can_remesh = tray.available;
   if (view.page != Page::Remesh) return;
   const auto source = spatial_workspace_source_locked();
   if (tray.result && !tray.source[0]) tray.source = source;
@@ -2450,7 +2447,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
   }
   state_.hands = frame.hands;
-  const auto before = published_.load();
+  auto before = published_.load();
   const auto polygon_ray = [&](size_t owner, PolygonAction edit) {
     const auto &aim = frame.hands[owner].tracked.aim;
     const auto direction = ob::rotate(aim.orientation, {0, 0, -1});
@@ -2515,7 +2512,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (view->graph.editor_press) {
     const auto press = *view->graph.editor_press;
     const auto &pointer = frame.hands[press.pointer];
-    const bool current = view->page == Page::Nodes && view->graph.selected == press.key &&
+    const bool current = view->page == Page::Nodes && !press.key.group && view->graph.selected == press.key &&
         press.source == spatial_workspace_source_locked() && tracked_aim(press.pointer) &&
         std::isfinite(pointer.tracked.trigger) && !pointer.joystick && spatial_workspace_ready_locked();
     const bool released = pointer.tracked.trigger <= .25f;
@@ -2524,10 +2521,17 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       publish_locked(false, false);
       return true;
     }
+    // The confirmed shortcut grants editing authority to the captured card.
+    activate_spatial_object_locked(press.key.id);
+    if (scene_.active().id != press.key.id || !object_editable_locked(press.key.id)) {
+      publish_locked(false, false);
+      return true;
+    }
+    before = published_.load();
     action = press.hit;
     pointer_owner = press.pointer;
     confirmed_editor = true;
-  } else if (view->page == Page::Nodes && node_editor_tile(action)) {
+  } else if (view->page == Page::Nodes && node_editor_tile(view->graph, action)) {
     if (view->graph.selected && spatial_workspace_ready_locked())
       view->graph.editor_press = NodeGraph::EditorPress{spatial_workspace_source_locked(),
           *view->graph.selected, pointer_owner, action};
@@ -3294,8 +3298,6 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     else arm_sculpt();
     input_.cancel();
   } else if (action == node_sculpt_hit || action == node_paint_hit) {
-    const auto target = view->graph.selected->id;
-    activate_spatial_object_locked(target);
     view->page = Page::Tools;
     if (action == node_paint_hit) arm_paint();
     else arm_sculpt();

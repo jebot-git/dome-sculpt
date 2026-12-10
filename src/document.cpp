@@ -1005,9 +1005,8 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
   state_.can_author_shapes=shape_ready&&(!active.texture_sets||detail::texture_set_shape_editable(active));
   state_.can_restore_shapes=shape_ready&&bool(active.shape_source);
   state_.can_select_shape=shape_ready&&active.deformation&&active.deformation->morphs&&!active.deformation->morphs->targets.empty();
-  state_.can_cut = !state_.shape_sculpt && detail::cut_color_supported(active) && !state_.polygon && !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy && !control_before_ &&
-      !action_active_locked() && object_editable_locked(active.id) && scene_.objects().size()<=254 && scene_.groups().size()<128 &&
-      (active.mesh_active||!active.volume->voxels().empty());
+  state_.can_cut = !state_.shape_sculpt && !state_.polygon && !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy && !control_before_ &&
+      !action_active_locked() && object_editable_locked(active.id) && cut_source_supported_locked(active);
   state_.skin_sources=skin_sources_locked(state_.skin_options.mode);
   if(std::find(state_.skin_sources.begin(),state_.skin_sources.end(),state_.skin_options.reference)==state_.skin_sources.end()) {
     auto self=std::find(state_.skin_sources.begin(),state_.skin_sources.end(),active.id);
@@ -1019,8 +1018,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     !(detail::skin_binds_selection(state_.skin_options.mode)&&state_.selected_objects.size()>1&&!selected_skin_ready_locked(state_.skin_options.mode));
   state_.can_retopologize = !state_.polygon && !state_.cut && !state_.retopology && !uv_ && !state_.asset_busy && !state_.recovery_busy &&
       !control_before_ && !action_active_locked() && object_editable_locked(active.id) &&
-      scene_.objects().size() < 256 && (active.mesh_active || !active.volume->voxels().empty()) &&
-      (!active.retopology || std::ranges::find(scene_.objects(), active.retopology->source, &SculptObject::id) != scene_.objects().end());
+      retopology_source_supported_locked(active);
   const auto selected_field=active.mesh_active?std::optional<TextureSetView>(active_texture_set(active)):std::nullopt;
   const auto field_id=selected_field?selected_field->id:0;
   const auto recipe=selected_field?selected_field->bake_recipe:active.bake_recipe;
@@ -3303,17 +3301,8 @@ bool Document::parameter_enabled_locked(VrParameter parameter) const {
         ? d.skeleton && d.skin && !d.skeleton->bones.empty()
         : d.morphs && !d.morphs->targets.empty();
   }
-  if (parameter == VrParameter::TriangleEdge) {
-    const auto &o=scene_.active();
-    return !state_.asset_busy&&!state_.recovery_busy&&o.visible&&!o.locked&&
-      scene_.objects().size()<256&&(o.mesh_active?bool(o.painted):!o.volume->voxels().empty());
-  }
-  if (parameter == VrParameter::VoxelSize) {
-    const auto &o = scene_.active();
-    return !scene_.has_affine_placement(o.id) && !state_.asset_busy && !state_.recovery_busy && o.visible && !o.locked &&
-           scene_.objects().size() < 256 &&
-           (o.mesh_active ? bool(o.painted) : !o.volume->voxels().empty());
-  }
+  if (parameter == VrParameter::TriangleEdge || parameter == VrParameter::VoxelSize)
+    return !state_.asset_busy && !state_.recovery_busy && remesh_source_supported_locked(parameter, scene_.active());
   if (parameter == VrParameter::SculptOpacity)
     return !state_.asset_busy && !state_.recovery_busy && !state_.object_grabbing &&
            !scene_.active().mesh_active;

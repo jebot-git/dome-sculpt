@@ -50,6 +50,10 @@ current layer and check the target name in Tools before the next stroke.
 Hold a Nodes editor shortcut, check its outline and release away from it.
 Repeat with tracking loss during the press. Verify that only a release over
 the same button opens the editor for the captured mesh.
+Inspect an eligible inactive mesh in Nodes and launch Edit UVs directly.
+Check that the mesh becomes active on release, the other selected meshes
+stay selected, and cancelling returns to the inspected card. Repeat with
+Polygons, Retopo, Remesh and Plane cut on a test project.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and

@@ -1121,6 +1121,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (uv_tools_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};                   // Nodes
+    case 14: if (uv_handoff_fixture()) return {{.155f, .4135f}}; break; // Inspect the painted mesh
     case 16: case 17: return {{.578f, .317f}};         // Edit UVs on the active node
     case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
@@ -1131,8 +1132,9 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 49: return {{.82f, .525f}};                   // Redo the accepted UV edit
     case 52: return {{.308f, .22f}};                   // Functions
     case 55: return {{.26f, .55f}};                    // Save the redone UV layout
-    default: return {};
+    default: break;
     }
+    return {};
   }
   if (polygon_tools_fixture()) {
     switch (frame) {

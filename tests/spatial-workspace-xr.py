@@ -106,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                '--remesh-tray-fixture' if node_remesh else
                '--material-nodes-fixture' if material_membership else
                '--joint-nodes-fixture' if joint_pose_apply else
-               '--uv-tools-fixture' if uv_handoff else
+               '--uv-handoff-fixture' if uv_handoff else
                '--selection-drawer-fixture' if selection_inspect else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
@@ -578,6 +578,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert [layer['name'] for layer in paint_before] == [layer['name'] for layer in paint_after]
         assert paint_after[1]['name'] == 'UV test ink' and paint_after[1] != paint_before[1]
         if uv_handoff:
+            assert source['active'] == source['objects'][1]['id']
+            assert saved['active'] == edited['id'] and saved['objects'][1:] == source['objects'][1:]
             reopened = output / 'reopened.dsculpt'
             reopened_report = output / 'reopen-runtime.json'
             with (output / 'reopen.log').open('w') as stream:

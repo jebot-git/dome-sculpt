@@ -429,12 +429,7 @@ void Document::update_spatial_nodes_locked() {
   graph.has_shape_nodes = false;
   graph.has_joint_nodes = false;
   graph.has_material_nodes = false;
-  const bool active_card = active_node_card(graph, scene_.active().id) && ready &&
-      object_editable_locked(pick.id);
-  graph.can_edit_uv = active_card && parameter_enabled_locked(VrParameter::UvEdit);
-  graph.can_edit_polygons = active_card && polygon_command_enabled_locked(SpatialCommand::PolygonBegin);
-  graph.can_retopologize = active_card && command_enabled_locked(SpatialCommand::RetopoBegin);
-  graph.can_cut = active_card && command_enabled_locked(SpatialCommand::CutBegin);
+  graph.can_edit_uv = graph.can_edit_polygons = graph.can_retopologize = graph.can_cut = graph.can_remesh = false;
   graph.can_sculpt = false;
   graph.can_paint = false;
   graph.can_activate = false;
@@ -445,8 +440,20 @@ void Document::update_spatial_nodes_locked() {
         sculpt_volume_editable_locked(object) && (object.volume->sculpt_settings().mask_edit || object.volume->editable_layer());
     graph.can_paint = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
         !graph.drag && !graph.move && !graph.card_press && !graph.values && mounted_paint_field_editable_locked(object);
-    graph.can_activate = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
-        !graph.drag && !graph.move && !graph.values && can_activate_spatial_object_locked(object);
+    const bool ready_card = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
+        !graph.drag && !graph.move && !graph.values;
+    graph.can_activate = ready_card && can_activate_spatial_object_locked(object);
+    if (ready_card && (object_editable_locked(object.id) || graph.can_activate)) {
+      const bool isolated = state_.isolate_held && state_.held_object;
+      graph.can_edit_uv = object.mesh_active && bool(object.painted);
+      graph.can_edit_polygons = !polygon_closing_;
+      graph.can_retopologize = !isolated && retopology_source_supported_locked(object);
+      graph.can_cut = !state_.shape_sculpt && cut_source_supported_locked(object);
+      graph.can_remesh = std::ranges::any_of(remesh_modes, [&](const auto &mode) {
+        return (!isolated || mode.parameter == VrParameter::SculptResolution) &&
+            remesh_source_supported_locked(mode.parameter, object);
+      });
+    }
     graph.has_material_nodes = object.mesh_active && object.painted;
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||

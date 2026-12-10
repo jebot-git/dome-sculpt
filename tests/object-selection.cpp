@@ -3765,8 +3765,11 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  check(doc.wait_mesh(), "The UV tray opens a painted native mesh");
  const auto original = doc.copy_scene();
  Controller input(doc);
- const auto point = [&](CanvasTransform panel, float u, float v) {
+ const auto aim = [&](CanvasTransform panel, float u, float v) {
    input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f,(.5f-v)*.6f,.32f}), panel.orientation, 1};
+ };
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   aim(panel, u, v);
    input.click(1);
  };
  const auto click = [&](Tile tile) {
@@ -3820,19 +3823,34 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
    focus({group, true});
    click(graph_control(ShowChildren));
    focus({original.active().id, false});
-   doc.select_object(standby);
-   check(doc.frame().state->workspace->graph.can_activate && !doc.frame().state->workspace->graph.can_edit_uv,
-         "The inspected mesh can become active within its group");
-   click(graph_control(MakeActive));
-   check(doc.copy_scene().encode() == original.encode() && doc.frame().state->workspace->graph.children_of == group &&
-         !doc.frame().state->can_undo,
-         "Make active keeps the group in view and opens UV controls without creating an edit");
    click(graph_control(RotateMode));
+   doc.select_objects(std::span{&standby, 1}, ObjectSelection::Replace);
+   check(focused_tray() && doc.frame().state->workspace->graph.can_activate &&
+         doc.frame().state->workspace->graph.can_edit_uv && doc.frame().state->active_object == standby,
+         "An inspected ghosted mesh offers Edit UVs while another object stays active");
    check_shortcut();
+   const auto before_launch = doc.copy_scene().encode();
+   const auto uv = graph_control(EditUvs);
+   const auto panel = doc.frame().state->workspace->panel;
+   aim(panel, uv.x + uv.width / 2, uv.y + uv.height / 2);
+   auto &pointer = input.f.hands[1].tracked;
+   pointer.trigger = 1; input.send();
+   check(doc.frame().state->workspace->graph.editor_press && !doc.frame().state->uv &&
+         doc.copy_scene().encode() == before_launch, "A held Edit UVs shortcut preserves the previous editing authority");
+   const auto functions = tab(size_t(Page::Functions));
+   aim(panel, functions.x + functions.width / 2, functions.y + functions.height / 2);
+   pointer.trigger = 0; input.send();
+   check(focused_tray() && doc.copy_scene().encode() == before_launch && !doc.frame().state->uv,
+         "Releasing away preserves the inspected node, selection and existing project");
  }
  open_uv();
  check(doc.frame().state->controls.parameter == VrParameter::UvEdit && doc.wait_uv(),
        "Edit UVs uses the native UV worker and canvas");
+ if (from_nodes)
+   check(doc.frame().state->active_object == original.active().id &&
+         doc.frame().state->selected_objects == std::vector<uint64_t>{standby, original.active().id} &&
+         doc.copy_scene().encode() == original.encode() && !doc.frame().state->can_undo,
+         "Direct Edit UVs activates the exact inspected mesh and preserves the other selection member");
  modal(366, 85);
  check(doc.wait_uv(), "The UV worker publishes the rotated draft");
  modal(160, 609); input.send();
@@ -4486,6 +4504,51 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace->graph.selected == NodeKey{accepted.active().id, false} &&
        !doc.frame().state->workspace->graph.can_retopologize,
        "An orphaned patch still appears in Nodes with Retopo unavailable");
+ auto study = retopo_tool_source();
+ const auto panel_object = study.active().id;
+ study.active().name = "Inspected panel";
+ const auto other = study.add("Standby", Volume{});
+ study.select(panel_object);
+ const auto activated = study.encode();
+ study.select(other);
+ doc.replace(study.snapshot()); check(doc.wait_mesh(), "The inspected-source fixture has a surface");
+ input.send(); input.send(); open(); click(tab(size_t(Page::Nodes))); focus_node({panel_object, false});
+ const auto inspected = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->page == Page::Nodes &&
+       state->workspace->graph.selected == NodeKey{panel_object, false};
+ };
+ const auto graph = doc.frame().state->workspace->graph;
+ const auto center = [](Tile tile) { return std::pair{tile.x + tile.width / 2, tile.y + tile.height / 2}; };
+ const auto [make_u, make_v] = center(graph_control(MakeActive));
+ const auto [cut_u, cut_v] = center(node_cut_button(graph));
+ check(inspected() && doc.frame().state->active_object == other && graph.can_activate &&
+       graph.can_remesh && graph.can_cut && graph.can_edit_polygons && graph.can_retopologize &&
+       hit(*doc.frame().state->workspace, make_u, make_v) == first_slot + MakeActive &&
+       hit(*doc.frame().state->workspace, cut_u, cut_v) == cut_entry_hit,
+       "An inactive mesh exposes its editors with separate Make active and Plane cut targets");
+ const auto select_standby = [&] { doc.select_object(other); input.send(); };
+ click(node_remesh_tile);
+ check(doc.frame().state->workspace->page == Page::Remesh && doc.frame().state->workspace->remesh.object == "Inspected panel" &&
+       doc.frame().state->workspace->remesh.available && doc.copy_scene().encode() == activated,
+       "Direct Remesh opens the inspected mesh settings without applying geometry");
+ click(remesh_back_tile); select_standby();
+ click(node_cut_button(doc.frame().state->workspace->graph));
+ check(doc.wait_cut() && doc.frame().state->cut && doc.frame().state->cut->ready && doc.copy_scene().encode() == activated,
+       "Direct Plane cut prepares the inspected mesh without cutting it");
+ doc.end_cut(false); input.send();
+ check(inspected() && !doc.frame().state->cut, "Discarding the direct cut returns to its inspected node");
+ select_standby();
+ click(graph_control(EditPolygons)); polygon_ready();
+ check(doc.frame().state->polygon && doc.frame().state->polygon_object == panel_object &&
+       doc.copy_scene().encode() == activated, "Direct Polygons opens the exact inspected mesh draft");
+ click(tab(1)); command("Discard draft"); input.send(); select_standby();
+ click(graph_control(Retopologize)); retopo_ready();
+ check(doc.frame().state->retopology && doc.frame().state->retopology->source && doc.copy_scene().encode() == activated,
+       "Direct Retopo projects on the inspected guide and preserves its authored surface");
+ click(tab(1)); command("Discard draft"); input.send();
+ check(inspected() && !doc.frame().state->retopology && !doc.frame().state->can_undo && doc.copy_scene().encode() == activated,
+       "Discarding the inspected drafts leaves geometry and document History exact");
  doc.finish_spatial();
 }
 
@@ -6884,6 +6947,13 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--polygon-tools-fixture"){polygon_test::fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--retopo-tools-fixture"){retopo_tool_source().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--uv-tools-fixture"){uv_tray_source().save(argv[2]);return 0;}
+ if (argc == 3 && std::string_view(argv[1]) == "--uv-handoff-fixture") {
+   auto scene = uv_tray_source();
+   const auto standby = scene.add("Standby", Volume{}, {{-.6f, 0, 0}, {}, 1});
+   scene.select(standby);
+   scene.save(argv[2]);
+   return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--uv-tray-return"){uv_tray_return(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--node-uv-return"){uv_tray_return(argv[2],true);return 0;}
  if(argc==2&&std::string_view(argv[1])=="--tools"){tool_trays();return 0;}

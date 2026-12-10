@@ -8,6 +8,12 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+Edit UVs, Polygons, Retopo, Remesh and Plane cut are available on eligible
+inspected meshes. Same-button release makes the captured mesh active and
+hands its authenticated source to the editor. Locks, visibility and held-object
+isolation still govern eligibility. Cancelling an opened draft keeps the new
+active mesh and preserves the accepted geometry, paint and history.
+[Inspected editor evidence](validation/spatial-inspected-editors-20261210.json)
 Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
 use same-button release confirmation with the captured node and source.
 The held button outlines on the tray. Off-target release and tracking loss

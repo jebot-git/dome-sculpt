@@ -12,10 +12,18 @@ bool Document::sculpt_target_ready_locked() const {
       !control_before_ && !action_active_locked() && sculpt_volume_editable_locked(scene_.active());
 }
 bool Document::resolution_target_ready_locked() const {
-  if(!sculpt_target_ready_locked())return false;
-  const auto scale=scene_.world_transform(scene_.active().id).scale;
-  return sculpt_target_ready_locked() && std::isfinite(scale) && scale>0 &&
-      std::isfinite(scale*1000) && scale*.01f>0;
+  return sculpt_target_ready_locked() && remesh_source_supported_locked(VrParameter::SculptResolution, scene_.active());
+}
+bool Document::remesh_source_supported_locked(VrParameter parameter, const SculptObject &object) const {
+  if (parameter == VrParameter::SculptResolution) {
+    if (object.mesh_active || (object.polygon && object.polygon->active) || scene_.has_affine_placement(object.id))
+      return false;
+    const auto scale = scene_.world_transform(object.id).scale;
+    return std::isfinite(scale) && scale > 0 && std::isfinite(scale * 1000) && scale * .01f > 0;
+  }
+  return (parameter == VrParameter::TriangleEdge ||
+          (parameter == VrParameter::VoxelSize && !scene_.has_affine_placement(object.id))) &&
+      scene_.objects().size() < 256 && (object.mesh_active ? bool(object.painted) : !object.volume->voxels().empty());
 }
 void Document::apply_procedural_sculpt(ProceduralSculptOptions options,AssetSource expected) {
   std::lock_guard lock(model_mutex_);queue_procedural_locked(std::move(options),expected);

@@ -297,7 +297,10 @@ void SpatialPalette::raster(const EditorState &s) {
       for (size_t i = 0; i < labels.size(); ++i)
         tile(node_document_tile(view.page, i), labels[i], hovered(node_document_first + int(i)) ||
              (view.document_press && view.document_press->control == i), !view.document_enabled[i]);
-      const auto status = !s.error.empty() ? s.error : s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
+      const auto &graph = view.graph;
+      const bool node_notice = view.page == Page::Nodes && graph.can_cut && graph.can_activate && !graph.notice.empty();
+      const auto status = !s.error.empty() ? s.error : node_notice ? graph.notice :
+          s.dirty ? "Unsaved" : s.project_path.empty() ? "" : "Saved";
       text((node_paint ? 429 : 381) * unit_, int((node_document_tile(view.page, 0).y + .032f) * height_),
            status, fg, (node_paint ? 75 : 164) * unit_);
     };
@@ -1271,16 +1274,17 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool children = graph.has_children && graph.selected && graph.children_of != graph.selected->id;
       const bool show_children = show_node_navigation(graph, ShowChildren);
       const bool show_parent = show_node_navigation(graph, ShowParent);
-      if (graph.can_cut) {
-        tile(node_cut_tile, "Plane cut", hovered(cut_entry_hit));
-        text(376 * unit_, 463 * unit_, label, fg, 180 * unit_);
-      } else if (graph.can_activate) {
+      if (graph.can_cut) tile(node_cut_button(graph), "Plane cut", hovered(cut_entry_hit));
+      if (graph.can_activate)
         tile(graph_control(MakeActive), "Make active", hovered(first_slot + MakeActive) ||
              (graph.card_press && graph.card_press->action == MakeActive));
-        text(380 * unit_, 463 * unit_, label, fg, 178 * unit_);
-      } else text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
+      if (!(graph.can_cut && graph.can_activate)) {
+        const bool beside_action = graph.can_cut || graph.can_activate;
+        text((beside_action ? 380 : 320) * unit_, 463 * unit_, label, fg,
+             (beside_action ? 178 : show_children || show_parent ? 294 : 612) * unit_);
+      }
       if (graph.editor_press && view.hover[graph.editor_press->pointer] == graph.editor_press->hit)
-        if (const auto box = node_editor_tile(graph.editor_press->hit)) tile_outline(*box);
+        if (const auto box = node_editor_tile(graph, graph.editor_press->hit)) tile_outline(*box);
       if (show_children)
         tile(graph_control(ShowChildren), children ? "Children" : "All nodes", hovered(first_slot + ShowChildren));
       if (show_parent)

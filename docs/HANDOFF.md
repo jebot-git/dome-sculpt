@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Edit UVs, Polygons, Retopo, Remesh and Plane cut can open from an eligible
+inspected node. Confirming the shortcut makes that mesh active and opens its
+editor. Inspection and a held shortcut preserve the previous active object.
+The shortcut keeps existing selection members. Cancelling a draft or backing
+out of Remesh settings returns to the inspected node. Arc A770 and UHD 770
+both saved and reopened the same UV project byte for byte after the tray
+changed hands and the original hand lost tracking. Both GPUs also saved
+the same archive after exercising Selection, Nodes, History and project
+reopen. The Arc A770 Release passed all 112 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. This Release is the candidate for
+physical stereo, tracking, reach and text readability on both controllers.
+[Inspected editor evidence](validation/spatial-inspected-editors-20261210.json)
+
 Nodes shortcuts for Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and
 Plane cut confirm on trigger release. The button outlines while held over
 the same target. Releasing elsewhere, losing tracking or changing the
