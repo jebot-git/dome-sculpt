@@ -25,7 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate keeps fine bitmap strokes visible when
+Mounted parameter panels now require trigger release over the same button
+to apply or cancel. The button outlines while held, and an off-target release
+keeps the staged values available. The pointing hand can also confirm by
+clicking and releasing its thumbstick. Shape Mirror and UV transfer return
+to the originating tray on release when both hands are neutral, with their
+worker controls and ordered Save available. The Arc A770 Release passed all
+103 selected checks after the UV and Detail rechecks, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved the same
+project after the Wrist pose cancellation replay.
+[Mounted control release evidence](validation/spatial-modal-release-20261210.json)
+
+The preceding oneAPI Release candidate keeps fine bitmap strokes visible when
 mounted controls replace their tray. Both eyes retain the Wrist rotation
 title and axis value in the synthetic replay on Arc A770 and UHD 770. The
 Arc A770 Release passed all 96 tray, node and persistence checks, including

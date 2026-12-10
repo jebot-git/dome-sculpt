@@ -533,6 +533,7 @@ void SpatialInput::cancel() {
   menu_ = false;
   page_ = 0;
   parameter_ = VrParameter::None;
+  control_press_ = {};
   controls_.clear();
   uv_dragging_ = false;
   uv_stick_active_ = uv_gesture_open_ = false;
@@ -580,7 +581,29 @@ int control_components(VrParameter parameter) {
     return 1;
   }
 }
+
+VrControlButton control_button_at(const SpatialSample &sample) {
+  if (!sample.panel_hit || sample.panel_v < 588.f / 640 || sample.panel_v > 630.f / 640)
+    return VrControlButton::None;
+  if (sample.panel_u >= 60.f / 640 && sample.panel_u <= 280.f / 640)
+    return VrControlButton::Cancel;
+  if (sample.panel_u >= 360.f / 640 && sample.panel_u <= 580.f / 640)
+    return VrControlButton::Apply;
+  return VrControlButton::None;
+}
 } // namespace
+
+void SpatialInput::activate_control_button(VrControlButton button) {
+  if (button == VrControlButton::None ||
+      (button == VrControlButton::Apply && control_accept && !control_accept()))
+    return;
+  controls_.push_back({button == VrControlButton::Cancel ? VrControlEventType::Cancel
+                                                       : VrControlEventType::Confirm,
+                       parameter_});
+  complete_control();
+  if (mounted_control_)
+    for (auto &entry : devices_) entry.second.armed = false;
+}
 
 void SpatialInput::ray_controls(const SpatialSample &s, bool pressed) {
   if(parameter_==VrParameter::BakeSource&&pressed&&s.panel_hit&&
@@ -591,21 +614,11 @@ void SpatialInput::ray_controls(const SpatialSample &s, bool pressed) {
       s.panel_u>=.25f&&s.panel_u<=.75f&&s.panel_v>=410.f/640&&s.panel_v<=454.f/640){
     controls_.push_back({VrControlEventType::RecallBakeRecipe,parameter_});return;
   }
-  if (pressed && s.panel_hit && s.panel_v >= 588.f / 640 &&
-      s.panel_v <= 630.f / 640) {
-    bool cancel = s.panel_u >= 60.f / 640 && s.panel_u <= 280.f / 640;
-    bool accept = s.panel_u >= 360.f / 640 && s.panel_u <= 580.f / 640;
-    if (accept && control_accept && !control_accept())
-      return;
-    if (cancel || accept) {
-      uv_dragging_ = uv_stick_active_ = uv_gesture_open_ = false;
-      uv_pointer_ = 0;
-      controls_.push_back(
-          {cancel ? VrControlEventType::Cancel : VrControlEventType::Confirm,
-           parameter_});
-      parameter_ = VrParameter::None;
-      page_ = parent_page_;
-      selected_ = parent_sector_;
+  if (pressed) {
+    const auto button = control_button_at(s);
+    if (button != VrControlButton::None) {
+      if (mounted_control_) control_press_ = {s.id, button};
+      else activate_control_button(button);
       return;
     }
   }
@@ -729,6 +742,7 @@ void SpatialInput::update(const SpatialSample &s) {
       std::abs(s.stick_y) <= 1 &&
       (!s.panel_hit || (std::isfinite(s.panel_u) && std::isfinite(s.panel_v)));
   if (!valid) {
+    if (control_press_.pointer == s.id) control_press_ = {};
     if (uv_pointer_ == s.id) {
       uv_dragging_ = false;
       uv_pointer_ = 0;
@@ -747,6 +761,7 @@ void SpatialInput::update(const SpatialSample &s) {
     if (s.sequence <= old->second.sequence || s.time < old->second.time)
       return;
     if (old->second.time >= 0 && s.time - old->second.time > .25) {
+      if (control_press_.pointer == s.id) control_press_ = {};
       if (device_ == s.id)
         cancel();
       else
@@ -780,6 +795,19 @@ void SpatialInput::update(const SpatialSample &s) {
   }
   bool menu_press = s.joystick_press && !d.joystick;
   d.joystick = s.joystick_press;
+  if (control_press_.pointer) {
+    if (control_press_.pointer == s.id) {
+      if (!control_press_.joystick && control_button_at(s) != control_press_.button)
+        control_press_.button = VrControlButton::None;
+      if (control_press_.joystick ? !s.joystick_press : !s.trigger) {
+        const auto button = control_press_.button;
+        control_press_ = {};
+        activate_control_button(button);
+      }
+    }
+    d.pressed = s.trigger;
+    return;
+  }
   // Idle hands cannot acquire an edit lease. A hand held while another edits
   // must release before it can take ownership of a later stroke.
   if (device_ && device_ != s.id) {
@@ -823,14 +851,9 @@ void SpatialInput::update(const SpatialSample &s) {
   }
   if (menu_ && parameter_ != VrParameter::None) {
     if (menu_press) {
-      if (control_accept && !control_accept())
-        return;
-      uv_dragging_ = uv_stick_active_ = uv_gesture_open_ = false;
-      uv_pointer_ = 0;
-      controls_.push_back({VrControlEventType::Confirm, parameter_});
-      parameter_ = VrParameter::None;
-      page_ = parent_page_;
-      selected_ = parent_sector_;
+      if (mounted_control_) {
+        if (control_armed_ && !s.trigger) control_press_ = {s.id, VrControlButton::Apply, true};
+      } else activate_control_button(VrControlButton::Apply);
       d.pressed = s.trigger;
       return;
     }
@@ -987,6 +1010,7 @@ void SpatialInput::update(const SpatialSample &s) {
       parent_sector_ = selected_;
       parameter_ = *parameter;
       parameter_owner_ = device_;
+      mounted_control_ = false;
       uv_mode_ = 0;
       uv_dragging_ = false;
       uv_stick_active_ = uv_gesture_open_ = false;

@@ -511,7 +511,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: return {{.82f, .375f}};           // Grid
     case 25: return {{.15625f, .375f}};        // One row
     case 29: return {{.15625f, .50f}};         // One column
-    case 33: return {{.734375f, .9515625f}};   // Confirm grid
+    case 33: case 34: case 35: return {{.734375f, .9515625f}}; // Hold and release Apply for the grid
     case 37: return {{.18f, .622f}};           // Next seed
     case 42: return {{.50f, .797f}};           // Press Apply
     case 43: return {{.18f, .797f}};           // Release away
@@ -910,7 +910,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 26: case 32: return {{.12f, .339f}};  // Paint layers, then Materials
     case 34: return {{.82f, .753f}};           // Roughness
     case 39: return {{415.f/640, 300.f/640}};  // Set roughness
-    case 42: return {{470.f/640, 609.f/640}};  // Apply
+    case 42: case 43: return {{470.f/640, 609.f/640}};  // Press and release Apply
     case 55: case 56: return {{.85f, .416f}};  // Save from Materials
     default: return {};
     }
@@ -935,7 +935,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 92: return {{.12f, .34f}};   // Parent after returning from History
     case 98: return {{.18f, .753f}};  // Pose Wrist from Joints
     case 101: return {{415.f/640, 240.f/640}}; // Stage a rotation
-    case 106: case 107: case 108: case 109: return {{470.f/640, 609.f/640}}; // Hold Apply through tracking loss and return
+    case 103: case 104: case 107: case 108: case 109: return {{470.f/640, 609.f/640}}; // Hold Apply
+    case 105: return {{170.f/640, 609.f/640}}; // Release off Apply over Cancel
     case 116: return {{.887f, .22f}}; // Browse Nodes after remounting
     case 120: return {{.125f, .075f}}; // Joints
     case 124: case 125: return {{.855f, .416f}}; // Save with the accepted pose intact
@@ -988,8 +989,8 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: case 23: return {{.50f, .498f}}; // Sculpt 8
     case 26: case 48: return {{.626f, .793f}}; // Open opacity
     case 31: case 52: return {{.14f, .46875f}}; // Set the strength to zero
-    case 42: return {{.266f, .951f}}; // Cancel
-    case 61: return {{.735f, .951f}}; // Apply
+    case 42: case 43: return {{.266f, .951f}}; // Press and release Cancel
+    case 61: case 62: return {{.735f, .951f}}; // Press and release Apply
     case 68: return {{.308f, .22f}};  // Functions
     case 72: return {{.26f, .55f}};   // Save
     default: return {};
@@ -1106,7 +1107,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{366.f / 640, 85.f / 640}};       // Turn 90
     case 23: return {{460.f / 640, 85.f / 640}};       // Undo
     case 25: return {{554.f / 640, 85.f / 640}};       // Redo
-    case 30: return {{470.f / 640, 609.f / 640}};      // Apply
+    case 30: case 31: return {{470.f / 640, 609.f / 640}}; // Press and release Apply
     case 43: return {{.692f, .22f}};                   // History after the transfer
     case 46: return {{.18f, .525f}};                   // Undo the accepted UV edit
     case 49: return {{.82f, .525f}};                   // Redo the accepted UV edit
@@ -1882,7 +1883,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
         frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95 ||
-        frame == 104 || frame == 109 || frame == 110 || frame == 122 || frame == 128
+        frame == 104 || frame == 106 || frame == 109 || frame == 110 || frame == 122 || frame == 128
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -2186,7 +2187,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
-                                   frame == 85 || frame == 104 || frame == 109 || frame == 122)) ||
+                                   frame == 85 || frame == 104 || frame == 106 || frame == 109 || frame == 122)) ||
         (material_nodes_fixture() && (frame == 24 || frame == 29 || frame == 37)) ||
         (material_membership_fixture() && (frame == 30 || frame == 33 || frame == 40 || frame == 46 ||
                                            frame == 53 || frame == 60)) ||
@@ -3035,7 +3036,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (remesh_tray_fixture() && (frame == 27 || frame == 32)) ||
         (cut_tray_fixture() && (frame == 33 || frame == 40)) ||
         (node_cut_fixture() && (frame == 64 || frame == 67 || frame == 71 || frame == 76)) ||
-        (detail_tray_fixture() && (frame == 43 || frame == 49)) ||
+        (detail_tray_fixture() && (frame == 35 || frame == 43 || frame == 49)) ||
         (layer_detail_fixture() && (frame == 63 || frame == 67 || frame == 76)) ||
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
@@ -3057,12 +3058,14 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (readonly_nodes_fixture() && (frame == 17 || frame == 25 || frame == 49 || frame == 68)) ||
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         (node_actions_fixture() && (frame == 55 || frame == 59 || frame == 65 || frame == 70)) ||
-        ((layer_nodes_fixture() || layer_opacity_fixture()) && frame == 23) ||
+        (layer_nodes_fixture() && frame == 23) ||
+        (layer_opacity_fixture() && (frame == 23 || frame == 43 || frame == 62)) ||
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
         (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
-        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 125)) ||
-        (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
+        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 105 || frame == 125)) ||
+        (material_nodes_fixture() && (frame == 23 || frame == 43 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
+        (uv_tools_fixture() && frame == 31) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
                                            frame == 44 || frame == 49 || frame == 56)) ||
         (skin_tray_fixture() && frame == 26) || (skin_cleanup_fixture() && (frame == 30 || frame == 37)) ||
@@ -3463,7 +3466,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
                      XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
   if (workspace_fixture()) {
     p->pose.orientation = {0, 0, 0, 1};
-    if (joint_nodes_fixture() && s->action && right(s->hand) && (frame == 106 || frame == 107)) {
+    if (joint_nodes_fixture() && s->action && right(s->hand) && frame == 108) {
       p->locationFlags = 0;
       report["joint_pose_tray_tracking_loss"] = true;
     }

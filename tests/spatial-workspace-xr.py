@@ -464,7 +464,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after[0]['painted'] == before[0]['painted'] and after[0]['material'] == before[0]['material']
         a, b = (objs[0]['deformation'] for objs in (before, after))
         assert a['skeleton'] == b['skeleton'] and a['pose'] == b['pose'], (
-            'Losing tracking of the mounting controller must never apply the staged joint pose')
+            'Neither release away from Apply nor tracking loss may apply the staged joint pose')
         v0, v1 = (skin['skin']['vertices'] for skin in (a, b))
         actual = dict(v1[0])
         assert actual[7] > dict(v0[0])[7] and abs(sum(actual.values()) - 1) < 1e-6
@@ -806,8 +806,13 @@ for eye in ('0', '1'):
         assert branch['joint_child_accent_pixels'] > 25 and returned['joint_child_accent_pixels'] > 25, (
             'Return from History must retain the active child joint', eye, branch, returned)
         assert parent['joint_heading'] != returned['joint_heading'], 'Parent must return to the full joint graph'
-        before_loss, held, released, remounted = (images[str(f)][eye] for f in (104, 109, 110, 122))
+        before_loss, off_target, held, released, remounted = (images[str(f)][eye] for f in (104, 106, 109, 110, 122))
         assert before_loss['hash'] != parent['hash'], 'Pose rotation must open a modal before tracking is lost'
+        assert abs(before_loss['backing_pixels'] - off_target['backing_pixels']) < 1500, (
+            'Releasing off Apply leaves the pose controls in view', eye)
+        outlines = [sum(min(rgb) > 160 for rgb in panel_pixels(f, eye, .60, .917, .87, .926))
+                    for f in (104, 106)]
+        assert outlines[0] > outlines[1] + 60, ('Apply shows its held outline until release', eye, outlines)
         # At this distance nearest filtering drops fine bitmap strokes. The
         # title and first axis label are isolated against the panel backing.
         for label, region, minimum in (
@@ -923,7 +928,9 @@ for eye in ('0', '1'):
         assert applied == redone != undone, 'Undo and Redo must restore the correct active layer in the same graph'
     elif detail_tray:
         frames_to_compare = (6, 13, 18, 23, 38, 75, 81, 85)
-        assert state['workspace_images']['34'][eye] == before, 'The tray waits for a neutral hand sample'
+        held, returned = (state['workspace_images'][f][eye] for f in ('34', '38'))
+        assert held['backing_pixels'] > before['backing_pixels'] + 1000 and held['hash'] != returned['hash'], (
+            'The grid controls remain visible while Apply is held and return to Detail on release', eye)
     elif recovery_tray:
         frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 59, 64, 67, 71, 78)
     elif layer_opacity:

@@ -69,10 +69,13 @@ the locked weight remains exact, then undo the cleanup to restore the prior
 weights. Use a disposable project for this test.
 From **Rig joints**, open **Pose rotation** and stage a change. Check that the
 title, axis values and confirmation controls are readable at normal reach on
-both hands. Interrupt the mounting controller's tracking while the other
-controller points at the confirmation button.
-Verify that the control closes, the pose stays the same, and a held trigger
-cannot apply it when tracking returns.
+both hands. Hold **Apply**, check its outline and release away from it. The
+rotation remains staged. Release over **Cancel** to return to the same joint
+without an edit. Repeat and release on **Apply**, then undo the accepted turn
+from History. The pointing hand can also click and release its thumbstick to
+apply. Interrupt the mounting controller's tracking during another held
+**Apply**. Verify that the control closes, the pose stays the same, and the
+held trigger cannot apply it when tracking returns.
 Open the joint's children, select a child, close the tray, and mount it on
 the other hand. Check that the same branch and child are visible and **Parent**
 returns to the originating joint.

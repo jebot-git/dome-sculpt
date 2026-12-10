@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-10",
+  "baseline": "9cd350e94f36ff7d8738026249c4d6801ad0f67a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "aaf26ff001616e0f5d0c7385a280b18294a7cb98aac548c1575a46f4c3b22bab",
+  "baseline_application_sha256": "d4821e780b91aec952f71b0fdbcecc7f513d0a2d1e4448caf6cdefec342c351e",
+  "synthetic_runtime_sha256": "0cbb6dfea04f4c2d060542c3a53c36e8ac18c4bf8bca2b6cc8da8cf4aff5b35b",
+  "baseline_replay_runtime_sha256": "80a9efa56130070a7ed0dc829b9c3a383afd2ad51bcb6c36401db1cfccd6dea5",
+  "native_helper_sha256": "70e8f19c0333c0b02c332b4aadc52f13be0a1ea1208928e19092752ea67f7ab5",
+  "arc_a770_gpu_release": {
+    "passed_after_rechecks": 103,
+    "hardware_rendered_synthetic_openxr": 51,
+    "initial_run": {"passed": 99, "failed": 4},
+    "rechecks": "Two native UV checks passed after isolating their project output from the concurrent UHD run. Two XR Detail checks passed after the fixture held and released the grid Apply at the same target. The application executable was the same in all three runs. Later runtime edits affect only the Detail fixture."
+  },
+  "native_uhd_770": {
+    "checks_passed": {
+      "spatial-joint-nodes": 74,
+      "spatial-shape-nodes": 78,
+      "spatial-node-uv-return": 32,
+      "spatial-uv-tray-return": 21,
+      "spatial-layer-nodes": 68,
+      "spatial-material-nodes": 30
+    },
+    "coverage": "Apply stays staged while held. A second hand cannot release or replace it. Release over Cancel after pressing Apply and leaving and returning while held both disarm it. Cancel, trigger Apply and thumbstick Apply take effect on release. The exact Wrist edit is undoable. The Shape Mirror and UV workers keep Cancel work and ordered Save on their returning trays.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/input.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 282,
+      "executable_sha256": "be858eda87d27c1a68b0a1bb1075d09f3e1fdf2e47a5ea154a1c7347a019c08a",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "coverage": "Stage a Wrist rotation from the joint graph. Hold Apply, release over Cancel, and confirm the same panel remains in view. Press Apply again, lose mounting hand tracking, restore tracking while held, remount and save the unchanged pose and already accepted weight edit.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "both_gpu_app_wrist_pose_archive_sha256": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e",
+    "outline_pixels_per_eye": {"held": [236, 234], "released_off_target": [0, 0]},
+    "per_gpu_submission": {"frames": 132, "stereo_submissions": 113, "balanced_image_cycles": 226},
+    "baseline_uhd_770": {
+      "failed_assertion": "Neither release away from Apply nor tracking loss may apply the staged joint pose",
+      "unexpected_wrist_rotation_wxyz": [0.7071068287, 0.7071068287, 0, 0]
+    }
+  },
+  "remaining_validation": "Physical stereo and both-hand confirmation reach, tracking and readability."
+}

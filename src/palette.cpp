@@ -114,6 +114,15 @@ void SpatialPalette::raster(const EditorState &s) {
         for (int k = 0; k < 4; ++k)
           rgba_[(size_t(row) * width_ + col) * 4 + k] = c[k];
   };
+  const auto control_button_outline = [&] {
+    const auto pressed = s.controls.pressed_button;
+    if (pressed == VrControlButton::None) return;
+    const int left = pressed == VrControlButton::Cancel ? 60 : 360;
+    rect(left * unit_, 588 * unit_, 220 * unit_, 2 * unit_, fg);
+    rect(left * unit_, 628 * unit_, 220 * unit_, 2 * unit_, fg);
+    rect(left * unit_, 588 * unit_, 2 * unit_, 42 * unit_, fg);
+    rect((left + 218) * unit_, 588 * unit_, 2 * unit_, 42 * unit_, fg);
+  };
   auto text = [&](int anchor, int baseline, const std::string &label,
                   Color color, int maximum = 0, bool align_left = false) {
     // Keep all labels inside their existing palette cell. User names/errors
@@ -1568,9 +1577,10 @@ void SpatialPalette::raster(const EditorState &s) {
     rect(60 * unit_, 588 * unit_, 220 * unit_, 42 * unit_, grid);
     rect(360 * unit_, 588 * unit_, 220 * unit_, 42 * unit_,
          !v.committing && !v.solving && (v.valid || v.validating) ? accent : grid);
+    control_button_outline();
     text(170 * unit_, 616 * unit_, "Cancel", fg);
     text(470 * unit_, 616 * unit_,
-         v.committing ? "Applying..." : v.solving ? "Working..." : v.validating ? "Check & Apply" : "Apply / Press", fg);
+         v.committing ? "Applying..." : v.solving ? "Working..." : v.validating ? "Check & Apply" : "Apply", fg);
     return;
   }
   if (s.controls.parameter != VrParameter::None) {
@@ -1728,11 +1738,12 @@ void SpatialPalette::raster(const EditorState &s) {
          s.light ? Color{200, 209, 220, uint8_t(s.opacity)}
                  : Color{55, 65, 80, uint8_t(s.opacity)});
     rect(360 * unit_, 588 * unit_, 220 * unit_, 42 * unit_, accent);
+    control_button_outline();
     text(170 * unit_, 616 * unit_, "Cancel", fg);
     text(470 * unit_, 616 * unit_,
-         c.parameter == VrParameter::TextureResolution ? "Apply resize / Press" : c.parameter == VrParameter::ShapeMirror ? "Mirror / Press" : (c.parameter == VrParameter::VoxelSize || c.parameter == VrParameter::TriangleEdge) ? "Remesh / Press" : "Done / Press", fg);
-    if (c.parameter == VrParameter::RigRotation || c.parameter == VrParameter::MorphWeight)
-      text(320 * unit_, 480 * unit_, "Apply on Done / Press", fg);
+         c.parameter == VrParameter::TextureResolution ? "Apply resize" : c.parameter == VrParameter::ShapeMirror ? "Mirror" :
+         c.parameter == VrParameter::VoxelSize || c.parameter == VrParameter::TriangleEdge ? "Remesh" :
+         c.parameter == VrParameter::EmissionSource ? "Done" : "Apply", fg);
     if (c.parameter == VrParameter::VoxelSize || c.parameter == VrParameter::TriangleEdge) {
       text(320 * unit_,470 * unit_,c.parameter==VrParameter::TriangleEdge?"New unpainted polygon surface":"New sculpt from the displayed shape",fg);
       text(320 * unit_, 505 * unit_, "Source retained and hidden", fg);
@@ -2540,7 +2551,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
   }
   label_signature(s.controls.title);
   signature += std::to_string(int(s.controls.parameter)) +
-               std::to_string(s.controls.selected);
+               std::to_string(s.controls.selected) + ":" +
+               std::to_string(int(s.controls.pressed_button));
   if (s.uv)
     signature += std::to_string(s.uv->revision);
   if (s.retopology) {

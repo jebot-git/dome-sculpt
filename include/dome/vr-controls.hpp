@@ -51,8 +51,11 @@ inline bool skin_parameter(VrParameter parameter) {
 inline bool sculpt_parameter(VrParameter p) {
   return p >= VrParameter::SculptMaskMode && p <= VrParameter::SculptPlanes;
 }
+enum class VrControlButton { None, Cancel, Apply };
+
 struct VrControlState {
   VrParameter parameter = VrParameter::None;
+  VrControlButton pressed_button = VrControlButton::None;
   std::string title;
   std::array<float, 4> value{};
   float minimum = 0, maximum = 1;

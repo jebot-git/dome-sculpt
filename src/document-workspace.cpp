@@ -2093,6 +2093,40 @@ void Document::spatial_workspace_control_locked(VrControlEvent event) {
   if (const auto work = asset_work_.load(); resume && work != previous_work) resume->work = work;
 }
 
+bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
+  auto &resume = state_.workspace_resume;
+  if (!resume) return false;
+  const bool uv_progress = spatial_uv_work_locked() && !state_.workspace;
+  bool object_node_work = false;
+  if (!uv_progress) {
+    if (control_before_) return false;
+    if (state_.workspace) {
+      // The completed transfer has already updated the live tray.
+      resume.reset();
+      return false;
+    }
+    object_node_work = (resume->parameter == VrParameter::SculptOpacity ||
+        resume->parameter == VrParameter::ShapeMirror || resume->parameter == VrParameter::MorphWeight) &&
+        state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load());
+    if (!object_node_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
+      return false;
+  }
+  if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
+    auto &view = state_.workspace.emplace(*resume->view);
+    view.panel = spatial_workspace_panel(frame, view.owner);
+    view.hover.fill(-1);
+    view.ready.fill(true);
+    if (object_node_work) view.object_nodes.edit_work = resume->work;
+    // Keep the UV resume record so a failed transfer can restore its draft.
+    if (!uv_progress) resume.reset();
+    input_.cancel();
+  }
+  // The modal owns this frame, including the release that restores the tray.
+  state_.hands = frame.hands;
+  publish_locked(false, false);
+  return true;
+}
+
 bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   using namespace spatial_workspace;
   const bool valid = frame.focused && frame.head_valid && ob::finite(frame.head) &&
@@ -2162,47 +2196,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     publish_locked(false, false);
     return true;
   }
-  const bool object_node_work = resume &&
-      (resume->parameter == VrParameter::SculptOpacity || resume->parameter == VrParameter::ShapeMirror ||
-       resume->parameter == VrParameter::MorphWeight) &&
-      state_.asset_busy &&
-      spatial_workspace_owns_work_locked(asset_work_.load());
+  if (resume_spatial_workspace_locked(frame)) return true;
   const bool uv_work = spatial_uv_work_locked();
-  if (uv_work && !state_.workspace) {
-    // Keep the modal resume record until this specific transfer completes.
-    // A canceled transfer can then return to the exact draft and owner.
-    if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
-      auto &progress = state_.workspace.emplace(*resume->view);
-      progress.panel = spatial_workspace_panel(frame, progress.owner);
-      progress.hover.fill(-1);
-      progress.ready.fill(true);
-      input_.cancel();
-    }
-    state_.hands = frame.hands;
-    publish_locked(false, false);
-    return true;
-  }
-  if (resume && state_.workspace && !control_before_) {
-    // The completed transfer has already updated the live Functions tray.
-    // Keep its trigger latches so the first press after completion can Save.
-    resume.reset();
-  } else if (resume && !control_before_ &&
-      (object_node_work || spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))) {
-    if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
-      auto &view = state_.workspace.emplace(*resume->view);
-      view.panel = spatial_workspace_panel(frame, view.owner);
-      view.hover.fill(-1);
-      view.ready.fill(true);
-      if (object_node_work) view.object_nodes.edit_work = resume->work;
-      resume.reset();
-      input_.cancel();
-    }
-    // A finish press from either hand belongs to the modal until both hands
-    // have released. It cannot close the restored tray or become a stroke.
-    state_.hands = frame.hands;
-    publish_locked(false, false);
-    return true;
-  }
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
   const bool pending_paint = spatial_contact_paint_work_locked();
@@ -3967,7 +3962,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       const auto &origin = *return_to.view;
       control_event_locked({VrControlEventType::Begin, *parameter},
                            origin.page == Page::Procedural ? &origin.procedural.options : nullptr);
-      input_.resume_control(*parameter, uint32_t(pointer_owner + 1));
+      input_.resume_control(*parameter, uint32_t(pointer_owner + 1), true);
       if (control_before_) {
         state_.workspace_resume = std::move(return_to);
         advance_spatial_workspace_resume_locked();

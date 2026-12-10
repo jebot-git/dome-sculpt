@@ -1142,6 +1142,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
   state_.menu = input_.menu_open() && (!state_.workspace_resume || control_before_ || avatar_editor);
   state_.menu_index = input_.menu_index();
   state_.menu_page = input_.menu_page();
+  state_.controls.pressed_button = input_.pressed_control_button();
   state_.can_undo = command_enabled_locked(SpatialCommand::Undo);
   state_.can_redo = command_enabled_locked(SpatialCommand::Redo);
   if (state_.workspace && state_.workspace->draft != spatial_workspace_draft_locked())
@@ -2142,6 +2143,7 @@ void Document::process_locked(const SpatialFrame &incoming) {
     spatial_workspace_control_locked(event);
   if (control_before_ && !uv_accept_pending_ && !input_.menu_open())
     finish_control_locked(false);
+  if (resume_spatial_workspace_locked(f)) return;
   if (!menu_was && input_.menu_open()) {
     state_.panel = {ob::transform(object_canvas, obv(input_.menu_anchor())),
                     f.head.orientation, 1};

@@ -1672,6 +1672,8 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    point(doc.frame().state->panel, (100.f + 420.f * fraction) / 640.f, 240.f / 640.f);
    input.click(1);
  };
+ const auto &pointer = input.f.hands[1];
+ const auto trigger = [&](bool held) { input.f.hands[1].tracked.trigger = held ? 1.f : 0.f; input.send(); };
  for (size_t lost : {size_t(0), size_t(1)}) {
    control(0);
    pose_slider(.75f);
@@ -1679,8 +1681,11 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    check(before_loss->controls.parameter == VrParameter::RigRotation && before_loss->controls.value[0] > 45,
          "A changed Wrist rotation is staged before the tracking interruption");
    point(before_loss->panel, 470.f / 640.f, 609.f / 640.f);
+   trigger(true);
+   check(doc.frame().state->controls.pressed_button == VrControlButton::Apply &&
+         !doc.frame().state->asset_busy && doc.copy_scene().encode() == base,
+         "A held Apply is visible and queues no joint edit");
    input.f.hands[lost].tracked.valid = false;
-   input.f.hands[1].tracked.trigger = 1;
    input.send();
    const auto interrupted = doc.frame().state;
    check(!interrupted->workspace && interrupted->controls.parameter == VrParameter::None &&
@@ -1699,6 +1704,41 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(doc.frame().state->controls.parameter == VrParameter::RigRotation &&
        doc.frame().state->controls.title == "Wrist rotation delta", "Pose rotation binds the named joint to the shared control");
  pose_slider(.75f);
+ const auto panel = doc.frame().state->panel;
+ const auto apply = [&] { point(panel, 470.f / 640.f, 609.f / 640.f); };
+ const auto cancel = [&] { point(panel, 170.f / 640.f, 609.f / 640.f); };
+ apply(); trigger(true);
+ const auto old_other_aim = input.f.hands[0].tracked.aim;
+ input.f.hands[0].tracked.aim = pointer.tracked.aim;
+ input.click(0);
+ input.f.hands[0].tracked.aim = old_other_aim;
+ check(doc.frame().state->controls.pressed_button == VrControlButton::Apply &&
+       !doc.frame().state->asset_busy && doc.copy_scene().encode() == base,
+       "The second hand cannot release or replace a held Apply");
+ cancel(); trigger(false);
+ check(doc.frame().state->controls.parameter == VrParameter::RigRotation &&
+       doc.frame().state->controls.pressed_button == VrControlButton::None && doc.copy_scene().encode() == base,
+       "Releasing on Cancel after pressing Apply leaves the staged rotation open");
+ apply(); trigger(true);
+ point(panel, .5f, .8f); input.send();
+ apply(); trigger(false);
+ check(doc.frame().state->controls.parameter == VrParameter::RigRotation && doc.copy_scene().encode() == base,
+       "Leaving the confirmation and returning with the trigger held disarms it");
+ cancel(); trigger(true);
+ check(doc.frame().state->controls.pressed_button == VrControlButton::Cancel &&
+       doc.frame().state->controls.parameter == VrParameter::RigRotation, "Cancel also waits for release");
+ trigger(false); input.send();
+ check(doc.frame().state->workspace && graph().active == 7 && doc.copy_scene().encode() == base,
+       "Releasing Cancel returns to the same joint without changing the pose");
+ control(0); pose_slider(.75f);
+ input.f.hands[1].joystick = true; input.send();
+ check(doc.frame().state->controls.pressed_button == VrControlButton::Apply && doc.copy_scene().encode() == base,
+       "The thumbstick confirms only after its release");
+ input.f.hands[1].joystick = false; input.send(); ready();
+ input.send();
+ check(doc.frame().state->workspace && doc.copy_scene().encode() != base && doc.undo() && doc.wait_mesh(),
+       "Releasing the thumbstick publishes the staged pose and Undo restores its starting point");
+ control(0); pose_slider(.75f);
  point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
  input.send();
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Joints &&

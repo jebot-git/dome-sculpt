@@ -1101,6 +1101,7 @@ private:
   bool spatial_workspace_resume_target_locked() const;
   bool spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWork> &) const;
   void advance_spatial_workspace_resume_locked();
+  bool resume_spatial_workspace_locked(const SpatialFrame &);
   void spatial_workspace_control_locked(VrControlEvent);
   void update_spatial_nodes_locked();
   void update_spatial_node_actions_locked();

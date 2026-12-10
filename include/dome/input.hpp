@@ -259,10 +259,12 @@ public:
     return c;
   }
   uint32_t command_device() const { return command_device_; }
-  void resume_control(VrParameter parameter, uint32_t owner = 0) {
+  void resume_control(VrParameter parameter, uint32_t owner = 0, bool mounted = false) {
+    // A worker retry without an owner keeps the originating panel's policy.
     if (owner) {
       parameter_owner_ = owner;
       parent_page_ = parent_sector_ = 0;
+      mounted_control_ = mounted;
       if (parameter == VrParameter::UvEdit) uv_mode_ = 0;
     }
     parameter_ = parameter;
@@ -270,6 +272,7 @@ public:
     menu_ = true;
     device_ = parameter_owner_;
     control_armed_ = false;
+    control_press_ = {};
     uv_dragging_ = false;
     uv_stick_active_ = uv_gesture_open_ = false;
     uv_pointer_ = 0;
@@ -279,9 +282,11 @@ public:
     page_ = parent_page_;
     selected_ = parent_sector_;
     control_armed_ = false;
+    control_press_ = {};
     uv_dragging_ = uv_stick_active_ = uv_gesture_open_ = false;
     uv_pointer_ = 0;
   }
+  VrControlButton pressed_control_button() const { return control_press_.button; }
   float radius = .1f, strength = 1;
   bool edit_allowed = true;
   std::function<void()> committed;
@@ -312,6 +317,7 @@ private:
       committed();
   }
   void ray_controls(const SpatialSample &, bool pressed);
+  void activate_control_button(VrControlButton);
   void uv_gesture_begin();
   void uv_gesture_end(bool force = false);
   bool stroke_active() const {
@@ -329,7 +335,12 @@ private:
   int selected_ = 0, page_ = 0, parent_page_ = 0, parent_sector_ = 0,
       component_ = 0, y_latch_ = 0;
   VrParameter parameter_ = VrParameter::None;
-  bool control_armed_ = false;
+  bool control_armed_ = false, mounted_control_ = false;
+  struct ControlPress {
+    uint32_t pointer = 0;
+    VrControlButton button = VrControlButton::None;
+    bool joystick = false;
+  } control_press_;
   std::vector<VrControlEvent> controls_;
   std::optional<SpatialCommand> command_;
   Vec3 previous_{}, menu_anchor_{};

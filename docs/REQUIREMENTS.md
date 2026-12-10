@@ -5363,6 +5363,13 @@ distance. The synthetic Wrist rotation replay checks the title and X axis
 value in both eyes on Intel Arc A770 and UHD 770.
 [Mounted control text evidence](validation/spatial-modal-legibility-20261210.json)
 
+Mounted parameter panels outline a held confirmation. The same hand must
+release on the same button to apply or cancel. Moving away disarms the press.
+The opening hand can also confirm by clicking and releasing its thumbstick.
+The release that restores the tray stays with the modal. Shape Mirror and
+UV transfer expose Cancel work and ordered Save on their returning trays.
+[Mounted control release evidence](validation/spatial-modal-release-20261210.json)
+
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping
 the per-preview index approximately halves the publication time for the
