@@ -2771,12 +2771,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           transaction.commit(false);
         }
       } else if (on_target) {
-        const bool disclosure = *press.hit >= selection_first_disclosure;
-        const auto at = size_t(*press.hit - (disclosure ? selection_first_disclosure : selection_first_row));
+        const auto at = selection_hit_row(*press.hit);
         if (at < tray.count && press.target == NodeKey{tray.rows[at].id, tray.rows[at].group}) {
-          const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
-          if (disclosure) toggle_hierarchy_group_locked(press.target.id);
+          if (*press.hit >= selection_first_inspect) {
+            focus_spatial_graph_node_locked(press.target);
+            tray.node_target.reset();
+            state_.selection_hover = {};
+            view->page = Page::Nodes;
+          } else if (*press.hit >= selection_first_disclosure) toggle_hierarchy_group_locked(press.target.id);
           else {
+            const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
             const bool removing = press.toggle && tray.rows[at].selected;
             if (press.target.group) select_group_locked(press.target.id, mode);
             else select_objects_locked(std::span{&press.target.id, 1}, mode);
@@ -3731,8 +3735,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       else if (action == selection_previous) --tray.page;
       else if (action == selection_next) ++tray.page;
       else if (action >= selection_first_row && action < selection_previous) {
-        const bool disclosure = action >= selection_first_disclosure;
-        const auto at = size_t(action - (disclosure ? selection_first_disclosure : selection_first_row));
+        const auto at = selection_hit_row(action);
         if (at >= tray.count) break;
         const auto &row = tray.rows[at];
         tray.press = SelectionPress{spatial_workspace_source_locked(), {row.id, row.group}, pointer_owner, action, toggle_selection()};

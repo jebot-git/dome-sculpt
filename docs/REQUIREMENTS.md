@@ -8,6 +8,10 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+The Selection tray's **Inspect** action opens an object or group node while
+preserving selection membership, editing authority, and ghosting. It accepts
+release on the same row's Inspect button with the same scene authority.
+[Selection Inspect evidence](validation/spatial-selection-inspect-20261210.json)
 History provides a direct return to the originating Layers, Materials,
 Shape keys, or Rig joints graph. Returning rebuilds the controls from the
 live scene. Changing the active object or restoring an archived branch

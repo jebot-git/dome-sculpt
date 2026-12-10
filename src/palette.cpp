@@ -993,13 +993,14 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto box = selection_row_tile(i, row.group);
         const bool highlighted = row.selected || pointed(selection_first_row + int(i));
         tile(box, "", highlighted);
+        tile(selection_inspect_tile(i), "Inspect", pointed(selection_first_inspect + int(i)));
         const bool revealed = tray.revealed_node && tray.revealed_node->key == NodeKey{row.id, row.group};
         if (revealed)
           rect(int((box.x + .006f) * width_), int((box.y + .006f) * height_), 5*unit_,
                int((box.height - .012f) * height_), highlighted ? fg : accent);
         const int baseline = int((box.y + box.height * .5f) * height_) + pixels_ / 3;
-        const int left = int(.17f * width_) + int(std::min(row.depth, 12u)) * 18 * unit_;
-        const int room = int(.72f * width_) - left;
+        const int left = int(.17f * width_) + int(std::min(row.depth, 12u)) * 14 * unit_;
+        const int room = int(.575f * width_) - left;
         const auto name = row.active && (!row.visible || row.locked) ? "* " + row.name : row.name;
         text(left, baseline, name, fg, room, true);
         std::string status;
@@ -1010,7 +1011,7 @@ void SpatialPalette::raster(const EditorState &s) {
         else if (row.id == tray.isolated) status = "Isolated";
         else if (row.id == s.active_object) status = "Active";
         if (revealed && status.empty()) status = "Node focus";
-        text(int(.84f * width_), baseline, status, fg, int(.228f * width_));
+        text(int(.687f * width_), baseline, status, fg, int(.208f * width_));
       }
       auto summary = std::to_string(s.selected_objects.size()) + " selected";
       if (tray.pages > 1) {

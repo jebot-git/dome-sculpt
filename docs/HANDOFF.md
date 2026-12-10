@@ -25,11 +25,13 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate retains the originating object graph
-when History is opened and remounted. Arc A770 and UHD 770 replays return
-to the same selected joint and save byte-identical project archives.
+The latest oneAPI Release candidate passed 92 tray and node checks on Arc
+A770, including 45 hardware-rendered synthetic OpenXR cases. Its **Inspect**
+action opens the same object and group cards on Arc A770 and UHD 770.
+The replays keep the original project byte-identical on confirmation and
+cancellation.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-history-graph-return-20261210.json)
+[Current Release evidence](validation/spatial-selection-inspect-20261210.json)
 
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
@@ -73,6 +75,13 @@ individual controls. Locked objects remain available for inspection. Use
 **Select objects** in Nodes to enable edits across the selected set. If the
 selection changes before Nodes opens, the handoff follows the current active
 mesh.
+Each hierarchy row has an **Inspect** button. Press and release on it to
+open that object or group's card in Nodes. The inspected card can belong
+to a locked, hidden, or unselected object. Selection membership, the active
+editing mesh, and ghosting stay as they were. Releasing on the selection
+area, losing aim, or changing the selection while holding Inspect cancels
+the action.
+[Selection Inspect evidence](validation/spatial-selection-inspect-20261210.json)
 The **Active** label marks the editing object separately from the inspected
 card. With **Select objects** off, focus a visible, unlocked object and
 press and release over **Make active**. The graph stays on the same page and

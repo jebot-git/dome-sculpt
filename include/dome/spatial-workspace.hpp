@@ -759,7 +759,10 @@ inline constexpr Tile selection_disclosure_tile(size_t i) {
 }
 inline constexpr Tile selection_row_tile(size_t i, bool group) {
   const auto top = selection_disclosure_tile(i).y;
-  return group ? Tile{.15f, top, .82f, .063f} : Tile{.03f, top, .94f, .063f};
+  return group ? Tile{.15f, top, .65f, .063f} : Tile{.03f, top, .77f, .063f};
+}
+inline constexpr Tile selection_inspect_tile(size_t i) {
+  return {.81f, selection_disclosure_tile(i).y, .16f, .063f};
 }
 inline constexpr Tile selection_page_tile(bool next) {
   return {next ? .72f : .03f, .897f, .25f, .073f};
@@ -837,8 +840,14 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
 inline constexpr int brush_slider_first = first_slot + 12;
 inline constexpr int selection_first_row = first_slot + selection_control_count,
                      selection_first_disclosure = selection_first_row + int(selection_page_size),
-                     selection_previous = selection_first_disclosure + int(selection_page_size),
+                     selection_first_inspect = selection_first_disclosure + int(selection_page_size),
+                     selection_previous = selection_first_inspect + int(selection_page_size),
                      selection_next = selection_previous + 1;
+inline constexpr size_t selection_hit_row(int hit) {
+  const auto base = hit >= selection_first_inspect ? selection_first_inspect :
+      hit >= selection_first_disclosure ? selection_first_disclosure : selection_first_row;
+  return size_t(hit - base);
+}
 inline constexpr int projection_entry_first = first_slot + projection_control_count;
 inline constexpr int projection_previous = projection_entry_first + int(projection_page_size),
                      projection_next = projection_previous + 1,
@@ -1710,6 +1719,7 @@ inline int hit(const View &view, float u, float v) {
     for (size_t i = 0; i < tray.count; ++i) {
       const auto group = tray.rows[i].group;
       if (group && selection_disclosure_tile(i).contains(u, v)) return selection_first_disclosure + int(i);
+      if (selection_inspect_tile(i).contains(u, v)) return selection_first_inspect + int(i);
       if (selection_row_tile(i, group).contains(u, v)) return selection_first_row + int(i);
     }
     if (tray.page && selection_page_tile(false).contains(u, v)) return selection_previous;

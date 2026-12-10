@@ -57,6 +57,7 @@ node_ungroup = mode == 'node-ungroup'
 node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
+selection_inspect = mode == 'selection-inspect'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
@@ -83,6 +84,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
                '--remesh-tray-fixture' if node_remesh else
                '--material-nodes-fixture' if material_membership else
+               '--selection-drawer-fixture' if selection_inspect else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
         project.write_bytes(Path(sys.argv[6]).read_bytes())
@@ -110,10 +112,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight or node_actions or sculpt_tools else frames
-    if skin_cleanup:
+    cancel_frame = 34 if skin_cleanup else 23 if selection_inspect else None
+    if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
-            subprocess.run([str(app), '--xr', '--open', str(project), '--frames', '34', '--save', str(cancelled)],
+            subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(cancel_frame), '--save', str(cancelled)],
                            env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
         assert cancelled.read_bytes() == original, 'An off-target release must leave the complete project exact'
     with application_log.open('w') as stream:
@@ -706,6 +709,7 @@ samples = {
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
+    'selection-inspect': (6, 13, 18, 23, 29, 33, 39, 46),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
@@ -903,6 +907,26 @@ for eye in ('0', '1'):
         assert images['45'][eye]['hash'] != images['48'][eye]['hash'], 'A repeated key updates the keyboard with a stationary pointer'
         assert images['52'][eye]['backing_pixels'] == images['57'][eye]['backing_pixels'], 'Off-target release must leave the review mounted'
         assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
+    elif selection_inspect:
+        frames_to_compare = [frame for frame in samples if frame != 23]
+
+        def rectangle(frame, left, top, right, bottom):
+            _, size, _, rgb = (output / f'runtime.json.tools-{frame}-{eye}.ppm').read_bytes().split(b'\n', 3)
+            width, height = map(int, size.split())
+            scale = width / (2 * .69 * math.tan(.6))
+            center = .182 if eye == '0' else .118
+            x0, x1 = (round(width * .5 + (center + (u - .5) * .402) * scale) for u in (left, right))
+            y0, y1 = (round(height * .5 - (-.08 + (.5 - v) * .402) * scale) for v in (top, bottom))
+            offsets = (3 * (y * width + x) for y in range(y0, y1) for x in range(x0, x1))
+            return (rgb[offset:offset + 3] for offset in offsets)
+
+        def accent(pixels):
+            return sum(r < 150 and g > 130 and b > 220 for r, g, b in pixels)
+
+        assert sum(min(rgb) > 180 for rgb in rectangle(18, .835, .614, .945, .65)) > 20, 'Inspect is visible beside Reserve'
+        assert accent(rectangle(29, .385, .545, .405, .563)) > 30, 'Inspect focuses the hidden Reserve card'
+        assert accent(rectangle(33, .036, .613, .045, .644)) > 20, 'Returning to Selection reveals Reserve'
+        assert accent(rectangle(39, .041, .379, .063, .399)) > 30, 'Inspect focuses the Left branch group card'
     elif selection_drawer:
         frames_to_compare = [frame for frame in samples if frame not in (44, 60)]
         images = state['workspace_images']

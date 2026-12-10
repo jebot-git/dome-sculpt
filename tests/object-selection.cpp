@@ -5015,6 +5015,7 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
    throw std::runtime_error("Expected a visible mounted hierarchy row");
  };
  const auto item = [&](NodeKey key) { return selection_row_tile(row(key), key.group); };
+ const auto inspect = [&](NodeKey key) { return selection_inspect_tile(row(key)); };
  const auto aim = [&](Tile box, size_t hand = 1) {
    const auto panel = view().panel;
    const auto u = box.x + box.width / 2, v = box.y + box.height / 2;
@@ -5083,6 +5084,40 @@ void spatial_selection_drawer(const std::filesystem::path &directory) {
  click(selection_page_tile(true));
  const auto lock_row = view().selection_tray.rows[row({reference, false})];
  check(view().selection_tray.page == 1 && lock_row.locked, "Paging reaches the other branch and reports the locked mesh");
+ const auto scene_before_inspect = doc.copy_scene().encode();
+ const auto members_before_inspect = selected();
+ const auto inspect_reference = inspect({reference, false});
+ aim(inspect_reference); pointer.trigger = 1; input.send();
+ check(view().page == Page::Selection && view().selection_tray.press && selected() == members_before_inspect,
+       "An Inspect press keeps the selection active until release");
+ aim(item({reference, false})); pointer.trigger = 0; input.send();
+ check(view().page == Page::Selection && selected() == members_before_inspect,
+       "Releasing Inspect on the same row's selection area cannot select or inspect it");
+ aim(inspect_reference); pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send();
+ pointer.aimValid = true; pointer.trigger = 0; input.send();
+ check(view().page == Page::Selection && selected() == members_before_inspect,
+       "Losing the pointing ray cancels the held Inspect action");
+ aim(inspect_reference); pointer.trigger = 1; input.send();
+ doc.select_objects(std::array{first}, ObjectSelection::Replace);
+ pointer.trigger = 0; input.send();
+ check(view().page == Page::Selection && selected() == std::vector<uint64_t>{first} &&
+       !view().selection_tray.press, "A changed selection invalidates the pressed Inspect control");
+ doc.select_group(left, ObjectSelection::Extend);
+ click(inspect_reference, 0);
+ check(view().page == Page::Nodes && view().graph.page == 1 && view().graph.selected == NodeKey{reference, false} &&
+       !view().graph.editable && !view().graph.can_activate && !view().graph.selecting &&
+       selected() == members_before_inspect && doc.copy_scene().encode() == scene_before_inspect &&
+       !doc.frame().state->can_undo && info(doc, reference).ghost,
+       "The tray hand can inspect the locked reference without changing the active object, ghosting or history");
+ click(tab(size_t(Page::Selection)));
+ click(selection_page_tile(false));
+ click(inspect({left, true}));
+ check(view().page == Page::Nodes && view().graph.selected == NodeKey{left, true} &&
+       view().graph.has_children && selected() == members_before_inspect && doc.copy_scene().encode() == scene_before_inspect,
+       "Inspecting a collapsed group opens its card and keeps the selected members exact");
+ click(tab(size_t(Page::Selection)));
+ click(selection_page_tile(true));
  click(item({second, false}), 0);
  check(selected() == std::vector<uint64_t>{first, reserve, second} && doc.frame().state->active_object == second,
        "The tray hand can add another row without losing membership across pages");

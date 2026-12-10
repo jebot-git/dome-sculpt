@@ -85,7 +85,11 @@ Select multiple objects by row and by pointing past Selection. With
 then move or reparent the object. Browse a different branch and use
 **Show active** to return to the editing card. Inspect a node in a collapsed
 branch, switch to Selection, and check its revealed row without changing the
-selection. On a disposable copy, press the Delete confirmation and release
+selection. Try **Inspect** beside a locked or hidden object in Selection.
+Check that its Nodes card opens while the same meshes remain selected and
+the original editing mesh stays active. Press **Inspect** and release over
+the row label to check that the tray and selection stay put. On a disposable
+copy, press the Delete confirmation and release
 away, then repeat with release over the confirmation.
 Verify that only the second gesture starts Delete and that Undo restores the
 object and its selection.
