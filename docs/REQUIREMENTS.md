@@ -12,6 +12,10 @@ The Selection tray's **Inspect** action opens an object or group node while
 preserving selection membership, editing authority, and ghosting. It accepts
 release on the same row's Inspect button with the same scene authority.
 [Selection Inspect evidence](validation/spatial-selection-inspect-20261210.json)
+Read-only Layers and Shape keys support local card focus. Their authored
+values remain visible, and the graph keeps its focus across History return
+and tray reopening while the accepted scene and material field still match.
+[Read-only layer and key evidence](validation/spatial-readonly-nodes-20261210.json)
 History provides a direct return to the originating Layers, Materials,
 Shape keys, or Rig joints graph. Returning rebuilds the controls from the
 live scene. Changing the active object or restoring an archived branch

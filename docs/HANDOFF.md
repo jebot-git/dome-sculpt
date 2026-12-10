@@ -25,13 +25,13 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate passed 92 tray and node checks on Arc
-A770, including 45 hardware-rendered synthetic OpenXR cases. Its **Inspect**
-action opens the same object and group cards on Arc A770 and UHD 770.
-The replays keep the original project byte-identical on confirmation and
-cancellation.
+The latest oneAPI Release candidate passed 93 tray and node checks on Arc
+A770, including 46 hardware-rendered synthetic OpenXR cases. Arc A770 and
+UHD 770 replayed the same read-only Layers and Shape keys workflow through
+Selection, History and tray reopening. Both eyes showed the focused cards,
+and both GPUs saved a byte-identical copy of the input project.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-selection-inspect-20261210.json)
+[Current Release evidence](validation/spatial-readonly-nodes-20261210.json)
 
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
@@ -82,6 +82,12 @@ editing mesh, and ghosting stay as they were. Releasing on the selection
 area, losing aim, or changing the selection while holding Inspect cancels
 the action.
 [Selection Inspect evidence](validation/spatial-selection-inspect-20261210.json)
+In a read-only Layers or Shape keys graph, press and release on a card to
+highlight it and read its authored opacity or signed weight. This keeps the
+editing object, active layer or key, and evaluated mesh intact. The tray
+retains that focus when closing and reopening or returning from History with
+the same accepted scene. A layer focus applies to its own material field.
+[Read-only layer and key evidence](validation/spatial-readonly-nodes-20261210.json)
 The **Active** label marks the editing object separately from the inspected
 card. With **Select objects** off, focus a visible, unlocked object and
 press and release over **Make active**. The graph stays on the same page and
@@ -4627,14 +4633,14 @@ metres under non-uniform scale, shear and reflection. Linked painting follows
 original joint IDs across the visible parts of one imported instance.
 [Affine weight brush validation](validation/affine-weight-brush-20261127.json)
 
-The next acceptance milestone is a complete headset workflow on the current
-build, from a production-size sculpt or imported model through topology, UVs,
+The production acceptance milestone covers a complete headset workflow
+from a production-size sculpt or imported model through topology, UVs,
 paint, humanoid fitting and export. Sustained local meshing and recovery,
 paint and baking on broader source and deformation cases, robust automatic
 weights, and complete source-aware glTF/VRM interoperability still need work.
 Physical headset, stylus, trackball and 3D-mouse checks and positive runnable
-CUDA/ROCm workloads also remain open. Controller trays and spatial node-based
-editing and history follow the basic production workflows.
+CUDA/ROCm workloads also remain open. The [immediate XR milestone](#immediate-milestone--controller-trays-and-spatial-nodes)
+puts controller trays, spatial nodes and History before the next headset test.
 
 ## Nov26 resume: rebuild from committed sources
 

@@ -1,0 +1,144 @@
+{
+  "date": "2026-12-10",
+  "baseline": "86748cba1b9a9b02fbcf195e17ac7a78180c69e4",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "7d69db7df54dcd09eda61683a09f3196d3afd3abb24ddc40a07eff20cfa0a533",
+  "baseline_application_sha256": "d82491df97327f05ad41b57b5fce3e543bba5d1e3ab275102c37dc421f6244ba",
+  "synthetic_runtime_sha256": "1492b131be74671c1014a08c5dce207b35e664078079753500ac2555d64c9295",
+  "native_helper_sha256": "848f20f543e0ad3fb6d39f5eda96abba476e6367a0a22066cde870fd338085fa",
+  "arc_a770_gpu_release": {
+    "passed": 93,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 46,
+    "elapsed_seconds": 349.46,
+    "scope": "Registered spatial tray and authoring tests, object selection and controller-mounted texture paint. The software OpenGL rendering reference is outside this run. The read-only replay in this suite saved the same archive as the individual Arc A770 and UHD 770 replays."
+  },
+  "native_uhd_770": {
+    "checks_passed": {
+      "material-nodes": 30,
+      "shape-nodes": 78,
+      "layer-nodes": 68,
+      "joint-nodes": 57
+    },
+    "coverage": "Focus a layer in a locked split-material mesh, preserve it across a different field and a reopened tray, and Save the original active layer. Inspect an inactive sculpt layer and reject a held inspection when the object becomes active. For locked shape keys, check off-target cancellation, the exact signed weight, History return and reopening on the other hand. Keep the live morph target and authoring permissions intact."
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "instrumented_sources": [
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "checks_passed": {
+      "material-nodes": 30,
+      "shape-nodes": 78,
+      "layer-nodes": 68,
+      "joint-nodes": 57
+    },
+    "executable_sha256": "57f26bd9ce65720653971f9d2dfa61740fe23c165b1ebdfd70854c9382ba9c29",
+    "leak_suppression": "Limited to the Intel Level Zero adapter."
+  },
+  "openxr": {
+    "test": "spatial-readonly-nodes-openxr",
+    "coverage": "Inspect the locked mesh from Selection. Focus Key 8 on the second Shape keys page and follow Back to shape keys from History. Open Layers and focus the base paint layer, close and reopen the tray, then Save. Both views keep their card highlights while the project, including the reference paint and key weights, stays byte-identical.",
+    "archive_sha256": "a7f8e19fc4dcd07c464da9196b191cfbce1fa94b43f730e35094d40076004966",
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122,
+      "key_accent_pixels_by_frame_and_eye": {
+        "29": [
+          98,
+          91
+        ],
+        "38": [
+          98,
+          91
+        ]
+      },
+      "layer_accent_pixels_by_frame_and_eye": {
+        "47": [
+          0,
+          0
+        ],
+        "52": [
+          98,
+          91
+        ],
+        "64": [
+          98,
+          91
+        ]
+      }
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122,
+      "key_accent_pixels_by_frame_and_eye": {
+        "29": [
+          98,
+          91
+        ],
+        "38": [
+          98,
+          91
+        ]
+      },
+      "layer_accent_pixels_by_frame_and_eye": {
+        "47": [
+          0,
+          0
+        ],
+        "52": [
+          98,
+          91
+        ],
+        "64": [
+          98,
+          91
+        ]
+      }
+    },
+    "uhd_770_baseline": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122,
+      "key_accent_pixels_by_frame_and_eye": {
+        "29": [
+          0,
+          0
+        ],
+        "38": [
+          0,
+          0
+        ]
+      },
+      "layer_accent_pixels_by_frame_and_eye": {
+        "47": [
+          0,
+          0
+        ],
+        "52": [
+          0,
+          0
+        ],
+        "64": [
+          0,
+          0
+        ]
+      }
+    }
+  },
+  "remaining_validation": "Physical-headset stereo, tracking, legibility, reach and both-hand ergonomics."
+}

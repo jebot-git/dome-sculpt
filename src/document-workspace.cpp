@@ -890,6 +890,7 @@ void Document::update_spatial_object_nodes_locked() {
   using Command = SpatialCommand;
   auto &view = *state_.workspace;
   auto &nodes = view.object_nodes;
+  if (nodes.inspection && nodes.inspection->content != content_) nodes.inspection.reset();
   if (!object_nodes_page(view.page)) {
     nodes.press.reset();
     nodes.weight_drag.reset();
@@ -915,6 +916,7 @@ void Document::update_spatial_object_nodes_locked() {
   const auto edit_work = nodes.edit_work.lock();
   nodes.edit_busy = nodes.busy && edit_work && edit_work == asset_work_.load();
   nodes.rename_name.clear();
+  nodes.inspected_name.clear();
   const bool current = object->id == scene_.active().id;
   const bool ready = spatial_workspace_ready_locked();
   nodes.can_activate = ready && can_activate_spatial_object_locked(*object);
@@ -924,6 +926,16 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.can_brush_layer = false;
   nodes.can_delete = false;
   nodes.control_count = 0;
+  const auto inspected_node = [&](uint32_t field, bool paint) -> std::optional<uint64_t> {
+    const auto &focus = nodes.inspection;
+    if (!focus || focus->page != view.page) return {};
+    if (nodes.editable) {
+      nodes.inspection.reset();
+      return {};
+    }
+    if (focus->field != field || focus->paint != paint) return {};
+    return focus->node;
+  };
   const auto page_cards = [&](size_t count, size_t active, bool follow_active, const auto &card) {
     if (follow_active) {
       nodes.page = active < count ? active / object_node_page_size : 0;
@@ -1026,21 +1038,27 @@ void Document::update_spatial_object_nodes_locked() {
     const auto &deformation = object->deformation;
     const auto *keys = deformation && deformation->morphs ? &*deformation->morphs : nullptr;
     const auto count = keys ? keys->targets.size() : 0;
-    const auto active = current && count ? state_.morph_target : std::numeric_limits<size_t>::max();
+    nodes.editable = nodes.editable && shape_target_ready_locked();
+    auto inspection = inspected_node(0, false);
+    if (inspection && *inspection >= count) {
+      nodes.inspection.reset();
+      inspection.reset();
+    }
+    const auto active = inspection.value_or(current && count ? state_.morph_target : std::numeric_limits<size_t>::max());
+    if (inspection) nodes.inspected_name = keys->targets[*inspection].name;
     page_cards(count, active, nodes.active != active, [&](size_t i) {
       const float weight = deformation->morph_weights.empty() ? 0.f : deformation->morph_weights.at(i);
       return ObjectNode{uint64_t(i), keys->targets[i].name, weight};
     });
     nodes.active = active;
-    nodes.editable = nodes.editable && shape_target_ready_locked();
+    const bool selected = active < count;
+    nodes.material = selected && !inspection && active / object_node_page_size != nodes.page ? keys->targets[active].name : std::string{};
+    nodes.shape_weight = selected && !deformation->morph_weights.empty() ? deformation->morph_weights.at(active) : 0;
     if (!current) {
       nodes.weight_drag.reset();
       return;
     }
     nodes.can_open_expressions = nodes.editable && command_enabled_locked(Command::ExpressionBegin);
-    const bool selected = active < count;
-    nodes.material = selected && active / object_node_page_size != nodes.page ? keys->targets[active].name : std::string{};
-    nodes.shape_weight = selected && !deformation->morph_weights.empty() ? deformation->morph_weights.at(active) : 0;
     if (nodes.editable && selected && state_.can_author_shapes) nodes.rename_name = keys->targets[active].name;
     parameter("Weight", VrParameter::MorphWeight, selected);
     if (const auto &drag = nodes.weight_drag;
@@ -1067,9 +1085,20 @@ void Document::update_spatial_object_nodes_locked() {
     }
   }
   const uint32_t field_id = field ? field->id : 0;
-  const auto active = field ? field->painted->active_layer() : object->volume->active_layer();
+  nodes.editable = nodes.editable && (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
+  const auto inspection = inspected_node(field_id, paint);
+  auto active = field ? field->painted->active_layer() : object->volume->active_layer();
   const auto refresh = [&](const auto &entries) {
-    const auto at = std::ranges::find(entries, active, [](const auto &entry) { return entry.id; });
+    const auto id = [](const auto &entry) { return entry.id; };
+    auto at = entries.end();
+    if (inspection) {
+      at = std::ranges::find(entries, *inspection, id);
+      if (at != entries.end()) {
+        active = at->id;
+        nodes.inspected_name = at->name;
+      } else nodes.inspection.reset();
+    }
+    if (at == entries.end()) at = std::ranges::find(entries, active, id);
     page_cards(entries.size(), size_t(at - entries.begin()),
         nodes.active != active || nodes.paint != paint || nodes.field != field_id, [&](size_t i) {
       const auto &entry = entries[i];
@@ -1084,7 +1113,6 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.paint = paint;
   nodes.field = field_id;
   nodes.material = field && object->texture_sets ? field->name : std::string{};
-  nodes.editable = nodes.editable && (!field || !object->texture_sets || detail::texture_set_layer_editable(*field));
   nodes.can_delete = nodes.editable && (paint || !state_.sculpt_layer_locked) &&
       command_enabled_locked(paint ? Command::DeleteLayer : Command::SculptDelete);
   if (nodes.delete_review) {
@@ -1972,7 +2000,7 @@ void Document::dismiss_spatial_workspace_locked() {
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
-                     nodes.inspected_material, nodes.joints.scope, nodes.paint},
+                     nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
     .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .history_return_graph = view.page == Page::History ? history.return_graph : std::nullopt,
@@ -2020,6 +2048,7 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       nodes.field = saved.field;
       nodes.paint = saved.paint;
       nodes.inspected_material = saved.inspected_material;
+      nodes.inspection = saved.inspection;
       nodes.joints.inspected = saved.inspected_joint;
       nodes.joints.scope = saved.joint_scope;
     }
@@ -2996,28 +3025,29 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &nodes = view->object_nodes;
     const auto press = *nodes.press;
     const auto &pointer = frame.hands[press.pointer];
-    const bool inspectable = view->page == Page::Joints || view->page == Page::Materials;
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid || nodes.busy || (!nodes.editable && !inspectable) ||
+    if (!tracked_aim(press.pointer) || nodes.busy || press.editable != nodes.editable ||
         press.page != view->page || press.object != nodes.object || press.field != nodes.field || press.paint != nodes.paint ||
         press.source != spatial_workspace_source_locked()) nodes.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       nodes.press.reset();
       if (press.hit == layer_delete_confirm) {
-        if (view->hover[press.pointer] == press.hit && nodes.delete_review) {
+        if (nodes.editable && view->hover[press.pointer] == press.hit && nodes.delete_review) {
           nodes.delete_review.reset();
           delete_spatial_layer_locked(press);
         }
       } else if (const auto i = size_t(press.hit - object_node_first);
           view->hover[press.pointer] == press.hit && i < nodes.count && nodes.nodes[i].id == press.node) {
-        if (press.page == Page::Shapes)
-          select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
-        else if (press.page == Page::Joints) select_joint(uint32_t(press.node));
+        if (press.page == Page::Shapes) {
+          if (nodes.editable)
+            select_shape_target_locked(uint32_t(press.node), {press.source[0], press.source[1], press.object, press.source[3]});
+          else nodes.inspection = ObjectNodeInspection{content_, press.node, press.page, 0, false};
+        } else if (press.page == Page::Joints) select_joint(uint32_t(press.node));
         else if (press.page == Page::Materials) {
           if (nodes.editable && texture_set_command_enabled_locked(SpatialCommand::TextureNext))
             select_material(press.object, uint32_t(press.node));
           else if (!nodes.editable) nodes.inspected_material = uint32_t(press.node);
-        }
-        else select_active_layer_locked(press.node);
+        } else if (nodes.editable) select_active_layer_locked(press.node);
+        else nodes.inspection = ObjectNodeInspection{content_, press.node, press.page, press.field, press.paint};
       }
     }
   }
@@ -3912,13 +3942,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto parent = uint32_t(nodes.joints.parent);
         nodes.joints.scope.reset();
         select_joint(parent);
-      } else if ((nodes.editable || view->page == Page::Joints || view->page == Page::Materials) &&
-                 !nodes.busy && action >= object_node_first &&
+      } else if (!nodes.busy && action >= object_node_first &&
                  size_t(action - object_node_first) < nodes.count) {
         const auto &node = nodes.nodes[size_t(action - object_node_first)];
         if (node.id != nodes.active)
           nodes.press = ObjectNodePress{spatial_workspace_source_locked(), nodes.object, node.id, nodes.field,
-                                       nodes.paint, pointer_owner, action, view->page};
+                                       nodes.paint, pointer_owner, action, view->page, nodes.editable};
       }
       break;
     }

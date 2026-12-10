@@ -88,8 +88,11 @@ branch, switch to Selection, and check its revealed row without changing the
 selection. Try **Inspect** beside a locked or hidden object in Selection.
 Check that its Nodes card opens while the same meshes remain selected and
 the original editing mesh stays active. Press **Inspect** and release over
-the row label to check that the tray and selection stay put. On a disposable
-copy, press the Delete confirmation and release
+the row label to check that the tray and selection stay put. Open the locked
+mesh's Layers or Shape keys graph and choose a different card. Check the
+highlight and authored value, then reopen the tray and check that the same
+card is in focus. The edited object and posed geometry should stay the same.
+On a disposable copy, press the Delete confirmation and release
 away, then repeat with release over the confirmation.
 Verify that only the second gesture starts Delete and that Undo restores the
 object and its selection.

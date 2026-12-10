@@ -1371,8 +1371,13 @@ void SpatialPalette::raster(const EditorState &s) {
         text(center, int((box.y + .084f)*height_), detail, fg, room);
       }
       if (nodes.busy) text(320*unit_, 511*unit_, s.message, fg);
-      else if (nodes.can_activate) tile(object_node_activate_tile, "Make active", hovered(object_node_activate));
-      else if (!nodes.editable) text(320*unit_, 511*unit_, "Read only", fg);
+      else if (nodes.can_activate) {
+        tile(object_node_activate_tile, "Make active", hovered(object_node_activate));
+        if (!nodes.inspected_name.empty()) text(320*unit_, 560*unit_, "Inspecting " + nodes.inspected_name, fg, 570*unit_);
+      } else if (!nodes.editable) {
+        const auto label = nodes.inspected_name.empty() ? "Read only" : "Read only · " + nodes.inspected_name;
+        text(320*unit_, 511*unit_, label, fg, 570*unit_);
+      }
       else for (size_t i = 0; i < nodes.control_count; ++i) {
         const auto &control = nodes.controls[i];
         const auto box = object_node_control_tile(view.page, i);
@@ -2473,6 +2478,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           std::to_string(nodes.can_delete) + ":" + std::to_string(nodes.edit_busy) + ":" +
           std::to_string(nodes.can_brush_layer) + ":" + std::to_string(s.can_cancel_asset) +
           std::to_string(s.can_save_after_asset);
+      signature += ":inspected-node:" + nodes.inspected_name;
       if (nodes.delete_review) signature += ":delete-layer:" + nodes.delete_review->name;
       if (nodes.weight_drag) signature += ":shape-weight-drag:" + std::to_string(nodes.weight_drag->value);
       if (view.page == spatial_workspace::Page::Joints)

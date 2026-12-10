@@ -602,12 +602,25 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  click(projection_page_tile(true)); choose(1); click(material_layers_tile);
  check(nodes().field == 7 && nodes().nodes[1].name == "Reference ink" && !nodes().editable &&
        doc.copy_scene().encode() == converted.encode(), "Inspecting a locked field opens its own layers without retargeting the scene");
+ const auto inspected_layer = nodes().nodes[0];
+ check(nodes().active != inspected_layer.id, "The locked field initially shows its authored active layer");
+ choose(0);
+ check(nodes().active == inspected_layer.id && nodes().inspected_name == inspected_layer.name &&
+       !nodes().can_brush_layer && !nodes().can_delete && nodes().rename_name.empty() &&
+       doc.copy_scene().encode() == converted.encode(), "A local paint-layer inspection preserves the locked field and its active layer");
+ click(material_layers_tile); choose(0); click(material_layers_tile);
+ check(nodes().field == 6 && nodes().inspected_name.empty() && doc.copy_scene().encode() == converted.encode(),
+       "A different field does not inherit the inspection even if it reuses the same layer ID");
+ click(material_layers_tile); choose(1); click(material_layers_tile);
+ check(nodes().field == 7 && nodes().inspected_name == inspected_layer.name,
+       "The original field retains the inspection when reopened");
  click(node_document_tile(Page::Layers, 2)); doc.save_async(directory / "ordered.dsculpt").get();
  check(Scene::load(project).encode() == converted.encode() && doc.frame().state->workspace->page == Page::Layers &&
        nodes().object == reference && !nodes().editable, "Save in Layers writes the project without redirecting the locked inspector");
  click(close_tab); mount();
  check(doc.frame().state->workspace->page == Page::Layers && nodes().object == reference &&
        nodes().field == 7 && nodes().nodes[1].name == "Reference ink" && !nodes().editable &&
+       nodes().active == inspected_layer.id && nodes().inspected_name == inspected_layer.name &&
        doc.copy_scene().encode() == converted.encode(),
        "Reopening Layers keeps the inspected field of a locked mesh without changing the editable object");
  click(tab(4));
@@ -1004,6 +1017,19 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
  click(tab(4)); pick_object(source.objects().back().id);
  check(!layers().editable && !layers().can_activate && !layers().can_delete && layers().count == 1,
        "Locked objects keep their layer graph available for read-only inspection");
+ const auto before_inspection = doc.copy_scene().encode();
+ click(layers_tab); pick_object(sculpt); click(projection_page_tile(true));
+ const auto inactive_layer = layers().nodes[0];
+ click(object_node_tile(0));
+ check(layers().active == inactive_layer.id && layers().inspected_name == inactive_layer.name &&
+       layers().can_activate && !layers().can_brush_layer && !layers().can_delete && layers().rename_name.empty() &&
+       doc.copy_scene().encode() == before_inspection, "Inspecting an inactive sculpt layer leaves composition and the live editing target exact");
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ doc.select_object(sculpt);
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ check(layers().editable && !layers().press && layers().inspected_name.empty() &&
+       doc.copy_scene().active().volume->active_layer() == original_layer,
+       "An inspection pressed before activation cannot select a live sculpt layer upon release");
  doc.finish_spatial();
 }
 
@@ -1034,6 +1060,24 @@ Scene shape_node_scene() {
  scene.set_deformation(reference, std::move(deformation));
  scene.object(reference).locked = true;
  scene.select(primary);
+ return scene;
+}
+
+Scene readonly_node_scene() {
+ auto scene = shape_node_scene();
+ auto &reference = scene.object(scene.objects().back().id);
+ auto painted = std::make_shared<PaintedMesh>(reference.painted->mesh(), 64);
+ painted->add_layer("Reference ink");
+ PaintSettings ink;
+ ink.color = {.1f,.8f,.3f,1};
+ ink.front_only = false;
+ Brush brush;
+ brush.normal = {0, 0, 1};
+ brush.radius = .1f;
+ painted->begin_stroke();
+ painted->stamp(brush, ink);
+ if (!painted->end_stroke()) throw std::runtime_error("Expected a visible reference layer");
+ reference.painted = std::move(painted);
  return scene;
 }
 
@@ -1488,6 +1532,22 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  click(tab(4)); pick_mesh(source.objects().back().id);
  check(!key_graph().editable && !key_graph().can_activate && key_graph().count == 6,
        "A locked mesh exposes its real keys for inspection");
+ const auto live_key = doc.frame().state->morph_target;
+ click(projection_page_tile(true));
+ aim(object_node_tile(1)); input.f.hands[1].tracked.trigger = 1; input.send();
+ aim(object_node_tile(0)); input.f.hands[1].tracked.trigger = 0; input.send();
+ check(key_graph().inspected_name.empty() && doc.frame().state->morph_target == live_key,
+       "Releasing on another read-only key cancels inspection");
+ click(object_node_tile(1));
+ check(key_graph().active == 7 && key_graph().inspected_name == "Key 8" && key_graph().shape_weight == -.25f &&
+       !key_graph().weight_drag && !key_graph().can_open_expressions && key_graph().rename_name.empty() &&
+       doc.frame().state->morph_target == live_key && doc.copy_scene().encode() == mirrored.encode(),
+       "Inspecting a locked key highlights the real signed weight without posing or retargeting the scene");
+ click(tab(size_t(Page::History))); click(history_return_tile);
+ click(close_tab); grip_click(1);
+ check(doc.frame().state->workspace->page == Page::Shapes && key_graph().page == 1 &&
+       key_graph().inspected_name == "Key 8" && doc.frame().state->morph_target == live_key,
+       "History return and reopening on the other hand preserve read-only key focus");
  click(layers_tab); pick_mesh(source.objects()[1].id); click(object_node_activate_tile);
  check(key_graph().count == 0 && key_graph().controls[3].enabled && !key_graph().controls[0].enabled,
        "An active blank mesh can create its first key and guards selection-only actions");
@@ -6467,6 +6527,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes"){spatial_shape_nodes(argv[2]);return 0;}
  if (argc == 2 && std::string_view(argv[1]) == "--shape-weight-load") { spatial_shape_weight_load(); return 0; }
  if(argc==3&&std::string_view(argv[1])=="--shape-nodes-fixture"){shape_node_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--readonly-nodes-fixture"){readonly_node_scene().save(argv[2]);return 0;}
  if (argc == 3 && std::string_view(argv[1]) == "--shape-weight-fixture") {
    auto scene = shape_node_scene();
    auto &part = scene.active();

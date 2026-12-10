@@ -58,17 +58,35 @@ node_names = mode == 'node-names'
 node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 selection_inspect = mode == 'selection-inspect'
+readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
-    or node_ungroup or node_names or node_batch_actions or project_save_as
+    or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
 destination = output / 'saved.dsculpt'
 application_log = output / 'application.log'
+
+
+def panel_pixels(frame, eye, left, top, right, bottom):
+    _, size, _, rgb = (output / f'runtime.json.tools-{frame}-{eye}.ppm').read_bytes().split(b'\n', 3)
+    width, height = map(int, size.split())
+    scale = width / (2 * .69 * math.tan(.6))
+    center = .182 if eye == '0' else .118
+    x0, x1 = (round(width * .5 + (center + (u - .5) * .402) * scale) for u in (left, right))
+    y0, y1 = (round(height * .5 - (-.08 + (.5 - v) * .402) * scale) for v in (top, bottom))
+    offsets = (3 * (y * width + x) for y in range(y0, y1) for x in range(x0, x1))
+    return (rgb[offset:offset + 3] for offset in offsets)
+
+
+def panel_accent(frame, eye, left, top, right, bottom):
+    return sum(r < 150 and g > 130 and b > 220 for r, g, b in panel_pixels(frame, eye, left, top, right, bottom))
+
+
 with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     config = Path(home)
     manifest = config / 'runtime.json'
@@ -710,6 +728,7 @@ samples = {
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
     'selection-inspect': (6, 13, 18, 23, 29, 33, 39, 46),
+    'readonly-nodes': (6, 13, 18, 22, 29, 34, 38, 47, 52, 64, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }[mode]
@@ -909,24 +928,19 @@ for eye in ('0', '1'):
         assert images['64'][eye]['hash'] != images['52'][eye]['hash'], 'Save completion must leave the review'
     elif selection_inspect:
         frames_to_compare = [frame for frame in samples if frame != 23]
-
-        def rectangle(frame, left, top, right, bottom):
-            _, size, _, rgb = (output / f'runtime.json.tools-{frame}-{eye}.ppm').read_bytes().split(b'\n', 3)
-            width, height = map(int, size.split())
-            scale = width / (2 * .69 * math.tan(.6))
-            center = .182 if eye == '0' else .118
-            x0, x1 = (round(width * .5 + (center + (u - .5) * .402) * scale) for u in (left, right))
-            y0, y1 = (round(height * .5 - (-.08 + (.5 - v) * .402) * scale) for v in (top, bottom))
-            offsets = (3 * (y * width + x) for y in range(y0, y1) for x in range(x0, x1))
-            return (rgb[offset:offset + 3] for offset in offsets)
-
-        def accent(pixels):
-            return sum(r < 150 and g > 130 and b > 220 for r, g, b in pixels)
-
-        assert sum(min(rgb) > 180 for rgb in rectangle(18, .835, .614, .945, .65)) > 20, 'Inspect is visible beside Reserve'
-        assert accent(rectangle(29, .385, .545, .405, .563)) > 30, 'Inspect focuses the hidden Reserve card'
-        assert accent(rectangle(33, .036, .613, .045, .644)) > 20, 'Returning to Selection reveals Reserve'
-        assert accent(rectangle(39, .041, .379, .063, .399)) > 30, 'Inspect focuses the Left branch group card'
+        assert sum(min(rgb) > 180 for rgb in panel_pixels(18, eye, .835, .614, .945, .65)) > 20, 'Inspect is visible beside Reserve'
+        assert panel_accent(29, eye, .385, .545, .405, .563) > 30, 'Inspect focuses the hidden Reserve card'
+        assert panel_accent(33, eye, .036, .613, .045, .644) > 20, 'Returning to Selection reveals Reserve'
+        assert panel_accent(39, eye, .041, .379, .063, .399) > 30, 'Inspect focuses the Left branch group card'
+    elif readonly_nodes:
+        frames_to_compare = (6, 13, 18, 22, 29, 34, 47, 52)
+        images = state['workspace_images']
+        key_focus = [panel_accent(frame, eye, .373, .465, .404, .483) for frame in (29, 38)]
+        assert min(key_focus) > 40, ('Read-only Key 8 stays highlighted across History', eye, key_focus)
+        layer_focus = [panel_accent(frame, eye, .05, .465, .081, .483) for frame in (47, 52, 64)]
+        assert layer_focus[0] < 10 and min(layer_focus[1:]) > 40, (
+            'The inspected base layer stays highlighted across tray reopening', eye, layer_focus)
+        assert images['57'][eye]['backing_pixels'] < images['52'][eye]['backing_pixels'] / 2, 'The tray actually closes'
     elif selection_drawer:
         frames_to_compare = [frame for frame in samples if frame not in (44, 60)]
         images = state['workspace_images']

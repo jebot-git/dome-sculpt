@@ -166,6 +166,7 @@ struct ObjectNodePress {
   size_t pointer;
   int hit;
   Page page;
+  bool editable = true;
 };
 struct JointNavigation {
   uint32_t inspected = 0;
@@ -193,6 +194,12 @@ struct ShapeWeightDrag {
   uint32_t target;
   float before, value;
 };
+struct ObjectNodeInspection {
+  uint64_t content, node;
+  Page page;
+  uint32_t field;
+  bool paint;
+};
 struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
@@ -201,6 +208,8 @@ struct ObjectNodeGraph {
   bool can_open_expressions = false;
   bool can_brush_layer = false;
   std::optional<uint32_t> inspected_material;
+  std::optional<ObjectNodeInspection> inspection;
+  std::string inspected_name;
   std::string name, material, rename_name, edit_error;
   std::optional<ObjectNodeRename> rename;
   std::optional<LayerDeleteReview> delete_review;
@@ -700,6 +709,7 @@ struct TrayLocation {
     uint32_t field, inspected_joint;
     std::optional<uint32_t> inspected_material, joint_scope;
     bool paint;
+    std::optional<ObjectNodeInspection> inspection;
   } object_graph;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
