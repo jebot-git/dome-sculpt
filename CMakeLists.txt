@@ -2284,6 +2284,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome5Scene9duplicateEm"
     "-Wl,--wrap=_ZN4dome24prepare_authoring_importERKNS_5SceneERKNSt10filesystem7__cxx114pathENS_22ImportAuthoringOptionsE"
     "-Wl,--wrap=_ZN4dome21scan_import_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE"
+    "-Wl,--wrap=_ZN4dome20export_glb_authoringERKNS_21NativeAuthoringExportERKNSt10filesystem7__cxx114pathERKNS_17GltfExportOptionsERKNS_19SourceUvBakeOptionsE"
     "-Wl,--wrap=_ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"

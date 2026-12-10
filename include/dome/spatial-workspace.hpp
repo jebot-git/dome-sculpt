@@ -606,12 +606,13 @@ struct FilesTray {
   std::weak_ptr<ExportWork> export_work;
 };
 
-struct FilesImportLocation {
+struct FilesLocation {
   std::array<uint64_t, 4> source;
   std::shared_ptr<const ImportView> browser;
   std::weak_ptr<const AssetWork> work;
+  std::weak_ptr<ExportWork> export_work;
   uint64_t imported_object;
-  size_t page;
+  size_t page, format;
   Page back;
   FileMode mode;
   bool creating_project, saving_project;
@@ -898,7 +899,7 @@ struct TrayLocation {
   std::optional<ExpressionApplyLocation> expression_apply;
   std::optional<SculptCreation> sculpt_creation;
   std::optional<NodeActionsLocation> node_actions;
-  std::optional<FilesImportLocation> files_import;
+  std::optional<FilesLocation> files;
 };
 
 struct Resume {

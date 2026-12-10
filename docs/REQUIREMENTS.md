@@ -17,6 +17,14 @@ loaded project in Nodes. Save current updates the parked file's identity,
 and Back returns to the originating History branch and node editor context.
 [Projects handoff evidence](validation/spatial-project-handoff-20261210.json)
 
+**Export** keeps the chosen format, page and output folder when the tray
+closes or loses its holder's tracking. The regular Export button queues
+the worker on release over the same button. A named export requires a
+fresh filename review after remount. A confirmed export can finish while
+closed, and the other hand can recover its exact destination and cancel
+it while the worker is preparing.
+[Export handoff evidence](validation/spatial-export-handoff-20261210.json)
+
 **Set values** retains the transform mode, typed values and selected axis
 when the Nodes tray closes or loses its holder's grip tracking. A held
 Apply preview rolls back before the draft can remount. A fresh confirmation

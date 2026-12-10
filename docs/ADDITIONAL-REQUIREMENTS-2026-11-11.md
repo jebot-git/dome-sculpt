@@ -315,6 +315,13 @@ test scene. After **Recovery saved** appears, make another edit and open
 **Projects** from History. Choose **Save current** and remount on the
 other hand, then review and open the same selected copy. Make one more
 node edit and save from Nodes.
+Browse to an output folder and switch to **Export**. Choose a format,
+hold **Export**, and interrupt the tray holder's tracking. On the other
+hand check the format, page and folder, and verify that the held press
+produced no file. Use **Export as new** and confirm the filename.
+Remount during export and check the displayed destination. Cancel while
+the export is preparing and check that the destination stays absent.
+Retry, close the tray during export, and remount after the file is written.
 Use the controller Undo and Redo buttons with Tools or Functions mounted
 after reparenting a node. Return to Nodes and check that its card follows
 the restored parent.

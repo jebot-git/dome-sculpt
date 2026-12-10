@@ -1665,8 +1665,9 @@ void Document::update_spatial_files_locked() {
   tray.importing = state_.asset_busy;
   tray.can_recover = bool(recovery_);
   const auto pending_export = tray.export_work.lock();
-  tray.exporting = pending_export && pending_export->phase.load() != ExportWork::Phase::Finished;
-  tray.can_cancel_export = pending_export && pending_export->cancellable();
+  const auto export_phase = pending_export ? pending_export->phase.load() : ExportWork::Phase::Finished;
+  tray.exporting = export_phase != ExportWork::Phase::Finished;
+  tray.can_cancel_export = export_phase == ExportWork::Phase::Working;
   tray.controls = {};
   tray.count = 0;
   tray.pages = 1;
@@ -1705,7 +1706,11 @@ void Document::update_spatial_files_locked() {
   if (tray.mode == FileMode::Export) {
     const auto &format = file_exports[tray.format];
     tray.selection = format.label;
-    tray.destination = file_destination_locked(true, format.format).string();
+    tray.destination = tray.exporting ? pending_export->destination.string()
+                                     : file_destination_locked(true, format.format).string();
+    if (tray.exporting)
+      tray.status = export_phase == ExportWork::Phase::Cancelled ? "Cancelling export" :
+          export_phase == ExportWork::Phase::Committing ? "Writing export" : "Preparing export";
     tray.apply = "Export";
     tray.can_apply = !tray.exporting && command_enabled_locked(format.command);
     tray.folder = owned ? import_view_->directory.string() : std::string{};
@@ -1853,8 +1858,7 @@ void Document::write_spatial_named_file_locked(const spatial_workspace::FilePres
     job.object = scene_.active().id;
     job.export_format = format.format;
     job.named_export_directory = import_view_->directory_identity;
-    tray.export_work = queue_export_locked(std::move(job));
-    tray.save_as.reset();
+    queue_export_locked(std::move(job), &tray);
     return;
   }
   if (import_view_->filter != BrowserFilter::Projects || !command_enabled_locked(SpatialCommand::Save)) return;
@@ -2255,7 +2259,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt,
     .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt, .creator = std::nullopt,
     .avatar = std::nullopt, .expression_apply = std::nullopt, .sculpt_creation = std::nullopt,
-    .node_actions = std::nullopt, .files_import = std::nullopt
+    .node_actions = std::nullopt, .files = std::nullopt
   };
   if (page == Page::Nodes && graph.values && spatial_node_values_current_locked(graph)) {
     location.node_values = graph.values;
@@ -2341,7 +2345,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto &tray = view.expressions;
     location.expression_apply = ExpressionApplyLocation{tray.work_source, tray.back, tray.work};
   }
-  if ((view.page == Page::Avatar || (location.creator && view.creator.back == Page::Avatar) ||
+  if ((view.page == Page::Avatar || (view.page == Page::Files && view.files.back == Page::Avatar) ||
+       (location.creator && view.creator.back == Page::Avatar) ||
        (location.expression_apply && view.expressions.back == Page::Avatar)) && view.avatar.instance)
     location.avatar = AvatarLocation{view.avatar.instance, view.avatar.target, view.avatar.page, view.avatar.apply};
   if (view.page == Page::AddSculpt && view.sculpt_creation.source == spatial_workspace_source_locked()) {
@@ -2352,11 +2357,13 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto &actions = view.node_actions;
     location.node_actions = NodeActionsLocation{actions.target, actions.selection, actions.source, actions.work};
   }
-  if (view.page == Page::Files && view.files.mode != FileMode::Export &&
-      spatial_import_current_locked(view)) {
+  if (view.page == Page::Files) {
     const auto &files = view.files;
-    location.files_import = FilesImportLocation{spatial_workspace_source_locked(), import_view_, files.work,
-        files.imported_object, files.page, files.back, files.mode, files.creating_project, files.saving_project};
+    const bool current = spatial_import_current_locked(view);
+    if (current || files.mode == FileMode::Export)
+      location.files = FilesLocation{spatial_workspace_source_locked(), current ? import_view_ : nullptr,
+          files.work, files.export_work, files.imported_object, files.page, files.format, files.back, files.mode,
+          files.creating_project, files.saving_project};
   }
   return location;
 }
@@ -2579,21 +2586,25 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.node_actions.source = actions->source;
     view.node_actions.work = std::move(actions->work);
   }
-  if (auto &files = location->files_import; files && !import_view_ && files->source == spatial_workspace_source_locked() &&
-      files->browser->request == import_request_.load()) {
+  if (auto &files = location->files; files && !import_view_ && files->source == spatial_workspace_source_locked() &&
+      (files->browser ? files->browser->request == import_request_.load() : files->mode == FileMode::Export)) {
     view.page = Page::Files;
     view.files.page = files->page;
     view.files.back = files->back;
     view.files.mode = files->mode;
     view.files.imported_object = files->imported_object;
+    view.files.format = files->format;
+    view.files.export_work = std::move(files->export_work);
     if (state_.asset_busy && files->work.lock() == asset_work_.load()) {
       view.files.creating_project = files->creating_project;
       view.files.saving_project = files->saving_project;
     }
     view.files.work = std::move(files->work);
-    view.files.request = files->browser->request;
-    import_view_ = std::move(files->browser);
-    import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
+    if (files->browser) {
+      view.files.request = files->browser->request;
+      import_view_ = std::move(files->browser);
+      import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
+    }
   }
   if (const auto &saved = location->projection; saved && location->active_object == scene_.active().id) {
     if (saved->source == spatial_workspace_source_locked() &&
@@ -2910,9 +2921,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           view->texture_sets.membership_busy) ||
          (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
           owns_source_work(view->object_nodes.edit)) ||
-         (view->page == Page::Files && view->files.mode != FileMode::Export &&
-          spatial_import_current_locked(*view) &&
-          ((asset && view->files.work.lock() == asset) || spatial_workspace_ready_locked(true))) ||
+         (view->page == Page::Files &&
+          ((spatial_import_current_locked(*view) &&
+            ((asset && view->files.work.lock() == asset) || spatial_workspace_ready_locked(true))) ||
+           (view->files.mode == FileMode::Export && owns_spatial_import_locked(*view) &&
+            spatial_workspace_ready_locked(true)))) ||
          spatial_workspace_ready_locked());
     cancel_mounted_topology_gesture_locked();
     if (resumable) dismiss_spatial_workspace_locked();
@@ -3036,8 +3049,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_texture_sets = location && location->texture_sets && location->draft == draft &&
         location->active_object == scene_.active().id && location->texture_sets->field == state_.active_texture_set &&
         owns_source_work(*location->texture_sets);
-    const bool reopen_import = location && location->files_import && location->draft == draft && !import_view_ &&
-        location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
+    const bool reopen_import = location && location->files && location->files->browser &&
+        location->draft == draft && !import_view_ &&
+        location->files->browser->request == import_request_.load() && owns_source_work(*location->files);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
         !reopen_object_edit && !reopen_tools_work && !reopen_shape_work && !reopen_expression_apply &&
@@ -3843,7 +3857,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const auto press = *tray.press;
     const auto &pointer = frame.hands[press.pointer];
     if (!tracked_aim(press.pointer) || pointer.joystick || !std::isfinite(pointer.tracked.trigger) ||
-        tray.importing || tray.mode != press.mode || press.request != tray.request ||
+        view->page != Page::Files || tray.importing || tray.mode != press.mode || press.request != tray.request ||
         press.source != spatial_workspace_source_locked() || (press.import && import_view_ != press.import))
       tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
@@ -3865,6 +3879,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           const auto confirmation = *tray.open_review;
           tray.open_review.reset();
           open_spatial_project_locked(confirmation);
+        } else if (press.hit == files_apply_hit && tray.mode == FileMode::Export &&
+                   tray.can_apply && press.entry == tray.format) {
+          file_locked(true, file_exports[tray.format].format, &tray);
         } else if (press.hit == files_apply_hit && tray.can_review_open) {
           tray.open_review = press;
         } else if (press.hit == first_slot + FilesTray::new_project_slot && tray.mode == FileMode::Projects &&
@@ -4528,7 +4545,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (action == files_previous_hit) --files.page;
       else if (action == files_next_hit) ++files.page;
       else if (action == files_apply_hit && files.can_apply) {
-        if (mode == FileMode::Export) files.export_work = file_locked(true, file_exports[files.format].format);
+        if (mode == FileMode::Export)
+          files.press = FilePress{spatial_workspace_source_locked(), files.request, pointer_owner, files.count,
+                                  files.format, mode, action};
         else if (owns_browser && mode == FileMode::Options) parameter = VrParameter::ImportUnitScale;
         else if (owns_browser && import_view_->selected < import_view_->entries.size() &&
                  import_view_->entries[import_view_->selected].directory) {

@@ -1380,10 +1380,10 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
       ((tray->page == Page::Files && tray->files.work.lock().get() == replacement_work) ||
        (tray->page == Page::Recovery && tray->recovery.work.lock().get() == replacement_work));
   const auto &parked = state_.workspace_location;
-  const bool reopen_on_nodes = replacement_work && !tray && parked && parked->files_import &&
-      parked->files_import->mode == spatial_workspace::FileMode::Projects &&
-      parked->files_import->source == spatial_workspace_source_locked() &&
-      parked->files_import->work.lock().get() == replacement_work;
+  const bool reopen_on_nodes = replacement_work && !tray && parked && parked->files &&
+      parked->files->mode == spatial_workspace::FileMode::Projects &&
+      parked->files->source == spatial_workspace_source_locked() &&
+      parked->files->work.lock().get() == replacement_work;
   const auto tray_owner = continue_on_nodes ? tray->owner : 0;
   const auto tray_panel = continue_on_nodes ? tray->panel : CanvasTransform{};
   AuthorityTransition authority(*this);invalidate_object_authority_locked();state_.held_object=0;
@@ -3121,20 +3121,28 @@ std::future<void> Document::export_asset(const std::filesystem::path &path,
   queue_export_locked(std::move(job));
   return result;
 }
-std::shared_ptr<ExportWork> Document::queue_export_locked(FileJob job) {
+void Document::queue_export_locked(FileJob job, spatial_workspace::FilesTray *tray) {
   std::lock_guard file_lock(file_mutex_);
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   auto slot=std::find(exports_.begin(),exports_.end(),nullptr);
   if(slot==exports_.end())throw std::runtime_error("Export work queue is full");
-  auto work=std::make_shared<ExportWork>();job.export_work=work;
+  auto work=std::make_shared<ExportWork>(job.path);job.export_work=work;
   job.operation_label="Export";
   auto message="Exporting "+job.path.string();
   Transaction transaction(*this);files_.push_back(std::move(job));
   *slot=work;
-  try{state_.error.clear();state_.message=std::move(message);publish_locked(false,false);transaction.commit();}
+  try {
+    if (tray) {
+      tray->export_work = work;
+      tray->save_as.reset();
+    }
+    state_.error.clear();
+    state_.message = std::move(message);
+    publish_locked(false, false);
+    transaction.commit();
+  }
   catch(...){slot->reset();files_.pop_back();throw;}
   file_changed_.notify_one();
-  return work;
 }
 void Document::retire_export_locked(const std::shared_ptr<ExportWork> &work) noexcept {
   if(!work)return;
@@ -3160,7 +3168,7 @@ std::filesystem::path Document::file_destination_locked(bool export_mesh, AssetE
   }
   return path;
 }
-std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportFormat format) {
+void Document::file_locked(bool export_mesh, AssetExportFormat format, spatial_workspace::FilesTray *tray) {
   auto token=asset_work_.load();
   const bool polygon_save = polygon_accepting_ && polygon_accept_ && polygon_accept_->work == token;
   const bool accepted=state_.asset_busy&&token&&(token->accepted_scene||polygon_save)&&!token->cancelled.load();
@@ -3181,7 +3189,7 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
       files_.push_back(std::move(job));
     }
     file_changed_.notify_one();
-    return {};
+    return;
   }
   if(accepted) {
     FileJob job{};job.path=path;job.create_parent=create_parent;
@@ -3195,11 +3203,11 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
     if(files_.size()>=8)throw std::runtime_error("File work queue is full");
     files_.push_back(std::move(job));
     token->save_requested.store(true);
-    file_changed_.notify_one();return {};
+    file_changed_.notify_one();return;
   }
   FileJob job{scene_.snapshot(),path,state_.revision,state_.generation,content_,export_mesh};
   job.recovery_source=recovery_source_;job.create_parent=create_parent;job.export_format=format;job.object=scene_.active().id;
-  if(export_mesh)return queue_export_locked(std::move(job));
+  if(export_mesh)return queue_export_locked(std::move(job), tray);
   if (const auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Files &&
       view->files.mode == spatial_workspace::FileMode::Projects && owns_spatial_import_locked(*view))
     job.saved_project_request = view->files.request;
@@ -3207,7 +3215,6 @@ std::shared_ptr<ExportWork> Document::file_locked(bool export_mesh, AssetExportF
   if(files_.size()>=8)throw std::runtime_error("File work queue is full");
   files_.push_back(std::move(job)); // No throwing preparation after handoff.
   file_changed_.notify_one();
-  return {};
 }
 void Document::request_save(bool export_mesh) {
   std::lock_guard lock(model_mutex_);

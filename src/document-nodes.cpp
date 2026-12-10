@@ -836,10 +836,10 @@ void Document::finish_spatial_import_locked(const std::shared_ptr<AssetWork> &wo
     if (active.id != previous) view->files.imported_object = active.id;
   }
   auto &location = state_.workspace_location;
-  if (!location || !location->files_import || location->generation != state_.generation ||
-      location->active_object != previous || location->files_import->source[3] != state_.edit_authority ||
-      location->files_import->work.lock() != work) return;
-  location->files_import.reset();
+  if (!location || !location->files || location->generation != state_.generation ||
+      location->active_object != previous || location->files->source[3] != state_.edit_authority ||
+      location->files->work.lock() != work) return;
+  location->files.reset();
   location->page = Page::Nodes;
   location->node = NodeKey{active.id, false};
   location->active_object = active.id;

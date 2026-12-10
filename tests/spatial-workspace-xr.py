@@ -68,7 +68,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection or files_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -452,6 +452,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert chunk_type == b'JSON' and len(document['meshes']) == 2
         assert any(document['accessors'][mesh['primitives'][0]['indices']]['count'] == 3 for mesh in document['meshes'])
         (output / 'exported.glb').write_bytes(glb)
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open preserves the project after export'
     elif rig_fit_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         assert not source['fitted'] and saved['fitted'] and saved['bound']
@@ -934,7 +943,7 @@ samples = {
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'skin-cleanup': (6, 13, 18, 24, 26, 32, 59, 67),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 52, 59),
-    'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
+    'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 58, 64, 69, 76, 80, 86, 93),
     'files-import-handoff': (6, 13, 18, 23, 26, 32, 37, 47, 54, 59, 62, 67, 71, 74),
     'avatar-tray': (6, 13, 18, 23, 30, 41, 47, 52, 58, 65, 75),
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 90, 94, 97, 101, 106, 110),
@@ -1115,9 +1124,12 @@ for eye in ('0', '1'):
             'Apply returns to the originating Shapes graph')
         assert images['97'][eye]['backing_pixels'] == images['106'][eye]['backing_pixels'] != images['101'][eye]['backing_pixels'], 'Redo restores the accepted pose history'
     elif files_tray:
-        frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 78)
+        frames_to_compare = (6, 13, 18, 23, 26, 32, 45, 50, 69, 76, 80, 93)
         images = state['workspace_images']
-        assert images['65'][eye]['backing_pixels'] == images['71'][eye]['backing_pixels'], (
+        assert state['export_tray_holder_lost'] and images['53'][eye]['backing_pixels'] == 0
+        assert images['50'][eye]['tray_center_offset'] > 65 and images['58'][eye]['tray_center_offset'] < -65
+        assert images['64'][eye]['tray_center_offset'] > 65
+        assert images['80'][eye]['backing_pixels'] == images['86'][eye]['backing_pixels'], (
             'Off-target release must leave the named export in review')
     elif files_import_handoff:
         frames_to_compare = (13, 18, 23, 26, 32, 37, 47, 54, 59, 62, 67)

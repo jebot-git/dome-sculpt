@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-10",
+  "baseline": "c80564a043587692d67234118bebf8e3caafa2ac",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c1a90b189d55a7afb86709c057cb11bf886f25a7a08c0a816db0d8bf383155e2",
+  "synthetic_runtime_sha256": "180f5b123dfef9b27b53ddf237fb032dd1ced56266de56ad5adbf323bbd5c5d6",
+  "native_helper_sha256": "8a08b2cc3a6779a5b29aaaf19abe37ed8b1856cfe6630aab5d7a396f79ae2846",
+  "arc_a770_gpu_release": {
+    "passed": 180,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-files-tray",
+      "spatial-files-tray-openxr",
+      "spatial-files-import-handoff-openxr",
+      "spatial-avatar-tray",
+      "spatial-avatar-tray-openxr",
+      "spatial-project-tray-openxr",
+      "spatial-history-selection-openxr",
+      "export-worker-publication",
+      "export-worker-generation",
+      "project-files"
+    ]
+  },
+  "native_arc_a770": {
+    "passes_by_fixture": {
+      "files-tray": 48,
+      "avatar-tray": 87
+    },
+    "consecutive_passing_repetitions_per_fixture": 10,
+    "scope": "Cancel an unconfirmed regular Export on off-target release or grip loss. Preserve the format and browsed page, keep the same confirmed export and destination across a handoff, cancel it from the other hand, and retry through completion while closed. Restore Avatar and its source part after a VRM export handoff. Verify native project, paint, history and named-file safety."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "files-tray": 48,
+      "files-import-handoff": 30,
+      "history-selection": 42,
+      "avatar-tray": 87
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-import.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "da06c2a8452a1d6e076b0ff21403cb3cdae9bb4f9ccbbbed594ccb4361832430",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_export_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 97,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            196.38734312893573,
+            -128.4900640499261,
+            196.38734312893573
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            127.58598126652625,
+            -196.5093782615178,
+            127.58598126652625
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "exported_glb_sha256": "8a1b5c7ad01a111f3fe6a3518ab6efd51dde6e282b5a566d4199a14c9ed9ce8b",
+      "saved_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0",
+      "reopened_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 97,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            196.39386090270335,
+            -128.4847788112692,
+            196.39386090270335
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            127.59161936062145,
+            -196.5064544018126,
+            127.59161936062145
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "exported_glb_sha256": "8a1b5c7ad01a111f3fe6a3518ab6efd51dde6e282b5a566d4199a14c9ed9ce8b",
+      "saved_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0",
+      "reopened_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0"
+    },
+    "scope": "Lose the holder while Export is held and remount on the other hand. Transfer the restored tray back, review a Unicode filename, reject an off-target release and then export a standard GLB to the retained folder. The default destination stays absent. Native Save and XR cold Open preserve the project byte for byte."
+  },
+  "physical_headset": "Pending"
+}

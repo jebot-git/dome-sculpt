@@ -51,10 +51,10 @@ void Document::open_import_browser(std::filesystem::path path) {
 }
 std::shared_ptr<const ImportView> *Document::parked_import_browser_locked(uint64_t request) {
   auto &location = state_.workspace_location;
-  if (import_request_.load() != request || !location || !location->files_import ||
-      location->files_import->browser->request != request ||
-      location->files_import->source != spatial_workspace_source_locked()) return nullptr;
-  return &location->files_import->browser;
+  if (import_request_.load() != request || !location || !location->files || !location->files->browser ||
+      location->files->browser->request != request ||
+      location->files->source != spatial_workspace_source_locked()) return nullptr;
+  return &location->files->browser;
 }
 
 void Document::discover_import_file(const FileJob &job) {
@@ -76,14 +76,16 @@ void Document::discover_import_file(const FileJob &job) {
   result.request=job.import_request;result.settings=browser->settings;
   auto view=std::make_shared<const ImportView>(std::move(result));
   if (parked) {
-    if (!job.preferred_project.empty() && view->selected < view->entries.size())
-      state_.workspace_location->files_import->page = view->selected / spatial_workspace::asset_source_page_size;
+    if (state_.workspace_location->files->mode != spatial_workspace::FileMode::Export &&
+        !job.preferred_project.empty() && view->selected < view->entries.size())
+      state_.workspace_location->files->page = view->selected / spatial_workspace::asset_source_page_size;
     *parked = std::move(view);
     return;
   }
   Transaction transaction(*this);
   if (!job.preferred_project.empty() && view->selected < view->entries.size() && state_.workspace &&
-      state_.workspace->page == spatial_workspace::Page::Files && owns_spatial_import_locked(*state_.workspace))
+      state_.workspace->page == spatial_workspace::Page::Files &&
+      state_.workspace->files.mode != spatial_workspace::FileMode::Export && owns_spatial_import_locked(*state_.workspace))
     state_.workspace->files.page = view->selected / spatial_workspace::asset_source_page_size;
   import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }

@@ -97,6 +97,8 @@ struct AssetWork {
 struct AssetStatus { bool cancellable=false, cancelling=false; float progress=0; };
 struct ExportWork {
   enum class Phase { Working, Cancelled, Committing, Finished };
+  explicit ExportWork(const std::filesystem::path &path) : destination(path) {}
+  const std::filesystem::path destination;
   std::atomic<Phase> phase{Phase::Working};
   bool cancellable() const { return phase.load()==Phase::Working; }
   bool cancelled() const { return phase.load()==Phase::Cancelled; }
@@ -1213,8 +1215,9 @@ private:
   bool update_object_selection_hover_locked(const SpatialFrame &, size_t pointer);
   void selection_hierarchy_locked();
   std::filesystem::path file_destination_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb) const;
-  std::shared_ptr<ExportWork> file_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb);
-  std::shared_ptr<ExportWork> queue_export_locked(FileJob);
+  void file_locked(bool export_mesh, AssetExportFormat = AssetExportFormat::Glb,
+                   spatial_workspace::FilesTray * = nullptr);
+  void queue_export_locked(FileJob, spatial_workspace::FilesTray * = nullptr);
   void queue_open_locked(const std::filesystem::path &, std::shared_ptr<AssetWork>,
                          std::shared_ptr<std::promise<void>> = {},
                          std::optional<SceneFileIdentity> = {});

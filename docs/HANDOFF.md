@@ -25,6 +25,21 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Export** keeps the format, format page and output folder when the tray
+closes or the holder loses tracking. The regular Export button queues a
+write on release over the button. An interrupted filename review requires
+a fresh confirmation. A confirmed export shows its own destination and
+cancellation state on the other controller. It can finish while closed.
+Back from a VRM export returns to the originating avatar and part.
+All 48 Files checks and 87 Avatar checks passed ten consecutive Release
+runs and under scoped host sanitizers alongside 72 Import and History
+selection checks. The Arc A770 oneAPI Release passed all 180 selected
+tests, including 65 hardware-rendered synthetic OpenXR cases. Both Intel
+GPUs showed the controller handoff in stereo, wrote byte-identical GLBs
+and cold reopened the same project. Physical headset acceptance remains
+pending.
+[Export handoff evidence](validation/spatial-export-handoff-20261210.json)
+
 **Projects** keeps the folder, page and selected file when the tray closes
 or the holder loses tracking. The other hand can cancel a confirmed Open.
 If Open finishes while the tray is closed, remount opens Nodes in the loaded

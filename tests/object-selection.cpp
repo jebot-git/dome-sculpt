@@ -31,7 +31,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AvatarView, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, EditTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AvatarView, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, EditTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel, ExportGlb };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -3619,6 +3619,12 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  check(view().page == Page::Files && view().files.selection == "Standard VRM", "Export opens Files on the chosen avatar's VRM format");
  click(asset_source_tile(5));
  check(view().files.selection == "Editable VRM · 256", "The mounted export offers the source-backed editable VRM");
+ click(close_tab);
+ check(!doc.frame().state->workspace, "The avatar export tray closes before confirmation");
+ input.mount(1);
+ check(view().owner == 1 && view().page == Page::Files && view().files.selection == "Editable VRM · 256" &&
+       view().files.back == Page::Avatar && doc.copy_scene().encode() == accepted_project,
+       "The other controller restores the avatar export with the same format and source");
  click(fit_apply_tile);
  for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -3632,7 +3638,9 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
        editable->object(base_part).painted->encode() == accepted.object(base_part).painted->encode(),
        "Editable VRM retains the actual first-person record and exact paint");
  click(files_back_tile);
- check(view().page == Page::Avatar && view().avatar.instance == instance, "Files returns to the originating avatar");
+ check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part,
+       "Files returns to the originating avatar and part after remount");
+ input.mount(0);
  click(asset_tray_back_tile);
  check(view().page == Page::Nodes && doc.undo() && doc.copy_scene().encode() == original.encode() &&
        doc.redo() && doc.copy_scene().encode() == accepted.encode(),
@@ -3855,8 +3863,8 @@ void spatial_files_tray(const std::filesystem::path &directory) {
  const auto original = doc.copy_scene();
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
- const auto aim = [&](CanvasTransform panel, float u, float v) {
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
+ const auto aim = [&](CanvasTransform panel, float u, float v, size_t hand = 1) {
+   input.f.hands[hand].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
                                  panel.orientation, 1};
  };
  const auto tile_aim = [&](Tile tile) { aim(view().panel, tile.x + tile.width/2, tile.y + tile.height/2); };
@@ -3882,12 +3890,9 @@ void spatial_files_tray(const std::filesystem::path &directory) {
    if (!state->error.empty()) throw std::runtime_error(state->error);
    if (!state->message.starts_with("Exported "))
      throw std::runtime_error("Expected the mounted export to finish");
-   input.send();
+   if (state->workspace) input.send();
  };
- auto &hand = input.f.hands[0];
- hand.tracked.squeeze = 1; input.send();
- hand.joystick = true; input.send();
- hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+ input.mount(0);
  click(tab(1)); click(function_files_tile); wait_folder();
  check(view().page == Page::Files && view().files.rows[0].name == "Models/" && !doc.frame().state->menu,
        "Files mounts the native project folder and names its child directory");
@@ -3941,6 +3946,22 @@ void spatial_files_tray(const std::filesystem::path &directory) {
  check(view().files.mode == FileMode::Export && view().files.selection == "Standard GLB" &&
        std::filesystem::path(view().files.destination) == output,
        "The mounted export shows the exact GLB destination before writing");
+ tile_aim(fit_apply_tile); trigger = 1; input.send();
+ check(view().files.press && !doc.frame().state->pending_exports && !std::filesystem::exists(output),
+       "Holding Export stages the action without queuing a write");
+ tile_aim(files_back_tile); trigger = 0; input.send();
+ check(view().page == Page::Files && !view().files.press && !std::filesystem::exists(output),
+       "Releasing Export away from the button discards the action");
+ tile_aim(fit_apply_tile); trigger = 1; input.send();
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && !doc.frame().state->pending_exports,
+       "Losing the tray holder while Export is held leaves no accepted export");
+ trigger = 0; input.send();
+ input.mount(1);
+ check(view().owner == 1 && view().files.mode == FileMode::Export && !view().files.press &&
+       std::filesystem::path(view().files.folder).filename() == "Models" && view().files.selection == "Standard GLB" &&
+       !std::filesystem::exists(output), "Remount preserves the export format and folder and requires a fresh press");
+ input.f.hands[0].tracked.valid = true; input.send();
  click(fit_apply_tile); wait_export();
  std::ifstream glb(output, std::ios::binary);
  std::string magic(4, '\0');
@@ -3972,6 +3993,16 @@ void spatial_files_tray(const std::filesystem::path &directory) {
    check(view().files.controls[FilesTray::save_as_slot].enabled && view().files.error.empty(),
          "Refreshing the export folder restores named export after a refusal");
  };
+ click(projection_page_tile(true));
+ check(view().files.page == 1 && view().files.selection == "Editable GLB · 256",
+       "Browsing another format page leaves the chosen format active");
+ review_name();
+ input.f.hands[1].joystick = true; input.send();
+ input.f.hands[1].joystick = false; input.send();
+ input.mount(1);
+ check(view().files.page == 1 && view().files.selection == "Editable GLB · 256" &&
+       !view().files.save_as && !std::filesystem::exists(named),
+       "Remount keeps the browsed format page and discards an unconfirmed filename review");
  review_name();
  tile_aim(asset_tray_save_tile); trigger = 1; input.send();
  tile_aim(asset_tray_cancel_tile); trigger = 0; input.send();
@@ -3983,7 +4014,51 @@ void spatial_files_tray(const std::filesystem::path &directory) {
        "An entry created during review survives and the export leaves its target absent");
  std::filesystem::remove(named);
  refresh_output_folder();
- review_name(); click(asset_tray_save_tile); wait_export();
+ review_name();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ExportGlb);
+   click(asset_tray_save_tile);
+   hold.wait_for_worker();
+   check(view().files.can_cancel_export && view().files.destination == named.string(),
+         "An accepted named export displays its exact path while preparing");
+   const auto accepted = view().files.export_work.lock();
+   input.f.hands[1].tracked.valid = false; input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->pending_exports == 1,
+         "Losing tracking leaves the confirmed named export running");
+   input.mount(0);
+   check(view().owner == 0 && view().files.mode == FileMode::Export && view().files.can_cancel_export &&
+         view().files.export_work.lock() == accepted && view().files.destination == named.string() &&
+         view().files.page == 1 && view().files.selection == "Editable GLB · 256" &&
+         view().files.folder == models.string(),
+         "The other controller recovers the exact export, folder and selected format");
+   const auto cancel = asset_tray_control_tile(7);
+   aim(view().panel, cancel.x + cancel.width/2, cancel.y + cancel.height/2, 0);
+   input.click(0);
+   check(accepted->cancelled(), "Cancel changes only the exact accepted export token");
+   input.f.hands[1].tracked.valid = true; input.send();
+ }
+ for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ check(!doc.frame().state->pending_exports && !std::filesystem::exists(named) &&
+       doc.copy_scene().encode() == imported.encode() && doc.frame().state->error.empty(),
+       "A cancelled export writes no file and keeps the accepted scene exact");
+ review_name();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ExportGlb);
+   click(asset_tray_save_tile);
+   hold.wait_for_worker();
+   input.f.hands[0].joystick = true; input.send();
+   input.f.hands[0].joystick = false; input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->pending_exports == 1,
+         "Close parks the export context while the worker finishes");
+ }
+ wait_export();
+ input.mount(1);
+ check(view().page == Page::Files && view().files.mode == FileMode::Export &&
+       view().files.page == 1 && view().files.selection == "Editable GLB · 256" &&
+       view().files.folder == models.string() &&
+       !view().files.can_cancel_export && view().files.can_apply && !view().files.save_as,
+       "An export can finish while closed and remount restores ready controls in the same folder and format");
  std::ifstream editable(named, std::ios::binary);
  const std::vector<uint8_t> package(std::istreambuf_iterator<char>{editable}, std::istreambuf_iterator<char>{});
  const auto restored = extract_native_authoring(package);
@@ -7668,6 +7743,17 @@ ImportedAuthoring wrap_authoring_import(const Scene &scene, const std::filesyste
  auto result = real_authoring_import(scene, path, std::move(options));
  pause_authoring_worker(AuthoringWork::ImportModel);
  return result;
+}
+GltfExportReport real_export_authoring(const NativeAuthoringExport &, const std::filesystem::path &,
+                                      const GltfExportOptions &, const SourceUvBakeOptions &)
+    asm("__real__ZN4dome20export_glb_authoringERKNS_21NativeAuthoringExportERKNSt10filesystem7__cxx114pathERKNS_17GltfExportOptionsERKNS_19SourceUvBakeOptionsE");
+GltfExportReport wrap_export_authoring(const NativeAuthoringExport &, const std::filesystem::path &,
+                                      const GltfExportOptions &, const SourceUvBakeOptions &)
+    asm("__wrap__ZN4dome20export_glb_authoringERKNS_21NativeAuthoringExportERKNSt10filesystem7__cxx114pathERKNS_17GltfExportOptionsERKNS_19SourceUvBakeOptionsE");
+GltfExportReport wrap_export_authoring(const NativeAuthoringExport &owner, const std::filesystem::path &path,
+                                      const GltfExportOptions &options, const SourceUvBakeOptions &policy) {
+ pause_authoring_worker(AuthoringWork::ExportGlb);
+ return real_export_authoring(owner, path, options, policy);
 }
 uint64_t real_duplicate_object(Scene &, uint64_t) asm("__real__ZN4dome5Scene9duplicateEm");
 uint64_t wrap_duplicate_object(Scene &, uint64_t) asm("__wrap__ZN4dome5Scene9duplicateEm");
