@@ -4,6 +4,7 @@
 #include "surface-ray-softfloat.hpp"
 #include "key-mirror-device-query.hpp"
 #include "key-mirror-overlap-device.hpp"
+#include "weight-cleanup-device-query.hpp"
 
 namespace dome::detail::retopo_surface {
 class NearestTriangles;
@@ -27,6 +28,12 @@ struct Counter {
 class SyclApi : public SyclSurfaceMemory {
 public:
   void reset(uint32_t *value){queue_.fill(value,uint32_t(0),1);}
+  void clean_weights(Influence *influences, weight_cleanup::Row *rows, const uint8_t *locks,
+                     size_t count, WeightLimits limits) {
+    queue_.parallel_for(sycl::range<1>{count}, [=](sycl::id<1> id) {
+      weight_cleanup::clean_weights<surface_ray::SoftPrecision>(influences, rows[id[0]], locks, limits);
+    });
+  }
   void mirror_overlaps(mirror_overlap::View view,uint32_t first,uint32_t count,
       mirror_overlap::Metric metric,uint32_t allowance,mirror_overlap::Progress *progress,
       mirror_overlap::Pair *pairs,mirror_overlap::Status *status,bool initialize){
@@ -138,6 +145,12 @@ std::unique_ptr<Query<TriangleMatch>> upload_triangles(std::span<const Bin> bins
 namespace dome::detail::weight_brush {
 std::unique_ptr<Query> upload(std::span<const Capsule> direct,std::span<const Capsule> reflected,bool reusable){
   return std::make_unique<DeviceQuery<weight_transfer::SyclApi>>(direct,reflected,reusable);
+}
+}
+
+namespace dome::detail::weight_cleanup {
+std::unique_ptr<Query> upload(std::span<const uint8_t> locks) {
+  return std::make_unique<DeviceQuery<weight_transfer::SyclApi>>(locks);
 }
 }
 

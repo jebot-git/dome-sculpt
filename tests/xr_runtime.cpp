@@ -315,6 +315,7 @@ bool recovery_tray_fixture() { return workspace_mode() == "recovery-tray"; }
 bool project_tray_fixture() { return workspace_mode() == "project-tray"; }
 bool project_save_as_fixture() { return workspace_mode() == "project-save-as"; }
 bool skin_tray_fixture() { return workspace_mode() == "skin-tray"; }
+bool skin_cleanup_fixture() { return workspace_mode() == "skin-cleanup"; }
 bool rig_fit_tray_fixture() { return workspace_mode() == "rig-fit-tray"; }
 bool files_tray_fixture() { return workspace_mode() == "files-tray"; }
 bool avatar_tray_fixture() { return workspace_mode() == "avatar-tray"; }
@@ -810,6 +811,21 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 32: return {{.623f, .820f}};          // Submit transfer
     case 48: return {{.864f, .820f}};          // Save accepted result
     case 54: return {{.645f, .075f}};          // Rig joints
+    default: return {};
+    }
+  }
+  if (skin_cleanup_fixture()) {
+    switch (frame) {
+    case 12: return {{.887f, .22f}};   // Nodes
+    case 16: return {{.125f, .075f}};  // Rig joints
+    case 19: return {{.82f, .753f}};   // Lock the root influence
+    case 22: return {{.50f, .075f}};   // Skin from Joints
+    case 25: return {{.16f, .075f}};   // Clean weights
+    case 29: return {{.623f, .820f}};  // Press Apply cleanup
+    case 30: return {{.18f, .820f}};   // Release away
+    case 36: case 37: return {{.623f, .820f}}; // Confirm cleanup
+    case 60: return {{.864f, .820f}};  // Save accepted weights
+    case 64: return {{.645f, .075f}};  // Return to Rig joints
     default: return {};
     }
   }
@@ -1432,7 +1448,7 @@ FN(EnumerateViewConfigurationViews, XrInstance, XrSystemId,
         material_nodes_fixture() || material_membership_fixture() || bake_tray_fixture() ||
         remesh_tray_fixture() || cut_tray_fixture() || detail_tray_fixture() ||
         recovery_tray_fixture() || project_tray_fixture() || project_save_as_fixture() ||
-        skin_tray_fixture() || rig_fit_tray_fixture() ||
+        skin_tray_fixture() || skin_cleanup_fixture() || rig_fit_tray_fixture() ||
         files_tray_fixture() || avatar_tray_fixture() || expression_tray_fixture() || creator_tray_fixture() || node_actions_fixture() || node_ungroup_fixture() ||
         node_names_fixture() || node_selection_fixture() || node_batch_actions_fixture() || selection_drawer_fixture() ||
         !mirror_mode().empty() || !expression_mode().empty() || !cage_mode().empty() ||
@@ -1851,6 +1867,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : skin_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 23 || frame == 29 ||
         frame == 45 || frame == 55
+      : skin_cleanup_fixture()
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 26 || frame == 32 ||
+        frame == 59 || frame == 67
       : rig_fit_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 31 ||
         frame == 45 || frame == 59
@@ -2476,7 +2495,8 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
   if (creator_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
-      material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture() || shape_nodes_fixture()) {
+      material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture() || shape_nodes_fixture() ||
+      skin_cleanup_fixture()) {
     const auto *project = getenv("DOME_XR_FIXTURE_ORDERED_PROJECT");
     if (!project) return XR_ERROR_RUNTIME_FAILURE;
     std::error_code file_error;
@@ -2494,6 +2514,7 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       }
       const bool ready = !file_error && saved > original;
       report[shape_nodes_fixture() ? "shape_brush_tray_save_ready" :
+             skin_cleanup_fixture() ? "skin_cleanup_save_ready" :
              joint_nodes_fixture() ? "weight_tray_save_ready" :
              mounted_projection_fixture() ? "mounted_projection_save_ready" :
              material_membership_fixture() ? "material_membership_save_ready" :
@@ -2951,7 +2972,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (material_nodes_fixture() && (frame == 23 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
                                            frame == 44 || frame == 49 || frame == 56)) ||
-        (skin_tray_fixture() && frame == 26) || (rig_fit_tray_fixture() && frame == 23) ||
+        (skin_tray_fixture() && frame == 26) || (skin_cleanup_fixture() && (frame == 30 || frame == 37)) ||
+        (rig_fit_tray_fixture() && frame == 23) ||
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
         (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||

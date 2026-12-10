@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-10",
+  "baseline": "02f175742f9724e538dd3f57b521179e77150aaf",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "58e22510448cf2023aa3acf741c240fb484573a4b8c8c66266e372c315e9c3ff",
+  "synthetic_runtime_sha256": "69384d897cb1a43ca40181bfdb27e9a7565d444a1db662301d21a84cbf8ea005",
+  "native_helper_sha256": "8c51ea7817cf49a97391b4dc69749007cd568c7838de7221ec2b17c4b81df497",
+  "native_controller": {
+    "checks_passed": {
+      "arc_a770": 17,
+      "uhd_770": 17
+    },
+    "archive_sha256": "5b6b2d46ee64d189147bcf89c3eb427964be2d77bb71ed0e037cf2f1822723c1",
+    "coverage": "Exact locked weights, unchanged geometry and paint, influence limits, stale confirmation, exact Undo and Redo, queued Save cancellation, ties across two batches and full rejection when a late row cannot retain its locks."
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "instrumented_sources": [
+      "src/document-workspace.cpp",
+      "src/document-skin.cpp",
+      "src/skin-cleanup.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "checks_passed": {
+      "skin-cleanup": 17,
+      "skin-tray": 24,
+      "joint-nodes": 49
+    },
+    "executable_sha256": "cb2d66c307a7768f383f2f8cec558ab34a5bee22dd2a0715326086a101b0871c",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The cleanup run matched twelve allocations totaling 324868 bytes."
+  },
+  "openxr": {
+    "test": "spatial-skin-cleanup-openxr",
+    "coverage": "The OpenXR loader drives synthetic controllers and hardware stereo from Nodes to Rig joints and Skin. Release away preserves the original archive byte for byte. Confirmed cleanup preserves the locked root, skeleton, pose, shape key, paint and other scene objects, saves in queue order and returns to the joint graph.",
+    "uhd": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122,
+      "accepted_archive_sha256": "5743458c94d5f3be2cf5a294b32100f5c94327ecb702a46c1670078d7ae75139",
+      "cancelled_archive_sha256": "b3042c573f76311c73adbf6f4f2ba04ab6b9c8d9b5f8c500a952d3f0125c6189"
+    },
+    "arc": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122,
+      "accepted_archive_sha256": "5743458c94d5f3be2cf5a294b32100f5c94327ecb702a46c1670078d7ae75139",
+      "cancelled_archive_sha256": "b3042c573f76311c73adbf6f4f2ba04ab6b9c8d9b5f8c500a952d3f0125c6189"
+    }
+  },
+  "nested_dome_d_wayland": {
+    "checks_passed": 9,
+    "compositor_sha256": "3a8f84af9e4e9dc62ba3d775646f1a1aca13c79f5c90478ec7e52244e1ca54f8",
+    "compositor_renderer": "zink Vulkan on Intel Arc A770",
+    "application_compute": "oneAPI Level Zero on Intel UHD 770",
+    "coverage": "The DomeD universal menu opens native FLTK cleanup. Escape cancels. Compositor-delivered Apply, followed by universal Save, Undo and Redo, preserves all project data outside the cleaned skin. The nested Xvfb host lacks DRI3 swapchain presentation."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands, and CUDA and ROCm builds and device execution for cleanup.",
+  "arc_a770_gpu_release": {
+    "ctest_cases_passed": 91,
+    "hardware_rendered_synthetic_openxr_cases": 44,
+    "selection": "Registered spatial trays and authoring tests, object selection and controller-mounted texture paint. The software OpenGL rendering reference is outside this GPU Release run."
+  },
+  "headless_numerical_reference": "The new cleanup translation unit compiles with the explicit reference definition. The application candidate uses oneAPI Level Zero."
+}

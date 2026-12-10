@@ -704,6 +704,7 @@ struct App {
     menu.add("&Scene/Object and material...", FL_ALT + FL_Enter, command, this);
     menu.add("&Scene/Skin weights...", 0, command, this);
     menu.add("&Scene/Bind or transfer skin...", 0, command, this);
+    menu.add("&Scene/Clean skin weights...", 0, command, this);
     menu.add("&Scene/Attach accessory to avatar bone...", 0, command, this);
     menu.add("&Scene/Rig and shapekeys...", 0, command, this);
     menu.add("&Scene/VRM spring settings...", 0, command, this);
@@ -933,6 +934,7 @@ struct App {
                      [&](auto &o) { return o.id == s->active_object; });
     enable("&Scene/Skin weights...", !modal && !s->asset_busy && s->can_paint_weights);
     enable("&Scene/Bind or transfer skin...", !modal && s->can_configure_skin);
+    enable("&Scene/Clean skin weights...", !modal && s->can_configure_skin && s->can_paint_weights && !s->shape_sculpt);
     enable("&Scene/Attach accessory to avatar bone...", !modal && !s->asset_busy && s->can_attach_avatar_accessory);
     enable("&Scene/Rig and shapekeys...", !modal && !s->asset_busy &&
            s->mesh_active && bool(s->deformation) && active != s->objects.end() &&
@@ -1432,6 +1434,8 @@ struct App {
       canvas.document.delete_object();
     } else if (label == "Bind or transfer skin...") {
       edit_skin_dialog(canvas.document);
+    } else if (label == "Clean skin weights...") {
+      clean_weights_dialog(canvas.document);
     } else if (label == "Skin weights...") {
       edit_weights_dialog(canvas.document);
 

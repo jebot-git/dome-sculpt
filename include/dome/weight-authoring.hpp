@@ -22,4 +22,6 @@ WeightEditResult paint_scene_weights(Scene &, uint64_t object,
                                     std::span<const WeightBrush>,
                                     const WeightToolSettings &,
                                     const std::function<bool()> &cancelled = {});
+size_t clean_skin_weights(Scene &, uint64_t object, WeightLimits, std::span<const uint8_t> locks,
+                          const std::function<bool()> &cancelled = {});
 } // namespace dome

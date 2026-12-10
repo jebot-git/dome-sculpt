@@ -10,6 +10,32 @@ bool Document::skin_target_ready_locked() const {
     !state_.asset_busy && !state_.recovery_busy && !state_.object_grabbing && !action_active_locked() &&
     object_editable_locked(o.id) && o.mesh_active && o.painted;
 }
+bool Document::skin_cleanup_ready_locked() const {
+  const auto &target = scene_.active();
+  return skin_target_ready_locked() && !state_.shape_sculpt && !control_before_ &&
+      target.deformation && target.deformation->skeleton && target.deformation->skin;
+}
+void Document::queue_skin_cleanup_locked(WeightLimits limits, AssetSource expected, std::shared_ptr<AssetWork> work) {
+  if (!skin_cleanup_ready_locked()) throw std::logic_error("Select a visible, unlocked skinned mesh");
+  if (!limits.max_influences || limits.max_influences > 32 || !std::isfinite(limits.prune) ||
+      limits.prune < 0 || limits.prune >= 1)
+    throw std::invalid_argument("Choose 1 to 32 influences and a prune threshold below 1");
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::CleanSkinWeights;
+  const auto object = scene_.active().id;
+  auto report = std::make_shared<std::string>();
+  auto changed = std::make_shared<bool>(false);
+  queue_scene_operation_locked("Clean skin weights", [object, limits, locks = state_.weights.locks, report, changed]
+      (Scene &scene, const auto &cancelled) {
+        const auto count = dome::clean_skin_weights(scene, object, limits, locks, cancelled);
+        *changed = count != 0;
+        *report = count ? std::to_string(count) + " vertices updated" : "Weights already meet these limits";
+      }, expected, report, std::move(work), changed);
+}
+void Document::clean_skin_weights(WeightLimits limits, AssetSource expected) {
+  std::lock_guard lock(model_mutex_);
+  queue_skin_cleanup_locked(limits, expected);
+}
 std::vector<uint64_t> Document::skin_sources_locked(SkinAuthoringMode mode) const {
   std::vector<uint64_t> ids;
   if(mode==SkinAuthoringMode::Anatomical&&!detail::anatomical_source_target(scene_.active()))return ids;

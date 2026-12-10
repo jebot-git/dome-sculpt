@@ -15,6 +15,7 @@
 #include "morph-geometry-device.hpp"
 #include "normal-frame-pose-device.hpp"
 #include "source-skin-world-device.hpp"
+#include "weight-cleanup-device-query.hpp"
 
 namespace dome::detail::source_skin_device {
 namespace {
@@ -85,6 +86,11 @@ __global__ void weighted_skin_vertices(const Joint *joints,const Vertex *vertice
 
 namespace dome::detail::weight_transfer {
 namespace {
+__global__ void clean_weight_rows(Influence *influences, weight_cleanup::Row *rows,
+                                  const uint8_t *locks, size_t count, WeightLimits limits) {
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < count) weight_cleanup::clean_weights<surface_ray::NativePrecision>(influences, rows[i], locks, limits);
+}
 void checked(DOME_GPU(Error_t) status){
   if(status!=DOME_GPU(Success))throw std::runtime_error(DOME_GPU(GetErrorString)(status));
 }
@@ -218,6 +224,12 @@ public:
     wait();
   }
   void reset(uint32_t *value){checked(DOME_GPU(MemsetAsync)(value,0,sizeof(*value),stream_));}
+  void clean_weights(Influence *influences, weight_cleanup::Row *rows, const uint8_t *locks,
+                     size_t count, WeightLimits limits) {
+    constexpr unsigned lanes = 128;
+    clean_weight_rows<<<(count + lanes - 1) / lanes, lanes, 0, stream_>>>(influences, rows, locks, count, limits);
+    checked(DOME_GPU(GetLastError)());
+  }
   void source_skin_world(const source_skin_device::Vertex *points,const Influence *weights,
       const source_skin_device::Joint *joints,source_skin_device::PointBits origin,
       source_skin_device::Output *result,size_t count){
@@ -391,6 +403,12 @@ std::unique_ptr<Query<TriangleMatch>> upload_triangles(std::span<const Bin> bins
 namespace dome::detail::weight_brush {
 std::unique_ptr<Query> upload(std::span<const Capsule> direct,std::span<const Capsule> reflected,bool reusable){
   return std::make_unique<DeviceQuery<weight_transfer::GpuApi>>(direct,reflected,reusable);
+}
+}
+
+namespace dome::detail::weight_cleanup {
+std::unique_ptr<Query> upload(std::span<const uint8_t> locks) {
+  return std::make_unique<DeviceQuery<weight_transfer::GpuApi>>(locks);
 }
 }
 

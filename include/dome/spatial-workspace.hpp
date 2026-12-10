@@ -5,6 +5,7 @@
 #include "input.hpp"
 #include "object-selection.hpp"
 #include "procedural-sculpt.hpp"
+#include "rig.hpp"
 #include "spatial-text.hpp"
 #include "vrm-expression.hpp"
 #include <bitset>
@@ -23,7 +24,8 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   ProceduralDetail, AddSculpt, DeleteLayer, SculptLayerVisibility, SculptLayerStrength,
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
-                  CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint };
+                  CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
+                  CleanSkinWeights };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -349,15 +351,22 @@ struct SkinSourcePress {
   size_t pointer, row;
   int method;
 };
+struct SkinCleanupPress {
+  std::array<uint64_t, 4> source;
+  WeightLimits limits;
+  size_t pointer;
+};
 struct SkinTray {
   uint64_t target = 0, reference = 0;
   int method = 0;
   Page back = Page::Functions;
   size_t page = 0, pages = 1, count = 0, selected_count = 0;
   bool available = false, busy = false, batch = false, allow_batch = false, can_open_joints = false;
+  bool cleanup = false, can_clean = false;
   std::string recipient, reference_name;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::optional<SkinSourcePress> press;
+  std::optional<SkinCleanupPress> cleanup_press;
   std::array<ToolControl, 8> controls{};
   std::weak_ptr<const AssetWork> work;
 };
@@ -925,6 +934,7 @@ inline constexpr Tile layer_procedural_tile{.03f, .30f, .18f, .079f};
 inline constexpr Tile joint_skin_tile{.40f, .03f, .20f, .09f};
 inline constexpr Tile skin_joints_tile{.49f, .03f, .31f, .09f};
 inline constexpr Tile skin_back_tile{.31f, .03f, .17f, .09f};
+inline constexpr Tile skin_cleanup_tile{.03f, .03f, .26f, .09f};
 inline constexpr Tile skin_method_tile(size_t i) { return {.025f + float(i) * .193f, .295f, .18f, .08f}; }
 inline constexpr std::array<const char *, 5> skin_methods{"Legacy auto", "Transfer", "Anatomical", "Surface heat", "Volume"};
 inline constexpr Tile asset_tray_back_tile{.49f, .03f, .31f, .09f};
@@ -957,7 +967,8 @@ inline constexpr size_t skin_scope_slot = 5, skin_run_slot = 6;
 inline constexpr int skin_first_method = first_slot + 8, skin_back_hit = skin_first_method + int(skin_methods.size()),
                      skin_joints_hit = skin_back_hit + 1, skin_back_page = skin_joints_hit + 1,
                      skin_next_page = skin_back_page + 1, skin_cancel_hit = skin_next_page + 1,
-                     skin_save_hit = skin_cancel_hit + 1, skin_first_row = skin_save_hit + 1;
+                     skin_save_hit = skin_cancel_hit + 1, skin_cleanup_hit = skin_save_hit + 1,
+                     skin_first_row = skin_cleanup_hit + 1;
 inline constexpr Tile function_fit_tile{.03f, .919f, .30f, .065f};
 inline constexpr Tile joint_fit_tile{.23f, .03f, .16f, .09f};
 inline constexpr Tile fit_mode_tile{.32f, .03f, .23f, .09f};
@@ -1147,6 +1158,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::Retopology: return "Apply retopology";
   case Edit::PolygonApply: return "Apply polygons";
   case Edit::PaintWeights: return "Paint skin weights";
+  case Edit::CleanSkinWeights: return "Clean skin weights";
   case Edit::PoseJoint: return "Pose joint";
   case Edit::EditUvs: return "Edit UVs";
   case Edit::Ungroup: return "Ungroup";
@@ -1394,6 +1406,12 @@ inline int hit(const View &view, float u, float v) {
     }
     if (skin_back_tile.contains(u, v)) return skin_back_hit;
     if (skin.can_open_joints && skin_joints_tile.contains(u, v)) return skin_joints_hit;
+    if (!skin.cleanup && skin.can_clean && skin_cleanup_tile.contains(u, v)) return skin_cleanup_hit;
+    if (skin.cleanup) {
+      for (size_t i : {size_t(2), size_t(3), skin_run_slot, size_t(7)})
+        if (skin.controls[i].enabled && asset_tray_control_tile(i).contains(u, v)) return first_slot + int(i);
+      return -1;
+    }
     for (size_t i = 0; i < skin_methods.size(); ++i)
       if (skin_method_tile(i).contains(u, v)) return skin_first_method + int(i);
     for (size_t i = 0; i < skin.count; ++i)

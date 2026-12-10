@@ -25,13 +25,21 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The current oneAPI Release candidate passed 91 selected tray and node
+checks on Arc A770, including 44 hardware-rendered synthetic OpenXR cases.
+The new mounted cleanup workflow saved byte-identical projects on Arc A770
+and UHD 770. The private DomeD Wayland test covered the same worker through
+the universal menu. Physical stereo, controller reach and readability remain
+to be verified.
+[Current Release evidence](validation/mounted-skin-cleanup-20261210.json)
+
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
 include 46 hardware-rendered synthetic OpenXR cases. Both remesh routes now
 wait for the rendered result controls with a limit based on elapsed time. The
 project workflow and remesh saved byte-identical projects on Arc A770 and UHD
 770. Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/tray-node-release-preflight-20261209.json)
+[Earlier Release preflight](validation/tray-node-release-preflight-20261209.json)
 
 A continuous OpenXR test opens a painted project, uses Nodes and History,
 and saves it from Nodes. It then creates a clay starter, adds an object, and
@@ -452,6 +460,15 @@ weight locks use the same controls as the other editors. The tray exposes
 progress, cancellation and ordered Save during work. An accepted rig opens
 directly in the joint graph. Back returns to the originating joint branch.
 [Skin tray evidence](validation/spatial-skin-tray-20261209.json)
+
+**Skin → Clean weights** uses the Influence and Prune settings to clean the
+active mesh's existing weights. Set the limit, then press and release over
+**Apply cleanup**. The GPU keeps locked weights exactly, retains the strongest
+eligible unlocked influences, and normalizes them into the remaining weight.
+A locked cap conflict rejects the whole edit. The busy tray offers **Cancel
+work** and **Save when ready**. **Rig joints** returns to the joint graph.
+The FLTK Scene menu's **Clean skin weights** dialog runs the same worker.
+[Mounted and desktop cleanup evidence](validation/mounted-skin-cleanup-20261210.json)
 
 **Functions → Fit rig** opens the active mesh's fitting tray. The named cards
 select landmarks on an unrigged mesh and bone heads on an existing rig.

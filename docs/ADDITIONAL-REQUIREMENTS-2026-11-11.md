@@ -30,6 +30,15 @@ trays, moving from Selection to Nodes, changing a node, undoing and redoing
 through History, and saving and reopening the accepted project. Include a
 cancelled gesture and a tracking-loss case that leave the scene exact.
 
+Run the registered tray and node checks from the configured GPU Release
+build directory with the selected GPU and hardware OpenGL available.
+
+```sh
+ctest --output-on-failure \
+  -R '^(spatial-|object-selection$|texture-paint-mounted-controller$)' \
+  -E '^spatial-gpu-render$'
+```
+
 For live acceptance, first verify valid stereo submission and the headset and
 controller tracking needed for the workflow. Move the mounted tray to the
 other controller with grip plus stick click and continue on the same page.
@@ -54,6 +63,10 @@ painting starts only after arming the brush again. Repeat after restoring
 an archived branch that uses the same layer ID.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
+Lock an influence and open **Bind / transfer**, then **Clean weights**.
+Set a lower influence limit and release over **Apply cleanup**. Verify that
+the locked weight remains exact, then undo the cleanup to restore the prior
+weights. Use a disposable project for this test.
 Open the joint's children, select a child, close the tray, and mount it on
 the other hand. Check that the same branch and child are visible and **Parent**
 returns to the originating joint.

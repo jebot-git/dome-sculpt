@@ -11,6 +11,11 @@ reach, readability and task completion. Follow the
 The mounted Rig Joints workflow includes selecting an influence, painting
 with Tools open, cancelling incomplete work, saving the accepted weights
 and returning to the joint graph.
+From the mounted Skin tray or the FLTK Scene menu, **Clean skin weights**
+prunes and normalizes the active mesh with the chosen influence limit and
+threshold. The GPU worker preserves hard locks, rest and pose data, and
+paint. Apply is one undoable edit with cancellation and ordered Save.
+[Mounted and desktop cleanup evidence](validation/mounted-skin-cleanup-20261210.json)
 Mounted Shape Keys can hand the selected key to Tools, save its accepted
 stroke and return to the same graph page.
 History keeps those brushes armed while Undo or Redo stays on the same shape

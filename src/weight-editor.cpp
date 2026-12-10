@@ -94,4 +94,45 @@ void edit_weights_dialog(Document &doc) {
   while (window.shown()) Fl::wait();
   if (context.accepted) doc.weight_settings(std::move(settings), uint32_t(joint.value()), draft.source);
 }
+
+void clean_weights_dialog(Document &doc) {
+  const auto draft = doc.draft_scene();
+  const auto state = doc.frame().state;
+  if (!state->can_paint_weights || !state->can_configure_skin || state->shape_sculpt)
+    throw std::invalid_argument("Select a visible, unlocked skinned mesh");
+  const auto limits = state->skin_options.limits;
+  const int row = std::max(32, dx::size + 14);
+  int sx, sy, sw, sh;
+  Fl::screen_work_area(sx, sy, sw, sh);
+  const int width = std::min(std::max(500, dx::size * 32), sw - 40);
+  DomeDialog window(width, row * 6, "Clean skin weights");
+  Fl_Box hint(16, 8, width - 32, row * 2, "Prune and normalize the active mesh.\nJoint locks are preserved.");
+  hint.align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+  Fl_Value_Input cap(width / 2, row * 2 + 8, width / 2 - 24, row - 4, "Maximum influences");
+  cap.bounds(1, 32); cap.step(1); cap.value(limits.max_influences);
+  Fl_Value_Input prune(width / 2, row * 3 + 8, width / 2 - 24, row - 4, "Prune threshold");
+  prune.bounds(0, .99); prune.step(.0001); prune.value(limits.prune);
+  const int button = width / 2 - 28;
+  Fl_Button cancel(16, row * 4 + 16, button, row, "Cancel");
+  Fl_Button apply(width / 2 + 12, row * 4 + 16, button, row, "Apply cleanup");
+  struct Options {
+    Fl_Value_Input *cap, *prune;
+    std::optional<WeightLimits> accepted;
+  } options{&cap, &prune, {}};
+  cancel.callback([](Fl_Widget *widget, void *) { widget->window()->hide(); });
+  apply.callback([](Fl_Widget *widget, void *data) {
+    auto &options = *static_cast<Options *>(data);
+    const double cap = options.cap->value(), prune = options.prune->value();
+    if (!std::isfinite(cap) || cap < 1 || cap > 32 || cap != std::floor(cap) ||
+        !std::isfinite(prune) || prune < 0 || prune >= 1) {
+      fl_alert("Choose 1 to 32 influences and a prune threshold below 1.");
+      return;
+    }
+    options.accepted = WeightLimits{uint32_t(cap), float(prune)};
+    widget->window()->hide();
+  }, &options);
+  window.end(); window.set_modal(); dx::style(&window); window.show(); cancel.take_focus();
+  while (window.shown()) Fl::wait();
+  if (options.accepted) doc.clean_skin_weights(*options.accepted, draft.source);
+}
 } // namespace dome

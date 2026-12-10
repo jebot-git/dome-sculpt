@@ -50,7 +50,8 @@ bool workspace_history_available(const spatial_workspace::View &view) {
   if (view.page == Page::History)
     return !view.history.show_branches && !view.history.open_branch && !view.history.press && !view.document_press;
   const bool authoring = workspace_document_controls(view) || view.page == Page::Tools ||
-      view.page == Page::Functions || view.page == Page::Selection;
+      view.page == Page::Functions || view.page == Page::Selection ||
+      (view.page == Page::Skin && view.skin.cleanup && !view.skin.busy && !view.skin.cleanup_press);
   return authoring && !view.graph.link && !view.graph.card_press && !view.graph.values && !view.document_press &&
       !view.object_nodes.press && !view.object_nodes.rename && !view.object_nodes.delete_review &&
       !view.object_nodes.weight_drag && !view.selection_tray.press && !view.brush_slider_press &&
@@ -1275,15 +1276,21 @@ void Document::update_spatial_skin_locked() {
   tray.available = view.draft.kind == Draft::None && !state_.shape_sculpt && state_.can_configure_skin;
   if (view.page != Page::Skin) {
     tray.press.reset();
+    tray.cleanup_press.reset();
     return;
   }
   tray.busy = state_.asset_busy;
+  tray.can_clean = view.draft.kind == Draft::None && skin_cleanup_ready_locked();
   const auto method = detail::skin_method_choice(mode);
   const auto reference = state_.skin_options.reference;
   const auto &sources = state_.skin_sources;
   const auto chosen = std::ranges::find(sources, reference);
   if (tray.target != target.id || tray.method != method || tray.reference != reference) {
-    if (tray.target != target.id) tray.batch = false;
+    if (tray.target != target.id) {
+      tray.batch = false;
+      tray.cleanup = false;
+      tray.cleanup_press.reset();
+    }
     tray.target = target.id;
     tray.method = method;
     tray.reference = reference;
@@ -1314,6 +1321,15 @@ void Document::update_spatial_skin_locked() {
     return ToolControl{label, control, tray.available && parameter_enabled_locked(control)};
   };
   const auto bind = tray.available && chosen != sources.end() && (!tray.batch || selected_skin_ready_locked(mode));
+  if (tray.cleanup) {
+    tray.recipient = target.name;
+    tray.controls = {};
+    tray.controls[2] = parameter("Influences", VrParameter::SkinInfluences);
+    tray.controls[3] = parameter("Prune", VrParameter::SkinPrune);
+    tray.controls[skin_run_slot] = {"Apply cleanup", Command::BindSkin, tray.can_clean};
+    tray.controls[7] = {"Save", Command::Save, command_enabled_locked(Command::Save)};
+    return;
+  }
   tray.controls = {
       parameter("Distances", VrParameter::SkinDistances), parameter("Falloff", VrParameter::SkinFalloff),
       parameter("Influences", VrParameter::SkinInfluences), parameter("Prune", VrParameter::SkinPrune),
@@ -1323,6 +1339,7 @@ void Document::update_spatial_skin_locked() {
       ToolControl{mode == SkinAuthoringMode::Transfer ? "Transfer" : "Bind", Command::BindSkin, bind},
       ToolControl{"Save", Command::Save, command_enabled_locked(Command::Save)},
   };
+  if (mode == SkinAuthoringMode::Anatomical) tray.controls[2].enabled = tray.controls[3].enabled = false;
 }
 
 void Document::update_spatial_rig_fit_locked() {
@@ -2821,6 +2838,20 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       }
     }
   }
+  else if (view->skin.cleanup_press) {
+    auto &tray = view->skin;
+    const auto press = *tray.cleanup_press;
+    if (!tracked_aim(press.pointer) || view->page != Page::Skin || !tray.cleanup || !tray.can_clean ||
+        press.source != spatial_workspace_source_locked()) tray.cleanup_press.reset();
+    else if (frame.hands[press.pointer].tracked.trigger <= .25f) {
+      tray.cleanup_press.reset();
+      if (view->hover[press.pointer] == first_slot + int(skin_run_slot)) {
+        auto work = std::make_shared<AssetWork>();
+        queue_skin_cleanup_locked(press.limits, {press.source[0], press.source[1], tray.target, press.source[3]}, work);
+        view->skin.work = std::move(work);
+      }
+    }
+  }
   else if (view->skin.press) {
     auto &tray = view->skin;
     const auto press = *tray.press;
@@ -3395,6 +3426,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           if (action == skin_cancel_hit && state_.can_cancel_asset) cancel_asset_work_locked();
           if (action == skin_save_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
         }
+      } else if (action == skin_cleanup_hit) {
+        skin.cleanup = true;
+        skin.press.reset();
+      } else if (skin.cleanup && action == skin_back_hit) {
+        skin.cleanup = false;
+      } else if (skin.cleanup && slot == skin_run_slot) {
+        skin.cleanup_press = SkinCleanupPress{spatial_workspace_source_locked(), state_.skin_options.limits, pointer_owner};
       } else if (slot < skin.controls.size()) {
         const auto control = skin.controls[slot];
         if (!control.enabled) break;

@@ -46,6 +46,7 @@ recovery_tray = mode == 'recovery-tray'
 project_tray = mode == 'project-tray'
 project_save_as = mode == 'project-save-as'
 skin_tray = mode == 'skin-tray'
+skin_cleanup = mode == 'skin-cleanup'
 rig_fit_tray = mode == 'rig-fit-tray'
 files_tray = mode == 'files-tray'
 avatar_tray = mode == 'avatar-tray'
@@ -60,7 +61,7 @@ node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
 frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
-    material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
+    material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
@@ -75,7 +76,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or shape_nodes:
+    if creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or shape_nodes or skin_cleanup:
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
         project.parent.mkdir()
@@ -104,11 +105,17 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
-        history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or shape_weight or joint_nodes or material_nodes or bake_tray or skin_tray or
+        history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or shape_weight or joint_nodes or material_nodes or bake_tray or skin_tray or skin_cleanup or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight or node_actions or sculpt_tools else frames
+    if skin_cleanup:
+        cancelled = output / 'cancelled.dsculpt'
+        with (output / 'cancelled.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(project), '--frames', '34', '--save', str(cancelled)],
+                           env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
+        assert cancelled.read_bytes() == original, 'An off-target release must leave the complete project exact'
     with application_log.open('w') as stream:
         subprocess.run([str(app), '--xr', '--open', str(project), '--frames', str(frame_limit), '--save', str(destination)],
                        env=env, stdout=stream, stderr=subprocess.STDOUT, timeout=100, check=True)
@@ -345,6 +352,21 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert all(points[name] == point for name, point in a['landmarks']['points'].items() if name != 'hips')
         after['deformation'] = a
         assert before == after, 'Fitting may only change the recipient deformation'
+    elif skin_cleanup:
+        saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
+        before, after = (document.get('payload', document) for document in (source, saved))
+        old = before['objects'][0]['deformation']['skin']['vertices']
+        cleaned = after['objects'][0]['deformation']['skin']['vertices']
+        for original_row, clean_row in zip(old, cleaned, strict=True):
+            assert [joint for joint, _ in clean_row] == [0, 1, 2, 3]
+            assert clean_row[0] == original_row[0], 'Cleanup must keep the locked root weight exactly'
+            retained = original_row[1:-1]
+            remainder = 1 - original_row[0][1]
+            mass = sum(weight for _, weight in retained)
+            assert all(abs(output - original * remainder / mass) < 1e-7
+                       for (_, output), (_, original) in zip(clean_row[1:], retained, strict=True))
+        before['objects'][0]['deformation']['skin']['vertices'] = cleaned
+        assert after == before, 'Cleanup may change only the active mesh weights'
     elif skin_tray:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -673,6 +695,7 @@ samples = {
                      121, 138, 151, 156, 160, 166, 174, 180, 187, 194),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
+    'skin-cleanup': (6, 13, 18, 24, 26, 32, 59, 67),
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 45, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
@@ -932,6 +955,9 @@ for eye in ('0', '1'):
             'Redo must restore the mask stroke and its mounted Tools view')
         assert images['55'][eye]['hash'] != images['59'][eye]['hash'], 'History must show the bulk mask Undo'
         assert images['64'][eye]['hash'] == images['45'][eye]['hash'], 'Undo must restore the same mounted mask view'
+    elif skin_cleanup:
+        frames_to_compare = (6, 13, 18, 24, 32, 59, 67)
+        assert state['skin_cleanup_save_ready'], 'The mounted Save must write the accepted cleanup'
     elif paint_tools:
         frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71, 76)
         images = state['workspace_images']

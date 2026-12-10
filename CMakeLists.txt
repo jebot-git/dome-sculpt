@@ -185,6 +185,7 @@ target_sources(dome-sculpt-core PRIVATE src/source-sampling-transport.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-placement.cpp src/source-placement-archive.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-skin-link.cpp)
 target_sources(dome-sculpt-core PRIVATE src/skin-joint-transfer.cpp)
+target_sources(dome-sculpt-core PRIVATE src/skin-cleanup.cpp)
 target_sources(dome-sculpt-core PRIVATE src/morph-geometry.cpp src/normal-frame-pose.cpp)
 target_sources(dome-sculpt-core PRIVATE src/source-skin-world-position.cpp)
 target_sources(dome-sculpt-core PRIVATE src/volume-binding.cpp ${volume_compute_source})
@@ -202,6 +203,7 @@ if(DOME_COMPUTE_BACKEND STREQUAL "CPU")
   set_source_files_properties(src/source-skin-world-position.cpp PROPERTIES COMPILE_DEFINITIONS DOME_SOURCE_SKIN_WORLD_REFERENCE=1
     COMPILE_OPTIONS -ffp-contract=off)
   set_source_files_properties(src/weight-edit.cpp PROPERTIES COMPILE_DEFINITIONS DOME_WEIGHT_BRUSH_REFERENCE=1)
+  set_source_files_properties(src/skin-cleanup.cpp PROPERTIES COMPILE_DEFINITIONS DOME_WEIGHT_CLEANUP_REFERENCE=1)
   set_source_files_properties(src/key-mirror-correspondence.cpp src/key-mirror-refinement.cpp
     PROPERTIES COMPILE_DEFINITIONS DOME_KEY_MIRROR_REFERENCE=1)
   set_source_files_properties(src/bake.cpp src/mesh-processing.cpp PROPERTIES COMPILE_DEFINITIONS DOME_BAKE_RAY_REFERENCE=1)
@@ -2283,6 +2285,7 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf"
     "-Wl,--wrap=_ZN4dome18adopt_polygon_editERNS_5SceneEmRKNS_11PolygonMeshESt10shared_ptrIKNS_17PolygonColorFieldEERKS0_bRKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome18publish_retopologyERNS_5SceneERKNS_10RetopoMeshEmN2ob9TransformERKSt8functionIFbvEE"
+    "-Wl,--wrap=_ZN4dome18clean_skin_weightsERNS_5SceneEmNS_12WeightLimitsESt4spanIKhLm18446744073709551615EERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome19paint_scene_weightsERNS_5SceneEmSt4spanIKNS_11WeightBrushELm18446744073709551615EERKNS_18WeightToolSettingsERKSt8functionIFbvEE")
   add_test(NAME object-selection COMMAND dome-sculpt-object-selection-test)
   set_tests_properties(object-selection PROPERTIES TIMEOUT 120)
@@ -2328,6 +2331,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-skin-tray COMMAND dome-sculpt-object-selection-test --skin-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-skin-tray)
   set_tests_properties(spatial-skin-tray PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-skin-cleanup COMMAND dome-sculpt-object-selection-test --skin-cleanup
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-skin-cleanup)
+  set_tests_properties(spatial-skin-cleanup PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-files-tray COMMAND dome-sculpt-object-selection-test --files-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-files-tray)
   set_tests_properties(spatial-files-tray PROPERTIES TIMEOUT 120)
@@ -2739,7 +2745,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes material-nodes material-membership skin-tray files-tray creator-tray node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer)
+  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes material-nodes material-membership skin-tray skin-cleanup files-tray creator-tray node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>

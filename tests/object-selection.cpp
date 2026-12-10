@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces, FillMask };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces, FillMask, CleanSkin };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -3331,6 +3331,142 @@ void spatial_skin_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+Scene skin_cleanup_scene() {
+ auto scene = uv_tray_source();
+ const auto object = scene.active().id;
+ scene.active().name = "Weighted study";
+ const auto &mesh = scene.active().painted->mesh();
+ DeformationState rig(mesh);
+ rig.skeleton = Skeleton{{{"Root", -1, {}, .12f}, {"Spine", 0, {{0, .1f, 0}}, .1f},
+                         {"Neck", 1, {{0, .08f, 0}}, .08f}, {"Head", 2, {{0, .06f, 0}}, .06f},
+                         {"Jaw", 3, {{0, .04f, 0}}, .04f}}};
+ rig.skin.emplace();
+ rig.skin->vertices.assign(mesh.positions.size(), {{0, .25f}, {1, .5f}, {2, .125f}, {3, .09375f}, {4, .03125f}});
+ rig.morphs.emplace(mesh);
+ auto positions = mesh.positions;
+ positions[0].z += .01f;
+ rig.morphs->set_target(mesh, "Profile", positions);
+ rig.morph_weights = {.25f};
+ for (const auto &bone : rig.skeleton->bones) rig.pose.push_back(bone.rest);
+ rig.pose[3].translation.z += .01f;
+ scene.set_deformation(object, std::move(rig));
+ scene.add("Clay reference", Volume{}, {{.8f, 0, 0}, {}, 1});
+ scene.select(object);
+ return scene;
+}
+
+void spatial_skin_cleanup(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ std::filesystem::create_directories(directory);
+ const auto project = directory / "skin-cleanup.dsculpt";
+ const auto source = skin_cleanup_scene();
+ source.save(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "The painted project opens with its original rig and shape key");
+ auto weights = doc.frame().state->weights;
+ weights.locks = {1, 0, 0, 0, 0};
+ doc.weight_settings(weights);
+ check(doc.wait_mesh(), "The root influence is locked for the cleanup");
+ Controller input(doc);
+ const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto point = [&](CanvasTransform panel, float u, float v) {
+   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+ };
+ const auto aim = [&](Tile tile) { point(view().panel, tile.x + tile.width/2, tile.y + tile.height/2); };
+ const auto click = [&](Tile tile) { aim(tile); input.click(1); };
+ auto &driver = input.f.hands[0];
+ driver.tracked.squeeze = 1; input.send();
+ driver.joystick = true; input.send();
+ driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Functions))); click(function_skin_tile); click(skin_cleanup_tile);
+ check(view().skin.cleanup && view().skin.target == source.active().id && view().skin.controls[skin_run_slot].enabled,
+       "Skin cleanup opens for the active skinned mesh without a donor");
+ click(asset_tray_control_tile(2));
+ check(doc.frame().state->controls.parameter == VrParameter::SkinInfluences, "Cleanup opens the shared influence limit");
+ point(doc.frame().state->panel, (100.f + 420.f / 31.f) / 640.f, 300.f / 640.f); input.click(1);
+ point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); input.send();
+ check(view().skin.cleanup && doc.frame().state->skin_options.limits.max_influences == 2,
+       "The shared influence editor returns to the cleanup panel with a cap of two");
+
+ const auto apply = asset_tray_control_tile(skin_run_slot);
+ auto &pointer = input.f.hands[1].tracked;
+ aim(apply); pointer.trigger = 1; input.send();
+ check(view().skin.cleanup_press && !doc.frame().state->asset_busy, "Cleanup waits for the confirmation release");
+ aim(asset_tray_control_tile(7)); pointer.trigger = 0; input.send();
+ check(!view().skin.cleanup_press && !doc.frame().state->asset_busy && doc.copy_scene().encode() == source.encode(),
+       "Releasing away keeps the complete rig and its history exact");
+ aim(apply); pointer.trigger = 1; input.send();
+ doc.object_visibility(source.objects().back().id, false);
+ pointer.trigger = 0; input.send();
+ check(!view().skin.cleanup_press && !doc.frame().state->asset_busy, "A changed scene invalidates the held confirmation");
+ doc.object_visibility(source.objects().back().id, true);
+
+ {
+   HoldAuthoringWorker hold(AuthoringWork::CleanSkin);
+   click(apply); hold.wait_for_worker();
+   check(view().skin.busy && doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == source.encode(),
+         "The mounted worker exposes ordered Save while the source weights remain live");
+   click(asset_tray_save_tile); click(asset_tray_cancel_tile);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && Scene::load(project).encode() == source.encode() &&
+       doc.copy_scene().encode() == source.encode(), "Cancel aborts cleanup and its queued Save");
+ input.send();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::CleanSkin);
+   click(apply); hold.wait_for_worker(); click(asset_tray_save_tile);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The GPU publishes the accepted cleanup");
+ doc.save_async(directory / "ordered.dsculpt").get();
+ auto expected = source;
+ auto rig = *expected.active().deformation;
+ for (auto &row : rig.skin->vertices) row = {{0, .25f}, {1, .75f}};
+ expected.set_deformation(expected.active().id, std::move(rig));
+ check(view().skin.cleanup && view().previous_edit == Edit::CleanSkinWeights &&
+       Scene::load(project).encode() == expected.encode() && doc.copy_scene().encode() == expected.encode(),
+       "Cleanup retains the locked root, rest rig, pose, shape key and paint in the exact ordered project");
+ check(doc.undo() && doc.copy_scene().encode() == source.encode() &&
+       doc.redo() && doc.copy_scene().encode() == expected.encode(), "Undo and Redo move between exact weight states");
+ input.send();
+ const auto steps = view().undo;
+ click(apply);
+ check(doc.wait_asset() && doc.wait_mesh() && view().undo == steps && doc.copy_scene().encode() == expected.encode(),
+       "Repeating the same cleanup leaves an already compliant scene and history exact");
+ auto impossible = source;
+ check(rejects([&] { dome::clean_skin_weights(impossible, source.active().id, {1, 0.f}, weights.locks); }) &&
+       impossible.encode() == source.encode(), "An impossible locked influence cap leaves the entire source unchanged");
+ doc.finish_spatial();
+
+ Scene batched;
+ Mesh mesh;
+ const auto quad = face();
+ for (size_t i = 0; i < 520; ++i) {
+   const auto first = uint32_t(mesh.positions.size());
+   for (auto p : quad.positions) mesh.positions.push_back(p + Vec3{float(i % 26) * .2f, float(i / 26) * .2f, 0});
+   mesh.normals.insert(mesh.normals.end(), quad.normals.begin(), quad.normals.end());
+   for (auto uv : quad.uv)
+     mesh.uv.push_back({(float(i % 26) + .1f + .8f * uv[0]) / 26.f, (float(i / 26) + .1f + .8f * uv[1]) / 20.f});
+   for (auto index : quad.indices) mesh.indices.push_back(first + index);
+ }
+ batched.active().mesh_active = true;
+ batched.active().painted = std::make_shared<PaintedMesh>(mesh, 64);
+ DeformationState batched_rig(mesh);
+ batched_rig.skeleton = source.active().deformation->skeleton;
+ batched_rig.skin.emplace();
+ batched_rig.skin->vertices.assign(mesh.positions.size(), {{4, .25f}, {0, .25f}, {2, .25f}, {1, .25f}});
+ batched.set_deformation(batched.active().id, batched_rig);
+ const auto count = dome::clean_skin_weights(batched, batched.active().id, {2, 0.f}, weights.locks);
+ check(count == mesh.positions.size() && std::ranges::all_of(batched.active().deformation->skin->vertices,
+       [](const auto &row) { return row == VertexWeights{{0, .25f}, {1, .75f}}; }),
+       "Across device batches tied weights pick the smaller joint ID and keep locked weights exact");
+ batched_rig.skin->vertices.assign(mesh.positions.size(), {{0, .25f}, {4, .75f}});
+ batched_rig.skin->vertices.back() = {{0, .25f}, {1, .25f}, {2, .25f}, {4, .25f}};
+ batched.set_deformation(batched.active().id, std::move(batched_rig));
+ const auto before_failure = batched.active().deformation;
+ check(rejects([&] { dome::clean_skin_weights(batched, batched.active().id, {2, 0.f}, std::array<uint8_t, 5>{1, 1, 1, 0, 0}); }) &&
+       batched.active().deformation == before_failure, "A locked cap failure in a later batch publishes none of the earlier rows");
+}
+
 void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = false) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
@@ -6195,6 +6331,15 @@ WeightEditResult wrap_paint_scene_weights(Scene &scene, uint64_t object, std::sp
  pause_authoring_worker(AuthoringWork::PaintWeights);
  return real_paint_scene_weights(scene, object, samples, settings, cancelled);
 }
+size_t real_clean_skin_weights(Scene &, uint64_t, WeightLimits, std::span<const uint8_t>, const std::function<bool()> &)
+    asm("__real__ZN4dome18clean_skin_weightsERNS_5SceneEmNS_12WeightLimitsESt4spanIKhLm18446744073709551615EERKSt8functionIFbvEE");
+size_t wrap_clean_skin_weights(Scene &, uint64_t, WeightLimits, std::span<const uint8_t>, const std::function<bool()> &)
+    asm("__wrap__ZN4dome18clean_skin_weightsERNS_5SceneEmNS_12WeightLimitsESt4spanIKhLm18446744073709551615EERKSt8functionIFbvEE");
+size_t wrap_clean_skin_weights(Scene &scene, uint64_t object, WeightLimits limits, std::span<const uint8_t> locks,
+                              const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::CleanSkin);
+ return real_clean_skin_weights(scene, object, limits, locks, cancelled);
+}
 int main(int argc,char **argv)try{
  if(argc==2&&std::string_view(argv[1])=="--brush-sliders"){spatial_brush_sliders();return 0;}
  if(argc==3&&std::string_view(argv[1])=="--brush-sliders-fixture"){tool_scene(false).save(argv[2]);return 0;}
@@ -6279,6 +6424,8 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--material-membership-oracle"){material_membership_result().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray-fixture"){skin_tray_scene().save(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--skin-cleanup"){spatial_skin_cleanup(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--skin-cleanup-fixture"){skin_cleanup_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--files-tray"){spatial_files_tray(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--files-tray-fixture"){files_tray_fixture(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}

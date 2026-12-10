@@ -502,6 +502,7 @@ public:
   void paint_settings(PaintSettings);
   void weight_settings(WeightToolSettings, std::optional<uint32_t> joint = {}, AssetSource expected = {});
   void bind_skin(SkinAuthoringOptions, AssetSource expected = {});
+  void clean_skin_weights(WeightLimits, AssetSource expected = {});
   void bind_skin_selected(SkinAuthoringOptions,AssetSource expected={},
                           std::vector<uint64_t> expected_selection={});
   void attach_avatar_accessory(uint64_t rig, uint32_t joint, AssetSource expected = {});
@@ -1249,6 +1250,8 @@ private:
   void accept_rig_fit_locked();
   bool process_rig_fit_spatial_locked(const SpatialFrame &);
   bool skin_target_ready_locked() const;
+  bool skin_cleanup_ready_locked() const;
+  void queue_skin_cleanup_locked(WeightLimits, AssetSource, std::shared_ptr<AssetWork> = {});
   std::vector<uint64_t> skin_sources_locked(SkinAuthoringMode) const;
   bool selected_skin_ready_locked(SkinAuthoringMode) const;
   void queue_bind_skin_locked(SkinAuthoringOptions, AssetSource = {},

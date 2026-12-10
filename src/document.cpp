@@ -3264,6 +3264,8 @@ bool Document::parameter_enabled_locked(VrParameter parameter) const {
   if (parameter == VrParameter::RetopoDistance)
     return state_.retopology && state_.retopology->source && !retopo_accepting_ && !state_.asset_busy;
   if (state_.retopology) return false;
+  if ((parameter == VrParameter::SkinInfluences || parameter == VrParameter::SkinPrune) &&
+      skin_cleanup_ready_locked()) return true;
   if(skin_parameter(parameter)) return !(state_.skin_options.mode==SkinAuthoringMode::SurfaceHeat&&parameter==VrParameter::SkinFalloff) && (state_.skin_options.mode!=SkinAuthoringMode::Anatomical || parameter==VrParameter::SkinSource || parameter==VrParameter::SkinMode) && skin_target_ready_locked() &&
     (parameter==VrParameter::SkinSource ? !skin_sources_locked(state_.skin_options.mode).empty()
       : !skin_sources_locked(SkinAuthoringMode::Automatic).empty());
