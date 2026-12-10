@@ -216,12 +216,16 @@ struct ObjectNodeGraph {
 inline constexpr size_t history_page_size = 6;
 inline constexpr size_t history_branch_limit = 6;
 inline constexpr size_t history_follow_current = std::numeric_limits<size_t>::max();
+struct HistoryTarget {
+  std::string object, field, layer;
+};
 struct HistoryCard {
   uint64_t content = 0;
   int steps = 0; // Negative jumps undo and positive jumps redo.
   Edit edit = Edit::None;
   bool saved = false;
   size_t selected_count = 1;
+  HistoryTarget target;
 };
 struct HistoryPress {
   std::array<uint64_t, 4> source;

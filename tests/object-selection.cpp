@@ -4284,6 +4284,8 @@ void history_tray(const std::filesystem::path &directory) {
  Document doc;
  auto scene = retopo_tool_source();
  const auto mesh = scene.active().id;
+ scene.active().name = "Paint study";
+ const auto original_paint_layer = scene.active().painted->layers().front().name;
  const auto clay = scene.add("Clay", Volume(.03f));
  scene.select(clay);
  doc.replace(std::move(scene));
@@ -4356,6 +4358,10 @@ void history_tray(const std::filesystem::path &directory) {
        view->history.cards[card_index(-6)].edit == Edit::Paint &&
        view->history.cards[card_index(-5)].edit == Edit::Scene,
        "Paging exposes the saved state and real types of older edits without changing the scene");
+ check(view->history.cards[card_index(-7)].target.object == "Clay" &&
+       view->history.cards[card_index(-6)].target.object == "Paint study" &&
+       view->history.cards[card_index(-5)].target.object == "Paint study",
+       "Earlier cards name the restored sculpt and paint objects before their edits");
  click(history_node(1));
  check(doc.frame().state->workspace->history.page == 1 && card_index(0) == 1 &&
        doc.copy_scene().encode() == latest, "Show current returns to its page without changing the document");
@@ -4420,6 +4426,11 @@ void history_tray(const std::filesystem::path &directory) {
  check(browsed.open_branch == branch.tip && browsed.count == 5 && browsed.cards[0].edit == Edit::Paint &&
        browsed.cards[1].edit == Edit::Sculpt && browsed.cards[4].saved &&
        doc.copy_scene().encode() == prior_restore, "Browse shows the abandoned edits in order without changing the scene");
+ check(browsed.fork && browsed.fork->target.object == "Paint study" &&
+       browsed.cards[0].target.object == "Paint study" && browsed.cards[1].target.object == "Clay" &&
+       browsed.cards[0].target.layer == browsed.fork->target.layer &&
+       browsed.cards[0].target.layer != original_paint_layer,
+       "The fork and archived states retain their own objects and active layers");
  press(history_save_tile); aim(history_branches_tab); release();
  check(doc.frame().state->dirty && Scene::load(project).encode() == newer,
        "Releasing away from Save writes neither the current scene nor the browsed branch");
@@ -4472,6 +4483,8 @@ void history_tray(const std::filesystem::path &directory) {
  const auto full_history = doc.copy_scene().encode();
  const auto initial_page = doc.frame().state->workspace->history.page;
  for (size_t page = 0; page < initial_page; ++page) click(history_page_tile(false));
+ check(doc.frame().state->workspace->history.cards[card_index(-128)].target.object == "History edit 1",
+       "An older card keeps the original object name after later renames and retention");
  click(card(-128));
  check(doc.copy_scene().active().name == "History edit 1" && doc.frame().state->workspace->redo == 128,
        "The oldest displayed card is the exact endpoint of all retained edits");

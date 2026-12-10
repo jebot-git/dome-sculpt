@@ -59,8 +59,9 @@ Verify that only the second gesture starts Delete and that Undo restores the
 object and its selection.
 Inspect the active and saved History states, then undo and redo. Use
 **Show current** after paging away and **Save current** while browsing
-an alternate branch. Return to Nodes after restoring a state and verify
-its active card and selection. Reopen the saved project. Use the controller
+an alternate branch. Point at a paint state to check the destination
+object, field and layer before restoring it. Return to Nodes and verify the
+restored card and selection. Reopen the saved project. Use the controller
 Undo and Redo buttons with Tools still mounted. Verify that Undo during a
 held transform or closing the tray leaves the scene as it was before the
 gesture.

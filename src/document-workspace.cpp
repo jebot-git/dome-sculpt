@@ -596,6 +596,22 @@ void Document::update_spatial_selection_locked() {
   tray.can_toggle_isolation = tray.isolated || object_editable_locked(scene_.active().id);
 }
 
+spatial_workspace::HistoryTarget Document::history_target(const SculptObject &object) {
+  spatial_workspace::HistoryTarget target{.object = object.name};
+  if (object.mesh_active && object.painted) {
+    const auto set = active_texture_set(object);
+    if (object.texture_sets) target.field = set.name;
+    const auto &layers = set.painted->layers();
+    const auto layer = std::ranges::find(layers, set.painted->active_layer(), &PaintLayer::id);
+    if (layer != layers.end()) target.layer = layer->name;
+  } else {
+    const auto &layers = object.volume->layers();
+    const auto layer = std::ranges::find(layers, object.volume->active_layer(), &Volume::Layer::id);
+    if (layer != layers.end()) target.layer = layer->name;
+  }
+  return target;
+}
+
 void Document::update_spatial_history_locked() {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
@@ -616,7 +632,8 @@ void Document::update_spatial_history_locked() {
   }
   if (opened) {
     const auto &fork = opened->fork;
-    timeline.fork = HistoryCard{fork.content, 0, fork.edit, fork.content == saved_content_, fork.selected_count()};
+    timeline.fork = HistoryCard{fork.content, 0, fork.edit, fork.content == saved_content_, fork.selected_count(),
+                                history_target(fork.scene->active())};
     const auto total = 1 + (opened->earlier ? opened->earlier->size() : 0);
     timeline.pages = (total + history_page_size - 1) / history_page_size;
     timeline.branch_page = std::min(timeline.branch_page, timeline.pages - 1);
@@ -625,7 +642,8 @@ void Document::update_spatial_history_locked() {
     for (size_t i = 0; i < timeline.count; ++i) {
       const auto offset = total - 1 - (start + i);
       const auto &state = offset ? (*opened->earlier)[offset - 1] : opened->tip;
-      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count()};
+      timeline.cards[i] = {state.content, 0, state.edit, state.content == saved_content_, state.selected_count(),
+                           history_target(state.scene->active())};
     }
     return;
   }
@@ -644,11 +662,11 @@ void Document::update_spatial_history_locked() {
     auto &card = timeline.cards[i];
     if (steps < 0) {
       const auto &entry = transaction_ ? transaction_->history_at(false, index) : undo_[index];
-      card = {entry.from, steps, entry.edit(), entry.from == saved_content_};
+      card = {entry.from, steps, entry.edit(), entry.from == saved_content_, 1, entry.before_target};
     } else if (steps > 0) {
       const auto &entry = redo_[view.redo - size_t(steps)];
-      card = {entry.to, steps, entry.edit(), entry.to == saved_content_};
-    } else card = {content_, 0, Edit::None, content_ == saved_content_};
+      card = {entry.to, steps, entry.edit(), entry.to == saved_content_, 1, entry.after_target};
+    } else card = {content_, 0, Edit::None, content_ == saved_content_, 1, history_target(scene_.active())};
   }
 }
 
@@ -3584,7 +3602,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           timeline.open_branch = timeline.branches[browse].tip;
           timeline.branch_page = 0;
         } else if (index < timeline.branch_count) {
-          const HistoryCard card{timeline.branches[index].tip};
+          const HistoryCard card{.content = timeline.branches[index].tip, .target = {}};
           timeline.press = HistoryPress{spatial_workspace_source_locked(), card, pointer_owner, action, card.content};
         }
       } else if (slot < history_first_card) {

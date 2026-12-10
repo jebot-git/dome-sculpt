@@ -1004,6 +1004,40 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto draft = view.draft.kind != Draft::None;
       const bool ready = !s.retopology || !s.retopology->busy;
       const auto &history = view.history;
+      const auto focused_card = [&]() -> const HistoryCard * {
+        if (history.press) return &history.press->card;
+        if (history.fork && hovered(history_restore_fork_hit)) return &*history.fork;
+        for (size_t i = 0; i < history.count; ++i)
+          if (hovered(first_slot + int(history_first_card + i))) return &history.cards[i];
+        return nullptr;
+      };
+      const auto heading = [&](std::string fallback) {
+        const auto *card = focused_card();
+        if (!card || card->target.object.empty()) return fallback;
+        auto detail = card->target.object;
+        if (!card->target.field.empty()) detail += " / " + card->target.field;
+        if (!card->target.layer.empty()) detail += " / " + card->target.layer;
+        if (card->selected_count != 1) detail += " / " + std::to_string(card->selected_count) + " selected";
+        return detail;
+      };
+      const auto draw_state = [&](const HistoryCard &card, Tile box, const std::string &label, bool marked) {
+        tile(box, "", marked);
+        const int center = int((box.x + box.width / 2) * width_);
+        const int room = int(box.width * width_) - 12 * unit_;
+        const int title_baseline = int((box.y + .036f) * height_);
+        if (card.saved) {
+          const int badge = 53 * unit_;
+          text(center - badge / 2, title_baseline, label, fg, room - badge - 4 * unit_);
+          text(center + (room - badge) / 2, title_baseline, "Saved", fg, badge);
+        } else text(center, title_baseline, label, fg, room);
+        const int baseline = int((box.y + .078f) * height_);
+        if (card.selected_count == 1) text(center, baseline, card.target.object, fg, room);
+        else {
+          const int status_room = 83 * unit_;
+          text(center - room / 2, baseline, card.target.object, fg, room - status_room - 4 * unit_, true);
+          text(center + (room - status_room) / 2, baseline, std::to_string(card.selected_count) + " selected", fg, status_room);
+        }
+      };
       if (!draft) {
         tile(history_save_tile, s.project_path.empty() ? "Save recovery" : "Save current",
              hovered(node_document_first + 2) || (view.document_press && view.document_press->control == 2),
@@ -1015,21 +1049,17 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
              hovered(history_branches_hit));
       if (!draft && history.open_branch) {
-        text(320*unit_, 236*unit_, "Branch ending at state " + std::to_string(history.open_branch), fg);
+        text(320*unit_, 236*unit_, heading("Branch ending at state " + std::to_string(history.open_branch)), fg);
         text(320*unit_, 282*unit_, history.press ? "Release on the state to restore" :
              "Restore a state as a new edit", fg);
-        const auto draw_state = [&](const HistoryCard &card, Tile box, int index, const char *label) {
-          tile(box, label, hovered(index) || (history.press && history.press->hit == index));
-          const auto caption = card.selected_count == 1 ? "State " + std::to_string(card.content)
-              : std::to_string(card.selected_count) + " selected";
-          text(int((box.x + box.width/2)*width_), int((box.y + .080f)*height_),
-               caption + (card.saved ? " / Saved" : ""), fg, int(.29f*width_));
+        const auto marked = [&](int index) {
+          return hovered(index) || (history.press && history.press->hit == index);
         };
-        if (history.fork) draw_state(*history.fork, history_fork_tile, history_restore_fork_hit, "Fork");
+        if (history.fork) draw_state(*history.fork, history_fork_tile, "Fork", marked(history_restore_fork_hit));
         for (size_t i = 0; i < history.count; ++i) {
           const auto &card = history.cards[i];
-          draw_state(card, history_card_tile(i), first_slot + int(history_first_card + i),
-                     card.content == history.open_branch ? "Tip" : edit_label(card.edit));
+          draw_state(card, history_card_tile(i), card.content == history.open_branch ? "Tip" : edit_label(card.edit),
+                     marked(first_slot + int(history_first_card + i)));
         }
         if (history.pages > 1) {
           tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.branch_page);
@@ -1057,7 +1087,7 @@ void SpatialPalette::raster(const EditorState &s) {
         }
         return;
       }
-      text(320*unit_, 233*unit_, !draft ? "Document history" :
+      text(320*unit_, 233*unit_, !draft ? heading("Document history") :
            view.draft.kind == Draft::Polygon ? "Polygon draft history" :
            view.draft.kind == Draft::Cut ? "Plane cut draft history" : "Retopology draft history", fg);
       rect(170*unit_, 335*unit_, 300*unit_, 3*unit_, accent);
@@ -1075,10 +1105,8 @@ void SpatialPalette::raster(const EditorState &s) {
             const auto box = history_card_tile(i);
             const auto label = !card.steps ? std::string("Current")
                 : (card.steps < 0 ? "Before " : "After ") + std::string(edit_label(card.edit));
-            tile(box, label, !card.steps || hovered(first_slot + int(history_first_card + i)));
-            if (card.saved)
-              text(int((box.x + box.width - .044f)*width_),
-                   int((box.y + box.height - .010f)*height_), "Saved", fg, int(.080f*width_));
+            const auto index = first_slot + int(history_first_card + i);
+            draw_state(card, box, label, !card.steps || hovered(index) || (history.press && history.press->hit == index));
           }
           if (history.pages > 1) {
             tile(history_page_tile(false), "Older", hovered(first_slot + int(history_older)), !history.page);
@@ -2303,15 +2331,16 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(history.press ? history.press->hit : -1) + ":" +
           std::to_string(history.branch_count) + ":" + std::to_string(history.show_branches) + ":" +
           std::to_string(history.open_branch) + ":" + std::to_string(history.branch_page);
-      for (size_t i = 0; i < history.count; ++i) {
-        const auto &card = history.cards[i];
+      const auto add_card = [&](const spatial_workspace::HistoryCard &card) {
         signature += ":" + std::to_string(card.content) + ":" + std::to_string(card.steps) + ":" +
             std::to_string(int(card.edit)) + ":" + std::to_string(card.saved) + ":" +
             std::to_string(card.selected_count);
-      }
+        for (const auto *name : {&card.target.object, &card.target.field, &card.target.layer})
+          signature += ":" + std::to_string(name->size()) + ":" + *name;
+      };
+      for (size_t i = 0; i < history.count; ++i) add_card(history.cards[i]);
       if (history.fork)
-        signature += ":fork:" + std::to_string(history.fork->content) + ":" +
-            std::to_string(history.fork->saved) + ":" + std::to_string(history.fork->selected_count);
+        add_card(*history.fork);
       if (history.show_branches) for (size_t i = 0; i < history.branch_count; ++i) {
         const auto &branch = history.branches[i];
         signature += ":" + std::to_string(branch.tip) + ":" + std::to_string(branch.fork) + ":" +

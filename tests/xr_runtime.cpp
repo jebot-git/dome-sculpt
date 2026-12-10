@@ -1873,6 +1873,21 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (history_branches_fixture() && frame == 23) {
+      // Sample the lower middle of the first timeline card, clear of its title and Saved badge.
+      const auto perspective = .69f * std::tan(.6f);
+      const float eye = s->eye ? -.032f : .032f;
+      const auto x = [&](float u) { return int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)); };
+      const auto y = [&](float v) { return int(s->height * .5f * (1 + (-.08f + (.5f - v) * .402f) / perspective)); };
+      unsigned foreground = 0;
+      for (int row = y(.731f); row < y(.708f); ++row)
+        for (int col = x(.09f); col < x(.245f); ++col) {
+          const auto at = (size_t(row) * s->width + col) * 4;
+          if (displayed(bytes[at]) > 200 && displayed(bytes[at + 1]) > 200 && displayed(bytes[at + 2]) > 200)
+            ++foreground;
+        }
+      image["history_target_pixels"] = foreground;
+    }
     if (paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 || frame == 57 ||
                                  frame == 61 || frame == 71 || frame == 73)) {
       // Sample the accent fill away from labels and the pointing ray.

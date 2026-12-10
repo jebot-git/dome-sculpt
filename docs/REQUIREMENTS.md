@@ -24,8 +24,9 @@ painted field. A layer card can hand its exact target to the mounted brush.
 [Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
 Mounted History follows the active card across page boundaries. It can save
 the current document while browsing archived states and hands the restored
-active object and selection back to Nodes.
-[History review evidence](validation/spatial-history-review-20261209.json)
+active object and selection back to Nodes. Each card names its destination
+object, and pointing at it shows the field and layer saved with that state.
+[History review evidence](validation/spatial-history-review-20261209.json) · [History destination evidence](validation/spatial-history-targets-20261210.json)
 Mounted single-object and batch Delete require a release over the confirmation.
 The native worker preserves the scene on cancel. **Save when ready** writes
 the accepted removal in queue order. Undo restores the removed objects and

@@ -452,11 +452,13 @@ void Document::invalidate_weight_view_locked(bool restore) {
   mesh_changed_.notify_all();
 }
 void Document::record_locked(History entry) {
+  entry.active_after = scene_.active().id;
+  entry.after_target = history_target(entry.after ? entry.after->active() : scene_.active());
+  entry.before_target = entry.before ? history_target(entry.before->active()) : entry.after_target;
   if(transaction_){transaction_->record(std::move(entry));return;}
   if(next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
   entry.from = content_;
   entry.to = next_content_;
-  entry.active_after = scene_.active().id;
   // Allocate the history node before changing redo or content identities.
   // Callers that swap authority before constructing History still need their
   // own staging/rollback; this does not make those generic callers atomic.

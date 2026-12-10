@@ -50,7 +50,9 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    mesh.uv.insert(mesh.uv.end(), plane.uv.begin(), plane.uv.end());
    for (auto index : plane.indices) mesh.indices.push_back(index + uint32_t(plane.positions.size()));
    scene = Scene{};
-   const std::array fields{TextureSetInitialField{Material{}, 64}, TextureSetInitialField{Material{}, 64}};
+   std::array fields{TextureSetInitialField{Material{}, 64}, TextureSetInitialField{Material{}, 64}};
+   fields[0].material.name = "Ground";
+   fields[1].material.name = "Highlights";
    const std::array<TextureSetId, 4> membership{0, 0, 1, 1};
    initialize_texture_sets(scene, scene.active().id, mesh, fields, membership);
    select_texture_set(scene, scene.active().id, 1);
@@ -232,8 +234,32 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
          untouched->layers().front().tiles == prior->layers().front().tiles,
          "The other texture field retains every tile of its original layer");
  }
- check(doc.undo() && doc.copy_scene().encode() == before && doc.redo() && doc.copy_scene().encode() == painted.encode(),
+ const auto history_target = [&](int steps) {
+   auto timeline = view().history;
+   auto cards = std::span(timeline.cards).first(timeline.count);
+   auto card = std::ranges::find(cards, steps, &HistoryCard::steps);
+   if (card == cards.end()) {
+     click(history_page_tile(steps > 0));
+     timeline = view().history;
+     cards = std::span(timeline.cards).first(timeline.count);
+     card = std::ranges::find(cards, steps, &HistoryCard::steps);
+   }
+   if (card == cards.end()) throw std::runtime_error("Expected the adjacent paint history card");
+   return card->target;
+ };
+ click(tab(size_t(Page::History)));
+ const auto undo_target = history_target(-1);
+ const auto layer_name = std::ranges::find(stroke->layers(), layer, &PaintLayer::id)->name;
+ check(undo_target.object == painted.active().name && undo_target.layer == layer_name &&
+       undo_target.field == (sets ? "Highlights" : ""),
+       "The earlier paint state names its exact object, field and layer");
+ check(doc.undo() && doc.copy_scene().encode() == before,
+       "Undo preserves the exact earlier paint-layer and texture-field contents");
+ const auto redo_target = history_target(1);
+ check(redo_target.object == undo_target.object && redo_target.field == undo_target.field &&
+       redo_target.layer == undo_target.layer && doc.redo() && doc.copy_scene().encode() == painted.encode(),
        "Undo and Redo preserve exact paint-layer and texture-field contents");
+ click(tab(size_t(Page::Tools)));
  click(paint_with_tray_tile);
  check(!view().paint_target && view().page == Page::Tools, "Turning Paint with tray off keeps Tools open");
  doc.finish_spatial();

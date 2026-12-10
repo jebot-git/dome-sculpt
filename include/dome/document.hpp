@@ -565,6 +565,7 @@ private:
     spatial_workspace::Edit kind = spatial_workspace::Edit::None;
     std::shared_ptr<const HistorySelection> selection{};
     std::optional<HistoryShapeSelection> shape_selection{};
+    spatial_workspace::HistoryTarget before_target{}, after_target{};
     spatial_workspace::Edit edit() const {
       using spatial_workspace::Edit;
       return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
@@ -1108,6 +1109,7 @@ private:
   void toggle_hierarchy_group_locked(uint64_t);
   void select_visible_objects_locked();
   void update_spatial_history_locked();
+  static spatial_workspace::HistoryTarget history_target(const SculptObject &);
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();

@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-10",
+  "baseline": "5849f6b27b092dfb3ea88c62a4d21d4e5aed8853",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "ad6e456cc73c7622aed0ebdfc015501d2146ad3e465335f65a53c3b16416ac1d",
+  "synthetic_runtime_sha256": "f14a6ada1b2f071104fee16a2086ada48d510e8b6e6b541c5b8e408a2c2948e4",
+  "arc_a770_release": {
+    "selected_ctest_passed": 61,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-history_checks_passed": 72,
+    "texture-paint-mounted-controller_checks_passed": 87,
+    "coverage": "Timeline, fork, archived states, and retained endpoints describe the state restored by live Undo, Redo, and branch restoration. Older cards keep their names after later renames. Native texture brush entries retain the object, exact field, and active paint layer. Navigation and saved project bytes still round-trip."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-history_checks_passed": 72,
+    "spatial-history-selection_checks_passed": 23,
+    "texture-paint-mounted-controller_checks_passed": 87,
+    "instrumented_sources": ["src/document.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp", "tests/projection-controller.cpp"],
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The history test matched four allocations totaling 72,672 bytes."
+  },
+  "openxr": {
+    "test": "spatial-history-branches-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142,
+      "destination_caption_foreground_pixels": [32, 37]
+    },
+    "arc_a770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142,
+      "destination_caption_foreground_pixels": [32, 37]
+    },
+    "coverage": "Both eye images show the destination object below the edit title on the timeline card. The existing sequence still restores the intermediate and fork checkpoints before saving.",
+    "saved_sha256": "e1f464e036a6f4f25b5a14b9755ae3193554dd6f529ddfa7865c7d12692cd8cc",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "baseline_countercheck": "The previous application reached Save, and the same two eye samples each contained zero foreground pixels in the new label region."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}

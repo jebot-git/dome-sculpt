@@ -685,6 +685,10 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['13'][eye]['node_cards_backing_pixels'] == images['51'][eye]['node_cards_backing_pixels']
         assert images['55'][eye]['backing_pixels'] == images['62'][eye]['backing_pixels'] != images['59'][eye]['backing_pixels']
+    elif history_branches:
+        frames_to_compare = samples
+        assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
+            'The timeline card must show the destination object below its edit title')
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 55)
         images = state['workspace_images']
