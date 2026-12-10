@@ -5203,17 +5203,7 @@ void Document::file_loop() {
             finish_spatial_bake_locked(job->work);
             finish_spatial_skin_locked(job->work, transaction.before().active());
             finish_spatial_rig_fit_locked(job->work);
-          }
-          if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Procedural &&
-              job->work && view->procedural.work.lock() == job->work) {
-            auto &detail = view->procedural;
-            detail.rebase = true;
-            if (changed && detail.back == spatial_workspace::Page::Layers) {
-              detail.busy = false;
-              view->page = spatial_workspace::Page::Layers;
-              view->hover.fill(-1);
-              state_.workspace_release = true;
-            }
+            finish_spatial_procedural_locked(job->work, changed);
           }
           if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
               job->work && state_.workspace->files.work.lock() == job->work)

@@ -73,6 +73,12 @@ held. Use grip plus stick click on the tracked hand to reopen the same job.
 Bring the original hand back with its trigger still held and aim it at
 Cancel work. Confirm that the job continues and that a fresh press after
 release can use the control.
+Open **Procedural Detail** from Functions and stage a grid and seed.
+Interrupt grip tracking during an unconfirmed grid adjustment and remount on
+the other hand. Check that the staged grid and seed return. Confirm Apply,
+close the tray and remount to check Cancel and Save when ready. Repeat from
+**Sculpt layers** and let Apply finish while the tray is closed. Remount to
+the new layer, then reopen Detail and compare the retained settings.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and

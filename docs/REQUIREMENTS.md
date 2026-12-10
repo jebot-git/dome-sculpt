@@ -9,6 +9,16 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Procedural Detail retains its staged grid, seed and pass settings across
+Close or focused grip tracking loss. Interrupting a mounted parameter edit
+rolls back its unconfirmed value and keeps the previous staging available.
+Apply captures the settings and confirms on release over the same button.
+Either controller can recover the same worker's Cancel and Save when ready.
+A pass from Layers restores the generated layer and its actual page after
+completion, including when the tray was closed. Reopening Detail preserves
+the accepted parameters.
+[Procedural Detail handoff evidence](validation/spatial-procedural-handoff-20261210.json)
+
 Rig Fit restores the staged marker or settings page when the tray is
 closed or its holder loses grip tracking while focused. An unfinished
 placement rolls back before the draft can remount. Apply confirms on

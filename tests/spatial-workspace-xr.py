@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
            'DOME_XR_FIXTURE_REPORT': str(report), 'HOME': home, 'XDG_RUNTIME_DIR': home,
            'XDG_CONFIG_HOME': str(config / 'config'), 'XDG_STATE_HOME': str(config / 'state')}
     project = (config / 'project' if files_tray or project_tray or project_save_as else config) / 'source.dsculpt'
-    if (creator_tray or remesh_tray or cut_tray or layer_detail or material_membership or joint_nodes or
+    if (creator_tray or remesh_tray or cut_tray or detail_tray or material_membership or joint_nodes or
         shape_nodes or skin_cleanup or rig_fit_tray):
         env['DOME_XR_FIXTURE_ORDERED_PROJECT'] = str(project)
     if files_tray or project_tray or project_save_as:
@@ -139,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
-    frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or
+    frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
                         material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
     cancel_frame = 40 if rig_fit_tray else 34 if skin_cleanup else 23 if selection_inspect else None
@@ -709,7 +709,8 @@ if uv_handoff:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
-    'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'material_grid_wait_frames',
+    'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'detail_tray_wait_frames',
+    'material_membership_wait_frames', 'material_grid_wait_frames',
     'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames', 'rig_fit_tray_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
@@ -728,7 +729,9 @@ elif cut_tray:
         assert state['cut_tray_history_initial_ready'] and state['cut_tray_history_placed_ready']
         assert state['cut_holder_tracking_lost']
 elif layer_detail:
-    assert state['layer_detail_result_ready'] and state['layer_detail_save_ready']
+    assert state['layer_detail_result_ready'] and state['layer_detail_save_ready'] and state['layer_detail_holder_lost']
+elif detail_tray:
+    assert state['detail_tray_result_ready'] and state['detail_tray_save_ready']
 elif material_membership:
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
 elif material_grid:
@@ -1021,11 +1024,14 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         applied, undone, redone = (images[frame][eye]['backing_pixels'] for frame in ('60', '65', '69'))
         assert applied == redone != undone, 'Undo and Redo must restore the correct active layer in the same graph'
+        assert images['55'][eye]['backing_pixels'] == 0 and applied > 5000
     elif detail_tray:
         frames_to_compare = (6, 13, 18, 23, 38, 75, 81, 85)
         held, returned = (state['workspace_images'][f][eye] for f in ('34', '38'))
         assert held['backing_pixels'] > before['backing_pixels'] + 1000 and held['hash'] != returned['hash'], (
             'The grid controls remain visible while Apply is held and return to Detail on release', eye)
+        images = state['workspace_images']
+        assert images['55'][eye]['backing_pixels'] == 0 and images['75'][eye]['backing_pixels'] > 5000
     elif recovery_tray:
         frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 59, 64, 67, 71, 78)
     elif layer_opacity:
@@ -1177,6 +1183,10 @@ for eye in ('0', '1'):
         frames_to_compare = samples
     distinct = [state['workspace_images'][str(frame)][eye]['hash'] for frame in frames_to_compare]
     assert len(set(distinct)) == len(distinct), (eye, state['workspace_images'])
+    if detail_tray:
+        edge = (.348, .767, .365, .826)
+        white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (47, 50)]
+        assert white[1] > white[0] + 10, ('Detail outlines the held Apply in each eye', eye, white)
     if nodes:
         transformed, earlier, restored = (state['history_body'][str(frame)][eye] for frame in (48, 55, 59))
         assert all(image['pixels'] > 500 for image in (transformed, earlier, restored)), state['history_body']

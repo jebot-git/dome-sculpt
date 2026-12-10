@@ -25,6 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Procedural Detail can reopen on either controller with its staged settings
+or the same worker's Cancel and Save when ready controls. Losing tracking
+during a parameter edit discards the unconfirmed value and keeps the prior
+staging. Apply confirms on release. If a Layers pass finishes while closed,
+remounting reveals the new layer. Detail can reopen with the same settings
+from that layer.
+The GPU Release passed 134 selected Arc A770 tests, including 53
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved
+byte-identical projects through Functions and Layers. The 90 focused checks
+passed with scoped host sanitizers. The mounted texture-paint fixture now
+delivers a neutral frame after paint-layer publication and passed 200
+consecutive runs.
+[Procedural Detail handoff evidence](validation/spatial-procedural-handoff-20261210.json)
+
 Rig Fit keeps its staged landmarks, settings and page across a close or
 focused grip tracking loss. An unfinished placement is rolled back. Apply
 confirms on release, and either hand can reopen Cancel and Save when ready

@@ -19,24 +19,27 @@ void await(){std::unique_lock lock(mutex);if(!changed.wait_for(lock,std::chrono:
 void release(){std::lock_guard lock(mutex);released=true;changed.notify_all();}
 struct Driver {
   Document &doc;SpatialFrame frame;
+  size_t pointer = 1;
   explicit Driver(Document &d):doc(d){frame.sequence=1;frame.time=1;frame.focused=frame.head_valid=true;frame.head.position={0,1.6f,0};frame.hands[1].tracked.valid=true;frame.hands[1].tracked.grip.position={0,1.48f,-.5f};send();}
-  void send(float x=0,float y=0,bool click=false,float pressure=0){++frame.sequence;frame.time+=.05;auto &h=frame.hands[1];h.x=x;h.y=y;h.joystick=click;h.tracked.trigger=pressure;doc.submit(frame);if(!doc.wait_input())throw std::runtime_error("Input worker timed out");}
+  void submit(){++frame.sequence;frame.time+=.05;doc.submit(frame);if(!doc.wait_input())throw std::runtime_error("Input worker timed out");}
+  void send(float x=0,float y=0,bool click=false,float pressure=0){auto &h=frame.hands[pointer];h.x=x;h.y=y;h.joystick=click;h.tracked.trigger=pressure;submit();}
   void open(){send();send(0,0,true);send();}
   void sector(int i){float a=i*3.14159265358979323846f/6;send(std::cos(a),std::sin(a));send(std::cos(a),std::sin(a),true);send();}
-  void point(float x,float y,float pressure=.8f){auto s=doc.frame().state;auto &h=frame.hands[1];h.tracked.aimValid=true;h.tracked.aim.position=ob::transform(s->panel,{(x/640-.5f)*.6f,(.5f-y/640)*.6f,.25f});h.tracked.aim.orientation=s->panel.orientation;send(0,0,false,pressure);send();}
+  void point(float x,float y,float pressure=.8f){auto s=doc.frame().state;auto &h=frame.hands[pointer];h.tracked.aimValid=true;h.tracked.aim.position=ob::transform(s->panel,{(x/640-.5f)*.6f,(.5f-y/640)*.6f,.25f});h.tracked.aim.orientation=s->panel.orientation;send(0,0,false,pressure);send();}
   void confirm(bool accept){point(accept?470:170,609);}
-  void mount() {
-    auto &left = frame.hands[0];
-    left.tracked.valid = true;
-    left.tracked.grip.position = {-.55f, 1.4f, -.40f};
-    send();
-    left.tracked.squeeze = 1; send();
-    left.joystick = true; send();
-    left.tracked.squeeze = 0; left.joystick = false; send();
+  void mount(size_t owner = 0) {
+    auto &holder = frame.hands[owner];
+    holder.tracked.valid = true;
+    holder.tracked.grip.position = {owner == 0 ? -.55f : .45f, 1.4f, -.40f};
+    submit();
+    holder.tracked.squeeze = 1; submit();
+    holder.joystick = true; submit();
+    holder.tracked.squeeze = 0; holder.joystick = false; submit();
+    pointer = 1 - owner;
   }
   void aim(spatial_workspace::Tile tile) {
     const auto panel = doc.frame().state->workspace.value().panel;
-    auto &hand = frame.hands[1].tracked;
+    auto &hand = frame.hands[pointer].tracked;
     hand.aimValid = true;
     const float u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
     hand.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
@@ -80,6 +83,10 @@ void mounted(const std::filesystem::path &directory) {
         state()->procedural_options.rows == 4 && state()->procedural_options.seed == 1 &&
         !state()->can_undo && archive(doc.copy_volume()) == base,
         "Grid and seed stage only for this source and leave scene and radial settings intact");
+  hand.click(close_tab); hand.mount(1);
+  check(state()->workspace->owner == 1 && state()->workspace->page == Page::Procedural &&
+        tray().back == Page::Functions && tray().options.rows == 1 && tray().options.seed == 2,
+        "Closing and mounting on the other hand restores the staged Functions pass");
   hand.aim(procedural_apply_tile); hand.send(0, 0, false, 1);
   hand.aim(tool_slot(0)); hand.send();
   check(!state()->asset_busy && archive(doc.copy_volume()) == base,
@@ -90,6 +97,17 @@ void mounted(const std::filesystem::path &directory) {
     hand.click(procedural_apply_tile);
     check(tray().busy && state()->can_cancel_asset && state()->can_save_after_asset,
           "The mounted operation offers Cancel and ordered Save while queued");
+    auto &lost = hand.frame.hands[1].tracked;
+    lost.valid = lost.aimValid = false;
+    lost.trigger = 1;
+    hand.send(); hand.send();
+    check(!state()->workspace && state()->asset_busy, "Focused grip loss closes the tray while its exact worker stays queued");
+    hand.mount(0);
+    check(state()->workspace->owner == 0 && tray().busy && tray().options.seed == 2,
+          "The tracked controller mounts the same staged job and progress controls");
+    hand.aim(asset_tray_cancel_tile); lost.valid = true; hand.submit();
+    check(!doc.asset_status().cancelling, "The returning controller's held trigger cannot cancel the job");
+    hand.send();
     hand.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "Cancel reaches the exact mounted detail job");
     release(); blocker.get();
@@ -102,9 +120,11 @@ void mounted(const std::filesystem::path &directory) {
     arm(); auto blocker = doc.save_async(project); await();
     hand.click(procedural_apply_tile);
     hand.click(asset_tray_save_tile);
+    hand.click(close_tab);
+    check(!state()->workspace && state()->asset_busy, "The Functions retry can finish with the tray closed");
     release(); blocker.get();
   }
-  ready(doc);
+  ready(doc); hand.mount(1);
   check(state()->error.empty() && tray().source[1] == state()->revision && tray().options.seed == 2,
         "Only the accepted detail worker rebases the staged tray onto the result");
   const auto result = archive(doc.copy_volume());
@@ -120,11 +140,16 @@ void mounted(const std::filesystem::path &directory) {
         tray().options.rows == 1 && tray().options.seed == 2,
         "Editable sculpt nodes reopen detail with the current source settings");
   hand.click(tool_slot(2));
-  hand.frame.hands[0].tracked.valid = false; hand.send();
-  hand.frame.hands[0].tracked.valid = true; hand.send();
+  hand.point(520, 240);
+  hand.frame.hands[1].tracked.valid = false; hand.send();
+  hand.frame.hands[1].tracked.valid = true; hand.send();
   check(!state()->workspace && !state()->workspace_resume && state()->controls.parameter == VrParameter::None,
         "Losing the tray hand cancels the scoped parameter editor");
-  hand.mount(); hand.click(tab(size_t(Page::History)));
+  hand.mount(0);
+  check(state()->workspace->page == Page::Procedural && tray().options.rows == 1 && tray().options.columns == 1 &&
+        tray().options.seed == 2 && archive(doc.copy_volume()) == result,
+        "Remount preserves the prior staged settings and discards the unfinished grid change");
+  hand.click(asset_tray_back_tile); hand.click(tab(size_t(Page::History)));
   check(state()->workspace->previous_edit == Edit::ProceduralDetail, "History names the applied detail");
   check(doc.undo() && archive(doc.copy_volume()) == base &&
         doc.redo() && archive(doc.copy_volume()) == result, "History restores exact endpoints");
@@ -193,6 +218,9 @@ void mounted_layer_return(const std::filesystem::path &directory) {
     struct Release { ~Release() { release(); } } guard;
     arm(); auto blocker = doc.save_async(project); await();
     hand.click(procedural_apply_tile);
+    hand.click(close_tab); hand.mount(1);
+    check(view().owner == 1 && view().page == Page::Procedural && view().procedural.busy && staged(),
+          "The other controller recovers the pending Layers pass without losing its staged settings");
     hand.click(asset_tray_save_tile);
     cancelled_save = doc.save_async(cancelled_path);
     hand.click(asset_tray_cancel_tile);
@@ -245,10 +273,11 @@ void mounted_layer_return(const std::filesystem::path &directory) {
     check(!state()->workspace && state()->asset_busy, "The tray can close during accepted detail work");
     release(); blocker.get();
   }
-  ready(doc); hand.mount();
+  ready(doc); hand.mount(0);
   check(focused(layer.id, 1) && archive(doc.copy_volume()) == result,
         "Reopening after Apply lands on the generated layer in the same graph");
   hand.click(layer_procedural_tile);
+  check(staged(), "The returned layer graph reopens Detail with the accepted parameters");
   hand.aim(procedural_apply_tile); hand.send(0, 0, false, 1);
   doc.select_object(other); hand.send();
   check(view().page == Page::Layers && view().object_nodes.object == object && !view().object_nodes.editable &&

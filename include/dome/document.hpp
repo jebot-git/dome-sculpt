@@ -1097,6 +1097,7 @@ private:
   std::optional<size_t> mounted_shape_selection_locked() const;
   void close_spatial_workspace_locked(bool keep_import = false);
   void dismiss_spatial_workspace_locked();
+  spatial_workspace::TrayLocation capture_spatial_tray_location_locked(const spatial_workspace::View &) const;
   void restore_spatial_tray_location_locked(spatial_workspace::View &);
   void restore_spatial_graph_location_locked(spatial_workspace::NodeGraph &, const spatial_workspace::TrayLocation &) const;
   void focus_spatial_graph_node_locked(spatial_workspace::NodeKey);
@@ -1150,7 +1151,8 @@ private:
   void apply_spatial_remesh_locked();
   void finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void update_spatial_procedural_locked();
-  void apply_spatial_procedural_locked();
+  void apply_spatial_procedural_locked(ProceduralSculptOptions);
+  void finish_spatial_procedural_locked(const std::shared_ptr<AssetWork> &, bool changed);
   VrControlState remesh_control_locked(VrParameter) const;
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();

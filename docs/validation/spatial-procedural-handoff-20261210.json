@@ -1,0 +1,141 @@
+{
+  "date": "2026-12-10",
+  "baseline": "ea77043fd88060dbc9817fb3b9257a20adb9f212",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "05b947ef93c0924d57ea08aa129147afe131a8832cd4c7da7e94ff77f140ef2b",
+  "synthetic_runtime_sha256": "fbd568187dbbc6554285ed8e0ecc9bd62017435ca79ed705c45524af658db02e",
+  "native_helper_sha256": "96b6ba7321e0d61bc832fd27591acefb84178c9d7be2f645af358d00a8384bcf",
+  "arc_a770_gpu_release": {
+    "passed": 134,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 53,
+    "scope": "Selected spatial, geometry, paint, history, persistence, procedural sculpt, skin authoring, rig fit, volume binding and surface heat checks."
+  },
+  "mounted_texture_paint_fixture": {
+    "initial_run": "The mounted Layers click intermittently missed after the worker retired a release tagged with the previous input epoch.",
+    "fixture_change": "Deliver a neutral sample after the accepted asset publication before the next controller gesture.",
+    "repeat_passed": 200,
+    "native_helper_sha256": "a2ee15e568cd254d1d30cbae3814f5a8592531ea39b274abd7b6d8790b47d11b"
+  },
+  "native_uhd_770": {
+    "passed": {
+      "mounted": 26,
+      "mounted-layer": 29
+    },
+    "scope": "Both Functions and Layers entry points. Staged grid and seed across closed and open handoff, grip loss during a tentative parameter edit, stale-trigger rejection, ordered Save cancellation, exact masks and source layers, restoration of the generated layer and its actual page with the prior settings, exact Undo and Redo and rejection after active-object changes."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "mounted": 26,
+      "mounted-layer": 29,
+      "document": 35
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/procedural-document.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-sculpt.cpp"
+    ],
+    "executable_sha256": "b99c4893d5c44d9083803ac58f61d1a4ff0435f882b42e7cfd16b15def68e17d",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_detail_replays": {
+    "arc_a770": {
+      "detail-tray": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 82,
+        "acquires": 164,
+        "releases": 164,
+        "eyes": {
+          "0": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 38046
+          },
+          "1": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 27980
+          }
+        },
+        "saved_sha256": "544649f803d5167778e54888a6d18e3eee45200f4425b13f2fa73d0a952619ce"
+      },
+      "layer-detail-tray": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "releases": 142,
+        "eyes": {
+          "0": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 43643
+          },
+          "1": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 33883
+          }
+        },
+        "saved_sha256": "544649f803d5167778e54888a6d18e3eee45200f4425b13f2fa73d0a952619ce"
+      }
+    },
+    "uhd_770": {
+      "detail-tray": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 82,
+        "acquires": 164,
+        "releases": 164,
+        "eyes": {
+          "0": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 38046
+          },
+          "1": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 27980
+          }
+        },
+        "saved_sha256": "544649f803d5167778e54888a6d18e3eee45200f4425b13f2fa73d0a952619ce"
+      },
+      "layer-detail-tray": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 71,
+        "acquires": 142,
+        "releases": 142,
+        "eyes": {
+          "0": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 43643
+          },
+          "1": {
+            "button_outline_before_press": 0,
+            "button_outline_held": 26,
+            "closed_tray_pixels": 0,
+            "remounted_tray_pixels": 33883
+          }
+        },
+        "saved_sha256": "544649f803d5167778e54888a6d18e3eee45200f4425b13f2fa73d0a952619ce"
+      }
+    },
+    "scope": "Both eyes render the held Apply and the new tray after Close from Functions or grip tracking loss from Layers. The restored Layers graph supports exact Undo and Redo before Save. Both GPUs write byte-identical projects and both entry points match the native one-by-one grid oracle."
+  },
+  "physical_headset": "Pending"
+}

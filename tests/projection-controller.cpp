@@ -96,6 +96,13 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  };
  const auto press = [&](float pressure = 1) { driver.send(0, 0, false, pressure); };
  const auto click = [&](Tile box) { aim(box); press(); driver.send(); };
+ const auto finish_asset = [&](const char *message) {
+   check(doc.wait_asset(), message);
+   settled(doc);
+   // A scene rebind can retire the preceding release with the old input epoch.
+   // Observe a neutral sample on the accepted scene before the next gesture.
+   driver.send();
+ };
  mount();
  mesh(); press(); driver.send();
  check(view().paint_available && !doc.frame().state->native_pending, "An off-tray press respects the disabled paint mode");
@@ -120,23 +127,21 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
          "Nodes keeps the active texture field and the other selection member");
  }
  click(tool_slot(6));
- check(doc.wait_asset(), "The authored paint layer finishes");
- settled(doc);
+ finish_asset("The authored paint layer finishes");
  check(armed() && doc.frame().state->paint_layers.size() == 2,
        "Adding a layer keeps Tools mounted and the texture brush ready");
  const auto field_id = doc.frame().state->active_texture_set;
  const auto added = doc.frame().state->active_layer;
- click(tool_slot(7)); check(doc.wait_asset(), "Next paint layer completes"); settled(doc);
+ click(tool_slot(7)); finish_asset("Next paint layer completes");
  check(armed() && doc.frame().state->active_layer != added, "Next paint layer explicitly retargets the armed brush");
- click(tool_slot(7)); check(doc.wait_asset(), "The overlay selection completes"); settled(doc);
+ click(tool_slot(7)); finish_asset("The overlay selection completes");
  check(armed() && doc.frame().state->active_layer == added, "Cycling the overlay back renews its exact brush target");
  click(layer_brush_tile);
  check(view().page == Page::Layers && view().object_nodes.object == object && view().object_nodes.field == field_id &&
        view().object_nodes.active == added && view().object_nodes.can_brush_layer,
        "Tools opens the named layers of the exact current texture field");
  click(object_node_tile(0));
- check(doc.wait_asset(), "The named base selection finishes");
- settled(doc);
+ finish_asset("The named base selection finishes");
  check(view().object_nodes.field == field_id && view().object_nodes.active != added && !view().paint_target,
        "Choosing the underlying layer in the graph retires the previous mounted brush");
  const auto base_scene = doc.copy_scene().encode();
@@ -146,8 +151,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        "Returning directly to Tools from a different layer leaves the base protected from off-tray input");
  click(layer_brush_tile);
  click(object_node_tile(1));
- check(doc.wait_asset(), "The named overlay selection finishes");
- settled(doc);
+ finish_asset("The named overlay selection finishes");
  check(view().object_nodes.field == field_id && view().object_nodes.active == added,
        "The named overlay can be selected explicitly without switching texture fields");
  click(layer_brush_tile);
@@ -174,8 +178,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        "Materials opens directly from Tools on the armed brush's field");
  if (sets) {
    click(object_node_tile(0));
-   check(doc.wait_asset(), "The other material field selection finishes");
-   settled(doc);
+   finish_asset("The other material field selection finishes");
    check(view().object_nodes.can_brush_layer && view().object_nodes.active == 0 &&
          view().object_nodes.field == 0 && doc.frame().state->active_layer != added && !view().paint_target,
          "Switching the committed field disarms paint on the same object");
@@ -186,8 +189,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
          "A new off-tray press cannot paint on the unarmed field");
    click(tools_materials_tab);
    click(object_node_tile(1));
-   check(doc.wait_asset(), "The overlay material field selection finishes");
-   settled(doc);
+   finish_asset("The overlay material field selection finishes");
    check(!view().paint_target, "Returning to the previous field still requires arming the brush");
  }
  click(layer_brush_tile);
@@ -276,8 +278,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  click(tab(size_t(Page::Tools)));
  check(armed(), "History keeps the brush armed when the same layer remains active");
  click(tool_slot(6));
- check(doc.wait_asset(), "The additional paint layer finishes");
- settled(doc);
+ finish_asset("The additional paint layer finishes");
  const auto extra_layer = doc.frame().state->active_layer;
  const auto with_extra_layer = doc.copy_scene().encode();
  check(extra_layer != layer && armed() && with_extra_layer != painted.encode(),

@@ -502,7 +502,20 @@ struct ProceduralTray {
   double depth_mm = 0;
   bool available = false, busy = false, can_apply = false, rebase = false;
   std::weak_ptr<const AssetWork> work;
-  std::optional<size_t> applying;
+  struct ApplyPress {
+    std::array<uint64_t, 4> source;
+    uint64_t object;
+    size_t pointer;
+    ProceduralSculptOptions options;
+  };
+  std::optional<ApplyPress> applying;
+};
+struct ProceduralLocation {
+  std::array<uint64_t, 4> source;
+  Page back;
+  ProceduralSculptOptions options;
+  std::weak_ptr<const AssetWork> work;
+  std::optional<Page> result;
 };
 
 enum class FileMode { Import, Options, Export, Projects };
@@ -781,6 +794,7 @@ struct TrayLocation {
   std::optional<BakeLocation> bake;
   std::optional<SkinLocation> skin;
   std::optional<RigFitLocation> fit;
+  std::optional<ProceduralLocation> procedural;
 };
 
 struct Resume {

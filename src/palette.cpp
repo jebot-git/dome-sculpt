@@ -556,8 +556,8 @@ void SpatialPalette::raster(const EditorState &s) {
       for (size_t i = 0; i < labels.size(); ++i)
         tile(tool_slot(i), labels[i], hovered(first_slot + int(i)), !tray.available);
       tile(tool_slot(labels.size()), "Next seed", hovered(procedural_next_seed_hit), !tray.available);
-      tile(procedural_apply_tile, "Apply detail", hovered(procedural_apply_hit) || tray.applying.has_value(),
-           !tray.can_apply);
+      tile(procedural_apply_tile, "Apply detail", hovered(procedural_apply_hit), !tray.can_apply);
+      if (tray.applying && view.hover[tray.applying->pointer] == procedural_apply_hit) tile_outline(procedural_apply_tile);
       if (tray.back != Page::Layers)
         tile(procedural_layers_tile, "Sculpt layers", hovered(procedural_layers_hit));
       tile(procedural_save_tile, "Save project", hovered(procedural_save_hit));
