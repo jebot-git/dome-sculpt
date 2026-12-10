@@ -1094,6 +1094,7 @@ private:
   void cancel_mounted_topology_gesture_locked();
   void finish_topology_tray_locked(spatial_workspace::DraftContext, uint64_t previous, bool keep_functions_latches = false);
   bool spatial_weight_work_locked() const;
+  bool spatial_shape_work_locked() const;
   bool spatial_uv_work_locked() const;
   bool park_spatial_uv_work_locked();
   bool park_spatial_avatar_apply_locked();

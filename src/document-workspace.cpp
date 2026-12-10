@@ -197,6 +197,15 @@ bool Document::spatial_weight_work_locked() const {
       work->scene_edit == spatial_workspace::Edit::PaintWeights && !desktop_ && !state_.object_grabbing;
 }
 
+bool Document::spatial_shape_work_locked() const {
+  const auto &stroke = native_stroke_;
+  return stroke && stroke->mounted_shape && stroke->accepted.load() && !stroke->cancelled.load() &&
+      state_.shape_sculpt && state_.shape_sculpt_object == scene_.active().id &&
+      stroke->shape_target == state_.morph_target && stroke->source.generation == state_.generation &&
+      stroke->source.revision == state_.revision && stroke->source.object == scene_.active().id &&
+      stroke->source.edit_authority == state_.edit_authority;
+}
+
 bool Document::spatial_uv_work_locked() const {
   const auto &resume = state_.workspace_resume;
   return uv_accept_pending_ && state_.asset_busy && resume && resume->parameter == VrParameter::UvEdit &&
@@ -314,7 +323,12 @@ void Document::update_spatial_tools_locked() {
       !state_.texture_face_select && object_editable_locked(object.id);
   if (!shape.available || shape.object != object.id) shape.object.reset();
   shape.pointer = mounted_shape_pointer_locked();
-  shape.finishing = shape.pointer && native_stroke_->accepted.load();
+  const bool shape_finishing = shape.object && shape.pointer && spatial_shape_work_locked();
+  if (shape.finishing && !shape_finishing) {
+    view.hover.fill(-1);
+    state_.workspace_release = true;
+  }
+  shape.finishing = shape_finishing;
   shape.can_save = shape.finishing || (shape.object && !shape.pointer && command_enabled_locked(Command::Save));
   auto &weight_paint = view.weight_paint;
   weight_paint.available = view.draft.kind == Draft::None && weights.enabled && state_.can_paint_weights &&
@@ -2224,8 +2238,12 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto paint = view.contact_paint_pointer ? std::nullopt : view.paint_target;
     const auto weight_joint = view.weight_paint.object == location.active_object &&
         (!view.weight_paint.pointer || view.weight_paint.finishing) ? std::optional{state_.rig_joint} : std::nullopt;
-    if (sculpt || paint || weight_joint || view.tools_work)
-      location.tools = ToolsLocation{state_.edit_authority, sculpt, paint, weight_joint, view.tools_work};
+    std::optional<ShapeBrushLocation> shape;
+    const bool shape_work = spatial_shape_work_locked();
+    if (view.shape_brush.object == location.active_object && (!view.shape_brush.pointer || shape_work))
+      shape = ShapeBrushLocation{state_.morph_target, shape_work ? std::optional{native_stroke_->epoch} : std::nullopt};
+    if (sculpt || paint || weight_joint || shape || view.tools_work)
+      location.tools = ToolsLocation{state_.edit_authority, sculpt, paint, weight_joint, shape, view.tools_work};
   }
   if (view.page == Page::Projection) {
     const auto &tray = view.projection;
@@ -2402,6 +2420,9 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.paint_target = tools->paint;
     if (state_.weights.enabled && tools->weight_joint == state_.rig_joint)
       view.weight_paint.object = location->active_object;
+    if (const auto &shape = tools->shape; shape && state_.shape_sculpt && shape->key == state_.morph_target &&
+        (!native_stroke_ || (spatial_shape_work_locked() && shape->stroke_epoch == native_stroke_->epoch)))
+      view.shape_brush.object = location->active_object;
     if (const auto &work = tools->work; work && state_.asset_busy &&
         work->source == spatial_workspace_source_locked() && work->work.lock() == asset_work_.load())
       view.tools_work = work;
@@ -2815,7 +2836,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
-         (view->page == Page::Tools && view->tools_work && owns_source_work(*view->tools_work)) ||
+         (view->page == Page::Tools &&
+          ((view->tools_work && owns_source_work(*view->tools_work)) || spatial_shape_work_locked())) ||
          (view->page == Page::Remesh && owns_source_work(view->remesh)) ||
          (view->page == Page::Bake && owns_bake(view->bake)) ||
          (view->page == Page::Skin && owns_skin(view->skin)) ||
@@ -2943,6 +2965,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_tools_work = location && location->tools && location->tools->work &&
         location->draft == draft && location->active_object == scene_.active().id &&
         owns_source_work(*location->tools->work);
+    const bool reopen_shape_work = location && location->draft == draft && location->page == Page::Tools &&
+        location->generation == state_.generation && location->active_object == scene_.active().id &&
+        location->content == content_ && location->tools && location->tools->authority == state_.edit_authority &&
+        location->tools->shape && location->tools->shape->key == state_.morph_target &&
+        spatial_shape_work_locked() && location->tools->shape->stroke_epoch == native_stroke_->epoch;
     const bool reopen_expression_apply = location && location->expression_apply && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->expression_apply);
     const bool reopen_avatar_apply = location && location->avatar && location->avatar->apply && location->draft == draft &&
@@ -2954,7 +2981,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
-        !reopen_object_edit && !reopen_tools_work && !reopen_expression_apply && !reopen_avatar_apply && !reopen_texture_sets &&
+        !reopen_object_edit && !reopen_tools_work && !reopen_shape_work && !reopen_expression_apply &&
+        !reopen_avatar_apply && !reopen_texture_sets &&
         !reopen_import && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
@@ -3267,7 +3295,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const auto pointer = *mounted_native;
     const auto &controller = frame.hands[pointer];
     if (native_stroke_->accepted.load()) {
-      if (action == (mounted_shape ? shape_brush_save_hit : contact_paint_save_hit)) file_locked(false);
+      if (mounted_shape && action == shape_brush_cancel_hit) cancel_native_locked();
+      else if (action == (mounted_shape ? shape_brush_save_hit : contact_paint_save_hit)) file_locked(false);
     } else if ((mounted_shape ? !shape_tools || native_stroke_->shape_target != state_.morph_target : !paint_tools) ||
                scene_gesture_cancelled(pointer)) {
       cancel_native_locked();

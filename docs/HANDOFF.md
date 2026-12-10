@@ -25,6 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Shape-key Tools keeps the released stroke on the same named key when the
+tray closes or the holding controller loses tracking. The other hand can
+remount and choose **Cancel work** or **Save when ready**. Cancel rejects
+the dependent Save and restores the accepted preview and History. Work
+can finish while Tools is closed, and remount restores the armed brush on
+the same key. Changing keys while closed disarms it. The Arc A770 and UHD
+770 exercised this handoff in synthetic stereo and reopened byte-identical
+projects. All 89 native shape checks passed in ten consecutive Release runs
+and under scoped host sanitizers, alongside 150 weight, paint-layer and
+sculpt-mask checks. The Arc A770 oneAPI Release passed all 177 selected
+checks, including 65 hardware-rendered synthetic OpenXR cases. Live headset
+acceptance remains pending.
+[Shape stroke handoff evidence](validation/spatial-shape-stroke-handoff-20261210.json)
+
 Weight Tools keeps the original joint and accepted stroke available across
 Close, Escape and focused grip loss. The other hand can recover **Cancel work**
 and **Save when ready**. Remounting after the stroke completes restores the

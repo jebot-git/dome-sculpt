@@ -1670,6 +1670,33 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
  check(tools().shape_brush.available && !tools().shape_brush.object,
        "Reopening Tools requires a deliberate choice before sculpting with the tray");
  click(paint_with_tray_tile); tip();
+ const auto rejected_path = directory / "cancelled-shape-stroke.dsculpt";
+ std::future<void> rejected_save;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
+   squeeze(1); input.send(); squeeze(0); hold.wait_for_worker();
+   auto &lost = input.f.hands[0].tracked;
+   lost.valid = lost.aimValid = false; lost.trigger = 1; input.send();
+   check(!doc.frame().state->workspace, "Losing the tray hand parks an accepted shape stroke");
+   input.mount(1);
+   check(tools().owner == 1 && tools().shape_brush.finishing && tools().shape_brush.can_save &&
+         tools().tool_context == "Shape sculpt / Key 8",
+         "The remaining hand recovers pending Tools on the exact shape key");
+   input.aim_tray(0, weight_tray_cancel_tile);
+   lost.valid = lost.aimValid = true; input.send();
+   lost.trigger = 0; input.send();
+   check(tools().shape_brush.finishing, "A returning controller must release before cancelling the accepted stroke");
+   input.aim_tray(0, paint_tray_save_tile); input.click(0);
+   rejected_save = doc.save_async(rejected_path);
+   input.aim_tray(0, weight_tray_cancel_tile); input.click(0);
+   check(!tools().shape_brush.finishing, "Cancel work retires the recovered stroke");
+ }
+ check(doc.wait_native_stroke() && rejects([&] { rejected_save.get(); }) &&
+       !std::filesystem::exists(rejected_path) && Scene::load(project).encode() == weighted.encode() &&
+       doc.copy_scene().encode() == weighted.encode() && doc.frame().surface == original_preview &&
+       tools().undo == depth && tools().shape_brush.object == body,
+       "Cancelling a recovered stroke preserves the exact scene, preview, History and previous Save");
+ input.mount(0); tip();
  {
    HoldAuthoringWorker hold(AuthoringWork::ShapeKey);
    squeeze(1); input.send(); squeeze(0); hold.wait_for_worker();
@@ -1681,13 +1708,21 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    input.f.hands[0].undo = true; input.send();
    check(tools().shape_brush.finishing && tools().undo == depth,
          "Undo leaves an already released shape stroke and its ordered Save available");
+   input.f.hands[0].undo = false; input.send();
+   doc.cancel_spatial_menu();
+   check(!doc.frame().state->workspace, "Escape parks accepted shape work");
+   input.mount(0);
+   check(tools().owner == 0 && tools().shape_brush.finishing && tools().tool_context == "Shape sculpt / Key 8",
+         "Remounting after Escape retains the same key and accepted stroke");
    click(paint_tray_save_tile);
    check(Scene::load(project).encode() == weighted.encode(), "The queued Save leaves the adopted file intact during the stroke");
+   click(close_tab);
+   check(!doc.frame().state->workspace, "Close leaves the queued shape stroke and Save running");
  }
  check(doc.wait_native_stroke(), "The tracked shape stroke reaches its accepted endpoint");
  ready();
- input.send();
- input.f.hands[0].undo = false; input.send();
+ check(!doc.frame().state->workspace, "The accepted shape stroke can finish with the tray closed");
+ input.mount(0);
  const auto sculpted = doc.copy_scene();
  const auto &old_keys = weighted.active().deformation->morphs->targets;
  const auto &new_keys = sculpted.active().deformation->morphs->targets;
@@ -1700,11 +1735,16 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
        "The tracked stroke alters the selected key and preserves paint, saved weight and its neighbor");
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
- check(tools().page == Page::Tools && !tools().shape_brush.finishing && tools().undo == depth + 1 &&
+ check(tools().page == Page::Tools && !tools().shape_brush.finishing && tools().shape_brush.object == body &&
+       tools().tool_context == "Shape sculpt / Key 8" && tools().undo == depth + 1 &&
        Scene::load(project).encode() == sculpted.encode(), "The mounted Save writes the exact accepted key in one scene edit");
  check(doc.undo() && tools().shape_brush.object == body && doc.copy_scene().encode() == weighted.encode() &&
        doc.redo() && tools().shape_brush.object == body && doc.copy_scene().encode() == sculpted.encode(),
        "Undo and Redo keep mounted sculpting armed on the same shape key");
+ click(close_tab); doc.select_shape_target(0); input.mount(0);
+ check(tools().page == Page::Tools && !tools().shape_brush.object && doc.frame().state->morph_target == 0,
+       "Changing the shape key while the tray is closed disarms its parked brush");
+ click(paint_with_tray_tile);
  doc.select_shape_target(0);
  check(tools().shape_brush.object == body, "An explicit key selection keeps the mounted brush available");
  click(tab(size_t(Page::History))); click(history_node(0)); click(tab(size_t(Page::Tools)));

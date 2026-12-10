@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+A released shape-key stroke keeps the original key and the **Cancel work**
+and **Save when ready** controls across Close, Escape and focused grip
+tracking loss. Cancel restores the accepted preview and rejects the queued
+Save. A stroke can finish while the tray is closed, with Tools returning to
+the same armed key on remount. A held stroke cancels on tracking loss.
+Changing the active key while Tools is closed disarms the parked brush.
+[Shape stroke handoff evidence](validation/spatial-shape-stroke-handoff-20261210.json)
+
 A released weight stroke in mounted Tools keeps the original joint and its
 Cancel work and Save when ready controls after Close, Escape or focused grip
 tracking loss. Either controller can recover the same worker. If the stroke

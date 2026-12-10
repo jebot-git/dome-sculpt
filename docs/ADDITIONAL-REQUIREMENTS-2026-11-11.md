@@ -236,9 +236,15 @@ From a joint branch, open **History**, close and remount it, then use
 be in view. Repeat with Layers, Materials, and Shape keys. Restore an
 archived branch and use Nodes to inspect the restored object.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,
-save and return to its card. Duplicate a key, arm its brush and Undo with
-Tools mounted. Check that the restored key is named and must be armed before
-sculpting. With weight painting armed, restore an archived branch and check
+and release. While the stroke is finishing, interrupt the holding
+controller's tracking or close Tools and mount it on the other hand.
+Check the original key, **Cancel work**, and **Save when ready**. Cancel
+after queueing Save and verify the prior project and History. Retry, queue
+Save and close Tools while finishing. Remount to check the same armed key,
+then reopen the saved project and return to its card. Duplicate a key, arm
+its brush and Undo with Tools mounted. Check the name of the restored key,
+then verify that sculpting requires arming the brush again. With weight
+painting armed, restore an archived branch and check
 that the brush needs to be armed again even if the same joint is selected.
 Open **Expressions** from a source VRM 1.0 avatar and set a weight. Hold
 **Apply pose** and release away to check that the preview stays open.

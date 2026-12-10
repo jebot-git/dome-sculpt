@@ -41,6 +41,7 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
   notice.discover_recovery=job.discover_recovery;notice.cut_session=job.cut_session;notice.retopo_session=job.retopo_session;
   notice.cancelled=(job.export_work&&job.export_work->cancelled())||(job.work&&job.work->cancelled.load())||
       (job.asset_capture&&job.asset_capture->cancelled.load())||
+      (job.native_capture&&job.native_capture->cancelled.load())||
       (job.polygon_capture&&job.polygon_capture->work->cancelled.load());
   notice.held_weight=job.work&&job.work->held_weight;notice.export_job=bool(job.export_work);
   retire_export_locked(job.export_work);
@@ -86,7 +87,9 @@ void Document::native_worker_error_locked(const std::shared_ptr<NativeStroke>&se
   // The detached draft never replaces authority on failure. Preserve the exact
   // exception without allocating strings, and never cancel a newer gesture.
   if(native_stroke_==session){
-    native_stroke_.reset();desktop_=false;session->cancelled=true;++native_epoch_;
+    native_stroke_.reset();desktop_=false;++native_epoch_;
+    // Keep an explicit cancellation distinguishable from a failed stroke
+    // when an ordered Save reports the result.
     // begin_native_locked cancelled SpatialInput before publication, so there
     // is no synchronous edit callback left to run during failure cleanup.
     input_.cancel();state_.native_samples=0;

@@ -147,7 +147,8 @@ void Document::end_native_locked(bool accept){
   if(!native_stroke_)return;
   if(!accept){cancel_native_locked();return;}
   {std::lock_guard queue(native_mutex_);native_stroke_->accepting=false;native_stroke_->accepted=true;}
-  state_.message="Finishing desktop stroke...";native_changed_.notify_all();
+  state_.message=native_stroke_->mounted_shape ? "Finishing shape key stroke..." : "Finishing desktop stroke...";
+  native_changed_.notify_all();
 }
 void Document::cancel_native_locked(){
   if(!native_stroke_)return;
@@ -155,7 +156,9 @@ void Document::cancel_native_locked(){
   {std::lock_guard queue(native_mutex_);old->cancelled=true;++native_epoch_;}
   desktop_=false;input_.cancel();
   if(old->source.generation==state_.generation&&old->source.revision==state_.revision){std::lock_guard mesh(mesh_mutex_);mesh_.store(old->original_preview);mesh_changed_.notify_all();}
-  state_.native_samples=0;state_.error.clear();state_.message="Desktop stroke cancelled";native_changed_.notify_all();
+  state_.native_samples=0;state_.error.clear();
+  state_.message=old->mounted_shape ? "Shape key stroke cancelled" : "Desktop stroke cancelled";
+  native_changed_.notify_all();
 }
 void Document::end_native_stroke(bool accept){std::lock_guard lock(model_mutex_);end_native_locked(accept);publish_locked();}
 bool Document::wait_native_stroke(std::chrono::milliseconds timeout)const{
@@ -449,6 +452,15 @@ void Document::native_loop(){
           bind_locked();
         }else{
           std::lock_guard mesh(mesh_mutex_);mesh_.store(session->original_preview);mesh_changed_.notify_all();
+        }
+        auto &location = state_.workspace_location;
+        if (session->mounted_shape && location && location->page == spatial_workspace::Page::Tools &&
+            location->generation == session->source.generation && location->active_object == session->source.object &&
+            location->tools && location->tools->authority == session->source.edit_authority &&
+            location->tools->shape && location->tools->shape->key == session->shape_target &&
+            location->tools->shape->stroke_epoch == session->epoch) {
+          location->content = content_;
+          location->tools->shape->stroke_epoch.reset();
         }
         if(session->menu_after.load()&&session->spatial_owner&&state_.hands[session->spatial_owner-1].tracked.valid)
           input_.retain_page(session->menu_page,session->spatial_owner,session->menu_page==24?11:0);

@@ -1,0 +1,109 @@
+{
+  "date": "2026-12-10",
+  "baseline": "00481dea2b4b3c62714fa1790875bd6b52fa04d6",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "372251e671617245ab332babc8126d1ea564ceb46dc97f86e44a3f155d020b36",
+  "synthetic_runtime_sha256": "606260dcd3e74e00c23bdd6ac4075624939c3170b6c2454694c120d50a3e41c9",
+  "native_helper_sha256": "8e4fd0ffb61ea04a33b569d14b7e87f2336be3dc63315861a2040a2ff1a966ef",
+  "arc_a770_gpu_release": {
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-shape-nodes",
+      "spatial-shape-nodes-openxr",
+      "spatial-shape-weight-openxr",
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr",
+      "native-stroke-allocation",
+      "native-worker-publication",
+      "native-worker-generation",
+      "transaction-native-save-queue"
+    ]
+  },
+  "native_uhd_770": {
+    "shape_nodes_checks": 89,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Track the same gated shape-key stroke after grip loss or Escape, exercise ordered Save and Cancel, complete while closed, handle a live handoff, reject a held trigger, and disarm the brush after a key change. Verify exact Undo, Redo, History key identity and unchanged texture paint."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "shape": 89,
+      "weight": 92,
+      "paint": 21,
+      "mask": 37
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-native.cpp",
+      "src/document-workspace.cpp",
+      "src/document-worker-errors.cpp"
+    ],
+    "executable_sha256": "e1c24378eb9484519bbe7c4c3c792ca458c7c315d03f7097dfefb6a81917105e",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_shape_stroke_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 110,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            208.2523949889462,
+            -116.66153611316051,
+            182.53824590618927
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            139.33369371661155,
+            -184.96979063318832,
+            113.59551264240066
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa",
+      "reopened_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 110,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            208.2523949889462,
+            -116.66153611316051,
+            182.53824590618927
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            139.33369371661155,
+            -184.96979063318832,
+            113.59551264240066
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa",
+      "reopened_sha256": "11a51b58d969178e3c05385b6e5fbbd16ce74c90115304406ed20c1677dbd9aa"
+    },
+    "scope": "Sculpt Key 8 from Shape keys, release the stroke, interrupt the original holder, remount Tools on the other hand, Save and transfer back. The two eyes see the tray move. The replay duplicates the edited key and uses History to undo and redo. Cold Open preserves the final edited scene byte for byte."
+  },
+  "physical_headset": "Pending"
+}

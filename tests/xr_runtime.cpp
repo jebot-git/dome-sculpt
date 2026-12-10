@@ -366,11 +366,13 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (avatar_tray_fixture() && step == 39) ||
       (sculpt_tools_fixture() && step == 52) ||
       (paint_layer_handoff_fixture() && step == 20) ||
+      (shape_nodes_fixture() && step == 39) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (sculpt_tools_fixture() && step == 66) ||
+      (shape_nodes_fixture() && step == 45) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 60) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
@@ -395,6 +397,7 @@ bool workspace_right_pointer() {
       (avatar_tray_fixture() && frame >= 39) ||
       (sculpt_tools_fixture() && frame >= 52 && frame < 66) ||
       (paint_layer_handoff_fixture() && frame >= 20) ||
+      (shape_nodes_fixture() && frame >= 39 && frame < 45) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
@@ -1088,7 +1091,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: case 23: return {{.50f, .498f}}; // Key 8
     case 26: return {{.50f, .753f}};  // Sculpt key
     case 43: return {{.82f, .926f}};  // Save the released stroke from mounted Tools
-    case 46: return {{.125f, .075f}}; // Return to the same Shape keys page
+    case 47: return {{.125f, .075f}}; // Return to the same Shape keys page after the transfer
     case 50: return {{.50f, .753f}};  // Finish sculpting
     case 54: return {{.50f, .836f}};  // Duplicate the sculpted key
     case 62: return {{.692f, .22f}};  // History
@@ -2077,7 +2080,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 38 || frame == 46 || frame == 58 || frame == 65 || frame == 73
       : shape_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 ||
-        frame == 29 || frame == 32 || frame == 38 || frame == 47 || frame == 51 ||
+        frame == 29 || frame == 32 || frame == 38 || frame == 41 || frame == 48 || frame == 51 ||
         frame == 57 || frame == 64 || frame == 66 || frame == 69 || frame == 74 ||
         frame == 92 || frame == 97 || frame == 108 || frame == 117
       : shape_weight_fixture()
@@ -2227,6 +2230,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
         (sculpt_tools_fixture() && (frame == 45 || frame == 55 || frame == 68)) ||
         (paint_layer_handoff_fixture() && (frame == 11 || frame == 23)) ||
+        (shape_nodes_fixture() && (frame == 29 || frame == 41 || frame == 51)) ||
         (joint_nodes_fixture() && !joint_pose_apply_fixture() && (frame == 38 || frame == 54 || frame == 62)) ||
         (files_import_handoff_fixture() && (frame == 32 || frame == 47))) {
       int64_t column_sum = 0;
@@ -2360,7 +2364,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       image["body_card_accent"] = accent > 60;
     }
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
-        (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||
+        (shape_nodes_fixture() && (frame == 24 || frame == 48)) ||
         (joint_nodes_fixture() && (frame == 24 || frame == 54 || frame == 66 || frame == 122)) ||
         (polygon_tools_fixture() && (frame == 13 || frame == 51)) ||
         (uv_tools_fixture() && (frame == 13 || frame == 18 || frame == 41))) {
@@ -2430,7 +2434,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (readonly_nodes_fixture() && (frame == 29 || frame == 38 || frame == 47 || frame == 52 || frame == 64)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
-                                   frame == 47 || frame == 57 || frame == 66 || frame == 69 || frame == 108 || frame == 117)) ||
+                                   frame == 48 || frame == 57 || frame == 66 || frame == 69 || frame == 108 || frame == 117)) ||
         (shape_weight_fixture() && (frame == 34 || frame == 47 || frame == 57)) ||
         (expression_tray_fixture() && (frame == 45 || frame == 55 || frame == 90)) ||
         (joint_nodes_fixture() && (frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
@@ -3812,6 +3816,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["weight_tray_holder_lost"] = true;
     }
+    if (shape_nodes_fixture() && s->action && right(s->hand) && frame >= 36 && frame <= 40) {
+      p->locationFlags = 0;
+      report["shape_tray_holder_lost"] = true;
+    }
     if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
@@ -3857,7 +3865,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
           ((add_sculpt_fixture() || node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
             expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture() ||
-            joint_nodes_fixture()) &&
+            joint_nodes_fixture() || shape_nodes_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

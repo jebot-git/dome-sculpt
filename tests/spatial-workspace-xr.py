@@ -595,6 +595,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert len(a) == 9 and len(b) == 10 and a[:7] == b[:7] and a[8:] == b[8:9]
         assert a[7]['name'] == b[7]['name'] == 'Key 8' and b[7]['delta'][0][2] > a[7]['delta'][0][2] + .001
         assert b[9]['delta'] == b[7]['delta'], 'Redo must restore the duplicate of the edited key'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report),
+                                'DOME_XR_FIXTURE_ORDERED_PROJECT': str(destination)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact edited shape keys'
     elif layer_nodes or layer_opacity:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -803,7 +813,7 @@ if joint_nodes:
     if not joint_pose_apply:
         assert state['weight_tray_holder_lost'] and state['weight_tray_remounted']
 if shape_nodes:
-    assert state['shape_brush_tray_save_ready']
+    assert state['shape_brush_tray_save_ready'] and state['shape_tray_holder_lost']
 if uv_handoff or uv_remount:
     assert state['uv_original_controller_lost'] and state['uv_handoff_ready']
 if uv_remount:
@@ -878,7 +888,7 @@ samples = {
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101, 106),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
-    'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
+    'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 41, 48, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
     'shape-weight': (6, 13, 18, 20, 26, 34, 39, 47, 57, 62, 66, 71, 75),
     'joint-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 41, 54, 66, 74, 85, 88, 95, 104, 122, 128),
     'material-nodes': (6, 13, 18, 20, 24, 29, 33, 37, 40, 50, 53),
@@ -1107,11 +1117,14 @@ for eye in ('0', '1'):
         assert initial == cancelled == undone and positive == committed == redone, (eye, body)
         assert initial['mask'] != negative['mask'] != positive['mask'] != initial['mask'], (eye, body)
     elif shape_nodes:
-        frames_to_compare = (6, 13, 18, 20, 24, 47, 51, 57, 64, 66, 74)
+        frames_to_compare = (6, 13, 18, 20, 24, 48, 51, 57, 64, 66, 74)
         images = state['workspace_images']
-        assert all(images[f][eye]['backing_pixels'] > 5000 for f in ('29', '32', '38')), (
-            'The Tools tray stays mounted before, during and after the stroke')
-        before_sculpt, returned = (images[f][eye]['node_cards_backing_pixels'] for f in ('24', '47'))
+        assert all(images[f][eye]['backing_pixels'] > 5000 for f in ('29', '32', '41')), (
+            'The Tools tray is visible during the stroke and after remount')
+        assert images['38'][eye]['backing_pixels'] == 0, ('Tracking loss hides Tools', eye)
+        assert images['29'][eye]['tray_center_offset'] > 65 and images['41'][eye]['tray_center_offset'] < -65
+        assert images['51'][eye]['tray_center_offset'] > 65
+        before_sculpt, returned = (images[f][eye]['node_cards_backing_pixels'] for f in ('24', '48'))
         assert abs(before_sculpt - returned) < 128, (eye, before_sculpt, returned)
         assert images['64'][eye]['backing_pixels'] == images['69'][eye]['backing_pixels'] != images['66'][eye]['backing_pixels']
         before_heading, after_heading = (images[f][eye] for f in ('108', '117'))

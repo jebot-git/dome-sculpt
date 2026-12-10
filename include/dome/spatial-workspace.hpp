@@ -319,11 +319,16 @@ struct ToolsWork {
   std::array<uint64_t, 4> source;
   std::weak_ptr<const AssetWork> work;
 };
+struct ShapeBrushLocation {
+  size_t key;
+  std::optional<uint64_t> stroke_epoch;
+};
 struct ToolsLocation {
   uint64_t authority;
   std::optional<SculptBrushTarget> sculpt;
   std::optional<PaintBrushTarget> paint;
   std::optional<uint32_t> weight_joint;
+  std::optional<ShapeBrushLocation> shape;
   std::optional<ToolsWork> work;
 };
 struct ProjectionTray {
@@ -1014,7 +1019,8 @@ inline constexpr int close_hit = int(tabs.size()), projection_tab_hit = close_hi
                      shape_brush_toggle_hit = weight_tray_cancel_hit + 1,
                      shape_brush_graph_hit = shape_brush_toggle_hit + 1,
                      shape_brush_save_hit = shape_brush_graph_hit + 1,
-                     tools_layers_hit = shape_brush_save_hit + 1,
+                     shape_brush_cancel_hit = shape_brush_save_hit + 1,
+                     tools_layers_hit = shape_brush_cancel_hit + 1,
                      layer_brush_hit = tools_layers_hit + 1,
                      sculpt_tray_save_hit = layer_brush_hit + 1,
                      tools_cancel_work_hit = sculpt_tray_save_hit + 1,
@@ -1477,6 +1483,7 @@ inline int hit(const View &view, float u, float v) {
     }
     const auto &shape = view.shape_brush;
     if (shape.can_save && paint_tray_save_tile.contains(u, v)) return shape_brush_save_hit;
+    if (shape.finishing && weight_tray_cancel_tile.contains(u, v)) return shape_brush_cancel_hit;
     if (shape.pointer) return -1;
     if (shape.available && paint_with_tray_tile.contains(u, v)) return shape_brush_toggle_hit;
     if (shape.available && joints_tab.contains(u, v)) return shape_brush_graph_hit;

@@ -371,7 +371,7 @@ void SpatialPalette::raster(const EditorState &s) {
              (view.page == Page::Remesh && i == size_t(view.remesh.back)) ||
              (view.page == Page::Procedural && i == size_t(view.procedural.back == Page::Layers ? Page::Nodes : Page::Functions)) ||
              ((object_nodes_page(view.page) || view.page == Page::AddSculpt) && i == size_t(Page::Nodes)),
-             view.graph.drag.has_value() || !tab_enabled(view, Page(i)));
+             view.graph.drag.has_value() || (shape_tools && view.shape_brush.pointer) || !tab_enabled(view, Page(i)));
     }
     if (view.functions_work) {
       const bool applying_uvs = s.uv && s.uv->committing;
@@ -455,7 +455,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = view.tool_controls[i];
         tile(tool_slot(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
-      text(320*unit_, 197*unit_, view.contact_paint_finishing || view.shape_brush.finishing
+      text(320*unit_, 197*unit_, view.contact_paint_finishing
           ? "Finishing stroke…" : view.tool_context, fg, 600*unit_);
       for (size_t i = 0; i < view.brush_slider_count; ++i) {
         const auto &slider = view.brush_sliders[i];
@@ -492,6 +492,8 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &shape = view.shape_brush;
         tile(paint_with_tray_tile, "Sculpt with tray", shape.object.has_value() || hovered(shape_brush_toggle_hit),
              shape.pointer.has_value());
+        if (shape.finishing)
+          tile(weight_tray_cancel_tile, "Cancel work", hovered(shape_brush_cancel_hit));
         if (shape.object && (!shape.pointer || shape.finishing))
           tile(paint_tray_save_tile, shape.finishing ? "Save when ready" : "Save",
                hovered(shape_brush_save_hit), !shape.can_save);
