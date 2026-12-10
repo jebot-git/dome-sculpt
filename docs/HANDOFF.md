@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+When a tray holder loses grip tracking, the other hand can recover the
+browsing position or the same Polygon, Retopo, Plane Cut or Remesh Apply
+controls while the headset stays focused. A held trigger on the lost hand
+leaves the tracked hand free to remount. The returning hand must release
+before it can act. Focus loss and reference-space changes still reset the
+tray location. The current Arc A770 Release passed all 118 selected checks,
+including 51 hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew
+the recovered Functions tray in both eyes and saved the accepted shell.
+Physical stereo, tracking, reach and text readability on both controllers
+remain to be verified.
+[Controller tracking recovery evidence](validation/spatial-tray-tracking-recovery-20261210.json)
+
 Plane Cut History now shows named checkpoints for the initial plane, tracked
 placement, cap changes and confirmed parameter edits. Release on a card to
 preview that plane directly. The same draft page can reopen on either hand.
@@ -32,10 +44,9 @@ Releasing away, losing tracking or changing the draft during the press
 preserves the current settings. Apply records the accepted cut in document
 History as one edit. Arc A770 and UHD 770 show matching checkpoint
 highlights in both eyes and preserve the previously accepted cut after
-normalizing the fixture group name. The current Arc A770 Release passed all
-118 selected checks, including 51 hardware-rendered synthetic OpenXR cases.
-Physical stereo, tracking, reach and text readability on both controllers
-remain to be verified.
+normalizing the fixture group name. The Plane Cut History checkpoint passed
+118 selected Arc A770 checks, including 51 hardware-rendered synthetic
+OpenXR cases.
 [Plane Cut draft History evidence](validation/spatial-cut-history-20261210.json)
 
 After **Apply cut**, either controller can reopen the same draft's progress

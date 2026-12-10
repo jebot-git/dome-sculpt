@@ -1,0 +1,176 @@
+{
+  "date": "2026-12-10",
+  "baseline": "f11a07196313cf201a994550ab5f5e95fcfd74fb",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "ef678cb3a3d660079131f12701b669821e39fa261c0d9eb2a7be4f606160e6ff",
+  "synthetic_runtime_sha256": "768ce8bffa2e0de9e8ab807d2c2748147e2bae67a9e58e062f5754b8e42c91fc",
+  "native_helpers_sha256": {
+    "dome-sculpt-object-selection-test": "0a815314f88331279cf0c9cbf6cf981893f9c05151b077dc78996dc4c6c019dc",
+    "dome-sculpt-cut-color-document-test": "6727cb880dddde2bf8eeec47b552af73a090801fc4d4e9310f4edb4db24174d5",
+    "dome-sculpt-spatial-remesh-tray-test": "aaef2d3e5dab68452eec83fc4c3556d7857933746f89b3a1862d1fc967ef64ed"
+  },
+  "arc_a770_gpu_release": {
+    "passed": 118,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap, topology, UV interoperability and colored cut authoring and cancellation checks. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": {
+      "mounted": 53,
+      "mounted-nodes": 59,
+      "remesh": 36,
+      "topology": 215,
+      "location": 26
+    },
+    "coverage": "Interrupt grip tracking of the current tray holder during gated Polygon, Retopo, Plane Cut and Remesh Apply. Recover the exact live job with the other hand while the old hand still reports a held trigger, and reject that trigger at reacquisition. Verify Cancel, ordered Save and the published scene. Recover document History without treating stale Undo as a press. Check existing session focus and reference-space resets.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan",
+        "LSan"
+      ],
+      "instrumented_sources": [
+        "src/document-workspace.cpp",
+        "src/document.cpp",
+        "tests/object-selection.cpp",
+        "tests/cut-color-document.cpp",
+        "tests/spatial-remesh-tray.cpp"
+      ],
+      "checks_passed": {
+        "mounted": 53,
+        "mounted-nodes": 59,
+        "remesh": 36,
+        "topology": 215,
+        "location": 26
+      },
+      "executables_sha256": {
+        "dome-sculpt-object-selection-test": "fb78cac10681473b71503b97040d567102706633f770c830ce493c135d2ecfc8",
+        "dome-sculpt-cut-color-document-test": "bf1b71dba356cc5f89f2de98d90bab7db856fa3dcc2d10c6de8acc2ef8670a48",
+        "dome-sculpt-spatial-remesh-tray-test": "f2656ce8465366bcf79724a1f7aec997a34842947c45a906a1e7072a2d3cc283"
+      },
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "coverage": "The Functions replay interrupts grip and aim tracking on the right tray holder after Apply. The left controller remounts while the right trigger stays held. The returning right hand aims its held trigger over Close, then releases and saves from Functions. Both eyes see the closure and remount. The Nodes replay verifies the accepted cut through document Undo and Redo.",
+    "comparison": "Each saved project was loaded by the native inspection helper. The full scene inspection and closed bounds match across devices after normalizing the fixture process ID in its imported root group name. The normalized inspection also matches the previous Plane Cut History checkpoint.",
+    "cut-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 81,
+        "balanced_image_cycles": 162,
+        "saved_project_sha256": "9f46854982766d97302db4d09b9bcfa75ba16b8d1fb0bddcc467cf6f096732ed",
+        "history_accent_pixels_by_eye_and_card": {
+          "placed": [
+            [
+              0,
+              154
+            ],
+            [
+              0,
+              154
+            ]
+          ],
+          "initial": [
+            [
+              154,
+              0
+            ],
+            [
+              154,
+              0
+            ]
+          ],
+          "restored_placement": [
+            [
+              0,
+              154
+            ],
+            [
+              0,
+              154
+            ]
+          ]
+        },
+        "before_and_after_recovery_backing_pixels_by_eye": {
+          "lost": [
+            0,
+            0
+          ],
+          "remounted": [
+            25879,
+            17382
+          ]
+        }
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 81,
+        "balanced_image_cycles": 162,
+        "saved_project_sha256": "782fd187f971da58ffc0ebcbceb5f31da35d35a335d58dd260334fa1c9447576",
+        "history_accent_pixels_by_eye_and_card": {
+          "placed": [
+            [
+              0,
+              154
+            ],
+            [
+              0,
+              154
+            ]
+          ],
+          "initial": [
+            [
+              154,
+              0
+            ],
+            [
+              154,
+              0
+            ]
+          ],
+          "restored_placement": [
+            [
+              0,
+              154
+            ],
+            [
+              0,
+              154
+            ]
+          ]
+        },
+        "before_and_after_recovery_backing_pixels_by_eye": {
+          "lost": [
+            0,
+            0
+          ],
+          "remounted": [
+            25879,
+            17382
+          ]
+        }
+      },
+      "normalized_inspection_sha256": "257fb404c6ffa4a2016fe442383218e454add65ca7abbab5cbc494ab4b2f4f69"
+    },
+    "node-cut-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 76,
+        "balanced_image_cycles": 152,
+        "saved_project_sha256": "542086a0c8b3a693da60ff92e1c4c246a26cee3d45da1b5590e78520986ae91b"
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 77,
+        "balanced_image_cycles": 154,
+        "saved_project_sha256": "d6322633627bc66616823304781f4d184b18d3599b346f37ea79f698c61079e5"
+      },
+      "normalized_inspection_sha256": "257fb404c6ffa4a2016fe442383218e454add65ca7abbab5cbc494ab4b2f4f69"
+    }
+  },
+  "remaining_validation": "Physical stereo and controller tracking, reach, text readability and task completion on both hands."
+}

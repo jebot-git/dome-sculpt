@@ -255,17 +255,19 @@ void mounted_cut(const std::filesystem::path &directory, bool from_nodes) {
     input.click(apply);
     check(state()->workspace->cut_committing && state()->can_cancel_asset && state()->can_save_after_asset,
           "The tracked tray stays mounted with Cancel and ordered Save during background Apply");
-    input.click(close_tab);
-    check(!state()->workspace && state()->asset_busy, "Closing leaves the accepted cut running");
+    auto &old = input.frame.hands[0].tracked;
+    old.valid = old.aimValid = false; old.trigger = 1; input.send();
+    check(!state()->workspace && state()->asset_busy, "Losing the tray holder leaves the accepted cut running");
     input.mount(1);
     check(view().owner == 1 && view().page == Page::Functions && view().draft == accepted_draft &&
           view().topology_return_to_nodes == from_nodes && view().cut_committing &&
           state()->can_cancel_asset && state()->can_save_after_asset,
           "The other hand reopens progress and ordered Save for the same cut draft");
-    auto &old = input.frame.hands[0].tracked;
-    old.valid = old.aimValid = false; input.send();
-    check(view().owner == 1 && view().cut_committing, "Tracking loss on the previous hand keeps the mounted cut active");
-    old.valid = old.aimValid = true; input.send();
+    old.valid = old.aimValid = true;
+    input.aim(asset_tray_cancel_tile);
+    check(view().owner == 1 && view().cut_committing && !doc.asset_status().cancelling,
+          "A trigger still held when the original hand returns cannot cancel the recovered job");
+    input.trigger(0);
     input.click(asset_tray_save_tile);
     cancelled_save = doc.save_async(cancelled_path);
     input.click(asset_tray_cancel_tile);

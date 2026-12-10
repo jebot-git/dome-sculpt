@@ -2005,8 +2005,17 @@ void Document::process_locked(const SpatialFrame &incoming) {
   // simultaneous buttons; holding one cannot undo a different namespace on
   // the following frame. The existing published hands provide the latches.
   const bool history_available = !state_.avatar_read_only();
-  const bool undo_requested=history_available&&((f.hands[0].undo&&!state_.hands[0].undo)||(f.hands[1].undo&&!state_.hands[1].undo));
-  const bool redo_requested=history_available&&((f.hands[0].redo&&!state_.hands[0].redo)||(f.hands[1].redo&&!state_.hands[1].redo));
+  const auto history_pressed = [&](bool SpatialHand::*button) {
+    if (!history_available) return false;
+    for (size_t i = 0; i < f.hands.size(); ++i) {
+      const auto &hand = f.hands[i], &previous = state_.hands[i];
+      if (hand.tracked.valid && previous.tracked.valid && ob::finite(hand.tracked.grip) &&
+          ob::finite(previous.tracked.grip) && hand.*button && !(previous.*button)) return true;
+    }
+    return false;
+  };
+  const bool undo_requested = history_pressed(&SpatialHand::undo);
+  const bool redo_requested = history_pressed(&SpatialHand::redo);
   for(size_t i=0;i<2;++i)if(state_.selection_release[i]){
     if(f.hands[i].tracked.trigger<=.02f)state_.selection_release[i]=false;
     else f.hands[i].tracked.trigger=0;

@@ -178,16 +178,19 @@ void verify(const std::filesystem::path &directory) {
     gated.wait();
     check(tray().busy && document.frame().state->can_cancel_asset && document.copy_scene().encode() == original.encode(),
           "The real worker keeps the accepted scene intact while the tray exposes Cancel");
-    input.click(close_tab);
-    check(!document.frame().state->workspace, "Closing Remesh leaves the exact job running");
+    auto &old = input.frame.hands[0].tracked;
+    old.valid = old.aimValid = false; old.trigger = 1; input.send(); input.send();
+    check(!document.frame().state->workspace && document.frame().state->asset_busy,
+          "Losing the Remesh tray holder leaves the exact job running");
     input.mount(1);
     check(view().owner == 1 && view().page == Page::Remesh && tray().busy && tray().back == Page::Nodes &&
           document.frame().state->can_save_after_asset && tray().object == "Painted reference",
           "The other hand reopens Remesh with the active job and ordered Save");
-    auto &old = input.frame.hands[0].tracked;
-    old.valid = old.aimValid = false; input.send();
-    check(view().owner == 1 && tray().busy, "Losing the original hand leaves the remounted controls active");
-    old.valid = old.aimValid = true; input.send();
+    old.valid = old.aimValid = true;
+    input.aim(asset_tray_cancel_tile);
+    check(view().owner == 1 && tray().busy && !document.asset_status().cancelling,
+          "A trigger still held when the original hand returns cannot cancel the recovered Remesh job");
+    input.trigger(0);
     input.click(asset_tray_save_tile);
     cancelled_save = document.save_async(cancelled_path);
     input.click(asset_tray_cancel_tile);

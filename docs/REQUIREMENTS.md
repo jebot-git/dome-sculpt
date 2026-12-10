@@ -32,6 +32,13 @@ card to restore its staged settings. The preview worker publishes the chosen
 plane. Closing and remounting keeps the browsed page on either controller.
 Apply records the accepted cut in document History.
 [Plane Cut draft History evidence](validation/spatial-cut-history-20261210.json)
+If the tray holder loses grip tracking while the session stays focused,
+the other hand can recover the browsing position or the active Polygon,
+Retopo, Plane Cut or Remesh Apply controls. The tracked hand can remount
+while the unavailable hand still reports a held trigger. A reacquired
+hand must release before it can activate a tray command. Losing session
+focus or changing reference space clears the remembered position.
+[Controller tracking recovery evidence](validation/spatial-tray-tracking-recovery-20261210.json)
 Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
 use same-button release confirmation with the captured node and source.
 The held button outlines on the tray. Off-target release and tracking loss

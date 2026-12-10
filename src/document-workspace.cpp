@@ -16,8 +16,12 @@
 
 namespace dome {
 namespace {
+bool tracked_hand(const SpatialHand &hand) {
+  return hand.tracked.valid && ob::finite(hand.tracked.grip);
+}
+
 bool tracked_controller(const SpatialHand &hand) {
-  return hand.kind == DeviceKind::Controller && hand.tracked.valid && ob::finite(hand.tracked.grip);
+  return hand.kind == DeviceKind::Controller && tracked_hand(hand);
 }
 
 bool cut_source_matches(AssetSource source, const EditorState &state, uint64_t active) {
@@ -2218,31 +2222,53 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
   }
   const auto release_neutral_input = [&] {
-    // Both hands must release, including a hand that temporarily lost tracking.
-    // A held input on reacquisition cannot fall through as a scene gesture.
-    if (!std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) return false;
+    // Stale buttons from a lost hand cannot block the tracked controller.
+    // Keep that hand's input disarmed until its own release is seen.
+    if (!std::ranges::all_of(frame.hands, [](const auto &hand) { return !tracked_hand(hand) || neutral(hand); }))
+      return false;
     state_.workspace_release = false;
     for (size_t i = 0; i < frame.hands.size(); ++i) {
       const auto &hand = frame.hands[i];
-      if (!hand.tracked.valid) continue;
+      const bool tracked = tracked_hand(hand);
       if (state_.workspace) state_.workspace->ready[i] = tracked_controller(hand);
-      state_.selection_pressed[i] = state_.selection_release[i] = false;
-      texture_face_pressed_[i] = false;
+      state_.selection_pressed[i] = state_.selection_release[i] = !tracked;
+      texture_face_pressed_[i] = !tracked;
       SpatialSample released;
       released.id = uint32_t(i + 1);
       released.sequence = frame.sequence;
       released.time = frame.time;
-      released.tracked = released.focused = true;
+      released.focused = true;
+      released.tracked = tracked;
       released.kind = hand.kind;
       input_.update(released);
     }
     return true;
   };
+  auto &view = state_.workspace;
+  const auto asset = state_.asset_busy ? asset_work_.load() : nullptr;
+  const auto draft = spatial_workspace_draft_locked();
+  const bool pending_cut = asset && asset->scene_edit == Edit::PlaneCut && state_.cut && state_.cut->committing &&
+      cut_source_matches(cut_source_, state_, scene_.active().id) && object_editable_locked(cut_source_.object);
+  const bool pending_topology = state_.asset_busy &&
+      (pending_cut || (state_.polygon && state_.polygon->committing && polygon_source_.revision == state_.revision &&
+        polygon_source_matches_locked()) ||
+       (state_.retopology && state_.retopology->committing && retopology_source_matches_locked()));
+  const auto owns_remesh = [&](const RemeshTray &tray) {
+    return asset && tray.work.lock() == asset && tray.source == spatial_workspace_source_locked();
+  };
+  if (view && !tracked_controller(frame.hands[view->owner])) {
+    const bool resumable = view->draft == draft && !resume &&
+        ((view->page == Page::Functions && pending_topology) ||
+         (view->page == Page::Remesh && owns_remesh(view->remesh)) || spatial_workspace_ready_locked());
+    cancel_mounted_topology_gesture_locked();
+    if (resumable) dismiss_spatial_workspace_locked();
+    else close_spatial_workspace_locked();
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
   if (state_.workspace_release) {
-    if (auto &view = state_.workspace; view) {
-      if (tracked_controller(frame.hands[view->owner])) view->panel = spatial_workspace_panel(frame, view->owner);
-      else close_spatial_workspace_locked();
-    }
+    if (view) view->panel = spatial_workspace_panel(frame, view->owner);
     release_neutral_input();
     state_.hands = frame.hands;
     publish_locked(false, false);
@@ -2263,16 +2289,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   if (resume_spatial_workspace_locked(frame)) return true;
   const bool uv_work = spatial_uv_work_locked();
-  auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
   const bool pending_paint = spatial_contact_paint_work_locked();
-  const auto asset = state_.asset_busy ? asset_work_.load() : nullptr;
-  const bool pending_cut = asset && asset->scene_edit == Edit::PlaneCut && state_.cut && state_.cut->committing &&
-      cut_source_matches(cut_source_, state_, scene_.active().id) && object_editable_locked(cut_source_.object);
-  const bool pending_topology = state_.asset_busy &&
-      (pending_cut || (state_.polygon && state_.polygon->committing && polygon_source_.revision == state_.revision &&
-        polygon_source_matches_locked()) ||
-       (state_.retopology && state_.retopology->committing && retopology_source_matches_locked()));
   const bool mounted_paint_save = view && view->page == Page::Functions && pending_paint;
   const bool mounted_weight_save = view && view->page == Page::Tools && view->weight_paint.finishing && pending_weights;
   const bool preparing_mounted_polygon = view && view->topology_return_to_nodes && state_.polygon &&
@@ -2292,7 +2310,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Skin && !view->skin.work.expired() && view->skin.work.lock() == asset_work_.load()) ||
        (view->page == Page::RigFit && !view->fit.work.expired() && view->fit.work.lock() == asset_work_.load()) ||
        (view->page == Page::Expressions && view->expressions.busy) ||
-       (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
+       (view->page == Page::Remesh && owns_remesh(view->remesh)) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && pending_cut) ||
        (view->functions_work && (uv_work || pending_weights || pending_topology)) ||
@@ -2310,11 +2328,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool mounted_weight = view && view->weight_paint.pointer && weight_stroking_;
   if (view && !mounted_sculpt) view->sculpt_stroke.reset();
   if (view && !mounted_weight) view->weight_paint.pointer.reset();
-  if (view && (view->draft != spatial_workspace_draft_locked() ||
+  if (view && (view->draft != draft ||
       (!mounted_fit && !mounted_expression && !mounted_asset_update && !mounted_recovery && !mounted_native &&
        !mounted_paint_save && !mounted_weight_save && !mounted_weight && !preparing_mounted_polygon && !mounted_sculpt &&
-       !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))) ||
-      !tracked_controller(frame.hands[view->owner]))) {
+       !mounted_retopology_setup && !spatial_workspace_ready_locked(owns_spatial_import_locked(*view))))) {
     cancel_mounted_topology_gesture_locked();
     close_spatial_workspace_locked();
     state_.hands = frame.hands;
@@ -2323,16 +2340,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   const bool opening = !view;
   if (opening) {
-    const auto draft = spatial_workspace_draft_locked();
     const auto &location = state_.workspace_location;
-    // Let an explicitly dismissed Apply remount its worker controls while the
-    // same draft is publishing. The new hand starts with fresh input latches.
+    // Recover a parked Apply only while the same draft is publishing.
     const bool reopen_topology = pending_topology && location && location->page == Page::Functions &&
         location->draft == draft && location->generation == state_.generation &&
         location->active_object == scene_.active().id && location->content == content_;
-    const bool reopen_remesh = asset && location && location->remesh &&
+    const bool reopen_remesh = location && location->remesh &&
         location->draft == draft && location->active_object == scene_.active().id &&
-        location->remesh->source == spatial_workspace_source_locked() && location->remesh->work.lock() == asset;
+        owns_remesh(*location->remesh);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;

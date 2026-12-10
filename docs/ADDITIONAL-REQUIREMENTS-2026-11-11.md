@@ -68,6 +68,11 @@ While staging a plane, open History and compare the named placement, cap and
 parameter checkpoints. Jump back several edits, then jump forward and check
 the restored preview. Release away from a held card and try again after
 tracking loss. Close on an older page and reopen it on the other hand.
+During Apply, interrupt grip tracking on the tray holder with a trigger
+held. Use grip plus stick click on the tracked hand to reopen the same job.
+Bring the original hand back with its trigger still held and aim it at
+Cancel work. Confirm that the job continues and that a fresh press after
+release can use the control.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and

@@ -4187,17 +4187,20 @@ void topology_trays(const std::filesystem::path &directory) {
          "Polygon Apply keeps the mounted Functions tray open with ordered Save");
    click(slot(2));
    rejected_save = doc.save_async(rejected_copy);
-   click(close_tab); input.send();
+   auto &lost_holder = input.f.hands[0].tracked;
+   lost_holder.valid = lost_holder.aimValid = false; lost_holder.trigger = 1; input.send(); input.send();
    check(!doc.frame().state->workspace && doc.frame().state->can_save_after_asset,
-         "Closing Functions leaves the accepted polygons and their queued Save running");
+         "Losing the Functions holder leaves the accepted polygons and their queued Save running");
    open(1);
    const auto reopened = doc.frame().state->workspace;
-   check(reopened->page == Page::Functions && reopened->functions_work && reopened->draft == polygon_context,
+   check(reopened && reopened->owner == 1 && reopened->page == Page::Functions &&
+         reopened->functions_work && reopened->draft == polygon_context,
          "The other hand reopens Functions on the same publishing polygon draft");
-   input.f.hands[0].tracked.valid = false; input.send();
-   check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 1,
-         "The publishing draft stays available when the original holder loses tracking");
-   input.f.hands[0].tracked.valid = true; input.send();
+   lost_holder.valid = lost_holder.aimValid = true;
+   aim(slot(3), 0); input.send();
+   check(doc.frame().state->can_save_after_asset,
+         "A trigger held through tracking loss cannot activate Cancel on the remounted polygon tray");
+   lost_holder.trigger = 0; input.send();
    click(slot(3), 0);
    check(!doc.frame().state->can_save_after_asset, "Cancelling polygon Apply disarms its Save control");
  }
@@ -4415,10 +4418,16 @@ void topology_trays(const std::filesystem::path &directory) {
    check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
          state->workspace->draft.kind == Draft::Retopology && state->can_save_after_asset,
          "Apply keeps Functions mounted with Save while the retopology worker prepares the patch");
-   click(close_tab); input.send(); open(1);
+   auto &lost_holder = input.f.hands[0].tracked;
+   lost_holder.valid = lost_holder.aimValid = false; lost_holder.trigger = 1; input.send(); input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->can_save_after_asset,
+         "Losing the holder parks the patch tray while Apply keeps running");
+   open(1);
    const auto reopened = doc.frame().state->workspace;
-   check(reopened->page == Page::Functions && reopened->functions_work && reopened->draft == retopo_context,
+   check(reopened && reopened->owner == 1 && reopened->page == Page::Functions &&
+         reopened->functions_work && reopened->draft == retopo_context,
          "The other hand can recover Functions during patch publication");
+   lost_holder.valid = lost_holder.aimValid = true; lost_holder.trigger = 0; input.send();
    click(slot(2), 0);
    check(Scene::load(retopo_project).encode() == reference, "Queued retopology Save preserves the file until acceptance");
  }
@@ -5067,10 +5076,18 @@ void tray_location() {
        "Reopening on the other controller returns to the branch after painting with the old link cleared");
  click(tab(size_t(Page::History)));
  const auto painted = doc.copy_scene().encode();
- click(close_tab);
+ auto &previous_holder = input.f.hands[1].tracked;
+ previous_holder.valid = previous_holder.aimValid = false; previous_holder.trigger = 1;
+ input.send(); input.send();
+ input.f.hands[1].undo = true; input.send();
+ check(doc.copy_scene().encode() == painted, "An untracked controller's History buttons cannot change the scene while the tray is parked");
  stick(0, 1);
- check(view().page == Page::History && view().undo == 1 &&
-       view().previous_edit == Edit::Paint, "History reopens on the current accepted paint edit");
+ check(view().owner == 0 && view().page == Page::History && view().undo == 1 &&
+       view().previous_edit == Edit::Paint, "The other hand reopens History after tracking loss");
+ previous_holder.valid = previous_holder.aimValid = true;
+ aim(history_node(0)); input.send();
+ check(doc.copy_scene().encode() == painted, "A held trigger on the recovered hand cannot undo the paint edit");
+ previous_holder.trigger = 0; input.f.hands[1].undo = false; input.send();
  click(history_node(0));
  check(doc.copy_scene().encode() == original.encode(), "Undo from the reopened tray restores the exact source");
  click(history_node(2));

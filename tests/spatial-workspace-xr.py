@@ -724,6 +724,7 @@ elif cut_tray:
     assert all(state[f'cut_tray_{step}_ready'] for step in ('source', 'preview', 'result', 'save'))
     if not node_cut:
         assert state['cut_tray_history_initial_ready'] and state['cut_tray_history_placed_ready']
+        assert state['cut_holder_tracking_lost']
 elif layer_detail:
     assert state['layer_detail_result_ready'] and state['layer_detail_save_ready']
 elif material_membership:
@@ -997,8 +998,10 @@ for eye in ('0', '1'):
         assert applied == redone and abs(undone - applied) > 1000, 'Nodes must follow the restored card on Undo and Redo'
     elif cut_tray:
         frames_to_compare = (6, 13, 18, 24, 29, 60, 81)
+        assert state['workspace_images']['53'][eye]['backing_pixels'] < 1000, (
+            'The lost holder must let go of the visible tray', eye)
         assert state['workspace_images']['60'][eye]['backing_pixels'] > 5000, (
-            'Functions must stay mounted as the accepted cut returns to its document controls', eye)
+            'The surviving hand must recover Functions and keep it open when the old hand regains tracking', eye)
         for frame, initial in ((36, False), (39, True), (43, False)):
             placed = panel_accent(frame, eye, .37, .660, .42, .678)
             start = panel_accent(frame, eye, .05, .660, .10, .678)

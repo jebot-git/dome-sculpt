@@ -312,6 +312,7 @@ bool node_remesh_fixture() { return workspace_mode() == "node-remesh-tray"; }
 bool remesh_tray_fixture() { return workspace_mode() == "remesh-tray" || node_remesh_fixture(); }
 bool node_cut_fixture() { return workspace_mode() == "node-cut-tray"; }
 bool cut_tray_fixture() { return workspace_mode() == "cut-tray" || node_cut_fixture(); }
+bool cut_owner_recovery_fixture() { return cut_tray_fixture() && !node_cut_fixture(); }
 bool layer_detail_fixture() { return workspace_mode() == "layer-detail-tray"; }
 bool detail_tray_fixture() { return workspace_mode() == "detail-tray" || layer_detail_fixture(); }
 bool recovery_tray_fixture() { return workspace_mode() == "recovery-tray"; }
@@ -348,7 +349,8 @@ int avatar_tray_sector() {
   return -1;
 }
 bool workspace_mount_at(unsigned step, bool right_hand) {
-  if (!right_hand) return (node_navigation_fixture() && step == 35) || (uv_handoff_fixture() && step == 34);
+  if (!right_hand) return (node_navigation_fixture() && step == 35) || (uv_handoff_fixture() && step == 34) ||
+      (cut_owner_recovery_fixture() && step == 54);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
@@ -357,7 +359,8 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (paint_tools_fixture() && step == 47);
 }
 bool workspace_right_pointer() {
-  return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34);
+  return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34) ||
+      (cut_owner_recovery_fixture() && frame >= 54);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (paint_tools_fixture() && frame >= 74 && frame <= 77)
@@ -553,6 +556,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 41: if (!node_cut_fixture()) return {{.50f, .694f}}; break;
     case 45: if (!node_cut_fixture()) return {{.308f, .22f}}; break;
     case 47: case 48: if (!node_cut_fixture()) return {{.82f, .62f}}; break;
+    case 56: if (cut_owner_recovery_fixture()) return {{.895f, .075f}}; break; // Held trigger on reacquisition
     case 72: return {{.308f, .22f}};        // Functions
     case 76: return {{.26f, .55f}};          // Save accepted scene
     case 80: return {{.89f, .22f}};          // Nodes
@@ -1789,7 +1793,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
        sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
-      const auto center = uv_handoff_fixture() && frame >= 34 ? -.15f : .15f;
+      const auto center = (uv_handoff_fixture() && frame >= 34) ||
+          (cut_owner_recovery_fixture() && frame >= 54) ? -.15f : .15f;
       const int cx = int(std::lround(s->width * .5f * (1 + (center + .032f + (u - .5f) * .402f) / perspective)));
       const int cy = int(std::lround(s->height * .5f * (1 + (1.52f - 1.6f + (.5f - v) * .402f) / perspective)));
       unsigned label = 0;
@@ -1944,7 +1949,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 60 || frame == 65 || frame == 69 || frame == 73 || frame == 81
       : cut_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 29 ||
-        frame == 34 || frame == 36 || frame == 39 || frame == 43 || frame == 60 || frame == 73 || frame == 81
+        frame == 34 || frame == 36 || frame == 39 || frame == 43 || frame == 53 ||
+        frame == 60 || frame == 73 || frame == 81
       : layer_detail_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 34 || frame == 38 ||
         frame == 44 || frame == 60 || frame == 65 || frame == 69 || frame == 81
@@ -3087,6 +3093,10 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
     const bool right_hand = right(p->subactionPath);
     if (a->name == "canvas_grab" && (workspace_mount_at(frame, right_hand) || workspace_mount_at(frame + 1, right_hand)))
       out->currentState = 1;
+    if (cut_owner_recovery_fixture() && a->name == "paint_pressure" && right_hand && frame >= 50 && frame <= 56) {
+      out->currentState = 1;
+      return XR_SUCCESS;
+    }
     if (projection_tray_fixture() || mounted_projection_fixture()) {
       const bool placing = frame >= 32 && frame <= 34;
       const bool painting = mounted_projection_fixture() ?
@@ -3551,6 +3561,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["uv_original_controller_lost"] = true;
     }
+    if (cut_owner_recovery_fixture() && s->action && right(s->hand) && frame >= 50 && frame <= 55) {
+      p->locationFlags = 0;
+      report["cut_holder_tracking_lost"] = true;
+    }
     if (!s->action) p->pose.position = {0, 1.6f, 0};
     else if (right(s->hand)) {
       p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
@@ -3560,7 +3574,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     }
     else {
       // Keep the idle Selection pointer outside both meshes' touch range.
-      p->pose.position = node_navigation_fixture() || (uv_handoff_fixture() && frame >= 34) ? XrVector3f{-.10f, 1.36f, -.53f}
+      p->pose.position = node_navigation_fixture() || (uv_handoff_fixture() && frame >= 34) ||
+          (cut_owner_recovery_fixture() && frame >= 54) ? XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};
