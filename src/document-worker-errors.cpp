@@ -53,12 +53,25 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
     if(job.project!=ProjectAction::None||job.prepare_mesh||job.uv_mesh||job.restore_recovery||job.scene_operation)state_.asset_busy=false;
     if(job.discover_recovery||job.restore_recovery)state_.recovery_busy=false;
     if(job.uv_mesh&&uv_&&uv_accept_pending_&&uv_session_==job.uv_session){
-      if (state_.workspace && spatial_workspace_owns_work_locked(job.work)) {
-        state_.panel = state_.workspace->panel;
-        state_.workspace.reset();
+      const bool from_tray = job.work && job.work->mounted_uv;
+      if (from_tray && spatial_workspace_owns_work_locked(job.work)) {
+        auto &resume = *state_.workspace_resume;
+        if (state_.workspace) {
+          state_.panel = state_.workspace->panel;
+          state_.workspace.reset();
+        }
+        if (!state_.hands[resume.pointer].tracked.valid) resume.pointer = resume.owner;
+        input_.resume_control(VrParameter::UvEdit, uint32_t(resume.pointer + 1), true, uv_->view().tool);
         state_.workspace_release = true;
+      } else if (from_tray) {
+        close_spatial_workspace_locked();
+        clear_uv_draft_locked();
+        ++uv_session_;
+      } else if (!job.uv_desktop) {
+        input_.resume_control(VrParameter::UvEdit);
       }
-      uv_accept_pending_=false;invalidate_uv_locked();if(!job.uv_desktop)input_.resume_control(VrParameter::UvEdit);
+      uv_accept_pending_ = false;
+      invalidate_uv_locked();
     }
     if(job.scene_operation){
       if(asset_work_.load()==job.work)asset_work_.store({});

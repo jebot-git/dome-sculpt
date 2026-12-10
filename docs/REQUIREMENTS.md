@@ -5384,6 +5384,13 @@ resizes, layer opacity and order, and MToon conversion with their actual
 field, including edits to an unselected field.
 [Mounted material worker evidence](validation/spatial-material-work-20261210.json)
 
+A mounted UV transfer follows the controller currently holding its progress
+tray. Loss of the opening controller leaves the pending transfer and ordered
+Save in reach on the surviving tray. A cancelled transfer restores the exact
+UV draft and tool to the live holder. Abandoning the tray while cancelling
+retires the detached draft when the worker finishes and preserves the file.
+[Mounted UV handoff evidence](validation/spatial-uv-handoff-20261210.json)
+
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping
 the per-preview index approximately halves the publication time for the

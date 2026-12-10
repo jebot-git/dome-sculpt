@@ -259,13 +259,13 @@ public:
     return c;
   }
   uint32_t command_device() const { return command_device_; }
-  void resume_control(VrParameter parameter, uint32_t owner = 0, bool mounted = false) {
+  void resume_control(VrParameter parameter, uint32_t owner = 0, bool mounted = false, int uv_tool = 0) {
     // A worker retry without an owner keeps the originating panel's policy.
     if (owner) {
       parameter_owner_ = owner;
       parent_page_ = parent_sector_ = 0;
       mounted_control_ = mounted;
-      if (parameter == VrParameter::UvEdit) uv_mode_ = 0;
+      if (parameter == VrParameter::UvEdit) uv_mode_ = uv_tool;
     }
     parameter_ = parameter;
     page_ = 5;

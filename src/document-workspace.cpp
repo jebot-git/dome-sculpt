@@ -1943,7 +1943,7 @@ void Document::open_spatial_avatar_editor_locked(SpatialCommand command, size_t 
   using namespace spatial_workspace;
   const auto &view = *state_.workspace;
   Resume resume{std::make_shared<const View>(view), spatial_workspace_source_locked(),
-                scene_.active().id, state_.active_texture_set, pointer, VrParameter::None, {}, true};
+                scene_.active().id, state_.active_texture_set, view.owner, pointer, VrParameter::None, {}, true};
   state_.panel = view.panel;
   close_spatial_workspace_locked();
   state_.workspace_resume = std::move(resume);
@@ -1963,6 +1963,10 @@ CanvasTransform Document::spatial_workspace_panel(const SpatialFrame &frame, siz
 
 void Document::close_spatial_workspace_locked(bool keep_import) {
   const auto &resume = state_.workspace_resume;
+  if (uv_accept_pending_ && resume && resume->parameter == VrParameter::UvEdit) {
+    input_.cancel();
+    state_.workspace_release = true;
+  }
   if (!keep_import && ((state_.workspace && owns_spatial_import_locked(*state_.workspace)) ||
       (resume && owns_spatial_import_locked(*resume->view)))) {
     // The scanner publishes only to its still-mounted request. Its next
@@ -2117,6 +2121,7 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
     auto &view = state_.workspace.emplace(*resume->view);
+    view.owner = resume->owner;
     view.panel = spatial_workspace_panel(frame, view.owner);
     view.hover.fill(-1);
     view.ready.fill(true);
@@ -2141,8 +2146,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return false;
   }
   auto &resume = state_.workspace_resume;
-  if (resume && (!tracked_controller(frame.hands[resume->view->owner]) ||
-      !tracked_controller(frame.hands[resume->pointer]) ||
+  const bool accepted_uv = uv_accept_pending_ && resume && resume->parameter == VrParameter::UvEdit;
+  if (accepted_uv && !tracked_controller(frame.hands[resume->pointer])) resume->pointer = resume->owner;
+  if (resume && (!tracked_controller(frame.hands[resume->owner]) ||
+      (!accepted_uv && !tracked_controller(frame.hands[resume->pointer])) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
     const bool avatar_editor = resume->avatar_editor;
     // The UV editor keeps its draft during an accepted transfer. Other
@@ -2194,6 +2201,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     state_.hands = frame.hands;
     publish_locked(false, false);
     return true;
+  }
+  if (uv_accept_pending_ && !resume) {
+    const auto work = asset_work_.load();
+    if (work && work->mounted_uv) {
+      state_.hands = frame.hands;
+      publish_locked(false, false);
+      return true;
+    }
   }
   if (resume && resume->avatar_editor && state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load())) {
     state_.hands = frame.hands;
@@ -2297,6 +2312,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       (!action_active_locked() || (mounted_native && native_stroke_->accepted.load()))) {
     // Keep the live tray and its source leases. Both hands have to release
     // the mount chord before either can select something at its new position.
+    if (uv_work) resume->owner = resume->pointer = other;
     view->owner = other;
     view->panel = spatial_workspace_panel(frame, other);
     view->hover.fill(-1);
@@ -3960,7 +3976,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     if (parameter && parameter_enabled_locked(*parameter)) {
       Resume return_to{std::make_shared<const View>(*view), spatial_workspace_source_locked(),
-                       scene_.active().id, state_.active_texture_set, pointer_owner, *parameter, {}};
+                       scene_.active().id, state_.active_texture_set, view->owner, pointer_owner, *parameter, {}};
       state_.panel = view->panel;
       close_spatial_workspace_locked(*parameter == VrParameter::ImportUnitScale && owns_spatial_import_locked(*view));
       const auto &origin = *return_to.view;

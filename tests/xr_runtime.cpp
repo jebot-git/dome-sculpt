@@ -293,7 +293,8 @@ bool brush_sliders_fixture() { return workspace_mode() == "brush-sliders"; }
 bool paint_tools_fixture() { return workspace_mode() == "paint-tools"; }
 bool polygon_tools_fixture() { return workspace_mode() == "polygon-tools"; }
 bool retopo_tools_fixture() { return workspace_mode() == "retopo-tools"; }
-bool uv_tools_fixture() { return workspace_mode() == "uv-tools"; }
+bool uv_handoff_fixture() { return workspace_mode() == "uv-handoff"; }
+bool uv_tools_fixture() { return workspace_mode() == "uv-tools" || uv_handoff_fixture(); }
 bool texture_set_tray_fixture() { return workspace_mode() == "texture-set-tray"; }
 bool history_branches_fixture() { return workspace_mode() == "history-branches"; }
 bool history_selection_fixture() { return workspace_mode() == "history-selection"; }
@@ -347,7 +348,7 @@ int avatar_tray_sector() {
   return -1;
 }
 bool workspace_mount_at(unsigned step, bool right_hand) {
-  if (!right_hand) return node_navigation_fixture() && step == 35;
+  if (!right_hand) return (node_navigation_fixture() && step == 35) || (uv_handoff_fixture() && step == 34);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
@@ -357,7 +358,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (cut_tray_fixture() && !node_cut_fixture() && step == 68);
 }
 bool workspace_right_pointer() {
-  return node_navigation_fixture() && frame >= 35 && frame < 48;
+  return (node_navigation_fixture() && frame >= 35 && frame < 48) || (uv_handoff_fixture() && frame >= 34);
 }
 std::optional<XrVector3f> workspace_surface_point() {
   if (paint_tools_fixture() && frame >= 74 && frame <= 77)
@@ -1774,11 +1775,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return backing;
   };
   if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
-       material_membership_fixture() || material_grid_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
+       material_membership_fixture() || material_grid_fixture() || uv_handoff_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
        sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
-      const int cx = int(std::lround(s->width * .5f * (1 + (.15f + .032f + (u - .5f) * .402f) / perspective)));
+      const auto center = uv_handoff_fixture() && frame >= 34 ? -.15f : .15f;
+      const int cx = int(std::lround(s->width * .5f * (1 + (center + .032f + (u - .5f) * .402f) / perspective)));
       const int cy = int(std::lround(s->height * .5f * (1 + (1.52f - 1.6f + (.5f - v) * .402f) / perspective)));
       unsigned label = 0;
       for (int y = std::max(0, cy - 9); y <= std::min(int(s->height) - 1, cy + 10); ++y)
@@ -1825,6 +1827,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       report["layer_detail_result_ready"] = true;
     if (material_membership_fixture() && frame == 40 && tray_label_visible(.12f, .339f))
       report["material_membership_result_ready"] = true;
+    if (uv_handoff_fixture() && frame == 41 && tray_label_visible(.58f, .317f))
+      report["uv_handoff_ready"] = true;
     if (material_grid_fixture()) {
       if (frame == 46 && tray_label_visible(.13f, .416f) && tray_label_visible(.50f, .837f))
         report["material_grid_undo_ready"] = true;
@@ -1864,7 +1868,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 33 || frame == 39 || frame == 41 || frame == 51
       : uv_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 || frame == 41 ||
-        frame == 44 || frame == 47 || frame == 51 || frame == 54
+        frame == 44 || frame == 47 || frame == 51 || frame == 54 || (uv_handoff_fixture() && frame == 37)
       : texture_set_tray_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 20 ||
         frame == 31 || frame == 36 || frame == 41 || frame == 46
@@ -2015,6 +2019,17 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     for (const auto byte : bytes) hash = (hash ^ byte) * 1099511628211ull;
     auto &image = report["workspace_images"][std::to_string(frame)][std::to_string(s->eye)];
     image = {{"hash", hash}, {"backing_pixels", backing_pixels()}};
+    if (uv_handoff_fixture() && (frame == 13 || frame == 37 || frame == 41)) {
+      int64_t column_sum = 0;
+      size_t count = 0;
+      for (unsigned y = s->height / 3; y < s->height * 2 / 3; ++y)
+        for (unsigned x = 0; x < s->width; ++x)
+          if (tray_backing_pixel((size_t(y) * s->width + x) * 4)) {
+            column_sum += int(x) - int(s->width / 2);
+            ++count;
+          }
+      image["tray_center_offset"] = count ? double(column_sum) / count : 0;
+    }
     const bool captures_joint_heading = joint_nodes_fixture() && (frame == 74 || frame == 88 || frame == 95);
     if ((shape_nodes_fixture() && (frame == 108 || frame == 117)) || captures_joint_heading) {
       // Capture the panel heading above the cards, clear of the pointer.
@@ -2485,7 +2500,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
       !retopo_mode().empty() && retopo_stage() >= 72;
   const bool workspace_complete = ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
                                     layer_detail_fixture() || shape_weight_fixture() || node_actions_fixture()) && frame >= 84) ||
-                                  ((material_membership_fixture() || material_grid_fixture() || sculpt_tools_fixture()) && frame >= 72) ||
+                                  ((material_membership_fixture() || material_grid_fixture() || uv_handoff_fixture() || sculpt_tools_fixture()) && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
   if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || workspace_complete) && menu_completion_event < 2) {
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
@@ -2669,6 +2684,7 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       (frame == 46 && !report.value("material_grid_undo_ready", false)) ||
       (frame == 50 && !report.value("material_grid_redo_ready", false)) ||
       (frame == 53 && !report.value("material_grid_save_ready", false)));
+  const bool wait_uv_handoff = uv_handoff_fixture() && frame == 41 && !report.value("uv_handoff_ready", false);
   const bool wait_mounted_projection = mounted_projection_fixture() && frame == 66 &&
       !report.value("mounted_projection_result_ready", false);
   const bool wait_shape_weight = shape_weight_fixture() && (
@@ -2699,12 +2715,12 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
-  } else if (wait_material_grid) {
+  } else if (wait_material_grid || wait_uv_handoff) {
     // The paint worker can outlast the nominal script frames on a cold GPU.
     static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
-    count("material_grid_wait_frames");
+    count(wait_uv_handoff ? "uv_handoff_wait_frames" : "material_grid_wait_frames");
     if (std::chrono::steady_clock::now() >= deadline) {
-      report["material_grid_waiting_for"] = frame;
+      report[wait_uv_handoff ? "uv_handoff_waiting_for" : "material_grid_waiting_for"] = frame;
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
@@ -3508,6 +3524,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["joint_pose_tray_tracking_loss"] = true;
     }
+    if (uv_handoff_fixture() && s->action && right(s->hand) && (frame == 37 || frame == 38)) {
+      p->locationFlags = 0;
+      report["uv_original_controller_lost"] = true;
+    }
     if (!s->action) p->pose.position = {0, 1.6f, 0};
     else if (right(s->hand)) {
       p->pose.position = {node_values_fixture() ? -.17f : .10f, 1.36f, -.53f};
@@ -3517,7 +3537,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
     }
     else {
       // Keep the idle Selection pointer outside both meshes' touch range.
-      p->pose.position = node_navigation_fixture() ? XrVector3f{-.10f, 1.36f, -.53f}
+      p->pose.position = node_navigation_fixture() || (uv_handoff_fixture() && frame >= 34) ? XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};

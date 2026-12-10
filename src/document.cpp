@@ -1839,7 +1839,12 @@ void Document::queue_uv_locked(std::shared_ptr<const Mesh> mesh) {
   job.uv_desktop = desktop_;
   job.uv_keep_normals=uv_retention_requested_locked();
   job.uv_keep_paint=uv_paint_retention_requested_locked();
-  job.work=std::make_shared<AssetWork>();job.work->accepted_scene=true;job.operation_label="UV paint transfer";auto work=job.work;
+  auto work = std::make_shared<AssetWork>();
+  work->accepted_scene = true;
+  work->mounted_uv = state_.workspace_resume && state_.workspace_resume->parameter == VrParameter::UvEdit &&
+      spatial_workspace_resume_target_locked() && state_.workspace_resume->source == spatial_workspace_source_locked();
+  job.work = work;
+  job.operation_label = "UV paint transfer";
   std::lock_guard lock(file_mutex_);
   if (files_.size() >= 8)
     throw std::runtime_error("File and asset work queue is full");

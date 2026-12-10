@@ -24,7 +24,8 @@ brush_sliders = mode == 'brush-sliders'
 paint_tools = mode == 'paint-tools'
 polygon_tools = mode == 'polygon-tools'
 retopo_tools = mode == 'retopo-tools'
-uv_tools = mode == 'uv-tools'
+uv_handoff = mode == 'uv-handoff'
+uv_tools = mode == 'uv-tools' or uv_handoff
 texture_set_tray = mode == 'texture-set-tray'
 history_branches = mode == 'history-branches'
 history_selection = mode == 'history-selection'
@@ -105,6 +106,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                '--remesh-tray-fixture' if node_remesh else
                '--material-nodes-fixture' if material_membership else
                '--joint-nodes-fixture' if joint_pose_apply else
+               '--uv-tools-fixture' if uv_handoff else
                '--selection-drawer-fixture' if selection_inspect else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
@@ -137,7 +139,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or
-                        material_grid or shape_weight or node_actions or sculpt_tools) else frames
+                        material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff) else frames
     cancel_frame = 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
@@ -575,6 +577,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         paint_before, paint_after = (obj['painted']['layers'] for obj in (initial, edited))
         assert [layer['name'] for layer in paint_before] == [layer['name'] for layer in paint_after]
         assert paint_after[1]['name'] == 'UV test ink' and paint_after[1] != paint_before[1]
+        if uv_handoff:
+            reopened = output / 'reopened.dsculpt'
+            reopened_report = output / 'reopen-runtime.json'
+            with (output / 'reopen.log').open('w') as stream:
+                subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                               env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                               stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+            reopened_state = json.loads(reopened_report.read_text())
+            assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+            assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact transferred paint and atlas'
     elif topology_tools:
         after = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         initial = source['objects'][0]
@@ -688,11 +700,13 @@ if joint_nodes:
     assert state['weight_tray_save_ready'] and bool(state.get('joint_pose_tray_tracking_loss')) != joint_pose_apply
 if shape_nodes:
     assert state['shape_brush_tray_save_ready']
+if uv_handoff:
+    assert state['uv_original_controller_lost'] and state['uv_handoff_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
     'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'material_grid_wait_frames',
-    'shape_weight_wait_frames',
+    'shape_weight_wait_frames', 'uv_handoff_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
@@ -737,6 +751,7 @@ samples = {
     'polygon-tools': (6, 9, 13, 18, 23, 25, 29, 31, 33, 37, 39, 43, 46, 51, 55, 59, 62, 65),
     'retopo-tools': (6, 9, 13, 17, 22, 25, 29, 34, 38, 41, 44, 46, 50, 58, 61, 65, 68, 73),
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
+    'uv-handoff': (6, 9, 13, 18, 20, 37, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
     'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101, 106),
@@ -878,9 +893,17 @@ for eye in ('0', '1'):
     elif uv_tools:
         frames_to_compare = [frame for frame in samples if frame not in (41, 51, 54)]
         images = state['workspace_images']
-        assert images['13'][eye]['node_cards_backing_pixels'] == images['41'][eye]['node_cards_backing_pixels'] != (
-            images['18'][eye]['node_cards_backing_pixels'])
-        assert images['44'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'] != images['47'][eye]['backing_pixels']
+        if uv_handoff:
+            before, during_loss, returned = (images[f][eye]['tray_center_offset'] for f in ('13', '37', '41'))
+            assert before > 65 and during_loss < -65 and returned < -65, (
+                'The transferred tray must remain visible on the new hand through tracking loss', eye, before, during_loss, returned)
+            applied, undone, redone = (images[f][eye]['backing_pixels'] for f in ('44', '47', '51'))
+            assert abs(applied - redone) < 24 and abs(applied - undone) > 24, (
+                'The new tray must support History Undo and Redo', eye, applied, undone, redone)
+        else:
+            assert images['13'][eye]['node_cards_backing_pixels'] == images['41'][eye]['node_cards_backing_pixels'] != (
+                images['18'][eye]['node_cards_backing_pixels'])
+            assert images['44'][eye]['backing_pixels'] == images['51'][eye]['backing_pixels'] != images['47'][eye]['backing_pixels']
     elif history_branches:
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif avatar_tray:

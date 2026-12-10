@@ -62,6 +62,13 @@ While the resize is pending, check the field name and try **Save when ready**
 after moving the tray to the other hand. Check the named resize and field in
 History and verify that Undo restores the previous grid and paint. Try
 **Cancel work** on a second pending resize and check the open project file.
+From an active mesh's node, open **Edit UVs**, rotate an island, and apply.
+Move the tray to the other controller. The live node and any pending transfer
+controls should remain available if the original controller loses tracking.
+Use History to undo and redo the edit, then save and reopen the project.
+When a transfer is still pending, **Cancel work** should restore the draft and
+the current UV tool to the tray holder. If that holder loses tracking during
+cancellation, the draft should stay closed and the accepted file stay intact.
 Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring

@@ -3767,9 +3767,13 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  };
  const auto modal = [&](float x, float y) { point(doc.frame().state->panel, x/640.f, y/640.f); };
  auto &hand = input.f.hands[0];
- hand.tracked.squeeze = 1; input.send();
- hand.joystick = true; input.send();
- hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+ const auto mount = [&](size_t owner) {
+   auto &holder = input.f.hands[owner];
+   holder.tracked.squeeze = 1; input.send();
+   holder.joystick = true; input.send();
+   holder.tracked.squeeze = 0; holder.joystick = false; input.send();
+ };
+ mount(0);
  const auto origin = from_nodes ? Page::Nodes : Page::Functions;
  const auto open_uv = [&] { click(from_nodes ? graph_control(EditUvs) : slot(7)); };
  const auto focused_tray = [&] {
@@ -3829,6 +3833,8 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  check(doc.wait_uv(), "The same tray can reopen the UV editor directly");
  modal(366, 85);
  check(doc.wait_uv(), "The rotated draft validates before the second Apply");
+ modal(272, 85);
+ check(doc.frame().state->uv->tool == 2, "The detached draft records the Turn tool");
  const auto uv_draft = doc.frame().state->uv->mesh;
  {
    HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
@@ -3838,15 +3844,28 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
    check(focused_tray() && state->workspace->functions_work &&
          state->can_save_after_asset && state->can_cancel_asset,
          "A pending UV transfer restores the originating tray with ordered Save and Cancel work");
+   mount(1);
+   hand.tracked.valid = false; input.send();
+   check(focused_tray() && doc.frame().state->workspace->owner == 1 && doc.frame().state->workspace->functions_work &&
+         doc.frame().state->can_save_after_asset, "Losing the original controller leaves UV progress with the new tray holder");
    click(slot(3));
    check(!doc.frame().state->can_save_after_asset, "Cancelling disarms Save for that transfer");
  }
  check(doc.wait_asset(), "Cancellation completes the accepted transfer job");
  const auto cancelled = doc.frame().state;
  check(cancelled->uv && !cancelled->workspace, "Cancellation returns to the UV editor from the tray");
- check(cancelled->uv->mesh == uv_draft, "Cancellation restores the exact detached UV draft");
+ check(cancelled->uv->mesh == uv_draft && cancelled->uv->tool == 2 && cancelled->workspace_resume &&
+       cancelled->workspace_resume->owner == 1 && cancelled->workspace_resume->pointer == 1,
+       "Cancellation restores the draft and Turn tool to the surviving controller");
  check(doc.copy_scene().encode() == original.encode(), "Cancellation preserves the accepted scene");
  input.send();
+ input.f.hands[1].x = .9f; input.send();
+ input.f.hands[1].x = 0; input.send();
+ check(doc.wait_uv() && doc.frame().state->uv && doc.frame().state->uv->mesh->uv != uv_draft->uv,
+       "The surviving controller can adjust the recovered draft with its thumbstick");
+ modal(460, 85);
+ check(doc.wait_uv() && doc.frame().state->uv->mesh->uv == uv_draft->uv,
+       "Draft Undo restores the detached chart before the transfer retry");
  {
    HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
    modal(470, 609);
@@ -3867,6 +3886,8 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  check(focused_tray() && !doc.frame().state->workspace->functions_work &&
        doc.frame().state->workspace->previous_edit == Edit::EditUvs && rotated,
        "The accepted UV worker returns to the originating tray with the rotated atlas and a named History entry");
+ check(doc.frame().state->workspace->owner == 1, "The accepted transfer returns to the new tray holder");
+ hand.tracked.valid = true; input.send(); mount(0);
  if (from_nodes) {
    check(original.encode().at("objects").back() == edited.encode().at("objects").back(),
          "UV transfer leaves the inspected reference and its paint exact");
@@ -3899,9 +3920,7 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
        "Losing the tray-side controller cancels the draft without changing the saved atlas");
  if (from_nodes) {
    hand.tracked.valid = true; input.send();
-   hand.tracked.squeeze = 1; input.send();
-   hand.joystick = true; input.send();
-   hand.tracked.squeeze = 0; hand.joystick = false; input.send();
+   mount(0);
    click(tab(size_t(origin)));
    open_uv();
    check(doc.wait_uv(), "The controller can reopen the accepted atlas after tracking returns");
@@ -3926,6 +3945,24 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
    doc.save_async(directory / "tracking-loss.dsculpt").get();
    check(Scene::load(save_target).encode() == doc.copy_scene().encode(),
          "Save when ready persists the accepted UV transfer after losing tracking");
+   const auto accepted_scene = doc.copy_scene().encode();
+   hand.tracked.valid = true; input.send(); mount(0);
+   click(tab(size_t(Page::Nodes)));
+   open_uv();
+   check(doc.wait_uv() && doc.frame().state->uv, "UV editing reopens after the accepted transfer finishes");
+   modal(366, 85);
+   check(doc.wait_uv() && doc.frame().state->uv->can_undo, "A new UV draft validates for cancellation");
+   {
+     HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
+     modal(470, 609); hold.wait_for_worker();
+     click(slot(2)); click(slot(3));
+     hand.tracked.valid = false; input.send();
+     check(!doc.frame().state->workspace && doc.asset_status().cancelling,
+           "Losing the current tray holder abandons the cancelled transfer UI");
+   }
+   check(doc.wait_asset() && !doc.frame().state->uv && !doc.frame().state->menu && !doc.frame().state->workspace &&
+         doc.copy_scene().encode() == accepted_scene && Scene::load(save_target).encode() == accepted_scene,
+         "A cancelled transfer cannot resurrect an abandoned UV draft or overwrite the open file");
  }
  doc.finish_spatial();
 }

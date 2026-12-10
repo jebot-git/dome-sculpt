@@ -25,6 +25,15 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Mounted UV transfers follow the current tray holder when the tray changes
+hands. Cancel work restores the draft and its tool to that hand. Tracking loss
+of the old holder leaves the transfer and Save controls available. If the
+current holder loses tracking during cancellation, the worker retires the
+draft and preserves the open file. The Arc A770 Release passed all
+103 selected checks, including 51 hardware-rendered synthetic OpenXR cases.
+Both Intel GPUs saved and reopened the same painted UV archive.
+[Mounted UV handoff evidence](validation/spatial-uv-handoff-20261210.json)
+
 Materials returns to the edited field after Apply and offers Cancel work and
 Save when ready during the worker operation. History names property edits,
 paint resolution, layer opacity and order, and MToon conversion. The recorded

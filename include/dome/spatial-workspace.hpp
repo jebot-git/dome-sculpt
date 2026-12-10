@@ -724,6 +724,7 @@ struct Resume {
   std::array<uint64_t, 4> source;
   uint64_t object;
   uint32_t field;
+  size_t owner;
   size_t pointer;
   VrParameter parameter;
   std::weak_ptr<const AssetWork> work;

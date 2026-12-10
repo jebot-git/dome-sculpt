@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-10",
+  "baseline": "7d316fa982e78be99661a1885a673d0ada3ce4cf",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "53fa483d1d5634a7da62534f4d846c22943677baca5abfa782eba726c0483ff7",
+  "synthetic_runtime_sha256": "e39123fb168c05ca9f9758088c53f91e0c2084f88b387ff0d5d7c814a398e6de",
+  "native_helper_sha256": "8b15ce9b7fbf761ef6095fdb8120c82a318610efcd6b97e0eef04aa7d93d652f",
+  "arc_a770_gpu_release": {
+    "passed": 103,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "102 selected spatial, persistence, bitmap and UV interoperability checks plus the registered UV handoff replay. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": {"spatial-node-uv-return": 41, "spatial-uv-tray-return": 26},
+    "desktop_tests_passed": ["transaction-uv", "transaction-uv-queue", "uv-worker-cancellation", "uv-accepted-save"],
+    "coverage": "Pause the accepted UV transfer from both entry points. Move the tray, drop the original controller's tracking and cancel. Check the same draft mesh, Turn tool, surviving controller's thumbstick and draft Undo. Retry the edit and queue Save. In Nodes, also cover tracking loss while an accepted result saves and tracking loss during cancellation. The latter clears the abandoned draft and preserves the accepted archive.",
+    "negative_control": "Restoring the original mounting-controller tracking guard in the candidate causes the native test to fail when the old holder loses tracking after transferring the live tray.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/document-workspace.cpp", "src/document-worker-errors.cpp", "src/document-uv-solve.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 190,
+      "executable_sha256": "663eed9441e7c902160382e81d5da626713cc694d97925b0b09d138ac34d8d6b",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-uv-handoff-openxr",
+    "coverage": "Enter Edit UVs from a mesh node, rotate the painted atlas and apply. Switch the tray to the left controller and drop the original right controller's tracking. Verify the panel moves and remains in both eyes. Undo and redo from History, save through Functions and reopen in a separate OpenXR session. The rotated coordinates and reprojected paint survive with the original geometry and layer names.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "per_gpu_submission": {"frames": 72, "stereo_submissions": 61, "balanced_image_cycles": 122},
+    "both_gpu_panel_center_offset_pixels_per_eye": {
+      "before_switch": [200.3, 131.44],
+      "during_original_controller_loss": [-124.57, -192.89],
+      "returned_node_graph": [-124.57, -192.89]
+    },
+    "per_gpu_reopen_submission": {"frames": 6, "stereo_submissions": 6, "balanced_image_cycles": 12},
+    "both_gpu_saved_and_reopened_archive_sha256": "2e00bdc523d6c22855733d880f38f0393acf9a56b36a9b0570493a3d399ebf6d"
+  },
+  "remaining_validation": "Physical stereo, tray reach, tracking and readability on both controllers."
+}

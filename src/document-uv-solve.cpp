@@ -126,6 +126,15 @@ bool Document::wait_uv(std::chrono::milliseconds timeout) const {
     return !state->uv || (!state->uv->validating && !state->uv->committing && !state->uv->solving);
   });
 }
+void Document::clear_uv_draft_locked() {
+  uv_.reset();
+  uv_accept_pending_ = false;
+  control_before_.reset();
+  control_changed_ = false;
+  state_.controls = {};
+  state_.uv.reset();
+  input_.complete_control();
+}
 void Document::invalidate_uv_locked() {
   ++uv_request_;
   uv_solving_ = false;

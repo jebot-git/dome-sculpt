@@ -79,6 +79,7 @@ struct AssetWork {
   std::atomic<float> progress{0};
   bool held_weight=false; // Immutable job kind; set before queue publication.
   bool accepted_scene=false; // Scene result can be captured by a following Save.
+  bool mounted_uv=false; // A detached transfer may finish without its XR draft returning.
   bool cancellable=true;
   spatial_workspace::Edit scene_edit = spatial_workspace::Edit::None;
   std::atomic_bool save_requested{false};
@@ -837,6 +838,7 @@ private:
   std::weak_ptr<const Mesh> uv_scheduled_;
   std::atomic<uint64_t> uv_request_{0};
   std::optional<UvValidationJob> prepare_uv_schedule_locked();
+  void clear_uv_draft_locked();
   void invalidate_uv_locked();
   bool uv_retention_requested_locked() const;
   bool uv_paint_retention_requested_locked() const;

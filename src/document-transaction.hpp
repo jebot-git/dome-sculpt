@@ -84,9 +84,9 @@ public:
   }
   void finish_uv(){
     static_assert(std::is_nothrow_move_constructible_v<UvWorkspace>);
-    removed_uv_=std::move(d_.uv_);d_.uv_.reset();d_.uv_accept_pending_=false;
-    d_.control_before_.reset();d_.control_changed_=false;d_.state_.controls={};d_.state_.uv.reset();
-    d_.input_.complete_control();finish_uv_=true;
+    removed_uv_=std::move(d_.uv_);
+    d_.clear_uv_draft_locked();
+    finish_uv_=true;
   }
   void finish_retopo(){d_.state_.retopology.reset();finish_retopo_=true;}
   void finish_cut(){d_.state_.cut.reset();finish_cut_=true;}
