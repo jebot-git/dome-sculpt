@@ -54,7 +54,8 @@ bool Document::selected_skin_ready_locked(SkinAuthoringMode mode)const{
  for(auto id:state_.selected_objects){const auto it=std::find_if(scene_.objects().begin(),scene_.objects().end(),[&](const auto&o){return o.id==id;});if(it==scene_.objects().end()||!object_editable_locked(id)||!it->mesh_active||!it->painted||(mode==SkinAuthoringMode::Anatomical&&!detail::anatomical_source_target(*it)))return false;}
  return true;
 }
-void Document::queue_bind_skin_locked(SkinAuthoringOptions options,AssetSource expected,bool selected,std::vector<uint64_t> expected_selection) {
+void Document::queue_bind_skin_locked(SkinAuthoringOptions options, AssetSource expected, bool selected,
+                                      std::vector<uint64_t> expected_selection, std::shared_ptr<AssetWork> work) {
   options.validate();
   if(selected&&!expected_selection.empty()&&expected_selection!=state_.selected_objects)
     throw std::logic_error("Selected bind targets changed while choosing options");
@@ -68,6 +69,9 @@ void Document::queue_bind_skin_locked(SkinAuthoringOptions options,AssetSource e
   for(auto id:targets)require_object_editable_locked(id);
   SkinAdmission admission;admission.options=options;admission.options.locks.clear();admission.use_locks=!options.locks.empty();if(admission.use_locks)admission.locks=options.locks;
   auto changed=std::make_shared<bool>(false);auto report=std::make_shared<std::string>();
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = options.mode == SkinAuthoringMode::Transfer ? spatial_workspace::Edit::TransferSkin
+                                                               : spatial_workspace::Edit::BindSkin;
   const std::string label=options.mode==SkinAuthoringMode::VolumeGeodesic?(selected?"Volume geodesic selected bind":"Volume geodesic bind"):options.mode==SkinAuthoringMode::SurfaceHeat?(selected?"Automatic surface heat selected bind":"Automatic surface heat bind"):options.mode==SkinAuthoringMode::Anatomical?(selected?"Anatomical selected source bind":"Anatomical source bind"):options.mode==SkinAuthoringMode::Transfer?"Transfer skin weights":"Automatic skin bind";
   queue_scene_operation_locked(label,
     [targets,options,changed,report](Scene &scene,const auto &cancelled) {
@@ -76,16 +80,19 @@ void Document::queue_bind_skin_locked(SkinAuthoringOptions options,AssetSource e
       else if(options.mode==SkinAuthoringMode::Anatomical)*changed=author_anatomical_skin(scene,targets,options,cancelled);
       else *changed=author_skin(scene,targets.front(),options,cancelled);
       *report=*changed?"Skin updated; rest geometry, paint, source and morphs retained":"No skin changes; original weights retained";
-    },expected,report,{},changed,{},0,0,{},{},0,std::move(admission));
+    },expected,report,std::move(work),changed,{},0,0,{},{},0,std::move(admission));
 }
 void Document::bind_skin(SkinAuthoringOptions options,AssetSource expected) {
   std::lock_guard lock(model_mutex_);queue_bind_skin_locked(std::move(options),expected);
 }
-void Document::queue_current_skin_locked(bool selected, AssetSource expected) {
+SkinAuthoringOptions Document::current_skin_options_locked(bool cleanup) const {
   auto options = state_.skin_options;
-  if (state_.skin_use_locks && state_.can_paint_weights) options.locks = state_.weights.locks;
+  if (cleanup || (state_.skin_use_locks && state_.can_paint_weights)) options.locks = state_.weights.locks;
   else options.locks.clear();
-  queue_bind_skin_locked(std::move(options), expected, selected,
+  return options;
+}
+void Document::queue_current_skin_locked(bool selected, AssetSource expected) {
+  queue_bind_skin_locked(current_skin_options_locked(), expected, selected,
       selected ? state_.selected_objects : std::vector<uint64_t>{});
 }
 void Document::bind_skin_selected(SkinAuthoringOptions options,AssetSource expected,std::vector<uint64_t>expected_selection){

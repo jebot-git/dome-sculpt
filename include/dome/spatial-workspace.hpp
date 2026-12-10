@@ -7,6 +7,7 @@
 #include "object-selection.hpp"
 #include "procedural-sculpt.hpp"
 #include "rig.hpp"
+#include "skin-authoring.hpp"
 #include "spatial-text.hpp"
 #include "topology-history.hpp"
 #include "vrm-expression.hpp"
@@ -28,7 +29,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
                   CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
-                  BakeSurface, ClearBake };
+                  BakeSurface, ClearBake, BindSkin, TransferSkin };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -395,10 +396,13 @@ struct SkinSourcePress {
   size_t pointer, row;
   int method;
 };
-struct SkinCleanupPress {
+struct SkinCommandPress {
   std::array<uint64_t, 4> source;
-  WeightLimits limits;
+  uint64_t target;
+  SkinAuthoringOptions options;
+  std::vector<uint64_t> targets;
   size_t pointer;
+  bool cleanup, batch;
 };
 struct SkinTray {
   uint64_t target = 0, reference = 0;
@@ -410,8 +414,18 @@ struct SkinTray {
   std::string recipient, reference_name;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::optional<SkinSourcePress> press;
-  std::optional<SkinCleanupPress> cleanup_press;
+  std::optional<SkinCommandPress> command_press;
   std::array<ToolControl, 8> controls{};
+  std::weak_ptr<const AssetWork> work;
+  std::array<uint64_t, 4> work_source{};
+};
+struct SkinLocation {
+  std::array<uint64_t, 4> source;
+  uint64_t reference;
+  int method;
+  Page back;
+  size_t page;
+  bool batch, cleanup;
   std::weak_ptr<const AssetWork> work;
 };
 
@@ -750,6 +764,7 @@ struct TrayLocation {
   bool history_follow_draft;
   std::optional<RemeshTray> remesh;
   std::optional<BakeLocation> bake;
+  std::optional<SkinLocation> skin;
 };
 
 struct Resume {
@@ -1272,6 +1287,8 @@ inline const char *edit_label(Edit edit) {
   case Edit::MToonMaterial: return "Use MToon";
   case Edit::BakeSurface: return "Bake surface";
   case Edit::ClearBake: return "Clear baked surface";
+  case Edit::BindSkin: return "Bind skin";
+  case Edit::TransferSkin: return "Transfer skin weights";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

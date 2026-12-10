@@ -59,6 +59,7 @@ using VertexWeights = std::vector<Influence>;
 struct WeightLimits {
   uint32_t max_influences = 4;
   float prune = 1e-5f;
+  bool operator==(const WeightLimits &) const = default;
 };
 // Hard-locked positive influences are preserved exactly. Impossible sums/caps
 // fail rather than dropping a lock or silently assigning an arbitrary joint.

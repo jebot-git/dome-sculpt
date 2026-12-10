@@ -11,6 +11,7 @@ struct AnatomicalSkinOptions {
   size_t maximum_workspace=256u*1024u*1024u;
   // Owning request data plus workspace, not whole application/load/Save RSS.
   size_t maximum_total=512u*1024u*1024u;
+  bool operator==(const AnatomicalSkinOptions &) const = default;
   void validate() const;
 };
 struct SkinAuthoringOptions {
@@ -29,6 +30,7 @@ struct SkinAuthoringOptions {
   std::vector<uint8_t> locks;
   AnatomicalSkinOptions anatomical;
   float volume_cell_size = .01f; // World metres.
+  bool operator==(const SkinAuthoringOptions &) const = default;
   void validate() const;
 };
 // Zero-capable logarithmic slider over0..10000 world metres (displayed as mm).

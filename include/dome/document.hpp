@@ -1143,6 +1143,7 @@ private:
   void update_spatial_bake_locked();
   void finish_spatial_bake_locked(const std::shared_ptr<AssetWork> &);
   void update_spatial_skin_locked();
+  void finish_spatial_skin_locked(const std::shared_ptr<AssetWork> &, const SculptObject &previous);
   void update_spatial_rig_fit_locked();
   void update_spatial_remesh_locked();
   void apply_spatial_remesh_locked();
@@ -1271,8 +1272,10 @@ private:
   void queue_skin_cleanup_locked(WeightLimits, AssetSource, std::shared_ptr<AssetWork> = {});
   std::vector<uint64_t> skin_sources_locked(SkinAuthoringMode) const;
   bool selected_skin_ready_locked(SkinAuthoringMode) const;
+  SkinAuthoringOptions current_skin_options_locked(bool cleanup = false) const;
   void queue_bind_skin_locked(SkinAuthoringOptions, AssetSource = {},
-                              bool selected=false,std::vector<uint64_t> expected_selection={});
+                              bool selected=false,std::vector<uint64_t> expected_selection={},
+                              std::shared_ptr<AssetWork> = {});
   void queue_current_skin_locked(bool selected, AssetSource = {});
   void queue_voxel_sculpt_locked(float, AssetSource, std::shared_ptr<AssetWork> = {});
   void queue_triangle_remesh_locked(float, AssetSource, std::shared_ptr<AssetWork> = {});

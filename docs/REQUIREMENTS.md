@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Mounted Bind, Transfer and Apply cleanup confirm on release over the held
+button. They capture the recipient, skin settings, joint locks and any
+explicit batch selection. The other controller can remount the same Skin
+job after Close or grip tracking loss while focused. Cancel retires any
+dependent Save. After publication, Rig joints returns to its originating
+branch when the joint identities and parent links still match. History names
+binding, weight transfer and cleanup.
+[Skin tray handoff evidence](validation/spatial-skin-handoff-20261210.json)
+
 Mounted Bake and Clear baked confirm on release over the held button.
 Bake captures the recipient, material field, donors, cage and settings.
 Closing the tray or losing the holder's grip tracking while focused lets

@@ -3555,10 +3555,22 @@ void spatial_skin_tray(const std::filesystem::path &directory) {
  aim(doc.frame().state->panel, 160.f/640, 609.f/640); input.click(1); input.send();
  check(view().page == Page::Skin && view().skin.page == 1 && view().skin.reference == donor &&
        doc.copy_scene().encode() == source.encode(), "Cancel restores the donor page and keeps the accepted scene exact");
- click(asset_tray_control_tile(skin_run_slot));
+ const auto run = asset_tray_control_tile(skin_run_slot);
+ tile_aim(run); trigger = 1; input.send();
+ check(view().skin.command_press && !doc.frame().state->asset_busy, "Transfer captures its donor without starting on press");
+ tile_aim(asset_tray_control_tile(7)); trigger = 0; input.send();
+ check(!view().skin.command_press && doc.copy_scene().encode() == source.encode(),
+       "Releasing away from Transfer preserves the source and accepted scene");
+ tile_aim(run); trigger = 1; input.send();
+ input.f.hands[1].tracked.aimValid = false; input.send();
+ input.f.hands[1].tracked.aimValid = true; trigger = 0; input.send();
+ check(!view().skin.command_press && doc.copy_scene().encode() == source.encode(),
+       "Losing aim cancels Transfer even if the pointer returns to the button");
+ click(run);
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The skin worker accepts the controller transfer");
  input.send();
  const auto transferred = doc.copy_scene();
+ check(view().previous_edit == Edit::TransferSkin, "History names the accepted weight transfer");
  check(transferred.active().deformation && transferred.active().deformation->skin &&
        transferred.active().deformation->skin->encode() == source.object(donor).deformation->skin->encode(),
        "The active mesh receives the explicitly chosen donor weights");
@@ -3600,6 +3612,7 @@ void spatial_skin_tray(const std::filesystem::path &directory) {
  check(bound.object(sibling).deformation && bound.object(sibling).deformation->skin &&
        bound.object(target).deformation && bound.object(target).deformation->skin,
        "The accepted operation publishes normalized skin on both targets");
+ check(view().previous_edit == Edit::BindSkin, "History records the batch as one named bind");
  check(doc.undo() && doc.copy_scene().encode() == transferred.encode(), "Batch binding undoes both targets as one step");
  doc.finish_spatial();
 }
@@ -3643,36 +3656,44 @@ void spatial_skin_cleanup(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "The root influence is locked for the cleanup");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
+ size_t pointer_hand = 1;
  const auto point = [&](CanvasTransform panel, float u, float v) {
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+   input.f.hands[pointer_hand].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
  };
  const auto aim = [&](Tile tile) { point(view().panel, tile.x + tile.width/2, tile.y + tile.height/2); };
- const auto click = [&](Tile tile) { aim(tile); input.click(1); };
- auto &driver = input.f.hands[0];
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
- click(tab(size_t(Page::Functions))); click(function_skin_tile); click(skin_cleanup_tile);
+ const auto click = [&](Tile tile) { aim(tile); input.click(pointer_hand); };
+ const auto mount = [&](size_t owner) {
+   auto &holder = input.f.hands[owner];
+   holder.tracked.squeeze = 1; input.send();
+   holder.joystick = true; input.send();
+   holder.joystick = false; holder.tracked.squeeze = 0; input.send();
+   pointer_hand = 1 - owner;
+ };
+ mount(0);
+ click(tab(size_t(Page::Nodes))); click(joints_tab); click(joint_children_tile);
+ check(view().page == Page::Joints && view().object_nodes.joints.scope == 0,
+       "The cleanup originates from the root joint's child branch");
+ click(joint_skin_tile); click(skin_cleanup_tile);
  check(view().skin.cleanup && view().skin.target == source.active().id && view().skin.controls[skin_run_slot].enabled,
        "Skin cleanup opens for the active skinned mesh without a donor");
  click(asset_tray_control_tile(2));
  check(doc.frame().state->controls.parameter == VrParameter::SkinInfluences, "Cleanup opens the shared influence limit");
- point(doc.frame().state->panel, (100.f + 420.f / 31.f) / 640.f, 300.f / 640.f); input.click(1);
- point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); input.send();
+ point(doc.frame().state->panel, (100.f + 420.f / 31.f) / 640.f, 300.f / 640.f); input.click(pointer_hand);
+ point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(pointer_hand); input.send();
  check(view().skin.cleanup && doc.frame().state->skin_options.limits.max_influences == 2,
        "The shared influence editor returns to the cleanup panel with a cap of two");
 
  const auto apply = asset_tray_control_tile(skin_run_slot);
  auto &pointer = input.f.hands[1].tracked;
  aim(apply); pointer.trigger = 1; input.send();
- check(view().skin.cleanup_press && !doc.frame().state->asset_busy, "Cleanup waits for the confirmation release");
+ check(view().skin.command_press && !doc.frame().state->asset_busy, "Cleanup waits for the confirmation release");
  aim(asset_tray_control_tile(7)); pointer.trigger = 0; input.send();
- check(!view().skin.cleanup_press && !doc.frame().state->asset_busy && doc.copy_scene().encode() == source.encode(),
+ check(!view().skin.command_press && !doc.frame().state->asset_busy && doc.copy_scene().encode() == source.encode(),
        "Releasing away keeps the complete rig and its history exact");
  aim(apply); pointer.trigger = 1; input.send();
  doc.object_visibility(source.objects().back().id, false);
  pointer.trigger = 0; input.send();
- check(!view().skin.cleanup_press && !doc.frame().state->asset_busy, "A changed scene invalidates the held confirmation");
+ check(!view().skin.command_press && !doc.frame().state->asset_busy, "A changed scene invalidates the held confirmation");
  doc.object_visibility(source.objects().back().id, true);
 
  {
@@ -3680,6 +3701,16 @@ void spatial_skin_cleanup(const std::filesystem::path &directory) {
    click(apply); hold.wait_for_worker();
    check(view().skin.busy && doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == source.encode(),
          "The mounted worker exposes ordered Save while the source weights remain live");
+   auto &lost = input.f.hands[0].tracked;
+   lost.valid = lost.aimValid = false; lost.trigger = 1; input.send(); input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->asset_busy,
+         "Losing the tray holder leaves the accepted cleanup running");
+   mount(1);
+   check(view().owner == 1 && view().skin.busy && view().skin.cleanup && view().skin.back == Page::Joints,
+         "The tracked controller mounts the same cleanup job and origin");
+   aim(asset_tray_cancel_tile); lost.valid = lost.aimValid = true; input.send();
+   check(view().skin.busy, "The returning controller's held trigger cannot cancel the job");
+   lost.trigger = 0; input.send();
    click(asset_tray_save_tile); click(asset_tray_cancel_tile);
  }
  check(doc.wait_asset() && doc.wait_mesh() && Scene::load(project).encode() == source.encode() &&
@@ -3688,6 +3719,9 @@ void spatial_skin_cleanup(const std::filesystem::path &directory) {
  {
    HoldAuthoringWorker hold(AuthoringWork::CleanSkin);
    click(apply); hold.wait_for_worker(); click(asset_tray_save_tile);
+   click(close_tab);
+   check(!doc.frame().state->workspace && doc.frame().state->asset_busy,
+         "Closing the tray keeps the retry and its ordered Save running");
  }
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(), "The GPU publishes the accepted cleanup");
  doc.save_async(directory / "ordered.dsculpt").get();
@@ -3695,9 +3729,14 @@ void spatial_skin_cleanup(const std::filesystem::path &directory) {
  auto rig = *expected.active().deformation;
  for (auto &row : rig.skin->vertices) row = {{0, .25f}, {1, .75f}};
  expected.set_deformation(expected.active().id, std::move(rig));
+ mount(0);
  check(view().skin.cleanup && view().previous_edit == Edit::CleanSkinWeights &&
        Scene::load(project).encode() == expected.encode() && doc.copy_scene().encode() == expected.encode(),
        "Cleanup retains the locked root, rest rig, pose, shape key and paint in the exact ordered project");
+ click(skin_joints_tile);
+ check(view().page == Page::Joints && view().object_nodes.joints.scope == 0,
+       "Returning from the remounted cleanup reveals the original joint branch");
+ click(joint_skin_tile); click(skin_cleanup_tile);
  check(doc.undo() && doc.copy_scene().encode() == source.encode() &&
        doc.redo() && doc.copy_scene().encode() == expected.encode(), "Undo and Redo move between exact weight states");
  input.send();

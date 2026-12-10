@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-10",
+  "baseline": "71ced2114048ab344b825e28d8f4ff8d7e556878",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "1659a96ac35b8f75727ba8f5b697796c3594fac3e8aa098a0b126f4069a987aa",
+  "synthetic_runtime_sha256": "c5e183a8decfd75f029ce57eb18005322a16100081a16185003850ca9fd6f70c",
+  "native_helper_sha256": "f47ddb4a15a5b90778b8f0827b0b7f0752ffcccaee9c956d1cd955b21dcb0b6b",
+  "arc_a770_gpu_release": {
+    "passed": 128,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin authoring, affine skin, rig fit, volume binding and surface heat checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "skin-tray": 29,
+      "skin-cleanup": 23
+    },
+    "scope": "Release confirmation, off-target and lost aim, exact two-mesh binding History and exact donor transfer, gated cleanup handoff on grip tracking loss and deliberate Close, stale-trigger rejection, ordered Save cancellation, accepted Save, originating child branch, locked weights and exact Undo and Redo."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "skin-tray": 29,
+      "skin-cleanup": 23
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-skin.cpp"
+    ],
+    "executable_sha256": "26490e5c0e0038052c4d14c52b6091a32352c2f5ab273924b084441ed4d7a7c4",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_skin_replays": {
+    "arc_a770": {
+      "skin-tray": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 309,
+        "acquires": 618,
+        "releases": 618,
+        "eyes": {
+          "0": {
+            "outline_before_press": 0,
+            "outline_held": 38
+          },
+          "1": {
+            "outline_before_press": 0,
+            "outline_held": 19
+          }
+        },
+        "saved_sha256": "4cae7fb3df6648559b6226985ab33c73ac26193ce26eaeca0879b62944571ef9"
+      },
+      "skin-cleanup": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 330,
+        "acquires": 660,
+        "releases": 660,
+        "eyes": {
+          "0": {
+            "lost_holder_tray_pixels": 0,
+            "remounted_tray_pixels": 63723
+          },
+          "1": {
+            "lost_holder_tray_pixels": 0,
+            "remounted_tray_pixels": 46861
+          }
+        },
+        "saved_sha256": "5743458c94d5f3be2cf5a294b32100f5c94327ecb702a46c1670078d7ae75139"
+      }
+    },
+    "uhd_770": {
+      "skin-tray": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 299,
+        "acquires": 598,
+        "releases": 598,
+        "eyes": {
+          "0": {
+            "outline_before_press": 0,
+            "outline_held": 38
+          },
+          "1": {
+            "outline_before_press": 0,
+            "outline_held": 19
+          }
+        },
+        "saved_sha256": "4cae7fb3df6648559b6226985ab33c73ac26193ce26eaeca0879b62944571ef9"
+      },
+      "skin-cleanup": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 249,
+        "acquires": 498,
+        "releases": 498,
+        "eyes": {
+          "0": {
+            "lost_holder_tray_pixels": 0,
+            "remounted_tray_pixels": 63723
+          },
+          "1": {
+            "lost_holder_tray_pixels": 0,
+            "remounted_tray_pixels": 46861
+          }
+        },
+        "saved_sha256": "5743458c94d5f3be2cf5a294b32100f5c94327ecb702a46c1670078d7ae75139"
+      }
+    },
+    "scope": "Both eyes render the held Transfer outline and the cleanup tray after tracking loss and handoff. Both GPUs write byte-identical accepted transfer and cleanup projects."
+  },
+  "physical_headset": "Pending"
+}

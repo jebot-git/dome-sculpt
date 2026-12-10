@@ -644,6 +644,10 @@ void SpatialPalette::raster(const EditorState &s) {
       }
       tile(skin_back_tile, "Back", hovered(skin_back_hit));
       if (skin.can_open_joints) tile(skin_joints_tile, "Rig joints", hovered(skin_joints_hit));
+      const auto outline = [&] {
+        if (skin.command_press && view.hover[skin.command_press->pointer] == first_slot + int(skin_run_slot))
+          tile_outline(asset_tray_control_tile(skin_run_slot));
+      };
       if (skin.cleanup) {
         text(320*unit_, 211*unit_, "Clean skin weights", fg);
         const auto &limits = s.skin_options.limits;
@@ -653,9 +657,9 @@ void SpatialPalette::raster(const EditorState &s) {
         text(320*unit_, 294*unit_, std::to_string(locked) + " joint locks kept", fg, 560*unit_);
         for (size_t i : {size_t(2), size_t(3), skin_run_slot, size_t(7)}) {
           const auto &control = skin.controls[i];
-          tile(asset_tray_control_tile(i), control.label,
-               hovered(first_slot + int(i)) || (i == skin_run_slot && skin.cleanup_press), !control.enabled);
+          tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
         }
+        outline();
         asset_notice(skin.work);
         return;
       }
@@ -668,6 +672,7 @@ void SpatialPalette::raster(const EditorState &s) {
         const auto &control = skin.controls[i];
         tile(asset_tray_control_tile(i), control.label, control.active || hovered(first_slot + int(i)), !control.enabled);
       }
+      outline();
       asset_notice(skin.work);
       return;
     }
@@ -2340,7 +2345,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &skin = view.skin;
       signature += ":skin:" + skin.recipient + ":" + skin.reference_name + ":" + std::to_string(skin.method) + ":" +
           std::to_string(skin.busy) + std::to_string(skin.can_open_joints) + ":" +
-          std::to_string(skin.cleanup) + std::to_string(skin.can_clean) + std::to_string(skin.cleanup_press.has_value()) + ":" +
+          std::to_string(skin.cleanup) + std::to_string(skin.can_clean) + std::to_string(skin.command_press.has_value()) + ":" +
           std::to_string(skin.page) + ":" + std::to_string(skin.pages) + ":" +
           std::to_string(skin.press ? int(skin.press->row) : -1) + ":" +
           std::to_string(s.asset_progress) + ":" + std::to_string(s.can_cancel_asset) +

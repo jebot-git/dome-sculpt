@@ -119,9 +119,14 @@ an archived branch that uses the same layer ID.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
 Lock an influence and open **Bind / transfer**, then **Clean weights**.
-Set a lower influence limit and release over **Apply cleanup**. Verify that
-the locked weight remains exact, then undo the cleanup to restore the prior
-weights. Use a disposable project for this test.
+From a joint's child branch, set a lower influence limit and release over
+**Apply cleanup**. Interrupt grip tracking of the tray holder or close the
+tray. Remount on the other hand and check the same pending Cancel and Save
+controls. Cancel after asking to save, then retry with Save when ready.
+Use **Rig joints** to return to the same branch. Verify the locked weight,
+and undo the cleanup to restore the prior weights. Repeat the confirmation
+with Bind or Transfer, releasing away the first time and over the button
+the second time. Check the named actions in History on a disposable project.
 From **Rig joints**, open **Pose rotation** and stage a change. Check that the
 title, axis values and confirmation controls are readable at normal reach on
 both hands. Hold **Apply**, check its outline and release away from it. The

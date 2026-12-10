@@ -25,6 +25,17 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Bind, Transfer and Apply cleanup confirm on trigger release. Close or grip
+tracking loss lets the other hand recover the exact worker's Cancel and
+Save when ready controls. A cleanup that completes with the tray closed
+keeps its controls available on remount and returns to the originating
+joint branch. History names both binding and weight transfer.
+The GPU Release passed 128 selected Arc A770 tests, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved
+byte-identical projects for Transfer and cleanup. The 52 focused native
+checks passed with scoped host sanitizers.
+[Skin tray handoff evidence](validation/spatial-skin-handoff-20261210.json)
+
 The Bake tray confirms Bake and Clear baked on release. The other hand can
 remount the same field and cage page after closing the tray or losing the
 holder's grip tracking. Cancel and Save when ready follow the running job.

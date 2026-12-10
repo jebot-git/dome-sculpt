@@ -139,7 +139,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or
-                        material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray) else frames
+                        material_grid or shape_weight or node_actions or sculpt_tools or uv_handoff or bake_tray or
+                        skin_tray or skin_cleanup) else frames
     cancel_frame = 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
@@ -708,7 +709,7 @@ assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
     'cut_tray_wait_frames', 'bake_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'material_grid_wait_frames',
-    'shape_weight_wait_frames', 'uv_handoff_wait_frames',
+    'shape_weight_wait_frames', 'uv_handoff_wait_frames', 'skin_tray_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '47', '50', '58'), True)
@@ -1137,7 +1138,16 @@ for eye in ('0', '1'):
         assert images['64'][eye]['hash'] == images['45'][eye]['hash'], 'Undo must restore the same mounted mask view'
     elif skin_cleanup:
         frames_to_compare = (6, 13, 18, 24, 32, 59, 67)
-        assert state['skin_cleanup_save_ready'], 'The mounted Save must write the accepted cleanup'
+        images = state['workspace_images']
+        assert state['skin_tray_holder_lost'] and state['skin_tray_result_ready']
+        assert images['43'][eye]['backing_pixels'] == 0 and images['48'][eye]['backing_pixels'] > 5000
+        assert state['skin_cleanup_save_ready'], 'The remounted Save must write the accepted cleanup'
+    elif skin_tray:
+        frames_to_compare = samples
+        assert state['skin_tray_result_ready']
+        edge = (.510, .792, .522, .835)
+        white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (31, 34)]
+        assert white[1] > white[0] + 10, ('Transfer outlines the held confirmation in each eye', eye, white)
     elif paint_tools:
         frames_to_compare = (6, 9, 13, 18, 29, 30, 32, 34, 37, 40, 48, 64, 71, 76)
         images = state['workspace_images']
