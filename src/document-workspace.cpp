@@ -1904,7 +1904,8 @@ void Document::update_spatial_recovery_locked() {
     tray.confirmation.reset();
   }
   tray.busy = state_.recovery_busy;
-  tray.restoring = tray.busy && state_.asset_busy;
+  const auto work = tray.work.lock();
+  tray.restoring = tray.busy && work && work == asset_work_.load();
   tray.can_refresh = command_enabled_locked(Command::RecoveryRefresh);
   tray.can_save = !tray.busy && state_.dirty && command_enabled_locked(Command::Save);
   tray.can_restore = tray.selected && *tray.selected < recovery_catalog_.size() &&
@@ -2205,8 +2206,8 @@ void Document::close_spatial_workspace_locked(bool keep_import) {
   }
   if (!keep_import && ((state_.workspace && owns_spatial_import_locked(*state_.workspace)) ||
       (resume && owns_spatial_import_locked(*resume->view)))) {
-    // The scanner publishes only to its still-mounted request. Its next
-    // browse or an explicit Cancel also advances the cancellation identity.
+    // Release the live browser here. Dismiss can carry a matching request
+    // into the parked tray location.
     import_view_.reset();
     state_.importing.reset();
     import_source_ = {};
@@ -2259,7 +2260,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt, .bake = std::nullopt,
     .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt, .creator = std::nullopt,
     .avatar = std::nullopt, .expression_apply = std::nullopt, .sculpt_creation = std::nullopt,
-    .node_actions = std::nullopt, .files = std::nullopt
+    .node_actions = std::nullopt, .files = std::nullopt, .recovery = std::nullopt
   };
   if (page == Page::Nodes && graph.values && spatial_node_values_current_locked(graph)) {
     location.node_values = graph.values;
@@ -2345,7 +2346,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto &tray = view.expressions;
     location.expression_apply = ExpressionApplyLocation{tray.work_source, tray.back, tray.work};
   }
-  if ((view.page == Page::Avatar || (view.page == Page::Files && view.files.back == Page::Avatar) ||
+  const bool file_tray = view.page == Page::Files || view.page == Page::Recovery;
+  if ((view.page == Page::Avatar || (file_tray && view.files.back == Page::Avatar) ||
        (location.creator && view.creator.back == Page::Avatar) ||
        (location.expression_apply && view.expressions.back == Page::Avatar)) && view.avatar.instance)
     location.avatar = AvatarLocation{view.avatar.instance, view.avatar.target, view.avatar.page, view.avatar.apply};
@@ -2357,13 +2359,18 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto &actions = view.node_actions;
     location.node_actions = NodeActionsLocation{actions.target, actions.selection, actions.source, actions.work};
   }
-  if (view.page == Page::Files) {
+  if (file_tray) {
     const auto &files = view.files;
     const bool current = spatial_import_current_locked(view);
-    if (current || files.mode == FileMode::Export)
+    if (current || files.mode == FileMode::Export || view.page == Page::Recovery)
       location.files = FilesLocation{spatial_workspace_source_locked(), current ? import_view_ : nullptr,
           files.work, files.export_work, files.imported_object, files.page, files.format, files.back, files.mode,
           files.creating_project, files.saving_project};
+  }
+  if (view.page == Page::Recovery) {
+    const auto &recovery = view.recovery;
+    location.recovery = RecoveryLocation{spatial_workspace_source_locked(), recovery.catalog, recovery.page,
+                                         recovery.selected, recovery.work};
   }
   return location;
 }
@@ -2587,7 +2594,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.node_actions.work = std::move(actions->work);
   }
   if (auto &files = location->files; files && !import_view_ && files->source == spatial_workspace_source_locked() &&
-      (files->browser ? files->browser->request == import_request_.load() : files->mode == FileMode::Export)) {
+      (files->browser ? files->browser->request == import_request_.load()
+                      : files->mode == FileMode::Export || location->recovery)) {
     view.page = Page::Files;
     view.files.page = files->page;
     view.files.back = files->back;
@@ -2605,6 +2613,13 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       import_view_ = std::move(files->browser);
       import_source_ = {state_.generation, state_.revision, scene_.active().id, state_.edit_authority};
     }
+  }
+  if (const auto &recovery = location->recovery; recovery && recovery->source == spatial_workspace_source_locked()) {
+    view.page = Page::Recovery;
+    view.recovery.catalog = recovery->catalog;
+    view.recovery.page = recovery->page;
+    view.recovery.selected = recovery->selected;
+    view.recovery.work = recovery->work;
   }
   if (const auto &saved = location->projection; saved && location->active_object == scene_.active().id) {
     if (saved->source == spatial_workspace_source_locked() &&
@@ -2901,6 +2916,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     return asset && tray.work.lock() == asset && tray.source == spatial_workspace_source_locked() &&
         tray.object == scene_.active().id;
   };
+  const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
+      (!state_.asset_busy || (asset && view->recovery.work.lock() == asset));
   if (view && !tracked_controller(frame.hands[view->owner])) {
     const bool resumable = view->draft == draft && !resume &&
         ((view->page == Page::Functions && pending_topology) ||
@@ -2921,6 +2938,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           view->texture_sets.membership_busy) ||
          (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
           owns_source_work(view->object_nodes.edit)) ||
+         (view->page == Page::Recovery &&
+          (mounted_recovery || spatial_workspace_ready_locked(owns_spatial_import_locked(*view)))) ||
          (view->page == Page::Files &&
           ((spatial_import_current_locked(*view) &&
             ((asset && view->files.work.lock() == asset) || spatial_workspace_ready_locked(true))) ||
@@ -2986,8 +3005,6 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (owns_spatial_import_locked(*view) && !view->files.work.expired() && view->files.work.lock() == asset_work_.load()));
   const bool mounted_fit = view && view->page == Page::RigFit && !state_.asset_busy && rig_fit_source_matches_locked();
   const bool mounted_expression = view && view->page == Page::Expressions && expression_source_matches_locked();
-  const bool mounted_recovery = view && view->page == Page::Recovery && state_.recovery_busy &&
-      (!state_.asset_busy || (!view->recovery.work.expired() && view->recovery.work.lock() == asset_work_.load()));
   const bool mounted_sculpt = view && view->sculpt_stroke && volume().in_stroke();
   const bool mounted_weight = view && view->weight_paint.pointer && weight_stroking_;
   if (view && !mounted_sculpt) view->sculpt_stroke.reset();
@@ -3052,11 +3069,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_import = location && location->files && location->files->browser &&
         location->draft == draft && !import_view_ &&
         location->files->browser->request == import_request_.load() && owns_source_work(*location->files);
+    const bool reopen_recovery = location && location->recovery && location->draft == draft && !import_view_ &&
+        state_.recovery_busy && location->recovery->source == spatial_workspace_source_locked() &&
+        (!state_.asset_busy || owns_source_work(*location->recovery));
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
         !reopen_object_edit && !reopen_tools_work && !reopen_shape_work && !reopen_expression_apply &&
         !reopen_avatar_apply && !reopen_texture_sets &&
-        !reopen_import && !spatial_workspace_ready_locked())
+        !reopen_import && !reopen_recovery && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;

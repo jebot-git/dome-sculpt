@@ -322,6 +322,13 @@ produced no file. Use **Export as new** and confirm the filename.
 Remount during export and check the displayed destination. Cancel while
 the export is preparing and check that the destination stays absent.
 Retry, close the tray during export, and remount after the file is written.
+Browse **Recovery** to a checkpoint on a later page. Hold **Restore copy**
+in the review and interrupt the holder's tracking. On the other hand
+check the same page and checkpoint, then start a fresh review. Refresh
+the catalog while the tray is closed and check that the old selection
+clears. Remount a confirmed restore and cancel it during verification.
+Confirm again and close while it runs. Remount into Nodes, edit and undo,
+then save the restored copy and reopen it.
 Use the controller Undo and Redo buttons with Tools or Functions mounted
 after reparenting a node. Return to Nodes and check that its card follows
 the restored parent.

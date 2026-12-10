@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Recovery** keeps the catalog page, selected checkpoint and Files return
+path across controller handoffs. A refreshed catalog invalidates the
+previous row. Remount clears the unconfirmed review, and a confirmed
+restore can be cancelled from the other hand. A restore that finishes
+while closed opens in Nodes on remount as an unsaved project.
+All 40 Recovery checks passed ten consecutive Release runs and under
+scoped host sanitizers alongside 86 Projects, Save As and New Project
+checks. The Arc A770 oneAPI Release passed all 181 selected tests, including
+65 hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew the fresh
+review and saved and cold reopened the exact checkpoint bytes. Physical
+headset acceptance remains pending.
+[Recovery handoff evidence](validation/spatial-recovery-handoff-20261210.json)
+
 **Export** keeps the format, format page and output folder when the tray
 closes or the holder loses tracking. The regular Export button queues a
 write on release over the button. An interrupted filename review requires

@@ -1380,10 +1380,13 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
       ((tray->page == Page::Files && tray->files.work.lock().get() == replacement_work) ||
        (tray->page == Page::Recovery && tray->recovery.work.lock().get() == replacement_work));
   const auto &parked = state_.workspace_location;
-  const bool reopen_on_nodes = replacement_work && !tray && parked && parked->files &&
-      parked->files->mode == spatial_workspace::FileMode::Projects &&
-      parked->files->source == spatial_workspace_source_locked() &&
-      parked->files->work.lock().get() == replacement_work;
+  const auto owns_replacement = [&](const auto &location) {
+    return location && location->source == spatial_workspace_source_locked() &&
+        location->work.lock().get() == replacement_work;
+  };
+  const bool reopen_on_nodes = replacement_work && !tray && parked &&
+      ((parked->files && parked->files->mode == spatial_workspace::FileMode::Projects &&
+        owns_replacement(parked->files)) || owns_replacement(parked->recovery));
   const auto tray_owner = continue_on_nodes ? tray->owner : 0;
   const auto tray_panel = continue_on_nodes ? tray->panel : CanvasTransform{};
   AuthorityTransition authority(*this);invalidate_object_authority_locked();state_.held_object=0;

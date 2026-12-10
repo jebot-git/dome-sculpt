@@ -635,6 +635,14 @@ struct RecoveryTray {
   std::weak_ptr<const AssetWork> work;
 };
 
+struct RecoveryLocation {
+  std::array<uint64_t, 4> source;
+  uint64_t catalog;
+  size_t page;
+  std::optional<size_t> selected;
+  std::weak_ptr<const AssetWork> work;
+};
+
 struct AvatarPress {
   std::array<uint64_t, 4> source;
   uint64_t instance, object;
@@ -900,6 +908,7 @@ struct TrayLocation {
   std::optional<SculptCreation> sculpt_creation;
   std::optional<NodeActionsLocation> node_actions;
   std::optional<FilesLocation> files;
+  std::optional<RecoveryLocation> recovery;
 };
 
 struct Resume {

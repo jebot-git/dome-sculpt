@@ -171,8 +171,20 @@ void mounted_recovery(const std::filesystem::path &directory) {
   hand.click(asset_tray_back_tile);
   check(state()->workspace->page == Page::Files && state()->workspace->files.request == browsing,
         "Back returns to the preceding Files browser request");
-  hand.click(files_recovery_tile);
+  {
+    HoldFileLoad gate;
+    hand.click(files_recovery_tile);
+    gate.wait_until_loading();
+    hand.frame.hands[0].tracked.valid = false;
+    hand.send();
+    check(!state()->workspace && state()->recovery_busy, "A catalog scan continues when its holder loses tracking");
+    hand.mount(1);
+    check(state()->workspace->owner == 1 && state()->workspace->page == Page::Recovery && tray().busy &&
+          state()->workspace->files.request == browsing, "The other controller recovers the pending catalog scan and Files request");
+  }
   wait([&] { return !state()->recovery_busy; });
+  check(tray().pages > 1 && !tray().selected, "The parked scan publishes its catalog to the remounted tray");
+  hand.mount(0);
   hand.aim(asset_source_tile(0)); hand.trigger(1);
   hand.aim(asset_source_tile(1)); hand.trigger(0);
   check(!tray().selected, "Releasing over a different card clears the pending selection");
@@ -194,11 +206,33 @@ void mounted_recovery(const std::filesystem::path &directory) {
         "Cancel returns to the selected checkpoint without a restore");
   hand.click(recovery_restore_tile);
   hand.aim(recovery_confirm_tile); hand.trigger(1);
+  const auto pending_review = tray();
+  hand.frame.hands[0].tracked.valid = false;
+  hand.send();
+  check(!state()->workspace && !state()->recovery_busy, "Tracking loss clears a held restore before it can load");
+  hand.trigger(0);
+  hand.mount(1);
+  check(state()->workspace->owner == 1 && state()->workspace->page == Page::Recovery &&
+        tray().page == pending_review.page && tray().selected == pending_review.selected &&
+        !tray().press && !tray().confirmation && doc.copy_scene().encode() == unsaved_scene,
+        "Remount preserves the recovery page and checkpoint and requires a fresh review");
+  hand.mount(0);
+  hand.click(asset_tray_back_tile);
+  check(state()->workspace->page == Page::Files && state()->workspace->files.request == browsing,
+        "Back after remount restores the same Files browser");
+  hand.click(files_recovery_tile);
+  wait([&] { return !state()->recovery_busy; });
+  select("Checkpoint 1.dsculpt");
+  hand.click(recovery_restore_tile);
+  hand.aim(recovery_confirm_tile); hand.trigger(1);
+  hand.frame.hands[0].joystick = true; hand.send();
+  hand.frame.hands[0].joystick = false; hand.trigger(0);
   doc.refresh_recovery();
   wait([&] { return !state()->recovery_busy; });
-  hand.trigger(0);
-  check(!tray().confirmation && !tray().selected && doc.copy_scene().encode() == unsaved_scene,
-        "A catalog refresh invalidates the displayed confirmation and its held trigger");
+  hand.mount(0);
+  check(state()->workspace->page == Page::Recovery && !tray().confirmation && !tray().selected &&
+        tray().page == 0 && doc.copy_scene().encode() == unsaved_scene,
+        "A catalog refresh while closed invalidates the prior row and resets its page");
   select("Checkpoint 1.dsculpt");
   hand.click(recovery_restore_tile);
   {
@@ -207,11 +241,21 @@ void mounted_recovery(const std::filesystem::path &directory) {
     gate.wait_until_loading();
     check(tray().restoring && state()->can_cancel_asset && doc.copy_scene().encode() == unsaved_scene,
           "Reading the checkpoint stays mounted with cancellation and preserves current authority");
+    const auto accepted = tray().work.lock();
+    hand.frame.hands[0].tracked.valid = false;
+    hand.send();
+    check(!state()->workspace && state()->recovery_busy, "Tracking loss leaves the confirmed restore running");
+    hand.mount(1);
+    check(state()->workspace->page == Page::Recovery && state()->workspace->owner == 1 &&
+          tray().restoring && tray().work.lock() == accepted && state()->can_cancel_asset,
+          "The other hand remounts the exact recovery worker and its Cancel control");
+    hand.frame.hands[0].tracked.valid = true; hand.send();
     hand.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "Cancel reaches the exact recovery worker");
   }
   check(doc.wait_asset() && !tray().restoring && doc.copy_scene().encode() == unsaved_scene,
         "Worker cancellation returns to the selected checkpoint without a partial restore");
+  hand.mount(0);
   const auto named_candidate = RecoveryService::discover(checkpoints);
   const auto entry = std::ranges::find_if(named_candidate.candidates, [](const auto &candidate) {
     return candidate.source.source_path.filename() == "Checkpoint 1.dsculpt";
@@ -229,10 +273,19 @@ void mounted_recovery(const std::filesystem::path &directory) {
   wait([&] { return !state()->recovery_busy; });
   check(tray().error.empty() && !tray().selected, "Refresh clears a retryable load error and requires a fresh selection");
   select("Checkpoint 1.dsculpt");
-  hand.click(recovery_restore_tile); hand.click(recovery_confirm_tile);
+  hand.click(recovery_restore_tile);
+  {
+    HoldFileLoad gate;
+    hand.click(recovery_confirm_tile);
+    gate.wait_until_loading();
+    hand.click(close_tab);
+    check(!state()->workspace && state()->recovery_busy, "Close parks an accepted recovery restore");
+  }
   check(doc.wait_asset() && doc.wait_mesh() && state()->dirty &&
         state()->project_path.empty() && !state()->can_undo && doc.copy_scene().active().name == "Checkpoint 1",
         "A verified restore replaces authority with an editable unsaved copy");
+  check(!state()->workspace, "A restore that finishes while parked leaves the tray closed");
+  hand.mount(0);
   const auto save_copy = [&] {
     const auto snapshot = state();
     const auto &view = snapshot->workspace.value();
@@ -968,6 +1021,14 @@ extern "C" dome::Scene __wrap__ZN4dome15RecoveryService4loadERKNS_17RecoveryCand
     const dome::RecoveryCandidate &candidate, dome::RecoveryOptions options) {
   wait_for_load_gate();
   return __real__ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE(candidate, std::move(options));
+}
+RecoveryDiscovery real_discover_recovery(const std::filesystem::path &, RecoveryOptions)
+    asm("__real__ZN4dome15RecoveryService8discoverERKNSt10filesystem7__cxx114pathENS_15RecoveryOptionsE");
+RecoveryDiscovery wrap_discover_recovery(const std::filesystem::path &, RecoveryOptions)
+    asm("__wrap__ZN4dome15RecoveryService8discoverERKNSt10filesystem7__cxx114pathENS_15RecoveryOptionsE");
+RecoveryDiscovery wrap_discover_recovery(const std::filesystem::path &root, RecoveryOptions options) {
+  wait_for_load_gate();
+  return real_discover_recovery(root, std::move(options));
 }
 extern "C" dome::LoadedSceneFile __real__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(
     const std::filesystem::path &, const dome::SceneFileIdentity &, const std::function<bool()> &);

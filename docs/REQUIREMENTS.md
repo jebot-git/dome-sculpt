@@ -25,6 +25,14 @@ closed, and the other hand can recover its exact destination and cancel
 it while the worker is preparing.
 [Export handoff evidence](validation/spatial-export-handoff-20261210.json)
 
+**Recovery** keeps the catalog page, selected checkpoint and Files return
+path across controller handoffs. A refreshed catalog clears the old
+selection, and a remount requires a fresh confirmation. A confirmed
+restore can be cancelled from either controller during verification.
+When it finishes while closed, the next mount opens the restored copy in
+Nodes as an unsaved project.
+[Recovery handoff evidence](validation/spatial-recovery-handoff-20261210.json)
+
 **Set values** retains the transform mode, typed values and selected axis
 when the Nodes tray closes or loses its holder's grip tracking. A held
 Apply preview rolls back before the draft can remount. A fresh confirmation

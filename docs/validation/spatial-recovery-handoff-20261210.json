@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-10",
+  "baseline": "ef01a68767226c718e8d270968a91e40c6fb8a12",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "fe967593c207e8eab8352aca3c546fafa436e59e6b15365b2e1eadfc41fbb186",
+  "synthetic_runtime_sha256": "942d88ca850a979f219503cfe524b8dcfb41e8571b70606f3529be438ee3665f",
+  "native_helper_sha256": "5972045216703f7d7ca8342b8557b1d71a7d70618bfc5cc509410bfefda0eec4",
+  "arc_a770_gpu_release": {
+    "passed": 181,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "document-recovery",
+      "spatial-recovery-tray",
+      "spatial-recovery-tray-openxr",
+      "spatial-project-tray",
+      "spatial-project-tray-openxr",
+      "spatial-project-save-as",
+      "spatial-project-save-as-openxr",
+      "spatial-new-project",
+      "spatial-files-tray-openxr",
+      "spatial-history-selection-openxr",
+      "durable-recovery"
+    ]
+  },
+  "native_arc_a770": {
+    "checkpoint_checks": 40,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Remount a running catalog scan and keep the original Files request. Lose the holder with a pressed confirmation, select a fresh review after remount, and reject an old row after a catalog refresh while closed. Cancel the exact confirmed restore from the other hand, or let a confirmed restore finish while closed and remount into fresh Nodes. Undo a node edit and save two distinct recovered copies while preserving the original project."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "recovery-tray": 40,
+      "projects": 48,
+      "save-as": 9,
+      "new-project": 29
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/document-recovery.cpp",
+      "src/document-workspace.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "dc89e06e527f1f19d2ceabf3475518fb00f2269c1737b06683d675c46d6ab3e7",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_recovery_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 89,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            195.713752967624,
+            -129.1981750215259,
+            195.66493762862783
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "repeat_review_image_matches": true
+        },
+        "1": {
+          "tray_center_offsets": [
+            126.87858575885214,
+            -197.94351332619243,
+            126.81489841986456
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "repeat_review_image_matches": true
+        }
+      },
+      "saved_sha256": "d8fd7085663b8d91985eebee9d5bb265a161153601c3c3f38db404027d2a9550",
+      "reopened_sha256": "d8fd7085663b8d91985eebee9d5bb265a161153601c3c3f38db404027d2a9550"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 89,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            195.713752967624,
+            -129.1981750215259,
+            195.66493762862783
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "repeat_review_image_matches": true
+        },
+        "1": {
+          "tray_center_offsets": [
+            126.87858575885214,
+            -197.94351332619243,
+            126.81489841986456
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "repeat_review_image_matches": true
+        }
+      },
+      "saved_sha256": "d8fd7085663b8d91985eebee9d5bb265a161153601c3c3f38db404027d2a9550",
+      "reopened_sha256": "d8fd7085663b8d91985eebee9d5bb265a161153601c3c3f38db404027d2a9550"
+    },
+    "scope": "Lose the holder during a restore confirmation, remount the same catalog page on the opposite hand, and transfer back. Review the same checkpoint and confirm to enter fresh Nodes, move and undo in History, then Save from Functions. The verified checkpoint payload, the mounted Save, the shutdown archive and XR cold Open match byte for byte."
+  },
+  "physical_headset": "Pending"
+}

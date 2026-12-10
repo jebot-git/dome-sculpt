@@ -371,6 +371,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (mounted_projection_fixture() && step == 62) ||
       (node_values_fixture() && step == 53) ||
       (project_tray_fixture() && step == 225) ||
+      (recovery_tray_fixture() && step == 48) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
@@ -380,6 +381,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (mounted_projection_fixture() && step == 65) ||
       (node_values_fixture() && step == 57) ||
       (project_tray_fixture() && step == 231) ||
+      (recovery_tray_fixture() && step == 52) ||
       (files_tray_fixture() && step == 62) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 60) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
@@ -410,6 +412,7 @@ bool workspace_right_pointer() {
       (mounted_projection_fixture() && frame >= 62 && frame < 65) ||
       (node_values_fixture() && frame >= 53 && frame < 57) ||
       (project_tray_fixture() && frame >= 225 && frame < 231) ||
+      (recovery_tray_fixture() && frame >= 48 && frame < 52) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
@@ -490,14 +493,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     default: return {};
     }
   }
-  if (project_tray_fixture() || recovery_tray_fixture()) {
+  if (project_tray_fixture()) {
     switch (frame) {
     case 62: return {{.26f, .78f}};           // Move the loaded object's node
     case 65: return {{.692f, .22f}};          // History
     case 69: return {{.18f, .525f}};          // Undo the move before saving
-    case 76: return project_tray_fixture() ? std::array{.889f, .22f} : std::array{.308f, .22f};
-    case 80: return project_tray_fixture() ? std::array{.85f, .664f} : std::array{.26f, .55f};
-    case 81: if (project_tray_fixture()) return {{.85f, .664f}}; break; // Save the opened project
+    case 76: return {{.889f, .22f}};          // Nodes after Undo
+    case 80: case 81: return {{.85f, .664f}}; // Save the opened project
     default: break;
     }
   }
@@ -548,9 +550,14 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 30: return {{.82f, .929f}};          // Next page
     case 34: case 35: return {{.18f, .495f}}; // Select checkpoint
     case 39: case 40: return {{.825f, .783f}};// Review restore
-    case 44: return {{.26f, .78f}};           // Cancel review
-    case 48: case 49: return {{.825f, .783f}};// Review again
-    case 52: case 53: return {{.74f, .78f}};  // Confirm restore
+    case 43: case 44: return {{.74f, .78f}};  // Hold confirmation as the tray holder loses tracking
+    case 57: case 58: return {{.825f, .783f}};// Review the retained checkpoint
+    case 61: case 62: return {{.74f, .78f}};  // Confirm restore
+    case 73: return {{.26f, .78f}};          // Move the recovered object
+    case 76: return {{.692f, .22f}};         // History
+    case 80: return {{.18f, .525f}};         // Undo the move before saving
+    case 87: return {{.308f, .22f}};         // Functions
+    case 91: return {{.26f, .55f}};          // Save the restored copy
     default: return {};
     }
   }
@@ -2139,9 +2146,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 38 || frame == 44 || frame == 47 || frame == 50 || frame == 55 || frame == 75 ||
         frame == 81 || frame == 85 || frame == 87
       : recovery_tray_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 25 || frame == 31 ||
-        frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
-        frame == 67 || frame == 71 || frame == 78
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 25 || frame == 31 || frame == 36 ||
+        frame == 41 || frame == 45 || frame == 50 || frame == 54 || frame == 59 || frame == 69 ||
+        frame == 74 || frame == 78 || frame == 82 || frame == 89
       : project_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 29 || frame == 31 ||
         frame == 36 || frame == 41 || frame == 45 || frame == 59 || frame == 64 ||
@@ -2244,6 +2251,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (mounted_projection_fixture() && (frame == 51 || frame == 64 || frame == 66)) ||
         (node_values_fixture() && (frame == 48 || frame == 55 || frame == 58)) ||
         (project_tray_fixture() && (frame == 218 || frame == 227 || frame == 232)) ||
+        (recovery_tray_fixture() && (frame == 36 || frame == 50 || frame == 54)) ||
         (files_tray_fixture() && (frame == 50 || frame == 58 || frame == 64)) ||
         (expression_tray_fixture() && (frame == 79 || frame == 90)) ||
         (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
@@ -2785,6 +2793,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if (joint_nodes_fixture()) focus_at = 129;
   if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 257;
+  if (recovery_tray_fixture()) focus_at = 101;
   if (files_tray_fixture()) focus_at = 109;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;
@@ -3391,8 +3400,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_cut_fixture() && (frame == 64 || frame == 67 || frame == 71 || frame == 76)) ||
         (detail_tray_fixture() && (frame == 35 || frame == 43 || frame == 51)) ||
         (layer_detail_fixture() && (frame == 63 || frame == 67 || frame == 76)) ||
-        ((recovery_tray_fixture() || project_tray_fixture()) &&
-         (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
+        (recovery_tray_fixture() && (frame == 35 || frame == 40 || frame == 58 || frame == 62)) ||
+        (project_tray_fixture() && (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
         (project_tray_fixture() && (frame == 81 || frame == 97 || frame == 105 || frame == 111 ||
                                     frame == 142 || frame == 159 || frame == 178 || frame == 185 || frame == 197 ||
                                     frame == 229 || frame == 235 || frame == 250)) ||
@@ -3856,6 +3865,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["projects_tray_holder_lost"] = true;
     }
+    if (recovery_tray_fixture() && s->action && right(s->hand) && frame >= 44 && frame <= 46) {
+      p->locationFlags = 0;
+      report["recovery_tray_holder_lost"] = true;
+    }
     if (files_tray_fixture() && s->action && right(s->hand) && frame >= 52 && frame <= 54) {
       p->locationFlags = 0;
       report["export_tray_holder_lost"] = true;
@@ -3906,7 +3919,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
             files_import_handoff_fixture() || files_tray_fixture() ||
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
             expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture() ||
-            joint_nodes_fixture() || shape_nodes_fixture() || mounted_projection_fixture() || project_tray_fixture()) &&
+            joint_nodes_fixture() || shape_nodes_fixture() || mounted_projection_fixture() ||
+            project_tray_fixture() || recovery_tray_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

@@ -68,7 +68,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection or files_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -167,6 +167,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert len(copies) == 1, 'Restored project must receive a new file from the Save tile'
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
         assert destination.read_bytes() == copies[0].read_bytes() == trusted, 'The reviewed checkpoint must restore exactly'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == trusted, 'XR cold Open preserves the restored checkpoint bytes'
     elif project_tray:
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original, (
             'Opening the target from History must leave the starting project untouched')
@@ -936,7 +945,7 @@ samples = {
     'node-cut-tray': (6, 13, 18, 24, 29, 34, 60, 65, 69, 73, 81),
     'detail-tray': (6, 13, 18, 23, 38, 44, 75, 81, 85, 87),
     'layer-detail-tray': (6, 13, 18, 23, 38, 44, 60, 65, 69, 81),
-    'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
+    'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 50, 54, 59, 69, 74, 78, 82, 89),
     'project-tray': (6, 13, 18, 22, 29, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
                      121, 138, 151, 156, 160, 166, 174, 180, 187, 194, 202, 218, 227, 232, 242, 247),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
@@ -1238,7 +1247,14 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['55'][eye]['backing_pixels'] == 0 and images['75'][eye]['backing_pixels'] > 5000
     elif recovery_tray:
-        frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 59, 64, 67, 71, 78)
+        frames_to_compare = (6, 13, 18, 25, 31, 36, 41, 69, 74, 78, 82, 89)
+        images = state['workspace_images']
+        assert state['recovery_tray_holder_lost'] and images['45'][eye]['backing_pixels'] == 0
+        assert images['36'][eye]['tray_center_offset'] > 65 and images['50'][eye]['tray_center_offset'] < -65
+        assert images['54'][eye]['tray_center_offset'] > 65
+        assert abs(images['36'][eye]['backing_pixels'] - images['54'][eye]['backing_pixels']) < 256
+        assert images['41'][eye]['hash'] == images['59'][eye]['hash'], (
+            'A fresh review after remount shows the same checkpoint in both eyes')
     elif layer_opacity:
         frames_to_compare = (6, 13, 18, 24, 29, 38, 65, 73)
         body = state['sculpt_opacity_body']
