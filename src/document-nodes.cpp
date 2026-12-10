@@ -41,26 +41,53 @@ bool eligible_parent(const Scene &scene, NodeKey child, NodeKey target) {
          ordinary_path(scene, target.id);
 }
 
-size_t node_page(const Scene &scene, NodeKey key) {
-  if (!key.id) return 0;
+size_t node_page(const Scene &scene, NodeKey key, std::optional<uint64_t> scope = {}) {
+  if (!key.id || (key.group && scope == key.id)) return 0;
+  const auto group_count = [&](auto end) {
+    return scope ? std::ranges::count(scene.groups().begin(), end, *scope, &SceneGroup::parent)
+                 : end - scene.groups().begin();
+  };
   if (key.group) {
     const auto at = std::ranges::find(scene.groups(), key.id, &SceneGroup::id);
-    return size_t(at - scene.groups().begin()) / graph_page_size;
+    return size_t(group_count(at)) / graph_page_size;
   }
   const auto at = std::ranges::find(scene.objects(), key.id, &SculptObject::id);
-  return (scene.groups().size() + size_t(at - scene.objects().begin())) / graph_page_size;
+  const auto index = group_count(scene.groups().end()) +
+      (scope ? std::ranges::count(scene.objects().begin(), at, *scope, &SculptObject::group)
+             : at - scene.objects().begin());
+  return size_t(index) / graph_page_size;
 }
 
 size_t object_node_page(const Scene &scene, const SculptObject &object, std::optional<uint64_t> scope) {
-  if (scope != object.group) return node_page(scene, {object.id, false});
-  const auto at = std::ranges::find(scene.objects(), object.id, &SculptObject::id);
-  const auto index = std::ranges::count(scene.groups(), object.group, &SceneGroup::parent) +
-                     std::ranges::count(scene.objects().begin(), at, object.group, &SculptObject::group);
-  return size_t(index) / graph_page_size;
+  return node_page(scene, {object.id, false}, scope == object.group ? scope : std::nullopt);
 }
 
 uint64_t parent_of(const Scene &scene, NodeKey key) {
   return key.group ? scene.group(key.id).parent : scene.object(key.id).group;
+}
+
+bool graph_anchor(NodeKey key, std::optional<uint64_t> scope) {
+  return key.group && key.id == scope.value_or(0);
+}
+
+void restore_history_graph(const Scene &before, const Scene &after, std::optional<NodeKey> &selected,
+                           std::optional<uint64_t> &scope, size_t &page, bool follow_active) {
+  // The first visit to Nodes should start on the active object at that time.
+  if (!selected && !follow_active) return;
+  if (follow_active || !selected || !exists(after, *selected)) {
+    selected = NodeKey{after.active().id, false};
+  } else {
+    // Keep an intentionally paged-away card and a scoped group anchor where they were.
+    const auto key = *selected;
+    if (!exists(before, key) || graph_anchor(key, scope)) return;
+    if (scope && (!key.id || parent_of(before, key) != *scope)) return;
+    if (node_page(before, key, scope) != page) return;
+  }
+  if (scope) {
+    const auto parent = parent_of(after, *selected);
+    scope = parent ? std::optional{parent} : std::nullopt;
+  }
+  page = node_page(after, *selected, scope);
 }
 
 CanvasTransform &local(Scene &scene, NodeKey key) {
@@ -621,12 +648,23 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   view.graph.page = object_node_page(scene_, object, view.graph.children_of);
 }
 
-void Document::focus_spatial_history_result_locked(const SculptObject &previous, bool branch_restore,
+void Document::focus_spatial_history_result_locked(const Scene &before, bool branch_restore,
                                                     size_t restored_shape) {
   auto &view = state_.workspace;
-  if (!view) return;
   const auto &active = scene_.active();
-  if (branch_restore || previous.id != active.id || previous.mesh_active != active.mesh_active) {
+  const auto &previous = before.active();
+  const bool active_changed = active.id != previous.id;
+  if (!view) {
+    auto &location = state_.workspace_location;
+    if (!location || location->draft.kind != Draft::None || location->generation != state_.generation) return;
+    const bool follow_active = branch_restore || location->active_object != active.id;
+    if (follow_active && object_nodes_page(location->page)) location->page = Page::Nodes;
+    if (location->active_object != active.id && location->page == Page::Projection) location->page = Page::Tools;
+    restore_history_graph(before, scene_, location->node, location->children_of, location->graph_page, follow_active);
+    location->active_object = active.id;
+    return;
+  }
+  if (branch_restore || active_changed || previous.mesh_active != active.mesh_active) {
     // Branches can reuse layer IDs, shape names and joint slots after their fork.
     view->paint_target.reset();
     view->sculpt_target.reset();
@@ -668,28 +706,19 @@ void Document::focus_spatial_history_result_locked(const SculptObject &previous,
         view->weight_paint.object.reset();
     }
   }
+  if (view->draft.kind != Draft::None) return;
+  const bool timeline = view->page == Page::History;
+  if (timeline) view->history.page = history_follow_current;
+  const bool replace_object_editor = object_nodes_page(view->page) &&
+      (branch_restore || (active_changed && view->object_nodes.object == previous.id));
+  if (replace_object_editor || (branch_restore && view->page == Page::NodeActions)) view->page = Page::Nodes;
+  if (branch_restore || replace_object_editor) view->object_nodes = {};
   auto &graph = view->graph;
-  if (view->page == Page::History && view->draft.kind == Draft::None) {
-    view->history.page = history_follow_current;
-    const bool active_off_page = graph.selected == NodeKey{active.id, false} &&
-        ((graph.children_of && graph.children_of != active.group) ||
-         graph.page != object_node_page(scene_, active, graph.children_of));
-    if (active.id != previous.id || active_off_page || (graph.selected && !exists(scene_, *graph.selected)))
-      reveal_spatial_active_node_locked();
-    return;
-  }
-  if (!node_document_page(view->page)) return;
-  if (view->page == Page::Nodes) {
-    if (!graph.selected) return;
-    const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();
-    if (exists(scene_, *graph.selected) &&
-        (*graph.selected != NodeKey{previous.id, false} || (!focused && active.id == previous.id))) return;
-  } else {
-    if (view->object_nodes.object != previous.id || active.id == previous.id) return;
-    view->object_nodes = {};
-  }
-  view->page = Page::Nodes;
-  reveal_spatial_active_node_locked();
+  const bool follow_active = branch_restore || replace_object_editor ||
+      (active_changed && (timeline || graph.selected == NodeKey{previous.id, false}));
+  cancel_spatial_node_link_locked();
+  restore_history_graph(before, scene_, graph.selected, graph.children_of, graph.page, follow_active);
+  if (follow_active) graph.notice.clear();
 }
 
 void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {

@@ -48,6 +48,10 @@ and other native selection members.
 History Undo and Redo follow the focused active card even when the object
 keeps its identity and an edit moves the card onto another page.
 [Show active and History paging evidence](validation/spatial-show-active-20261210.json)
+Undo and Redo also follow a visible inspected card to the restored page or
+group while another tray is mounted or while the tray is closed. Restoring
+an archived branch reveals the restored editing object.
+[History graph focus evidence](validation/spatial-history-node-focus-20261210.json)
 Mounted Tools retains the chosen mask brush across Fill, Clear and Invert.
 It can cancel the detached job or save its accepted result in queue order,
 and History records the specific mask operation.

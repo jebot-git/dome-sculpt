@@ -1002,6 +1002,11 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 53: return {{.887f, .22f}};   // Show active
     case 58: return {{.308f, .22f}};   // Functions
     case 62: return {{.26f, .55f}};    // Save
+    case 65: case 89: case 103: return {{.887f, .22f}}; // Return to Nodes after Save, Undo and Redo
+    case 68: return {{.855f, .7175f}}; // Go to Delivery group
+    case 72: return {{.145f, .7175f}}; // Focus its children
+    case 75: return {{.155f, .4135f}}; // Focus Body within that group
+    case 81: case 95: return {{.308f, .22f}}; // Keep Functions mounted for the history buttons
     default: return {};
     }
   }
@@ -1742,7 +1747,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : node_navigation_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 26 ||
         frame == 31 || frame == 34 || frame == 36 || frame == 38 || frame == 47 || frame == 50 ||
-        frame == 51 || frame == 54 || frame == 59
+        frame == 51 || frame == 54 || frame == 59 || frame == 79 || frame == 93 || frame == 106
       : node_values_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
         frame == 45 || frame == 51 || frame == 57 || frame == 62 || frame == 67 || frame == 71 || frame == 81
@@ -1942,11 +1947,12 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           }
       if (pixels) image["panel_center_x"] = double(columns) / pixels;
     }
-    if (node_navigation_fixture() && (frame == 51 || frame == 54)) {
-      // Body is the third card on the destination page. Sample away from its text.
+    if (node_navigation_fixture() && (frame == 51 || frame == 54 || frame == 79 || frame == 93 || frame == 106)) {
+      // Body is third in the full graph, first in Delivery and second in Body parts.
+      const auto u = frame <= 54 ? .75f : frame == 93 ? .40f : .07f;
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
-      const int x = int(s->width * .5f * (1 + (.15f + eye + (.75f - .5f) * .402f) / perspective));
+      const int x = int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective));
       const int y = int(s->height * .5f * (1 + (-.08f + (.5f - .382f) * .402f) / perspective));
       unsigned accent = 0;
       for (int row = y - 5; row <= y + 5; ++row)
@@ -2341,6 +2347,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 99;
   if (shape_nodes_fixture()) focus_at = 104;
+  if (node_navigation_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;
@@ -2641,6 +2648,12 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
   bool button = right(p->subactionPath) && a->name == "recenter";
   out->isActive = XR_TRUE;
   if (workspace_fixture()) {
+    if (node_navigation_fixture() && right(p->subactionPath) && (a->name == "undo" || a->name == "redo")) {
+      const auto start = a->name == "undo" ? 85u : 99u;
+      out->currentState = frame >= start && frame < start + 2;
+      out->changedSinceLastSync = frame == start || frame == start + 2;
+      return XR_SUCCESS;
+    }
     if (shape_nodes_fixture() && right(p->subactionPath) && (a->name == "undo" || a->name == "redo")) {
       const auto pressed = [&](unsigned step) {
         if (a->name == "undo") return (step >= 65 && step <= 66) || (step >= 94 && step <= 95);

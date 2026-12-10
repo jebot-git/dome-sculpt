@@ -72,6 +72,13 @@ Choose it to reveal the current editing object's card. From a focused
 branch it opens the object's own group, and from the full graph it opens
 the corresponding page. This preserves the active object and selection.
 [Show active and History paging evidence](validation/spatial-show-active-20261210.json)
+Undo and Redo follow a visible inspected card to its restored group or page.
+This also applies while Tools or Functions is mounted and when reopening a
+closed tray. Restoring an archived branch reveals the restored active mesh.
+The previous inspection can point to a different object or group when both
+branches use the same ID. The first visit to Nodes opens on the active object
+at the time of that visit.
+[History graph focus evidence](validation/spatial-history-node-focus-20261210.json)
 From Nodes or an object's Layers, Materials, Shape keys, or Rig joints, open
 **Selection** to reveal the inspected row on its hierarchy page. Only the
 row's ancestors expand, using the same expansion state as the floating

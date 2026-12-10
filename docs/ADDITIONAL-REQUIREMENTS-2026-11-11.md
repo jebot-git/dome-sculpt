@@ -72,9 +72,11 @@ Inspect the active and saved History states, then undo and redo. Use
 an alternate branch. Point at a paint state to check the destination
 object, field and layer before restoring it. Return to Nodes and verify the
 restored card and selection. Reopen the saved project. Use the controller
-Undo and Redo buttons with Tools still mounted. Verify that Undo during a
-held transform or closing the tray leaves the scene as it was before the
-gesture.
+Undo and Redo buttons with Tools or Functions mounted after reparenting a
+node. Return to Nodes and check that its card follows the restored parent.
+Close the tray, undo or redo the same edit, then reopen Nodes on either hand.
+Verify that Undo during a held transform or closing the tray leaves the
+scene as it was before the gesture.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal

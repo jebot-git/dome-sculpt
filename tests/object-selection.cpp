@@ -4229,6 +4229,53 @@ void node_navigation(const std::filesystem::path &directory) {
  check(graph().selected == body && graph().page == 1 && card(body).key == body &&
        doc.copy_scene().encode() == after_group && doc.frame().state->selected_objects == membership,
        "History Redo follows the restored later page without changing selection");
+ const auto history_button = [&](bool redo) {
+   pointer.aimValid = false;
+   auto &button = redo ? input.f.hands[0].redo : input.f.hands[0].undo;
+   input.send(); button = true; input.send(); button = false; input.send();
+   pointer.aimValid = true;
+ };
+ click(tab(size_t(Page::Tools))); history_button(false);
+ check(doc.frame().state->workspace->page == Page::Tools && doc.copy_scene().encode() == before_group,
+       "Controller Undo keeps Tools mounted while restoring the previous layout");
+ click(tab(size_t(Page::Nodes)));
+ check(graph().selected == body && graph().page == 0 && card(body).key == body,
+       "Returning from Tools after Undo reveals the card on its earlier page");
+ click(close_tab);
+ check(!doc.frame().state->workspace && doc.redo() && doc.copy_scene().encode() == after_group,
+       "Redo can restore the later layout while the tray is closed");
+ input.send(); input.send();
+ input.f.hands[0].tracked.squeeze = 1; input.send();
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
+ check(doc.frame().state->workspace->page == Page::Nodes && graph().selected == body && graph().page == 1 &&
+       card(body).key == body, "Reopening Nodes reveals the earlier inspection target on its new page");
+
+ auto inspection = node_scene();
+ while (inspection.groups().size() < graph_page_size - 2)
+   inspection.add_group("Folder " + std::to_string(inspection.groups().size() + 1));
+ const NodeKey accessory{inspection.objects()[1].id, false};
+ const auto before_inspection = inspection.encode();
+ doc.replace(std::move(inspection));
+ input.send(); input.send();
+ input.f.hands[0].tracked.squeeze = 1; input.send();
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes))); click(graph_control(AddGroup));
+ const auto divergent_group = graph().selected;
+ const auto after_inspection = doc.copy_scene().encode();
+ click(graph_control(PageForward)); select(accessory);
+ click(tab(size_t(Page::History))); click(history_node(0)); click(tab(size_t(Page::Nodes)));
+ check(graph().selected == accessory && graph().page == 0 && card(accessory).key == accessory &&
+       doc.copy_scene().encode() == before_inspection && doc.frame().state->active_object == body.id,
+       "History follows an inspected inactive card when it moves between pages");
+ click(graph_control(ShowParent)); click(graph_control(ShowChildren)); click(graph_control(AddGroup));
+ check(graph().selected == divergent_group && graph().children_of && doc.copy_scene().encode() != after_inspection,
+       "The divergent group reuses the archived group's ID in another parent");
+ click(tab(size_t(Page::History))); click(history_branches_tab); click(history_branch_tile(0));
+ click(tab(size_t(Page::Nodes)));
+ check(doc.copy_scene().encode() == after_inspection && graph().selected == body && card(body).key == body,
+       "An archived restore reveals the active mesh instead of an unrelated card that reused an ID");
 }
 
 void tray_location() {

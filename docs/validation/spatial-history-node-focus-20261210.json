@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-10",
+  "baseline": "0f685ed98678dbb144cd5d9fc4da41e769e691a2",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "68918cae051f284574b3b7b8894970ebedee85c6c83cd6819b1115ac33b76973",
+  "synthetic_runtime_sha256": "529279c2d234ac94a3ff57c2c96ed73fa3c78fae402fdf59c832b4ed00d93bc5",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30,
+    "first_open_regression": "The first pass exposed a stale graph focus when Undo occurred before the first visit to Nodes. The final pass verifies the first visit opens on the active object at that time."
+  },
+  "native_uhd_770": {
+    "spatial-node-navigation_checks_passed": 39,
+    "spatial-tray-location_checks_passed": 24,
+    "spatial-history-selection_checks_passed": 23,
+    "spatial-mask-tray_checks_passed": 23,
+    "coverage": "Controller Undo keeps Tools mounted and returning to Nodes reveals the earlier page. Redo with the tray closed restores the later page for the next open. An inactive inspected card follows its restored page without becoming the editing target. Archived branch restoration reveals the active object when a group ID is reused on the two paths.",
+    "baseline_countercheck": "Controller Undo restored the earlier document while Tools stayed mounted, but returning to Nodes left the previously focused card on its later page."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "spatial-node-navigation_checks_passed": 39,
+    "spatial-tray-location_checks_passed": 24,
+    "spatial-history-selection_checks_passed": 23,
+    "spatial-mask-tray_checks_passed": 23,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "1b1482ed1cfe85bd5bb8edd102718fcd92e532bdd27d74bcdafd9fbb8bdc9bc0",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The mask replay suppressed four allocations totaling 72672 bytes. The other three replays matched no allocations."
+  },
+  "openxr": {
+    "test": "spatial-node-navigation-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 114,
+      "stereo_submissions": 97,
+      "balanced_image_cycles": 194
+    },
+    "arc_a770": {
+      "frames": 114,
+      "stereo_submissions": 97,
+      "balanced_image_cycles": 194
+    },
+    "coverage": "The controller reparents Body, saves, and focuses its card within the new parent. Controller Undo and Redo with Functions mounted restore its previous and later parents. Returning to Nodes after each action still shows Body's focused card in both eye images. Shutdown Save matches the accepted tray save byte for byte.",
+    "saved_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770.",
+    "baseline_countercheck": "Undo restored the same scene, but the prior parent view was missing the focused Body card in both eye images. The final archive matched the candidate byte for byte."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}
