@@ -109,9 +109,12 @@ sides of a shape-key duplication. Check that the joint named for a pose or
 weight stroke stays the same when the live joint changes. Return to Nodes
 and verify the restored card and selection. Switch to History and open
 **Projects**. Press **Back** and check that the same timeline or branch is visible.
-Open **Projects** again and reopen the saved project. Use
-the controller Undo and Redo buttons with Tools or Functions mounted after reparenting a
-node. Return to Nodes and check that its card follows the restored parent.
+Open **Projects** again and reopen the saved project. Repeat on an untitled
+test scene. After **Recovery saved** appears, open **Projects**, review the
+selected copy and confirm Open. Make another node edit and save from Nodes.
+Use the controller Undo and Redo buttons with Tools or Functions mounted
+after reparenting a node. Return to Nodes and check that its card follows
+the restored parent.
 Close the tray, undo or redo the same edit, then reopen Nodes on either hand.
 Verify that Undo during a held transform or closing the tray leaves the
 scene as it was before the gesture.

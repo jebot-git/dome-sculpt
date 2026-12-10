@@ -61,7 +61,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection else 242 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray or joint_nodes else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
@@ -124,6 +124,10 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         subprocess.run([str(helper), fixture, str(project)], env=env, check=True)
     original = project.read_bytes()
     original_mtime = project.stat().st_mtime_ns
+    if project_tray:
+        study = config / 'state' / 'dome-sculpt' / 'Earlier study.dsculpt'
+        study.parent.mkdir(parents=True, exist_ok=True)
+        study.write_bytes(original)
     if (sculpt_tools or brush_sliders or paint_tools or topology_tools or uv_tools or texture_set_tray or
         history_branches or history_selection or layer_nodes or layer_opacity or shape_nodes or shape_weight or joint_nodes or material_nodes or bake_tray or skin_tray or skin_cleanup or
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
@@ -155,13 +159,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert target.stat().st_mtime_ns > target_mtime, 'Save must use the opened project path'
         assert target.read_bytes() == trusted, 'The chosen project must reopen exactly'
         copies = list((config / 'state' / 'dome-sculpt').glob('Recovery-*.dsculpt'))
-        assert len(copies) == 1 and destination.read_bytes() == copies[0].read_bytes()
+        assert len(copies) == 1 and destination.read_bytes() == copies[0].read_bytes(), (
+            'Save after reopening must update the adopted recovery archive')
+        assert study.read_bytes() == original, 'The earlier project must stay untouched'
         created = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         objects = created['objects']
         assert len(objects) == 2 and objects[0]['volume']['samples']
         assert objects[1]['name'] == 'Empty sculpt' and not objects[1]['volume']['samples']
         assert objects[0]['id'] == created['active'], 'Selection must hand the sphere to Nodes and History'
-        assert abs(objects[0]['translation'][0] - .05) < 1e-6, 'The sphere keeps the redone node move'
+        assert abs(objects[0]['translation'][0] - .10) < 1e-6, 'The reopened sphere keeps both node moves'
         assert abs(objects[1]['translation'][0] - .6) < 1e-6, 'The other node must stay in place'
     elif project_save_as:
         assert project.stat().st_mtime_ns == original_mtime and project.read_bytes() == original
@@ -643,6 +649,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert destination.read_bytes() == original, 'Tray gestures must preserve the project'
 
 state = json.loads(report.read_text())
+if project_tray:
+    assert state['project_recovery_saved']
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 if joint_nodes:
@@ -714,7 +722,7 @@ samples = {
     'layer-detail-tray': (6, 13, 18, 23, 38, 44, 60, 65, 69, 81),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
     'project-tray': (6, 13, 18, 22, 29, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
-                     121, 138, 151, 156, 160, 166, 174, 180, 187, 194),
+                     121, 138, 151, 156, 160, 166, 174, 180, 187, 194, 202, 209, 215, 223, 228),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'skin-cleanup': (6, 13, 18, 24, 26, 32, 59, 67),
@@ -926,6 +934,8 @@ for eye in ('0', '1'):
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
         assert len({images[str(f)][eye]['hash'] for f in (59, 121, 138, 151, 156, 160, 166)}) == 7
         assert images['174'][eye]['hash'] == images['187'][eye]['hash'] != images['180'][eye]['hash']
+        assert len({images[str(f)][eye]['hash'] for f in (202, 209, 215, 223, 228)}) == 5, (
+            'History, Projects, the Open review, the reopened Nodes and its new edit must render')
     elif project_save_as:
         frames_to_compare = (6, 13, 18, 23, 33, 45, 48, 52, 71)
         images = state['workspace_images']

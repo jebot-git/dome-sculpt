@@ -1382,6 +1382,7 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   state_.selected_objects.clear();state_.collapsed_groups.clear();state_.selection_hover={};
   state_.selection_pressed={true,true};state_.selection_release={true,true};
   bind_locked();transaction.clear_history();path_=std::move(adopted_path);
+  state_.recovery_save_path.clear();
   ++state_.generation;
   state_.bake_settings_object=0;
   state_.bake_settings.cage_object=0; // Object references never alias a new document.
@@ -5424,8 +5425,9 @@ void Document::file_loop() {
           saved_content_=job->content;
           if(job->adopt_path){
             path_=job->path;
+            state_.recovery_save_path.clear();
             if(recovery_&&recovery_source_.source_path!=path_){recovery_source_.source_path=path_;recovery_content_=0;source_changed=true;}
-          }
+          } else if (path_.empty() && job->create_parent) state_.recovery_save_path = job->path;
         }
         state_.error.clear();state_.message=std::string(job->export_mesh?"Exported ":"Saved ")+job->path.string()+export_diagnostics;
         publish_locked(false,false);transaction.commit(false);

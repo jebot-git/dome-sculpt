@@ -460,6 +460,11 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 163: return {{.889f, .22f}};        // Nodes from Selection
     case 191: return {{.694f, .22f}};        // History after Redo
     case 196: case 197: return {{.135f, .075f}}; // Save recovery directly from History
+    case 207: return {{.36f, .075f}};       // Projects selects the saved recovery copy
+    case 213: case 214: return {{.50f, .927f}}; // Review the selected recovery project
+    case 217: case 218: return {{.74f, .78f}}; // Confirm Open
+    case 226: return {{.26f, .78f}};        // Move the reopened sphere +X
+    case 230: case 231: return {{.85f, .664f}}; // Save to the adopted project path
     case 96: case 97: case 104: case 105: return {{.862f, .737f}}; // New project
     case 110: case 111: return {{.26f, .52f}}; // Create clay sphere
     case 136: return {{.50f, .145f}};         // Add sculpt from Nodes
@@ -1904,7 +1909,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 67 || frame == 71 || frame == 81 ||
         frame == 99 || frame == 101 || frame == 107 || frame == 121 ||
         frame == 138 || frame == 151 || frame == 156 || frame == 160 || frame == 166 ||
-        frame == 174 || frame == 180 || frame == 187 || frame == 194
+        frame == 174 || frame == 180 || frame == 187 || frame == 194 || frame == 202 ||
+        frame == 209 || frame == 215 || frame == 223 || frame == 228
       : project_save_as_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 33 ||
         frame == 45 || frame == 48 || frame == 52 || frame == 57 || frame == 64 || frame == 71
@@ -2181,7 +2187,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
         (recovery_tray_fixture() && (frame == 31 || frame == 41 || frame == 59)) ||
-        (project_tray_fixture() && (frame == 13 || frame == 22 || frame == 36 || frame == 41 || frame == 59)) ||
+        (project_tray_fixture() && (frame == 13 || frame == 22 || frame == 36 || frame == 41 || frame == 59 ||
+                                    frame == 202 || frame == 209 || frame == 215 || frame == 223)) ||
         (node_batch_actions_fixture() && (frame == 25 || frame == 53 || frame == 62)) ||
         (bake_tray_fixture() && (frame == 24 || frame == 37 || frame == 52));
     if (capture_nodes || capture_tools) {
@@ -2483,7 +2490,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if (shape_nodes_fixture()) focus_at = 125;
   if (joint_nodes_fixture()) focus_at = 97;
   if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
-  if (project_tray_fixture()) focus_at = 207;
+  if (project_tray_fixture()) focus_at = 239;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;
   if(mixed_skin()||skin_mode()=="volume")focus_at=1000;
@@ -2541,6 +2548,23 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
 }
 FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   std::this_thread::sleep_for(std::chrono::milliseconds(18));
+  if (project_tray_fixture() && frame == 200) {
+    const auto *state = getenv("XDG_STATE_HOME");
+    if (!state) return XR_ERROR_RUNTIME_FAILURE;
+    const auto directory = std::filesystem::path(state) / "dome-sculpt";
+    const auto recovery_saved = [&] {
+      std::error_code error;
+      for (std::filesystem::directory_iterator entry(directory, error), end; !error && entry != end; entry.increment(error))
+        if (entry->path().filename().string().starts_with("Recovery-") && entry->path().extension() == ".dsculpt")
+          return true;
+      return false;
+    };
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (!recovery_saved() && std::chrono::steady_clock::now() < deadline)
+      std::this_thread::sleep_for(std::chrono::milliseconds(18));
+    report["project_recovery_saved"] = recovery_saved();
+    if (!report["project_recovery_saved"].get<bool>()) { save(); return XR_ERROR_RUNTIME_FAILURE; }
+  }
   if (creator_tray_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() ||
       material_membership_fixture() || mounted_projection_fixture() || joint_nodes_fixture() || shape_nodes_fixture() ||
       skin_cleanup_fixture()) {
@@ -2997,7 +3021,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         ((recovery_tray_fixture() || project_tray_fixture()) &&
          (frame == 35 || frame == 40 || frame == 49 || frame == 53)) ||
         (project_tray_fixture() && (frame == 81 || frame == 97 || frame == 105 || frame == 111 ||
-                                    frame == 142 || frame == 159 || frame == 178 || frame == 185 || frame == 197)) ||
+                                    frame == 142 || frame == 159 || frame == 178 || frame == 185 || frame == 197 ||
+                                    frame == 214 || frame == 218 || frame == 231)) ||
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||

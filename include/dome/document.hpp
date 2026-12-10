@@ -141,6 +141,7 @@ struct EditorState {
   std::array<SpatialHand, 2> hands{};
   std::string message, error;
   std::filesystem::path project_path;
+  std::filesystem::path recovery_save_path;
   std::shared_ptr<const ImportView> importing;
   std::string recovery_error;
   std::vector<std::string> recovery_candidates;
@@ -657,7 +658,7 @@ private:
   std::shared_ptr<const ImportView> import_view_;
   std::atomic<uint64_t> import_request_{0};
   void import_asset_locked(const std::filesystem::path &,const ImportSettings &,AssetSource expected = {});
-  void browse_import_locked(std::filesystem::path = {}, bool mounted = false);
+  void browse_import_locked(std::filesystem::path = {}, bool mounted = false, std::string preferred_project = {});
   void import_command_locked(SpatialCommand);
   bool import_command_enabled_locked(SpatialCommand) const;
   std::unique_ptr<RecoveryService> recovery_;
@@ -1024,6 +1025,7 @@ private:
     std::optional<SceneFileIdentity> selected_project{};
     std::optional<SceneDirectoryIdentity> new_project_directory{};
     std::optional<SceneDirectoryIdentity> named_export_directory{};
+    std::string preferred_project{};
   };
   // One running job plus the bounded eight-entry ordered file queue.
   // Protected by model_mutex_; explicit Cancel owns the phase transition.

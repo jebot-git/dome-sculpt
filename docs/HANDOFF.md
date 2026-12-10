@@ -25,15 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate opens **Projects** directly from
-History and restores the browsed timeline or branch on Back. All 93 tray
-and node checks passed on Arc A770, including 46 hardware-rendered synthetic
-OpenXR cases. Both Arc A770 and UHD 770 completed the Projects replay and
-saved byte-identical recovery archives. The native test moves a selected
-painted mesh, undoes and redoes the edit, saves in History, and reopens the
-exact archive through the new shortcut.
+The latest oneAPI Release candidate selects a completed untitled recovery
+Save directly in **History → Projects**. All 93 tray and node checks passed
+on Arc A770, including 46 hardware-rendered synthetic OpenXR cases. Both
+Arc A770 and UHD 770 completed the stereo replay through Save, Open, a
+second node move and Save to the same archive. The native test also covers
+selection past the first page, cancelled Open and a missing recovery file.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-history-projects-20261210.json)
+[Current Release evidence](validation/spatial-history-recovery-project-20261210.json)
+
+The preceding Release candidate added direct **Projects** access from
+History and return to the same timeline on Back. It passed 93 tray and node
+checks on Arc A770, including 46 hardware-rendered synthetic OpenXR cases.
+The native test saved and reopened an edited, painted project exactly.
+[History Projects Release evidence](validation/spatial-history-projects-20261210.json)
 
 The previous candidate passed 93 tray and node checks on Arc A770,
 including 46 hardware-rendered synthetic OpenXR cases. Both Intel GPUs
@@ -143,6 +148,13 @@ editing object or restoring an archived branch clears it.
 branch while the accepted project stays the same. Successful Open starts
 fresh in Nodes on the mounted controller.
 [History Projects evidence](validation/spatial-history-projects-20261210.json)
+
+For an untitled project, **Recovery saved** appears after the file writer
+finishes. **Projects** then opens the recovery file's folder and selects
+that copy on its page. Open uses the normal review and confirmation. If
+the saved copy has been removed, the browser reports it and leaves the
+other files unselected.
+[Untitled project reopen evidence](validation/spatial-history-recovery-project-20261210.json)
 
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.

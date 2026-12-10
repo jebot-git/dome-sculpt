@@ -647,6 +647,40 @@ void mounted_new_project(const std::filesystem::path &directory) {
         std::filesystem::last_write_time(source) == source_time && Scene::load(source).encode() == original,
         "Independent untitled Saves preserve each other and the previous painted project");
 
+  for (size_t i = 0; i < asset_source_page_size; ++i)
+    Scene{}.save(sphere_path.parent_path() / ("Earlier " + std::to_string(i) + ".dsculpt"));
+  hand.click(tab(size_t(Page::History)));
+  check(state()->project_path.empty() && state()->recovery_save_path == sphere_path,
+        "The untitled scene records its own completed recovery Save");
+  auto parked = sphere_path;
+  parked += ".parked";
+  std::filesystem::rename(sphere_path, parked);
+  hand.click(history_projects_tile);
+  wait([&] { return state()->workspace->page == Page::Files && !files().scanning; });
+  check(!files().can_review_open && files().selection == "Select a project" &&
+        files().error.find("Saved recovery file was not found") != std::string::npos,
+        "A missing recovery copy leaves other projects visible without selecting one for Open");
+  hand.click(files_back_tile);
+  std::filesystem::rename(parked, sphere_path);
+  hand.click(history_projects_tile);
+  wait([&] { return state()->workspace->page == Page::Files && !files().scanning; });
+  check(files().folder == sphere_path.parent_path().string() && files().page > 0 && files().can_review_open &&
+        files().selection == sphere_path.filename().string(),
+        "History Projects selects this untitled scene's exact recovery copy on its page");
+  hand.click(fit_apply_tile);
+  check(files().open_review && files().destination == sphere_path.string(),
+        "Opening the recovery copy goes through the native project review");
+  hand.click(asset_tray_cancel_tile);
+  check(state()->project_path.empty() && state()->recovery_save_path == sphere_path,
+        "Cancelling Open leaves the current project untitled and its recovery copy selected");
+  hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
+  check(doc.wait_asset() && doc.wait_mesh() && state()->workspace->page == Page::Nodes &&
+        state()->project_path == sphere_path && state()->recovery_save_path.empty() &&
+        doc.copy_scene().encode() == reference.copy_scene().encode(),
+        "Confirmed Open adopts the exact recovery copy in fresh Nodes");
+
+  hand.send();
+  hand.click(tab(size_t(Page::Functions)));
   hand.click(function_files_tile);
   hand.click(files_projects_tile);
   wait([&] { return !files().scanning; });
@@ -658,7 +692,8 @@ void mounted_new_project(const std::filesystem::path &directory) {
     hand.frame.hands[0].tracked.valid = false;
     hand.send();
   }
-  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && state()->generation == generation + 3 &&
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && state()->generation == generation + 4 &&
+        state()->project_path.empty() && state()->recovery_save_path.empty() &&
         doc.copy_scene().encode() == reference.copy_scene().encode(),
         "Losing the tray controller during creation keeps the tray closed after the starter is ready");
 }

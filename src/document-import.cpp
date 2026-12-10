@@ -2,6 +2,7 @@
 #include "dome/document.hpp"
 #include "text-utf8.hpp"
 #include "document-transaction.hpp"
+#include <algorithm>
 #include <cstdlib>
 namespace dome {
 ImportSettings Document::import_settings() const {std::lock_guard lock(model_mutex_);return import_view_?import_view_->settings:import_settings_;}
@@ -12,7 +13,7 @@ void Document::configure_import(ImportSettings settings) {
   Transaction transaction(*this);
   import_settings_=settings;if(view)import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }
-void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
+void Document::browse_import_locked(std::filesystem::path path, bool mounted, std::string preferred_project) {
   if(stopping_.load())throw std::logic_error("Document is stopping");
   if(control_before_ || state_.cut || state_.retopology)throw std::logic_error("Finish the current editor before browsing models");
   if(path.empty()) {
@@ -27,6 +28,7 @@ void Document::browse_import_locked(std::filesystem::path path, bool mounted) {
   FileJob job{};job.path=path;job.generation=state_.generation;job.discover_import=true;
   if (mounted && state_.workspace->files.mode == spatial_workspace::FileMode::Projects)
     view->filter = job.browser_filter = BrowserFilter::Projects;
+  job.preferred_project = std::move(preferred_project);
   // Keep the worker from dequeuing the candidate before its immutable view and
   // request identity have been published. Failed admission leaves the old
   // scanner's cancellation identity unchanged.
@@ -52,11 +54,22 @@ void Document::discover_import_file(const FileJob &job) {
   auto cancelled=[&]{return stopping_.load() || import_request_.load()!=job.import_request;};
   auto result = job.browser_filter == BrowserFilter::Projects ? scan_project_directory(job.path, cancelled)
       : scan_import_directory(job.path, cancelled);
+  if (!job.preferred_project.empty()) {
+    const auto entry = std::ranges::find_if(result.entries, [&](const ImportEntry &entry) {
+      return entry.project && entry.name == job.preferred_project;
+    });
+    result.selected = size_t(entry - result.entries.begin());
+    if (entry == result.entries.end()) result.error = "Saved recovery file was not found. Choose another project.";
+  }
   std::lock_guard lock(model_mutex_);
   if(cancelled() || !import_view_ || state_.generation!=job.generation)return;
   result.request=job.import_request;result.settings=import_view_->settings;
   auto view=std::make_shared<const ImportView>(std::move(result));
-  Transaction transaction(*this);import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
+  Transaction transaction(*this);
+  if (!job.preferred_project.empty() && view->selected < view->entries.size() && state_.workspace &&
+      state_.workspace->page == spatial_workspace::Page::Files && owns_spatial_import_locked(*state_.workspace))
+    state_.workspace->files.page = view->selected / spatial_workspace::asset_source_page_size;
+  import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }
 void Document::import_listing_error(const FileJob &job,const std::exception &error) {
   std::lock_guard lock(model_mutex_);

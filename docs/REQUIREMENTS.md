@@ -5005,6 +5005,13 @@ same return while the accepted content stays the same. A successful Open
 rebuilds Nodes from the loaded project on the same controller.
 [History Projects evidence](validation/spatial-history-projects-20261210.json)
 
+For an untitled project, History indicates when its manual recovery Save
+finishes. Projects opens the folder and selects the file from that completed
+write. Review and confirmation keep the existing dirty-scene and file
+identity checks. If the file is absent, the browser reports it and leaves
+the other files unselected.
+[Untitled project reopen evidence](validation/spatial-history-recovery-project-20261210.json)
+
 The layer, shape-key, joint and material graphs expose the same guarded
 document commands. History restores the appropriate active card and page in
 the current graph. When editing the active mesh, history that changes it

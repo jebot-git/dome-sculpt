@@ -1544,7 +1544,8 @@ void Document::update_spatial_files_locked() {
   tray.folder = browser.directory.string();
   if (!browser.error.empty()) tray.error = browser.error;
   const auto entry = browser.selected < browser.entries.size() ? &browser.entries[browser.selected] : nullptr;
-  tray.selection = entry ? entry->name : projects ? "No native projects" : "No importable entries";
+  tray.selection = entry ? entry->name : !projects ? "No importable entries" :
+      browser.entries.empty() ? "No native projects" : "Select a project";
   if (!current) tray.error = "Refresh for the current scene";
   if (tray.mode == FileMode::Options) {
     const auto &settings = browser.settings;
@@ -3145,11 +3146,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     begin_rig_fit_locked();
   } else if (action == files_entry_hit) {
     const auto origin = view->page;
+    const auto recovery = origin == Page::History && path_.empty() ? state_.recovery_save_path : std::filesystem::path{};
     auto previous = std::exchange(view->files, {});
     view->files.back = origin;
     if (origin == Page::History) view->files.mode = FileMode::Projects;
     view->page = Page::Files;
-    try { browse_import_locked({}, true); }
+    try { browse_import_locked(recovery.parent_path(), true, recovery.filename().string()); }
     catch (...) {
       // The browser's transaction may have restored the workspace in place.
       state_.workspace->files = std::move(previous);
