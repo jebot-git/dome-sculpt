@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Mounted **Import** confirms on release with the captured folder, file,
+settings and scene source. Closing the tray or losing its holder's tracking
+while focused preserves the folder, page and active scan or import. Either
+controller can reopen the same worker's Cancel and Save when ready. An
+import that finishes while closed opens its result in Nodes on remount.
+When Files stays mounted, **Show imported** opens that node directly and
+History names the import.
+[Files import handoff evidence](validation/spatial-files-import-handoff-20261210.json)
+
 The mounted node actions retain the inspected object, group or selected
 batch across Close or focused tracking loss. An unfinished confirmation
 is discarded. Either controller can recover the same Delete, Ungroup or

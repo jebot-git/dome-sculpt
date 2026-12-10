@@ -50,6 +50,13 @@ void Document::open_import_browser(std::filesystem::path path) {
   std::lock_guard lock(model_mutex_);
   browse_import_locked(std::move(path));
 }
+std::shared_ptr<const ImportView> *Document::parked_import_browser_locked(uint64_t request) {
+  auto &location = state_.workspace_location;
+  if (!location || !location->files_import || location->files_import->browser->request != request ||
+      location->files_import->source != spatial_workspace_source_locked()) return nullptr;
+  return &location->files_import->browser;
+}
+
 void Document::discover_import_file(const FileJob &job) {
   auto cancelled=[&]{return stopping_.load() || import_request_.load()!=job.import_request;};
   auto result = job.browser_filter == BrowserFilter::Projects ? scan_project_directory(job.path, cancelled)
@@ -62,9 +69,16 @@ void Document::discover_import_file(const FileJob &job) {
     if (entry == result.entries.end()) result.error = "Saved recovery file was not found. Choose another project.";
   }
   std::lock_guard lock(model_mutex_);
-  if(cancelled() || !import_view_ || state_.generation!=job.generation)return;
-  result.request=job.import_request;result.settings=import_view_->settings;
+  if(cancelled() || state_.generation!=job.generation)return;
+  auto *parked = parked_import_browser_locked(job.import_request);
+  const auto &browser = parked ? *parked : import_view_;
+  if (!browser || browser->request != job.import_request) return;
+  result.request=job.import_request;result.settings=browser->settings;
   auto view=std::make_shared<const ImportView>(std::move(result));
+  if (parked) {
+    *parked = std::move(view);
+    return;
+  }
   Transaction transaction(*this);
   if (!job.preferred_project.empty() && view->selected < view->entries.size() && state_.workspace &&
       state_.workspace->page == spatial_workspace::Page::Files && owns_spatial_import_locked(*state_.workspace))
@@ -73,8 +87,15 @@ void Document::discover_import_file(const FileJob &job) {
 }
 void Document::import_listing_error(const FileJob &job,const std::exception &error) {
   std::lock_guard lock(model_mutex_);
-  if(stopping_.load() || !import_view_ || import_request_.load()!=job.import_request || state_.generation!=job.generation)return;
-  auto view=std::make_shared<ImportView>(*import_view_);view->busy=false;view->error=text::utf8_prefix(error.what(),512);
+  if(stopping_.load() || import_request_.load()!=job.import_request || state_.generation!=job.generation)return;
+  auto *parked = parked_import_browser_locked(job.import_request);
+  const auto &browser = parked ? *parked : import_view_;
+  if (!browser || browser->request != job.import_request) return;
+  auto view=std::make_shared<ImportView>(*browser);view->busy=false;view->error=text::utf8_prefix(error.what(),512);
+  if (parked) {
+    *parked = std::move(view);
+    return;
+  }
   Transaction transaction(*this);import_view_=std::move(view);publish_locked(false,false);transaction.commit(false);
 }
 void Document::update_spatial_saved_project_locked(uint64_t request, const SceneDirectoryIdentity &directory,

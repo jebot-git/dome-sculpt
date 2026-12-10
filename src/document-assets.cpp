@@ -156,13 +156,16 @@ AssetSource Document::begin_import() const {
 void Document::import_asset(const std::filesystem::path &path,const ImportSettings &settings,AssetSource expected) {
   settings.validate();std::lock_guard lock(model_mutex_);import_asset_locked(path,settings,expected);
 }
-void Document::import_asset_locked(const std::filesystem::path &path,const ImportSettings &settings,AssetSource expected) {
+void Document::import_asset_locked(const std::filesystem::path &path, const ImportSettings &settings,
+                                   AssetSource expected, std::shared_ptr<AssetWork> work) {
   settings.validate();require_authority_locked(expected);
   if(state_.object_grabbing)throw std::logic_error("Release object motion before importing a model");
   if(state_.isolate_held && state_.held_object)throw std::logic_error("Release held-object isolation before importing another object");
   if(!expected.generation && !expected.revision && !expected.object && !expected.edit_authority)
     expected={state_.generation,state_.revision,scene_.active().id,state_.edit_authority};
   auto report = std::make_shared<std::string>();
+  if (!work) work = std::make_shared<AssetWork>();
+  work->scene_edit = spatial_workspace::Edit::ImportMesh;
   auto view=import_view_?std::make_shared<ImportView>(*import_view_):nullptr;
   if(view)view->settings=settings;
   queue_scene_operation_locked("Import mesh", [path, settings, report](Scene &scene, const auto &cancelled) {
@@ -171,7 +174,7 @@ void Document::import_asset_locked(const std::filesystem::path &path,const Impor
     for(size_t i=0;i<std::min<size_t>(prepared.diagnostics.size(),8);++i){if(!report->empty())*report+="; ";*report+=text::utf8_prefix(prepared.diagnostics[i],200);}
     if(prepared.diagnostics.size()>8)*report+="; additional import diagnostics omitted";
     scene=std::move(prepared.scene);
-  }, expected, report);
+  }, expected, report, std::move(work));
   // Queue publication is transactional. All remaining assignments are noexcept;
   // never report a rejected import after its worker has already been accepted.
   import_settings_=settings;

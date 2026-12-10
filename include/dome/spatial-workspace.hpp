@@ -17,7 +17,7 @@
 #include <string_view>
 #include <variant>
 
-namespace dome { struct AssetWork; struct ExportWork; struct ProjectionView; struct RigFitView; }
+namespace dome { struct AssetWork; struct ExportWork; struct ImportView; struct ProjectionView; struct RigFitView; }
 
 namespace dome::spatial_workspace {
 enum class Page { Tools, Functions, Selection, History, Nodes, Projection, TextureSets, Layers, Shapes, Joints, Materials, Bake, Skin, RigFit, Files, Avatar, Creator, NodeActions, Remesh, Procedural, Recovery, AddSculpt, Expressions };
@@ -30,7 +30,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
                   CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial,
                   BakeSurface, ClearBake, BindSkin, TransferSkin, FitHumanoidRig, FitExistingRig, RestoreOriginalRig,
-                  CreateHumanoid };
+                  CreateHumanoid, ImportMesh };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -526,6 +526,7 @@ struct FilePress {
   size_t pointer, row, entry;
   FileMode mode;
   int hit;
+  std::shared_ptr<const ImportView> import{};
 };
 struct FileControl {
   std::string label;
@@ -540,10 +541,12 @@ struct FileNameDraft {
 };
 struct FilesTray {
   static constexpr size_t new_project_slot = 3;
+  static constexpr size_t show_import_slot = 3;
   static constexpr size_t save_as_slot = 4;
   FileMode mode = FileMode::Import;
   Page back = Page::Functions;
   uint64_t request = 0;
+  uint64_t imported_object = 0;
   size_t page = 0, pages = 1, count = 0, format = 0;
   bool available = false, scanning = false, importing = false, rebase = false, can_recover = false;
   bool exporting = false, can_cancel_export = false, can_apply = false;
@@ -558,6 +561,16 @@ struct FilesTray {
   std::optional<FileNameDraft> save_as;
   std::weak_ptr<const AssetWork> work;
   std::weak_ptr<ExportWork> export_work;
+};
+
+struct FilesImportLocation {
+  std::array<uint64_t, 4> source;
+  std::shared_ptr<const ImportView> browser;
+  std::weak_ptr<const AssetWork> work;
+  uint64_t imported_object;
+  size_t page;
+  Page back;
+  FileMode mode;
 };
 
 struct RecoveryTray {
@@ -820,6 +833,7 @@ struct TrayLocation {
   std::optional<AvatarLocation> avatar;
   std::optional<SculptCreation> sculpt_creation;
   std::optional<NodeActionsLocation> node_actions;
+  std::optional<FilesImportLocation> files_import;
 };
 
 struct Resume {
@@ -1348,6 +1362,7 @@ inline const char *edit_label(Edit edit) {
   case Edit::FitExistingRig: return "Fit existing rig";
   case Edit::RestoreOriginalRig: return "Restore original rig";
   case Edit::CreateHumanoid: return "Create humanoid";
+  case Edit::ImportMesh: return "Import mesh";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

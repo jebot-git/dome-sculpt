@@ -771,8 +771,11 @@ void SpatialPalette::raster(const EditorState &s) {
         if (!control.label.empty())
           tile(asset_tray_control_tile(i), control.label, hovered(first_slot + int(i)), !control.enabled);
       }
-      tile(fit_apply_tile, files.apply, hovered(files_apply_hit) || (files.press && files.press->hit == files_apply_hit),
+      const bool holding_import = files.press && files.press->import;
+      tile(fit_apply_tile, files.apply, hovered(files_apply_hit) ||
+           (!holding_import && files.press && files.press->hit == files_apply_hit),
            !files.can_apply);
+      if (holding_import && view.hover[files.press->pointer] == files_apply_hit) tile_outline(fit_apply_tile);
       if (!files.error.empty()) text(320*unit_, 437*unit_, files.error, fg, 574*unit_);
       else if (projects && files.can_save_before_open)
         text(320*unit_, 437*unit_, "Save first to " + files.save_path, fg, 574*unit_);

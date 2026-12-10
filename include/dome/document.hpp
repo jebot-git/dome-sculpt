@@ -660,7 +660,8 @@ private:
   AssetSource import_source_{};
   std::shared_ptr<const ImportView> import_view_;
   std::atomic<uint64_t> import_request_{0};
-  void import_asset_locked(const std::filesystem::path &,const ImportSettings &,AssetSource expected = {});
+  void import_asset_locked(const std::filesystem::path &, const ImportSettings &, AssetSource expected = {},
+                           std::shared_ptr<AssetWork> work = {});
   void browse_import_locked(std::filesystem::path = {}, bool mounted = false, std::string preferred_project = {});
   void import_command_locked(SpatialCommand);
   bool import_command_enabled_locked(SpatialCommand) const;
@@ -1063,6 +1064,7 @@ private:
   std::thread mesh_thread_, input_thread_, file_thread_, uv_thread_, retopo_thread_, cut_thread_, native_thread_, polygon_thread_;
   void discover_import_file(const FileJob &);
   void import_listing_error(const FileJob &,const std::exception &);
+  std::shared_ptr<const ImportView> *parked_import_browser_locked(uint64_t request);
   void request_worker_stop();
   void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false,
                       std::optional<size_t> selected_shape = {});
@@ -1152,12 +1154,14 @@ private:
   void finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void finish_spatial_sculpt_creation_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void finish_spatial_node_actions_locked(const std::shared_ptr<AssetWork> &, const Scene &before, uint64_t authority);
+  void finish_spatial_import_locked(const std::shared_ptr<AssetWork> &, uint64_t previous);
   void update_spatial_procedural_locked();
   void apply_spatial_procedural_locked(ProceduralSculptOptions);
   void finish_spatial_procedural_locked(const std::shared_ptr<AssetWork> &, bool changed);
   VrControlState remesh_control_locked(VrParameter) const;
   float resolution_voxel_locked(uint64_t object, float world_mm, float original) const;
   void update_spatial_files_locked();
+  bool spatial_import_current_locked(const spatial_workspace::View &) const;
   void open_spatial_project_locked(const spatial_workspace::FilePress &);
   void edit_spatial_output_name_locked(int key);
   void write_spatial_named_file_locked(const spatial_workspace::FilePress &);

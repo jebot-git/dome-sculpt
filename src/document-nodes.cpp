@@ -829,6 +829,26 @@ void Document::finish_spatial_sculpt_creation_locked(const std::shared_ptr<Asset
   location->graph_page = object_node_page(scene_, active, location->children_of);
 }
 
+void Document::finish_spatial_import_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {
+  if (work->scene_edit != Edit::ImportMesh) return;
+  const auto &active = scene_.active();
+  if (auto &view = state_.workspace; view && owns_spatial_import_locked(*view) && view->files.work.lock() == work) {
+    view->files.rebase = true;
+    if (active.id != previous) view->files.imported_object = active.id;
+  }
+  auto &location = state_.workspace_location;
+  if (!location || !location->files_import || location->generation != state_.generation ||
+      location->active_object != previous || location->files_import->source[3] != state_.edit_authority ||
+      location->files_import->work.lock() != work) return;
+  location->files_import.reset();
+  location->page = Page::Nodes;
+  location->node = NodeKey{active.id, false};
+  location->active_object = active.id;
+  location->content = content_;
+  location->children_of = active.group ? std::optional{active.group} : std::nullopt;
+  location->graph_page = object_node_page(scene_, active, location->children_of);
+}
+
 void Document::add_spatial_sculpt_locked(bool sphere) {
   auto &creation = state_.workspace->sculpt_creation;
   const auto parent = creation.parent;

@@ -61,6 +61,14 @@ work. Try **Cancel work** after queueing Save and check the open file.
 Complete a retry and confirm that Nodes reveals the surviving object.
 Repeat with a selected batch and with **Ungroup** on a nested group. For
 Ungroup, verify the former parent's children and check Undo and Redo.
+Open **Files** and browse to a folder containing OBJ and FBX files.
+Select a model on a later page. Hold **Import**, check its outline and
+release over another entry. Close and remount on the other hand. Check the
+same folder, page and selected file. Confirm Import and, while work is
+pending, remount again to use **Save when ready**. If the import finishes
+while closed, check the selected node after remount. If Files stays
+mounted, choose **Show imported**. Undo and redo the import in History,
+then reopen the saved project and check the existing paint.
 Hold a Nodes editor shortcut, check its outline and release away from it.
 Repeat with tracking loss during the press. Verify that only a release over
 the same button opens the editor for the captured mesh.

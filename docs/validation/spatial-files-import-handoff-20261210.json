@@ -1,0 +1,120 @@
+{
+  "date": "2026-12-10",
+  "baseline": "a7d51de87626de575c617c2104a3e9807386133c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "6b809219bd50acd48c9949a99087947c14ebc12f54ffe379e039b2612e4b0c16",
+  "synthetic_runtime_sha256": "2729e3f91ae0b75b5d38a854e38c830d15db6b56a4d036a4ef9b231e2f19ebb6",
+  "native_helper_sha256": "0f6d668fcb63f3f4ab8777a5773923403465f06a72e4700a55878b3a69efe74b",
+  "arc_a770_gpu_release": {
+    "passed": 142,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 55,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-files-import-handoff-openxr",
+      "spatial-files-tray-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "files-import-handoff": 30,
+      "files-tray": 33
+    },
+    "consecutive_passing_handoffs": 20,
+    "scope": "Preserve a background folder scan while closed. Capture the selected file and immutable import settings on press. Test a real OBJ worker through tracking loss, remount, returning trigger rejection, cancellation and ordered Save rejection. Retry and reveal the OBJ directly. Save a real FBX that finishes while closed, reveal its node, and preserve the original paint through History and native reopen. The existing Files export and project path checks also pass."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "files-import-handoff": 30,
+      "files-tray": 33
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "src/document-assets.cpp",
+      "src/document-import.cpp"
+    ],
+    "executable_sha256": "7ea1e7141c997b8d027ac1fb30673d7aebf9a31a967f2cbd5327d221fb8f7822",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_files_import_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "tray_center_offsets": [
+            204.57319217943447,
+            -120.3120369523461
+          ],
+          "closed_tray_pixels": 0,
+          "undo_view_hash": 4076099330739760243,
+          "redo_view_hash": 10360547671021964496
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "tray_center_offsets": [
+            135.74894493051983,
+            -188.85668567771137
+          ],
+          "closed_tray_pixels": 0,
+          "undo_view_hash": 11459873309406624242,
+          "redo_view_hash": 15137066495995613438
+        }
+      },
+      "unconfirmed_project_sha256": "4199df04333d07153e9df2d2b202fad17875fd876abe42c71a742b3800a8b483",
+      "saved_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "acquires": 142,
+      "releases": 142,
+      "eyes": {
+        "0": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "tray_center_offsets": [
+            204.5814285388076,
+            -120.30986028217968
+          ],
+          "closed_tray_pixels": 0,
+          "undo_view_hash": 4076099330739760243,
+          "redo_view_hash": 10360547671021964496
+        },
+        "1": {
+          "button_outline_before_press": 0,
+          "button_outline_held": 22,
+          "tray_center_offsets": [
+            135.75112371758948,
+            -188.8495000856996
+          ],
+          "closed_tray_pixels": 0,
+          "undo_view_hash": 11459873309406624242,
+          "redo_view_hash": 15137066495995613438
+        }
+      },
+      "unconfirmed_project_sha256": "4199df04333d07153e9df2d2b202fad17875fd876abe42c71a742b3800a8b483",
+      "saved_sha256": "f713e4e2d2fddb82375c0479bb1a27439647cb035c84528ae462e2e025c986d0"
+    },
+    "scope": "Both eyes render the held Import button, the closed tray and the remounted file browser on the other hand. Release imports the named OBJ and Show imported opens Nodes. Undo, Redo and Save retain the right triangle and the exact existing paint. A run ending before release preserves the original project byte for byte."
+  },
+  "physical_headset": "Pending"
+}

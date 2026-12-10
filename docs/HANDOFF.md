@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Files keeps the browsed folder, selected file and page across
+Close or focused tracking loss. Import confirms on release. Either controller
+can recover the same worker's Cancel and Save when ready. When Files stays
+mounted, Show imported focuses the new object in Nodes. An import that
+finishes while closed reveals its node on remount. History names each import.
+The GPU Release passed 142 selected Arc A770 tests, including 55
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved
+byte-identical OBJ replay projects. All 63 focused Files checks passed
+under scoped host sanitizers, and the import handoff passed 20 consecutive
+native runs.
+[Files import handoff evidence](validation/spatial-files-import-handoff-20261210.json)
+
 Manage node keeps the inspected target or selected batch across Close and
 focused tracking loss. The remounted tray clears unfinished confirmation
 and recovers the same pending Delete, Duplicate or Ungroup controls.

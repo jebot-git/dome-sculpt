@@ -5178,6 +5178,7 @@ void Document::file_loop() {
           state_.error.clear();state_.message=job->operation_label+" complete";
           if (job->work) {
             finish_spatial_node_actions_locked(job->work, transaction.before(), job->edit_authority);
+            finish_spatial_import_locked(job->work, job->object);
             finish_spatial_sculpt_creation_locked(job->work, job->object);
             finish_spatial_remesh_locked(job->work, job->object);
             finish_spatial_bake_locked(job->work);
@@ -5186,9 +5187,6 @@ void Document::file_loop() {
             finish_spatial_procedural_locked(job->work, changed);
             finish_spatial_creator_locked(job->work, job->object);
           }
-          if (state_.workspace && owns_spatial_import_locked(*state_.workspace) &&
-              job->work && state_.workspace->files.work.lock() == job->work)
-            state_.workspace->files.rebase = true;
           if (auto &view = state_.workspace; changed && view && view->page == spatial_workspace::Page::TextureSets &&
               view->texture_sets.return_to_materials && job->work && view->texture_sets.work.lock() == job->work) {
             state_.texture_face_select = false;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dome/document.hpp"
+#include "dome/import-authoring.hpp"
 #include "dome/creation.hpp"
 #include "dome/source-placement.hpp"
 #include "dome/material-visibility.hpp"
@@ -30,7 +31,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -3589,6 +3590,136 @@ void spatial_files_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
+void spatial_files_import_handoff(const std::filesystem::path &directory) {
+ using namespace spatial_workspace;
+ const auto project = directory / "import-handoff.dsculpt";
+ std::filesystem::create_directories(directory);
+ files_tray_fixture(project);
+ Document doc;
+ doc.open(project);
+ check(doc.wait_mesh(), "A painted project opens for the import handoff");
+ const auto original = doc.copy_scene();
+ const auto original_selection = doc.frame().state->selected_objects;
+ Controller input(doc);
+ size_t pointing = 1;
+ const auto state = [&] { return doc.frame().state; };
+ const auto view = [&] { return state()->workspace.value(); };
+ const auto mount = [&](size_t owner) { input.mount(owner); pointing = 1 - owner; };
+ const auto aim = [&](Tile tile) { input.aim_tray(pointing, tile); };
+ const auto pressure = [&](float value) { input.f.hands[pointing].tracked.trigger = value; input.send(); };
+ const auto click = [&](Tile tile) { aim(tile); input.click(pointing); };
+ const auto wait_folder = [&] {
+   for (size_t i = 0; i < 500 && view().files.scanning; ++i)
+     std::this_thread::sleep_for(std::chrono::milliseconds(2));
+   check(!view().files.scanning && state()->importing && state()->error.empty(), "The real folder scan is ready");
+ };
+ const auto open_files = [&] { click(tab(size_t(Page::Functions))); click(function_files_tile); wait_folder(); };
+ const auto select_second_page = [&](size_t row) {
+   click(projection_page_tile(true));
+   click(asset_source_tile(row));
+ };
+ mount(0);
+ open_files();
+ uint64_t request = 0;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ImportScan);
+   click(fit_apply_tile); hold.wait_for_worker();
+   request = view().files.request;
+   check(view().files.scanning, "The child-folder scan owns a distinct request");
+   click(close_tab);
+   check(!state()->workspace && !state()->importing, "Closing during a scan releases the live browser");
+ }
+ doc.save_async(project).get();
+ mount(1);
+ check(view().owner == 1 && view().page == Page::Files && view().files.request == request && !view().files.scanning &&
+       std::filesystem::path(view().files.folder).filename() == "Models",
+       "The other controller receives the same folder scan after it completes with the tray closed");
+ select_second_page(0);
+ check(view().files.selection == "Target triangle.obj" && view().files.page == 1, "The draft identifies the second-page OBJ");
+ aim(fit_apply_tile); pressure(1);
+ check(view().files.press && view().files.press->import && !state()->asset_busy &&
+       doc.copy_scene().encode() == original.encode(), "Import begins only after release on the captured button");
+ aim(asset_source_tile(1)); pressure(0);
+ check(!view().files.press && !state()->asset_busy, "Releasing over a file row leaves the exact selection and scene");
+ aim(fit_apply_tile); pressure(1);
+ auto settings = doc.import_settings();
+ settings.paint_resolution = 256;
+ doc.configure_import(settings);
+ pressure(0);
+ check(!view().files.press && !state()->asset_busy && view().files.selection == "Target triangle.obj",
+       "A change to the captured import settings disarms the held command");
+ const auto dependent = directory / (new_recovery_id() + "-cancelled-import.dsculpt");
+ std::future<void> rejected_save;
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ImportModel);
+   click(fit_apply_tile); hold.wait_for_worker();
+   const auto work = view().files.work.lock();
+   check(view().files.importing && state()->can_save_after_asset && doc.copy_scene().encode() == original.encode(),
+         "The native OBJ worker prepares a detached scene");
+   click(asset_tray_save_tile);
+   rejected_save = doc.save_async(dependent);
+   auto &lost = input.f.hands[1].tracked;
+   lost.valid = false; lost.trigger = 1; input.send();
+   check(!state()->workspace && state()->asset_busy, "Losing the holder leaves the same import running");
+   mount(0);
+   check(view().owner == 0 && view().page == Page::Files && view().files.importing && view().files.work.lock() == work,
+         "The tracked controller mounts the same import worker");
+   check(view().files.page == 1 && view().files.request == request,
+         "The pending import retains its page and browser request");
+   check(view().files.selection == "Target triangle.obj", "The remounted worker names the exact OBJ");
+   aim(asset_tray_cancel_tile); lost.valid = true; input.send();
+   check(!doc.asset_status().cancelling, "A returning held trigger cannot cancel the import");
+   pressure(0);
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "A fresh press reaches Cancel on the remounted import");
+ }
+ check(rejects([&] { rejected_save.get(); }) && doc.wait_asset() && state()->error.empty() &&
+       doc.copy_scene().encode() == original.encode() && state()->selected_objects == original_selection &&
+       !std::filesystem::exists(dependent) && Scene::load(project).encode() == original.encode(),
+       "Cancelling import preserves the project and rejects dependent saves");
+ check(view().files.can_apply && view().files.selection == "Target triangle.obj" && doc.import_settings() == settings,
+       "Cancel preserves the parsed browser and its accepted import settings for retry");
+ click(fit_apply_tile);
+ check(doc.wait_asset() && doc.wait_mesh() && state()->error.empty(), "The OBJ retry finishes while Files is mounted");
+ const auto obj = doc.copy_scene();
+ check(view().files.controls[FilesTray::show_import_slot].enabled && view().files.imported_object == obj.active().id &&
+       obj.active().painted->mesh().indices.size() == 3 && view().previous_edit == Edit::ImportMesh,
+       "Show imported identifies the new OBJ and History names the import");
+ click(asset_tray_control_tile(FilesTray::show_import_slot));
+ check(view().page == Page::Nodes && view().graph.selected == NodeKey{obj.active().id, false} && !state()->importing,
+       "Show imported focuses the exact object in Nodes and releases the active browser");
+ check(doc.undo() && doc.copy_scene().encode() == original.encode() && doc.redo() && doc.copy_scene().encode() == obj.encode() &&
+       view().graph.selected == NodeKey{obj.active().id, false},
+       "The imported OBJ and original paint are exact across Undo and Redo");
+ open_files();
+ click(fit_apply_tile); wait_folder();
+ select_second_page(1);
+ check(view().files.selection == "UV reference.fbx", "The same mounted workflow can import a standard FBX");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ImportModel);
+   click(fit_apply_tile); hold.wait_for_worker();
+   const auto work = view().files.work.lock();
+   click(close_tab); mount(1);
+   check(view().files.importing && view().owner == 1 && view().files.work.lock() == work, "Close also preserves the FBX worker");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == original.encode(), "Save when ready leaves the file intact until FBX acceptance");
+   click(close_tab);
+ }
+ check(doc.wait_asset() && doc.wait_mesh() && state()->error.empty() && !state()->workspace,
+       "The real FBX worker finishes while the tray is closed");
+ mount(0);
+ const auto added = doc.copy_scene();
+ check(view().page == Page::Nodes && view().graph.selected == NodeKey{added.active().id, false} &&
+       view().graph.children_of == (added.active().group ? std::optional{added.active().group} : std::nullopt) &&
+       view().previous_edit == Edit::ImportMesh && added.objects().size() > obj.objects().size(),
+       "Remount focuses the imported FBX on its Nodes page");
+ for (size_t i = 0; i < 500 && state()->dirty; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ check(Scene::load(project).encode() == added.encode() &&
+       added.object(original.active().id).painted->encode() == original.active().painted->encode(),
+       "Ordered Save and cold reopen preserve the new FBX and the exact original paint");
+ doc.finish_spatial();
+}
+
 Scene skin_tray_scene() {
  auto scene = uv_tray_source();
  const auto target = scene.active().id;
@@ -7002,6 +7133,24 @@ void wrap_erase_objects(Scene &scene, std::span<const uint64_t> ids) {
  real_erase_objects(scene, ids);
  pause_authoring_worker(AuthoringWork::DeleteObjects);
 }
+ImportView real_import_scan(const std::filesystem::path &, const std::function<bool()> &)
+    asm("__real__ZN4dome21scan_import_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE");
+ImportView wrap_import_scan(const std::filesystem::path &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome21scan_import_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE");
+ImportView wrap_import_scan(const std::filesystem::path &path, const std::function<bool()> &cancelled) {
+ auto result = real_import_scan(path, cancelled);
+ pause_authoring_worker(AuthoringWork::ImportScan);
+ return result;
+}
+ImportedAuthoring real_authoring_import(const Scene &, const std::filesystem::path &, ImportAuthoringOptions)
+    asm("__real__ZN4dome24prepare_authoring_importERKNS_5SceneERKNSt10filesystem7__cxx114pathENS_22ImportAuthoringOptionsE");
+ImportedAuthoring wrap_authoring_import(const Scene &, const std::filesystem::path &, ImportAuthoringOptions)
+    asm("__wrap__ZN4dome24prepare_authoring_importERKNS_5SceneERKNSt10filesystem7__cxx114pathENS_22ImportAuthoringOptionsE");
+ImportedAuthoring wrap_authoring_import(const Scene &scene, const std::filesystem::path &path, ImportAuthoringOptions options) {
+ auto result = real_authoring_import(scene, path, std::move(options));
+ pause_authoring_worker(AuthoringWork::ImportModel);
+ return result;
+}
 uint64_t real_duplicate_object(Scene &, uint64_t) asm("__real__ZN4dome5Scene9duplicateEm");
 uint64_t wrap_duplicate_object(Scene &, uint64_t) asm("__wrap__ZN4dome5Scene9duplicateEm");
 uint64_t wrap_duplicate_object(Scene &scene, uint64_t id) {
@@ -7228,6 +7377,7 @@ int main(int argc,char **argv)try{
  if(argc==3&&std::string_view(argv[1])=="--skin-cleanup"){spatial_skin_cleanup(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-cleanup-fixture"){skin_cleanup_scene().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--files-tray"){spatial_files_tray(argv[2]);return 0;}
+ if(argc==3&&std::string_view(argv[1])=="--files-import-handoff"){spatial_files_import_handoff(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--files-tray-fixture"){files_tray_fixture(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--fixture"){fixture().save(argv[2]);return 0;}
  if(argc==3&&std::string(argv[1])=="--inspect"){std::cout<<Scene::load(argv[2]).encode().dump()<<'\n';return 0;}

@@ -2280,6 +2280,8 @@ if(BUILD_TESTING)
     "-Wl,--wrap=_ZN4dome5Scene11erase_groupEmb"
     "-Wl,--wrap=_ZN4dome5Scene13erase_objectsESt4spanIKmLm18446744073709551615EE"
     "-Wl,--wrap=_ZN4dome5Scene9duplicateEm"
+    "-Wl,--wrap=_ZN4dome24prepare_authoring_importERKNS_5SceneERKNSt10filesystem7__cxx114pathENS_22ImportAuthoringOptionsE"
+    "-Wl,--wrap=_ZN4dome21scan_import_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome6Volume9fill_maskEfRKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome15author_shapekeyERNS_5SceneEmRKNS_12ShapeKeyEditERKSt8functionIFbvEE"
     "-Wl,--wrap=_ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE"
@@ -2342,6 +2344,9 @@ if(BUILD_TESTING)
   add_test(NAME spatial-files-tray COMMAND dome-sculpt-object-selection-test --files-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-files-tray)
   set_tests_properties(spatial-files-tray PROPERTIES TIMEOUT 120)
+  add_test(NAME spatial-files-import-handoff COMMAND dome-sculpt-object-selection-test --files-import-handoff
+    ${CMAKE_CURRENT_BINARY_DIR}/spatial-files-import-handoff)
+  set_tests_properties(spatial-files-import-handoff PROPERTIES TIMEOUT 120)
   add_test(NAME spatial-creator-tray COMMAND dome-sculpt-object-selection-test --creator-tray
     ${CMAKE_CURRENT_BINARY_DIR}/spatial-creator-tray)
   set_tests_properties(spatial-creator-tray PROPERTIES TIMEOUT 120)
@@ -2750,7 +2755,7 @@ if(BUILD_TESTING AND TARGET dome-sculpt AND TARGET dome-sculpt-test-runtime AND 
     $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
     $<TARGET_FILE:dome-sculpt-object-selection-test> ${CMAKE_CURRENT_BINARY_DIR}/spatial-node-navigation-xr node-navigation)
   set_tests_properties(spatial-node-navigation-openxr PROPERTIES TIMEOUT 120)
-  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools uv-handoff texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes joint-pose-apply material-nodes material-grid material-membership skin-tray skin-cleanup files-tray creator-tray add-sculpt node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer selection-inspect readonly-nodes)
+  foreach(tray sculpt-tools brush-sliders paint-tools polygon-tools retopo-tools uv-tools uv-handoff texture-set-tray history-branches history-selection layer-nodes layer-opacity shape-nodes shape-weight joint-nodes joint-pose-apply material-nodes material-grid material-membership skin-tray skin-cleanup files-tray files-import-handoff creator-tray add-sculpt node-actions node-ungroup node-names node-selection node-batch-actions selection-drawer selection-inspect readonly-nodes)
     add_test(NAME spatial-${tray}-openxr COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/spatial-workspace-xr.py
       $<TARGET_FILE:dome-sculpt> $<TARGET_FILE:dome-sculpt-test-runtime>
