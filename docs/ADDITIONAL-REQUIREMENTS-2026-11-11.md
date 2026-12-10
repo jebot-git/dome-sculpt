@@ -67,8 +67,10 @@ Lock an influence and open **Bind / transfer**, then **Clean weights**.
 Set a lower influence limit and release over **Apply cleanup**. Verify that
 the locked weight remains exact, then undo the cleanup to restore the prior
 weights. Use a disposable project for this test.
-From **Rig joints**, open **Pose rotation** and stage a change. Interrupt the
-mounting controller's tracking while the other controller points at Apply.
+From **Rig joints**, open **Pose rotation** and stage a change. Check that the
+title, axis values and confirmation controls are readable at normal reach on
+both hands. Interrupt the mounting controller's tracking while the other
+controller points at the confirmation button.
 Verify that the control closes, the pose stays the same, and a held trigger
 cannot apply it when tracking returns.
 Open the joint's children, select a child, close the tray, and mount it on

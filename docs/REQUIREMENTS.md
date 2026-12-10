@@ -5358,6 +5358,10 @@ controller's authority. Losing either controller cancels the unconfirmed
 control and requires both hands to release. Work already accepted by Apply
 continues on its existing worker.
 [Modal tracking-loss evidence](validation/spatial-modal-tracking-loss-20261210.json)
+Controls opened from mounted trays use the tray's bitmap filtering at a
+distance. The synthetic Wrist rotation replay checks the title and X axis
+value in both eyes on Intel Arc A770 and UHD 770.
+[Mounted control text evidence](validation/spatial-modal-legibility-20261210.json)
 
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping

@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-10",
+  "baseline": "1ca8859c1ed8b1d5bc4841e1b841f45f0c04edd3",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "d4821e780b91aec952f71b0fdbcecc7f513d0a2d1e4448caf6cdefec342c351e",
+  "baseline_application_sha256": "2dcfb86361306b92e884fdce9864ad04aa83376b55ae9a49f7a755377282ca31",
+  "synthetic_runtime_sha256": "4981f32fd4b0217a809f818a175cfc752ba113fce6868abd580678db2df67bcf",
+  "native_helper_sha256": "9f2164f87d5b5feac378d924be198cd836be6516865e2308058687b841dbc6aa",
+  "arc_a770_gpu_release": {
+    "passed": 96,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 46,
+    "scope": "Registered spatial and persistence preflight, including the updated joint replay. The software OpenGL rendering reference is outside this run."
+  },
+  "bitmap_layout": "palette-unicode passed",
+  "openxr": {
+    "test": "spatial-joint-nodes-openxr",
+    "coverage": "Open Wrist rotation from the joint graph. Verify that two isolated labels retain filtered glyph pixels in both eyes. Lose tracking while holding Apply and restore tracking before releasing. Remount Joints and save the unchanged pose and accepted weight edit.",
+    "metric": "Pixels with minimum displayed RGB component from 110 through 222 in label regions against the flat panel backing at frame 104. Counts are ordered by eye.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "candidate_on_each_gpu": {
+      "title": [224, 214],
+      "x_axis_value": [78, 73],
+      "frames": 132,
+      "stereo_submissions": 113,
+      "balanced_image_cycles": 226
+    },
+    "baseline_uhd_770": {
+      "title": [0, 0],
+      "x_axis_value": [0, 0],
+      "result": "Fails the title stroke assertion. Nearest sampling skips portions of the bitmap at the tray's projected size."
+    },
+    "same_native_archive_sha256_for_candidate_and_baseline": "ed18f5249bb8f68fd52c9535ddf1cec6458a692636a6b1d42d4b4f284244db8e"
+  },
+  "remaining_validation": "Physical stereo and readability at comfortable reach on both controllers."
+}

@@ -2564,9 +2564,10 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
                  GL_UNSIGNED_BYTE, rgba_.data());
     signature_ = signature;
   }
-  // Keep one-pixel bitmap strokes visible when the mounted tray projects
-  // below the bitmap texture size. Magnification retains the bitmap grid.
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s.workspace ? GL_LINEAR : GL_NEAREST);
+  // Tray controls keep the tray's pose when they replace its contents.
+  // Filter their minification too, so both panels retain fine bitmap strokes.
+  const bool tray_panel = s.workspace || s.workspace_resume;
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, tray_panel ? GL_LINEAR : GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);

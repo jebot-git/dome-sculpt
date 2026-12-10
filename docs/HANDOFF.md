@@ -25,14 +25,22 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-The latest oneAPI Release candidate cancels unconfirmed tray controls when
+The latest oneAPI Release candidate keeps fine bitmap strokes visible when
+mounted controls replace their tray. Both eyes retain the Wrist rotation
+title and axis value in the synthetic replay on Arc A770 and UHD 770. The
+Arc A770 Release passed all 96 tray, node and persistence checks, including
+46 hardware-rendered synthetic OpenXR cases. The bitmap layout test passed
+separately. Readability at normal reach on both hands remains a headset check.
+[Mounted control text evidence](validation/spatial-modal-legibility-20261210.json)
+
+The preceding oneAPI Release candidate cancels unconfirmed tray controls when
 either controller loses tracking. All 96 tray, node and persistence checks
 passed on Arc A770, including 46 hardware-rendered synthetic OpenXR cases.
 Arc A770 and UHD 770 kept the original pose and saved weight edit through
 the interrupted Wrist Apply sequence. The native UV test verifies that a
 transfer accepted before tracking loss finishes and saves its result.
 Physical stereo, controller reach and readability remain to be verified.
-[Current Release evidence](validation/spatial-modal-tracking-loss-20261210.json)
+[Tracking loss Release evidence](validation/spatial-modal-tracking-loss-20261210.json)
 
 The preceding Release candidate keeps a Projects row selected and ready to
 review after **Save current** rewrites it. It passed 96 tray, node and

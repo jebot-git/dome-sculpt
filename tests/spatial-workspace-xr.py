@@ -808,6 +808,15 @@ for eye in ('0', '1'):
         assert parent['joint_heading'] != returned['joint_heading'], 'Parent must return to the full joint graph'
         before_loss, held, released, remounted = (images[str(f)][eye] for f in (104, 109, 110, 122))
         assert before_loss['hash'] != parent['hash'], 'Pose rotation must open a modal before tracking is lost'
+        # At this distance nearest filtering drops fine bitmap strokes. The
+        # title and first axis label are isolated against the panel backing.
+        for label, region, minimum in (
+            ('rotation title', (.37, .096, .63, .127), 100),
+            ('X axis value', (.445, .284, .555, .312), 30),
+        ):
+            stroke_pixels = sum(110 <= min(rgb) < 223 for rgb in panel_pixels(104, eye, *region))
+            assert stroke_pixels >= minimum, (
+                'Mounted rotation controls must filter small bitmap glyphs', label, eye, stroke_pixels)
         assert max(held['backing_pixels'], released['backing_pixels']) < before_loss['backing_pixels'] / 2, (
             'Tracking loss closes the modal and keeps it closed when the held trigger returns')
         assert abs(remounted['node_cards_backing_pixels'] - wrist) < 128, 'Remounting restores the live rig graph'
