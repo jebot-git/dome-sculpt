@@ -274,7 +274,13 @@ struct ProjectionPaintTarget {
 struct PaintBrushTarget {
   uint64_t object;
   uint32_t field;
+  uint64_t layer;
   bool operator==(const PaintBrushTarget &) const = default;
+};
+struct SculptBrushTarget {
+  uint64_t object;
+  std::optional<uint64_t> layer; // Empty while editing the object's mask.
+  bool operator==(const SculptBrushTarget &) const = default;
 };
 struct ProjectionTray {
   bool available = false, browser = false;
@@ -628,7 +634,7 @@ struct View {
   size_t brush_slider_count = 0;
   std::optional<BrushSliderPress> brush_slider_press;
   bool sculpt_available = false, sculpt_save_available = false;
-  std::optional<uint64_t> sculpt_target;
+  std::optional<SculptBrushTarget> sculpt_target;
   std::weak_ptr<const AssetWork> sculpt_mask_work;
   bool sculpt_mask_busy = false;
   bool tools_layers = false, tools_materials = false;

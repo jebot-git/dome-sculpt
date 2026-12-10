@@ -214,6 +214,28 @@ bool Document::mounted_paint_field_editable_locked(const SculptObject &object) c
       (!object.texture_sets || detail::texture_set_layer_editable(field));
 }
 
+void Document::retarget_spatial_brush_locked() {
+  using namespace spatial_workspace;
+  auto &view = state_.workspace;
+  if (!view || view->page != Page::Tools) return;
+  const auto &active = scene_.active();
+  const bool held = !std::ranges::all_of(state_.hands, neutral);
+  if (active.mesh_active && view->paint_target && view->paint_target->object == active.id) {
+    const auto field = active_texture_set(active);
+    if (view->paint_target->field == field.id && view->paint_target->layer != field.painted->active_layer()) {
+      view->paint_target->layer = field.painted->active_layer();
+      state_.workspace_release |= held;
+    }
+  }
+  if (!active.mesh_active && view->sculpt_target && view->sculpt_target->object == active.id) {
+    const auto layer = volume().sculpt_settings().mask_edit ? std::nullopt : std::optional{volume().active_layer()};
+    if (view->sculpt_target->layer != layer) {
+      view->sculpt_target->layer = layer;
+      state_.workspace_release |= held;
+    }
+  }
+}
+
 void Document::update_spatial_tools_locked() {
   using namespace spatial_workspace;
   using Command = SpatialCommand;
@@ -2250,13 +2272,18 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   const bool retopology_tools = view->page == Page::Tools && view->draft.kind == Draft::Retopology &&
       state_.retopology && state_.retopology->source;
   bool place_cut = false;
-  const bool sculpt_tools = view->page == Page::Tools && view->sculpt_target == scene_.active().id && view->sculpt_available;
+  const bool sculpt_tools = view->page == Page::Tools && view->sculpt_target && view->sculpt_available;
   const bool weight_tools = view->page == Page::Tools && view->weight_paint.object && view->weight_paint.available;
   const bool shape_tools = view->page == Page::Tools && view->shape_brush.object && view->shape_brush.available;
   const bool texture_tools = view->page == Page::Tools && view->paint_target;
   const auto arm_paint = [&] {
     const auto &active = scene_.active();
-    view->paint_target = PaintBrushTarget{active.id, active.texture_sets ? active.texture_sets->active() : 0};
+    const auto field = active_texture_set(active);
+    view->paint_target = PaintBrushTarget{active.id, field.id, field.painted->active_layer()};
+  };
+  const auto arm_sculpt = [&] {
+    view->sculpt_target = SculptBrushTarget{scene_.active().id,
+        volume().sculpt_settings().mask_edit ? std::nullopt : std::optional{volume().active_layer()}};
   };
   const bool paint_tools = (texture_tools && view->paint_available) ||
       (view->page == Page::Projection && view->projection.paint);
@@ -3086,14 +3113,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->page = view->page == Page::Projection ? Page::Tools : Page::Projection;
   } else if (action == sculpt_with_tray_hit) {
     if (view->sculpt_target) view->sculpt_target.reset();
-    else view->sculpt_target = scene_.active().id;
+    else arm_sculpt();
     input_.cancel();
   } else if (action == node_sculpt_hit || action == node_paint_hit) {
     const auto target = view->graph.selected->id;
     activate_spatial_object_locked(target);
     view->page = Page::Tools;
     if (action == node_paint_hit) arm_paint();
-    else view->sculpt_target = target;
+    else arm_sculpt();
     input_.cancel();
     state_.workspace_release = true;
   } else if (view->page == Page::Tools && view->sculpt_mask_busy) {
@@ -3113,11 +3140,11 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->object_nodes.object = object;
     view->page = action == tools_materials_hit ? Page::Materials : Page::Layers;
   } else if (action == layer_brush_hit) {
-    if (view->page == Page::Materials) state_.workspace_release = true;
     view->page = Page::Tools;
     if (view->object_nodes.paint) arm_paint();
-    else view->sculpt_target = scene_.active().id;
+    else arm_sculpt();
     input_.cancel();
+    state_.workspace_release = true;
   } else if (view->page == Page::Tools && action == shape_brush_toggle_hit) {
     if (view->shape_brush.object) view->shape_brush.object.reset();
     else view->shape_brush.object = scene_.active().id;

@@ -148,6 +148,7 @@ History to undo or redo.
 Undo and Redo keep the brush armed while the same sculpt layer or mask
 stays active. Changing the object, restoring a different layer, switching
 between sculpt and mask through History, or reopening the tray disarms it.
+**Next sculpt layer** and **Edit mask** in Tools retarget the armed brush.
 Choose an eligible sculpt card in **Nodes**, then choose **Sculpt** to
 open Tools with that object and its active layer armed. Other selected
 objects remain selected. Tools names the sculpt object and layer, or
@@ -196,9 +197,13 @@ replay saved identical archives on Arc and UHD 770.
 **Tools → Layers** shows the current object's named layers. On a painted
 mesh it opens the layer stack for the active material field. Choose a layer
 card, then use **Paint layer**, **Sculpt layer**, or **Edit mask** to open
-the corresponding brush with Tools still mounted. A hidden paint layer or
+the corresponding brush with Tools still mounted. Choosing a different
+layer in the graph disarms the previous layer's brush. The ordinary Tools
+tab leaves it disarmed. **Add paint layer** and **Next paint layer** in Tools
+retarget an armed brush once the edit is accepted. A hidden paint layer or
 locked sculpt layer can be inspected from the same graph.
 [Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
+[Layer change and brush evidence](validation/spatial-brush-layer-authority-20261210.json)
 
 A parameter editor opened from a tray returns to that tray after Apply or
 Cancel. It keeps the tab, page, selected target and graph scope. When Apply

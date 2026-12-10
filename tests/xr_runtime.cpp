@@ -1132,6 +1132,12 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 90: return {{.694f, .22f}};   // History
     case 93: return {{.18f, .525f}};   // Undo the temporary layer
     case 96: return {{.115f, .22f}};   // Tools on the restored layer
+    case 100: return {{.18f, .926f}};  // Arm the restored overlay
+    case 103: return {{.125f, .075f}}; // Layers
+    case 106: case 107: return {{.18f, .498f}}; // Accept the base layer
+    case 113: return {{.115f, .22f}};  // Ordinary Tools tab leaves paint disarmed
+    case 117: return {{.125f, .075f}}; // Reopen Layers
+    case 120: return {{.125f, .075f}}; // Explicitly arm the base with Paint layer
     default: return {};
     }
   }
@@ -1895,7 +1901,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
         frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 53 || frame == 57 ||
         frame == 61 || frame == 64 || frame == 68 || frame == 71 || frame == 73 || frame == 76 ||
-        frame == 86 || frame == 89 || frame == 97
+        frame == 86 || frame == 89 || frame == 97 || frame == 101 || frame == 116 || frame == 122
       : nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
         frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
@@ -1969,8 +1975,10 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       image["active_selection_marker_pixels"] = marker;
     }
     const bool captured_shape_arm = shape_nodes_fixture() && (frame == 92 || frame == 97);
-    const bool captured_paint_arm = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 ||
-        frame == 57 || frame == 61 || frame == 71 || frame == 73 || frame == 89 || frame == 97);
+    const bool captured_paint_toggle = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 73 ||
+        frame == 89 || frame == 97 || frame == 101 || frame == 116 || frame == 122);
+    const bool captured_paint_arm = captured_paint_toggle ||
+        (paint_tools_fixture() && (frame == 53 || frame == 57 || frame == 61 || frame == 71));
     if (captured_shape_arm || captured_paint_arm) {
       // Sample the accent fill away from labels and the pointing ray.
       const auto perspective = .69f * std::tan(.6f);
@@ -1989,7 +1997,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       };
       if (captured_shape_arm) {
         image["shape_with_tray_accent"] = accent_fill(.18f, .902f);
-      } else if (frame == 9 || frame == 13 || frame == 73 || frame == 89 || frame == 97) {
+      } else if (captured_paint_toggle) {
         image["paint_with_tray_accent"] = accent_fill(.18f, .902f);
       } else if (frame == 71) {
         image["material_card_accent"] = accent_fill(.18f, .465f);
@@ -2406,7 +2414,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!resolution_mode().empty())focus_at=resolution_mode()=="focus"?20:90;
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
-  if (paint_tools_fixture()) focus_at = 99;
+  if (paint_tools_fixture()) focus_at = 125;
   if (shape_nodes_fixture()) focus_at = 125;
   if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 207;
@@ -2928,7 +2936,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
         (node_selection_fixture() && (frame == 59 || frame == 68)) ||
         (sculpt_tools_fixture() && frame == 25) ||
-        (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 77)) ||
+        (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 77 || frame == 107)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
         (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69 || frame == 89)) ||

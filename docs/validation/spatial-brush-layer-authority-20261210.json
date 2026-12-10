@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-10",
+  "baseline": "67a8c3d1f2a0aa6c5c716430a4fafedd37965e41",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "194eb2c34520843d41571ff348084565d677f1b1049706f89d308d96b6813852",
+  "synthetic_runtime_sha256": "08eadff57033a937e1b947be65e47e20613492c39ea4f505c676ebe9c477bf7b",
+  "native_uhd_770": {
+    "checks_passed": {
+      "mask-tray": 27,
+      "layer-nodes": 65,
+      "tools": 45,
+      "history-selection": 42,
+      "texture-tray": 119
+    },
+    "additional_projection_cases_passed": [
+      "projection-controller",
+      "projection-mounted-paint-controller",
+      "projection-native",
+      "projection-tray-controller"
+    ],
+    "coverage": [
+      "A new paint layer selected in the graph disarms the previous layer. Off-tray input preserves the base until Paint layer hands it to Tools. Single-field paint and detached texture-set paint both exercise this path.",
+      "Next paint layer in Tools changes the authorized layer after acceptance. Add paint layer also retargets the brush when the accepted edit changes the layer.",
+      "Next sculpt layer and the mounted Edit mask control explicitly retarget the brush. Changing layers in the graph or changing mask mode outside Tools disarms the prior target.",
+      "Undo and Redo preserve an armed brush for the same layer and disarm it on a different layer. Archived branch restores cancel the old authority."
+    ]
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "checks_passed": {
+      "mask-tray": 27,
+      "layer-nodes": 65,
+      "tools": 45,
+      "history-selection": 42,
+      "texture-tray": 119
+    },
+    "instrumented_sources": [
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-sculpt.cpp",
+      "tests/object-selection.cpp",
+      "tests/projection-controller.cpp"
+    ],
+    "test_executable_sha256": {
+      "object-selection": "7d590232d95eba8fc5eb6afb2336601a9c865e824ca6f23e51480d473e1a0a55",
+      "projection-controller": "2aed4dac550249e572e1f8ac925c1848623855c5187c704ea35223aa11d4a25e"
+    },
+    "leak_suppression": "Restricted to libur_adapter_level_zero.so. The sculpt mask, layer and history cases each matched 72672 bytes. The general Tools case matched 376436 bytes."
+  },
+  "arc_a770_release": {
+    "ctest_cases_passed": 89,
+    "hardware_rendered_synthetic_openxr_cases": 43,
+    "scope": "Registered spatial tray and authoring checks, object selection and mounted texture paint. The software OpenGL rendering reference is outside this GPU Release run."
+  },
+  "openxr": {
+    "test": "spatial-paint-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 129,
+      "stereo_submissions": 110,
+      "balanced_image_cycles": 220,
+      "armed_indicator_by_eye": {
+        "overlay_armed": [
+          true,
+          true
+        ],
+        "ordinary_tools_after_layer_change": [
+          false,
+          false
+        ],
+        "explicit_paint_layer_handoff": [
+          true,
+          true
+        ]
+      }
+    },
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 129,
+      "stereo_submissions": 110,
+      "balanced_image_cycles": 220,
+      "armed_indicator_by_eye": {
+        "overlay_armed": [
+          true,
+          true
+        ],
+        "ordinary_tools_after_layer_change": [
+          false,
+          false
+        ],
+        "explicit_paint_layer_handoff": [
+          true,
+          true
+        ]
+      }
+    },
+    "uhd_770_baseline": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 129,
+      "stereo_submissions": 110,
+      "balanced_image_cycles": 220,
+      "armed_indicator_by_eye": {
+        "overlay_armed": [
+          true,
+          true
+        ],
+        "ordinary_tools_after_layer_change": [
+          true,
+          true
+        ],
+        "explicit_paint_layer_handoff": [
+          true,
+          true
+        ]
+      }
+    },
+    "coverage": "Save the accepted metallic stroke on the overlay, undo a temporary layer, arm the overlay, select the base in Layers, and return through Tools. The brush stays disarmed until Paint layer explicitly arms the base. The later shutdown save preserves the accepted paint and records the new active layer.",
+    "saved_sha256": "af25c91e81d4e83595111687f8ac6baa0942f8af8dde9ec55229b4fd02b928d1",
+    "saved_archive_comparison": "The final native archive matches byte-for-byte on the two GPUs and the baseline."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}

@@ -44,8 +44,10 @@ On a painted mesh, choose **Paint** from Nodes and check the object and
 layer named in Tools. Open **Materials** directly from Tools. On a mesh with
 multiple fields, select a different field and check that Tools disarms the
 brush. Use **Paint field** once the selection finishes and check the new
-target in Tools. Select a named layer from Tools, use **Paint layer** to
-return, change channels, complete a stroke and use Save on the same tray.
+target in Tools. Select a different named layer in Layers and return through
+the ordinary Tools tab. Check that the brush is disarmed. Use **Paint layer**
+from Layers to arm that target, then change channels, complete a stroke and
+use Save on the same tray.
 Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring

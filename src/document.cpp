@@ -581,7 +581,7 @@ void Document::bind_locked(bool preserve_menu) {
   reset_input_ = false;
   input_changed_.notify_all();
 }
-void Document::scene_changed_locked(Scene before, spatial_workspace::Edit edit) {
+void Document::scene_changed_locked(Scene before, spatial_workspace::Edit edit, bool retarget_spatial_brush) {
   // Put authority back before constructing any allocating rollback/history
   // state. A failure even in the Transaction constructor retains the source.
   Scene candidate=std::move(scene_);scene_=std::move(before);
@@ -592,6 +592,7 @@ void Document::scene_changed_locked(Scene before, spatial_workspace::Edit edit) 
   scene_.validate(false);
   if(state_.selection_focus&&scene_.active().id!=transaction.before().active().id)state_.selected_objects={scene_.active().id};
   record_locked({.before = transaction.before(), .after = scene_, .kind = edit});
+  if (retarget_spatial_brush) retarget_spatial_brush_locked();
   bind_locked();publish_locked(true,false);transaction.commit();
 }
 void Document::HistorySelectionCursor::step(const History &entry, bool redo, uint64_t next_active, bool focus) {
@@ -1147,8 +1148,12 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     close_spatial_workspace_locked();
   if (state_.workspace) {
     auto &view = *state_.workspace;
-    if (view.sculpt_target && view.sculpt_target != scene_.active().id) view.sculpt_target.reset();
-    if (view.paint_target && view.paint_target != spatial_workspace::PaintBrushTarget{active.id, state_.active_texture_set})
+    const auto sculpt_layer = state_.sculpt_settings.mask_edit ? std::nullopt : std::optional{state_.active_sculpt_layer};
+    if (view.sculpt_target && (active.mesh_active ||
+        view.sculpt_target != spatial_workspace::SculptBrushTarget{active.id, sculpt_layer}))
+      view.sculpt_target.reset();
+    if (view.paint_target && (!selected_field ||
+        view.paint_target != spatial_workspace::PaintBrushTarget{active.id, state_.active_texture_set, state_.active_layer}))
       view.paint_target.reset();
     if (view.page == spatial_workspace::Page::AddSculpt) {
       auto &creation = view.sculpt_creation;
@@ -4383,7 +4388,7 @@ bool Document::command_enabled_locked(SpatialCommand command) const {
     return true;
   }
 }
-void Document::select_active_layer_locked(uint64_t layer) {
+void Document::select_active_layer_locked(uint64_t layer, bool from_spatial_tools) {
   auto &object = scene_.active();
   if (object.mesh_active) {
     const auto field = active_texture_set(object);
@@ -4400,14 +4405,14 @@ void Document::select_active_layer_locked(uint64_t layer) {
     next->select_layer(layer);
     Scene before = scene_;
     object.painted = std::move(next);
-    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer);
+    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer, from_spatial_tools);
   } else {
     if (layer == object.volume->active_layer()) return;
     auto next = std::make_shared<Volume>(object.volume->geometry_snapshot());
     next->select_layer(layer);
     Scene before = scene_;
     object.volume = std::move(next);
-    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer);
+    scene_changed_locked(std::move(before), spatial_workspace::Edit::SelectLayer, from_spatial_tools);
   }
 }
 
@@ -4585,7 +4590,7 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
       else if(sculpt_mask_brush_command(command))
         settings.mask_tool=Volume::MaskTool(int(command)-int(SpatialCommand::SculptMaskAddBrush));
       else settings.symmetry_axes ^= command==SpatialCommand::SculptMirrorX?1u:command==SpatialCommand::SculptMirrorY?2u:4u;
-      sculpt_settings_locked(settings);
+      sculpt_settings_locked(settings, {}, from_spatial_tools);
     }
     return;
   }
@@ -4713,7 +4718,7 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
       const auto &layers = volume().layers();
       const auto at = std::ranges::find(layers, volume().active_layer(), &Volume::Layer::id);
       const auto offset = command == SpatialCommand::SculptNext ? 1 : layers.size() - 1;
-      select_active_layer_locked(layers[(size_t(at - layers.begin()) + offset) % layers.size()].id);
+      select_active_layer_locked(layers[(size_t(at - layers.begin()) + offset) % layers.size()].id, from_spatial_tools);
       return;
     }
     if (command != SpatialCommand::SculptAdd && command != SpatialCommand::SculptLock) {
@@ -4815,7 +4820,7 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
       const auto &layers = field.painted->layers();
       if (layers.size() < 2) return;
       const auto at = std::ranges::find(layers, field.painted->active_layer(), &PaintLayer::id);
-      select_active_layer_locked(layers[(size_t(at - layers.begin()) + 1) % layers.size()].id);
+      select_active_layer_locked(layers[(size_t(at - layers.begin()) + 1) % layers.size()].id, from_spatial_tools);
       return;
     }
     if(o.texture_sets){
@@ -4846,7 +4851,7 @@ void Document::command_locked(SpatialCommand command, bool from_spatial_tools) {
               : l.opacity);
     }
     o.painted = std::move(next);
-    scene_changed_locked(std::move(before));
+    scene_changed_locked(std::move(before), spatial_workspace::Edit::None, from_spatial_tools);
     return;
   }
   switch (command) {
@@ -5135,6 +5140,8 @@ void Document::file_loop() {
             if (!shape_keys && selected_shape) shape_keys = HistoryShapeSelection{state_.morph_target, *selected_shape};
             const auto edited_joint = job->work ? job->work->edited_joint : std::nullopt;
             scene_=std::move(prepared);record_locked(std::move(history), shape_keys, edited_joint);bind_locked(keep_shapes);
+            if (const auto &view = state_.workspace; view && job->work && view->paint_layer_work.lock() == job->work)
+              retarget_spatial_brush_locked();
           }
           if (finishes_retopology)
             finish_topology_tray_locked({spatial_workspace::Draft::Retopology, job->retopo_session}, job->object, true);

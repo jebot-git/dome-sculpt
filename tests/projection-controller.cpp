@@ -58,7 +58,6 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    select_texture_set(scene, scene.active().id, 1);
  }
  const auto object = scene.active().id;
- const PaintBrushTarget brush{object, sets ? 1u : 0u};
  if (sets) {
    sibling = scene.add("Clay reference", Volume{}, CanvasTransform{{3, 0, 0}, {}, 1});
    scene.select(object);
@@ -78,6 +77,11 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    wrist.joystick = false; wrist.tracked.squeeze = 0; driver.send();
  };
  const auto view = [&] { return doc.frame().state->workspace.value(); };
+ const auto armed = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace &&
+       state->workspace->paint_target == PaintBrushTarget{object, sets ? 1u : 0u, state->active_layer};
+ };
  const auto aim = [&](Tile box) {
    const auto panel = view().panel;
    pointer.aimValid = true;
@@ -106,7 +110,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        "Nodes offers a mounted brush for the focused painted card");
  click(node_paint_tile);
  settled(doc);
- check(view().page == Page::Tools && view().paint_target == brush &&
+ check(view().page == Page::Tools && armed() &&
        doc.frame().state->active_object == object && !doc.frame().state->native_pending,
        "Paint opens Tools on the exact object without starting a stroke");
  if (sets) {
@@ -118,10 +122,14 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  click(tool_slot(6));
  check(doc.wait_asset(), "The authored paint layer finishes");
  settled(doc);
- check(view().paint_target == brush && doc.frame().state->paint_layers.size() == 2,
+ check(armed() && doc.frame().state->paint_layers.size() == 2,
        "Adding a layer keeps Tools mounted and the texture brush ready");
  const auto field_id = doc.frame().state->active_texture_set;
  const auto added = doc.frame().state->active_layer;
+ click(tool_slot(7)); check(doc.wait_asset(), "Next paint layer completes"); settled(doc);
+ check(armed() && doc.frame().state->active_layer != added, "Next paint layer explicitly retargets the armed brush");
+ click(tool_slot(7)); check(doc.wait_asset(), "The overlay selection completes"); settled(doc);
+ check(armed() && doc.frame().state->active_layer == added, "Cycling the overlay back renews its exact brush target");
  click(layer_brush_tile);
  check(view().page == Page::Layers && view().object_nodes.object == object && view().object_nodes.field == field_id &&
        view().object_nodes.active == added && view().object_nodes.can_brush_layer,
@@ -129,15 +137,21 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  click(object_node_tile(0));
  check(doc.wait_asset(), "The named base selection finishes");
  settled(doc);
- check(view().object_nodes.field == field_id && view().object_nodes.active != added,
-       "The first layer card selects the underlying paint layer");
+ check(view().object_nodes.field == field_id && view().object_nodes.active != added && !view().paint_target,
+       "Choosing the underlying layer in the graph retires the previous mounted brush");
+ const auto base_scene = doc.copy_scene().encode();
+ click(tab(size_t(Page::Tools)));
+ mesh(); press(); driver.send();
+ check(!view().paint_target && !doc.frame().state->native_pending && doc.copy_scene().encode() == base_scene,
+       "Returning directly to Tools from a different layer leaves the base protected from off-tray input");
+ click(layer_brush_tile);
  click(object_node_tile(1));
  check(doc.wait_asset(), "The named overlay selection finishes");
  settled(doc);
  check(view().object_nodes.field == field_id && view().object_nodes.active == added,
        "The named overlay can be selected explicitly without switching texture fields");
  click(layer_brush_tile);
- check(view().page == Page::Tools && view().paint_target == brush &&
+ check(view().page == Page::Tools && armed() &&
        doc.frame().state->active_texture_set == field_id && doc.frame().state->active_layer == added,
        "Paint layer opens the mounted brush on the chosen overlay");
  click(tab(size_t(Page::Nodes)));
@@ -152,11 +166,11 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        view().object_nodes.active == field_id && view().object_nodes.field == field_id,
        "Materials offers Paint field for its committed texture set");
  click(layer_brush_tile);
- check(view().page == Page::Tools && view().paint_target == brush,
+ check(view().page == Page::Tools && armed(),
        "Paint field opens Tools with the committed field armed");
  click(tools_materials_tab);
  check(view().page == Page::Materials && view().object_nodes.object == object &&
-       view().object_nodes.active == field_id && view().paint_target == brush,
+       view().object_nodes.active == field_id && armed(),
        "Materials opens directly from Tools on the armed brush's field");
  if (sets) {
    click(object_node_tile(0));
@@ -177,7 +191,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    check(!view().paint_target, "Returning to the previous field still requires arming the brush");
  }
  click(layer_brush_tile);
- check(view().page == Page::Tools && view().paint_target == brush &&
+ check(view().page == Page::Tools && armed() &&
        doc.frame().state->active_texture_set == field_id && doc.frame().state->active_layer == added &&
        !doc.frame().state->native_pending,
        "Paint field reopens the exact overlay and waits for a new brush press");
@@ -197,13 +211,13 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        "Light pressure past the tray starts a detached contact stroke");
  aim(panel_gap); press(); mesh(); press(); driver.send();
  settled(doc);
- check(view().paint_target == brush && doc.copy_scene().encode() == before,
+ check(armed() && doc.copy_scene().encode() == before,
        "Crossing the tray rolls back paint without changing the layer or selecting a tile");
  mesh(); press();
  pointer.aimValid = false; press();
  pointer.aimValid = true; press(); driver.send();
  settled(doc);
- check(view().paint_target == brush && doc.copy_scene().encode() == before,
+ check(armed() && doc.copy_scene().encode() == before,
        "Losing the pointing ray rolls back paint and cannot restart the held trigger");
  {
    HoldPaintWorker worker;
@@ -222,7 +236,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
  const auto painted = doc.copy_scene();
  const auto stroke = active_texture_set(painted.active()).painted;
  const auto base = active_texture_set(original.active()).painted;
- check(view().paint_target == brush && !view().contact_paint_pointer && view().previous_edit == Edit::Paint &&
+ check(armed() && !view().contact_paint_pointer && view().previous_edit == Edit::Paint &&
        stroke->pixel(layer, 32, 32).data != base->pixel(layer, 32, 32).data,
        "The stroke changes the active layer and appears once in History");
  check(!doc.frame().state->dirty && Scene::load(project).encode() == painted.encode(),
@@ -260,13 +274,13 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        redo_target.layer == undo_target.layer && doc.redo() && doc.copy_scene().encode() == painted.encode(),
        "Undo and Redo preserve exact paint-layer and texture-field contents");
  click(tab(size_t(Page::Tools)));
- check(view().paint_target == brush, "History keeps the brush armed when the same layer remains active");
+ check(armed(), "History keeps the brush armed when the same layer remains active");
  click(tool_slot(6));
  check(doc.wait_asset(), "The additional paint layer finishes");
  settled(doc);
  const auto extra_layer = doc.frame().state->active_layer;
  const auto with_extra_layer = doc.copy_scene().encode();
- check(extra_layer != layer && view().paint_target == brush && with_extra_layer != painted.encode(),
+ check(extra_layer != layer && armed() && with_extra_layer != painted.encode(),
        "Adding a layer directly in Tools keeps the brush armed");
  click(tab(size_t(Page::History)));
  click(history_node(0));
@@ -285,7 +299,7 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
    click(paint_with_tray_tile);
    click(tool_slot(6));
    settled(doc);
-   check(view().paint_target == brush && doc.frame().state->active_layer == extra_layer,
+   check(armed() && doc.frame().state->active_layer == extra_layer,
          "A new branch can reuse the same paint layer ID");
    mesh(); press(.65f); driver.send();
    settled(doc);

@@ -29,7 +29,11 @@ tray derives edit permissions and gesture state from the live document.
 [Object graph reopening evidence](validation/spatial-object-graph-reopen-20261210.json)
 Mounted Tools opens the named layer stack for the active sculpt object or
 painted field. A layer card can hand its exact target to the mounted brush.
+Choosing a different layer in the graph disarms the previous layer's brush. Use
+**Paint layer** or **Sculpt layer** to arm the new layer. The layer commands
+inside Tools retarget the mounted brush after the edit succeeds.
 [Layer-to-brush evidence](validation/spatial-layer-brush-20261209.json)
+[Layer change and brush evidence](validation/spatial-brush-layer-authority-20261210.json)
 Mounted History follows the active card across page boundaries. It can save
 the current document while browsing archived states and hands the restored
 active object and selection back to Nodes. Each card names its destination

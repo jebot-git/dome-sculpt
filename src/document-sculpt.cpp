@@ -57,14 +57,18 @@ void Document::queue_resolution_locked(SculptResolutionOptions options,AssetSour
 void Document::change_sculpt_resolution(SculptResolutionOptions options,AssetSource expected) {
   std::lock_guard lock(model_mutex_);queue_resolution_locked(std::move(options),expected);
 }
-void Document::sculpt_settings_locked(Volume::SculptSettings settings, AssetSource expected) {
+void Document::sculpt_settings_locked(Volume::SculptSettings settings, AssetSource expected, bool from_spatial_tools) {
   require_authority_locked(expected);
   if (!sculpt_target_ready_locked()) throw std::logic_error("Sculpt mask and symmetry controls are unavailable");
   if ((expected.generation && expected.generation!=state_.generation) ||
       (expected.revision && expected.revision!=state_.revision) ||
       (expected.object && expected.object!=scene_.active().id))
     throw std::logic_error("Sculpt target changed; reopen the controls");
-  if (volume().sculpt_settings(settings)) { record_stroke_locked(); publish_locked(); }
+  if (volume().sculpt_settings(settings)) {
+    record_stroke_locked();
+    if (from_spatial_tools) retarget_spatial_brush_locked();
+    publish_locked();
+  }
 }
 void Document::sculpt_settings(Volume::SculptSettings settings, AssetSource expected) {
   std::lock_guard lock(model_mutex_); sculpt_settings_locked(settings,expected);

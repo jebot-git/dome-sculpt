@@ -668,19 +668,6 @@ void Document::focus_spatial_history_result_locked(const Scene &before, bool bra
     view->shape_brush.object.reset();
     view->weight_paint.object.reset();
   } else {
-    if (view->paint_target && active.mesh_active) {
-      const auto from = active_texture_set(previous);
-      const auto to = active_texture_set(active);
-      if (from.id != to.id || from.painted->active_layer() != to.painted->active_layer())
-        view->paint_target.reset();
-    }
-    if (view->sculpt_target && !active.mesh_active) {
-      const bool previous_mask = previous.volume->sculpt_settings().mask_edit;
-      const bool active_mask = active.volume->sculpt_settings().mask_edit;
-      if (previous_mask != active_mask ||
-          (!active_mask && previous.volume->active_layer() != active.volume->active_layer()))
-        view->sculpt_target.reset();
-    }
     if (view->shape_brush.object) {
       const auto keys = [](const SculptObject &object) -> const MorphSet * {
         return object.deformation && object.deformation->morphs ? &*object.deformation->morphs : nullptr;

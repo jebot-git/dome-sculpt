@@ -1822,13 +1822,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  {
    HoldAuthoringWorker hold(AuthoringWork::FillMask);
    tool("Fill mask"); hold.wait_for_worker();
-   check(view().sculpt_mask_busy && view().sculpt_target == first && view().owner == owner &&
+   check(view().sculpt_mask_busy && view().sculpt_target == SculptBrushTarget{first, std::nullopt} && view().owner == owner &&
          doc.frame().state->can_save_after_asset && doc.copy_scene().encode() == masked,
          "Fill keeps Tools mounted while only the detached mask changes");
    click(asset_tray_save_tile);
    click(asset_tray_cancel_tile);
  }
- check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_target == first &&
+ check(doc.wait_asset() && !view().sculpt_mask_busy && view().sculpt_target == SculptBrushTarget{first, std::nullopt} &&
        doc.copy_scene().encode() == masked, "Cancel returns to the same brush with the exact source mask");
  input.send();
  {
@@ -1842,7 +1842,7 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  }
  check(doc.wait_asset() && doc.wait_mesh(), "Fill publishes its accepted mask");
  input.send();
- check(view().page == Page::Tools && view().owner == owner && view().sculpt_target == first &&
+ check(view().page == Page::Tools && view().owner == owner && view().sculpt_target == SculptBrushTarget{first, std::nullopt} &&
        !view().sculpt_stroke && !doc.frame().state->stroking && view().previous_edit == Edit::FillSculptMask,
        "The mounted brush cannot start while a trigger is held across worker completion");
  input.f.hands[1].tracked.trigger = 0; input.send();
@@ -1859,13 +1859,13 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
        "Undo and Redo restore the exact mask and scene");
  tool("Invert mask");
  check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::InvertSculptMask &&
-       view().sculpt_target == first, "Invert returns to the armed mask brush and records its own history entry");
+       view().sculpt_target == SculptBrushTarget{first, std::nullopt}, "Invert returns to the armed mask brush and records its own history entry");
  input.send();
  tool("Fill mask"); check(doc.wait_asset(), "A second Fill completes");
  input.send();
  tool("Clear mask");
  check(doc.wait_asset() && doc.copy_volume().mask_sample({}) == 0 && view().previous_edit == Edit::ClearSculptMask &&
-       view().sculpt_target == first, "Clear returns to the same mounted brush");
+       view().sculpt_target == SculptBrushTarget{first, std::nullopt}, "Clear returns to the same mounted brush");
  input.send();
  click(tab(size_t(Page::Selection)));
  doc.select_objects(std::array{painted, first, second}, ObjectSelection::Replace);
@@ -1881,7 +1881,7 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
  check(view().graph.selected == NodeKey{second, false} && view().graph.can_sculpt && doc.copy_scene().active().id == first,
        "Nodes offers Sculpt for the eligible inspected card while another object is active");
  click(node_sculpt_tile);
- check(view().page == Page::Tools && view().sculpt_target == second && view().owner == owner &&
+ check(view().page == Page::Tools && view().sculpt_target == SculptBrushTarget{second, detail} && view().owner == owner &&
        doc.frame().state->active_sculpt_layer == detail && doc.frame().state->selected_objects == selection &&
        view().tool_context == "Secondary clay / Detail", "The Sculpt shortcut arms the exact card and its named layer");
  tool("Carve");
@@ -1896,11 +1896,24 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
    std::this_thread::sleep_for(std::chrono::milliseconds(10));
  check(Scene::load(project).encode() == edited && doc.undo() && doc.copy_scene().encode() == before_handoff,
        "Mounted Save and Undo follow the explicitly armed sculpt object");
- check(view().sculpt_target == second, "Undo keeps sculpt input armed on the same layer");
+ check(view().sculpt_target == SculptBrushTarget{second, detail}, "Undo keeps sculpt input armed on the same layer");
+ tool("Next sculpt layer");
+ const auto base_layer = doc.frame().state->active_sculpt_layer;
+ check(base_layer != detail && view().sculpt_target == SculptBrushTarget{second, base_layer},
+       "Next sculpt layer explicitly retargets the armed brush");
+ tool("Next sculpt layer");
+ check(view().sculpt_target == SculptBrushTarget{second, detail}, "The mounted brush can explicitly cycle back to Detail");
  click(layer_brush_tile);
  click(object_node_control_tile(Page::Layers, 0));
+ const auto layered = doc.copy_scene().encode();
+ click(tab(size_t(Page::Tools)));
+ input.point(1, {.92f, 0, .18f}, true); input.click(1);
+ check(!view().sculpt_target && doc.copy_scene().encode() == layered,
+       "A changed Layers target requires explicit arming before an off-tray press");
  click(layer_brush_tile);
- check(view().sculpt_target == second && doc.frame().state->active_sculpt_layer != detail,
+ click(layer_brush_tile);
+ check(view().sculpt_target == SculptBrushTarget{second, doc.frame().state->active_sculpt_layer} &&
+       doc.frame().state->active_sculpt_layer != detail,
        "The mounted brush can explicitly arm a new sculpt layer");
  click(tab(size_t(Page::History)));
  click(history_node(0));
@@ -1909,10 +1922,16 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
        doc.copy_scene().encode() == before_handoff, "Undo disarms sculpt input when it restores another layer");
  click(sculpt_with_tray_tile);
  tool("Edit mask");
- check(view().sculpt_target == second && doc.frame().state->sculpt_settings.mask_edit,
+ check(view().sculpt_target == SculptBrushTarget{second, std::nullopt} && doc.frame().state->sculpt_settings.mask_edit,
        "The user can explicitly switch an armed sculpt brush to mask editing");
  check(doc.undo() && !view().sculpt_target && !doc.frame().state->sculpt_settings.mask_edit &&
        doc.copy_scene().encode() == before_handoff, "Undo disarms a mask brush when it restores sculpt mode");
+ click(sculpt_with_tray_tile);
+ auto mask = doc.frame().state->sculpt_settings;
+ mask.mask_edit = true;
+ doc.sculpt_settings(mask);
+ check(view().page == Page::Tools && !view().sculpt_target,
+       "A mask mode change from outside mounted Tools retires the armed sculpt layer");
  doc.finish_spatial();
 }
 
@@ -1963,7 +1982,7 @@ void tool_trays() {
        "An off-tray press leaves the scene exact until Sculpt with tray is enabled");
  click(sculpt_with_tray_tile);
  tool("Carve");
- check(view().sculpt_target == clay && doc.frame().state->tool == Tool::Carve,
+ check(view().sculpt_target == SculptBrushTarget{clay, original.active().volume->active_layer()} && doc.frame().state->tool == Tool::Carve,
        "Choosing a sculpt brush keeps live Tools on the controller");
  aim(tool_slot(control("Carve").first)); input.send(); trigger(.8f);
  point(); input.send(); trigger(0);
@@ -1974,7 +1993,7 @@ void tool_trays() {
        doc.copy_volume().voxels() != initial_geometry, "The mounted brush previews a real carve");
  aim(tool_slot(control("Carve").first)); input.send();
  point(); input.send(); trigger(0);
- check(view().sculpt_target == clay && !view().sculpt_stroke && doc.copy_scene().encode() == initial &&
+ check(view().sculpt_target == SculptBrushTarget{clay, original.active().volume->active_layer()} && !view().sculpt_stroke && doc.copy_scene().encode() == initial &&
        !doc.frame().state->can_undo, "Crossing the tray rolls back the complete unaccepted stroke");
  trigger(.8f);
  input.f.hands[1].tracked.aimValid = false; input.send();
@@ -2008,7 +2027,7 @@ void tool_trays() {
  click(history_node(2));
  check(doc.copy_scene().encode() == carved, "Mounted History redoes the exact carve");
  click(history_node(0)); click(tab(size_t(Page::Tools)));
- check(view().sculpt_target == clay && doc.copy_scene().encode() == initial,
+ check(view().sculpt_target == SculptBrushTarget{clay, original.active().volume->active_layer()} && doc.copy_scene().encode() == initial,
        "Tools resumes with its sculpt mode after a trip through History");
  tool("Clay");
  click(sculpt_with_tray_tile);

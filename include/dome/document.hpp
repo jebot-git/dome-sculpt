@@ -1061,7 +1061,8 @@ private:
   void archive_redo_tip_locked() noexcept;
   void restore_history_branch_locked(uint64_t tip, uint64_t content);
   void record_stroke_locked();
-  void scene_changed_locked(Scene before, spatial_workspace::Edit edit = spatial_workspace::Edit::None);
+  void scene_changed_locked(Scene before, spatial_workspace::Edit edit = spatial_workspace::Edit::None,
+                            bool retarget_spatial_brush = false);
   bool undo_locked(bool redo, size_t count = 1);
   void bind_locked(bool preserve_menu = false);
   bool action_active_locked() const;
@@ -1112,9 +1113,10 @@ private:
   void spatial_object_node_name_locked(int action, size_t pointer);
   void delete_spatial_layer_locked(const spatial_workspace::ObjectNodePress &);
   void select_rig_joint_locked(uint32_t);
-  void select_active_layer_locked(uint64_t);
+  void select_active_layer_locked(uint64_t, bool from_spatial_tools = false);
   void cancel_spatial_node_link_locked();
   void update_spatial_tools_locked();
+  void retarget_spatial_brush_locked();
   VrControlState brush_control_locked(VrParameter) const;
   void set_brush_scalar_locked(VrParameter, float);
   void update_spatial_functions_locked();
@@ -1236,7 +1238,7 @@ private:
   bool resolution_target_ready_locked() const;
   void queue_procedural_locked(ProceduralSculptOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
   void queue_resolution_locked(SculptResolutionOptions, AssetSource = {}, std::shared_ptr<AssetWork> = {});
-  void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {});
+  void sculpt_settings_locked(Volume::SculptSettings, AssetSource = {}, bool from_spatial_tools = false);
   void queue_sculpt_mask_locked(std::optional<float>, AssetSource = {}, bool mount_in_tools = false);
   void queue_sculpt_layer_change_locked(SpatialCommand, uint64_t layer, AssetSource, std::optional<float> strength = {});
   bool rig_fit_source_matches_locked() const;
