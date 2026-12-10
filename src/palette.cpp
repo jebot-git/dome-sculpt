@@ -1153,21 +1153,22 @@ void SpatialPalette::raster(const EditorState &s) {
       for (size_t i = 0; i < graph.nodes.size(); ++i) {
         const auto &node = graph.nodes[i];
         const bool current = marked(node);
+        const bool active = !node.key.group && node.key.id && node.key.id == s.active_object;
         const auto box = node_tile(graph, node);
         auto name = node.key.id && node.key.group ? "+ " + node.name : node.name;
         if (graph.selecting && !graph.link) {
           if (!node.key.id) name = current ? "Deselect visible" : "Select visible";
           else if (node.membership == NodeMembership::Partial) name = "Some · " + node.name;
-          else if (current && !node.key.group && node.key.id == s.active_object) name = "* " + name;
         }
         const bool highlighted = current || hovered(first_slot + graph_first_node + int(i));
-        if (node.parent_page) {
+        if (active || node.parent_page) {
           tile(box, "", highlighted);
           const auto center = int((box.x + box.width / 2) * width_);
           const auto room = int(box.width * width_) - 10 * unit_;
           text(center, int((box.y + .036f) * height_), name, fg, room);
-          text(center, int((box.y + .077f) * height_),
-               "Parent page " + std::to_string(*node.parent_page + 1), fg, room);
+          auto detail = active ? std::string("Active") : std::string{};
+          if (node.parent_page) detail += (active ? " / Parent page " : "Parent page ") + std::to_string(*node.parent_page + 1);
+          text(center, int((box.y + .077f) * height_), detail, fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
       }
       node_document_controls();
@@ -1192,6 +1193,10 @@ void SpatialPalette::raster(const EditorState &s) {
       if (graph.can_cut) {
         tile(node_cut_tile, "Plane cut", hovered(cut_entry_hit));
         text(376 * unit_, 463 * unit_, label, fg, 180 * unit_);
+      } else if (graph.can_activate) {
+        tile(graph_control(MakeActive), "Make active", hovered(first_slot + MakeActive) ||
+             (graph.card_press && graph.card_press->action == MakeActive));
+        text(380 * unit_, 463 * unit_, label, fg, 178 * unit_);
       } else text(320 * unit_, 463 * unit_, label, fg, (show_children || show_parent ? 294 : 612) * unit_);
       if (show_children)
         tile(graph_control(ShowChildren), children ? "Children" : "All nodes", hovered(first_slot + ShowChildren));
@@ -2362,7 +2367,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.selection_count) + ":" + std::to_string(graph.can_edit_uv) +
           ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
           ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut) +
-          ":" + std::to_string(graph.can_sculpt) + ":" + std::to_string(graph.can_paint);
+          ":" + std::to_string(graph.can_sculpt) + ":" + std::to_string(graph.can_paint) +
+          ":" + std::to_string(graph.can_activate);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

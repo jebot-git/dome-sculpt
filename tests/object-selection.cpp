@@ -3207,11 +3207,12 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  std::filesystem::create_directories(directory);
  const auto project = directory / "uv-tray.dsculpt";
  auto fixture = uv_tray_source();
- uint64_t reference = 0, group = 0;
+ uint64_t reference = 0, group = 0, standby = 0;
  if (from_nodes) {
    const auto active = fixture.active().id;
    group = fixture.add_group("Study");
    fixture.object(active).group = group;
+   standby = fixture.add("Clay standby", Volume{}, CanvasTransform{{-.6f, 0, 0}, {}, 1});
    reference = fixture.add("Locked UV reference", Volume{});
    auto &object = fixture.object(reference);
    object.mesh_active = true;
@@ -3271,11 +3272,19 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
    };
    focus({reference, false});
    open_uv();
-   check(!doc.frame().state->uv && doc.frame().state->active_object == original.active().id,
+   check(!doc.frame().state->uv && !doc.frame().state->workspace->graph.can_activate &&
+         doc.frame().state->active_object == original.active().id,
          "A focused reference cannot redirect UV editing to the active mesh");
    focus({group, true});
    click(graph_control(ShowChildren));
    focus({original.active().id, false});
+   doc.select_object(standby);
+   check(doc.frame().state->workspace->graph.can_activate && !doc.frame().state->workspace->graph.can_edit_uv,
+         "The inspected mesh can become active within its group");
+   click(graph_control(MakeActive));
+   check(doc.copy_scene().encode() == original.encode() && doc.frame().state->workspace->graph.children_of == group &&
+         !doc.frame().state->can_undo,
+         "Make active keeps the group in view and opens UV controls without creating an edit");
    click(graph_control(RotateMode));
    check_shortcut();
  }
@@ -5209,6 +5218,43 @@ void spatial_node_selection(const std::filesystem::path &directory) {
  driver.joystick = true; input.send();
  driver.joystick = false; driver.tracked.squeeze = 0; input.send();
  click(tab(size_t(Page::Nodes)));
+ click(tile_for({locked, false}));
+ check(!graph().can_activate && doc.frame().state->active_object == first,
+       "A locked card stays available for inspection with its activation disabled");
+ click(tile_for({second, false}));
+ check(graph().can_activate && doc.frame().state->active_object == first,
+       "Inspecting the second card leaves the first object active");
+ aim(graph_control(MakeActive)); pointer.trigger = 1; input.send();
+ check(graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "Pressing Make active waits for release before changing the active object");
+ aim(tile_for({reserve, false})); release();
+ check(!graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "Releasing away leaves the scene and active object exact");
+ aim(graph_control(MakeActive)); pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send();
+ pointer.aimValid = true; release();
+ check(!graph().card_press && doc.frame().state->active_object == first,
+       "Losing the pointing ray cancels a held activation");
+ aim(graph_control(MakeActive)); pointer.trigger = 1; input.send();
+ doc.select_object(reserve);
+ doc.select_object(first);
+ release();
+ check(!graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "Changing the active object and returning still cancels the previous press");
+ aim(graph_control(MakeActive)); pointer.trigger = 1; input.send();
+ doc.select_objects(std::array{reserve, first}, ObjectSelection::Replace);
+ release();
+ check(!graph().card_press && selected({first, reserve}) && doc.frame().state->active_object == first,
+       "Changing selection authority cancels a held activation");
+ action(MakeActive);
+ auto activated = original;
+ activated.select(second);
+ check(graph().selected == NodeKey{second, false} && !graph().can_activate && graph().page == 1 &&
+       selected({first, second, reserve}) && doc.copy_scene().encode() == activated.encode() &&
+       !doc.frame().state->can_undo,
+       "Make active brings the inspected object into the native selection without changing other members or history");
+ doc.select_objects(std::span<const uint64_t>(&first, 1));
+ click(tile_for({first, false}));
  action(SelectObjects);
  check(graph().selecting && graph().page == 1 && selected({first}) && info(doc,second).ghost,
        "Select objects begins with the native active object and ghosts other meshes");

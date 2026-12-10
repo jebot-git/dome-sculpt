@@ -1150,6 +1150,8 @@ private:
   void spatial_node_drag_locked(const SpatialFrame &);
   std::array<uint64_t, 4> spatial_workspace_source_locked() const;
   bool can_edit_spatial_node_locked(spatial_workspace::NodeKey) const;
+  bool can_activate_spatial_object_locked(const SculptObject &) const;
+  void activate_spatial_object_locked(uint64_t);
   void configure_selection_locked(bool, bool open_hierarchy = true);
   void select_objects_locked(std::span<const uint64_t>,ObjectSelection,AssetSource={});
   void select_object_locked(uint64_t);

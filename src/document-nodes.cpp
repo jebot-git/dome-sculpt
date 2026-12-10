@@ -286,6 +286,17 @@ void Document::focus_spatial_graph_node_locked(NodeKey key) {
   graph.notice.clear();
 }
 
+bool Document::can_activate_spatial_object_locked(const SculptObject &object) const {
+  return object.id != scene_.active().id && object.visible && !object.locked &&
+      !(state_.isolate_held && state_.held_object && state_.held_object != object.id);
+}
+
+void Document::activate_spatial_object_locked(uint64_t id) {
+  if (id == scene_.active().id) return;
+  if (state_.selection_focus) select_objects_locked(std::span{&id, 1}, ObjectSelection::Extend);
+  else select_object_locked(id);
+}
+
 void Document::reveal_spatial_selection_node_locked(NodeKey key) {
   if (!key.id || !exists(scene_, key)) return;
   for (auto parent = parent_of(scene_, key); parent; parent = scene_.group(parent).parent)
@@ -339,7 +350,9 @@ void Document::update_spatial_nodes_locked() {
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   const auto source = spatial_workspace_source_locked();
-  if (graph.card_press && graph.card_press->source != source) graph.card_press.reset();
+  if (graph.card_press && (graph.card_press->source != source ||
+      (graph.card_press->action == MakeActive && graph.card_press->activation_epoch != state_.input_epoch)))
+    graph.card_press.reset();
   if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
     graph.move.reset();
     cancel_spatial_node_link_locked();
@@ -388,6 +401,7 @@ void Document::update_spatial_nodes_locked() {
   graph.can_cut = active_card && command_enabled_locked(SpatialCommand::CutBegin);
   graph.can_sculpt = false;
   graph.can_paint = false;
+  graph.can_activate = false;
   if (!pick.group) {
     const auto &object = scene_.object(pick.id);
     graph.can_sculpt = !graph.selecting && !graph.link && !graph.drag && !graph.move && ready &&
@@ -395,6 +409,8 @@ void Document::update_spatial_nodes_locked() {
         sculpt_volume_editable_locked(object) && (object.volume->sculpt_settings().mask_edit || object.volume->editable_layer());
     graph.can_paint = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
         !graph.drag && !graph.move && !graph.card_press && !graph.values && mounted_paint_field_editable_locked(object);
+    graph.can_activate = ready && view.draft.kind == Draft::None && !graph.selecting && !graph.link &&
+        !graph.drag && !graph.move && !graph.values && can_activate_spatial_object_locked(object);
     graph.has_material_nodes = object.mesh_active && object.painted;
     graph.has_shape_nodes = object.mesh_active && object.painted &&
         ((object.visible && !object.locked) ||
@@ -471,6 +487,8 @@ void Document::update_spatial_nodes_locked() {
   if (!graph.link) {
     for (const auto &object : objects) append({object.id, false}, object.group, object.name, object.node_position);
   }
+  if (graph.can_activate && std::ranges::find(graph.nodes, pick, &Node::key) == graph.nodes.end())
+    graph.can_activate = false;
   if (graph.selecting && !graph.link) {
     std::array<uint64_t, 256> sorted_ids;
     const auto end = std::ranges::copy(state_.selected_objects, sorted_ids.begin()).out;
@@ -852,6 +870,12 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   graph.notice.clear();
+  if (action == MakeActive) {
+    if (graph.can_activate)
+      graph.card_press = NodeCardPress{spatial_workspace_source_locked(), *graph.selected, pointer, action, false,
+                                      state_.input_epoch};
+    return;
+  }
   if (action == AddSculpt) {
     if (!graph.can_add_sculpt) return;
     auto &creation = view.sculpt_creation;
@@ -1202,15 +1226,23 @@ void Document::spatial_node_card_locked(const SpatialFrame &frame) {
   auto &graph = view.graph;
   const auto press = *graph.card_press;
   const auto &hand = frame.hands[press.pointer];
+  const bool activates = press.action == MakeActive;
   if (!valid_grip(hand) || !hand.tracked.aimValid || !ob::finite(hand.tracked.aim) ||
       !std::isfinite(hand.tracked.trigger) || press.source != spatial_workspace_source_locked() ||
-      press.linking != bool(graph.link) || (!press.linking && !graph.selecting)) {
+      press.linking != bool(graph.link) || (!press.linking && !activates && !graph.selecting)) {
     graph.card_press.reset();
     return;
   }
   if (hand.tracked.trigger > .25f) return;
   graph.card_press.reset();
   if (view.hover[press.pointer] != first_slot + press.action) return;
+  if (activates) {
+    if (graph.can_activate && graph.selected == press.key) {
+      activate_spatial_object_locked(press.key.id);
+      state_.workspace_release = true;
+    }
+    return;
+  }
   const auto index = size_t(press.action - graph_first_node);
   if (index >= graph.nodes.size() || graph.nodes[index].key != press.key) return;
   if (press.linking) {

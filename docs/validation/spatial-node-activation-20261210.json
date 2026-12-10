@@ -1,0 +1,52 @@
+{
+  "date": "2026-12-10",
+  "baseline": "85719ee33f197ff590f98fb448cc2412ee98c49a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "9b32b8de894473650735db6c61240ed921ab208760018743f8a9f4d65e1117cd",
+  "synthetic_runtime_sha256": "a562c2047415a7ad2b2a58c1ca773696a571c96cb568fe95d1c032af3e9abda0",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-node-selection_checks_passed": 33,
+    "spatial-node-uv-return_checks_passed": 27,
+    "coverage": "Inspection leaves the previous object active. Locked objects cannot be activated. The same-target release preserves the existing selected members and adds the inspected object without recording a document edit. Unrelated releases, tracking loss, active changes, and selection authority changes cancel the press. The activated mesh opens Edit UVs in its existing branch, then returns there after cancellation or accepted transfer. The accepted atlas still round-trips through ordered Save and Undo/Redo."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-node-selection_checks_passed": 33,
+    "spatial-node-uv-return_checks_passed": 27,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "b18cbb480851006ecc04976d52cb2acbd72128defc62cd360746f190a359e43c",
+    "leak_suppression": "Limited to the Intel Level Zero adapter."
+  },
+  "layer_lock_replay": {
+    "test": "spatial-layer-nodes-openxr",
+    "initial_arc_failure": "The original replay missed the lock press scheduled on a skipped render frame. The sculpt layer was hidden and its lock stayed unset.",
+    "fixture_change": "Hold the Lock trigger into the next rendered frame before leaving Layers.",
+    "final_replays_passed": ["Intel Arc A770", "Intel UHD Graphics 770"],
+    "byte_identical_saved_sha256": "642975377cecb06c4614b60d8805517f0839d2dec352ab37ce43ee66ff6db07a"
+  },
+  "openxr": {
+    "test": "spatial-node-selection-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142
+    },
+    "arc_a770": {
+      "frames": 84,
+      "stereo_submissions": 71,
+      "balanced_image_cycles": 142
+    },
+    "coverage": "The user leaves multi-object editing after the existing group transform, inspects Painted panel A, uses Make active, and saves. The stereo images change as the active role moves to the inspected card. The saved project shows Panel A active and retains the accepted transforms, grouping, and paint.",
+    "saved_sha256": "aa24345f1ab2abfce91bb63ec567961c46eb671ad3d02fe09e648af8423067c4",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770.",
+    "baseline_countercheck": "The previous application saved Panel B after the same 84 frames. The decoded candidate and baseline projects differ only in the active object ID."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}

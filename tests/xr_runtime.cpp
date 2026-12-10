@@ -649,8 +649,11 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 50: return {{.82f, .317f}};           // Connect parent
     case 54: return {{.12f, .945f}};           // Previous group page
     case 58: case 59: return {{.50f, .414f}};  // Press and release over Destination
-    case 64: return {{.308f, .22f}};           // Functions
-    case 67: return {{.26f, .55f}};            // Save
+    case 62: return {{.18f, .145f}};           // Leave Select objects
+    case 64: return {{.155f, .584f}};          // Inspect Panel A
+    case 67: case 68: return {{.355f, .7175f}}; // Press and release Make active
+    case 71: return {{.308f, .22f}};           // Functions
+    case 74: return {{.26f, .55f}};            // Save
     default: return {};
     }
   }
@@ -914,11 +917,11 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (layer_nodes_fixture()) {
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
-    case 16: case 30: case 36: return {{.645f, .075f}}; // Layers, Scene nodes, Layers
+    case 16: case 31: case 36: return {{.645f, .075f}}; // Layers, Scene nodes, Layers
     case 19: return {{.82f, .928f}};   // Next sculpt layer page
     case 22: case 23: return {{.50f, .498f}}; // Sculpt 8
     case 26: return {{.383f, .793f}}; // Hide the sculpt detail
-    case 28: return {{.866f, .793f}}; // Lock layer
+    case 28: case 29: return {{.866f, .793f}}; // Hold Lock across the skipped render frame
     case 33: case 34: return {{.155f, .4135f}}; // Material object card
     case 39: return {{.50f, .793f}};  // Make material object active
     case 44: case 45: return {{.82f, .498f}}; // Highlights paint layer
@@ -1842,7 +1845,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 39 || frame == 43 || frame == 54 || frame == 61 || frame == 66
       : node_selection_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
-        frame == 38 || frame == 46 || frame == 51 || frame == 55 || frame == 60 || frame == 66
+        frame == 38 || frame == 46 || frame == 51 || frame == 55 || frame == 60 || frame == 66 ||
+        frame == 69 || frame == 75
       : node_batch_actions_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
         frame == 38 || frame == 53 || frame == 62 || frame == 67
@@ -2815,7 +2819,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
         (node_values_fixture() && (frame == 47 || frame == 54)) ||
-        (node_selection_fixture() && frame == 59) ||
+        (node_selection_fixture() && (frame == 59 || frame == 68)) ||
         (sculpt_tools_fixture() && frame == 25) ||
         (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 77)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||

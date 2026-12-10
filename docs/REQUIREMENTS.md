@@ -36,6 +36,10 @@ Selection reveals the focused graph node on its hierarchy page, expands
 its ancestors, and marks the row while preserving native selection and
 edit authority.
 [Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
+Mounted Nodes marks the active editing object separately from the inspected
+card. **Make active** accepts on release and keeps the graph page, branch,
+and other native selection members.
+[Mounted node activation evidence](validation/spatial-node-activation-20261210.json)
 Mounted Tools retains the chosen mask brush across Fill, Clear and Invert.
 It can cancel the detached job or save its accepted result in queue order,
 and History records the specific mask operation.

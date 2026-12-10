@@ -58,10 +58,10 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 89 if paint_tools else 84 if layer_detail or node_actions else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
+frames = 89 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_nodes or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
-    or node_ungroup or node_names or node_selection or node_batch_actions or node_navigation or project_save_as
+    or node_ungroup or node_names or node_batch_actions or node_navigation or project_save_as
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -274,6 +274,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     elif node_selection:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
+        assert after['active'] == after['objects'][0]['id'], 'Make active must save Panel A as the active object'
         assert after['objects'][2:] == before['objects'][2:], 'Unselected objects must remain unchanged'
         assert after['groups'][:-1] == before['groups'] and after['groups'][-1]['name'] == 'Group 9'
         parents = {group['id']: group for group in before['groups']}
@@ -671,7 +672,7 @@ samples = {
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 61, 67, 73),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 40, 44, 47, 52, 55),
     'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
-    'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66),
+    'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),

@@ -831,8 +831,7 @@ void Document::update_spatial_object_nodes_locked() {
   nodes.rename_name.clear();
   const bool current = object->id == scene_.active().id;
   const bool ready = spatial_workspace_ready_locked();
-  nodes.can_activate = ready && !current && object->visible && !object->locked &&
-      !(state_.isolate_held && state_.held_object && state_.held_object != object->id);
+  nodes.can_activate = ready && can_activate_spatial_object_locked(*object);
   nodes.editable = ready && current && object_editable_locked(object->id);
   nodes.can_edit_faces = false;
   nodes.can_open_expressions = false;
@@ -3020,10 +3019,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     input_.cancel();
   } else if (action == node_sculpt_hit || action == node_paint_hit) {
     const auto target = view->graph.selected->id;
-    if (target != scene_.active().id) {
-      if (state_.selection_focus) select_objects_locked(std::span{&target, 1}, ObjectSelection::Extend);
-      else select_object_locked(target);
-    }
+    activate_spatial_object_locked(target);
     view->page = Page::Tools;
     if (action == node_paint_hit) arm_paint();
     else view->sculpt_target = target;
@@ -3727,9 +3723,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       } else if (action == object_node_next) {
         if (nodes.page + 1 < nodes.pages) ++nodes.page;
       } else if (action == object_node_activate && nodes.can_activate) {
-        const auto object = nodes.object;
-        if (state_.selection_focus) select_objects_locked(std::span<const uint64_t>(&object, 1), ObjectSelection::Extend);
-        else select_object_locked(object);
+        activate_spatial_object_locked(nodes.object);
       } else if (action == material_layers) {
         view->page = view->page == Page::Materials ? Page::Layers : Page::Materials;
         nodes.active = UINT64_MAX;

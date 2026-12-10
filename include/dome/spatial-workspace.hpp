@@ -64,6 +64,7 @@ struct NodeCardPress {
   size_t pointer;
   int action;
   bool linking;
+  uint64_t activation_epoch = 0;
 };
 
 inline constexpr std::array node_document_commands{SpatialCommand::Undo, SpatialCommand::Redo, SpatialCommand::Save};
@@ -130,7 +131,7 @@ struct NodeGraph {
   bool editable = false, can_add_group = false, can_add_sculpt = false, has_children = false;
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
   bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false, can_remesh = false;
-  bool can_cut = false, can_sculpt = false, can_paint = false;
+  bool can_cut = false, can_sculpt = false, can_paint = false, can_activate = false;
 };
 
 inline bool active_node_card(const NodeGraph &graph, uint64_t active) {
@@ -857,8 +858,8 @@ inline constexpr size_t graph_page_size = 6;
 enum GraphAction { PageBack, PageForward, Parent, XDown, XUp, YDown, YUp, ZDown, ZUp, AddGroup,
                    MoveMode, RotateMode, ScaleMode, ScaleDown, ScaleUp, DragTransform,
                    ShowChildren, ShowParent, SelectObjects, ClearObjects, AddSculpt, SetTransformValues, EditUvs, EditPolygons,
-                   Retopologize };
-inline constexpr int graph_first_node = Retopologize + 1;
+                   Retopologize, MakeActive };
+inline constexpr int graph_first_node = MakeActive + 1;
 inline constexpr int node_document_first = first_slot + graph_first_node + int(graph_page_size) + 1;
 
 inline bool show_layers_tab(const View &view) {
@@ -1081,6 +1082,7 @@ inline constexpr Tile graph_control(int action) {
   if (action == EditUvs) return {.506f, .285f, .144f, .064f};
   if (action == EditPolygons) return {.524f, .123f, .126f, .044f};
   if (action == Retopologize) return {.662f, .123f, .132f, .044f};
+  if (action == MakeActive) return {.265f, .695f, .185f, .045f};
   if (action >= MoveMode && action <= ScaleMode)
     return {.03f + float(action - MoveMode) * .32f, .824f, .30f, .071f};
   if (action == ScaleDown) return {.25f, .747f, .22f, .063f};
@@ -1579,6 +1581,7 @@ inline int hit(const View &view, float u, float v) {
       if (action == EditUvs && !view.graph.can_edit_uv) continue;
       if (action == EditPolygons && !view.graph.can_edit_polygons) continue;
       if (action == Retopologize && !view.graph.can_retopologize) continue;
+      if (action == MakeActive && !view.graph.can_activate) continue;
       if (graph_control(view.graph, action).contains(u, v)) return first_slot + action;
     }
   }

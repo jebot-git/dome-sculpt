@@ -60,6 +60,13 @@ individual controls. Locked objects remain available for inspection. Use
 **Select objects** in Nodes to enable edits across the selected set. If the
 selection changes before Nodes opens, the handoff follows the current active
 mesh.
+The **Active** label marks the editing object separately from the inspected
+card. With **Select objects** off, focus a visible, unlocked object and
+press and release over **Make active**. The graph stays on the same page and
+branch, and native multi-selection keeps its other members. The active mesh
+exposes its eligible editing tools on that card. A release away, tracking loss, or a
+change in the active object or selection cancels a held activation.
+[Mounted node activation evidence](validation/spatial-node-activation-20261210.json)
 From Nodes or an object's Layers, Materials, Shape keys, or Rig joints, open
 **Selection** to reveal the inspected row on its hierarchy page. Only the
 row's ancestors expand, using the same expansion state as the floating
