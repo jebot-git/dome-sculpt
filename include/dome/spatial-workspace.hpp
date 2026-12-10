@@ -208,6 +208,10 @@ struct ObjectNodeInspection {
   uint32_t field;
   bool paint;
 };
+struct ObjectNodeWork {
+  std::array<uint64_t, 4> source{};
+  std::weak_ptr<const AssetWork> work;
+};
 struct ObjectNodeGraph {
   uint64_t object = 0, active = 0;
   uint32_t field = 0;
@@ -222,7 +226,7 @@ struct ObjectNodeGraph {
   std::optional<ObjectNodeRename> rename;
   std::optional<LayerDeleteReview> delete_review;
   bool can_delete = false;
-  std::weak_ptr<const AssetWork> edit_work;
+  ObjectNodeWork edit;
   bool edit_busy = false;
   size_t page = 0, pages = 1, count = 0;
   std::array<ObjectNode, object_node_page_size> nodes{};
@@ -818,6 +822,7 @@ struct TrayLocation {
     bool paint;
     std::optional<ObjectNodeInspection> inspection;
   } object_graph;
+  std::optional<ObjectNodeWork> object_work;
   size_t graph_page, selection_page, history_page, branch_page;
   uint64_t branch;
   std::optional<HistoryGraphReturn> history_return_graph;

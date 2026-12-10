@@ -77,7 +77,7 @@ void Document::queue_shape_locked(ShapeKeyEdit edit,AssetSource expected,std::sh
  }
  work->shape_before = mounted_shape_selection_locked();
  if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Shapes &&
-     view->object_nodes.object == object) view->object_nodes.edit_work = work;
+     view->object_nodes.object == object) view->object_nodes.edit = {spatial_workspace_source_locked(), work};
  queue_scene_operation_locked(spatial_workspace::edit_label(work->scene_edit),
      [object,edit=std::move(edit),work,changed](Scene &scene,const auto &cancelled){
   auto result=author_shapekey(scene,object,edit,cancelled);*changed=result.changed;work->morph_target.store(uint32_t(result.target));
@@ -93,7 +93,7 @@ void Document::queue_shape_weight_locked(uint32_t target, float weight, AssetSou
  work->shape_before = mounted_shape_selection_locked();
  const auto object = scene_.active().id;
  if (auto &view = state_.workspace; view && view->page == spatial_workspace::Page::Shapes &&
-     view->object_nodes.object == object) view->object_nodes.edit_work = work;
+     view->object_nodes.object == object) view->object_nodes.edit = {spatial_workspace_source_locked(), work};
  RigEdit edit;
  edit.morph = MorphWeightEdit{target, weight};
  queue_scene_operation_locked("Shape key weight",

@@ -25,6 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Layers, Materials, Shape Keys and Joints restore the same accepted work and
+its Cancel and Save when ready controls after Close or focused grip tracking
+loss. A job that finishes while closed keeps the browsed page and active
+target available on remount. A recovered controller must release a held
+trigger before it can act on the tray. The GPU Release passed 143 selected
+Arc A770 tests, including 56 hardware-rendered synthetic OpenXR cases.
+Both Intel GPUs saved and reopened the same material project byte for byte.
+All 279 focused native checks also passed under scoped host sanitizers.
+[Object editor remount evidence](validation/spatial-object-edit-remount-20261210.json)
+
+Texture Sets still needs the same handoff for face assignment and new sets
+from picked faces. Closing that tray during publication loses access to the
+running worker's controls.
+
 The UV progress tray can close or lose its holder's tracking while a transfer
 is running. Either hand can recover the same worker's Cancel and Save when
 ready. Cancel returns to the exact draft and tool on the new holder.

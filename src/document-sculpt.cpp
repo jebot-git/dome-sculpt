@@ -122,7 +122,7 @@ void Document::queue_sculpt_layer_change_locked(SpatialCommand command, uint64_t
   if (state_.workspace && state_.workspace->page == Page::Layers &&
       state_.workspace->object_nodes.object == object) {
     auto &nodes = state_.workspace->object_nodes;
-    nodes.edit_work = work;
+    nodes.edit = {spatial_workspace_source_locked(), work};
     nodes.edit_error.clear();
   }
   const auto label = deleting ? "Delete sculpt layer" : toggling

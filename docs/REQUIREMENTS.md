@@ -9,6 +9,13 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Layers, Materials, Shape Keys and Joints can recover their accepted edits
+after Close or focused grip tracking loss. The remounted tray restores Cancel
+and Save when ready for the same worker. When the edit finishes while closed,
+remounting restores the browsing page and active target. Unfinished presses
+and slider gestures require fresh input.
+[Object editor remount evidence](validation/spatial-object-edit-remount-20261210.json)
+
 A running mounted UV transfer stays recoverable after Close or focused
 tracking loss. Either controller can reopen the originating tray with the
 same worker's Cancel and Save when ready. Cancelling from the remounted

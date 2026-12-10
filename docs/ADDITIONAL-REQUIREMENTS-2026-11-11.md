@@ -61,6 +61,14 @@ work. Try **Cancel work** after queueing Save and check the open file.
 Complete a retry and confirm that Nodes reveals the surviving object.
 Repeat with a selected batch and with **Ungroup** on a nested group. For
 Ungroup, verify the former parent's children and check Undo and Redo.
+From Nodes, open an editor for a sculpt layer, material field, shape key
+or joint. Apply an edit, close its tray or interrupt the holder's grip
+tracking, then remount on the other hand. Check the same page and target.
+While work is pending, queue **Save when ready** and use **Cancel work**.
+Verify that the open file still has its original content. On retry, close
+while the edit runs and reopen after it finishes. Check that the browsing
+page and active target are still available, even if the active card was off
+the browsed page. Review the edit in History and reopen the saved project.
 Open **Files** and browse to a folder containing OBJ and FBX files.
 Select a model on a later page. Hold **Import**, check its outline and
 release over another entry. Close and remount on the other hand. Check the

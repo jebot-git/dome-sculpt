@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-10",
+  "baseline": "595f3317585382d271d7c2c711ffd470e1cd3c36",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "c51ce850200beb584675833754887431ca850e93d6a969fc46eb7370f9136530",
+  "synthetic_runtime_sha256": "7ca9c82194ead9d2ee1a83e9d3c31ce8f8d7c8746810bd7295c5ff52630f77f9",
+  "native_helper_sha256": "e62abd4438ca520e808215c990044973b79c93f21fce1899f74cd1ab18870826",
+  "arc_a770_gpu_release": {
+    "passed": 143,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 56,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-layer-opacity-openxr",
+      "spatial-material-grid-openxr",
+      "spatial-shape-weight-openxr",
+      "spatial-joint-pose-apply-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "layer-nodes": 69,
+      "material-nodes": 47,
+      "shape-nodes": 79,
+      "joint-nodes": 84
+    },
+    "scope": "The real layer strength, paint resize, signed shape weight and joint pose workers recover after Close or grip tracking loss. The reopened controls retain the original card or browsed page. A held trigger from a lost hand cannot cancel the work on recovery. Cancel after Save preserves the earlier project. Successful edits update the original project and support exact history."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "layer-nodes": 69,
+      "material-nodes": 47,
+      "shape-nodes": 79,
+      "joint-nodes": 84
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-shapes.cpp",
+      "src/document-sculpt.cpp",
+      "src/document-texture-sets.cpp"
+    ],
+    "executable_sha256": "e02e97e1171f29833c0f5f85767d9da7a3cfa20fafae7bbced01293b36229257",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_material_remount_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 208,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            202.5051473556722,
+            -122.43329055700546
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            133.5840145322434,
+            -190.53556020489142
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "0331cd98dbe9e641e656b3d3e0510d1a972d5dbd035841c68631152f8cc8d2f7",
+      "reopened_sha256": "0331cd98dbe9e641e656b3d3e0510d1a972d5dbd035841c68631152f8cc8d2f7"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 191,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            202.5051473556722,
+            -122.43329055700546
+          ],
+          "closed_tray_pixels": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            133.5840145322434,
+            -190.53556020489142
+          ],
+          "closed_tray_pixels": 0
+        }
+      },
+      "saved_sha256": "0331cd98dbe9e641e656b3d3e0510d1a972d5dbd035841c68631152f8cc8d2f7",
+      "reopened_sha256": "0331cd98dbe9e641e656b3d3e0510d1a972d5dbd035841c68631152f8cc8d2f7"
+    },
+    "scope": "Apply the material grid resize, close the tray, and remount on the other hand. Stereo captures show the closed and reopened states. Undo, Redo and Save from the reopened tray match the native resize oracle. Cold Open and Save are byte-identical across both GPUs."
+  },
+  "physical_headset": "Pending"
+}

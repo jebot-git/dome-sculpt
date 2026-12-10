@@ -608,16 +608,21 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
    slider(184, 300);
    slider(470, 609);
  };
- const auto pending_resize = [&] {
+ const auto pending_resize = [&](size_t page) {
    const auto state = doc.frame().state;
    return state->workspace && state->workspace->page == Page::Materials && nodes().edit_busy &&
-       nodes().active == 7 && nodes().page == 1 && state->can_save_after_asset && state->can_cancel_asset;
+       nodes().active == 7 && nodes().page == page && state->can_save_after_asset && state->can_cancel_asset;
  };
  {
    HoldAuthoringWorker hold(AuthoringWork::ResizeTextureSet);
    resize(); hold.wait_for_worker();
-   check(pending_resize() && doc.copy_scene().encode() == edited.encode(),
+   check(pending_resize(1) && doc.copy_scene().encode() == edited.encode(),
          "A pending resize keeps the selected material and worker controls mounted");
+   click(close_tab);
+   check(!doc.frame().state->workspace, "Close parks the material worker and hides its tray");
+   input.mount(1);
+   check(pending_resize(1) && doc.frame().state->workspace->owner == 1 && !nodes().press,
+         "Reopening Materials restores Field 7 and its work controls with fresh input");
    click(asset_tray_save_tile); click(asset_tray_cancel_tile);
    check(doc.asset_status().cancelling && !doc.frame().state->can_save_after_asset,
          "Cancelling the material worker retires its queued Save");
@@ -625,15 +630,22 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  ready();
  check(nodes().active == 7 && !nodes().edit_busy && doc.copy_scene().encode() == edited.encode() &&
        Scene::load(project).encode() == edited.encode(), "Cancelled resize preserves the field, its paint, and its saved archive");
+ click(projection_page_tile(false));
  {
    HoldAuthoringWorker hold(AuthoringWork::ResizeTextureSet);
-   resize(); hold.wait_for_worker(); mount(1);
-   check(pending_resize() && doc.frame().state->workspace->owner == 1,
-         "The other controller inherits the pending field edit and ordered Save");
+   resize(); hold.wait_for_worker(); mount(0);
+   check(pending_resize(0) && doc.frame().state->workspace->owner == 0,
+         "The other controller inherits the pending field edit, browsed page, and ordered Save");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == edited.encode(), "Ordered material Save waits for the accepted resize");
+   click(close_tab);
  }
  ready();
+ check(!doc.frame().state->workspace, "Completing the parked resize keeps the tray closed");
+ input.mount(1);
+ check(nodes().active == 7 && nodes().page == 0 && !nodes().edit_busy,
+       "Reopening after completion preserves the browsed page even with the edited field off-page");
+ click(projection_page_tile(true));
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  auto resized = edited;
@@ -909,6 +921,9 @@ void spatial_layer_nodes(const std::filesystem::path &directory) {
    hold.wait_for_worker();
    check(layers().edit_busy && doc.copy_scene().encode() == selected_layer,
          "Apply returns to a responsive tray while the strength change is prepared");
+   click(close_tab); input.mount(0);
+   check(layers().edit_busy && layers().active == wanted && layers().page == 1,
+         "Sculpt strength can be reopened while its accepted edit is running");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "Mounted Save waits for the accepted strength change");
  }
@@ -1413,10 +1428,15 @@ void spatial_shape_nodes(const std::filesystem::path &directory) {
    release_weight(); hold.wait_for_worker();
    check(key_graph().edit_busy && doc.frame().state->can_save_after_asset,
          "Released shape weight keeps Cancel work and Save when ready on the graph");
+   click(close_tab); input.mount(1);
+   check(key_graph().edit_busy && key_graph().active == 7 && key_graph().page == 1 &&
+         !key_graph().weight_drag && !key_graph().press,
+         "Reopening Shape keys restores the work and card without restarting the slider drag");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == base, "Queued shape weight Save waits for the worker result");
  }
  ready();
+ input.mount(0);
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  check(!doc.frame().state->dirty, "The ordered weight Save publishes the accepted project state");
@@ -1834,6 +1854,18 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
    accept_pose(); hold.wait_for_worker();
    check(pending_pose() && doc.copy_scene().encode() == base,
          "A pending pose keeps Wrist and the worker controls in the original joint tray");
+   input.f.hands[0].tracked.valid = false;
+   input.f.hands[0].tracked.trigger = 1;
+   input.send();
+   check(!doc.frame().state->workspace, "Grip loss parks the accepted pose");
+   input.mount(1);
+   check(pending_pose() && doc.frame().state->workspace->owner == 1 && !graph().press,
+         "Wrist and the same pose worker reopen with the remaining tracked controller");
+   input.aim_tray(0, asset_tray_cancel_tile);
+   input.f.hands[0].tracked.valid = true; input.send();
+   input.f.hands[0].tracked.trigger = 0; input.send();
+   check(pending_pose() && !doc.asset_status().cancelling,
+         "A held trigger on the recovered controller cannot cancel the parked pose");
    click(asset_tray_save_tile);
    click(asset_tray_cancel_tile);
    check(doc.asset_status().cancelling && !doc.frame().state->can_save_after_asset,
@@ -1845,21 +1877,24 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  {
    HoldAuthoringWorker hold(AuthoringWork::PoseJoint);
    accept_pose(); hold.wait_for_worker();
-   mount(1);
-   check(pending_pose() && doc.frame().state->workspace->owner == 1,
+   mount(0);
+   check(pending_pose() && doc.frame().state->workspace->owner == 0,
          "Switching controllers keeps Wrist and its pending pose work controls");
    click(asset_tray_save_tile);
    check(Scene::load(project).encode() == source.encode(), "Queued pose Save waits for the worker result");
+   click(close_tab);
  }
  ready();
  for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  check(!doc.frame().state->dirty && Scene::load(project).encode() == doc.copy_scene().encode(),
        "Ordered Save writes the exact accepted pose to the open file after the handoff");
- mount(0);
+ check(!doc.frame().state->workspace, "Completing the parked pose keeps its tray closed");
+ input.mount(1);
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Joints &&
        graph().page == 1 && graph().active == 7,
        "Pose Apply returns to the original joint graph page");
+ input.mount(0);
  const auto posed = doc.copy_scene();
  const auto &pose = posed.active().deformation->pose;
  check(std::abs(pose.at(7).rotation.x - std::sqrt(.5f)) < 1e-4f && pose.at(3).rotation.x == 0,

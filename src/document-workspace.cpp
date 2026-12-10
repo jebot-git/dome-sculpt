@@ -991,8 +991,9 @@ void Document::update_spatial_object_nodes_locked() {
   }
   nodes.name = object->name;
   nodes.busy = state_.asset_busy;
-  const auto edit_work = nodes.edit_work.lock();
-  nodes.edit_busy = nodes.busy && edit_work && edit_work == asset_work_.load();
+  const auto edit_work = nodes.edit.work.lock();
+  nodes.edit_busy = nodes.busy && object->id == scene_.active().id && edit_work &&
+      edit_work == asset_work_.load() && nodes.edit.source == spatial_workspace_source_locked();
   nodes.rename_name.clear();
   nodes.inspected_name.clear();
   const bool current = object->id == scene_.active().id;
@@ -1233,7 +1234,7 @@ void Document::delete_spatial_layer_locked(const spatial_workspace::ObjectNodePr
   try {
     if (target.paint) {
       auto work = std::make_shared<AssetWork>();
-      nodes.edit_work = work;
+      nodes.edit = {target.source, work};
       nodes.edit_error.clear();
       TextureSetEdit edit;
       edit.action = TextureSetAction::DeleteLayer;
@@ -1289,7 +1290,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   const bool paint = draft.paint;
   auto accepted_name = std::move(draft.text.buffer);
   nodes.rename.reset();
-  nodes.edit_work = work;
+  nodes.edit = {source, work};
   try {
     if (page == Page::Shapes) {
       ShapeKeyEdit edit;
@@ -2168,7 +2169,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
-    .graph_page = graph.link ? graph.link->page : graph.page, .selection_page = view.selection_tray.page,
+    .object_work = std::nullopt, .graph_page = graph.link ? graph.link->page : graph.page,
+    .selection_page = view.selection_tray.page,
     .history_page = history.page, .branch_page = history.branch_page, .branch = history.open_branch,
     .history_return_graph = page == Page::History ? history.return_graph : std::nullopt,
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
@@ -2178,6 +2180,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .skin = std::nullopt, .fit = std::nullopt, .procedural = std::nullopt, .creator = std::nullopt,
     .avatar = std::nullopt, .sculpt_creation = std::nullopt, .node_actions = std::nullopt, .files_import = std::nullopt
   };
+  if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
+    location.object_work = nodes.edit;
   if (view.page == Page::Remesh && view.remesh.busy) {
     location.remesh = view.remesh;
     location.remesh->press.reset();
@@ -2243,6 +2247,18 @@ void Document::dismiss_spatial_workspace_locked() {
   auto location = capture_spatial_tray_location_locked(*state_.workspace);
   close_spatial_workspace_locked();
   state_.workspace_location = std::move(location);
+}
+
+void Document::finish_spatial_object_edit_locked(const std::shared_ptr<AssetWork> &work, uint64_t object,
+                                                 uint64_t authority) {
+  auto &location = state_.workspace_location;
+  if (location && location->object_work && location->generation == state_.generation &&
+      location->active_object == object && location->object_graph.object == object &&
+      object == scene_.active().id && location->object_work->source[3] == authority &&
+      location->object_work->work.lock() == work) {
+    location->content = content_;
+    location->object_work.reset();
+  }
 }
 
 void Document::restore_spatial_tray_location_locked(spatial_workspace::View &view) {
@@ -2390,6 +2406,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       nodes.inspection = saved.inspection;
       nodes.joints.inspected = saved.inspected_joint;
       nodes.joints.scope = saved.joint_scope;
+      if (location->object_work && location->object_work->source == spatial_workspace_source_locked())
+        nodes.edit = *location->object_work;
     }
   }
 }
@@ -2471,7 +2489,7 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
       resume->uv_parked = false;
       state_.workspace_release = true;
     }
-    if (object_node_work) view.object_nodes.edit_work = resume->work;
+    if (object_node_work) view.object_nodes.edit = {resume->source, resume->work};
     // Keep the UV resume record so a failed transfer can restore its draft.
     if (!uv_progress) resume.reset();
     input_.cancel();
@@ -2510,14 +2528,22 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool cancel_control = !desktop_ && !uv_accept_pending_ && control_before_ &&
         state_.controls.parameter == resume->parameter && control_source_.generation == resume->source[0] &&
         control_source_.object == resume->object && control_source_.edit_authority == resume->source[3];
-    auto procedural_location = cancel_control && resume->view->page == Page::Procedural &&
-        spatial_workspace_resume_target_locked() && resume->source == spatial_workspace_source_locked()
-        ? std::optional{capture_spatial_tray_location_locked(*resume->view)} : std::nullopt;
+    std::optional<TrayLocation> location;
+    if (cancel_control && resume->view->page == Page::Procedural && spatial_workspace_resume_target_locked() &&
+        resume->source == spatial_workspace_source_locked()) {
+      location = capture_spatial_tray_location_locked(*resume->view);
+      if (!location->procedural) location.reset();
+    } else if (object_nodes_page(resume->view->page) && !control_before_ && state_.asset_busy) {
+      const auto work = asset_work_.load();
+      if (work && work->accepted_scene && spatial_workspace_owns_work_locked(work)) {
+        location = capture_spatial_tray_location_locked(*resume->view);
+        location->object_work = ObjectNodeWork{resume->source, resume->work};
+      }
+    }
     close_spatial_workspace_locked();
-    if (cancel_control) {
-      finish_control_locked(false);
-      if (procedural_location && procedural_location->procedural)
-        state_.workspace_location = std::move(procedural_location);
+    if (cancel_control || location) {
+      if (cancel_control) finish_control_locked(false);
+      if (location) state_.workspace_location = std::move(location);
       input_.cancel();
       state_.workspace_release = true;
       state_.hands = frame.hands;
@@ -2594,6 +2620,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::Creator && owns_source_work(view->creator)) ||
          (view->page == Page::AddSculpt && owns_source_work(view->sculpt_creation)) ||
          (view->page == Page::NodeActions && owns_source_work(view->node_actions)) ||
+         (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
+          owns_source_work(view->object_nodes.edit)) ||
          (view->page == Page::Files && (view->files.mode == FileMode::Import || view->files.mode == FileMode::Options) &&
           spatial_import_current_locked(*view) &&
           ((asset && view->files.work.lock() == asset) || spatial_workspace_ready_locked(true))) ||
@@ -2702,11 +2730,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         owns_source_work(*location->sculpt_creation);
     const bool reopen_node_actions = location && location->node_actions && location->draft == draft &&
         owns_source_work(*location->node_actions);
+    const bool reopen_object_edit = location && location->object_work && location->draft == draft &&
+        location->active_object == scene_.active().id && owns_source_work(*location->object_work);
     const bool reopen_import = location && location->files_import && location->draft == draft && !import_view_ &&
         location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
-        !reopen_import && !spatial_workspace_ready_locked())
+        !reopen_object_edit && !reopen_import && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
@@ -4569,8 +4599,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       const bool paint_layer_command = view->page == Page::Tools && view->paint_target &&
           (*command == SpatialCommand::AddLayer || *command == SpatialCommand::NextLayer ||
            *command == SpatialCommand::LayerVisible);
-      const bool material_command = view && view->page == Page::Materials && *command == SpatialCommand::TextureMToon;
-      const auto previous_work = paint_layer_command || material_command ? asset_work_.load() : nullptr;
+      const auto previous_work = paint_layer_command ? asset_work_.load() : nullptr;
       RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);
       if (resume_editing || *command == SpatialCommand::ObjectHierarchy)
         dismiss_spatial_workspace_locked();
@@ -4588,13 +4617,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         view->page = Page::Tools;
         view->shape_brush.object = scene_.active().id;
         command_locked(*command);
+      } else if (view && view->page == Page::Materials && *command == SpatialCommand::TextureMToon) {
+        auto work = std::make_shared<AssetWork>();
+        view->object_nodes.edit = {spatial_workspace_source_locked(), work};
+        texture_set_command_locked(*command, std::move(work));
       } else command_locked(*command, view && view->page == Page::Tools);
-      if ((paint_layer_command || material_command) && view) {
+      if (paint_layer_command && view) {
         const auto work = asset_work_.load();
-        if (work && work != previous_work) {
-          if (material_command) view->object_nodes.edit_work = work;
-          else view->paint_layer_work = work;
-        }
+        if (work && work != previous_work) view->paint_layer_work = work;
       }
       admission.commit();
     }

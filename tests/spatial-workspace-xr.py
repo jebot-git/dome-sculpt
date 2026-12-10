@@ -474,6 +474,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         subprocess.run([str(helper), '--material-grid-oracle', str(oracle)], env=env, check=True)
         assert destination.read_bytes() == oracle.read_bytes(), (
             'The saved grid must match the native resize and preserve the other material fields')
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact resized field'
     elif material_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -771,6 +780,7 @@ elif material_membership:
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
 elif material_grid:
     assert all(state[f'material_grid_{step}_ready'] for step in ('undo', 'redo', 'save'))
+    assert state['material_grid_remounted']
 elif shape_weight:
     assert all(state[f'shape_weight_{step}'] for step in ('undo_ready', 'undone', 'redo_ready', 'redone'))
 elif node_actions:
@@ -840,6 +850,8 @@ samples = {
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
 }['joint-nodes' if joint_pose_apply else 'material-nodes' if material_grid else mode]
+if material_grid:
+    samples = tuple(frame for frame in samples if frame != 50)
 for eye in ('0', '1'):
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
@@ -1192,6 +1204,11 @@ for eye in ('0', '1'):
         assert accepted == redone == saved and accepted != undone, 'Undo and Redo must update the visible material member count'
     elif material_nodes:
         frames_to_compare = [frame for frame in samples if frame != 50]
+        if material_grid:
+            images = state['workspace_images']
+            assert images['50'][eye]['backing_pixels'] == 0, 'Close removes Materials from both eyes'
+            assert images['46'][eye]['tray_center_offset'] > 65 and images['53'][eye]['tray_center_offset'] < -65
+            assert images['53'][eye]['hash'] != images['57'][eye]['hash'], 'Undo updates the remounted field'
     elif sculpt_tools:
         frames_to_compare = (6, 9, 11, 15, 19, 29, 36, 38)
         images = state['workspace_images']
