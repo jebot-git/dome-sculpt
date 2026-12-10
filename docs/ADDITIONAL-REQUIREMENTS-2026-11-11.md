@@ -69,6 +69,11 @@ Use History to undo and redo the edit, then save and reopen the project.
 When a transfer is still pending, **Cancel work** should restore the draft and
 the current UV tool to the tray holder. If that holder loses tracking during
 cancellation, the draft should stay closed and the accepted file stay intact.
+On a disposable project, start **Apply polygons** from a mesh's node. Close
+Functions and remount it on the other hand while Apply is pending. Use
+**Cancel work** after queueing Save and check that the draft and open file are
+intact. Repeat with **Apply patch**, queue **Save when ready** after remounting,
+and check that Nodes focuses the accepted patch and the file reopens with it.
 Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring

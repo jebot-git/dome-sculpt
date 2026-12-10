@@ -3981,21 +3981,22 @@ void topology_trays(const std::filesystem::path &directory) {
  doc.save_async(project).get();
  check(doc.wait_mesh(), "The polygon tray has an accepted source");
  Controller input(doc);
- const auto open = [&] {
-   auto &hand = input.f.hands[0];
+ const auto open = [&](size_t owner = 0) {
+   auto &hand = input.f.hands[owner];
    hand.tracked.squeeze = 1; input.send();
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
-   if (!doc.frame().state->workspace) throw std::runtime_error("Expected a mounted topology workspace");
+   const auto view = doc.frame().state->workspace;
+   check(view && view->owner == owner, "Expected a topology workspace on the chosen controller");
  };
- const auto aim = [&](Tile box) {
+ const auto aim = [&](Tile box, size_t pointer = 1) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected a mounted topology tray");
    const auto &panel = state->workspace->panel;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
+   input.f.hands[pointer].tracked.aim = {ob::transform(panel, {(box.x + box.width/2 - .5f) * .6f,
        (.5f - box.y - box.height/2) * .6f, .32f}), panel.orientation, 1};
  };
- const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto click = [&](Tile box, size_t pointer = 1) { aim(box, pointer); input.click(pointer); };
  const auto tile_named = [&](std::string_view label) {
    const auto state = doc.frame().state;
    if (!state->workspace) throw std::runtime_error("Expected mounted topology controls");
@@ -4129,7 +4130,18 @@ void topology_trays(const std::filesystem::path &directory) {
          "Polygon Apply keeps the mounted Functions tray open with ordered Save");
    click(slot(2));
    rejected_save = doc.save_async(rejected_copy);
-   click(slot(3));
+   click(close_tab); input.send();
+   check(!doc.frame().state->workspace && doc.frame().state->can_save_after_asset,
+         "Closing Functions leaves the accepted polygons and their queued Save running");
+   open(1);
+   const auto reopened = doc.frame().state->workspace;
+   check(reopened->page == Page::Functions && reopened->functions_work && reopened->draft == polygon_context,
+         "The other hand reopens Functions on the same publishing polygon draft");
+   input.f.hands[0].tracked.valid = false; input.send();
+   check(doc.frame().state->workspace && doc.frame().state->workspace->owner == 1,
+         "The publishing draft stays available when the original holder loses tracking");
+   input.f.hands[0].tracked.valid = true; input.send();
+   click(slot(3), 0);
    check(!doc.frame().state->can_save_after_asset, "Cancelling polygon Apply disarms its Save control");
  }
  check(doc.wait_polygon() && rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_copy) &&
@@ -4138,6 +4150,7 @@ void topology_trays(const std::filesystem::path &directory) {
  check(doc.frame().state->workspace && !doc.frame().state->workspace->functions_work &&
        doc.frame().state->polygon->topology->encode() == extruded && doc.copy_scene().encode() == original,
        "Cancel work restores the mounted polygon draft exactly for retry");
+ open();
  {
    HoldAuthoringWorker hold(AuthoringWork::PolygonApply);
    command("Apply polygons"); hold.wait_for_worker();
@@ -4313,7 +4326,11 @@ void topology_trays(const std::filesystem::path &directory) {
    check(state->workspace && state->workspace->page == Page::Functions && state->workspace->functions_work &&
          state->workspace->draft.kind == Draft::Retopology && state->can_save_after_asset,
          "Apply keeps Functions mounted with Save while the retopology worker prepares the patch");
-   click(slot(2));
+   click(close_tab); input.send(); open(1);
+   const auto reopened = doc.frame().state->workspace;
+   check(reopened->page == Page::Functions && reopened->functions_work && reopened->draft == retopo_context,
+         "The other hand can recover Functions during patch publication");
+   click(slot(2), 0);
    check(Scene::load(retopo_project).encode() == reference, "Queued retopology Save preserves the file until acceptance");
  }
  check(doc.wait_asset() && !doc.frame().state->retopology && doc.frame().state->error.empty(),
@@ -4326,6 +4343,7 @@ void topology_trays(const std::filesystem::path &directory) {
  doc.save_async(directory / "retopology-barrier.dsculpt").get();
  const auto finished = doc.frame().state;
  check(Scene::load(retopo_project).encode() == accepted.encode() && finished->workspace &&
+       finished->workspace->owner == 1 &&
        finished->workspace->draft.kind == Draft::None && !finished->workspace->functions_work &&
        finished->workspace->previous_edit == Edit::Retopology && finished->workspace->page == Page::Nodes &&
        finished->workspace->graph.selected == NodeKey{accepted.active().id, false} &&

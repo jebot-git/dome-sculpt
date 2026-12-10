@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-10",
+  "baseline": "ee3513c6a142ed4da055e5901abf896d0c0ab73a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "1101b0102224ea808416dcf3a67e079d71cd06b79f77eb56d9c4bb382a098eea",
+  "synthetic_runtime_sha256": "e39123fb168c05ca9f9758088c53f91e0c2084f88b387ff0d5d7c814a398e6de",
+  "native_helper_sha256": "af733af133b28f0d9b67ce21e20014eb589d835d5eae03c26fb4b861160b2662",
+  "arc_a770_gpu_release": {
+    "passed": 103,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap and UV interoperability checks. Refreshed ancillary binaries against the current core and repeated their 32 dependent cases. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "test": "spatial-topology-trays",
+    "checks_passed": 170,
+    "coverage": "With the polygon worker held, queue Save, dismiss Functions, remount on the other hand, drop the original controller's tracking and cancel. Check the exact polygon draft and unchanged open project, then retry Apply. With the retopology worker held, dismiss Functions, remount on the other hand and queue Save. Verify the patch, original guide, selected card, graph page and Rotate mode, then undo and redo the edit.",
+    "negative_control": "Linking the prior workspace input implementation into the current test reproduces failure to remount Functions during polygon Apply.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 170,
+      "executable_sha256": "e2079df6776ce68ee1db0a87e362e84bbf91ee4eb1be88813afe1d0c9a18cf0f",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "tests": ["spatial-polygon-tools-openxr", "spatial-retopo-tools-openxr"],
+    "coverage": "Replay the polygon Tools and Functions workflow, and the scoped Nodes to Retopology workflow. Verify distinct tray states in both eyes, balanced swapchains, and matching ordered saves. Open both saved projects in separate synthetic XR sessions on each GPU and save them again. Mid-worker remount and cancellation are covered by the held-worker native test.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "per_gpu_reopen_submission_for_each_archive": {"stereo_submissions": 6, "balanced_image_cycles": 12},
+    "both_gpu_saved_and_reopened_archive_sha256": {
+      "polygon": "01af5ae3b9f29e4b918cde1efafd6dbd591e185d40abf2d905324c8d44373e6a",
+      "retopology": "bc769ca571f39f9d889efcb14caa80d1d33330e581e955a086bc6185f117ff08"
+    }
+  },
+  "remaining_validation": "Physical stereo, tray reach, tracking, readability and task completion on both controllers."
+}

@@ -25,6 +25,15 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+After **Apply polygons** or **Apply patch**, closing and remounting Functions
+on either controller recovers the pending worker's progress and controls.
+**Cancel work** keeps the polygon draft and disarms its queued Save. A patch
+saved from the remounted tray returns to its accepted card in Nodes on that
+controller. The Arc A770 Release passed all 103 selected checks, including
+51 hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved and
+reopened byte-identical polygon and retopology projects.
+[Mounted topology remount evidence](validation/spatial-topology-remount-20261210.json)
+
 Mounted UV transfers follow the current tray holder when the tray changes
 hands. Cancel work restores the draft and its tool to that hand. Tracking loss
 of the old holder leaves the transfer and Save controls available. If the

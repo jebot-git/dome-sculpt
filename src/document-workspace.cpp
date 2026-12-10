@@ -2220,6 +2220,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   auto &view = state_.workspace;
   const bool pending_weights = spatial_weight_work_locked();
   const bool pending_paint = spatial_contact_paint_work_locked();
+  const bool pending_topology = state_.asset_busy &&
+      ((state_.polygon && state_.polygon->committing && polygon_source_.revision == state_.revision &&
+        polygon_source_matches_locked()) ||
+       (state_.retopology && state_.retopology->committing && retopology_source_matches_locked()));
   const bool mounted_paint_save = view && view->page == Page::Functions && pending_paint;
   const bool mounted_weight_save = view && view->page == Page::Tools && view->weight_paint.finishing && pending_weights;
   const bool preparing_mounted_polygon = view && view->topology_return_to_nodes && state_.polygon &&
@@ -2242,9 +2246,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Remesh && !view->remesh.work.expired() && view->remesh.work.lock() == asset_work_.load()) ||
        (view->page == Page::Procedural && !view->procedural.work.expired() && view->procedural.work.lock() == asset_work_.load()) ||
        (view->page == Page::Functions && view->cut_committing && state_.cut && state_.cut->committing) ||
-       (view->functions_work &&
-        (uv_work || pending_weights || (state_.retopology && state_.retopology->committing) ||
-         (state_.polygon && state_.polygon->committing))) ||
+       (view->functions_work && (uv_work || pending_weights || pending_topology)) ||
        (view->page == Page::Creator && !view->creator.work.expired() && view->creator.work.lock() == asset_work_.load()) ||
        (view->page == Page::NodeActions && !view->node_actions.work.expired() &&
         view->node_actions.work.lock() == asset_work_.load()) ||
@@ -2272,7 +2274,14 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   const bool opening = !view;
   if (opening) {
-    if (!pending_weights && !pending_paint && !spatial_workspace_ready_locked()) return false;
+    const auto draft = spatial_workspace_draft_locked();
+    const auto &location = state_.workspace_location;
+    // Let an explicitly dismissed Apply remount its worker controls while the
+    // same draft is publishing. The new hand starts with fresh input latches.
+    const bool reopen_topology = pending_topology && location && location->page == Page::Functions &&
+        location->draft == draft && location->generation == state_.generation &&
+        location->active_object == scene_.active().id && location->content == content_;
+    if (!pending_weights && !pending_paint && !reopen_topology && !spatial_workspace_ready_locked()) return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
     for (size_t i = 0; i < frame.hands.size(); ++i) {
@@ -2289,7 +2298,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     if (!owner) return false;
     view.emplace().owner = *owner;
-    view->draft = spatial_workspace_draft_locked();
+    view->draft = draft;
     restore_spatial_tray_location_locked(*view);
     if (view->draft.kind == Draft::Cut || pending_weights || pending_paint) view->page = Page::Functions;
     if (state_.texture_face_select) view->page = Page::TextureSets;

@@ -8,6 +8,11 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+Functions can close and reopen on either controller during a mounted polygon
+or retopology Apply. The reopened tray verifies the same draft, document and
+editing target. Cancel preserves the polygon draft and the open project file.
+Save when ready queues a write of the accepted patch.
+[Mounted topology remount evidence](validation/spatial-topology-remount-20261210.json)
 The Selection tray's **Inspect** action opens an object or group node while
 preserving selection membership, editing authority, and ghosting. It accepts
 release on the same row's Inspect button with the same scene authority.
