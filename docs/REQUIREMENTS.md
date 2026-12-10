@@ -5370,6 +5370,13 @@ The release that restores the tray stays with the modal. Shape Mirror and
 UV transfer expose Cancel work and ordered Save on their returning trays.
 [Mounted control release evidence](validation/spatial-modal-release-20261210.json)
 
+A confirmed pose rotation returns to the originating Joints tray while its
+worker is active. The progress panel names the joint. The pending edit,
+Cancel work and ordered Save stay available when transferring the tray to
+the other hand. Completion restores the same joint and page. Cancelling
+the work preserves the accepted pose and disarms a queued Save.
+[Mounted pose worker evidence](validation/spatial-pose-work-20261210.json)
+
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping
 the per-preview index approximately halves the publication time for the

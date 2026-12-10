@@ -301,7 +301,8 @@ bool layer_nodes_fixture() { return workspace_mode() == "layer-nodes"; }
 bool layer_opacity_fixture() { return workspace_mode() == "layer-opacity"; }
 bool shape_nodes_fixture() { return workspace_mode() == "shape-nodes"; }
 bool shape_weight_fixture() { return workspace_mode() == "shape-weight"; }
-bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes"; }
+bool joint_pose_apply_fixture() { return workspace_mode() == "joint-pose-apply"; }
+bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes" || joint_pose_apply_fixture(); }
 bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
 bool material_membership_fixture() { return workspace_mode() == "material-membership"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
@@ -348,7 +349,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
   if (!right_hand) return node_navigation_fixture() && step == 35;
   return step == 8 || (paint_tools_fixture() && step == 26) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
-      (joint_nodes_fixture() && (step == 81 || step == 112)) ||
+      (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
       (readonly_nodes_fixture() && step == 60) ||
       (projection_tray_fixture() && step == 65) ||
       (paint_tools_fixture() && step == 47) ||
@@ -916,6 +917,15 @@ std::optional<std::array<float, 2>> workspace_target() {
     }
   }
   if (joint_nodes_fixture()) {
+    if (joint_pose_apply_fixture()) {
+      switch (frame) {
+      case 112: return {{.70f, .22f}};           // History after the accepted turn
+      case 115: case 116: return {{.18f, .525f}}; // Undo the Wrist pose
+      case 119: case 120: return {{.82f, .525f}}; // Redo the turn
+      case 122: return {{.50f, .305f}};          // Return to Wrist in Joints
+      default: break;
+      }
+    }
     switch (frame) {
     case 12: return {{.887f, .22f}};   // Nodes
     case 16: return {{.125f, .075f}};  // Joints
@@ -1883,7 +1893,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 32 || frame == 38 || frame == 41 || frame == 54 || frame == 66 ||
         frame == 74 || frame == 79 || frame == 85 || frame == 88 || frame == 95 ||
-        frame == 104 || frame == 106 || frame == 109 || frame == 110 || frame == 122 || frame == 128
+        frame == 104 || frame == 106 || frame == 109 || frame == 110 || frame == 122 || frame == 128 ||
+        (joint_pose_apply_fixture() && (frame == 114 || frame == 117 || frame == 121))
       : material_nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 29 ||
         frame == 33 || frame == 37 || frame == 40 || frame == 50 || frame == 53
@@ -3064,6 +3075,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
         (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 105 || frame == 125)) ||
+        (joint_pose_apply_fixture() && (frame == 109 || frame == 116 || frame == 120)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 43 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
         (uv_tools_fixture() && frame == 31) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
@@ -3466,7 +3478,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
                      XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
   if (workspace_fixture()) {
     p->pose.orientation = {0, 0, 0, 1};
-    if (joint_nodes_fixture() && s->action && right(s->hand) && frame == 108) {
+    if (joint_nodes_fixture() && !joint_pose_apply_fixture() && s->action && right(s->hand) && frame == 108) {
       p->locationFlags = 0;
       report["joint_pose_tray_tracking_loss"] = true;
     }

@@ -25,7 +25,16 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
-Mounted parameter panels now require trigger release over the same button
+The Joints tray keeps the named joint in view while its pose worker runs.
+It exposes Cancel work and Save when ready, including after switching
+controllers. Cancelling disarms the queued Save and preserves the open file.
+The stereo replay applies a Wrist turn, uses Undo and Redo in History,
+returns to the same joint graph, and saves and reopens the accepted pose.
+Both Intel GPUs produce byte-identical archives. The Arc A770 Release passed
+all 98 selected checks, including 47 hardware-rendered synthetic OpenXR cases.
+[Mounted pose worker evidence](validation/spatial-pose-work-20261210.json)
+
+Mounted parameter panels require trigger release over the same button
 to apply or cancel. The button outlines while held, and an off-target release
 keeps the staged values available. The pointing hand can also confirm by
 clicking and releasing its thumbstick. Shape Mirror and UV transfer return

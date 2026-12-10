@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-10",
+  "baseline": "3cea877af008e324ca9bf2c75fb237b21f437403",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "942e3675b1c0c65d260c7e1e56582c474d76cd7d13a928a9563116b4cae9a86b",
+  "baseline_application_sha256": "aaf26ff001616e0f5d0c7385a280b18294a7cb98aac548c1575a46f4c3b22bab",
+  "synthetic_runtime_sha256": "b29359a3449117444185b2cd73f8ff4440038739070639649fe2102a05b8ef67",
+  "native_helper_sha256": "6ed618cf3bde2228b704b21db702f585a524ad46849b69debcf43e75d2a70dc6",
+  "arc_a770_gpu_release": {
+    "passed": 98,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 47,
+    "scope": "97 registered spatial, persistence and bitmap layout checks plus the positive joint pose OpenXR replay. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "test": "spatial-joint-nodes",
+    "checks_passed": 80,
+    "coverage": "Pause the pose worker after Apply. Assert that Wrist and its page, Cancel work, and Save when ready remain available. Queue Save and cancel. Check the original scene and open file. Apply again, switch controllers while the worker is held, queue Save, and check that the accepted result writes only after the worker finishes. Check exact Undo and Redo and the named History entry.",
+    "baseline_failure": "A pending pose keeps Wrist and the worker controls in the original joint tray",
+    "baseline_method": "Run the new native test with only document-workspace.cpp replaced by its baseline object.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 288,
+      "executable_sha256": "0fac532f185c4f27bb66e3849a0640ccf06c297dd67d9d1efc28eedb27f6f1e4",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-joint-pose-apply-openxr",
+    "coverage": "Paint an influence and stage a Wrist rotation from Joints. Release away once, then apply deliberately. Visit both document endpoints in History, return to Joints, save the project, and reopen it in a new OpenXR session. Only the Wrist local rotation changes from rest. The already accepted skin weights and original paint remain intact.",
+    "devices": [
+      "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)"
+    ],
+    "per_gpu_submission": {"frames": 132, "stereo_submissions": 113, "balanced_image_cycles": 226},
+    "both_gpu_backing_pixels_per_eye": {
+      "history_applied": [25207, 34096],
+      "history_undone": [25102, 33992],
+      "history_redone": [25207, 34096],
+      "return_to_joints": [28870, 37853]
+    },
+    "per_gpu_reopen_submission": {"frames": 6, "stereo_submissions": 6, "balanced_image_cycles": 12},
+    "both_gpu_saved_and_reopened_archive_sha256": "7cccbbcdd64dba890375cc1f8037260e0fe1aa1d023b9032bc346ca64da75ddd"
+  },
+  "remaining_validation": "Physical stereo and both-hand confirmation reach, tracking and readability."
+}

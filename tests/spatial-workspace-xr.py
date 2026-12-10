@@ -32,7 +32,8 @@ layer_nodes = mode == 'layer-nodes'
 layer_opacity = mode == 'layer-opacity'
 shape_nodes = mode == 'shape-nodes'
 shape_weight = mode == 'shape-weight'
-joint_nodes = mode == 'joint-nodes'
+joint_pose_apply = mode == 'joint-pose-apply'
+joint_nodes = mode == 'joint-nodes' or joint_pose_apply
 material_nodes = mode == 'material-nodes'
 material_membership = mode == 'material-membership'
 bake_tray = mode == 'bake-tray'
@@ -102,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     fixture = ('--node-fixture' if nodes or node_drags else '--ui-fixture' if detail_tray else
                '--remesh-tray-fixture' if node_remesh else
                '--material-nodes-fixture' if material_membership else
+               '--joint-nodes-fixture' if joint_pose_apply else
                '--selection-drawer-fixture' if selection_inspect else
                f'--{mode}-fixture' if mode != '1' else '--fixture')
     if avatar_tray or expression_tray:
@@ -463,12 +465,33 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert after[1:] == before[1:]
         assert after[0]['painted'] == before[0]['painted'] and after[0]['material'] == before[0]['material']
         a, b = (objs[0]['deformation'] for objs in (before, after))
-        assert a['skeleton'] == b['skeleton'] and a['pose'] == b['pose'], (
-            'Neither release away from Apply nor tracking loss may apply the staged joint pose')
+        assert a['skeleton'] == b['skeleton']
+        if joint_pose_apply:
+            original_pose = a['pose'] or [
+                {key: bone[key] for key in ('rotation', 'translation', 'scale')} for bone in a['skeleton']['bones']
+            ]
+            assert original_pose[:7] == b['pose'][:7] and original_pose[8:] == b['pose'][8:]
+            assert b['pose'][7]['translation'] == original_pose[7]['translation']
+            assert b['pose'][7]['scale'] == original_pose[7]['scale']
+            assert math.dist(b['pose'][7]['rotation'], (math.sqrt(.5), math.sqrt(.5), 0, 0)) < 1e-5, (
+                'Apply, History Redo, and Save must retain the authored Wrist turn')
+        else:
+            assert a['pose'] == b['pose'], 'Neither release away from Apply nor tracking loss may apply the staged joint pose'
         v0, v1 = (skin['skin']['vertices'] for skin in (a, b))
         actual = dict(v1[0])
         assert actual[7] > dict(v0[0])[7] and abs(sum(actual.values()) - 1) < 1e-6
         assert set(actual) == {0, 7} and v1[1:] == v0[1:]
+        if joint_pose_apply:
+            reopened = output / 'reopened.dsculpt'
+            reopened_report = output / 'reopen-runtime.json'
+            with (output / 'reopen.log').open('w') as stream:
+                subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                               env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report),
+                                    'DOME_XR_FIXTURE_ORDERED_PROJECT': str(destination)},
+                               stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+            reopened_state = json.loads(reopened_report.read_text())
+            assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+            assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen must retain the exact posed archive'
     elif shape_weight:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (project.get('payload', project) for project in (source, saved))
@@ -655,7 +678,7 @@ if project_tray:
 if creator_tray:
     assert state['creator_tray_ordered_save_ready']
 if joint_nodes:
-    assert state['weight_tray_save_ready'] and state['joint_pose_tray_tracking_loss']
+    assert state['weight_tray_save_ready'] and bool(state.get('joint_pose_tray_tracking_loss')) != joint_pose_apply
 if shape_nodes:
     assert state['shape_brush_tray_save_ready']
 assert hardware_renderer(state), state.get('gl_renderer')
@@ -741,7 +764,7 @@ samples = {
     'readonly-nodes': (6, 13, 18, 22, 29, 34, 38, 47, 52, 64, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
-}[mode]
+}['joint-nodes' if joint_pose_apply else mode]
 for eye in ('0', '1'):
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])
@@ -822,9 +845,16 @@ for eye in ('0', '1'):
             stroke_pixels = sum(110 <= min(rgb) < 223 for rgb in panel_pixels(104, eye, *region))
             assert stroke_pixels >= minimum, (
                 'Mounted rotation controls must filter small bitmap glyphs', label, eye, stroke_pixels)
-        assert max(held['backing_pixels'], released['backing_pixels']) < before_loss['backing_pixels'] / 2, (
-            'Tracking loss closes the modal and keeps it closed when the held trigger returns')
-        assert abs(remounted['node_cards_backing_pixels'] - wrist) < 128, 'Remounting restores the live rig graph'
+        if joint_pose_apply:
+            applied, undone, redone = (images[str(f)][eye]['backing_pixels'] for f in (114, 117, 121))
+            assert abs(applied - redone) < 20 and abs(applied - undone) > 60, (
+                'History must visit the undone endpoint and redo the pose', eye)
+            assert abs(images['128'][eye]['backing_pixels'] - parent['backing_pixels']) < 128, (
+                'Return from History must restore the live joint graph', eye)
+        else:
+            assert max(held['backing_pixels'], released['backing_pixels']) < before_loss['backing_pixels'] / 2, (
+                'Tracking loss closes the modal and keeps it closed when the held trigger returns')
+            assert abs(remounted['node_cards_backing_pixels'] - wrist) < 128, 'Remounting restores the live rig graph'
         # A controller must be able to see the return control as well as hit it.
         _, size, _, rgb = (output / f'runtime.json.tools-85-{eye}.ppm').read_bytes().split(b'\n', 3)
         width, height = map(int, size.split())

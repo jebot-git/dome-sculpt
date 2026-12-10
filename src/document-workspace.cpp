@@ -2105,8 +2105,9 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
       resume.reset();
       return false;
     }
-    object_node_work = (resume->parameter == VrParameter::SculptOpacity ||
-        resume->parameter == VrParameter::ShapeMirror || resume->parameter == VrParameter::MorphWeight) &&
+    object_node_work = object_nodes_page(resume->view->page) &&
+        (resume->parameter == VrParameter::SculptOpacity || resume->parameter == VrParameter::ShapeMirror ||
+         resume->parameter == VrParameter::MorphWeight || resume->parameter == VrParameter::RigRotation) &&
         state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load());
     if (!object_node_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
       return false;

@@ -1319,6 +1319,8 @@ void SpatialPalette::raster(const EditorState &s) {
       const bool materials = view.page == Page::Materials;
       if (nodes.edit_busy) {
         text(320*unit_, 100*unit_, nodes.name, fg, 570*unit_);
+        if (joints && s.deformation && s.deformation->skeleton && nodes.active < s.deformation->skeleton->bones.size())
+          text(320*unit_, 155*unit_, s.deformation->skeleton->bones[nodes.active].name, fg, 570*unit_);
         asset_progress(object_node_cancel_edit_work, object_node_save_edit);
         return;
       }

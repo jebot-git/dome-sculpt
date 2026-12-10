@@ -28,7 +28,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, Expressions, AssignMaterialFaces, FillMask, CleanSkin };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, FillMask, CleanSkin };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -1738,9 +1738,45 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  input.send();
  check(doc.frame().state->workspace && doc.copy_scene().encode() != base && doc.undo() && doc.wait_mesh(),
        "Releasing the thumbstick publishes the staged pose and Undo restores its starting point");
- control(0); pose_slider(.75f);
- point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f); input.click(1); ready();
- input.send();
+ const auto accept_pose = [&] {
+   control(0); pose_slider(.75f);
+   point(doc.frame().state->panel, 470.f / 640.f, 609.f / 640.f);
+   input.click(1);
+ };
+ const auto pending_pose = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->page == Page::Joints && state->workspace->object_nodes.edit_busy &&
+       state->workspace->object_nodes.active == 7 && state->workspace->object_nodes.page == 1 &&
+       state->can_cancel_asset && state->can_save_after_asset;
+ };
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PoseJoint);
+   accept_pose(); hold.wait_for_worker();
+   check(pending_pose() && doc.copy_scene().encode() == base,
+         "A pending pose keeps Wrist and the worker controls in the original joint tray");
+   click(asset_tray_save_tile);
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling && !doc.frame().state->can_save_after_asset,
+         "Cancelling the pending pose disarms its queued Save");
+ }
+ ready();
+ check(!graph().edit_busy && graph().page == 1 && graph().active == 7 && doc.copy_scene().encode() == base &&
+       Scene::load(project).encode() == source.encode(), "Cancelled pose preserves the selected joint, scene, and open file");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::PoseJoint);
+   accept_pose(); hold.wait_for_worker();
+   mount(1);
+   check(pending_pose() && doc.frame().state->workspace->owner == 1,
+         "Switching controllers keeps Wrist and its pending pose work controls");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == source.encode(), "Queued pose Save waits for the worker result");
+ }
+ ready();
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ check(!doc.frame().state->dirty && Scene::load(project).encode() == doc.copy_scene().encode(),
+       "Ordered Save writes the exact accepted pose to the open file after the handoff");
+ mount(0);
  check(doc.frame().state->workspace && doc.frame().state->workspace->page == Page::Joints &&
        graph().page == 1 && graph().active == 7,
        "Pose Apply returns to the original joint graph page");
@@ -1766,6 +1802,7 @@ void spatial_joint_nodes(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == posed.encode() && doc.frame().state->workspace->page == Page::Joints &&
        graph().page == 1 && graph().active == 7, "Redo and return recover the live pose and original joint page");
  check(doc.undo() && doc.wait_mesh(), "The weight stroke starts from the original rig pose");
+ doc.save_async(project).get();
  control(2);
  check(doc.frame().state->weights.locks[7] && graph().nodes[1].locked,
        "The mounted lock control changes the actual weight lock for Wrist");
@@ -6499,6 +6536,7 @@ void wrap_rig_edit(Scene &, uint64_t, const RigEdit &, const std::function<bool(
     asm("__wrap__ZN4dome8edit_rigERNS_5SceneEmRKNS_7RigEditERKSt8functionIFbvEE");
 void wrap_rig_edit(Scene &scene, uint64_t object, const RigEdit &edit, const std::function<bool()> &cancelled) {
  if (edit.morph) pause_authoring_worker(AuthoringWork::ShapeWeight);
+ if (edit.joint) pause_authoring_worker(AuthoringWork::PoseJoint);
  real_rig_edit(scene, object, edit, cancelled);
 }
 Scene real_expression_pose(const Scene &, uint64_t, const Vrm1ExpressionWeights &, const std::function<bool()> &)

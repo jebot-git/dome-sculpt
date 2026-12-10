@@ -71,9 +71,12 @@ From **Rig joints**, open **Pose rotation** and stage a change. Check that the
 title, axis values and confirmation controls are readable at normal reach on
 both hands. Hold **Apply**, check its outline and release away from it. The
 rotation remains staged. Release over **Cancel** to return to the same joint
-without an edit. Repeat and release on **Apply**, then undo the accepted turn
-from History. The pointing hand can also click and release its thumbstick to
-apply. Interrupt the mounting controller's tracking during another held
+without an edit. Repeat and release on **Apply**. The Joints tray keeps the
+same joint in view. While pose work is pending, move the tray to the other
+hand and choose **Save when ready**. After completion, undo and redo the turn
+from History, then use **Back to rig joints** to return to the same card.
+The pointing hand can also click and release its thumbstick to apply.
+Interrupt the mounting controller's tracking during another held
 **Apply**. Verify that the control closes, the pose stays the same, and the
 held trigger cannot apply it when tracking returns.
 Open the joint's children, select a child, close the tray, and mount it on
