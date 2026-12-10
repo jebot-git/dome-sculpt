@@ -818,6 +818,11 @@ void SpatialPalette::raster(const EditorState &s) {
     }
     case Page::Avatar: {
       const auto &avatar = view.avatar;
+      if (avatar.busy) {
+        text(320*unit_, 204*unit_, avatar.part, fg, 580*unit_);
+        asset_progress(avatar_cancel_work_hit, avatar_save_work_hit);
+        return;
+      }
       tile(asset_tray_back_tile, "Scene nodes", hovered(avatar_back_hit));
       if (avatar.can_copy_style) tile(avatar_copy_tile, "Copy style", hovered(avatar_copy_hit));
       text(320*unit_, 204*unit_, avatar.name, fg, 580*unit_);
@@ -2418,7 +2423,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       const auto &avatar = view.avatar;
       signature += ":avatar:" + avatar.name + ":" + avatar.part + ":" + std::to_string(avatar.page) + ":" +
           std::to_string(avatar.pages) + ":" + std::to_string(avatar.press ? int(avatar.press->row) : -1) + ":" +
-          std::to_string(avatar.can_copy_style) + ":" + s.error;
+          std::to_string(avatar.can_copy_style) + ":" + std::to_string(avatar.busy) + ":" + s.error;
       for (size_t i = 0; i < avatar.count; ++i) {
         const auto &row = avatar.rows[i];
         signature += ":" + row.name + ":" + std::to_string(row.selected) + std::to_string(row.enabled);

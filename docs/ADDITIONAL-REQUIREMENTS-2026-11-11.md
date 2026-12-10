@@ -231,6 +231,13 @@ after queueing Save and verify the prior pose and project. Retry and let
 Apply finish while closed, then reopen to the same Avatar part. Repeat from
 Shape keys and check the same key and page after remount. Undo, redo, save
 and reopen the accepted pose.
+From **Avatar**, choose a part and open **First-person / look-at**. Stage a
+visibility change and close the editor to check that the draft clears.
+Apply the change again, interrupt either controller, and remount on the
+tracked hand. Check **Cancel work** and **Save when ready** while the job is
+pending. Finish an edit with the progress tray closed and reopen the same
+avatar part. Repeat with Metadata, Spring settings, Springs / colliders,
+and Constraints. Undo, redo, save and reopen the edited project.
 Select multiple objects by row and by pointing past Selection. In Nodes,
 turn on **Select objects** (shown as **Select** beside Remesh) and point at a
 ghosted mesh past the tray. Check

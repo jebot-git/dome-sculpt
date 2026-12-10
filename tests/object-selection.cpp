@@ -31,7 +31,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
+enum class AuthoringWork { None, Delete, DeleteObjects, DuplicateObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AvatarView, AssignMaterialFaces, CreateTextureSet, ResizeTextureSet, FillMask, CleanSkin, CreateHumanoid, ImportScan, ImportModel };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -3314,22 +3314,81 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  driver.tracked.valid = true; input.send();
  mount(); click(graph_control(DragTransform));
  click(asset_tray_control_tile(2));
- check(doc.frame().state->menu_page == vrm_view_settings_page, "The same tray directly opens first-person authoring");
  sector(0); sector(7);
- driver.tracked.trigger = 1; input.send();
- sector(11);
+ doc.cancel_spatial_menu(); input.send();
+ check(!doc.frame().state->vrm_authoring() && !doc.frame().state->workspace && doc.copy_scene().encode() == original.encode(),
+       "Closing an unconfirmed avatar modal clears the draft and keeps the original scene");
+ mount(); click(graph_control(DragTransform));
+ const auto prepare_first_person = [&] {
+   click(asset_tray_control_tile(2));
+   check(doc.frame().state->menu_page == vrm_view_settings_page, "The same tray directly opens first-person authoring");
+   sector(0); sector(7);
+ };
+ const auto pending_avatar = [&](size_t owner) {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->owner == owner && state->workspace->page == Page::Avatar &&
+       state->workspace->avatar.busy && state->workspace->avatar.instance == instance &&
+       state->workspace->avatar.target == base_part && state->can_cancel_asset && state->can_save_after_asset;
+ };
+ const auto rejected_view = directory / "cancelled-view.dsculpt";
+ std::future<void> rejected_view_save;
+ prepare_first_person();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::AvatarView);
+   driver.tracked.trigger = 1; input.send(); sector(11); hold.wait_for_worker();
+   check(!doc.frame().state->workspace && !doc.frame().state->vrm_authoring(),
+         "Confirmed Apply waits for neutral input before returning from the modal");
+   doc.cancel_spatial_menu();
+   driver.tracked.trigger = 0; input.send();
+   input.mount(1);
+   check(pending_avatar(1), "Closing before the modal returns retains the same avatar worker on remount");
+   click(asset_tray_save_tile);
+   rejected_view_save = doc.save_async(rejected_view);
+   click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling, "The Avatar progress tray can cancel the recovered worker");
+ }
+ check(rejects([&] { rejected_view_save.get(); }) && !std::filesystem::exists(rejected_view) &&
+       doc.wait_asset() && doc.wait_mesh() && Scene::load(project).encode() == original.encode() &&
+       doc.copy_scene().encode() == original.encode() && view().page == Page::Avatar &&
+       view().avatar.instance == instance && view().avatar.target == base_part && !view().avatar.busy,
+       "Cancelling Apply rejects its saved result and returns to the original avatar part");
+
+ prepare_first_person();
+ {
+   HoldAuthoringWorker hold(AuthoringWork::AvatarView);
+   driver.tracked.trigger = 1; input.send(); sector(11); hold.wait_for_worker();
+   pointer.tracked.valid = false;
+   pointer.tracked.trigger = 1;
+   input.send();
+   check(!doc.frame().state->workspace, "Losing the modal controller parks the confirmed view update");
+   driver.tracked.trigger = 0; input.send();
+   input.mount(0);
+   check(pending_avatar(0), "The remaining controller recovers the first-person job and its Save control");
+   input.aim_tray(1, asset_tray_cancel_tile);
+   pointer.tracked.valid = true; input.send();
+   pointer.tracked.trigger = 0; input.send();
+   check(pending_avatar(0) && !doc.asset_status().cancelling,
+         "A held trigger on the recovered controller cannot press Cancel work");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == original.encode(), "The queued Save leaves the original avatar file intact");
+   click(close_tab);
+ }
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
-       "Apply commits the real VRM view transaction on the ordered worker");
- input.send();
- check(!doc.frame().state->workspace, "The returning tray waits for the other trigger to release");
- driver.tracked.trigger = 0; input.send();
+       "The VRM view transaction finishes on the ordered worker");
+ const auto view_ordered = directory / "view-ordered.dsculpt";
+ doc.save_async(view_ordered).get();
+ check(!doc.frame().state->workspace, "Finishing a parked avatar edit leaves the tray closed");
+ input.mount(1);
  const auto accepted = doc.copy_scene();
  const auto accepted_project = accepted.encode();
  const auto &record = accepted_project.at("view_edits").at(0);
  const auto &annotations = record.at("settings").at("firstPerson").at("meshAnnotations");
- check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
+ check(view().page == Page::Avatar && view().owner == 1 && view().avatar.instance == instance &&
+       view().avatar.target == base_part && !view().avatar.busy &&
+       Scene::load(project).encode() == accepted_project &&
        record.at("group") == instance && annotations[0].at("type") == "firstPersonOnly",
-       "The resumed avatar tray retains its source and publishes the selected body's first-person policy");
+       "Reopening restores the avatar part and Save retains the exact first-person policy");
+ input.mount(0);
  click(asset_tray_control_tile(7));
  check(view().page == Page::Files && view().files.selection == "Standard VRM", "Export opens Files on the chosen avatar's VRM format");
  click(asset_source_tile(5));
@@ -3338,7 +3397,8 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  for (size_t i = 0; i < 2500 && doc.frame().state->pending_exports; ++i)
    std::this_thread::sleep_for(std::chrono::milliseconds(2));
  if (!doc.frame().state->error.empty()) throw std::runtime_error(doc.frame().state->error);
- const auto output = directory / "avatar-tray.vrm";
+ auto output = view_ordered;
+ output.replace_extension(".vrm");
  std::ifstream file(output, std::ios::binary);
  const std::vector<uint8_t> bytes(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
  const auto editable = extract_native_authoring(bytes);
@@ -3464,7 +3524,7 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
    check(doc.asset_status().cancelling, "The remounted Cancel stops the same accepted expression job");
  }
  check(rejects([&] { rejected_save.get(); }) && !std::filesystem::exists(rejected_path) &&
-       Scene::load(project).encode() == original.encode(), "Cancelling the remounted Apply rejects its dependent saves");
+       Scene::load(view_ordered).encode() == accepted_project, "Cancelling the remounted Apply rejects its dependent saves");
  check(doc.wait_asset() && doc.wait_mesh() && view().page == Page::Avatar && doc.copy_scene().encode() == accepted_project,
        "Cancel work restores the prior authored pose and avatar scope");
  click(asset_tray_control_tile(3)); expressions_ready();
@@ -3488,7 +3548,7 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
    check(view().expressions.busy && !doc.asset_status().cancelling,
          "A held trigger on the recovered controller cannot press Cancel");
    click(asset_tray_save_tile);
-   check(Scene::load(project).encode() == original.encode(), "Queued Save waits for the authored pose");
+   check(Scene::load(view_ordered).encode() == accepted_project, "Queued Save waits for the authored pose");
    click(close_tab);
  }
  check(doc.wait_asset() && doc.wait_mesh() && doc.frame().state->error.empty(),
@@ -3502,7 +3562,7 @@ void spatial_avatar_tray(const std::filesystem::path &fixture, const std::filesy
  weights.preset["happy"] = 1;
  check(view().page == Page::Avatar && view().avatar.instance == instance && view().avatar.target == base_part &&
        view().previous_edit == Edit::ApplyExpressions && posed == bake_vrm1_expression_pose(accepted, base_part, weights).encode() &&
-       Scene::load(project).encode() == posed, "The authored pose matches the native evaluator and ordered Save exactly");
+       Scene::load(view_ordered).encode() == posed, "The authored pose matches the native evaluator and ordered Save exactly");
  check(doc.undo() && doc.copy_scene().encode() == accepted_project && doc.redo() && doc.copy_scene().encode() == posed,
        "The mounted pose has exact Undo and Redo");
  check(doc.undo() && doc.wait_mesh(), "The source pose is ready for an Apply from Shapes");
@@ -7362,6 +7422,15 @@ Scene wrap_expression_pose(const Scene &scene, uint64_t object, const Vrm1Expres
                            const std::function<bool()> &cancelled) {
  pause_authoring_worker(AuthoringWork::Expressions);
  return real_expression_pose(scene, object, weights, cancelled);
+}
+void real_avatar_view(Scene &, uint64_t, const nlohmann::json &, const std::function<bool()> &)
+    asm("__real__ZN4dome6detail16replace_vrm_viewERNS_5SceneEmRKN8nlohmann16json_abi_v3_12_010basic_jsonISt3mapSt6vectorNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEblmdSaNS4_14adl_serializerES7_IhSaIhEEvEERKSt8functionIFbvEE");
+void wrap_avatar_view(Scene &, uint64_t, const nlohmann::json &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome6detail16replace_vrm_viewERNS_5SceneEmRKN8nlohmann16json_abi_v3_12_010basic_jsonISt3mapSt6vectorNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEblmdSaNS4_14adl_serializerES7_IhSaIhEEvEERKSt8functionIFbvEE");
+void wrap_avatar_view(Scene &scene, uint64_t object, const nlohmann::json &settings,
+                      const std::function<bool()> &cancelled) {
+ pause_authoring_worker(AuthoringWork::AvatarView);
+ real_avatar_view(scene, object, settings, cancelled);
 }
 bool real_assign_material_faces(Scene &, uint64_t, TextureSetId, std::span<const uint64_t>, const TextureSetLimits &)
     asm("__real__ZN4dome24assign_texture_set_facesERNS_5SceneEmjSt4spanIKmLm18446744073709551615EERKNS_16TextureSetLimitsE");

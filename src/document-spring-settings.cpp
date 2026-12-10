@@ -66,8 +66,10 @@ void Document::apply_vrm_authoring_locked(AssetSource source, const char *label,
   discard_vrm_authoring_locked();
   try {
     queue_scene_operation_locked(label, std::move(operation), source, {});
-    if (auto &resume = state_.workspace_resume; resume && resume->avatar_editor)
+    if (auto &resume = state_.workspace_resume; resume && resume->avatar_editor) {
       resume->work = asset_work_.load();
+      resume->avatar_apply = true;
+    }
   }
   catch (...) {
     input_ = std::move(input);

@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Confirmed metadata, first-person and look-at, spring settings, springs and
+colliders, and constraint edits return to progress controls in Avatar.
+Close or focused tracking loss lets the other hand recover the same job
+and its **Cancel work** and **Save when ready** controls. Completion
+returns to the same part and page even if the tray was closed. Closing
+the editor before Apply discards its draft. The first-person handoff
+produced byte-identical saved and reopened projects and VRM exports on
+both Intel GPUs. All 85 focused native checks passed under scoped host
+sanitizers and in ten consecutive Release runs. The Arc A770 oneAPI Release
+passed all 167 selected checks, including 64 hardware-rendered synthetic
+OpenXR replays.
+[Avatar Apply handoff evidence](validation/spatial-avatar-apply-handoff-20261210.json)
+
 Expressions can remount a confirmed Apply after Close or focused grip
 tracking loss. **Cancel work** and **Save when ready** follow the same job.
 When work finishes while closed, remounting returns to the originating
@@ -917,8 +930,8 @@ editable part to open its metadata, first-person and look-at, expressions,
 spring settings and structure, or constraints. The controller that chose
 the editor owns it. Cancel returns to the same part. Apply returns after
 the accepted worker transaction and both controllers release. The modal
-metadata, view, spring and constraint editors still discard their pending
-return and any open draft when the tray or editor controller loses tracking.
+editors discard an unconfirmed draft when the tray or editor controller
+loses tracking. Confirmed edits can recover through Avatar on remount.
 Expressions that change texture transforms require a prepared paint atlas.
 **Export avatar** opens Files on VRM for that part's avatar and returns
 to the same tray. [Avatar tray evidence](validation/spatial-avatar-tray-20261209.json)

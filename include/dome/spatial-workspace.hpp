@@ -614,14 +614,20 @@ struct AvatarPress {
   uint64_t instance, object;
   size_t pointer, row;
 };
+struct AvatarApplyWork {
+  std::array<uint64_t, 4> source;
+  std::weak_ptr<const AssetWork> work;
+};
+
 struct AvatarTray {
   uint64_t instance = 0, target = 0;
   size_t page = 0, pages = 1, count = 0;
-  bool available = false, can_copy_style = false;
+  bool available = false, can_copy_style = false, busy = false;
   std::string name, part;
   std::array<AssetSourceRow, asset_source_page_size> rows{};
   std::array<ToolControl, 8> controls{};
   std::optional<AvatarPress> press;
+  std::optional<AvatarApplyWork> apply;
 };
 
 struct ExpressionTray {
@@ -682,6 +688,7 @@ struct CreatorTray {
 struct AvatarLocation {
   uint64_t instance, target;
   size_t page;
+  std::optional<AvatarApplyWork> apply;
 };
 
 enum class NodeAction { Rename, Visibility, Lock, Duplicate, Delete, Show, Unlock, Ungroup, Count };
@@ -876,6 +883,7 @@ struct Resume {
   VrParameter parameter;
   std::weak_ptr<const AssetWork> work;
   bool avatar_editor = false;
+  bool avatar_apply = false;
   bool uv_parked = false;
 };
 
@@ -966,6 +974,7 @@ inline bool tab_enabled(const View &view, Page page) {
   if (view.page == Page::TextureSets && (view.texture_sets.picking || view.texture_sets.busy)) return false;
   if (view.page == Page::Bake && view.bake.busy) return false;
   if (view.page == Page::Skin && view.skin.busy) return false;
+  if (view.page == Page::Avatar && view.avatar.busy) return false;
   if (view.page == Page::RigFit || view.page == Page::Remesh || view.page == Page::Procedural) return false;
   if (view.page == Page::Files || view.page == Page::Recovery || view.page == Page::Creator ||
       view.page == Page::NodeActions || view.page == Page::AddSculpt || view.page == Page::Expressions) return false;
@@ -1211,6 +1220,7 @@ inline constexpr int recovery_back_hit = first_slot, recovery_refresh_hit = reco
 inline constexpr int avatar_back_hit = first_slot + 8, avatar_previous_hit = avatar_back_hit + 1,
                      avatar_next_hit = avatar_previous_hit + 1, avatar_copy_hit = avatar_next_hit + 1,
                      avatar_first_row = avatar_copy_hit + 1;
+inline constexpr int avatar_cancel_work_hit = avatar_back_hit, avatar_save_work_hit = avatar_previous_hit;
 inline constexpr int expression_back_hit = first_slot, expression_weight_hit = first_slot + 1,
                      expression_reset_hit = first_slot + 2, expression_apply_hit = first_slot + 3,
                      expression_cancel_work_hit = first_slot + 4, expression_save_hit = first_slot + 5,
@@ -1486,6 +1496,11 @@ inline int hit(const View &view, float u, float v) {
   if (view.functions_work) {
     if (slot(2).contains(u, v)) return functions_save_work_hit;
     if (slot(3).contains(u, v)) return functions_cancel_work_hit;
+    return -1;
+  }
+  if (page == Page::Avatar && view.avatar.busy) {
+    if (asset_tray_cancel_tile.contains(u, v)) return avatar_cancel_work_hit;
+    if (asset_tray_save_tile.contains(u, v)) return avatar_save_work_hit;
     return -1;
   }
   if (page == Page::TextureSets && view.texture_sets.membership_busy) {

@@ -1920,6 +1920,18 @@ void Document::update_spatial_avatar_locked() {
     return;
   }
   if (view.page != Page::Avatar) return;
+  if (tray.apply) {
+    const auto work = tray.apply->work.lock();
+    tray.busy = state_.asset_busy && work && work == asset_work_.load() &&
+        tray.apply->source == spatial_workspace_source_locked();
+    if (tray.busy) {
+      tray.part = scene_.active().name;
+      return;
+    }
+    tray.apply.reset();
+    view.hover.fill(-1);
+    state_.workspace_release = true;
+  }
   std::vector<const SculptObject *> parts;
   for (const auto &object : scene_.objects())
     if (spatial_avatar_instance_locked(object) == tray.instance && tray.instance) parts.push_back(&object);
@@ -2257,7 +2269,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   }
   if ((view.page == Page::Avatar || (location.creator && view.creator.back == Page::Avatar) ||
        (location.expression_apply && view.expressions.back == Page::Avatar)) && view.avatar.instance)
-    location.avatar = AvatarLocation{view.avatar.instance, view.avatar.target, view.avatar.page};
+    location.avatar = AvatarLocation{view.avatar.instance, view.avatar.target, view.avatar.page, view.avatar.apply};
   if (view.page == Page::AddSculpt && view.sculpt_creation.source == spatial_workspace_source_locked()) {
     auto &creation = location.sculpt_creation.emplace(view.sculpt_creation);
     creation.press.reset();
@@ -2302,6 +2314,17 @@ void Document::finish_spatial_expression_apply_locked(const std::shared_ptr<Asse
       location->expression_apply->source[3] == authority && location->expression_apply->work.lock() == work) {
     location->content = content_;
     location->expression_apply->work.reset();
+  }
+}
+
+void Document::finish_spatial_avatar_apply_locked(const std::shared_ptr<AssetWork> &work, uint64_t object,
+                                                  uint64_t authority) {
+  auto &location = state_.workspace_location;
+  if (location && location->avatar && location->avatar->apply && location->generation == state_.generation &&
+      location->active_object == object && scene_.active().id == object &&
+      location->avatar->apply->source[3] == authority && location->avatar->apply->work.lock() == work) {
+    location->content = content_;
+    location->avatar->apply->work.reset();
   }
 }
 
@@ -2422,11 +2445,14 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     }
   }
   if (location->avatar && location->content == content_ && (view.page == Page::Creator || !location->creator) &&
-      (!location->expression_apply || location->active_object == scene_.active().id)) {
+      ((!location->expression_apply && !location->avatar->apply) || location->active_object == scene_.active().id)) {
     const auto &avatar = *location->avatar;
     view.avatar.instance = avatar.instance;
     view.avatar.target = avatar.target;
     view.avatar.page = avatar.page;
+    if (avatar.apply && state_.asset_busy && !avatar.apply->work.expired() &&
+        avatar.apply->source == spatial_workspace_source_locked() && avatar.apply->work.lock() == asset_work_.load())
+      view.avatar.apply = avatar.apply;
     if (view.page != Page::Creator) view.page = Page::Avatar;
   }
   if (auto &creation = location->sculpt_creation; creation && creation->source == spatial_workspace_source_locked()) {
@@ -2538,6 +2564,20 @@ bool Document::spatial_workspace_owns_work_locked(const std::shared_ptr<AssetWor
       resume->source == spatial_workspace_source_locked();
 }
 
+bool Document::park_spatial_avatar_apply_locked() {
+  const auto &resume = state_.workspace_resume;
+  if (!resume || !resume->avatar_apply || !spatial_workspace_resume_target_locked() ||
+      resume->source != spatial_workspace_source_locked()) return false;
+  auto location = capture_spatial_tray_location_locked(*resume->view);
+  if (!location.avatar) return false;
+  location.avatar->apply = spatial_workspace::AvatarApplyWork{resume->source, resume->work};
+  close_spatial_workspace_locked();
+  state_.workspace_location = std::move(location);
+  state_.workspace_release = true;
+  input_.cancel();
+  return true;
+}
+
 void Document::advance_spatial_workspace_resume_locked() {
   auto &resume = state_.workspace_resume;
   const auto current = spatial_workspace_source_locked();
@@ -2564,7 +2604,7 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
   if (!resume) return false;
   const bool uv_progress = spatial_uv_work_locked() && !state_.workspace;
   const bool parked = resume->uv_parked;
-  bool object_node_work = false;
+  bool object_node_work = false, avatar_work = false;
   if (!uv_progress) {
     if (control_before_) return false;
     if (state_.workspace) {
@@ -2575,7 +2615,8 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
     const auto work = asset_work_.load();
     object_node_work = object_nodes_page(resume->view->page) && state_.asset_busy &&
         work && work->accepted_scene && spatial_workspace_owns_work_locked(work);
-    if (!object_node_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
+    avatar_work = resume->avatar_apply && state_.asset_busy && spatial_workspace_owns_work_locked(work);
+    if (!object_node_work && !avatar_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
       return false;
   }
   std::optional<size_t> owner;
@@ -2601,6 +2642,7 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
       state_.workspace_release = true;
     }
     if (object_node_work) view.object_nodes.edit = {resume->source, resume->work};
+    if (avatar_work) view.avatar.apply = spatial_workspace::AvatarApplyWork{resume->source, resume->work};
     // Keep the UV resume record so a failed transfer can restore its draft.
     if (!uv_progress) resume.reset();
     input_.cancel();
@@ -2630,6 +2672,13 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   if (accepted_uv && !resume->uv_parked && !tracked_controller(frame.hands[resume->pointer]))
     resume->pointer = resume->owner;
+  if (resume && resume->avatar_apply &&
+      (!tracked_controller(frame.hands[resume->owner]) || !tracked_controller(frame.hands[resume->pointer])) &&
+      park_spatial_avatar_apply_locked()) {
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
   if (resume && ((!resume->uv_parked && (!tracked_controller(frame.hands[resume->owner]) ||
       (!accepted_uv && !tracked_controller(frame.hands[resume->pointer])))) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
@@ -2733,6 +2782,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
          (view->page == Page::AddSculpt && owns_source_work(view->sculpt_creation)) ||
          (view->page == Page::NodeActions && owns_source_work(view->node_actions)) ||
          (view->page == Page::Expressions && view->expressions.busy) ||
+         (view->page == Page::Avatar && view->avatar.busy) ||
          (view->page == Page::TextureSets && view->texture_sets.object == scene_.active().id &&
           view->texture_sets.membership_busy) ||
          (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
@@ -2763,7 +2813,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       return true;
     }
   }
-  if (resume && resume->avatar_editor && state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load())) {
+  if (resume && resume->avatar_editor && !resume->avatar_apply && state_.asset_busy &&
+      spatial_workspace_owns_work_locked(asset_work_.load())) {
     state_.hands = frame.hands;
     publish_locked(false, false);
     return true;
@@ -2791,6 +2842,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
        (view->page == Page::Skin && owns_skin(view->skin)) ||
        (view->page == Page::RigFit && owns_fit(view->fit)) ||
        (view->page == Page::Expressions && view->expressions.busy) ||
+       (view->page == Page::Avatar && view->avatar.busy) ||
        (view->page == Page::Remesh && owns_source_work(view->remesh)) ||
        (view->page == Page::Procedural && owns_procedural(view->procedural)) ||
        (view->page == Page::Functions && view->cut_committing && pending_cut) ||
@@ -2849,6 +2901,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         location->active_object == scene_.active().id && owns_source_work(*location->object_work);
     const bool reopen_expression_apply = location && location->expression_apply && location->draft == draft &&
         location->active_object == scene_.active().id && owns_source_work(*location->expression_apply);
+    const bool reopen_avatar_apply = location && location->avatar && location->avatar->apply && location->draft == draft &&
+        location->active_object == scene_.active().id && owns_source_work(*location->avatar->apply);
     const bool reopen_texture_sets = location && location->texture_sets && location->draft == draft &&
         location->active_object == scene_.active().id && location->texture_sets->field == state_.active_texture_set &&
         owns_source_work(*location->texture_sets);
@@ -2856,7 +2910,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         location->files_import->browser->request == import_request_.load() && owns_source_work(*location->files_import);
     if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !reopen_bake && !reopen_skin &&
         !reopen_fit && !reopen_procedural && !reopen_creator && !reopen_sculpt_creation && !reopen_node_actions &&
-        !reopen_object_edit && !reopen_expression_apply && !reopen_texture_sets &&
+        !reopen_object_edit && !reopen_expression_apply && !reopen_avatar_apply && !reopen_texture_sets &&
         !reopen_import && !spatial_workspace_ready_locked())
       return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
@@ -4410,7 +4464,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
     case Page::Avatar: {
       auto &avatar = view->avatar;
-      if (action == avatar_back_hit) view->page = Page::Nodes;
+      if (avatar.busy) {
+        if (action == avatar_cancel_work_hit && state_.can_cancel_asset) cancel_asset_work_locked();
+        if (action == avatar_save_work_hit && state_.can_save_after_asset) command = SpatialCommand::Save;
+      } else if (action == avatar_back_hit) view->page = Page::Nodes;
       else if (action == avatar_previous_hit) --avatar.page;
       else if (action == avatar_next_hit) ++avatar.page;
       else if (slot < avatar.controls.size() && avatar.controls[slot].enabled) {

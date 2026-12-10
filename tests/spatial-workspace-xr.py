@@ -261,6 +261,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert sum(entry['type'] == 'firstPersonOnly' for entry in annotations) == 1
         assert all('mesh' in document['nodes'][entry['node']] for entry in annotations)
         (output / 'exported.vrm').write_bytes(vrm)
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open must retain the exact edited avatar'
     elif expression_tray:
         expected = config / 'expected-expression.dsculpt'
         subprocess.run([str(helper), '--expression-tray-expected', sys.argv[6], str(expected)], env=env, check=True)
@@ -856,7 +865,7 @@ samples = {
     'rig-fit-tray': (6, 13, 18, 20, 24, 31, 52, 59),
     'files-tray': (6, 13, 18, 23, 26, 32, 45, 50, 54, 61, 65, 71, 78),
     'files-import-handoff': (6, 13, 18, 23, 26, 32, 37, 47, 54, 59, 62, 67, 71, 74),
-    'avatar-tray': (6, 13, 18, 23, 30, 37, 44, 48, 54, 62, 71),
+    'avatar-tray': (6, 13, 18, 23, 30, 41, 47, 52, 58, 65, 75),
     'expression-tray': (6, 13, 18, 23, 26, 30, 39, 45, 51, 55, 61, 73, 79, 90, 94, 97, 101, 106, 110),
     'creator-tray': (6, 13, 18, 20, 24, 29, 36, 62, 66, 69),
     'add-sculpt': (6, 13, 20, 25, 30, 41, 55, 59, 64, 67, 71),
@@ -1003,7 +1012,11 @@ for eye in ('0', '1'):
     elif history_branches:
         frames_to_compare = [frame for frame in samples if frame != 57]
     elif avatar_tray:
-        frames_to_compare = (6, 13, 18, 23, 30, 44, 48, 54, 62)
+        frames_to_compare = (6, 13, 18, 23, 30, 41, 47, 52, 58, 65)
+        images = state['workspace_images']
+        assert state['avatar_apply_holder_lost'] and state['avatar_apply_remounted']
+        assert images['36'][eye]['backing_pixels'] == 0
+        assert images['18'][eye]['tray_center_offset'] > 65 and images['41'][eye]['tray_center_offset'] < -65
     elif expression_tray:
         frames_to_compare = (6, 13, 18, 23, 26, 39, 45, 55, 90, 97, 101, 110)
         images = state['workspace_images']

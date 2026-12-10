@@ -9,6 +9,15 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The Avatar tray can recover a confirmed metadata, first-person and look-at,
+spring settings, springs and colliders, or constraints edit when either
+controller loses tracking while the session is focused. **Cancel work**
+and **Save when ready** operate on the original job. Closing its progress
+tray keeps the job available on remount. A completed or cancelled job
+returns to the original avatar part. Closing the editor before Apply
+discards its draft.
+[Avatar Apply handoff evidence](validation/spatial-avatar-apply-handoff-20261210.json)
+
 Expressions can recover the same confirmed **Apply pose** job after the tray
 closes or loses its controller while the session is focused. Either hand can
 cancel the job or queue **Save when ready**. After completion, reopening

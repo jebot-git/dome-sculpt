@@ -362,6 +362,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (material_grid_fixture() && step == 51) ||
       (projection_tray_fixture() && step == 23) ||
       (expression_tray_fixture() && step == 88) ||
+      (avatar_tray_fixture() && step == 39) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
   return step == 8 || (paint_tools_fixture() && step == 26) ||
@@ -385,6 +386,7 @@ bool workspace_right_pointer() {
       (material_grid_fixture() && frame >= 51) ||
       (projection_tray_fixture() && frame >= 23 && frame < 34) ||
       (expression_tray_fixture() && frame >= 88 && frame < 93) ||
+      (avatar_tray_fixture() && frame >= 39) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
 }
@@ -866,13 +868,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 12: return {{.887f, .22f}};           // Nodes
     case 16: return {{.50f, .945f}};           // Avatar
     case 20: return {{.623f, .733f}};          // First-person / look-at
-    case 40: return {{.864f, .820f}};          // Export avatar
-    case 46: case 47: return {{.14f, .82f}};   // Export as new
-    case 50: return key(20);                  // a
-    case 53: return key(49);                  // Review a.vrm
-    case 58: case 59: return {{.74f, .78f}};   // Publish named VRM
-    case 65: return {{.14f, .733f}};           // Save project
-    case 69: return {{.72f, .075f}};           // Return to avatar
+    case 45: return {{.864f, .820f}};          // Export from the remounted avatar
+    case 50: case 51: return {{.14f, .82f}};   // Export as new
+    case 54: return key(20);                  // a
+    case 57: return key(49);                  // Review a.vrm
+    case 61: case 62: return {{.74f, .78f}};   // Publish named VRM
+    case 68: return {{.14f, .733f}};           // Save project
+    case 73: return {{.72f, .075f}};           // Return to avatar
     default: return {};
     }
   }
@@ -1887,6 +1889,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
        material_membership_fixture() || material_grid_fixture() || uv_handoff_fixture() || uv_remount_fixture() ||
        mounted_projection_fixture() ||
        expression_tray_fixture() ||
+       avatar_tray_fixture() ||
        node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
        sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
@@ -1978,6 +1981,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if (expression_tray_fixture() && frame == 90 && tray_label_visible(.13f, .416f) &&
         tray_label_visible(.87f, .339f))
       report["expression_apply_remounted"] = true;
+    if (avatar_tray_fixture() && frame == 41 && tray_label_visible(.645f, .075f) &&
+        tray_label_visible(.865f, .820f))
+      report["avatar_apply_remounted"] = true;
     if (cut_tray_fixture()) {
       if (frame == 20 && tray_label_visible(.82f, .375f)) report["cut_tray_source_ready"] = true;
       if (frame == 30 && tray_label_visible(.82f, .620f)) report["cut_tray_preview_ready"] = true;
@@ -2116,8 +2122,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 34 || frame == 37 || frame == 43 || frame == 47 || frame == 54 ||
         frame == 59 || frame == 62 || frame == 67 || frame == 71 || frame == 74 || frame == 81
       : avatar_tray_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 37 ||
-        frame == 44 || frame == 48 || frame == 54 || frame == 62 || frame == 71
+      ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 30 || frame == 36 ||
+        frame == 41 || frame == 47 || frame == 52 || frame == 58 || frame == 65 || frame == 75
       : expression_tray_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 23 || frame == 26 || frame == 30 ||
         frame == 39 || frame == 45 || frame == 51 || frame == 55 || frame == 61 || frame == 73 ||
@@ -2184,6 +2190,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (material_grid_fixture() && (frame == 46 || frame == 53)) ||
         (projection_tray_fixture() && (frame == 18 || frame == 25)) ||
         (expression_tray_fixture() && (frame == 79 || frame == 90)) ||
+        (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
         (files_import_handoff_fixture() && (frame == 32 || frame == 47))) {
       int64_t column_sum = 0;
       size_t count = 0;
@@ -2877,6 +2884,8 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       !report.value("mounted_projection_result_ready", false);
   const bool wait_expression_apply = expression_tray_fixture() && frame == 90 &&
       !report.value("expression_apply_remounted", false);
+  const bool wait_avatar_apply = avatar_tray_fixture() && frame == 41 &&
+      !report.value("avatar_apply_remounted", false);
   const bool wait_shape_weight = shape_weight_fixture() && (
       (frame == 62 && !report.value("shape_weight_undo_ready", false)) ||
       (frame == 66 && (!report.value("shape_weight_undone", false) || !report.value("shape_weight_redo_ready", false))) ||
@@ -2926,11 +2935,11 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
-  } else if (wait_expression_apply) {
+  } else if (wait_expression_apply || wait_avatar_apply) {
     static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-    count("expression_apply_wait_frames");
+    count(wait_avatar_apply ? "avatar_apply_wait_frames" : "expression_apply_wait_frames");
     if (std::chrono::steady_clock::now() >= deadline) {
-      report["expression_apply_gate_exhausted"] = true;
+      report[wait_avatar_apply ? "avatar_apply_gate_exhausted" : "expression_apply_gate_exhausted"] = true;
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
@@ -3114,8 +3123,8 @@ FN(GetActionStateBoolean, XrSession, const XrActionStateGetInfo *p,
       return XR_SUCCESS;
     }
     if (avatar_tray_fixture() && !right(p->subactionPath) && a->name == "mirror") {
-      out->currentState = frame == 25 || frame == 29 || frame == 33;
-      out->changedSinceLastSync = out->currentState || frame == 26 || frame == 30 || frame == 34;
+      out->currentState = frame == 25 || frame == 29 || frame == 33 || workspace_mount_at(frame, false);
+      out->changedSinceLastSync = out->currentState || frame == 26 || frame == 30 || frame == 34 || frame == 40;
       return XR_SUCCESS;
     }
     const bool right_hand = right(p->subactionPath);
@@ -3357,7 +3366,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (files_tray_fixture() && (frame == 30 || frame == 35 || frame == 53 || frame == 69 || frame == 74)) ||
         (files_import_handoff_fixture() && (frame == 30 || frame == 34 || frame == 39 || frame == 51 ||
                                            frame == 65 || frame == 69 || frame == 76)) ||
-        (avatar_tray_fixture() && (frame == 47 || frame == 59)) ||
+        (avatar_tray_fixture() && (frame == 51 || frame == 62)) ||
         (creator_tray_fixture() && (frame == 26 || frame == 38)) ||
         (add_sculpt_fixture() && (frame == 26 || frame == 31 || frame == 44 || frame == 62 || frame == 66 || frame == 74)) ||
         (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||
@@ -3759,6 +3768,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["joint_pose_tray_tracking_loss"] = true;
     }
+    if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
+      p->locationFlags = 0;
+      report["avatar_apply_holder_lost"] = true;
+    }
     if ((uv_handoff_fixture() || uv_remount_fixture()) && s->action && right(s->hand) && (frame == 37 || frame == 38)) {
       p->locationFlags = 0;
       report["uv_original_controller_lost"] = true;
@@ -3791,7 +3804,7 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
           (detail_tray_fixture() && frame >= 57) || (creator_tray_fixture() && frame >= 45 && frame < 74) ||
           ((add_sculpt_fixture() || node_actions_fixture() || node_ungroup_fixture() || files_import_handoff_fixture() ||
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
-            expression_tray_fixture()) &&
+            expression_tray_fixture() || avatar_tray_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

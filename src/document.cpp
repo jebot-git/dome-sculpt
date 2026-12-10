@@ -2272,8 +2272,11 @@ void Document::cancel_spatial_menu() {
   std::lock_guard lock(model_mutex_);
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   cancel_mounted_topology_gesture_locked();
-  close_spatial_workspace_locked();
+  if (state_.workspace && state_.workspace->page == spatial_workspace::Page::Avatar && state_.workspace->avatar.busy)
+    dismiss_spatial_workspace_locked();
+  else if (!park_spatial_avatar_apply_locked()) close_spatial_workspace_locked();
   cancel_projection_placement_locked();
+  if (state_.vrm_authoring()) discard_vrm_authoring_locked();
   finish_control_locked(false);
   if (!desktop_)
     input_.cancel();
@@ -5185,6 +5188,7 @@ void Document::file_loop() {
           if (job->work) {
             finish_spatial_object_edit_locked(job->work, job->object, job->edit_authority);
             finish_spatial_expression_apply_locked(job->work, job->object, job->edit_authority);
+            finish_spatial_avatar_apply_locked(job->work, job->object, job->edit_authority);
             finish_spatial_node_actions_locked(job->work, transaction.before(), job->edit_authority);
             finish_spatial_import_locked(job->work, job->object);
             finish_spatial_sculpt_creation_locked(job->work, job->object);

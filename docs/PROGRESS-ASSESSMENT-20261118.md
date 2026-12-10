@@ -1,5 +1,9 @@
 # Dome Sculpt progress and pause assessment — 2026-11-18
 
+This assessment records the November 18 checkpoint. The current handoff
+places controller trays and spatial Nodes and History first, ahead of the
+next live headset test. [Current handoff](HANDOFF.md)
+
 The suite has a working native C++20 FLTK/OpenXR authoring baseline and a newer
 combined Release candidate. It remains in integration and production hardening;
 the full original objective is incomplete. This round closes for the user's

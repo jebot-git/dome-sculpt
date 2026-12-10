@@ -1,0 +1,112 @@
+{
+  "date": "2026-12-10",
+  "baseline": "8153716e5ec37aa4f2e7288c75a9a0bf15491d0c",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "29c6a743396053265de69243019db7dfff5b5dbb8fc130747fa6af523623943e",
+  "synthetic_runtime_sha256": "70fec8ef38adfd5d812e41f30c9c56f53118c82de514ab7fa1a9abe52fc3abc4",
+  "native_avatar_helper_sha256": "c328a0b0449e6bfdc1b7cd119139f23ce48e24c530eed89b914cdab0210a0b41",
+  "original_avatar_fixture_sha256": "60c7df82f7af07d7181ed751970cd11636d87d2354408877f338a10301c7b406",
+  "arc_a770_gpu_release": {
+    "passed": 167,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 64,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr",
+      "spatial-avatar-tray",
+      "spatial-avatar-tray-openxr",
+      "spatial-expression-tray-openxr",
+      "vrm1-expressions",
+      "vrm1-source-export",
+      "vrm1-meta-edit",
+      "vrm1-view-edit",
+      "vrm1-spring-edit",
+      "vrm1-spring-structure",
+      "vrm1-constraint-edit",
+      "vrm1-meta-openxr",
+      "vrm1-view-edit-openxr",
+      "vrm1-spring-settings-openxr",
+      "vrm1-spring-structure-openxr",
+      "vrm1-constraint-edit-openxr"
+    ],
+    "scope": "Selected spatial, projection, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and VRM 1.0 checks. The five VRM modal editors share the recovered Apply path. The interruption replays exercise the first-person editor."
+  },
+  "native_uhd_770": {
+    "avatar_and_expression_checks_passed": 85,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Close or lose controller tracking before the first-person modal returns. Remount the exact accepted worker, cancel a queued Save, and reject a held trigger on tracking recovery. Finish a retry while the progress tray is closed, restore the same Avatar part and compare the saved scene and interoperable VRM data. Closing or losing the controller during an unconfirmed draft leaves the original scene exact."
+  },
+  "scoped_host_sanitizers": {
+    "passed": 85,
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-spring-settings.cpp"
+    ],
+    "executable_sha256": "03d2eee74c7abdd6ebaf420c8a1711074aa85d3e3663f459bb4a54012128d2bc",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_avatar_apply_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            187.57217054263566,
+            -137.3120609807441
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            118.70095828948098,
+            -205.94180404147832
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "b4f6c69b1d6cc552c326cb3c297c209e49d878f129f21943857b16df86d26dc6",
+      "reopened_sha256": "b4f6c69b1d6cc552c326cb3c297c209e49d878f129f21943857b16df86d26dc6",
+      "exported_vrm_sha256": "6bc3b3219d66fab80190cec44035af3edaab592e8e809888f65a0e402a74d66e"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            187.57217054263566,
+            -137.3120609807441
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            118.70095828948098,
+            -205.94180404147832
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "b4f6c69b1d6cc552c326cb3c297c209e49d878f129f21943857b16df86d26dc6",
+      "reopened_sha256": "b4f6c69b1d6cc552c326cb3c297c209e49d878f129f21943857b16df86d26dc6",
+      "exported_vrm_sha256": "6bc3b3219d66fab80190cec44035af3edaab592e8e809888f65a0e402a74d66e"
+    },
+    "scope": "Set first-person visibility from Avatar, confirm Apply and lose the original holder. Reopen Avatar on the other hand and verify the edited VRM exports under its chosen name. Both eyes see the tray absent during tracking loss and back on the opposite hand. Save and cold Open preserve the same project bytes."
+  },
+  "physical_headset": "Pending"
+}
