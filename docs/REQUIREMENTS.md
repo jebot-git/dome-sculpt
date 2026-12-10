@@ -9,6 +9,13 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Set values** retains the transform mode, typed values and selected axis
+when the Nodes tray closes or loses its holder's grip tracking. A held
+Apply preview rolls back before the draft can remount. A fresh confirmation
+is required on the tracked controller. A changed scene or selection
+invalidates the original draft, and Escape discards it.
+[Numeric node handoff evidence](validation/spatial-node-value-handoff-20261210.json)
+
 A released texture or projection stroke can remount on either controller
 from its original tray after Close, Escape or focused grip tracking loss.
 **Cancel work** restores the prior paint and retires the dependent Save.

@@ -368,6 +368,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (paint_layer_handoff_fixture() && step == 20) ||
       (shape_nodes_fixture() && step == 39) ||
       (mounted_projection_fixture() && step == 62) ||
+      (node_values_fixture() && step == 53) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
       (add_sculpt_fixture() && step == 39) || (node_ungroup_fixture() && step == 39) ||
       (node_actions_fixture() && step == 67);
@@ -375,6 +376,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (sculpt_tools_fixture() && step == 66) ||
       (shape_nodes_fixture() && step == 45) ||
       (mounted_projection_fixture() && step == 65) ||
+      (node_values_fixture() && step == 57) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 60) ||
       (node_navigation_fixture() && (step == 29 || step == 48)) ||
       (joint_nodes_fixture() && (step == 81 || (step == 112 && !joint_pose_apply_fixture()))) ||
@@ -401,6 +403,7 @@ bool workspace_right_pointer() {
       (paint_layer_handoff_fixture() && frame >= 20) ||
       (shape_nodes_fixture() && frame >= 39 && frame < 45) ||
       (mounted_projection_fixture() && frame >= 62 && frame < 65) ||
+      (node_values_fixture() && frame >= 53 && frame < 57) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
       (add_sculpt_fixture() && frame >= 39 && frame < 53) ||
       (node_ungroup_fixture() && frame >= 39) || (node_actions_fixture() && frame >= 67);
@@ -445,13 +448,13 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 35: return number(0);                // 7
     case 38: return number(4);                // 4
     case 43: case 44: case 45: case 46:         // Hold Apply for the preview
-    case 53: case 54: return {{.74f, .928f}};   // Confirm the same values later
+    case 59: case 60: return {{.74f, .928f}};   // Confirm the remounted values
     case 47: return {{.26f, .928f}};            // Release off Apply
-    case 59: return {{.695f, .22f}};            // History
-    case 64: return {{.18f, .525f}};            // Undo the numeric placement
-    case 68: return {{.82f, .525f}};            // Redo
-    case 74: return {{.308f, .22f}};            // Functions
-    case 78: return {{.26f, .55f}};             // Save
+    case 65: return {{.695f, .22f}};            // History
+    case 68: return {{.18f, .525f}};            // Undo the numeric placement
+    case 73: return {{.82f, .525f}};            // Redo
+    case 78: return {{.308f, .22f}};            // Functions
+    case 81: return {{.26f, .55f}};             // Save
     default: return {};
     }
   }
@@ -2045,7 +2048,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 51 || frame == 54 || frame == 59 || frame == 79 || frame == 93 || frame == 106
       : node_values_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
-        frame == 45 || frame == 51 || frame == 57 || frame == 62 || frame == 67 || frame == 71 || frame == 81
+        frame == 45 || frame == 48 || frame == 51 || frame == 55 || frame == 58 ||
+        frame == 62 || frame == 66 || frame == 71 || frame == 76 || frame == 82
       : node_drag_fixture()
       ? frame == 6 || frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
         frame == 33 || frame == 39 || frame == 41 || frame == 51
@@ -2230,6 +2234,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (material_grid_fixture() && (frame == 46 || frame == 53)) ||
         (projection_tray_fixture() && (frame == 18 || frame == 25)) ||
         (mounted_projection_fixture() && (frame == 51 || frame == 64 || frame == 66)) ||
+        (node_values_fixture() && (frame == 48 || frame == 55 || frame == 58)) ||
         (expression_tray_fixture() && (frame == 79 || frame == 90)) ||
         (avatar_tray_fixture() && (frame == 18 || frame == 41)) ||
         (sculpt_tools_fixture() && (frame == 45 || frame == 55 || frame == 68)) ||
@@ -2382,7 +2387,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     if ((nodes_fixture() && (frame == 48 || frame == 55 || frame == 59)) ||
         (node_drag_fixture() && (frame == 13 || frame == 19 || frame == 22 || frame == 30 ||
                                  frame == 33 || frame == 39 || frame == 41)) ||
-        (node_values_fixture() && (frame == 41 || frame == 45 || frame == 51 || frame == 57 || frame == 67 || frame == 71)) ||
+        (node_values_fixture() && (frame == 41 || frame == 45 || frame == 48 || frame == 62 || frame == 71 || frame == 76)) ||
         (layer_opacity_fixture() && (frame == 29 || frame == 38 || frame == 46 || frame == 58 || frame == 65)) ||
         (shape_weight_fixture() && (frame == 26 || frame == 34 || frame == 39 || frame == 47 ||
                                     frame == 57 || frame == 66 || frame == 71))) {
@@ -3383,7 +3388,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (project_save_as_fixture() && (frame == 31 || frame == 43 || frame == 45 || frame == 46 ||
                                        frame == 48 || frame == 49 || frame == 55 || frame == 60)) ||
         (node_navigation_fixture() && (frame == 41 || frame == 45)) ||
-        (node_values_fixture() && (frame == 47 || frame == 54)) ||
+        (node_values_fixture() && (frame == 47 || frame == 60)) ||
         (node_selection_fixture() && (frame == 59 || frame == 68)) ||
         (sculpt_tools_fixture() && frame == 25) ||
         (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 77 || frame == 107)) ||
@@ -3828,6 +3833,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["mounted_projection_holder_lost"] = true;
     }
+    if (node_values_fixture() && s->action && right(s->hand) && frame >= 49 && frame <= 52) {
+      p->locationFlags = 0;
+      report["numeric_tray_holder_lost"] = true;
+    }
     if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
@@ -3877,6 +3886,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};
+      if (node_values_fixture() && workspace_right_pointer())
+        p->pose.position = {.20f, 1.36f, -.53f};
       if ((projection_tray_fixture() || mounted_projection_fixture()) && s->action->name == "grip_pose") {
         if (mounted_projection_fixture()) {
           if (frame >= 32 && frame <= 35) p->pose.position = {0, 1.48f, .65f};

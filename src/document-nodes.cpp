@@ -1173,7 +1173,7 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   }
   if (graph.link) return;
   if (action == SetTransformValues) {
-    open_spatial_node_values_locked(pointer);
+    open_spatial_node_values_locked();
     return;
   }
   if (action == DragTransform) {
@@ -1235,11 +1235,11 @@ bool Document::spatial_node_values_current_locked(const NodeGraph &graph) const 
       (graph.selecting ? values.selection == state_.selected_objects : values.selection.empty());
 }
 
-void Document::open_spatial_node_values_locked(size_t pointer) {
+void Document::open_spatial_node_values_locked() {
   auto &graph = state_.workspace->graph;
   NodeTransformValues draft{
     .source = spatial_workspace_source_locked(), .node = *graph.selected, .mode = graph.transform_mode,
-    .pointer = pointer, .selection = graph.selecting ? state_.selected_objects : std::vector<uint64_t>{},
+    .selection = graph.selecting ? state_.selected_objects : std::vector<uint64_t>{},
     .values = {"0", "0", "0"}, .apply_pointer = {}, .preview = {}, .error = {}
   };
   if (draft.mode == TransformMode::Scale) {
@@ -1255,7 +1255,7 @@ void Document::edit_spatial_node_values_locked(const SpatialFrame &frame, int ac
   auto &view = *state_.workspace;
   auto &graph = view.graph;
   auto &draft = *graph.values;
-  if (!spatial_node_values_current_locked(graph) || !valid_grip(frame.hands[draft.pointer])) {
+  if (!spatial_node_values_current_locked(graph)) {
     graph.values.reset();
     return;
   }
@@ -1263,7 +1263,9 @@ void Document::edit_spatial_node_values_locked(const SpatialFrame &frame, int ac
     const auto &hand = frame.hands[*apply];
     if (!valid_grip(hand) || !hand.tracked.aimValid || !ob::finite(hand.tracked.aim) ||
         !std::isfinite(hand.tracked.trigger)) {
-      graph.values.reset();
+      draft.apply_pointer.reset();
+      draft.preview.reset();
+      view.ready[*apply] = false;
     } else if (hand.tracked.trigger <= .25f) {
       draft.apply_pointer.reset();
       draft.preview.reset();

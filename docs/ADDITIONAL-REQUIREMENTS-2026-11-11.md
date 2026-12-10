@@ -311,6 +311,12 @@ same selected copy. Make one more node edit and save from Nodes.
 Use the controller Undo and Redo buttons with Tools or Functions mounted
 after reparenting a node. Return to Nodes and check that its card follows
 the restored parent.
+Open **Set values** on a node, enter two coordinates and hold **Apply**.
+Interrupt the tray holder's grip tracking and confirm the preview rolls
+back. Remount on the other hand and check the same node, numbers and
+selected axis. A returning hand with its trigger held must release before
+it can confirm. Close and remount the keypad, then apply, undo, redo, save
+and reopen the transform. Escape discards the entered values.
 Close the tray, undo or redo the same edit, then reopen Nodes on either hand.
 Verify that Undo during a held transform or closing the tray leaves the
 scene as it was before the gesture.

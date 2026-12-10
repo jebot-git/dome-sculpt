@@ -1195,7 +1195,7 @@ private:
   void spatial_node_connect_locked(spatial_workspace::NodeKey parent);
   void begin_spatial_node_drag_locked(size_t pointer);
   bool spatial_node_values_current_locked(const spatial_workspace::NodeGraph &) const;
-  void open_spatial_node_values_locked(size_t pointer);
+  void open_spatial_node_values_locked();
   void edit_spatial_node_values_locked(const SpatialFrame &, int action, size_t pointer);
   void preview_spatial_node_values_locked(size_t pointer);
   void apply_spatial_node_values_locked();

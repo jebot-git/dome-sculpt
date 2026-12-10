@@ -5409,6 +5409,27 @@ void node_values(const std::filesystem::path &directory) {
  check(graph().values && !graph().values->apply_pointer && !graph().values->preview &&
        matrix_close(displayed(id), original.world_matrix(id)) && !doc.frame().state->can_undo,
        "An off-target release restores the original placement and keeps the entered values");
+ aim(transform_value_apply_tile); trigger(1);
+ driver.tracked.valid = driver.tracked.aimValid = false;
+ driver.tracked.trigger = 1; input.send();
+ check(!doc.frame().state->workspace && matrix_close(displayed(id), original.world_matrix(id)) &&
+       doc.copy_scene().encode() == original.encode(), "Grip loss rolls back the held preview before the tray disappears");
+ trigger(0);
+ input.mount(1);
+ check(doc.frame().state->workspace->owner == 1 && graph().values && graph().values->node == NodeKey{id, false} &&
+       graph().values->values[0] == "-.1374" && graph().values->values[1] == ".023" &&
+       graph().values->component == 1 && !graph().values->apply_pointer && !graph().values->preview,
+       "The other hand reopens Set values on the same node, numbers and axis");
+ input.aim_tray(0, transform_value_apply_tile);
+ driver.tracked.valid = driver.tracked.aimValid = true; input.send();
+ driver.tracked.trigger = 0; input.send();
+ check(graph().values && !graph().values->apply_pointer && doc.copy_scene().encode() == original.encode(),
+       "A stale trigger from the recovered hand cannot confirm the remounted values");
+ input.aim_tray(0, close_tab); input.click(0);
+ check(!doc.frame().state->workspace, "Close parks the staged values without an edit");
+ input.mount(0);
+ check(graph().values && graph().values->values[0] == "-.1374" && graph().values->component == 1 &&
+       !doc.frame().state->can_undo, "Reopening after Close retains the staged values and prior History");
  click(transform_value_apply_tile);
  const auto moved = doc.copy_scene();
  check(!graph().values && moved.active().transform.position.x == -.1374f && moved.active().transform.position.y == .023f &&
@@ -5436,9 +5457,17 @@ void node_values(const std::filesystem::path &directory) {
  aim(transform_value_apply_tile); trigger(1);
  pointer.valid = false; trigger(0);
  pointer.valid = true; input.send();
- check(!graph().values && doc.copy_scene().encode() == turned.encode(),
-       "Losing controller tracking clears a held transform confirmation");
+ check(graph().values && graph().values->values[2] == "10.5" && !graph().values->apply_pointer &&
+       !graph().values->preview && doc.copy_scene().encode() == turned.encode(),
+       "Losing the pointing hand clears the held confirmation and retains the typed angle");
  check(matrix_close(displayed(id), turned.world_matrix(id)), "Tracking loss restores the accepted viewport pose");
+ doc.cancel_spatial_menu(); input.mount(0);
+ check(!graph().values, "Escape discards the numeric edit before closing the tray");
+ control(SetTransformValues); set(2, "18"); click(close_tab);
+ doc.object_visibility(locked, false); input.mount(0);
+ check(!graph().values && doc.copy_scene().active().transform.orientation.z == q.z,
+       "Reopening after a scene revision drops the staged transform");
+ check(doc.undo() && doc.copy_scene().encode() == turned.encode(), "Shelving a stale transform adds no History entry");
  control(SetTransformValues); set(2, "12");
  aim(transform_value_apply_tile); trigger(1);
  doc.object_visibility(locked, false); trigger(0);

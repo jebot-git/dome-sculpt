@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The Nodes keypad keeps the same target, transform values and selected axis
+when the tray closes or its holder loses tracking. A held Apply preview
+rolls back and a fresh press is required after remount. Escape discards the
+draft. A changed scene or selection invalidates it. All 38 numeric editing
+checks passed in ten consecutive Release runs and under scoped host
+sanitizers alongside 81 History and node-navigation checks. The Arc A770
+oneAPI Release passed all 177 selected checks, including 65
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew the retained
+keypad on either hand and saved and reopened the same affine edit byte for
+byte. Physical headset acceptance remains pending.
+[Numeric node handoff evidence](validation/spatial-node-value-handoff-20261210.json)
+
 Texture paint and Image Projection keep a released stroke in its
 originating tray across Close, Escape and focused grip loss. The other
 controller can cancel the work or save its accepted result. If it

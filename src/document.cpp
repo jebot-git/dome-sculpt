@@ -2276,6 +2276,7 @@ void Document::cancel_spatial_menu() {
   RetopoInputScope admission(*this,bool(state_.retopology)||(input_.menu_open()&&input_.menu_page()==16));
   cancel_mounted_topology_gesture_locked();
   if (state_.workspace) {
+    state_.workspace->graph.values.reset();
     if (!park_spatial_uv_work_locked()) dismiss_spatial_workspace_locked();
   } else if (!park_spatial_avatar_apply_locked()) close_spatial_workspace_locked();
   cancel_projection_placement_locked();

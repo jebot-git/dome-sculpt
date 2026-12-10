@@ -1,0 +1,105 @@
+{
+  "date": "2026-12-10",
+  "baseline": "3192809a81c3b03919c0e9adb2c0fb61b83218b4",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "adb38a0355961c332c88721dc1caa510fd3c8112c52ab3ba4a87d74ba8c760f1",
+  "synthetic_runtime_sha256": "57dc0e960aec0f10129ff5f01e73c128b601ae95c5828ab84c49bce3a3a6bcea",
+  "native_helper_sha256": "8d0a6a5c82a7277d834acf50fa4930f81ae3d868915398925ba54f223c36e755",
+  "arc_a770_gpu_release": {
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-node-values",
+      "spatial-node-values-openxr",
+      "spatial-node-drags-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-selection-drawer-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr",
+      "transaction-native-save-queue"
+    ]
+  },
+  "native_uhd_770": {
+    "numeric_node_checks": 38,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Track the named node, axis and typed coordinates across holder tracking loss and Close. Roll back the held Apply preview and reject a held trigger on return. Discard values on Escape or a changed source. Verify accepted translation, rotation, scaling, group and batch transforms, exact Undo and Redo and both Native and Editable GLB round trips."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "values": 38,
+      "history": 42,
+      "navigation": 39
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-nodes.cpp",
+      "src/document-workspace.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "57b40709de91f7193b7c656b2d3ae9ee88f5535311bbac579c43dbcceb37bb1e",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_numeric_node_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            -100.59415216212219,
+            190.3919684651392,
+            -100.59797458365529
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            -171.61446318387496,
+            121.38087402922206,
+            -171.6250143997367
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "ebd057e8b72d7d6761a9b971d27313fd214d6700075ecdc0955ab460b09aeb2c",
+      "reopened_sha256": "ebd057e8b72d7d6761a9b971d27313fd214d6700075ecdc0955ab460b09aeb2c"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 71,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            -100.59415216212219,
+            190.3919684651392,
+            -100.59797458365529
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            -171.61446318387496,
+            121.38087402922206,
+            -171.6250143997367
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "ebd057e8b72d7d6761a9b971d27313fd214d6700075ecdc0955ab460b09aeb2c",
+      "reopened_sha256": "ebd057e8b72d7d6761a9b971d27313fd214d6700075ecdc0955ab460b09aeb2c"
+    },
+    "scope": "Enter the X translation of the affine Body node. Preview and release away from Apply, then lose the holder, remount the keypad on the other hand and return to the original hand. Apply the retained coordinate, undo and redo in History, then Save and cold Open. Only one local coordinate changes in the authored scene."
+  },
+  "physical_headset": "Pending"
+}

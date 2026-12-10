@@ -111,7 +111,7 @@ struct NodeTransformValues {
   std::array<uint64_t, 4> source;
   NodeKey node;
   TransformMode mode;
-  size_t pointer, component = 0;
+  size_t component = 0;
   std::vector<uint64_t> selection;
   std::array<std::string, 3> values;
   std::optional<size_t> apply_pointer;
@@ -858,6 +858,7 @@ struct TrayLocation {
   DraftContext draft;
   uint64_t generation, active_object, content;
   std::optional<NodeKey> node;
+  std::optional<NodeTransformValues> node_values;
   std::optional<uint64_t> children_of;
   struct ObjectGraph {
     uint64_t object, active;

@@ -2238,6 +2238,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   TrayLocation location{
     .page = page, .draft = view.draft, .generation = state_.generation,
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
+    .node_values = std::nullopt,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
@@ -2255,6 +2256,11 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .avatar = std::nullopt, .expression_apply = std::nullopt, .sculpt_creation = std::nullopt,
     .node_actions = std::nullopt, .files_import = std::nullopt
   };
+  if (page == Page::Nodes && graph.values && spatial_node_values_current_locked(graph)) {
+    location.node_values = graph.values;
+    location.node_values->apply_pointer.reset();
+    location.node_values->preview.reset();
+  }
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
   const bool released_paint = view.contact_paint_pointer && spatial_contact_paint_work_locked();
@@ -2466,6 +2472,9 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.history.open_branch = location->branch;
   }
   restore_spatial_graph_location_locked(view.graph, *location);
+  if (view.page == Page::Nodes && location->node_values && view.graph.selected == location->node_values->node &&
+      location->node_values->source == spatial_workspace_source_locked())
+    view.graph.values = std::move(location->node_values);
   if (auto &tray = location->remesh; tray && location->active_object == scene_.active().id) {
     const auto source = spatial_workspace_source_locked();
     // Completing a Functions job advances the revision captured at Apply.
@@ -3475,7 +3484,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     view->object_nodes.delete_review.reset();
     view->object_nodes.press.reset();
   }
-  else if (view->graph.values) edit_spatial_node_values_locked(frame, action, pointer_owner);
+  else if (view->graph.values) {
+    if (!opening) edit_spatial_node_values_locked(frame, action, pointer_owner);
+  }
   else if (view->graph.move) spatial_node_move_locked(frame, targets[view->graph.move->pointer]);
   else if (view->graph.drag) spatial_node_drag_locked(frame);
   else if (view->graph.card_press) spatial_node_card_locked(frame);

@@ -211,6 +211,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert abs(value - (-.1374)) < 1e-8, value
         before['objects'][0]['translation'][0] = value
         assert before == after, 'The edit changes exactly one local coordinate in the affine project'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen preserves the accepted affine edit'
     elif node_navigation:
         def inspect(path):
             return json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
@@ -873,7 +882,7 @@ samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
     'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 51, 54, 59, 79, 93, 106),
-    'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
+    'node-values': (6, 13, 18, 24, 30, 41, 45, 48, 55, 58, 62, 66, 71, 76, 82),
     'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 62, 68),
     'paint-layer-handoff': (6, 11, 15, 23, 30, 36, 39, 41, 44, 48, 53),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
@@ -970,12 +979,18 @@ for eye in ('0', '1'):
         x = [images[f][eye]['panel_center_x'] for f in ('34', '36', '47', '50')]
         assert x[0] - x[1] > 100 and x[3] - x[2] > 100, (eye, x)
     elif node_values:
-        frames_to_compare = (6, 13, 18, 24, 30, 41, 45, 57, 62, 67, 81)
+        frames_to_compare = (6, 13, 18, 24, 30, 41, 45, 55, 62, 66, 71, 82)
         images = state['workspace_images']
-        assert images['41'][eye]['hash'] == images['51'][eye]['hash'], 'Off-target release restores the original view'
-        assert images['62'][eye]['hash'] == images['71'][eye]['hash'], 'Redo restores the accepted pose'
+        assert state['numeric_tray_holder_lost'] and images['51'][eye]['backing_pixels'] == 0
+        assert images['48'][eye]['tray_center_offset'] < -65 and images['55'][eye]['tray_center_offset'] > 65
+        assert images['58'][eye]['tray_center_offset'] < -65
+        assert images['41'][eye]['hash'] == images['58'][eye]['hash'], 'The handoff keeps the original keypad and values'
+        history_before, history_undone, history_redone = (
+            images[f][eye]['backing_pixels'] for f in ('66', '71', '76'))
+        assert abs(history_before - history_redone) < 64 and abs(history_redone - history_undone) > 100, (
+            'Redo restores the highlighted History state', eye)
         body = state['node_values_body']
-        original, preview, cancelled, applied, undone, redone = (body[str(frame)][eye] for frame in (41, 45, 51, 57, 67, 71))
+        original, preview, cancelled, applied, undone, redone = (body[str(frame)][eye] for frame in (41, 45, 48, 62, 71, 76))
         assert all(pose['pixels'] > 500 for pose in (original, preview, cancelled, applied, undone, redone)), (eye, body)
         assert original == cancelled == undone and applied == redone, (eye, body)
         assert preview['mask'] != original['mask'], (eye, body)
