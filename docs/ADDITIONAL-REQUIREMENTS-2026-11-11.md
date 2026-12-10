@@ -46,6 +46,10 @@ multiple fields, select a different field and check that Tools disarms the
 brush. Use **Paint field** once the selection finishes and check the new
 target in Tools. Select a named layer from Tools, use **Paint layer** to
 return, change channels, complete a stroke and use Save on the same tray.
+Add a temporary paint layer with the brush armed, undo the addition from
+History and return to Tools. Check that the restored layer is named and
+painting starts only after arming the brush again. Repeat after restoring
+an archived branch that uses the same layer ID.
 On a skinned mesh, select a joint, paint its influence in mounted Tools,
 save the result and return to the same joint card.
 On a mesh with shape keys, select one key, sculpt it with Tools mounted,

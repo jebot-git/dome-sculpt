@@ -1803,6 +1803,23 @@ void spatial_mask_tray(const std::filesystem::path &directory) {
    std::this_thread::sleep_for(std::chrono::milliseconds(10));
  check(Scene::load(project).encode() == edited && doc.undo() && doc.copy_scene().encode() == before_handoff,
        "Mounted Save and Undo follow the explicitly armed sculpt object");
+ check(view().sculpt_target == second, "Undo keeps sculpt input armed on the same layer");
+ click(layer_brush_tile);
+ click(object_node_control_tile(Page::Layers, 0));
+ click(layer_brush_tile);
+ check(view().sculpt_target == second && doc.frame().state->active_sculpt_layer != detail,
+       "The mounted brush can explicitly arm a new sculpt layer");
+ click(tab(size_t(Page::History)));
+ click(history_node(0));
+ click(tab(size_t(Page::Tools)));
+ check(!view().sculpt_target && doc.frame().state->active_sculpt_layer == detail &&
+       doc.copy_scene().encode() == before_handoff, "Undo disarms sculpt input when it restores another layer");
+ click(sculpt_with_tray_tile);
+ tool("Edit mask");
+ check(view().sculpt_target == second && doc.frame().state->sculpt_settings.mask_edit,
+       "The user can explicitly switch an armed sculpt brush to mask editing");
+ check(doc.undo() && !view().sculpt_target && !doc.frame().state->sculpt_settings.mask_edit &&
+       doc.copy_scene().encode() == before_handoff, "Undo disarms a mask brush when it restores sculpt mode");
  doc.finish_spatial();
 }
 

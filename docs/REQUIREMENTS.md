@@ -59,6 +59,10 @@ field and visible paint layer while preserving the native multi-selection.
 returns to Tools on the committed field and its active layer. Tools names
 the object, field and layer. Changing the active object or field disarms
 the previous brush.
+History disarms the mounted paint or sculpt brush when it restores a
+different layer or switches between sculpting and masking. Restoring
+across archived branches also disarms these brushes.
+[Brush target after History evidence](validation/spatial-history-brush-target-20261210.json)
 [Nodes and Materials to paint evidence](validation/spatial-node-paint-20261210.json) · [Mounted Materials round trip](validation/spatial-material-paint-return-20261210.json)
 All other production requirements remain in scope.
 

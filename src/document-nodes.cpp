@@ -2,6 +2,7 @@
 #include "dome/document.hpp"
 #include "dome/material-bindings.hpp"
 #include "dome/source-placement.hpp"
+#include "dome/texture-sets.hpp"
 #include "document-authority-transition.hpp"
 #include "document-transaction.hpp"
 #include <charconv>
@@ -620,17 +621,36 @@ void Document::finish_spatial_node_operation_locked(bool return_to_nodes) {
   view.graph.page = object_node_page(scene_, object, view.graph.children_of);
 }
 
-void Document::focus_spatial_history_result_locked(uint64_t previous) {
+void Document::focus_spatial_history_result_locked(const SculptObject &previous, bool branch_restore) {
   auto &view = state_.workspace;
   if (!view) return;
   const auto &active = scene_.active();
+  if (branch_restore || previous.id != active.id || previous.mesh_active != active.mesh_active) {
+    // Two branches can assign the same ID to different layers after their fork.
+    view->paint_target.reset();
+    view->sculpt_target.reset();
+  } else {
+    if (view->paint_target && active.mesh_active) {
+      const auto from = active_texture_set(previous);
+      const auto to = active_texture_set(active);
+      if (from.id != to.id || from.painted->active_layer() != to.painted->active_layer())
+        view->paint_target.reset();
+    }
+    if (view->sculpt_target && !active.mesh_active) {
+      const bool previous_mask = previous.volume->sculpt_settings().mask_edit;
+      const bool active_mask = active.volume->sculpt_settings().mask_edit;
+      if (previous_mask != active_mask ||
+          (!active_mask && previous.volume->active_layer() != active.volume->active_layer()))
+        view->sculpt_target.reset();
+    }
+  }
   auto &graph = view->graph;
   if (view->page == Page::History && view->draft.kind == Draft::None) {
     view->history.page = history_follow_current;
     const bool active_off_page = graph.selected == NodeKey{active.id, false} &&
         ((graph.children_of && graph.children_of != active.group) ||
          graph.page != object_node_page(scene_, active, graph.children_of));
-    if (active.id != previous || active_off_page || (graph.selected && !exists(scene_, *graph.selected)))
+    if (active.id != previous.id || active_off_page || (graph.selected && !exists(scene_, *graph.selected)))
       reveal_spatial_active_node_locked();
     return;
   }
@@ -639,9 +659,9 @@ void Document::focus_spatial_history_result_locked(uint64_t previous) {
     if (!graph.selected) return;
     const bool focused = std::ranges::find(graph.nodes, *graph.selected, &Node::key) != graph.nodes.end();
     if (exists(scene_, *graph.selected) &&
-        (*graph.selected != NodeKey{previous, false} || (!focused && active.id == previous))) return;
+        (*graph.selected != NodeKey{previous.id, false} || (!focused && active.id == previous.id))) return;
   } else {
-    if (view->object_nodes.object != previous || active.id == previous) return;
+    if (view->object_nodes.object != previous.id || active.id == previous.id) return;
     view->object_nodes = {};
   }
   view->page = Page::Nodes;

@@ -260,6 +260,49 @@ void mounted_texture_paint(const std::filesystem::path &root, bool sets) {
        redo_target.layer == undo_target.layer && doc.redo() && doc.copy_scene().encode() == painted.encode(),
        "Undo and Redo preserve exact paint-layer and texture-field contents");
  click(tab(size_t(Page::Tools)));
+ check(view().paint_target == brush, "History keeps the brush armed when the same layer remains active");
+ click(tool_slot(6));
+ check(doc.wait_asset(), "The additional paint layer finishes");
+ settled(doc);
+ const auto extra_layer = doc.frame().state->active_layer;
+ const auto with_extra_layer = doc.copy_scene().encode();
+ check(extra_layer != layer && view().paint_target == brush && with_extra_layer != painted.encode(),
+       "Adding a layer directly in Tools keeps the brush armed");
+ click(tab(size_t(Page::History)));
+ click(history_node(0));
+ click(tab(size_t(Page::Tools)));
+ mesh(); press(); driver.send();
+ check(!view().paint_target && !doc.frame().state->native_pending && doc.copy_scene().encode() == painted.encode(),
+       "Undo disarms the brush before an off-tray press can paint the older layer");
+ click(paint_with_tray_tile);
+ click(tab(size_t(Page::History)));
+ click(history_node(2));
+ check(!view().paint_target && doc.copy_scene().encode() == with_extra_layer,
+       "Redo also disarms the brush when it restores a different layer");
+ click(history_node(0));
+ click(tab(size_t(Page::Tools)));
+ if (!sets) {
+   click(paint_with_tray_tile);
+   click(tool_slot(6));
+   settled(doc);
+   check(view().paint_target == brush && doc.frame().state->active_layer == extra_layer,
+         "A new branch can reuse the same paint layer ID");
+   mesh(); press(.65f); driver.send();
+   settled(doc);
+   const auto divergent = doc.copy_scene().encode();
+   check(divergent != with_extra_layer, "The reused paint layer has distinct content on its new branch");
+   click(tab(size_t(Page::History)));
+   click(history_branches_tab);
+   click(history_branch_tile(0));
+   check(!view().paint_target && doc.frame().state->active_layer == extra_layer &&
+         doc.copy_scene().encode() == with_extra_layer,
+         "Restoring the archived branch disarms a brush on a reused layer ID");
+   click(tab(size_t(Page::Tools)));
+   click(paint_with_tray_tile);
+   check(doc.undo() && !view().paint_target && doc.copy_scene().encode() == divergent,
+         "Undo across a branch restore disarms the brush with the same numeric layer ID");
+ }
+ click(paint_with_tray_tile);
  click(paint_with_tray_tile);
  check(!view().paint_target && view().page == Page::Tools, "Turning Paint with tray off keeps Tools open");
  doc.finish_spatial();

@@ -1110,6 +1110,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 69: return {{.35f, .075f}};   // Open Materials directly from Tools
     case 72: return {{.125f, .075f}};  // Return with Paint field
     case 83: return {{.82f, .926f}};   // Save the released stroke
+    case 87: return {{.18f, .621f}};   // Add a temporary layer with the brush armed
+    case 90: return {{.694f, .22f}};   // History
+    case 93: return {{.18f, .525f}};   // Undo the temporary layer
+    case 96: return {{.115f, .22f}};   // Tools on the restored layer
     default: return {};
     }
   }
@@ -1870,7 +1874,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       : paint_tools_fixture()
       ? frame == 6 || frame == 9 || frame == 13 || frame == 18 || frame == 29 || frame == 30 || frame == 32 || frame == 34 ||
         frame == 37 || frame == 40 || frame == 48 || frame == 51 || frame == 53 || frame == 57 ||
-        frame == 61 || frame == 64 || frame == 68 || frame == 71 || frame == 73 || frame == 76 || frame == 86
+        frame == 61 || frame == 64 || frame == 68 || frame == 71 || frame == 73 || frame == 76 ||
+        frame == 86 || frame == 89 || frame == 97
       : nodes_fixture()
       ? frame == 6 || frame == 13 || frame == 20 || frame == 31 || frame == 34 || frame == 38 ||
         frame == 41 || frame == 45 || frame == 48 || frame == 55 || frame == 59 || frame == 65 || frame == 75
@@ -1896,7 +1901,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       image["history_target_pixels"] = foreground;
     }
     if (paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 || frame == 57 ||
-                                 frame == 61 || frame == 71 || frame == 73)) {
+                                 frame == 61 || frame == 71 || frame == 73 || frame == 89 || frame == 97)) {
       // Sample the accent fill away from labels and the pointing ray.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
@@ -1912,7 +1917,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
           }
         return accent > 60;
       };
-      if (frame == 9 || frame == 13 || frame == 73) {
+      if (frame == 9 || frame == 13 || frame == 73 || frame == 89 || frame == 97) {
         image["paint_with_tray_accent"] = accent_fill(.18f, .902f);
       } else if (frame == 71) {
         image["material_card_accent"] = accent_fill(.18f, .465f);
@@ -2327,6 +2332,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(!resolution_mode().empty())focus_at=resolution_mode()=="focus"?20:90;
   if(!corner_uv_mode().empty()){focus_frame=frame;focus_at=corner_uv_mode()=="focus"?24:90;}
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
+  if (paint_tools_fixture()) focus_at = 99;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;

@@ -129,8 +129,9 @@ captures the trigger until release. Crossing the panel, losing tracking or
 closing the tray cancels an unaccepted stroke. Release past the panel to
 record one edit and save it from Tools. Use the controller buttons or
 History to undo or redo.
-The brush stays armed when History returns to the same sculpt object.
-Changing the active object or reopening the tray disarms sculpt input.
+Undo and Redo keep the brush armed while the same sculpt layer or mask
+stays active. Changing the object, restoring a different layer, switching
+between sculpt and mask through History, or reopening the tray disarms it.
 Choose an eligible sculpt card in **Nodes**, then choose **Sculpt** to
 open Tools with that object and its active layer armed. Other selected
 objects remain selected. Tools names the sculpt object and layer, or
@@ -162,6 +163,11 @@ active field. Choose a field, wait for the selection to finish, then choose
 the paint target. Both hands release before the next stroke. Changing the
 active object or field disarms the previous brush. Returning to a previous
 field still requires arming the brush.
+Undo and Redo also disarm the brush if they restore a different paint layer
+within that field. Restoring an archived branch disarms both paint and
+sculpt brushes, as does undoing or redoing that restore. Separate branches
+can reuse the same layer ID.
+[Brush target after History evidence](validation/spatial-history-brush-target-20261210.json)
 The oneAPI Release run passed 61 checks on Arc A770, including 30
 hardware-rendered synthetic OpenXR cases. Eight additional projection and
 texture-set checks passed on UHD 770. The Materials round trip and paint

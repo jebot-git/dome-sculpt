@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-10",
+  "baseline": "835d9839b41c89f4f56a1fc50f3e5a9497cf18e9",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "fa4db2e8072e4c87af13de886f113c5971c0d0ea173c977852ca31afa1cbe618",
+  "synthetic_runtime_sha256": "9e3f60c891d5ab6992883381d7c454093c9f3d295c2dfc031aedaf243aaca4d2",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "texture-paint-mounted-controller_checks_passed": 105,
+    "spatial-mask-tray_checks_passed": 23,
+    "coverage": "Undo and Redo preserve the mounted brush when its layer or mask stays active. The brush disarms on a history change to another paint or sculpt layer or from mask editing to sculpting. A branch restore and Undo across the restore disarm the brush even when divergent layers have the same ID. An off-tray press on the restored layer cannot start paint before arming."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "texture-paint-mounted-controller_checks_passed": 105,
+    "spatial-mask-tray_checks_passed": 23,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp", "tests/projection-controller.cpp"],
+    "paint_executable_sha256": "3d7fb7c2b82ce17fc4384da073aef88a7675275c5b29dd8b459ac1e641acd44b",
+    "sculpt_executable_sha256": "5dbe3038843ffa7d4ff40771c83340c2a4aed8308a146dc79a4c37e297bf65f1",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The sculpt replay matched four allocations totaling 72672 bytes."
+  },
+  "openxr": {
+    "test": "spatial-paint-tools-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 102,
+      "stereo_submissions": 87,
+      "balanced_image_cycles": 174
+    },
+    "arc_a770": {
+      "frames": 102,
+      "stereo_submissions": 87,
+      "balanced_image_cycles": 174
+    },
+    "coverage": "The mounted brush stays armed for an intentional Add paint layer. Undo from History restores the earlier layer and both eye images show the brush disarmed with the Tools tray still visible. The final project equals the earlier accepted paint archive byte for byte.",
+    "saved_sha256": "24d290674b5d722ae3d8f2901a6e1bd038e92f2dbfe5fa90b7ffa075dac420ab",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "fixture_timing": "The synthetic focus-loss event follows the Undo and Tools capture. Losing focus earlier would close the tray before the test could measure the armed state.",
+    "baseline_countercheck": "The previous application saved the same archive with the paired fixture, but both eyes still showed the brush armed when Tools reopened on the earlier layer."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}
