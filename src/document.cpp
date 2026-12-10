@@ -2277,6 +2277,7 @@ void Document::cancel_spatial_menu() {
   cancel_mounted_topology_gesture_locked();
   if (state_.workspace) {
     state_.workspace->graph.values.reset();
+    cancel_spatial_node_link_locked();
     if (!park_spatial_uv_work_locked()) dismiss_spatial_workspace_locked();
   } else if (!park_spatial_avatar_apply_locked()) close_spatial_workspace_locked();
   cancel_projection_placement_locked();

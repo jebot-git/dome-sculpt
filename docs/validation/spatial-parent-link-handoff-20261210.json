@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-10",
+  "baseline": "a0323448c537b7148d172568bb9513845d89cab8",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "3a22092c7fa3747e3a0cf1e32fc5545720de9b65d152cb6a36851028f29dafb0",
+  "synthetic_runtime_sha256": "18a851d332cb1e59f4a3cdfe8d9b43b38a5dbdecc4392ffadc9847bd0520b21d",
+  "native_helper_sha256": "5c7a6e44a58296c55eca567ba4a899d8e08ec81a72e07dd61644c1c2e1c981a7",
+  "arc_a770_gpu_release": {
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-tray-location",
+      "spatial-node-navigation",
+      "spatial-node-navigation-openxr",
+      "spatial-node-batch-actions",
+      "spatial-node-batch-actions-openxr",
+      "spatial-node-values-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-project-tray-openxr"
+    ]
+  },
+  "native_uhd_770": {
+    "navigation_checks": 44,
+    "batch_checks": 21,
+    "consecutive_passing_repetitions_each": 10,
+    "scope": "Track the original single node or batch and destination page across grip loss or Close. Clear a held target, reject a returning trigger, and cancel with Escape back to the original branch. Changing selected membership while closed retires the old choice. Verify exact Undo and Redo and preserve world placement and paint for both paths."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "navigation": 44,
+      "batch": 21,
+      "tray": 26
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-nodes.cpp",
+      "src/document-workspace.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "104447703fe410af189fc78690f2906a78ac206ab17d8e93f5cc5b50276120ae",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_parent_link_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 97,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_centers": [
+            702.8624805960882,
+            387.94808920581323,
+            387.988795352846,
+            698.6644516857283
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_centers": [
+            633.9865860277584,
+            319.4619237766699,
+            319.48767663878255,
+            630.0504074728174
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac",
+      "reopened_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 97,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_centers": [
+            702.8624805960882,
+            387.94808920581323,
+            387.988795352846,
+            698.6644516857283
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_centers": [
+            633.9865860277584,
+            319.4619237766699,
+            319.48767663878255,
+            630.0504074728174
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac",
+      "reopened_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac"
+    },
+    "scope": "Browse to the later destination page, lose the tray holder and remount on the other hand. Release a candidate off target, then confirm Delivery group on a fresh press. Undo and redo from Functions, follow the restored group in Nodes, and save and reopen the same project with its world placement and paint."
+  },
+  "physical_headset": "Pending"
+}

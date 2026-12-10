@@ -311,6 +311,12 @@ same selected copy. Make one more node edit and save from Nodes.
 Use the controller Undo and Redo buttons with Tools or Functions mounted
 after reparenting a node. Return to Nodes and check that its card follows
 the restored parent.
+Open **Connect parent** on a node or selected batch and browse to another
+page of destination groups. Hold a destination card, then interrupt the
+tray holder's grip tracking. Remount on the other hand and verify the
+same source and destination page. Confirm with a fresh press and release.
+Check the world placement and Undo/Redo before saving. Repeat with
+**Close**, then use Escape to return to the original branch.
 Open **Set values** on a node, enter two coordinates and hold **Apply**.
 Interrupt the tray holder's grip tracking and confirm the preview rolls
 back. Remount on the other hand and check the same node, numbers and

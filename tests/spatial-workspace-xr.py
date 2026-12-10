@@ -237,6 +237,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
             assert abs((u * old_parent['scale'] + s) - (v * new_parent['scale'] + t)) < 1e-6
         assert abs(b['scale'] * new_parent['scale'] - a['scale'] * old_parent['scale']) < 1e-6
         assert after['groups'] == before['groups'] and after['objects'][1:] == before['objects'][1:]
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR reopen preserves the accepted hierarchy'
     elif node_drags:
         inspect = lambda p: json.loads(subprocess.check_output([str(helper), '--inspect', str(p)], env=env))
         original_scene = config / 'before.dsculpt'
@@ -881,7 +890,7 @@ assert 0 < counters['tracked_head'] <= counters['focused_frames'] <= physical_fr
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
-    'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 51, 54, 59, 79, 93, 106),
+    'node-navigation': (6, 13, 18, 20, 24, 31, 34, 39, 44, 47, 50, 51, 54, 59, 79, 93, 106),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 48, 55, 58, 62, 66, 71, 76, 82),
     'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 62, 68),
     'paint-layer-handoff': (6, 11, 15, 23, 30, 36, 39, 41, 44, 48, 53),
@@ -968,7 +977,7 @@ for eye in ('0', '1'):
         assert revealed > 18 and returned > 18 and away < 4, (
             'Selection and Show active must reveal the restored editing row after paging', eye, revealed, away, returned)
     elif node_navigation:
-        frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 51, 59)
+        frames_to_compare = (6, 13, 18, 20, 24, 39, 47, 51, 59)
         images = state['workspace_images']
         assert not images['51'][eye]['body_card_accent'] and images['54'][eye]['body_card_accent'], (
             'Show active must put the card focus back on Body')
@@ -976,7 +985,10 @@ for eye in ('0', '1'):
             'Returning from Functions after Undo or Redo must reveal Body inside its restored group')
         assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
         assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
-        x = [images[f][eye]['panel_center_x'] for f in ('34', '36', '47', '50')]
+        assert state['parent_tray_holder_lost'] and images['36'][eye]['backing_pixels'] == 0
+        assert abs(images['39'][eye]['backing_pixels'] - images['44'][eye]['backing_pixels']) < 80, (
+            'Releasing away keeps the destination picker open', eye)
+        x = [images[f][eye]['panel_center_x'] for f in ('34', '39', '47', '50')]
         assert x[0] - x[1] > 100 and x[3] - x[2] > 100, (eye, x)
     elif node_values:
         frames_to_compare = (6, 13, 18, 24, 30, 41, 45, 55, 62, 66, 71, 82)

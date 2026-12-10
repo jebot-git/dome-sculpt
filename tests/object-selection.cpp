@@ -5632,6 +5632,30 @@ void node_navigation(const std::filesystem::path &directory) {
  pointer.valid = true; input.send();
  check(graph().link && !graph().card_press && doc.copy_scene().encode() == original.encode(),
        "A tracking interruption cannot publish the pending parent connection");
+ const auto destination_page = graph().page;
+ aim(node_tile(graph(), card(remote))); trigger(1);
+ auto &holder = input.f.hands[0].tracked;
+ holder.valid = holder.aimValid = false;
+ holder.trigger = 1; input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == original.encode(),
+       "Losing the tray while pointing to a parent cancels the held destination");
+ trigger(0); input.mount(1);
+ check(doc.frame().state->workspace->owner == 1 && graph().link && graph().link->node == body &&
+       graph().page == destination_page && !graph().card_press && card(remote).parent_candidate,
+       "The other controller reopens the same parent destination page without a pending press");
+ input.aim_tray(0, node_tile(graph(), card(remote)));
+ holder.valid = holder.aimValid = true; input.send();
+ holder.trigger = 0; input.send();
+ check(graph().link && !graph().card_press && doc.copy_scene().encode() == original.encode(),
+       "A stale trigger from the recovered hand cannot make a parent connection");
+ input.aim_tray(0, close_tab); input.click(0);
+ input.mount(0);
+ check(graph().link && graph().page == destination_page && graph().selected == body &&
+       !doc.frame().state->can_undo, "Close also preserves the unconfirmed parent choice on remount");
+ doc.cancel_spatial_menu(); input.mount(0);
+ check(!graph().link && graph().children_of == parent.id && graph().page == 0 && graph().selected == body,
+       "Escape returns to the original branch and discards parent picking");
+ click(graph_control(Parent)); click(graph_control(PageForward));
  aim(node_tile(graph(), card(remote))); trigger(1);
  doc.object_visibility(original.objects()[2].id, false);
  trigger(0);
@@ -5820,7 +5844,7 @@ void tray_location() {
  input.point(1, {float(p[0]), float(p[1]), float(p[2])}, true);
  input.send(); input.send();
  check(!doc.frame().state->workspace && !doc.frame().state->stroking && !doc.frame().state->native_pending &&
-       doc.copy_scene().encode() == original.encode(), "Closing while held cancels the link and captures the trigger");
+       doc.copy_scene().encode() == original.encode(), "Closing while held cancels the destination press and captures the trigger");
  auto &pointer = input.f.hands[1].tracked;
  pointer.trigger = 0;
  pointer.grip.position.z -= .02f;
@@ -7142,6 +7166,13 @@ void spatial_node_selection(const std::filesystem::path &directory) {
  aim(tile_for({left, true})); release();
  check(!graph().card_press && graph().link && doc.copy_scene().encode() == scaled.encode(),
        "An off-target release keeps the exact batch selection and placement");
+ const auto members = doc.frame().state->selected_objects;
+ const auto destination_page = graph().page;
+ click(close_tab); input.mount(1);
+ check(graph().link && graph().link->selection == members && graph().page == destination_page &&
+       selected({first, second}) && doc.copy_scene().encode() == scaled.encode(),
+       "The other controller reopens parent picking for the exact selected batch");
+ input.mount(0);
  click(tile_for({destination, true}));
  const auto reparented = doc.copy_scene();
  check(reparented.object(first).group == destination && reparented.object(second).group == destination &&
@@ -7181,9 +7212,11 @@ void spatial_node_selection(const std::filesystem::path &directory) {
        "One out-of-range placement rejects the entire batch before history publication");
  action(Parent);
  check(graph().link.has_value(), "The valid selection can still open parent targets after a rejected step");
+ click(close_tab);
  doc.select_objects(std::span<const uint64_t>(&first, 1));
+ input.mount(0);
  check(!graph().link && selected({first}),
-       "Changing the shared selection cancels a stale batch parent choice");
+       "Changing the shared selection while closed invalidates the batch parent choice");
  doc.finish_spatial();
 }
 

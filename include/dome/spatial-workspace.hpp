@@ -98,8 +98,15 @@ struct NodeTransformDrag {
 
 struct NodeLink {
   std::array<uint64_t, 4> source;
+  NodeKey node;
+  std::vector<uint64_t> selection;
   size_t page;
   std::optional<uint64_t> children_of;
+};
+
+struct NodeLinkLocation {
+  NodeLink link;
+  size_t destination_page;
 };
 
 struct NodePlacementPreview {
@@ -859,6 +866,7 @@ struct TrayLocation {
   uint64_t generation, active_object, content;
   std::optional<NodeKey> node;
   std::optional<NodeTransformValues> node_values;
+  std::optional<NodeLinkLocation> node_link;
   std::optional<uint64_t> children_of;
   struct ObjectGraph {
     uint64_t object, active;

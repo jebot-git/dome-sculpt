@@ -5478,6 +5478,13 @@ A parent choice in Nodes takes effect on trigger release over the same
 eligible destination card. Releasing away or losing the pointing controller
 preserves the graph and its history. Changing edit authority cancels the link
 request. This confirmation covers both individual nodes and selected batches.
+Closing the tray or losing its holder's grip tracking preserves the
+authenticated source and browsed destination page. A held destination is
+cleared on remount and requires a fresh confirmation. Changing the scene or
+batch selection invalidates the parked link. Escape returns to the
+original graph view.
+[Parent-link handoff evidence](validation/spatial-parent-link-handoff-20261210.json)
+
 The mounted filename keyboard updates both eyes on repeated keypresses with
 stationary aim.
 [Parent confirmation and stationary keyboard evidence](validation/spatial-parent-release-20261209.json)

@@ -394,7 +394,7 @@ void Document::update_spatial_nodes_locked() {
     graph.card_press.reset();
   if (graph.editor_press && (graph.editor_press->source != source || graph.selected != graph.editor_press->key))
     graph.editor_press.reset();
-  if ((graph.move && graph.move->source != source) || (graph.link && graph.link->source != source)) {
+  if ((graph.move && graph.move->source != source) || (graph.link && !spatial_node_link_current_locked(graph))) {
     graph.move.reset();
     cancel_spatial_node_link_locked();
     graph.notice = "Scene changed. Start the edit again.";
@@ -1164,7 +1164,8 @@ void Document::spatial_node_action_locked(int action, size_t pointer, const Pane
   if (action == Parent) {
     if (graph.link) cancel_spatial_node_link_locked();
     else {
-      graph.link = NodeLink{spatial_workspace_source_locked(), graph.page, graph.children_of};
+      graph.link = NodeLink{spatial_workspace_source_locked(), *graph.selected,
+          graph.selecting ? state_.selected_objects : std::vector<uint64_t>{}, graph.page, graph.children_of};
       graph.children_of.reset();
       const auto parent = graph.selecting ? scene_.active().group : parent_of(scene_, *graph.selected);
       graph.page = node_page(scene_, {parent, true});
@@ -1373,10 +1374,16 @@ void Document::apply_spatial_node_values_locked() {
   }
 }
 
+bool Document::spatial_node_link_current_locked(const NodeGraph &graph) const {
+  const auto &link = *graph.link;
+  return link.source == spatial_workspace_source_locked() && graph.selected == link.node &&
+      (graph.selecting ? link.selection == state_.selected_objects : link.selection.empty());
+}
+
 void Document::spatial_node_connect_locked(NodeKey parent) {
   auto &graph = state_.workspace->graph;
   const auto key = *graph.selected;
-  if (!graph.editable || graph.link->source != spatial_workspace_source_locked()) {
+  if (!graph.editable || !spatial_node_link_current_locked(graph)) {
     cancel_spatial_node_link_locked();
     graph.notice = "Scene or edit authority changed.";
     return;

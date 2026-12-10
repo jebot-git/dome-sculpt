@@ -2238,7 +2238,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   TrayLocation location{
     .page = page, .draft = view.draft, .generation = state_.generation,
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
-    .node_values = std::nullopt,
+    .node_values = std::nullopt, .node_link = std::nullopt,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
                      nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
@@ -2261,6 +2261,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     location.node_values->apply_pointer.reset();
     location.node_values->preview.reset();
   }
+  if (page == Page::Nodes && graph.link && spatial_node_link_current_locked(graph))
+    location.node_link = NodeLinkLocation{*graph.link, graph.page};
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
   const bool released_paint = view.contact_paint_pointer && spatial_contact_paint_work_locked();
@@ -2475,6 +2477,13 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
   if (view.page == Page::Nodes && location->node_values && view.graph.selected == location->node_values->node &&
       location->node_values->source == spatial_workspace_source_locked())
     view.graph.values = std::move(location->node_values);
+  if (view.page == Page::Nodes && location->node_link) {
+    view.graph.link = std::move(location->node_link->link);
+    if (spatial_node_link_current_locked(view.graph)) {
+      view.graph.page = location->node_link->destination_page;
+      view.graph.children_of.reset();
+    } else view.graph.link.reset();
+  }
   if (auto &tray = location->remesh; tray && location->active_object == scene_.active().id) {
     const auto source = spatial_workspace_source_locked();
     // Completing a Functions job advances the revision captured at Apply.

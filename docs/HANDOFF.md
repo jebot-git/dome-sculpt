@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Connect parent** retains the original node or selected batch and the
+destination page when Nodes closes or its holder loses tracking. Remounting
+requires a fresh destination press and release. A changed scene or batch
+selection invalidates the choice, and Escape returns to the original branch.
+The 44 navigation and 21 batch checks passed ten consecutive Release runs.
+Both fixtures and 26 tray-location checks passed under scoped host
+sanitizers. The Arc A770 oneAPI Release passed all 177 selected checks,
+including 65 hardware-rendered synthetic OpenXR cases. Both Intel GPUs
+showed the remounted parent picker in stereo and reopened the same
+reparented project byte for byte. Physical headset acceptance remains
+pending.
+[Parent-link handoff evidence](validation/spatial-parent-link-handoff-20261210.json)
+
 The Nodes keypad keeps the same target, transform values and selected axis
 when the tray closes or its holder loses tracking. A held Apply preview
 rolls back and a fresh press is required after remount. Escape discards the

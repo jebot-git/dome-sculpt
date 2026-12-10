@@ -1193,6 +1193,7 @@ private:
   void spatial_node_move_locked(const SpatialFrame &, const std::optional<PanelRayHit> &);
   void spatial_node_card_locked(const SpatialFrame &);
   void spatial_node_connect_locked(spatial_workspace::NodeKey parent);
+  bool spatial_node_link_current_locked(const spatial_workspace::NodeGraph &) const;
   void begin_spatial_node_drag_locked(size_t pointer);
   bool spatial_node_values_current_locked(const spatial_workspace::NodeGraph &) const;
   void open_spatial_node_values_locked();
