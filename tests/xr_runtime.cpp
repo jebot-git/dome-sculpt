@@ -600,6 +600,7 @@ std::optional<std::array<float, 2>> workspace_target() {
   if (history_selection_fixture()) {
     switch (frame) {
     case 12: case 53: case 72: return {{.887f, .22f}}; // Nodes
+    case 93: case 103: return {{.503f, .22f}};        // Selection, then Show active
     case 16: return {{.18f, .145f}};                  // Select objects
     case 19: case 20: return {{.155f, .584f}};         // Add panel B
     case 24: case 75: return {{.82f, .145f}};          // Manage selected
@@ -614,6 +615,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 78: return {{.26f, .55f}};                    // Lock the restored selection
     case 85: return {{.694f, .22f}};                   // History
     case 88: case 89: return {{.135f, .075f}};         // Save the current document from History
+    case 99: return {{.155f, .93f}};                  // Page away from the restored row
     default: return {};
     }
   }
@@ -1769,7 +1771,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 57 || frame == 60 || frame == 65
       : history_selection_fixture()
       ? frame == 6 || frame == 13 || frame == 22 || frame == 25 || frame == 48 ||
-        frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86
+        frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86 || frame == 96 || frame == 101 || frame == 106
       : selection_drawer_fixture()
       ? frame == 6 || frame == 11 || frame == 13 || frame == 18 || frame == 22 || frame == 25 ||
         frame == 29 || frame == 32 || frame == 34 || frame == 38 || frame == 40 || frame == 44 ||
@@ -1934,6 +1936,20 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         }
       image[captures_live_selection ? "history_selection_pixels" : "history_target_pixels"] = foreground;
     }
+    if (history_selection_fixture() && (frame == 96 || frame == 101 || frame == 106)) {
+      // The restored active copy is the last row of the second hierarchy page.
+      const auto perspective = .69f * std::tan(.6f);
+      const float eye = s->eye ? -.032f : .032f;
+      const auto x = [&](float u) { return int(s->width * .5f * (1 + (.15f + eye + (u - .5f) * .402f) / perspective)); };
+      const auto y = [&](float v) { return int(s->height * .5f * (1 + (-.08f + (.5f - v) * .402f) / perspective)); };
+      unsigned marker = 0;
+      for (int row = y(.862f); row < y(.827f); ++row)
+        for (int col = x(.036f); col < x(.044f); ++col) {
+          const auto at = (size_t(row) * s->width + col) * 4;
+          if (displayed(bytes[at]) > 200 && displayed(bytes[at + 1]) > 200 && displayed(bytes[at + 2]) > 200) ++marker;
+        }
+      image["active_selection_marker_pixels"] = marker;
+    }
     const bool captured_shape_arm = shape_nodes_fixture() && (frame == 92 || frame == 97);
     const bool captured_paint_arm = paint_tools_fixture() && (frame == 9 || frame == 13 || frame == 53 ||
         frame == 57 || frame == 61 || frame == 71 || frame == 73 || frame == 89 || frame == 97);
@@ -2053,7 +2069,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (retopo_tools_fixture() && (frame == 38 || frame == 50)) ||
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 23 || frame == 40 || frame == 43)) ||
-        (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80)) ||
+        (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80 ||
+                                         frame == 96 || frame == 101 || frame == 106)) ||
         (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (layer_nodes_fixture() && (frame == 29 || frame == 51)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 29 || frame == 32 || frame == 38 ||
@@ -2373,7 +2390,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if(selection_fixture()||workspace_fixture()||pbr_preview_fixture())focus_at=90;
   if (paint_tools_fixture()) focus_at = 99;
   if (shape_nodes_fixture()) focus_at = 125;
-  if (node_navigation_fixture()) focus_at = 109;
+  if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
   if (project_tray_fixture()) focus_at = 207;
   if (layer_nodes_fixture()) focus_at = 117;
   if (expression_tray_fixture()) focus_at = 200;

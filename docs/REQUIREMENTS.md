@@ -47,6 +47,10 @@ Selection reveals the focused graph node on its hierarchy page, expands
 its ancestors, and marks the row while preserving native selection and
 edit authority.
 [Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
+Selection opens on the active row from History and follows the restored row
+when controller Undo or Redo runs with Selection mounted. **Show active**
+reopens the row's ancestors and page after browsing elsewhere.
+[History to Selection evidence](validation/spatial-history-selection-reveal-20261210.json)
 Mounted Nodes marks the active editing object separately from the inspected
 card. **Make active** accepts on release and keeps the graph page, branch,
 and other native selection members.

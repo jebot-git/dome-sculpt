@@ -71,6 +71,9 @@ Inspect the active and saved History states, then undo and redo. Use
 **Show current** after paging away and **Save current** while browsing
 an alternate branch. Compare the previewed selection count with the scene
 after a jump across a batch edit and after restoring an empty selection.
+Open Selection directly from History and check that it reveals the editing
+row without changing membership. Page away and use **Show active** to return.
+Undo and Redo with Selection mounted and check the restored row on each jump.
 Point at a paint state to check the destination
 object, field and layer before restoring it. Compare the key names on both
 sides of a shape-key duplication. Check that the joint named for a pose or

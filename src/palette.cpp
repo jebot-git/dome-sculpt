@@ -341,8 +341,10 @@ void SpatialPalette::raster(const EditorState &s) {
     if (remesh_switch) tile(remesh_entry_tile, "Remesh", hovered(remesh_entry_hit), !view.remesh.available);
     tile(close_tab, "Close", hovered(close_hit));
     if (view.page != Page::Expressions) {
+      const bool show_active = (view.page == Page::Nodes && view.graph.can_show_active) ||
+          (view.page == Page::Selection && view.selection_tray.can_show_active);
       for (size_t i = 0; i < tabs.size(); ++i)
-        tile(tab(i), view.page == Page::Nodes && i == size_t(Page::Nodes) && view.graph.can_show_active
+        tile(tab(i), show_active && i == size_t(view.page)
              ? "Show active" : tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
              (view.page == Page::Projection && i == size_t(Page::Tools)) ||
              (view.page == Page::TextureSets && i == size_t(view.texture_sets.return_to_materials ? Page::Nodes : Page::Tools)) ||
@@ -973,11 +975,12 @@ void SpatialPalette::raster(const EditorState &s) {
         if (row.group)
           tile(selection_disclosure_tile(i), row.expanded ? "-" : "+", pointed(selection_first_disclosure + int(i)));
         const auto box = selection_row_tile(i, row.group);
-        tile(box, "", row.selected || pointed(selection_first_row + int(i)));
+        const bool highlighted = row.selected || pointed(selection_first_row + int(i));
+        tile(box, "", highlighted);
         const bool revealed = tray.revealed_node && tray.revealed_node->key == NodeKey{row.id, row.group};
         if (revealed)
           rect(int((box.x + .006f) * width_), int((box.y + .006f) * height_), 5*unit_,
-               int((box.height - .012f) * height_), accent);
+               int((box.height - .012f) * height_), highlighted ? fg : accent);
         const int baseline = int((box.y + box.height * .5f) * height_) + pixels_ / 3;
         const int left = int(.17f * width_) + int(std::min(row.depth, 12u)) * 18 * unit_;
         const int room = int(.72f * width_) - left;
@@ -989,7 +992,7 @@ void SpatialPalette::raster(const EditorState &s) {
         else if (!row.visible) status = "Hidden";
         else if (row.locked) status = "Locked";
         else if (row.id == tray.isolated) status = "Isolated";
-        else if (row.active) status = "Active";
+        else if (row.id == s.active_object) status = "Active";
         if (revealed && status.empty()) status = "Node focus";
         text(int(.84f * width_), baseline, status, fg, int(.228f * width_));
       }
@@ -2207,7 +2210,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += ":selection-tray:" + std::to_string(tray.page) + ":" + std::to_string(tray.pages) + ":" +
           std::to_string(tray.multi) + std::to_string(tray.can_select_visible) + std::to_string(tray.can_clear) + ":" +
           std::to_string(tray.isolated) + ":" + std::to_string(tray.can_toggle_isolation) + ":" +
-          std::to_string(tray.press ? tray.press->hit.value_or(-1) : -1);
+          std::to_string(tray.can_show_active) + ":" + std::to_string(tray.press ? tray.press->hit.value_or(-1) : -1);
       if (tray.revealed_node)
         signature += ":revealed:" + std::to_string(tray.revealed_node->key.id) + ":" +
             std::to_string(tray.revealed_node->key.group);

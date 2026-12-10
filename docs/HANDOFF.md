@@ -87,6 +87,12 @@ the active mesh, and edit permissions stay as they were. Returning to Nodes
 without picking a different row keeps the graph's inspection target. When
 Nodes is in multi-object selection mode, Selection reveals the active member.
 [Nodes to Selection evidence](validation/spatial-node-selection-return-20261210.json)
+From History, **Selection** reveals the current editing row, including when
+an archived state restores an empty selection. Controller Undo and Redo with
+Selection mounted reveal the restored row. **Show active** returns to that
+row after paging away or collapsing its group. The marker stays visible on
+both selected and unselected rows.
+[History to Selection evidence](validation/spatial-history-selection-reveal-20261210.json)
 
 Both hands can point. The workspace captures their scene input until
 they release, and closes on focus, owner tracking or reference-space loss.

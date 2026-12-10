@@ -4428,9 +4428,11 @@ void tray_location() {
 
  click(tab(size_t(Page::Selection)));
  click(selection_control(SelectMulti));
- click(selection_page_tile(true));
+ const bool browse_forward = view().selection_tray.page == 0;
+ click(selection_page_tile(browse_forward));
+ const size_t browse_page = browse_forward ? 1 : 0;
  click(close_tab); stick(0, 1);
- check(view().page == Page::Selection && view().selection_tray.page == 1 && view().selection_tray.multi,
+ check(view().page == Page::Selection && view().selection_tray.page == browse_page && view().selection_tray.multi,
        "Selection keeps its browse page and multi-select preference");
  click(close_tab);
  input.f.focused = false; input.send();
@@ -5115,6 +5117,16 @@ void spatial_history_selection(const std::filesystem::path &directory) {
                                  panel.orientation, 1};
  };
  const auto click = [&](Tile box) { aim(box); input.click(1); };
+ const auto reveals_active = [&](uint64_t id, bool member) {
+   const auto state = doc.frame().state;
+   const auto &workspace = *state->workspace;
+   const auto &tray = workspace.selection_tray;
+   const auto rows = std::span(tray.rows).first(tray.count);
+   return workspace.page == Page::Selection && state->active_object == id && tray.revealed_node &&
+       tray.revealed_node->key == NodeKey{id, false} && std::ranges::any_of(rows, [&](const auto &row) {
+         return row.id == id && !row.group && row.selected == member;
+       });
+ };
  auto &driver = input.f.hands[0];
  driver.tracked.squeeze = 1; input.send();
  driver.joystick = true; input.send();
@@ -5176,6 +5188,30 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == copied && selected() == copies &&
        doc.frame().state->active_object == copies.back() && info(doc, first).ghost &&
        view().previous_edit == Edit::RestoreBranch, "Restore recovers the checkpoint geometry, paint, selection and ghosting");
+ click(tab(size_t(Page::Selection)));
+ check(view().selection_tray.page > 0 && reveals_active(copies.back(), true) && selected() == copies,
+       "Selection opens at the restored editing row on a later page and retains both copies");
+ click(selection_page_tile(false));
+ const auto left_group = original.object(reserve).group;
+ const auto earlier_page = view().selection_tray;
+ const auto rows = std::span(earlier_page.rows).first(earlier_page.count);
+ const auto left_row = std::ranges::find_if(rows, [&](const auto &row) { return row.group && row.id == left_group; });
+ check(left_row != rows.end(), "The earlier hierarchy page exposes the other selected copy's group");
+ click(selection_disclosure_tile(size_t(left_row - rows.begin())));
+ click(tab(size_t(Page::Selection)));
+ check(reveals_active(copies.back(), true) && selected() == copies && doc.copy_scene().encode() == copied &&
+       doc.frame().state->collapsed_groups == std::vector<uint64_t>{left_group},
+       "Show active returns to the restored row and leaves the other selected copy's group collapsed");
+ auto &pointer = input.f.hands[1].tracked;
+ pointer.aimValid = false; input.send();
+ driver.undo = true; input.send(); driver.undo = false; input.send();
+ check(doc.copy_scene().encode() == divergent && selected() == divergent_selection && reveals_active(reserve, true) &&
+       doc.frame().state->collapsed_groups.empty(),
+       "Controller Undo expands the restored editing object's branch while Selection stays mounted");
+ driver.redo = true; input.send(); driver.redo = false; input.send();
+ pointer.aimValid = true; input.send();
+ check(doc.copy_scene().encode() == copied && selected() == copies && reveals_active(copies.back(), true),
+       "Controller Redo updates the visible hierarchy row and keeps the restored multi-selection");
  click(tab(size_t(Page::Nodes)));
  check(view().graph.selected == NodeKey{copies.back(), false} && selected() == copies,
        "Nodes focuses the restored active copy without changing the restored multiselection");
@@ -5196,6 +5232,10 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == tip && selected().empty() && info(doc, copies.back()).ghost &&
        doc.frame().state->selection_focus && doc.frame().state->active_object == copies.back(),
        "An explicitly empty selection restores while retaining its active object and ghosting mode");
+ click(tab(size_t(Page::Selection)));
+ check(reveals_active(copies.back(), false) && selected().empty() && doc.copy_scene().encode() == tip,
+       "The editing row is revealed even when History restores an empty selection");
+ click(tab(size_t(Page::History)));
  check(displayed_history_card(doc, -1).selected_count == divergent_selection.size() &&
        displayed_history_card(doc, 0).selected_count == 0, "The live timeline distinguishes a branch restore from its earlier selection");
  click(history_node(0));

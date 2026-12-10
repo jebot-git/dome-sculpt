@@ -338,10 +338,7 @@ void Document::reveal_spatial_selection_node_locked(NodeKey key) {
   if (!key.id || !exists(scene_, key)) return;
   for (auto parent = parent_of(scene_, key); parent; parent = scene_.group(parent).parent)
     std::erase(state_.collapsed_groups, parent);
-  auto &tray = state_.workspace->selection_tray;
-  tray.node_target.reset();
-  tray.revealed_node = SelectionTray::NodeTarget{spatial_workspace_source_locked(), key};
-  tray.reveal_pending = true;
+  state_.workspace->selection_tray.reveal_pending = key;
 }
 
 void Document::finish_topology_tray_locked(DraftContext draft, uint64_t previous, bool keep_functions_latches) {
@@ -708,14 +705,19 @@ void Document::focus_spatial_history_result_locked(const Scene &before, bool bra
   }
   if (view->draft.kind != Draft::None) return;
   const bool timeline = view->page == Page::History;
+  const bool selection = view->page == Page::Selection;
   if (timeline) view->history.page = history_follow_current;
+  if (selection) {
+    view->selection_tray.node_target.reset();
+    reveal_spatial_selection_node_locked({active.id, false});
+  }
   const bool replace_object_editor = object_nodes_page(view->page) &&
       (branch_restore || (active_changed && view->object_nodes.object == previous.id));
   if (replace_object_editor || (branch_restore && view->page == Page::NodeActions)) view->page = Page::Nodes;
   if (branch_restore || replace_object_editor) view->object_nodes = {};
   auto &graph = view->graph;
   const bool follow_active = branch_restore || replace_object_editor ||
-      (active_changed && (timeline || graph.selected == NodeKey{previous.id, false}));
+      (active_changed && (timeline || selection || graph.selected == NodeKey{previous.id, false}));
   cancel_spatial_node_link_locked();
   restore_history_graph(before, scene_, graph.selected, graph.children_of, graph.page, follow_active);
   if (follow_active) graph.notice.clear();

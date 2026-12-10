@@ -58,7 +58,7 @@ node_selection = mode == 'node-selection'
 selection_drawer = mode == 'selection-drawer'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation else 129 if shape_nodes else 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if history_selection or detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection else 129 if shape_nodes else 102 if paint_tools else 84 if layer_detail or node_actions or node_selection else 210 if project_tray else 120 if layer_nodes else 116 if expression_tray else 96 if detail_tray or files_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or recovery_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or
     joint_nodes or material_nodes or material_membership or bake_tray or skin_tray or rig_fit_tray or creator_tray
     or node_ungroup or node_names or node_batch_actions or project_save_as
@@ -644,7 +644,7 @@ samples = {
     'uv-tools': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
-    'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86),
+    'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101, 106),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 38, 47, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
@@ -691,9 +691,14 @@ for eye in ('0', '1'):
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
             'The timeline card must show the destination object below its edit title')
     elif history_selection:
-        frames_to_compare = samples
-        assert state['workspace_images']['48'][eye]['history_selection_pixels'] > 30, (
+        frames_to_compare = [f for f in samples if f != 106]
+        images = state['workspace_images']
+        assert images['48'][eye]['history_selection_pixels'] > 30, (
             'The live Undo card must show the restored batch selection beside its object')
+        revealed, away, returned = (images[f][eye]['active_selection_marker_pixels']
+                                    for f in ('96', '101', '106'))
+        assert revealed > 18 and returned > 18 and away < 4, (
+            'Selection and Show active must reveal the restored editing row after paging', eye, revealed, away, returned)
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 51, 59)
         images = state['workspace_images']

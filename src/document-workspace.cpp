@@ -577,19 +577,30 @@ void Document::update_spatial_selection_locked() {
     local_rows = object_hierarchy(scene_, state_.selected_objects, state_.collapsed_groups);
   const auto &rows = state_.hierarchy_open ? state_.hierarchy : local_rows;
   tray.pages = std::max(size_t(1), (rows.size() + selection_page_size - 1) / selection_page_size);
-  if (tray.revealed_node && tray.revealed_node->source != spatial_workspace_source_locked())
+  const auto source = spatial_workspace_source_locked();
+  if (tray.revealed_node && tray.revealed_node->source != source)
     tray.revealed_node.reset();
-  if (std::exchange(tray.reveal_pending, false) && tray.revealed_node) {
-    const auto key = tray.revealed_node->key;
+  if (const auto key = std::exchange(tray.reveal_pending, std::nullopt)) {
+    tray.revealed_node.reset();
     const auto row = std::ranges::find_if(rows, [&](const auto &row) {
-      return NodeKey{row.id, row.group} == key;
+      return NodeKey{row.id, row.group} == *key;
     });
-    if (row != rows.end()) tray.page = size_t(row - rows.begin()) / selection_page_size;
+    if (row != rows.end()) {
+      tray.page = size_t(row - rows.begin()) / selection_page_size;
+      // History changes the revision during publication. Stamp the reveal with
+      // the same authority as the hierarchy rows shown in the new frame.
+      tray.revealed_node = SelectionTray::NodeTarget{source, *key};
+    }
   }
   tray.page = std::min(tray.page, tray.pages - 1);
   const auto first = tray.page * selection_page_size;
   tray.count = std::min(selection_page_size, rows.size() - first);
   std::copy_n(rows.begin() + first, tray.count, tray.rows.begin());
+  const NodeKey active{scene_.active().id, false};
+  tray.can_show_active = (tray.revealed_node && tray.revealed_node->key != active) ||
+      std::ranges::none_of(std::span(tray.rows).first(tray.count), [&](const auto &row) {
+        return NodeKey{row.id, row.group} == active;
+      });
   tray.can_select_visible = std::ranges::any_of(scene_.objects(), &SculptObject::visible);
   tray.can_clear = !state_.selected_objects.empty();
   tray.isolated = state_.isolate_held ? state_.held_object : 0;
@@ -3135,15 +3146,23 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
       else if (target && !state_.selected_objects.empty()) focus_spatial_graph_node_locked({scene_.active().id, false});
     }
-    if (Page(action) == Page::Selection && view->page != Page::Selection) {
-      view->selection_tray.revealed_node.reset();
-      if (object_nodes_page(view->page))
-        reveal_spatial_selection_node_locked({view->object_nodes.object, false});
-      else if (view->page == Page::Nodes) {
-        if (view->graph.selecting && !state_.selected_objects.empty())
+    if (Page(action) == Page::Selection) {
+      auto &tray = view->selection_tray;
+      if (view->page == Page::Selection && tray.can_show_active) {
+        reveal_spatial_selection_node_locked({scene_.active().id, false});
+      } else if (view->page != Page::Selection) {
+        tray.revealed_node.reset();
+        if (view->page == Page::History)
           reveal_spatial_selection_node_locked({scene_.active().id, false});
-        else if (!view->graph.selecting && view->graph.selected)
-          reveal_spatial_selection_node_locked(*view->graph.selected);
+        else if (object_nodes_page(view->page))
+          reveal_spatial_selection_node_locked({view->object_nodes.object, false});
+        else if (view->page == Page::Nodes) {
+          if (view->graph.selecting && !state_.selected_objects.empty())
+            reveal_spatial_selection_node_locked({scene_.active().id, false});
+          else if (!view->graph.selecting && view->graph.selected)
+            reveal_spatial_selection_node_locked(*view->graph.selected);
+        }
+        if (tray.reveal_pending) tray.node_target.reset();
       }
     }
     if (view->page == Page::Selection) state_.selection_hover = {};

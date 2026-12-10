@@ -1,0 +1,101 @@
+{
+  "date": "2026-12-10",
+  "baseline": "0d297854d4b2ccd37b69bc016275f515124d8e06",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "e88cd7e729c6e8962f56274032df345878e8e0c98a99376791b89a9c83a1a90a",
+  "synthetic_runtime_sha256": "ac0271d6324e0afc1252343a838ec02cd10d81fb81fa3131e4506133ee0c0a8d",
+  "native_helper_sha256": "b7a4e35507d403f833eafc32bc017f474d624b9af1f738044b7c21b6371c8719",
+  "native_uhd_770": {
+    "history_selection_checks_passed": 42,
+    "selection_drawer_checks_passed": 46,
+    "tray_location_checks_passed": 24,
+    "coverage": "History reveals the exact archived editing row on a later page. Show active leaves the other selected copy’s group collapsed. Native controller Undo and Redo follow the restored branch while Selection is mounted. An archived empty selection still reveals the editing row. Selection remembers the browsed page across tray close and reopen. Direct selection and Nodes handoffs still pass.",
+    "baseline_countercheck": "The older document code kept Selection on the previous hierarchy page after the archived two-copy restore."
+  },
+  "scoped_host_sanitizers": {
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "device": "Intel UHD Graphics 770",
+    "history_selection_checks_passed": 42,
+    "selection_drawer_checks_passed": 46,
+    "tray_location_checks_passed": 24,
+    "instrumented_sources": [
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "tests/object-selection.cpp"
+    ],
+    "executable_sha256": "929cfd18fc44890096e26766fe1bf6d27fe3770d60cea823639987f82a7b3154",
+    "leak_suppression": "Limited to the Intel Level Zero adapter. The history-selection case matched four allocations totaling 72672 bytes."
+  },
+  "arc_a770_release": {
+    "ctest_cases_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30,
+    "fixture_adjustment": "The tray-location fixture now deliberately pages away from the restored row before testing that a closed tray remembers the browsed page."
+  },
+  "openxr": {
+    "test": "spatial-history-selection-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 114,
+      "stereo_submissions": 97,
+      "balanced_image_cycles": 194,
+      "marker_pixels_before_paging": [
+        45,
+        45
+      ],
+      "marker_pixels_on_earlier_page": [
+        0,
+        0
+      ],
+      "marker_pixels_after_show_active": [
+        45,
+        45
+      ]
+    },
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "frames": 114,
+      "stereo_submissions": 97,
+      "balanced_image_cycles": 194,
+      "marker_pixels_before_paging": [
+        45,
+        45
+      ],
+      "marker_pixels_on_earlier_page": [
+        0,
+        0
+      ],
+      "marker_pixels_after_show_active": [
+        45,
+        45
+      ]
+    },
+    "uhd_770_baseline": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "frames": 114,
+      "stereo_submissions": 97,
+      "balanced_image_cycles": 194,
+      "marker_pixels_before_paging": [
+        0,
+        0
+      ],
+      "marker_pixels_on_earlier_page": [
+        0,
+        0
+      ],
+      "marker_pixels_after_show_active": [
+        0,
+        0
+      ]
+    },
+    "coverage": "Restore the archived two-copy selection, lock the copies and save from mounted History. Open Selection, page away and use Show active. Both original objects keep their paint, pose and flags.",
+    "saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay."
+  },
+  "remaining_validation": "Physical stereo and tracking, controller reach, readability and pacing on both hands."
+}
