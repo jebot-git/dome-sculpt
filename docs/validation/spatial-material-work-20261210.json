@@ -1,0 +1,38 @@
+{
+  "date": "2026-12-10",
+  "baseline": "6b1d784cdff3445b91c08598f6d25f3045fae258",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "67dfa6ecde2ec6e398eb7e857acfef1b369162758e7d3c3d6e77d838cf9fbe05",
+  "native_helper_sha256": "fd04ed3969ffb9adf1cd6993cd6a724357feaf450555d32a55cef5f0cffdab8e",
+  "arc_a770_gpu_release": {
+    "passed": 102,
+    "failed": 0,
+    "hardware_rendered_synthetic_openxr": 48,
+    "scope": "All 99 selected spatial, persistence and bitmap tests passed. Three paint-grid tests for ordinary, baked and baked MToon fields initially lacked their executable and passed after it was built. The software OpenGL rendering reference is outside this run.",
+    "initial_test_runtime_sha256": "cd2f9456c32d60237a087a8dc0be8c87998a3b13734fbe86419166c79e32ff30",
+    "runtime_change": "The later test runtime adds acknowledgement waits solely to the material-grid replay. It was in place before that replay started. The application executable was the same throughout."
+  },
+  "native_uhd_770": {
+    "test": "spatial-material-nodes",
+    "checks_passed": 43,
+    "coverage": "Pause the field-7 resize after Apply. Check that the selected field, page, Cancel work, and ordered Save remain available. Queue Save then cancel and verify the open archive. Repeat, move the tray to the other controller, and save the exact accepted grid. Undo the resize and check the returned page. Edit field 6 while field 7 stays active and verify the actual target in History.",
+    "scoped_host_sanitizers": {
+      "tools": ["ASan", "UBSan", "LSan"],
+      "instrumented_sources": ["src/document.cpp", "src/document-texture-sets.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+      "checks_passed": 301,
+      "executable_sha256": "559586d5dc239b1bcc18ebc2faf07c6e97c9554e0922714dc42a42acbeabd70e",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "test": "spatial-material-grid-openxr",
+    "coverage": "Select Field 7 in Materials, follow it into Layers and back, set a 128-pixel grid, and Apply. Wait for the rendered controls, then Undo, Redo and Save from the same page. The saved document matches the native field-only resize oracle byte for byte.",
+    "synthetic_runtime_sha256": "256b4c54c096f593d5ba95e05dda9d51a3fea0f6f6a9ee05d7e4deccb669de77",
+    "arc_a770": {"frames": 335, "stereo_submissions": 324, "balanced_image_cycles": 648, "wait_frames": 263},
+    "uhd_770": {"frames": 298, "stereo_submissions": 287, "balanced_image_cycles": 574, "wait_frames": 226},
+    "both_gpu_saved_archive_sha256": "0331cd98dbe9e641e656b3d3e0510d1a972d5dbd035841c68631152f8cc8d2f7"
+  },
+  "fixture_note": "The first narrow-stroke resize was refused by the existing authored reconstruction bounds. The accepted replay uses a wider painted stroke on the same field that passes those bounds. The original roughness fixture remains separate.",
+  "remaining_validation": "Physical stereo and both-hand reach, tracking and readability."
+}

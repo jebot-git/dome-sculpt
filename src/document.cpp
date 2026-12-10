@@ -457,9 +457,10 @@ void Document::record_locked(History entry, std::optional<HistoryShapeSelection>
   entry.active_after = scene_.active().id;
   const auto &after = entry.after ? entry.after->active()
       : scene_.object(entry.stroke_active ? entry.stroke_active : entry.active_after);
-  entry.after_target = history_target(after, shape_keys ? std::optional{shape_keys->after} : std::nullopt, edited_joint);
+  entry.after_target = history_target(after, shape_keys ? std::optional{shape_keys->after} : std::nullopt,
+                                     edited_joint, entry.edited_field);
   entry.before_target = entry.before ? history_target(entry.before->active(),
-      shape_keys ? std::optional{shape_keys->before} : std::nullopt, edited_joint) : entry.after_target;
+      shape_keys ? std::optional{shape_keys->before} : std::nullopt, edited_joint, entry.edited_field) : entry.after_target;
   if(transaction_){transaction_->record(std::move(entry));return;}
   if(next_content_==UINT64_MAX)throw std::overflow_error("Document history identity exhausted");
   entry.from = content_;
@@ -691,7 +692,7 @@ bool Document::undo_locked(bool redo, size_t count) {
       const auto shape_at_checkpoint = shape_slot(active, checkpoint_shape);
       const bool edited_object = active.id == entry.active_after;
       auto target = history_target(active, edited_object && entry.after_target.shape_key
-          ? std::optional{shape_at_checkpoint} : std::nullopt);
+          ? std::optional{shape_at_checkpoint} : std::nullopt, {}, edited_object ? entry.edited_field : std::nullopt);
       if (edited_object) target.joint = entry.after_target.joint;
       HistoryBranchState state{std::make_shared<const Scene>(checkpoint.snapshot()), content_, entry.edit(),
                                std::move(selection), shape_at_checkpoint, std::move(target)};
@@ -5124,6 +5125,7 @@ void Document::file_loop() {
             History history{{},transaction.before(),prepared};
             if (job->work) {
               history.kind = job->work->scene_edit;
+              history.edited_field = job->work->edited_field;
               if (selected_shape && job->work->shape_before)
                 history.shape_selection = HistoryShapeSelection{*job->work->shape_before, *selected_shape};
               if (const auto &selected = job->work->selection_after) {

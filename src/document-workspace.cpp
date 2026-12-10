@@ -637,7 +637,8 @@ void Document::update_spatial_selection_locked() {
 }
 
 spatial_workspace::HistoryTarget Document::history_target(const SculptObject &object, std::optional<size_t> shape,
-                                                          std::optional<uint32_t> edited_joint) {
+                                                          std::optional<uint32_t> edited_joint,
+                                                          std::optional<TextureSetId> edited_field) {
   spatial_workspace::HistoryTarget target{.object = object.name};
   const auto &deformation = object.deformation;
   if (shape) {
@@ -648,8 +649,11 @@ spatial_workspace::HistoryTarget Document::history_target(const SculptObject &ob
   if (edited_joint && deformation && deformation->skeleton && *edited_joint < deformation->skeleton->bones.size())
     target.joint = deformation->skeleton->bones[*edited_joint].name;
   if (object.mesh_active && object.painted) {
-    const auto set = active_texture_set(object);
-    if (object.texture_sets) target.field = set.name;
+    const bool field_exists = edited_field && (!*edited_field || (object.texture_sets &&
+        std::ranges::find(object.texture_sets->additional(), *edited_field, &TextureSetRecord::id) !=
+            object.texture_sets->additional().end()));
+    const auto set = field_exists ? texture_set_view(object, *edited_field) : active_texture_set(object);
+    if (object.texture_sets || field_exists) target.field = set.name;
     const auto &layers = set.painted->layers();
     const auto layer = std::ranges::find(layers, set.painted->active_layer(), &PaintLayer::id);
     if (layer != layers.end()) target.layer = layer->name;
@@ -727,7 +731,7 @@ void Document::update_spatial_history_locked() {
       const History *last = view.undo ? &entry_at(false, view.undo - 1) : nullptr;
       if (last && last->active_after != object.id) last = nullptr;
       auto target = history_target(object, state_.shape_sculpt || (last && last->after_target.shape_key)
-          ? std::optional{state_.morph_target} : std::nullopt);
+          ? std::optional{state_.morph_target} : std::nullopt, {}, last ? last->edited_field : std::nullopt);
       if (last) target.joint = last->after_target.joint;
       card = {content_, 0, Edit::None, content_ == saved_content_, state_.selected_objects.size(), std::move(target)};
     }
@@ -2105,10 +2109,9 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
       resume.reset();
       return false;
     }
-    object_node_work = object_nodes_page(resume->view->page) &&
-        (resume->parameter == VrParameter::SculptOpacity || resume->parameter == VrParameter::ShapeMirror ||
-         resume->parameter == VrParameter::MorphWeight || resume->parameter == VrParameter::RigRotation) &&
-        state_.asset_busy && spatial_workspace_owns_work_locked(asset_work_.load());
+    const auto work = asset_work_.load();
+    object_node_work = object_nodes_page(resume->view->page) && state_.asset_busy &&
+        work && work->accepted_scene && spatial_workspace_owns_work_locked(work);
     if (!object_node_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
       return false;
   }
@@ -3977,7 +3980,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       const bool paint_layer_command = view->page == Page::Tools && view->paint_target &&
           (*command == SpatialCommand::AddLayer || *command == SpatialCommand::NextLayer ||
            *command == SpatialCommand::LayerVisible);
-      const auto previous_work = paint_layer_command ? asset_work_.load() : nullptr;
+      const bool material_command = view && view->page == Page::Materials && *command == SpatialCommand::TextureMToon;
+      const auto previous_work = paint_layer_command || material_command ? asset_work_.load() : nullptr;
       RetopoInputScope admission(*this, *command == SpatialCommand::RetopoBegin && !state_.retopology);
       if (resume_editing || *command == SpatialCommand::ObjectHierarchy)
         dismiss_spatial_workspace_locked();
@@ -3996,9 +4000,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         view->shape_brush.object = scene_.active().id;
         command_locked(*command);
       } else command_locked(*command, view && view->page == Page::Tools);
-      if (paint_layer_command && view) {
+      if ((paint_layer_command || material_command) && view) {
         const auto work = asset_work_.load();
-        if (work && work != previous_work) view->paint_layer_work = work;
+        if (work && work != previous_work) {
+          if (material_command) view->object_nodes.edit_work = work;
+          else view->paint_layer_work = work;
+        }
       }
       admission.commit();
     }

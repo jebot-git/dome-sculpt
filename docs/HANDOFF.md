@@ -25,6 +25,14 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Materials returns to the edited field after Apply and offers Cancel work and
+Save when ready during the worker operation. History names property edits,
+paint resolution, layer opacity and order, and MToon conversion. The recorded
+field follows the edit even when another field stays active. The Arc A770
+Release passed 102 selected checks, including 48 hardware-rendered synthetic
+OpenXR cases. Both Intel GPUs saved the same 128-pixel field archive.
+[Mounted material worker evidence](validation/spatial-material-work-20261210.json)
+
 The Joints tray keeps the named joint in view while its pose worker runs.
 It exposes Cancel work and Save when ready, including after switching
 controllers. Cancelling disarms the queued Save and preserves the open file.

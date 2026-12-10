@@ -85,6 +85,7 @@ struct AssetWork {
   std::atomic<uint32_t> morph_target{UINT32_MAX};
   std::optional<size_t> shape_before;
   std::optional<uint32_t> edited_joint;
+  std::optional<TextureSetId> edited_field;
   // Written/read only by the ordered file worker. Shutdown observes done,
   // published with file_mutex_, even if diagnostic allocation fails.
   std::shared_ptr<const AssetAcceptedSnapshot> completed;
@@ -570,6 +571,7 @@ private:
     std::shared_ptr<const HistorySelection> selection{};
     std::optional<HistoryShapeSelection> shape_selection{};
     spatial_workspace::HistoryTarget before_target{}, after_target{};
+    std::optional<TextureSetId> edited_field;
     spatial_workspace::Edit edit() const {
       using spatial_workspace::Edit;
       return kind != Edit::None ? kind : sculpt ? Edit::Sculpt : paint ? Edit::Paint : Edit::Scene;
@@ -1130,7 +1132,8 @@ private:
   void select_visible_objects_locked();
   void update_spatial_history_locked();
   static spatial_workspace::HistoryTarget history_target(const SculptObject &, std::optional<size_t> shape = {},
-                                                         std::optional<uint32_t> edited_joint = {});
+                                                         std::optional<uint32_t> edited_joint = {},
+                                                         std::optional<TextureSetId> edited_field = {});
   void update_spatial_projection_locked();
   void update_spatial_texture_sets_locked();
   void update_spatial_bake_locked();

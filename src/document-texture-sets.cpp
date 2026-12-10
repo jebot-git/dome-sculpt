@@ -82,11 +82,26 @@ void Document::queue_texture_set_locked(TextureSetEdit edit,AssetSource expected
   throw std::logic_error("Choose an object with material sets");
  auto lease=native_resize?nullptr:detail::capture_texture_set_recipient(scene_,object);
  auto changed=std::make_shared<bool>(false);
- if(rename_layer||rename_field||delete_layer||membership_edit){
-  using spatial_workspace::Edit;
+ using spatial_workspace::Edit;
+ const auto history_edit = [&] {
+  switch (edit.action) {
+  case TextureSetAction::DeleteLayer: return Edit::DeleteLayer;
+  case TextureSetAction::RenameLayer: return Edit::RenameLayer;
+  case TextureSetAction::Rename: return Edit::RenameMaterial;
+  case TextureSetAction::Create: return Edit::CreateTextureSet;
+  case TextureSetAction::AssignFaces: return Edit::AssignMaterialFaces;
+  case TextureSetAction::Material: return Edit::MaterialProperties;
+  case TextureSetAction::Resolution: return Edit::PaintResolution;
+  case TextureSetAction::LayerOpacity: return Edit::PaintLayerOpacity;
+  case TextureSetAction::LayerOrder: return Edit::PaintLayerOrder;
+  case TextureSetAction::MToon: return Edit::MToonMaterial;
+  default: return Edit::None;
+  }
+ }();
+ if (history_edit != Edit::None) {
   if(!work)work=std::make_shared<AssetWork>();
-  work->scene_edit=delete_layer?Edit::DeleteLayer:rename_layer?Edit::RenameLayer:rename_field?Edit::RenameMaterial:
-    edit.action==TextureSetAction::Create?Edit::CreateTextureSet:Edit::AssignMaterialFaces;
+  work->scene_edit = history_edit;
+  if (edit.action != TextureSetAction::Create) work->edited_field = edit.set;
  }
  const auto source=AssetSource{state_.generation,state_.revision,object,state_.edit_authority};
  const char*label=delete_layer?"Delete paint layer":rename_layer?"Rename paint layer":rename_field?"Rename material field":edit.action==TextureSetAction::Create?"Create texture set":edit.action==TextureSetAction::AssignFaces?"Assign material faces":edit.action==TextureSetAction::Select?"Select texture set":edit.action==TextureSetAction::Material?"Edit texture-set material":edit.action==TextureSetAction::Resolution?"Resize paint":edit.action==TextureSetAction::MToon?"Use MToon 1.0":"Edit texture-set layer";

@@ -25,7 +25,7 @@ enum class Edit { None, Sculpt, Paint, Scene, Group, Parent, Move, Rotate, Scale
                   Retopology, PaintWeights, EditUvs, Ungroup, CreateShape, CaptureShapeMix, DuplicateShape,
                   MirrorShape, SculptShape, RestoreShape, ShapeWeight, ApplyExpressions, PolygonApply,
                   CreateTextureSet, AssignMaterialFaces, FillSculptMask, ClearSculptMask, InvertSculptMask, PoseJoint,
-                  CleanSkinWeights };
+                  CleanSkinWeights, MaterialProperties, PaintResolution, PaintLayerOpacity, PaintLayerOrder, MToonMaterial };
 enum class TransformMode { Move, Rotate, Scale };
 enum class Draft { None, Polygon, Retopology, Cut };
 
@@ -1209,6 +1209,11 @@ inline const char *edit_label(Edit edit) {
   case Edit::DeleteObject: return "Delete object";
   case Edit::RenameLayer: return "Rename layer";
   case Edit::RenameMaterial: return "Rename material field";
+  case Edit::MaterialProperties: return "Edit material properties";
+  case Edit::PaintResolution: return "Resize paint";
+  case Edit::PaintLayerOpacity: return "Paint layer opacity";
+  case Edit::PaintLayerOrder: return "Reorder paint layers";
+  case Edit::MToonMaterial: return "Use MToon";
   case Edit::RenameShape: return "Rename shape key";
   case Edit::ApplyExpressions: return "Apply expressions";
   case Edit::CreateTextureSet: return "Create texture set";

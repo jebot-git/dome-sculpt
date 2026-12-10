@@ -303,7 +303,8 @@ bool shape_nodes_fixture() { return workspace_mode() == "shape-nodes"; }
 bool shape_weight_fixture() { return workspace_mode() == "shape-weight"; }
 bool joint_pose_apply_fixture() { return workspace_mode() == "joint-pose-apply"; }
 bool joint_nodes_fixture() { return workspace_mode() == "joint-nodes" || joint_pose_apply_fixture(); }
-bool material_nodes_fixture() { return workspace_mode() == "material-nodes"; }
+bool material_grid_fixture() { return workspace_mode() == "material-grid"; }
+bool material_nodes_fixture() { return workspace_mode() == "material-nodes" || material_grid_fixture(); }
 bool material_membership_fixture() { return workspace_mode() == "material-membership"; }
 bool bake_tray_fixture() { return workspace_mode() == "bake-tray"; }
 bool node_remesh_fixture() { return workspace_mode() == "node-remesh-tray"; }
@@ -909,12 +910,15 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 19: return {{.82f, .928f}};           // Next material page
     case 22: case 23: return {{.50f, .498f}};  // Field 7
     case 26: case 32: return {{.12f, .339f}};  // Paint layers, then Materials
-    case 34: return {{.82f, .753f}};           // Roughness
-    case 39: return {{415.f/640, 300.f/640}};  // Set roughness
+    case 34: return material_grid_fixture() ? std::array{.50f, .837f} : std::array{.82f, .753f};
+    case 39: return {{(material_grid_fixture() ? 184.f : 415.f)/640, 300.f/640}}; // Resize to 128 or set roughness
     case 42: case 43: return {{470.f/640, 609.f/640}};  // Press and release Apply
+    case 48: case 49: if (material_grid_fixture()) return {{.13f, .416f}}; break; // Undo resize
+    case 51: case 52: if (material_grid_fixture()) return {{.35f, .416f}}; break; // Redo resize
     case 55: case 56: return {{.85f, .416f}};  // Save from Materials
     default: return {};
     }
+    return {};
   }
   if (joint_nodes_fixture()) {
     if (joint_pose_apply_fixture()) {
@@ -1770,7 +1774,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
     return backing;
   };
   if ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() || layer_detail_fixture() || shape_weight_fixture() ||
-       material_membership_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
+       material_membership_fixture() || material_grid_fixture() || mounted_projection_fixture() || node_actions_fixture() ||
        sculpt_tools_fixture()) && s->eye == 0) {
     const auto tray_label_visible = [&](float u, float v) {
       const auto perspective = .69f * std::tan(.6f);
@@ -1821,6 +1825,14 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       report["layer_detail_result_ready"] = true;
     if (material_membership_fixture() && frame == 40 && tray_label_visible(.12f, .339f))
       report["material_membership_result_ready"] = true;
+    if (material_grid_fixture()) {
+      if (frame == 46 && tray_label_visible(.13f, .416f) && tray_label_visible(.50f, .837f))
+        report["material_grid_undo_ready"] = true;
+      if (frame == 50 && tray_label_visible(.35f, .416f))
+        report["material_grid_redo_ready"] = true;
+      if (frame == 53 && tray_label_visible(.85f, .416f) && tray_label_visible(.13f, .416f))
+        report["material_grid_save_ready"] = true;
+    }
     if (mounted_projection_fixture() && frame == 66 && tray_label_visible(.18f, .929f) &&
         tray_label_visible(.13f, .416f))
       report["mounted_projection_result_ready"] = true;
@@ -2473,7 +2485,7 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
       !retopo_mode().empty() && retopo_stage() >= 72;
   const bool workspace_complete = ((retopo_tools_fixture() || remesh_tray_fixture() || cut_tray_fixture() ||
                                     layer_detail_fixture() || shape_weight_fixture() || node_actions_fixture()) && frame >= 84) ||
-                                  ((material_membership_fixture() || sculpt_tools_fixture()) && frame >= 72) ||
+                                  ((material_membership_fixture() || material_grid_fixture() || sculpt_tools_fixture()) && frame >= 72) ||
                                   (mounted_projection_fixture() && frame >= 88);
   if ((menu_complete || voxel_complete || scene_complete || uv_complete || retopo_complete || workspace_complete) && menu_completion_event < 2) {
     auto e = reinterpret_cast<XrEventDataSessionStateChanged *>(out);
@@ -2653,6 +2665,10 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
   const bool wait_layer_detail = layer_detail_fixture() && frame == 60 && !report.value("layer_detail_result_ready", false);
   const bool wait_material_membership = material_membership_fixture() && frame == 40 &&
       !report.value("material_membership_result_ready", false);
+  const bool wait_material_grid = material_grid_fixture() && (
+      (frame == 46 && !report.value("material_grid_undo_ready", false)) ||
+      (frame == 50 && !report.value("material_grid_redo_ready", false)) ||
+      (frame == 53 && !report.value("material_grid_save_ready", false)));
   const bool wait_mounted_projection = mounted_projection_fixture() && frame == 66 &&
       !report.value("mounted_projection_result_ready", false);
   const bool wait_shape_weight = shape_weight_fixture() && (
@@ -2680,6 +2696,15 @@ FN(WaitFrame, XrSession, const XrFrameWaitInfo *, XrFrameState *p) {
     report[wait_scene_menu ? "scene_material_wait_frames" : "scene_slider_wait_frames"] = ++waited;
     if (scene_material_wait + scene_slider_wait >= 750) {
       report["scene_material_gate_exhausted"] = true;
+      save();
+      return XR_ERROR_RUNTIME_FAILURE;
+    }
+  } else if (wait_material_grid) {
+    // The paint worker can outlast the nominal script frames on a cold GPU.
+    static const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
+    count("material_grid_wait_frames");
+    if (std::chrono::steady_clock::now() >= deadline) {
+      report["material_grid_waiting_for"] = frame;
       save();
       return XR_ERROR_RUNTIME_FAILURE;
     }
@@ -3077,6 +3102,7 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 105 || frame == 125)) ||
         (joint_pose_apply_fixture() && (frame == 109 || frame == 116 || frame == 120)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 43 || frame == 56)) || (bake_tray_fixture() && (frame == 23 || frame == 34)) ||
+        (material_grid_fixture() && (frame == 49 || frame == 52)) ||
         (uv_tools_fixture() && frame == 31) ||
         (material_membership_fixture() && (frame == 23 || frame == 32 || frame == 35 ||
                                            frame == 44 || frame == 49 || frame == 56)) ||

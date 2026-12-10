@@ -5,6 +5,7 @@
 #include "dome/native-authoring.hpp"
 #include "dome/native-scene-append.hpp"
 #include "dome/rig-edit.hpp"
+#include "dome/texture-set-resolution.hpp"
 #include "dome/texture-sets.hpp"
 #include "polygon-fixture.hpp"
 #include "../src/sculpt-scene-chunks.hpp"
@@ -28,7 +29,7 @@ void operator delete[](void*p)noexcept{std::free(p);}void operator delete[](void
 void operator delete(void*p,const std::nothrow_t&)noexcept{std::free(p);}void operator delete[](void*p,const std::nothrow_t&)noexcept{std::free(p);}
 using namespace dome;
 namespace {
-enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, FillMask, CleanSkin };
+enum class AuthoringWork { None, Delete, DeleteObjects, Properties, PolygonApply, Retopology, PaintWeights, UvTransfer, Ungroup, ShapeKey, ShapeWeight, PoseJoint, Expressions, AssignMaterialFaces, ResizeTextureSet, FillMask, CleanSkin };
 std::atomic<AuthoringWork> authoring_work = AuthoringWork::None;
 std::binary_semaphore authoring_worker_entered{0}, authoring_worker_released{0};
 struct HoldAuthoringWorker {
@@ -336,11 +337,11 @@ void texture_set_tray(const std::filesystem::path &directory) {
  doc.finish_spatial();
 }
 
-Scene material_node_scene() {
+Scene material_node_scene(bool wide_stroke = false) {
  auto scene = texture_tray_scene(true);
  const auto primary = scene.active().id;
  scene.active().name = "Painted parts";
- edit_texture_set(scene, primary, 7, [](PaintedMesh &paint, Material &material) {
+ edit_texture_set(scene, primary, 7, [wide_stroke](PaintedMesh &paint, Material &material) {
    paint.add_layer("Accent");
    PaintSettings ink;
    ink.front_only = false;
@@ -348,7 +349,9 @@ Scene material_node_scene() {
    Brush brush;
    brush.from = brush.to = {.6f,.2f,0};
    brush.normal = {0,0,1};
-   brush.radius = .1f;
+   // The resizing fixture covers the whole field with radial paint that can
+   // meet the native reconstruction bound at the larger grid.
+   brush.radius = wide_stroke ? .5f : .1f;
    paint.begin_stroke();
    paint.stamp(brush, ink);
    material.roughness = .4f;
@@ -481,11 +484,13 @@ void spatial_material_membership(const std::filesystem::path &directory) {
  std::cout << "material-membership checks " << checks << '\n';
 }
 
+spatial_workspace::HistoryCard displayed_history_card(const Document &doc, int steps);
+
 void spatial_material_nodes(const std::filesystem::path &directory) {
  using namespace spatial_workspace;
  std::filesystem::create_directories(directory);
  const auto project = directory / "material-nodes.dsculpt";
- const auto source = material_node_scene();
+ const auto source = material_node_scene(true);
  const auto primary = source.active().id, reference = source.objects().back().id;
  source.save(project);
  Document doc;
@@ -505,8 +510,8 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
    point(state->workspace->panel, tile.x + tile.width/2, tile.y + tile.height/2);
  };
  const auto click = [&](Tile tile) { aim(tile); input.click(1); };
- const auto mount = [&] {
-   auto &hand = input.f.hands[0];
+ const auto mount = [&](size_t owner = 0) {
+   auto &hand = input.f.hands[owner];
    hand.tracked.squeeze = 1; input.send();
    hand.joystick = true; input.send();
    hand.joystick = false; hand.tracked.squeeze = 0; input.send();
@@ -577,6 +582,66 @@ void spatial_material_nodes(const std::filesystem::path &directory) {
  click(node_document_tile(Page::Materials, 1));
  check(doc.copy_scene().encode() == edited.encode() && doc.frame().state->workspace->page == Page::Materials && nodes().active == 7,
        "Redo in Materials restores the exact field and keeps it focused");
+ click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).edit == Edit::MaterialProperties &&
+       displayed_history_card(doc, -1).target.field == "Field 7", "History names the material edit and its field");
+ click(history_return_tile);
+ doc.save_async(project).get();
+ const auto resize = [&] {
+   control(4);
+   check(doc.frame().state->controls.parameter == VrParameter::TextureResolution, "The selected field opens its paint resolution control");
+   slider(184, 300);
+   slider(470, 609);
+ };
+ const auto pending_resize = [&] {
+   const auto state = doc.frame().state;
+   return state->workspace && state->workspace->page == Page::Materials && nodes().edit_busy &&
+       nodes().active == 7 && nodes().page == 1 && state->can_save_after_asset && state->can_cancel_asset;
+ };
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ResizeTextureSet);
+   resize(); hold.wait_for_worker();
+   check(pending_resize() && doc.copy_scene().encode() == edited.encode(),
+         "A pending resize keeps the selected material and worker controls mounted");
+   click(asset_tray_save_tile); click(asset_tray_cancel_tile);
+   check(doc.asset_status().cancelling && !doc.frame().state->can_save_after_asset,
+         "Cancelling the material worker retires its queued Save");
+ }
+ ready();
+ check(nodes().active == 7 && !nodes().edit_busy && doc.copy_scene().encode() == edited.encode() &&
+       Scene::load(project).encode() == edited.encode(), "Cancelled resize preserves the field, its paint, and its saved archive");
+ {
+   HoldAuthoringWorker hold(AuthoringWork::ResizeTextureSet);
+   resize(); hold.wait_for_worker(); mount(1);
+   check(pending_resize() && doc.frame().state->workspace->owner == 1,
+         "The other controller inherits the pending field edit and ordered Save");
+   click(asset_tray_save_tile);
+   check(Scene::load(project).encode() == edited.encode(), "Ordered material Save waits for the accepted resize");
+ }
+ ready();
+ for (size_t i = 0; i < 1000 && doc.frame().state->dirty; ++i)
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+ auto resized = edited;
+ check(resample_texture_set(resized, primary, 7, TextureSetResolutionOptions{128}).changed &&
+       !doc.frame().state->dirty && doc.copy_scene().encode() == resized.encode() &&
+       Scene::load(project).encode() == resized.encode(), "Save writes the exact selected field resize and preserves other fields");
+ mount(0); click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).edit == Edit::PaintResolution && displayed_history_card(doc, 0).target.field == "Field 7",
+       "History names the accepted paint resize and its field");
+ click(history_return_tile); click(node_document_tile(Page::Materials, 0));
+ check(doc.copy_scene().encode() == edited.encode() && nodes().active == 7 && nodes().page == 1,
+       "Undo restores the original grid and keeps the selected material page");
+ TextureSetEdit inactive;
+ inactive.action = TextureSetAction::Material;
+ inactive.set = 6;
+ inactive.material = edited.active().texture_sets->at(6).material;
+ inactive.material.roughness = .83f;
+ doc.edit_texture_set(inactive); ready();
+ click(tab(size_t(Page::History)));
+ check(displayed_history_card(doc, -1).target.field == "Field 6" && displayed_history_card(doc, 0).target.field == "Field 6" &&
+       doc.copy_scene().active().texture_sets->active() == 7, "History identifies the edited field when another field stays selected");
+ click(history_return_tile); click(node_document_tile(Page::Materials, 0));
+ check(doc.copy_scene().encode() == edited.encode(), "Undo restores the exact material on the unselected field");
  click(material_faces_tile);
  check(doc.frame().state->workspace->page == Page::TextureSets && doc.frame().state->texture_face_select,
        "Edit faces opens the existing native face picker");
@@ -6557,6 +6622,15 @@ bool wrap_assign_material_faces(Scene &scene, uint64_t object, TextureSetId fiel
  pause_authoring_worker(AuthoringWork::AssignMaterialFaces);
  return real_assign_material_faces(scene, object, field, faces, limits);
 }
+TextureSetResolutionReport real_resize_texture_set(Scene &, uint64_t, TextureSetId, const TextureSetResolutionOptions &, const TextureSetLimits &)
+    asm("__real__ZN4dome20resample_texture_setERNS_5SceneEmjRKNS_27TextureSetResolutionOptionsERKNS_16TextureSetLimitsE");
+TextureSetResolutionReport wrap_resize_texture_set(Scene &, uint64_t, TextureSetId, const TextureSetResolutionOptions &, const TextureSetLimits &)
+    asm("__wrap__ZN4dome20resample_texture_setERNS_5SceneEmjRKNS_27TextureSetResolutionOptionsERKNS_16TextureSetLimitsE");
+TextureSetResolutionReport wrap_resize_texture_set(Scene &scene, uint64_t object, TextureSetId field,
+                                                   const TextureSetResolutionOptions &options, const TextureSetLimits &limits) {
+ pause_authoring_worker(AuthoringWork::ResizeTextureSet);
+ return real_resize_texture_set(scene, object, field, options, limits);
+}
 extern "C" void real_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
     asm("__real__ZN4dome6Volume16layer_propertiesEmNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEEbbf");
 extern "C" void wrap_layer_properties(Volume *, uint64_t, std::string, bool, bool, float)
@@ -6686,6 +6760,18 @@ int main(int argc,char **argv)try{
  }
  if(argc==3&&std::string_view(argv[1])=="--material-nodes"){spatial_material_nodes(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-nodes-fixture"){material_node_scene().save(argv[2]);return 0;}
+ if (argc == 3 && std::string_view(argv[1]) == "--material-grid-fixture") {
+   material_node_scene(true).save(argv[2]);
+   return 0;
+ }
+ if (argc == 3 && std::string_view(argv[1]) == "--material-grid-oracle") {
+   auto scene = material_node_scene(true);
+   const auto object = scene.active().id;
+   if (!select_texture_set(scene, object, 7) || !resample_texture_set(scene, object, 7, TextureSetResolutionOptions{128}).changed)
+     throw std::runtime_error("Expected a resized paint field");
+   scene.save(argv[2]);
+   return 0;
+ }
  if(argc==3&&std::string_view(argv[1])=="--material-membership"){spatial_material_membership(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--material-membership-oracle"){material_membership_result().save(argv[2]);return 0;}
  if(argc==3&&std::string_view(argv[1])=="--skin-tray"){spatial_skin_tray(argv[2]);return 0;}

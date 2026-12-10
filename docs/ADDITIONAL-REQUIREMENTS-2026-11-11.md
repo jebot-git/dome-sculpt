@@ -57,6 +57,11 @@ target in Tools. Select a different named layer in Layers and return through
 the ordinary Tools tab. Check that the brush is disarmed. Use **Paint layer**
 from Layers to arm that target, then change channels, complete a stroke and
 use Save on the same tray.
+From **Materials**, resize a field with paint that supports the target grid.
+While the resize is pending, check the field name and try **Save when ready**
+after moving the tray to the other hand. Check the named resize and field in
+History and verify that Undo restores the previous grid and paint. Try
+**Cancel work** on a second pending resize and check the open project file.
 Add a temporary paint layer with the brush armed, undo the addition from
 History and return to Tools. Check that the restored layer is named and
 painting starts only after arming the brush again. Repeat after restoring

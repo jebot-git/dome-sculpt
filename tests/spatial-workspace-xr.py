@@ -34,7 +34,8 @@ shape_nodes = mode == 'shape-nodes'
 shape_weight = mode == 'shape-weight'
 joint_pose_apply = mode == 'joint-pose-apply'
 joint_nodes = mode == 'joint-nodes' or joint_pose_apply
-material_nodes = mode == 'material-nodes'
+material_grid = mode == 'material-grid'
+material_nodes = mode == 'material-nodes' or material_grid
 material_membership = mode == 'material-membership'
 bake_tray = mode == 'bake-tray'
 node_remesh = mode == 'node-remesh-tray'
@@ -135,7 +136,8 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         rig_fit_tray or files_tray or avatar_tray or creator_tray or node_actions or node_ungroup or node_names or
         node_selection or node_batch_actions or selection_drawer or remesh_tray or cut_tray or detail_tray):
         source = json.loads(subprocess.check_output([str(helper), '--inspect', str(project)], env=env))
-    frame_limit = 0 if retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or shape_weight or node_actions or sculpt_tools else frames
+    frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or layer_detail or material_membership or
+                        material_grid or shape_weight or node_actions or sculpt_tools) else frames
     cancel_frame = 34 if skin_cleanup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
@@ -434,6 +436,11 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         expected, saved = (json.loads(subprocess.check_output([str(helper), '--inspect', str(path)], env=env))
                            for path in (oracle, destination))
         assert saved == expected, 'The saved project must match the native face assignment and preserve editable paint'
+    elif material_grid:
+        oracle = config / 'resized.dsculpt'
+        subprocess.run([str(helper), '--material-grid-oracle', str(oracle)], env=env, check=True)
+        assert destination.read_bytes() == oracle.read_bytes(), (
+            'The saved grid must match the native resize and preserve the other material fields')
     elif material_nodes:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document)['objects'] for document in (source, saved))
@@ -684,7 +691,8 @@ if shape_nodes:
 assert hardware_renderer(state), state.get('gl_renderer')
 wait_frames = sum(state.get(key, 0) for key in (
     'retopo_tray_wait_frames', 'node_remesh_wait_frames', 'remesh_tray_wait_frames',
-    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'shape_weight_wait_frames',
+    'cut_tray_wait_frames', 'layer_detail_wait_frames', 'material_membership_wait_frames', 'material_grid_wait_frames',
+    'shape_weight_wait_frames',
     'node_delete_wait_frames', 'sculpt_mask_wait_frames'))
 if retopo_tools:
     assert state['retopo_tray_ready'] == dict.fromkeys(('17', '34', '41', '44', '50', '58'), True)
@@ -702,6 +710,8 @@ elif layer_detail:
     assert state['layer_detail_result_ready'] and state['layer_detail_save_ready']
 elif material_membership:
     assert state['material_membership_result_ready'] and state['material_membership_save_ready']
+elif material_grid:
+    assert all(state[f'material_grid_{step}_ready'] for step in ('undo', 'redo', 'save'))
 elif shape_weight:
     assert all(state[f'shape_weight_{step}'] for step in ('undo_ready', 'undone', 'redo_ready', 'redone'))
 elif node_actions:
@@ -764,7 +774,7 @@ samples = {
     'readonly-nodes': (6, 13, 18, 22, 29, 34, 38, 47, 52, 64, 69),
     'node-batch-actions': (6, 13, 18, 22, 25, 32, 38, 53, 62, 67),
     '1': (6, 12, 20, 30, 38, 46),
-}['joint-nodes' if joint_pose_apply else mode]
+}['joint-nodes' if joint_pose_apply else 'material-nodes' if material_grid else mode]
 for eye in ('0', '1'):
     before, *views = (state['workspace_images'][str(frame)][eye] for frame in samples)
     assert all(view['backing_pixels'] > before['backing_pixels'] + 1000 for view in views), (eye, state['workspace_images'])

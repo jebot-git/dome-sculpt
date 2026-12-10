@@ -5377,6 +5377,13 @@ the other hand. Completion restores the same joint and page. Cancelling
 the work preserves the accepted pose and disarms a queued Save.
 [Mounted pose worker evidence](validation/spatial-pose-work-20261210.json)
 
+Worker-backed controls on object node pages restore the originating page
+and retain Cancel work and ordered Save. Materials names the edited field
+in its progress panel. History records material properties, paint grid
+resizes, layer opacity and order, and MToon conversion with their actual
+field, including edits to an unselected field.
+[Mounted material worker evidence](validation/spatial-material-work-20261210.json)
+
 The shape weight slider prepares a display-only preview while the tray
 captures scene input. The accepted mesh keeps its picking index. Skipping
 the per-preview index approximately halves the publication time for the
