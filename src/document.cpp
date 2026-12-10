@@ -1853,7 +1853,8 @@ void Document::queue_uv_locked(std::shared_ptr<const Mesh> mesh) {
     throw std::runtime_error("File and asset work queue is full");
   Transaction transaction(*this);files_.push_back(std::move(job));
   try{
-    uv_accept_pending_=true;state_.asset_busy=true;asset_work_.store(work);state_.message="Transferring paint to edited UVs...";state_.error.clear();
+    uv_accept_pending_=true;state_.asset_busy=true;asset_work_.store(work);
+    state_.message="Transferring UV paint for " + o.name;state_.error.clear();
     if(!desktop_)input_.resume_control(VrParameter::UvEdit);
     publish_locked(false,false);transaction.commit();
   }catch(...){files_.pop_back();throw;}

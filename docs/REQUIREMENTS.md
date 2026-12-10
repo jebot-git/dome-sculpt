@@ -9,6 +9,13 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+A running mounted UV transfer stays recoverable after Close or focused
+tracking loss. Either controller can reopen the originating tray with the
+same worker's Cancel and Save when ready. Cancelling from the remounted
+tray restores the exact UV draft and tool. A transfer that finishes
+while closed keeps its node, group and transform mode for the next mount.
+[UV transfer remount evidence](validation/spatial-uv-remount-20261210.json)
+
 Mounted **Import** confirms on release with the captured folder, file,
 settings and scene source. Closing the tray or losing its holder's tracking
 while focused preserves the folder, page and active scan or import. Either

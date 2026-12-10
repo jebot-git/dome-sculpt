@@ -1,0 +1,126 @@
+{
+  "date": "2026-12-10",
+  "baseline": "9c0dc585f88aaf3ff997d9dfb9ac6a78697c2213",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "eeb193c560572410aae5316cf3b4331ff0e1ea6163ca1b57cbdc46f7d31dcc36",
+  "synthetic_runtime_sha256": "c459081fa48cb33760c7176e425d9fb8375dd9c26ac6af17de6ca42ad3ff2a63",
+  "native_helper_sha256": "4f964ff3922e6cebbf97323b7f4ce4187bf9081e4e7e2251caf8dadb513cdaec",
+  "arc_a770_gpu_release": {
+    "passed": 143,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 56,
+    "priority_path_examples": [
+      "spatial-selection-drawer-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-uv-handoff-openxr",
+      "spatial-uv-remount-openxr"
+    ],
+    "scope": "Selected spatial, geometry, paint, history, persistence, skin, rig fit, procedure, humanoid and creator VRM 1.0 checks."
+  },
+  "native_uhd_770": {
+    "passed": {
+      "uv-tray-return": 31,
+      "node-uv-return": 50
+    },
+    "consecutive_passing_repetitions": {
+      "uv-tray-return": 20,
+      "node-uv-return": 20
+    },
+    "scope": "Real worker for a painted atlas with two layers. Close and remount the same pending transfer on either hand. Repeat after grip tracking loss and reject an old held trigger. Cancel restores the same UV draft and tool and rejects dependent saves. A second accepted transfer finishes with the tray closed and restores the original scoped node and transform mode. Paint follows the UV rotation, and exact Undo, Redo and cold Open pass. Losing the tray while already cancelling discards its draft."
+  },
+  "scoped_host_sanitizers": {
+    "passed": {
+      "uv-tray-return": 31,
+      "node-uv-return": 50
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document.cpp",
+      "src/document-workspace.cpp",
+      "src/document-uv-solve.cpp",
+      "src/document-worker-errors.cpp"
+    ],
+    "executable_sha256": "a283dcb9d12ce3d144d5d5cc14e94a2deb34d863a0919074275a7017d7eebe18",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_uv_remount_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 61,
+      "acquires": 122,
+      "releases": 122,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            205.4096448345332,
+            -124.2021824387031
+          ],
+          "closed_tray_pixels": 0,
+          "history_panel_pixels": [
+            44282,
+            44146,
+            44280
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            136.46248521376668,
+            -192.4723337327741
+          ],
+          "closed_tray_pixels": 0,
+          "history_panel_pixels": [
+            34344,
+            34217,
+            34349
+          ]
+        }
+      },
+      "saved_sha256": "133bf06251f0e4ba8192679c6923ea069bfb5a02f5ca8cd85e7b5b7c37bdf531",
+      "reopened_sha256": "133bf06251f0e4ba8192679c6923ea069bfb5a02f5ca8cd85e7b5b7c37bdf531"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 61,
+      "acquires": 122,
+      "releases": 122,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            205.4096448345332,
+            -124.2021824387031
+          ],
+          "closed_tray_pixels": 0,
+          "history_panel_pixels": [
+            44282,
+            44146,
+            44280
+          ]
+        },
+        "1": {
+          "tray_center_offsets": [
+            136.46248521376668,
+            -192.4723337327741
+          ],
+          "closed_tray_pixels": 0,
+          "history_panel_pixels": [
+            34344,
+            34217,
+            34349
+          ]
+        }
+      },
+      "saved_sha256": "133bf06251f0e4ba8192679c6923ea069bfb5a02f5ca8cd85e7b5b7c37bdf531",
+      "reopened_sha256": "133bf06251f0e4ba8192679c6923ea069bfb5a02f5ca8cd85e7b5b7c37bdf531"
+    },
+    "scope": "Inspect and activate the painted mesh from Nodes. Close the returning tray after the native transfer. Both eyes show the tray absent during tracking loss and the original Nodes workflow on the other hand. Use History Undo and Redo and save the exact rotated atlas with its paint and untouched second object. Cold Open and Save are byte-identical across both GPUs."
+  },
+  "physical_headset": "Pending"
+}

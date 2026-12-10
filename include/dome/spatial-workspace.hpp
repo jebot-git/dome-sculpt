@@ -846,6 +846,7 @@ struct Resume {
   VrParameter parameter;
   std::weak_ptr<const AssetWork> work;
   bool avatar_editor = false;
+  bool uv_parked = false;
 };
 
 struct Tile {

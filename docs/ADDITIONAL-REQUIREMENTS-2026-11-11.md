@@ -127,6 +127,10 @@ From an active mesh's node, open **Edit UVs**, rotate an island, and apply.
 Move the tray to the other controller. The live node and any pending transfer
 controls should remain available if the original controller loses tracking.
 Use History to undo and redo the edit, then save and reopen the project.
+Repeat with the progress tray closed or with its current holder's tracking
+interrupted. Reopen on the tracked hand and verify the same Cancel and Save
+controls. Let one transfer finish while closed, then remount and check the
+original node, group and transform mode.
 When a transfer is still pending, **Cancel work** should restore the draft and
 the current UV tool to the tray holder. If that holder loses tracking during
 cancellation, the draft should stay closed and the accepted file stay intact.

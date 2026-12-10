@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+The UV progress tray can close or lose its holder's tracking while a transfer
+is running. Either hand can recover the same worker's Cancel and Save when
+ready. Cancel returns to the exact draft and tool on the new holder.
+When a transfer finishes while closed, Nodes restores the original scoped
+mesh and transform mode, or Functions restores the original tray.
+The GPU Release passed 143 selected Arc A770 tests, including 56
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs saved and
+reopened the same atlas byte for byte. All 81 focused native checks passed
+under scoped host sanitizers, and both native cases passed 20 consecutive
+runs.
+[UV transfer remount evidence](validation/spatial-uv-remount-20261210.json)
+
 Files keeps the browsed folder, selected file and page across
 Close or focused tracking loss. Import confirms on release. Either controller
 can recover the same worker's Cancel and Save when ready. When Files stays

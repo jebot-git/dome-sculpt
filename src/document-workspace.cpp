@@ -203,6 +203,18 @@ bool Document::spatial_uv_work_locked() const {
       spatial_workspace_owns_work_locked(asset_work_.load());
 }
 
+bool Document::park_spatial_uv_work_locked() {
+  const auto work = asset_work_.load();
+  if (!work || !work->mounted_uv || work->cancelled.load() || !spatial_uv_work_locked()) return false;
+  auto resume = std::exchange(state_.workspace_resume, std::nullopt);
+  close_spatial_workspace_locked();
+  input_.cancel();
+  state_.workspace_release = true;
+  resume->uv_parked = true;
+  state_.workspace_resume = std::move(resume);
+  return true;
+}
+
 bool Document::spatial_contact_paint_work_locked() const {
   return native_stroke_ && native_stroke_->space == NativeStrokeSpace::EvaluatedWorldBrush && native_stroke_->spatial_owner &&
       native_stroke_->accepted.load();
@@ -2422,6 +2434,7 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
   auto &resume = state_.workspace_resume;
   if (!resume) return false;
   const bool uv_progress = spatial_uv_work_locked() && !state_.workspace;
+  const bool parked = resume->uv_parked;
   bool object_node_work = false;
   if (!uv_progress) {
     if (control_before_) return false;
@@ -2436,12 +2449,28 @@ bool Document::resume_spatial_workspace_locked(const SpatialFrame &frame) {
     if (!object_node_work && !spatial_workspace_ready_locked(owns_spatial_import_locked(*resume->view)))
       return false;
   }
-  if (std::all_of(frame.hands.begin(), frame.hands.end(), neutral)) {
+  std::optional<size_t> owner;
+  if (parked) {
+    for (size_t i = 0; i < frame.hands.size(); ++i)
+      if (tray_chord(frame.hands[i], state_.hands[i]) && !frame.hands[i].undo && !frame.hands[i].redo) {
+        owner = i;
+        break;
+      }
+  } else if (std::ranges::all_of(frame.hands, [&](const auto &hand) {
+    return (uv_progress && !tracked_hand(hand)) || neutral(hand);
+  })) owner = resume->owner;
+  if (owner) {
     auto &view = state_.workspace.emplace(*resume->view);
-    view.owner = resume->owner;
+    view.owner = *owner;
     view.panel = spatial_workspace_panel(frame, view.owner);
     view.hover.fill(-1);
-    view.ready.fill(true);
+    for (size_t i = 0; i < frame.hands.size(); ++i)
+      view.ready[i] = !parked && tracked_controller(frame.hands[i]);
+    if (parked) {
+      resume->owner = resume->pointer = *owner;
+      resume->uv_parked = false;
+      state_.workspace_release = true;
+    }
     if (object_node_work) view.object_nodes.edit_work = resume->work;
     // Keep the UV resume record so a failed transfer can restore its draft.
     if (!uv_progress) resume.reset();
@@ -2464,9 +2493,16 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   }
   auto &resume = state_.workspace_resume;
   const bool accepted_uv = uv_accept_pending_ && resume && resume->parameter == VrParameter::UvEdit;
-  if (accepted_uv && !tracked_controller(frame.hands[resume->pointer])) resume->pointer = resume->owner;
-  if (resume && (!tracked_controller(frame.hands[resume->owner]) ||
-      (!accepted_uv && !tracked_controller(frame.hands[resume->pointer])) ||
+  if (accepted_uv && !resume->uv_parked && !tracked_controller(frame.hands[resume->owner]) &&
+      park_spatial_uv_work_locked()) {
+    state_.hands = frame.hands;
+    publish_locked(false, false);
+    return true;
+  }
+  if (accepted_uv && !resume->uv_parked && !tracked_controller(frame.hands[resume->pointer]))
+    resume->pointer = resume->owner;
+  if (resume && ((!resume->uv_parked && (!tracked_controller(frame.hands[resume->owner]) ||
+      (!accepted_uv && !tracked_controller(frame.hands[resume->pointer])))) ||
       !spatial_workspace_resume_target_locked() || resume->source != spatial_workspace_source_locked())) {
     const bool avatar_editor = resume->avatar_editor;
     // The UV editor keeps its draft during an accepted transfer. Other
@@ -2867,7 +2903,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   };
   if (dismiss || action == close_hit) {
     cancel_mounted_topology_gesture_locked();
-    dismiss_spatial_workspace_locked();
+    if (!park_spatial_uv_work_locked()) dismiss_spatial_workspace_locked();
     publish_locked(false, false);
     return true;
   }

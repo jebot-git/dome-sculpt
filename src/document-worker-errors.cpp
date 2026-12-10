@@ -54,7 +54,7 @@ void Document::file_worker_error_locked(FileJob &job,std::exception_ptr error) n
     if(job.discover_recovery||job.restore_recovery)state_.recovery_busy=false;
     if(job.uv_mesh&&uv_&&uv_accept_pending_&&uv_session_==job.uv_session){
       const bool from_tray = job.work && job.work->mounted_uv;
-      if (from_tray && spatial_workspace_owns_work_locked(job.work)) {
+      if (from_tray && spatial_workspace_owns_work_locked(job.work) && !state_.workspace_resume->uv_parked) {
         auto &resume = *state_.workspace_resume;
         if (state_.workspace) {
           state_.panel = state_.workspace->panel;

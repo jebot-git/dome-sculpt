@@ -4058,12 +4058,7 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  };
  const auto modal = [&](float x, float y) { point(doc.frame().state->panel, x/640.f, y/640.f); };
  auto &hand = input.f.hands[0];
- const auto mount = [&](size_t owner) {
-   auto &holder = input.f.hands[owner];
-   holder.tracked.squeeze = 1; input.send();
-   holder.joystick = true; input.send();
-   holder.tracked.squeeze = 0; holder.joystick = false; input.send();
- };
+ const auto mount = [&](size_t owner) { input.mount(owner); };
  mount(0);
  const auto origin = from_nodes ? Page::Nodes : Page::Functions;
  const auto open_uv = [&] { click(from_nodes ? graph_control(EditUvs) : slot(7)); };
@@ -4073,6 +4068,13 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
        (!from_nodes || (state->workspace->graph.selected == NodeKey{original.active().id, false} &&
                        state->workspace->graph.children_of == group &&
                        state->workspace->graph.transform_mode == TransformMode::Rotate));
+ };
+ const auto focus = [&](NodeKey key) {
+   const auto snapshot = doc.frame().state;
+   const auto &graph = snapshot->workspace->graph;
+   const auto node = std::ranges::find(graph.nodes, key, &Node::key);
+   if (node == graph.nodes.end()) throw std::runtime_error("Expected a visible node card");
+   click(node_tile(graph, *node));
  };
  click(tab(size_t(origin)));
  if (from_nodes) {
@@ -4087,13 +4089,6 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
            "The complete UV shortcut and the graph anchor have separate controller targets");
    };
    check_shortcut();
-   const auto focus = [&](NodeKey key) {
-     const auto snapshot = doc.frame().state;
-     const auto &graph = snapshot->workspace->graph;
-     const auto node = std::ranges::find(graph.nodes, key, &Node::key);
-     if (node == graph.nodes.end()) throw std::runtime_error("Expected a mesh card");
-     click(node_tile(graph, *node));
-   };
    focus({reference, false});
    open_uv();
    check(!doc.frame().state->uv && !doc.frame().state->workspace->graph.can_activate &&
@@ -4142,22 +4137,52 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
  modal(272, 85);
  check(doc.frame().state->uv->tool == 2, "The detached draft records the Turn tool");
  const auto uv_draft = doc.frame().state->uv->mesh;
+ const auto dependent = directory / (new_recovery_id() + "-cancelled-uv-transfer.dsculpt");
+ std::future<void> rejected_save;
  {
    HoldAuthoringWorker hold(AuthoringWork::UvTransfer);
    modal(470, 609);
    hold.wait_for_worker();
    const auto state = doc.frame().state;
    check(focused_tray() && state->workspace->functions_work &&
-         state->can_save_after_asset && state->can_cancel_asset,
+         state->can_save_after_asset && state->can_cancel_asset &&
+         state->message.find(original.active().name) != std::string::npos,
          "A pending UV transfer restores the originating tray with ordered Save and Cancel work");
+   const auto work = state->workspace_resume->work.lock();
    mount(1);
    hand.tracked.valid = false; input.send();
    check(focused_tray() && doc.frame().state->workspace->owner == 1 && doc.frame().state->workspace->functions_work &&
          doc.frame().state->can_save_after_asset, "Losing the original controller leaves UV progress with the new tray holder");
+   click(close_tab);
+   input.send();
+   auto closed = doc.frame().state;
+   check(!closed->workspace && closed->workspace_resume && closed->workspace_resume->uv_parked &&
+         closed->workspace_resume->work.lock() == work && closed->asset_busy,
+         "Close parks the exact running transfer and the tray stays closed at rest");
+   hand.tracked.valid = true; input.send();
+   mount(0);
+   check(focused_tray() && doc.frame().state->workspace->owner == 0 &&
+         doc.frame().state->workspace_resume->work.lock() == work,
+         "The opposite hand remounts the exact transfer on its originating tray");
+   click(slot(2));
+   rejected_save = doc.save_async(dependent);
+   hand.tracked.trigger = 1; hand.tracked.valid = false; input.send();
+   closed = doc.frame().state;
+   check(!closed->workspace && closed->workspace_resume && closed->workspace_resume->uv_parked &&
+         closed->workspace_resume->work.lock() == work,
+         "Losing the current holder parks the same pending transfer");
+   mount(1);
+   check(focused_tray() && doc.frame().state->workspace->owner == 1 && doc.frame().state->can_save_after_asset,
+         "A held trigger on the lost hand leaves the remounted controls available");
+   input.aim_tray(0, slot(3)); hand.tracked.valid = true; input.send();
+   check(!doc.asset_status().cancelling, "A returning held trigger cannot cancel the transfer");
+   hand.tracked.trigger = 0; hand.tracked.valid = false; input.send();
    click(slot(3));
-   check(!doc.frame().state->can_save_after_asset, "Cancelling disarms Save for that transfer");
+   check(doc.asset_status().cancelling && !doc.frame().state->can_save_after_asset,
+         "Cancelling on the remounted tray disarms Save for that transfer");
  }
- check(doc.wait_asset(), "Cancellation completes the accepted transfer job");
+ check(rejects([&] { rejected_save.get(); }) && doc.wait_asset() && !std::filesystem::exists(dependent) &&
+       Scene::load(project).encode() == original.encode(), "Cancellation ends the transfer and rejects dependent saves");
  const auto cancelled = doc.frame().state;
  check(cancelled->uv && !cancelled->workspace, "Cancellation returns to the UV editor from the tray");
  check(cancelled->uv->mesh == uv_draft && cancelled->uv->tool == 2 && cancelled->workspace_resume &&
@@ -4228,6 +4253,11 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
    hand.tracked.valid = true; input.send();
    mount(0);
    click(tab(size_t(origin)));
+   focus({group, true});
+   click(graph_control(ShowChildren));
+   focus({original.active().id, false});
+   click(graph_control(RotateMode));
+   check(focused_tray(), "The new UV session starts on the scoped node and rotation tool");
    open_uv();
    check(doc.wait_uv(), "The controller can reopen the accepted atlas after tracking returns");
    modal(366, 85);
@@ -4246,14 +4276,16 @@ void uv_tray_return(const std::filesystem::path &directory, bool from_nodes = fa
            "Tracking loss closes the progress tray and leaves the accepted UV transfer running");
    }
    check(doc.wait_asset() && doc.wait_mesh() && !doc.frame().state->uv && !doc.frame().state->workspace &&
+         !doc.frame().state->workspace_resume && doc.frame().state->workspace_location &&
          doc.copy_scene().active().painted->mesh().uv == accepted_uv,
-         "The accepted UV coordinates publish after the controller is lost");
-   doc.save_async(directory / "tracking-loss.dsculpt").get();
-   check(Scene::load(save_target).encode() == doc.copy_scene().encode(),
+         "The UV coordinates publish with the tray closed and retain the Nodes return location");
+   for (size_t i = 0; i < 500 && doc.frame().state->dirty; ++i)
+     std::this_thread::sleep_for(std::chrono::milliseconds(2));
+   check(!doc.frame().state->dirty && Scene::load(save_target).encode() == doc.copy_scene().encode(),
          "Save when ready persists the accepted UV transfer after losing tracking");
    const auto accepted_scene = doc.copy_scene().encode();
    hand.tracked.valid = true; input.send(); mount(0);
-   click(tab(size_t(Page::Nodes)));
+   check(focused_tray(), "Remount after completion reveals the same node, group and transform mode");
    open_uv();
    check(doc.wait_uv() && doc.frame().state->uv, "UV editing reopens after the accepted transfer finishes");
    modal(366, 85);

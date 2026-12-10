@@ -426,6 +426,7 @@ void Document::process_uv_transfer(FileJob &job) {
     if(accepted)accepted->recovery=recovery_source_;
     const bool resume_workspace = spatial_workspace_owns_work_locked(job.work);
     const bool mounted_progress = resume_workspace && state_.workspace;
+    const bool parked_progress = resume_workspace && state_.workspace_resume->uv_parked;
     Transaction transaction(*this);
     transaction.finish_uv();
     if (mounted_progress) {
@@ -440,9 +441,13 @@ void Document::process_uv_transfer(FileJob &job) {
       record_locked({.before = transaction.before(), .after = scene_, .kind = spatial_workspace::Edit::EditUvs});
       bind_locked();
     }
+    if (parked_progress) {
+      state_.workspace_location = capture_spatial_tray_location_locked(*state_.workspace_resume->view);
+      state_.workspace_resume.reset();
+    }
     state_.asset_busy=false;if(asset_work_.load()==job.work)asset_work_.store({});state_.message=scene_.active().material_bindings&&scene_.active().material_bindings->canonical_paint_sampling?"UV layout updated; paint and normal detail retained.":scene_.active().material_bindings&&scene_.active().material_bindings->canonical_attributes?"UV layout updated; original normal detail retained. Native and glTF export supported.":retained_paint?"UV layout updated. Paint and normal detail retained; save the native project to keep editable sources.":job.uv_keep_normals?"UVs updated; original normal detail kept. Save the native project; glTF/VRM export still needs a sampling conversion.":"UVs, paint and deformation identities updated";state_.error.clear();
     publish_locked(changed,false);transaction.commit();
-    if (resume_workspace && !mounted_progress) advance_spatial_workspace_resume_locked();
+    if (resume_workspace && !mounted_progress && !parked_progress) advance_spatial_workspace_resume_locked();
     if(accepted){
       accepted->revision=state_.revision;accepted->content=content_;
       job.work->completed=std::move(accepted);
