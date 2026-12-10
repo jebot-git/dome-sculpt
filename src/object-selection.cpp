@@ -80,7 +80,8 @@ void Document::configure_selection_locked(bool on, bool open_hierarchy){
   publish_locked(picking,false);transaction.commit(false);
 }
 void Document::select_objects(std::span<const uint64_t> ids,ObjectSelection operation,AssetSource expected){std::lock_guard lock(model_mutex_);select_objects_locked(ids,operation,expected);}
-void Document::select_objects_locked(std::span<const uint64_t> ids,ObjectSelection operation,AssetSource expected){
+void Document::select_objects_locked(std::span<const uint64_t> ids, ObjectSelection operation, AssetSource expected,
+                                    bool reveal_active_node){
   if(!selection_ready_locked())throw std::logic_error("Finish or cancel the current edit before selecting objects");
   if(expected.generation&&expected.generation!=state_.generation)throw std::logic_error("The document changed; reopen the hierarchy");
   if(expected.revision&&expected.revision!=state_.revision)throw std::logic_error("The scene changed; reopen the hierarchy");
@@ -102,6 +103,7 @@ void Document::select_objects_locked(std::span<const uint64_t> ids,ObjectSelecti
   const bool changed=scene_.active().id!=active;
   state_.selected_objects=std::move(next);state_.selection_focus=true;
   scene_.select(active);input_.refresh_volume(volume());bound_volume_=scene_.active().volume;
+  if (reveal_active_node) reveal_spatial_active_node_locked();
   last_volume_=volume().revision();last_paint_=scene_.active().mesh_active?scene_.active().painted->revision():0;
   // Selection itself never meshes. Only existing selection-dependent preview
   // modes (weight heatmap / shape / mask) require a new worker snapshot.

@@ -1614,9 +1614,10 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
     if (h.tracked.valid) {
       auto p = h.tracked.grip.position;
       auto axis = ob::rotate(h.tracked.grip.orientation, {0, 0, -.08f});
-      const bool mounted_pick = state.workspace && state.workspace->page == spatial_workspace::Page::Selection &&
-          state.selection_mode && state.selection_hover[hand];
       const auto &tray = state.workspace;
+      const bool mounted_pick = tray && state.selection_hover[hand] &&
+          ((tray->page == spatial_workspace::Page::Selection && state.selection_mode) ||
+           spatial_workspace::node_scene_selection(*tray));
       const bool mounted_brush = tray && tray->page == spatial_workspace::Page::Tools &&
           ((tray->sculpt_target && tray->sculpt_target->object == state.active_object && tray->sculpt_available) ||
            (tray->paint_target && tray->paint_available && !tray->contact_paint_finishing) ||
@@ -1655,8 +1656,8 @@ void CursorRenderer::draw(const EditorState &state, const Mat4 &vp, Pass pass) {
         auto to=from+ob::rotate(h.tracked.aim.orientation,{0,0,-.6f});
         line(from,to,{float((state.accent>>16)&255)/255,float((state.accent>>8)&255)/255,float(state.accent&255)/255});
       }
-      if (scene && state.selection_mode && !state.menu &&
-          (mounted_pick || (!state.workspace && state.hierarchy_hover[hand] < 0))) {
+      if (scene && !state.menu &&
+          (mounted_pick || (state.selection_mode && !tray && state.hierarchy_hover[hand] < 0))) {
         const bool hit=state.selection_hover[hand]!=0;
         auto from=h.tracked.aimValid?h.tracked.aim.position:p;
         auto point=state.selection_hit[hand];

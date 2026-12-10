@@ -1241,6 +1241,15 @@ void SpatialPalette::raster(const EditorState &s) {
           if (node.parent_page) detail += (active ? " / Parent page " : "Parent page ") + std::to_string(*node.parent_page + 1);
           text(center, int((box.y + .077f) * height_), detail, fg, room);
         } else tile(box, name, highlighted, graph.link && !node.parent_candidate);
+        if (node_scene_selection(view) && !node.key.group &&
+            std::ranges::find(s.selection_hover, node.key.id) != s.selection_hover.end()) {
+          const int x = int(box.x * width_), y = int(box.y * height_);
+          const int width = int(box.width * width_), height = int(box.height * height_), stroke = 2 * unit_;
+          rect(x, y, width, stroke, fg);
+          rect(x, y + height - stroke, width, stroke, fg);
+          rect(x, y, stroke, height, fg);
+          rect(x + width - stroke, y, stroke, height, fg);
+        }
       }
       node_document_controls();
       if (node_paint) tile(node_paint_tile, "Paint", hovered(node_paint_hit));
@@ -2468,7 +2477,8 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +
-          ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object);
+          ":" + std::to_string(s.revision) + ":" + std::to_string(s.active_object) +
+          ":" + std::to_string(s.selection_hover[0]) + ":" + std::to_string(s.selection_hover[1]);
       if (graph.values) {
         const auto &draft = *graph.values;
         signature += ":transform-values:" + std::to_string(draft.component) + ":" + draft.error + ":" +

@@ -8,6 +8,12 @@ tests on the same GPU Release candidate. Include both hands, cancellation
 and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+With **Select objects** active in Nodes, ray and touch picks toggle the shared
+selection when the trigger releases over the same mesh. The active card is
+revealed across pages. Tracking loss and releases over the panel preserve
+membership. The selected meshes and transparent ghosts use the existing
+scene selection presentation.
+[Direct selection evidence](validation/spatial-node-scene-selection-20261210.json)
 Polygon and retopology drafts expose paged History cards named for their
 operations. A release on the same card jumps directly to its retained state
 as one worker publication. Releasing away or changing the draft while the

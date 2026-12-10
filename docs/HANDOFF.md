@@ -25,6 +25,15 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Select objects** in Nodes now accepts direct controller picks from the
+scene as well as card presses. Point at or touch a mesh, then release on the
+same target to toggle it in the batch. The scene marker and card outline
+show the target, and Nodes reveals the active mesh even across graph pages.
+The Arc A770 Release passed all 112 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. Both Intel GPUs rendered matching
+card outlines and saved and reopened the same project byte for byte.
+[Direct selection evidence](validation/spatial-node-scene-selection-20261210.json)
+
 Polygon and retopology drafts expose named, paged checkpoints in History.
 Release on a checkpoint card to jump directly to it, then jump forward to
 restore the authored draft. The worker publishes only the chosen endpoint.

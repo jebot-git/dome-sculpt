@@ -598,7 +598,7 @@ void Document::update_spatial_selection_locked() {
   auto &view = *state_.workspace;
   auto &tray = view.selection_tray;
   if (view.page != Page::Selection) {
-    tray.press.reset();
+    if (tray.press && (tray.press->page != view.page || !node_scene_selection(view))) tray.press.reset();
     return;
   }
   std::vector<ObjectHierarchyRow> local_rows;
@@ -2401,7 +2401,9 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   std::array<std::optional<PanelRayHit>, 2> targets;
   std::array<bool, 2> selection_query{};
   state_.selection_hover = {};
-  const bool mounted_selection = !opening && view->page == Page::Selection && state_.selection_mode;
+  const bool graph_selection = node_scene_selection(*view);
+  const bool mounted_selection = !opening &&
+      ((view->page == Page::Selection && state_.selection_mode) || graph_selection) && spatial_workspace_ready_locked();
   for (size_t i = 0; i < frame.hands.size(); ++i) {
     const auto &pointer = frame.hands[i];
     auto &target = targets[i];
@@ -2435,7 +2437,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           pointer.tracked.aimValid && !face_pointer) face_pointer = i;
       else if (!target && (polygon_tools || retopology_tools) && !topology_pointer && tracked_aim(i) &&
           !pointer.joystick && pointer.tracked.squeeze <= .55f) topology_pointer = i;
-      else if (selection_query[i] && !selection_pointer) selection_pointer = i;
+      else if (selection_query[i] && (!graph_selection || state_.selection_hover[i]) && !selection_pointer)
+        selection_pointer = i;
       else if (action < 0) {
         action = view->hover[i];
         pointer_owner = i;
@@ -2815,7 +2818,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     auto &tray = view->selection_tray;
     const auto press = *tray.press;
     const auto &pointer = frame.hands[press.pointer];
-    if (!tracked_aim(press.pointer) || view->page != Page::Selection ||
+    if (!tracked_aim(press.pointer) || view->page != press.page ||
         press.source != spatial_workspace_source_locked() || (!press.hit && !selection_query[press.pointer]))
       tray.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
@@ -2825,10 +2828,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         const auto id = state_.selection_hover[press.pointer];
         if (id == press.target.id && (id || !press.toggle)) {
           const auto mode = press.toggle ? ObjectSelection::Toggle : ObjectSelection::Replace;
-          select_objects_locked(id ? std::span{&id, 1} : std::span<const uint64_t>{}, mode);
+          select_objects_locked(id ? std::span{&id, 1} : std::span<const uint64_t>{}, mode, {}, graph_selection);
           tray.revealed_node.reset();
           tray.node_target.reset();
-          if (!state_.selected_objects.empty())
+          if (!graph_selection && !state_.selected_objects.empty())
             tray.node_target = SelectionTray::NodeTarget{spatial_workspace_source_locked(), {scene_.active().id, false}};
         }
       } else if (press.hit == first_slot + SelectIsolate) {
@@ -2874,7 +2877,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
   else if (action < 0 && selection_pointer) {
     const auto pointer = *selection_pointer;
     view->selection_tray.press = SelectionPress{spatial_workspace_source_locked(),
-        {state_.selection_hover[pointer], false}, pointer, std::nullopt, toggle_selection()};
+        {state_.selection_hover[pointer], false}, pointer, std::nullopt, graph_selection || toggle_selection(), view->page};
   }
   else if (view->creator.press) {
     auto &tray = view->creator;
@@ -3362,7 +3365,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         if (tray.reveal_pending) tray.node_target.reset();
       }
     }
-    if (view->page == Page::Selection) state_.selection_hover = {};
+    if (view->page == Page::Selection || graph_selection) state_.selection_hover = {};
     view->page = Page(action);
     if (view->page != Page::Nodes) cancel_spatial_node_link_locked();
   }

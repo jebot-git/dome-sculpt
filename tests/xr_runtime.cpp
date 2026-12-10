@@ -367,6 +367,8 @@ std::optional<XrVector3f> workspace_surface_point() {
     return XrVector3f{.12f, 1.48f, -.74f - .008f * float(frame - 22)};
   if (selection_drawer_fixture() && (frame == 26 || frame == 27))
     return XrVector3f{.373f, 1.62f, -.40f}; // Panel B, beyond the right edge of the tray.
+  if (node_selection_fixture() && frame >= 18 && frame <= 20)
+    return XrVector3f{.373f, 1.62f, -.40f}; // Hover, press and release on Panel B in the scene.
   if (rig_fit_tray_fixture() && frame >= 32 && frame <= 34) return XrVector3f{.01f, 2.48f, -.85f};
   if (joint_nodes_fixture() && frame >= 40 && frame <= 42) return XrVector3f{-.073f, 1.403f, -.846f};
   if (shape_nodes_fixture() && frame >= 31 && frame <= 33) return XrVector3f{-.073f, 1.403f, -.47f};
@@ -690,7 +692,6 @@ std::optional<std::array<float, 2>> workspace_target() {
     switch (frame) {
     case 12: return {{.887f, .22f}};           // Nodes
     case 16: return {{.18f, .145f}};           // Enter Select objects
-    case 19: case 20: return {{.155f, .584f}}; // Add panel B beside active panel A
     case 24: return {{.18f, .318f}};           // Group selected
     case 30: return {{.261f, .778f}};          // Move +X
     case 34: return {{.50f, .86f}};            // Rotate
@@ -1985,7 +1986,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
       ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 30 || frame == 36 ||
         frame == 39 || frame == 43 || frame == 54 || frame == 61 || frame == 66
       : node_selection_fixture()
-      ? frame == 6 || frame == 13 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
+      ? frame == 6 || frame == 13 || frame == 17 || frame == 18 || frame == 22 || frame == 25 || frame == 32 ||
         frame == 38 || frame == 46 || frame == 51 || frame == 55 || frame == 60 || frame == 66 ||
         frame == 69 || frame == 75
       : node_batch_actions_fixture()
@@ -2233,7 +2234,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_actions_fixture() && (frame == 18 || frame == 30 || frame == 37 || frame == 53)) ||
         (node_ungroup_fixture() && (frame == 25 || frame == 40)) ||
         (node_names_fixture() && (frame == 18 || frame == 30 || frame == 54 || frame == 61)) ||
-        (node_selection_fixture() && (frame == 22 || frame == 25 || frame == 55)) ||
+        (node_selection_fixture() && (frame == 17 || frame == 18 || frame == 22 || frame == 25 || frame == 55)) ||
         (remesh_tray_fixture() && (frame == 20 || frame == 24 || frame == 64 || frame == 71)) ||
         (cut_tray_fixture() && (frame == 24 || frame == 29 || frame == 81)) ||
         (detail_tray_fixture() && (frame == 23 || frame == 38 || frame == 81)) ||
@@ -3128,7 +3129,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (files_tray_fixture() && (frame == 30 || frame == 53 || frame == 69 || frame == 74)) ||
         (avatar_tray_fixture() && (frame == 47 || frame == 59)) || (creator_tray_fixture() && frame == 26) ||
         (expression_tray_fixture() && (frame == 33 || frame == 49 || frame == 53 || frame == 65 || frame == 77 || frame == 81)) ||
-        ((node_selection_fixture() || node_batch_actions_fixture()) && frame == 20);
+        (node_selection_fixture() && (frame == 18 || frame == 20)) ||
+        (node_batch_actions_fixture() && frame == 20);
     const bool trigger = nodes_fixture() ? frame != 19 && frame != 30 && frame != 54 && frame != 58 && workspace_target().has_value() :
         transforming ||
         ((workspace_target().has_value() || workspace_surface_point().has_value()) && !releasing_card) ||

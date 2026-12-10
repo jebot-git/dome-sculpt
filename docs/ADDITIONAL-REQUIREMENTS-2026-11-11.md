@@ -113,8 +113,15 @@ save and return to its card. Duplicate a key, arm its brush and Undo with
 Tools mounted. Check that the restored key is named and must be armed before
 sculpting. With weight painting armed, restore an archived branch and check
 that the brush needs to be armed again even if the same joint is selected.
-Select multiple objects by row and by pointing past Selection. With
-**Select objects** off in Nodes, inspect an inactive node and release over
+Select multiple objects by row and by pointing past Selection. In Nodes,
+turn on **Select objects** (shown as **Select** beside Remesh) and point at a
+ghosted mesh past the tray. Check
+the scene marker and card outline, then release on the same mesh. Find the
+active card even when it was on another page. Move the tray to the other
+hand and touch a selected mesh to toggle it out of the batch. Try losing
+tracking or releasing over the tray during a pick and check that membership
+stays intact.
+With **Select objects** off in Nodes, inspect an inactive node and release over
 **Make active**. Check the **Active** label and the remaining selection,
 then move or reparent the object. Browse a different branch and use
 **Show active** to return to the editing card. Inspect a node in a collapsed

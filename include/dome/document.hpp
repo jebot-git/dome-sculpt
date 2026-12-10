@@ -1183,7 +1183,7 @@ private:
   bool can_activate_spatial_object_locked(const SculptObject &) const;
   void activate_spatial_object_locked(uint64_t);
   void configure_selection_locked(bool, bool open_hierarchy = true);
-  void select_objects_locked(std::span<const uint64_t>,ObjectSelection,AssetSource={});
+  void select_objects_locked(std::span<const uint64_t>, ObjectSelection, AssetSource = {}, bool reveal_active_node = false);
   void select_object_locked(uint64_t);
   void select_group_locked(uint64_t,ObjectSelection,AssetSource={});
   bool process_object_selection_locked(const SpatialFrame &);

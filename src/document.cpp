@@ -943,6 +943,10 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
   state_.active_object = scene_.active().id;
   state_.can_select_objects=selection_ready_locked();
   selection_hierarchy_locked();
+  const bool pointer_selection = state_.workspace
+      ? spatial_workspace::node_scene_selection(*state_.workspace) ||
+            (state_.workspace->page == spatial_workspace::Page::Selection && state_.selection_mode)
+      : state_.selection_mode;
   state_.objects.clear();
   for (auto &o : scene_.objects()) {
     const bool affine=scene_.has_affine_placement(o.id);
@@ -953,7 +957,7 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
     auto &display=state_.objects.back();
     display.selected=std::find(state_.selected_objects.begin(),state_.selected_objects.end(),o.id)!=state_.selected_objects.end();
     display.active=display.selected&&o.id==state_.active_object;display.selection_accent=state_.accent;
-    display.hovered=state_.selection_mode&&(state_.selection_hover[0]==o.id||state_.selection_hover[1]==o.id);
+    display.hovered=pointer_selection&&(state_.selection_hover[0]==o.id||state_.selection_hover[1]==o.id);
     if(affine)display.affine_world=object_world_matrix_locked(o.id);
   }
   if (uv_)

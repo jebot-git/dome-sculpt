@@ -601,6 +601,7 @@ struct SelectionPress {
   size_t pointer;
   std::optional<int> hit; // A scene pick has no tray control.
   bool toggle;
+  Page page = Page::Selection;
 };
 struct SelectionTray {
   struct NodeTarget {
@@ -801,6 +802,11 @@ inline bool object_nodes_page(Page page) {
   return page == Page::Layers || page == Page::Shapes || page == Page::Joints || page == Page::Materials;
 }
 inline bool node_document_page(Page page) { return page == Page::Nodes || object_nodes_page(page); }
+inline bool node_scene_selection(const View &view) {
+  const auto &graph = view.graph;
+  return view.page == Page::Nodes && view.draft.kind == Draft::None && graph.selecting &&
+      !graph.link && !graph.drag && !graph.move && !graph.values && !graph.card_press;
+}
 inline bool workspace_document_controls(const View &view) {
   return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint) ||
       (view.page == Page::History && view.draft.kind == Draft::None);

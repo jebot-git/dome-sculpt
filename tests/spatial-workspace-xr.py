@@ -799,6 +799,12 @@ for eye in ('0', '1'):
         images = state['workspace_images']
         assert images['13'][eye]['node_cards_backing_pixels'] == images['51'][eye]['node_cards_backing_pixels']
         assert images['55'][eye]['backing_pixels'] == images['62'][eye]['backing_pixels'] != images['59'][eye]['backing_pixels']
+    elif node_selection:
+        frames_to_compare = samples
+        # Panel B is in the right column when Select objects opens.
+        before_hover, hovered = (sum(min(rgb) > 160 for rgb in panel_pixels(f, eye, .740, .364, .948, .371))
+                                 for f in (17, 18))
+        assert hovered > before_hover + 30, (eye, before_hover, hovered)
     elif history_branches:
         frames_to_compare = samples
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (

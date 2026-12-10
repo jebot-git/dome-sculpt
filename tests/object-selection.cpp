@@ -6088,9 +6088,15 @@ void spatial_node_selection(const std::filesystem::path &directory) {
  auto &pointer = input.f.hands[1].tracked;
  driver.tracked.grip.position = {-.2f, 1.4f, -.5f};
  pointer.grip.position = {.2f, 1.4f, -.5f};
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ const auto mount = [&](size_t owner) {
+   auto &hand = input.f.hands[owner];
+   hand.tracked.squeeze = 1; input.send();
+   hand.joystick = true; input.send();
+   hand.joystick = false; hand.tracked.squeeze = 0; input.send();
+   check(doc.frame().state->workspace && doc.frame().state->workspace->owner == owner,
+         "Nodes mounts on the chosen controller");
+ };
+ mount(0);
  click(tab(size_t(Page::Nodes)));
  click(tile_for({locked, false}));
  check(!graph().can_activate && doc.frame().state->active_object == first,
@@ -6132,6 +6138,48 @@ void spatial_node_selection(const std::filesystem::path &directory) {
  action(SelectObjects);
  check(graph().selecting && graph().page == 1 && selected({first}) && info(doc,second).ghost,
        "Select objects begins with the native active object and ghosts other meshes");
+ const auto driver_before = driver.tracked;
+ const auto pointer_before = pointer;
+ const auto point_at = [&](size_t hand, uint64_t id, bool near) {
+   const auto at = original.world_matrix(id).point({});
+   input.point(hand, {float(at[0]), float(at[1]), float(at[2])}, near);
+ };
+ action(PageBack);
+ check(graph().page == 0, "The Nodes tray is browsing the page before the mesh cards");
+ driver.tracked.grip.position.x = -.8f; input.send();
+ point_at(1, second, false); input.send();
+ check(doc.frame().state->selection_hover[1] == second && info(doc,second).hovered &&
+       info(doc,second).ghost && selected({first}),
+       "A ray from Nodes highlights the ghosted mesh even when its card is on another page");
+ pointer.trigger = 1; input.send();
+ check(doc.frame().state->workspace->selection_tray.press && selected({first}),
+       "A held scene pick stages selection without changing membership");
+ aim(graph_control(PageForward)); release();
+ check(graph().page == 0 && selected({first}) && !doc.frame().state->can_undo,
+       "Releasing on Nodes cancels the scene pick and does not activate the control beneath it");
+ point_at(1, second, true); input.send(); pointer.trigger = 1; input.send();
+ pointer.aimValid = false; input.send(); pointer.aimValid = true; release();
+ check(selected({first}) && !doc.frame().state->workspace->selection_tray.press,
+       "Losing tracking cancels a held scene pick and release does not rearm it");
+ point_at(1, second, false); input.click(1);
+ check(graph().selecting && graph().page == 1 && graph().selected == NodeKey{second, false} &&
+       selected({first, second}) && doc.frame().state->active_object == second && !info(doc,second).ghost &&
+       !doc.frame().state->can_undo,
+       "A confirmed ray pick adds the mesh and reveals its card without leaving Nodes or inserting a history edit");
+ mount(1);
+ point_at(0, first, true); input.click(0);
+ check(selected({second}) && info(doc,first).ghost && doc.frame().state->active_object == second,
+       "Touching a selected mesh with the other controller toggles it out of the batch");
+ mount(0);
+ input.point(1, {3, 0, 0}, false); input.click(1);
+ check(selected({second}), "Pointing at empty space keeps the Nodes selection intact");
+ action(SelectObjects);
+ point_at(1, first, true); input.click(1);
+ check(!graph().selecting && selected({second}) && !doc.frame().state->can_undo,
+       "The existing Nodes toggle ends direct picking");
+ driver.tracked = driver_before; pointer = pointer_before; input.send();
+ doc.select_objects(std::span<const uint64_t>(&first, 1));
+ click(tile_for({first, false})); action(SelectObjects);
  aim(tile_for({second, false})); pointer.trigger = 1; input.send();
  aim(tile_for({reserve, false})); release();
  check(selected({first}) && !doc.frame().state->can_undo,
