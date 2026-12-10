@@ -25,6 +25,20 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+After **Apply remesh**, either controller can reopen the tray while the
+same worker runs. Closing and remounting keeps Cancel work and Save when
+ready on that job. Cancel preserves the staged dimensions and leaves the
+open file intact. An accepted Nodes remesh reveals the resulting mesh in
+its group. If a Functions remesh completes while the tray is closed, the
+remounted tray shows its accepted result and next actions. The native
+controller tests cover both handoff directions and loss of the original
+controller. Arc A770 and UHD 770 save the same painted remesh archive
+through both Functions and Nodes in the synthetic OpenXR regressions. The
+current Arc A770 Release passed all 112 selected checks, including 51
+hardware-rendered synthetic OpenXR cases. Physical stereo, tracking, reach
+and text readability on both controllers remain to be verified.
+[Remesh remount evidence](validation/spatial-remesh-remount-20261210.json)
+
 Edit UVs, Polygons, Retopo, Remesh and Plane cut can open from an eligible
 inspected node. Confirming the shortcut makes that mesh active and opens its
 editor. Inspection and a held shortcut preserve the previous active object.
@@ -34,8 +48,7 @@ both saved and reopened the same UV project byte for byte after the tray
 changed hands and the original hand lost tracking. Both GPUs also saved
 the same archive after exercising Selection, Nodes, History and project
 reopen. The Arc A770 Release passed all 112 selected checks, including 51
-hardware-rendered synthetic OpenXR cases. This Release is the candidate for
-physical stereo, tracking, reach and text readability on both controllers.
+hardware-rendered synthetic OpenXR cases.
 [Inspected editor evidence](validation/spatial-inspected-editors-20261210.json)
 
 Nodes shortcuts for Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and

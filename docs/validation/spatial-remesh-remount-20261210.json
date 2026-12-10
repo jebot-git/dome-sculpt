@@ -1,0 +1,65 @@
+{
+  "date": "2026-12-10",
+  "baseline": "9f6250dd8ce25ad0e87f58978143139d557479ff",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "5566bf4da7fc381770f46be556b5e185256acdf34413b925c713153613023181",
+  "synthetic_runtime_sha256": "ad40098552855d1eefe766fff57ac9a6e1f559b86e51dfd95ec158b9fe5d8961",
+  "native_helper_sha256": "b8d21b2cc5f06495c6ec9dce4872edc2ad783867f36fd0b518d7e254c29af43d",
+  "arc_a770_gpu_release": {
+    "passed": 112,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 51,
+    "scope": "Selected spatial, persistence, bitmap, topology and UV interoperability checks. The software OpenGL rendering reference is outside this run."
+  },
+  "native_uhd_770": {
+    "checks_passed": 36,
+    "coverage": "Gate the real triangle remesh worker. Close and remount on each controller, lose the previous hand, queue ordered Save, cancel and retry, and verify exact scene and project bytes. Complete with the tray closed and verify Nodes group focus and the Functions result controls after remount. Exercise staged-source revision checks, remesh Undo and Redo, sculpt resolution and voxel remesh.",
+    "scoped_host_sanitizers": {
+      "tools": [
+        "ASan",
+        "UBSan",
+        "LSan"
+      ],
+      "instrumented_sources": [
+        "src/document-workspace.cpp",
+        "src/document-nodes.cpp",
+        "tests/spatial-remesh-tray.cpp"
+      ],
+      "checks_passed": 36,
+      "executable_sha256": "5600065c38b0bf03b119a0a81f73b6b3e0b65247838b0f340c38199e01a7e7aa",
+      "leak_suppression": "Limited to the Intel Level Zero adapter."
+    }
+  },
+  "openxr": {
+    "coverage": "Run the registered Functions and Nodes remesh regressions on both GPUs. Verify distinct tray states in both eyes, save the accepted painted remesh, and exercise Nodes History Undo and Redo. The live-worker remount and cancellation assertions are in the native controller test.",
+    "remesh-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 681,
+        "balanced_image_cycles": 1362
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 703,
+        "balanced_image_cycles": 1406
+      },
+      "saved_project_sha256": "0f6a4379afe92a0395dfe9f4a01b23fd59c1059d7fcf22cbb4d66d7391386df2"
+    },
+    "node-remesh-tray": {
+      "Arc A770": {
+        "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+        "stereo_submissions": 556,
+        "balanced_image_cycles": 1112
+      },
+      "UHD 770": {
+        "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+        "stereo_submissions": 521,
+        "balanced_image_cycles": 1042
+      },
+      "saved_project_sha256": "0f6a4379afe92a0395dfe9f4a01b23fd59c1059d7fcf22cbb4d66d7391386df2"
+    }
+  },
+  "remaining_validation": "Physical stereo and controller tracking, reach, text readability and task completion on both hands."
+}

@@ -734,8 +734,18 @@ void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &wo
       view->remesh.source = {};
     }
   } else if (auto &location = state_.workspace_location; location && location->generation == state_.generation &&
-             location->active_object == previous && location->remesh_work.lock() == work) {
-    location->remesh_work.reset();
+             location->active_object == previous && location->remesh && location->remesh->work.lock() == work) {
+    auto &tray = *location->remesh;
+    if (tray.back == Page::Functions) {
+      location->active_object = active.id;
+      location->content = content_;
+      tray.result = active.id;
+      tray.source = spatial_workspace_source_locked();
+      tray.busy = false;
+      tray.work.reset();
+      return;
+    }
+    location->remesh.reset();
     if (active.id != previous) {
       location->active_object = active.id;
       location->node = NodeKey{active.id, false};

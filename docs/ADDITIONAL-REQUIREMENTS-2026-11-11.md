@@ -54,6 +54,11 @@ Inspect an eligible inactive mesh in Nodes and launch Edit UVs directly.
 Check that the mesh becomes active on release, the other selected meshes
 stay selected, and cancelling returns to the inspected card. Repeat with
 Polygons, Retopo, Remesh and Plane cut on a test project.
+Apply Remesh from Nodes, close the tray during processing and remount on
+the other hand. Check that Cancel work and Save when ready follow the job.
+Try Cancel after queuing Save. The original file should stay intact, and
+the staged dimensions should be available for retry. Complete a retry with
+Save when ready and check that Nodes focuses the accepted result.
 Fill a mask with Tools mounted and undo that fill. Confirm the original brush
 returns and that a trigger held through completion cannot start a stroke.
 On a painted mesh, choose **Paint** from Nodes and check the object and

@@ -66,6 +66,7 @@ Scene fixture() {
 struct Controller {
   Document &document;
   SpatialFrame frame;
+  size_t pointer = 1;
   explicit Controller(Document &doc) : document(doc) {
     frame.focused = frame.head_valid = true;
     frame.head.position = {0, 1.6f, 0};
@@ -82,19 +83,22 @@ struct Controller {
     document.submit(frame);
     if (!document.wait_input()) throw std::runtime_error("Remesh tray input timed out");
   }
-  void mount() {
-    auto &owner = frame.hands[0];
+  void mount(size_t hand = 0) {
+    auto &owner = frame.hands[hand];
     owner.tracked.squeeze = 1; send();
     owner.joystick = true; send();
     owner.tracked.squeeze = 0; owner.joystick = false; send();
   }
   void aim(float u, float v) {
-    const auto panel = document.frame().state->workspace.value().panel;
-    frame.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
+    const auto state = document.frame().state;
+    const auto &view = state->workspace.value();
+    pointer = 1 - view.owner;
+    const auto &panel = view.panel;
+    frame.hands[pointer].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}), panel.orientation, 1};
     send();
   }
   void aim(Tile tile) { aim(tile.x + tile.width/2, tile.y + tile.height/2); }
-  void trigger(float value) { frame.hands[1].tracked.trigger = value; send(); }
+  void trigger(float value) { frame.hands[pointer].tracked.trigger = value; send(); }
   void click(Tile tile) { aim(tile); trigger(1); trigger(0); }
   void dimension(float mm) {
     const auto state = document.frame().state;
@@ -174,6 +178,16 @@ void verify(const std::filesystem::path &directory) {
     gated.wait();
     check(tray().busy && document.frame().state->can_cancel_asset && document.copy_scene().encode() == original.encode(),
           "The real worker keeps the accepted scene intact while the tray exposes Cancel");
+    input.click(close_tab);
+    check(!document.frame().state->workspace, "Closing Remesh leaves the exact job running");
+    input.mount(1);
+    check(view().owner == 1 && view().page == Page::Remesh && tray().busy && tray().back == Page::Nodes &&
+          document.frame().state->can_save_after_asset && tray().object == "Painted reference",
+          "The other hand reopens Remesh with the active job and ordered Save");
+    auto &old = input.frame.hands[0].tracked;
+    old.valid = old.aimValid = false; input.send();
+    check(view().owner == 1 && tray().busy, "Losing the original hand leaves the remounted controls active");
+    old.valid = old.aimValid = true; input.send();
     input.click(asset_tray_save_tile);
     cancelled_save = document.save_async(cancelled_path);
     input.click(asset_tray_cancel_tile);
@@ -191,6 +205,8 @@ void verify(const std::filesystem::path &directory) {
     HoldTriangle gated;
     input.click(remesh_apply_tile);
     gated.wait();
+    input.click(close_tab); input.mount();
+    check(view().owner == 0 && tray().busy, "The first hand can also remount a job accepted by the second hand");
     input.click(asset_tray_save_tile);
     save = document.save_async(directory / "ordered.dsculpt");
   }
@@ -264,6 +280,21 @@ void verify(const std::filesystem::path &directory) {
   input.click(remesh_result_again_tile);
   check(view().page == Page::Remesh && !tray().result && tray().available && tray().object == voxel.active().name,
         "Use as source starts a fresh draft on the accepted voxel result");
+  input.click(remesh_back_tile);
+  document.select_objects(std::array{painted}, ObjectSelection::Replace);
+  input.click(remesh_entry_tile); input.click(remesh_mode_tile(2)); input.dimension(45);
+  {
+    HoldTriangle gated;
+    input.click(remesh_apply_tile);
+    gated.wait();
+    input.click(close_tab);
+  }
+  check(document.wait_asset() && document.wait_mesh() && !document.frame().state->workspace,
+        "A Functions remesh also completes while the tray is closed");
+  input.mount(1);
+  check(view().owner == 1 && view().page == Page::Remesh && tray().back == Page::Functions && !tray().busy &&
+        tray().result != painted && tray().result == document.frame().state->active_object,
+        "Remounting on either hand shows the accepted Functions result and its next actions");
   document.finish_spatial();
 }
 } // namespace

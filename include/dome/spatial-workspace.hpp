@@ -727,7 +727,7 @@ struct TrayLocation {
   TransformMode transform_mode;
   bool graph_selecting, selection_multi, show_branches, topology_return_to_nodes;
   bool history_follow_draft;
-  std::weak_ptr<const AssetWork> remesh_work;
+  std::optional<RemeshTray> remesh;
 };
 
 struct Resume {

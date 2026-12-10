@@ -14,6 +14,12 @@ hands its authenticated source to the editor. Locks, visibility and held-object
 isolation still govern eligibility. Cancelling an opened draft keeps the new
 active mesh and preserves the accepted geometry, paint and history.
 [Inspected editor evidence](validation/spatial-inspected-editors-20261210.json)
+Closing Remesh during Apply preserves its worker controls for a remount on
+either controller. Cancellation preserves the staged settings and retires
+the ordered Save. On completion, Nodes reveals the result in its group.
+The Functions path keeps its result controls available if the job finishes
+with the tray closed.
+[Remesh remount evidence](validation/spatial-remesh-remount-20261210.json)
 Sculpt, Paint, Edit UVs, Polygons, Retopo, Remesh and Plane cut from Nodes
 use same-button release confirmation with the captured node and source.
 The held button outlines on the tray. Off-target release and tracking loss

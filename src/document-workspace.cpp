@@ -2027,7 +2027,7 @@ void Document::dismiss_spatial_workspace_locked() {
   const auto &history = view.history;
   const auto &nodes = view.object_nodes;
   const auto page = browsing_page(view);
-  const TrayLocation location{
+  TrayLocation location{
     .page = page, .draft = view.draft, .generation = state_.generation,
     .active_object = scene_.active().id, .content = content_, .node = graph.selected,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
@@ -2039,17 +2039,19 @@ void Document::dismiss_spatial_workspace_locked() {
     .transform_mode = graph.transform_mode, .graph_selecting = graph.selecting,
     .selection_multi = view.selection_tray.multi, .show_branches = history.show_branches,
     .topology_return_to_nodes = view.topology_return_to_nodes,
-    .history_follow_draft = history.draft_follow_current,
-    .remesh_work = view.page == Page::Remesh && view.remesh.back == Page::Nodes && view.remesh.busy
-        ? view.remesh.work : std::weak_ptr<const AssetWork>{}
+    .history_follow_draft = history.draft_follow_current, .remesh = std::nullopt
   };
+  if (view.page == Page::Remesh && view.remesh.busy) {
+    location.remesh = view.remesh;
+    location.remesh->press.reset();
+  }
   close_spatial_workspace_locked();
-  state_.workspace_location = location;
+  state_.workspace_location = std::move(location);
 }
 
 void Document::restore_spatial_tray_location_locked(spatial_workspace::View &view) {
   using namespace spatial_workspace;
-  const auto location = std::exchange(state_.workspace_location, std::nullopt);
+  auto location = std::exchange(state_.workspace_location, std::nullopt);
   if (!location || location->generation != state_.generation || location->draft != view.draft) return;
   view.page = location->page;
   view.topology_return_to_nodes = location->topology_return_to_nodes;
@@ -2064,6 +2066,17 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.history.open_branch = location->branch;
   }
   restore_spatial_graph_location_locked(view.graph, *location);
+  if (auto &tray = location->remesh; tray && location->active_object == scene_.active().id) {
+    const auto source = spatial_workspace_source_locked();
+    // Completing a Functions job advances the revision captured at Apply.
+    const bool accepted = tray->result == location->active_object && location->content == content_ &&
+        tray->source[3] == source[3];
+    if (accepted || tray->source == source) {
+      view.page = Page::Remesh;
+      view.remesh = std::move(*tray);
+      if (accepted) view.remesh.source = source;
+    }
+  }
   if (view.page == Page::Projection && location->active_object != scene_.active().id) view.page = Page::Tools;
   if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
   if (object_nodes_page(view.page) || view.history.return_graph) {
@@ -2309,7 +2322,12 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const bool reopen_topology = pending_topology && location && location->page == Page::Functions &&
         location->draft == draft && location->generation == state_.generation &&
         location->active_object == scene_.active().id && location->content == content_;
-    if (!pending_weights && !pending_paint && !reopen_topology && !spatial_workspace_ready_locked()) return false;
+    const auto asset = asset_work_.load();
+    const bool reopen_remesh = state_.asset_busy && asset && location && location->remesh &&
+        location->draft == draft && location->active_object == scene_.active().id &&
+        location->remesh->source == spatial_workspace_source_locked() && location->remesh->work.lock() == asset;
+    if (!pending_weights && !pending_paint && !reopen_topology && !reopen_remesh && !spatial_workspace_ready_locked())
+      return false;
     const bool root = input_.menu_open() && input_.menu_page() == 0 && !control_before_;
     std::optional<size_t> owner;
     for (size_t i = 0; i < frame.hands.size(); ++i) {
