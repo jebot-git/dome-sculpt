@@ -146,11 +146,8 @@ void Document::retry_worker_notices_locked(bool input,bool native) noexcept {
       }
       if(notice.held_weight&&same_actor&&!desktop_&&!object_navigation_.grabbing())finish_object_grab_locked(false,true);
       if(notice.discover_import) {
-        if(same_generation&&!stopping_.load()&&import_view_&&import_request_.load()==notice.import_request) {
-          auto view=std::make_shared<ImportView>(*import_view_);view->busy=false;view->error=worker_message(notice.error);
-          auto previous=import_view_;import_view_=std::move(view);
-          try{publish_locked(false,false);}catch(...){import_view_=std::move(previous);throw;}
-        }
+        if (same_generation && !stopping_.load() && import_request_.load() == notice.import_request)
+          finish_import_scan_error_locked(notice.import_request, worker_message(notice.error));
       }else if(same_generation) {
         // Do not overwrite status from a newer accepted operation/document.
         // Its successful publication already includes nonallocating cleanup.

@@ -304,10 +304,17 @@ sides of a shape-key duplication. Check that the joint named for a pose or
 weight stroke stays the same when the live joint changes. Return to Nodes
 and verify the restored card and selection. Switch to History and open
 **Projects**. Press **Back** and check that the same timeline or branch is visible.
+In Projects, browse a nested folder and select a file on a later page.
+Close the tray or interrupt its holder's tracking, then remount on the
+other hand. Check the same folder, page and file. Start a fresh review
+and confirm Open. Interrupt the holder during loading and recover
+**Cancel work**. Retry and let loading finish while closed, then remount
+to the loaded scene in Nodes.
 Open **Projects** again and reopen the saved project. Repeat on an untitled
 test scene. After **Recovery saved** appears, make another edit and open
-**Projects** from History. Choose **Save current**, then review and open the
-same selected copy. Make one more node edit and save from Nodes.
+**Projects** from History. Choose **Save current** and remount on the
+other hand, then review and open the same selected copy. Make one more
+node edit and save from Nodes.
 Use the controller Undo and Redo buttons with Tools or Functions mounted
 after reparenting a node. Return to Nodes and check that its card follows
 the restored parent.

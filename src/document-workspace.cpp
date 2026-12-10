@@ -1676,7 +1676,8 @@ void Document::update_spatial_files_locked() {
   tray.status = state_.message;
   tray.scanning = owned && import_view_->busy;
   if (tray.importing) {
-    if (owned && tray.mode == FileMode::Import && import_view_->selected < import_view_->entries.size())
+    if (owned && (tray.mode == FileMode::Import || tray.mode == FileMode::Projects) &&
+        import_view_->selected < import_view_->entries.size())
       tray.selection = import_view_->entries[import_view_->selected].name;
     return;
   }
@@ -2351,11 +2352,11 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     const auto &actions = view.node_actions;
     location.node_actions = NodeActionsLocation{actions.target, actions.selection, actions.source, actions.work};
   }
-  if (view.page == Page::Files && (view.files.mode == FileMode::Import || view.files.mode == FileMode::Options) &&
+  if (view.page == Page::Files && view.files.mode != FileMode::Export &&
       spatial_import_current_locked(view)) {
     const auto &files = view.files;
     location.files_import = FilesImportLocation{spatial_workspace_source_locked(), import_view_, files.work,
-                                               files.imported_object, files.page, files.back, files.mode};
+        files.imported_object, files.page, files.back, files.mode, files.creating_project, files.saving_project};
   }
   return location;
 }
@@ -2585,6 +2586,10 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.files.back = files->back;
     view.files.mode = files->mode;
     view.files.imported_object = files->imported_object;
+    if (state_.asset_busy && files->work.lock() == asset_work_.load()) {
+      view.files.creating_project = files->creating_project;
+      view.files.saving_project = files->saving_project;
+    }
     view.files.work = std::move(files->work);
     view.files.request = files->browser->request;
     import_view_ = std::move(files->browser);
@@ -2602,7 +2607,7 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
         (!native_stroke_ || view.contact_paint_pointer))
       view.projection.paint = saved->paint;
   }
-  if (view.page == Page::History) view.history.return_graph = location->history_return_graph;
+  if (location->page == Page::History) view.history.return_graph = location->history_return_graph;
   if (object_nodes_page(view.page) || view.history.return_graph ||
       (view.page == Page::Bake && view.bake.back == Page::Materials) ||
       (view.page == Page::Skin && view.skin.back == Page::Joints) ||
@@ -2905,7 +2910,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           view->texture_sets.membership_busy) ||
          (object_nodes_page(view->page) && view->object_nodes.object == scene_.active().id &&
           owns_source_work(view->object_nodes.edit)) ||
-         (view->page == Page::Files && (view->files.mode == FileMode::Import || view->files.mode == FileMode::Options) &&
+         (view->page == Page::Files && view->files.mode != FileMode::Export &&
           spatial_import_current_locked(*view) &&
           ((asset && view->files.work.lock() == asset) || spatial_workspace_ready_locked(true))) ||
          spatial_workspace_ready_locked());

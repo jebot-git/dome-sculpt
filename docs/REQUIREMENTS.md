@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Projects** keeps the folder, browsed page and selected archive across
+Close or focused grip tracking loss. An unfinished review requires a fresh
+confirmation after remount. A confirmed Open keeps its Cancel control on
+the other hand and can finish while closed. The next remount shows the
+loaded project in Nodes. Save current updates the parked file's identity,
+and Back returns to the originating History branch and node editor context.
+[Projects handoff evidence](validation/spatial-project-handoff-20261210.json)
+
 **Set values** retains the transform mode, typed values and selected axis
 when the Nodes tray closes or loses its holder's grip tracking. A held
 Apply preview rolls back before the draft can remount. A fresh confirmation

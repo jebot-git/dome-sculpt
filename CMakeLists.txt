@@ -1680,6 +1680,8 @@ if(BUILD_TESTING)
       target_link_options(dome-sculpt-document-recovery-test PRIVATE
         "-Wl,--wrap=_ZN4dome15RecoveryService4loadERKNS_17RecoveryCandidateENS_15RecoveryOptionsE"
         "-Wl,--wrap=_ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE"
+        "-Wl,--wrap=_ZN4dome22scan_project_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE"
+        "-Wl,--wrap=_ZN4dome29save_scene_file_with_identityERKNS_5SceneERKNSt10filesystem7__cxx114pathE"
         "-Wl,--wrap=_ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE")
       add_test(NAME spatial-recovery-tray COMMAND dome-sculpt-document-recovery-test
         ${CMAKE_CURRENT_BINARY_DIR}/spatial-recovery-tray --mounted)

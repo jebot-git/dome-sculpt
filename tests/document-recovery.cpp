@@ -354,7 +354,20 @@ void mounted_projects(const std::filesystem::path &directory) {
           "History Projects directly opens the native project list for the current project folder");
   };
   browse_projects(); hand.click(files_back_tile); check_history();
-  browse_projects(); hand.click(close_tab); hand.mount(); check_history();
+  {
+    HoldFileLoad gate;
+    hand.click(history_projects_tile);
+    gate.wait_until_loading();
+    check(files().scanning, "The project folder scan can remain pending while the tray closes");
+    hand.click(close_tab);
+    check(!state()->workspace, "Close leaves the pending project scan parked");
+  }
+  hand.mount(1); scanned();
+  check(state()->workspace->owner == 1 && files().mode == FileMode::Projects &&
+        files().folder == root.string() && files().rows[0].name == "Projects/",
+        "The other hand reopens the project folder after the scan finishes");
+  hand.click(files_back_tile); check_history();
+  hand.mount(0);
   browse_projects();
   hand.click(fit_apply_tile); scanned();
   check(files().pages == 2 && state()->importing->entries.size() == 7 &&
@@ -370,6 +383,11 @@ void mounted_projects(const std::filesystem::path &directory) {
   check(files().can_apply && Scene::load(source).encode() == original, "Save current project writes the original path");
   hand.click(fit_apply_tile);
   check(files().open_review && files().destination == project.string(), "Review names the exact project without loading it");
+  hand.click(close_tab); hand.mount(1);
+  check(state()->workspace->owner == 1 && files().page == 1 && files().selection == project.filename().string() &&
+        !files().open_review && !state()->asset_busy,
+        "Remount preserves the selected later-page file and clears its unfinished review");
+  hand.mount(0); hand.click(fit_apply_tile);
   hand.click(asset_tray_cancel_tile);
   check(!files().open_review && !state()->asset_busy, "Cancel returns to the selected file");
   hand.click(fit_apply_tile);
@@ -391,11 +409,22 @@ void mounted_projects(const std::filesystem::path &directory) {
     gate.wait_until_loading();
     check(files().importing && state()->can_cancel_asset && doc.copy_scene().encode() == original,
           "Native loading leaves current scene authority intact and offers Cancel");
+    auto &holder = hand.frame.hands[0].tracked;
+    holder.valid = holder.aimValid = false;
+    holder.trigger = 1;
+    hand.send();
+    check(!state()->workspace && state()->asset_busy, "Losing the tray holder parks the confirmed Open");
+    hand.mount(1);
+    check(files().importing && files().selection == project.filename().string() && state()->can_cancel_asset,
+          "The other hand recovers Cancel for the same project open");
+    holder.valid = true; hand.aim(asset_tray_cancel_tile); hand.send(); hand.trigger(0);
+    check(!doc.asset_status().cancelling, "The returning hand must release before cancelling Open");
     hand.click(asset_tray_cancel_tile);
     check(doc.asset_status().cancelling, "The mounted Cancel reaches the exact open request");
   }
   check(doc.wait_asset() && files().can_apply && doc.copy_scene().encode() == original,
         "A canceled project open returns to the same file with the old scene intact");
+  hand.mount(0);
   hand.click(fit_apply_tile);
   const auto replacement = painted_project("Updated study");
   replacement.save(project);
@@ -438,14 +467,56 @@ void mounted_projects(const std::filesystem::path &directory) {
   hand.click(history_projects_tile); scanned();
   check(files().folder == project.parent_path().string(), "Projects opens in the adopted project's directory");
   select();
-  hand.click(fit_apply_tile); hand.click(asset_tray_save_tile);
-  check(doc.wait_asset() && doc.wait_mesh() && state()->workspace->page == Page::Nodes && !state()->can_undo &&
+  hand.click(fit_apply_tile);
+  {
+    HoldFileLoad gate;
+    hand.click(asset_tray_save_tile);
+    gate.wait_until_loading();
+    hand.click(close_tab);
+  }
+  check(doc.wait_asset() && doc.wait_mesh() && !state()->workspace && !state()->can_undo &&
         state()->project_path == project && doc.copy_scene().encode() == moved.encode(),
-        "Reopening through History keeps the exact saved node edit and paint and starts fresh in Nodes");
+        "Open can finish with the tray closed and adopts the exact reviewed project");
+  hand.mount(1);
+  check(state()->workspace->page == Page::Nodes && state()->workspace->owner == 1 && !state()->can_undo &&
+        state()->project_path == project && doc.copy_scene().encode() == moved.encode(),
+        "Remount after a closed Open starts in fresh Nodes on the loaded scene");
   doc.open(source);
   check(doc.wait_mesh() && !state()->workspace && state()->project_path == source &&
         doc.copy_scene().encode() == original,
         "Opening outside the mounted browser retires the prior tray without a return to Nodes");
+  doc.object_properties(doc.copy_scene().active().id, "Saved while Projects was closed", true, false, {}, {});
+  const auto saved = doc.copy_scene().encode();
+  hand.mount(0); hand.click(tab(size_t(Page::History))); browse_projects();
+  hand.click(asset_source_tile(1));
+  check(files().selection == source.filename().string(), "The listing selects the open project for Save current");
+  {
+    HoldFileLoad gate;
+    hand.click(asset_tray_control_tile(2));
+    gate.wait_until_loading();
+    hand.click(close_tab);
+  }
+  wait([&] { return !state()->dirty; });
+  check(!state()->workspace && Scene::load(source).encode() == saved, "Save current finishes with Projects closed");
+  hand.mount(1);
+  const auto listing = state()->importing;
+  check(files().can_review_open && listing->entries[listing->selected].project == scene_file_identity(source),
+        "Remount uses the identity of the newly saved project for a fresh Open review");
+  const auto removed_folder = root / "Removed scan";
+  std::filesystem::create_directory(removed_folder);
+  hand.click(asset_tray_control_tile(1)); scanned();
+  hand.click(asset_source_tile(1));
+  check(files().selection == removed_folder.filename().string(), "The listing can select a temporary folder");
+  {
+    HoldFileLoad gate;
+    hand.click(fit_apply_tile);
+    gate.wait_until_loading();
+    hand.click(close_tab);
+    std::filesystem::remove(removed_folder);
+  }
+  hand.mount(0); scanned();
+  check(files().mode == FileMode::Projects && !files().error.empty() && !files().can_review_open,
+        "A failed folder scan ends with its error after the browser remounts");
 }
 
 void mounted_save_as(const std::filesystem::path &directory) {
@@ -904,6 +975,22 @@ extern "C" dome::LoadedSceneFile __wrap__ZN4dome15load_scene_fileERKNSt10filesys
     const std::filesystem::path &path, const dome::SceneFileIdentity &identity, const std::function<bool()> &cancelled) {
   wait_for_load_gate();
   return __real__ZN4dome15load_scene_fileERKNSt10filesystem7__cxx114pathERKNS_17SceneFileIdentityERKSt8functionIFbvEE(path, identity, cancelled);
+}
+ImportView real_scan_projects(const std::filesystem::path &, const std::function<bool()> &)
+    asm("__real__ZN4dome22scan_project_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE");
+ImportView wrap_scan_projects(const std::filesystem::path &, const std::function<bool()> &)
+    asm("__wrap__ZN4dome22scan_project_directoryERKNSt10filesystem7__cxx114pathERKSt8functionIFbvEE");
+ImportView wrap_scan_projects(const std::filesystem::path &path, const std::function<bool()> &cancelled) {
+  wait_for_load_gate();
+  return real_scan_projects(path, cancelled);
+}
+std::optional<SceneFileIdentity> real_save_project(const Scene &, const std::filesystem::path &)
+    asm("__real__ZN4dome29save_scene_file_with_identityERKNS_5SceneERKNSt10filesystem7__cxx114pathE");
+std::optional<SceneFileIdentity> wrap_save_project(const Scene &, const std::filesystem::path &)
+    asm("__wrap__ZN4dome29save_scene_file_with_identityERKNS_5SceneERKNSt10filesystem7__cxx114pathE");
+std::optional<SceneFileIdentity> wrap_save_project(const Scene &scene, const std::filesystem::path &path) {
+  wait_for_load_gate();
+  return real_save_project(scene, path);
 }
 extern "C" void __real__ZN4dome6Volume5stampENS_5BrushEmRKSt8functionIFbvEE(
     Volume *, Brush, size_t, const std::function<bool()> &);

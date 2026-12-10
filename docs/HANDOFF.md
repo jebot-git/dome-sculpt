@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**Projects** keeps the folder, page and selected file when the tray closes
+or the holder loses tracking. The other hand can cancel a confirmed Open.
+If Open finishes while the tray is closed, remount opens Nodes in the loaded
+scene. Save current refreshes the selected file's identity while closed.
+Back returns to the same History branch and originating node editor.
+All 48 Projects checks passed ten consecutive Release runs and under scoped
+host sanitizers alongside 38 Save As and New Project checks. The Arc A770
+oneAPI Release passed all 177 selected tests, including 65 hardware-rendered
+synthetic OpenXR cases. Both Intel GPUs showed the browser handoff in stereo
+and cold reopened the same project byte for byte. Physical headset
+acceptance remains pending.
+[Projects handoff evidence](validation/spatial-project-handoff-20261210.json)
+
 **Connect parent** retains the original node or selected batch and the
 destination page when Nodes closes or its holder loses tracking. Remounting
 requires a fresh destination press and release. A changed scene or batch

@@ -176,6 +176,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         assert len(copies) == 1 and destination.read_bytes() == copies[0].read_bytes(), (
             'Save after reopening must update the adopted recovery archive')
         assert study.read_bytes() == original, 'The earlier project must stay untouched'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open preserves the final reopened project'
         created = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         objects = created['objects']
         assert len(objects) == 2 and objects[0]['volume']['samples']
@@ -920,7 +929,7 @@ samples = {
     'layer-detail-tray': (6, 13, 18, 23, 38, 44, 60, 65, 69, 81),
     'recovery-tray': (6, 13, 18, 25, 31, 36, 41, 45, 59, 64, 67, 71, 78),
     'project-tray': (6, 13, 18, 22, 29, 31, 36, 41, 45, 59, 64, 67, 71, 81, 99, 101, 107,
-                     121, 138, 151, 156, 160, 166, 174, 180, 187, 194, 202, 218, 232, 242, 247),
+                     121, 138, 151, 156, 160, 166, 174, 180, 187, 194, 202, 218, 227, 232, 242, 247),
     'project-save-as': (6, 13, 18, 23, 33, 45, 48, 52, 57, 64, 71),
     'skin-tray': (6, 13, 18, 20, 23, 29, 45, 55),
     'skin-cleanup': (6, 13, 18, 24, 26, 32, 59, 67),
@@ -1241,6 +1250,9 @@ for eye in ('0', '1'):
         assert images['99'][eye]['hash'] == images['107'][eye]['hash'] != images['101'][eye]['hash']
         assert len({images[str(f)][eye]['hash'] for f in (59, 121, 138, 151, 156, 160, 166)}) == 7
         assert images['174'][eye]['hash'] == images['187'][eye]['hash'] != images['180'][eye]['hash']
+        assert state['projects_tray_holder_lost'] and images['222'][eye]['backing_pixels'] == 0
+        assert images['218'][eye]['tray_center_offset'] > 65 and images['227'][eye]['tray_center_offset'] < -65
+        assert images['232'][eye]['tray_center_offset'] > 65
         assert len({images[str(f)][eye]['hash'] for f in (202, 218, 232, 242, 247)}) == 5, (
             'History, Projects, the Open review, the reopened Nodes and its new edit must render')
     elif project_save_as:

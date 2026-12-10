@@ -614,6 +614,7 @@ struct FilesImportLocation {
   size_t page;
   Page back;
   FileMode mode;
+  bool creating_project, saving_project;
 };
 
 struct RecoveryTray {

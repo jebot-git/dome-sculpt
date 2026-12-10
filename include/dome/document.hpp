@@ -1063,7 +1063,7 @@ private:
   std::atomic_bool stopping_{false};
   std::thread mesh_thread_, input_thread_, file_thread_, uv_thread_, retopo_thread_, cut_thread_, native_thread_, polygon_thread_;
   void discover_import_file(const FileJob &);
-  void import_listing_error(const FileJob &,const std::exception &);
+  void finish_import_scan_error_locked(uint64_t request, std::string error);
   std::shared_ptr<const ImportView> *parked_import_browser_locked(uint64_t request);
   void request_worker_stop();
   void publish_locked(bool force_geometry = false, bool checkpoint = true, bool preserve_selection = false,

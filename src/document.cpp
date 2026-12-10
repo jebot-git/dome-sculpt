@@ -1379,6 +1379,11 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
   const bool continue_on_nodes = replacement_work && tray &&
       ((tray->page == Page::Files && tray->files.work.lock().get() == replacement_work) ||
        (tray->page == Page::Recovery && tray->recovery.work.lock().get() == replacement_work));
+  const auto &parked = state_.workspace_location;
+  const bool reopen_on_nodes = replacement_work && !tray && parked && parked->files_import &&
+      parked->files_import->mode == spatial_workspace::FileMode::Projects &&
+      parked->files_import->source == spatial_workspace_source_locked() &&
+      parked->files_import->work.lock().get() == replacement_work;
   const auto tray_owner = continue_on_nodes ? tray->owner : 0;
   const auto tray_panel = continue_on_nodes ? tray->panel : CanvasTransform{};
   AuthorityTransition authority(*this);invalidate_object_authority_locked();state_.held_object=0;
@@ -1413,6 +1418,10 @@ void Document::replace_locked(Scene next,bool clean,std::filesystem::path adopte
     view.page = Page::Nodes;
     // Both controllers must release before they can act in the new scene.
     state_.workspace_release = true;
+  } else if (reopen_on_nodes) {
+    spatial_workspace::View view;
+    view.page = Page::Nodes;
+    state_.workspace_location = capture_spatial_tray_location_locked(view);
   }
   publish_locked(true,false);transaction.commit(false);asset_work_.store({});
   if(recovery_)try{recovery_->set_source(recovery_source_);checkpoint_locked();}catch(...){}

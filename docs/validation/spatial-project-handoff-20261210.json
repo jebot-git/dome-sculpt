@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-10",
+  "baseline": "c33d2ec3fdbd411d6e8d4587ff58eb5f5ef08b6b",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "5aa205259d2310421c1204a837799d3607c9e0871c48feb06ba4bdcf66e67928",
+  "synthetic_runtime_sha256": "38a0a555999891dfc72cd9d95a3ee2eefc12e2574a7d1b9c69ca55c65455179b",
+  "native_helper_sha256": "aef510e06f1ae929922f34a2e244e72c177faff901139ea3377c20035d854c7d",
+  "arc_a770_gpu_release": {
+    "passed": 177,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-project-tray",
+      "spatial-project-tray-openxr",
+      "spatial-new-project",
+      "spatial-project-save-as",
+      "spatial-project-save-as-openxr",
+      "spatial-files-import-handoff-openxr",
+      "spatial-history-selection-openxr",
+      "spatial-recovery-tray-openxr"
+    ]
+  },
+  "native_arc_a770": {
+    "project_checks": 48,
+    "consecutive_passing_repetitions": 10,
+    "scope": "Remount a folder scan and later-page selection, return to the same History branch and Layers editor, recover Cancel for a confirmed Open, and reject a held trigger. Complete Open and Save current while closed, verify the saved file identity on remount, and show a parked scanner failure."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "projects": 48,
+      "save-as": 9,
+      "new-project": 29
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/document-recovery.cpp",
+      "src/document-import.cpp",
+      "src/document-workspace.cpp",
+      "src/document-worker-errors.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "c695708ae3a4ba504296a8edf25c5106e71c7d75661d6c519e2f345caed898ef",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_project_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 222,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            196.3416491433264,
+            -128.47887876595587,
+            192.19329597611105
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            127.61747659940424,
+            -196.87977880771965,
+            123.27074175444417
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44",
+      "reopened_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 222,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            196.3537041873422,
+            -128.47448316452903,
+            192.21670075359756
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            127.61926485435441,
+            -196.8816211976371,
+            123.27551894745571
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "saved_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44",
+      "reopened_sha256": "a5e80fdb052cb6e245b1dbbddeb806c5601c7bb9f5bacaae4209ed283b851c44"
+    },
+    "scope": "Save the recovery copy from Projects, lose the holder, and remount the same selected copy on the other hand. Review it, return to the original hand and confirm Open. Edit and save the opened project from Nodes. Cold Open preserves the final archive byte for byte."
+  },
+  "physical_headset": "Pending"
+}
