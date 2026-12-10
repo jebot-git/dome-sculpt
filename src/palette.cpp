@@ -341,7 +341,8 @@ void SpatialPalette::raster(const EditorState &s) {
     tile(close_tab, "Close", hovered(close_hit));
     if (view.page != Page::Expressions) {
       for (size_t i = 0; i < tabs.size(); ++i)
-        tile(tab(i), tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
+        tile(tab(i), view.page == Page::Nodes && i == size_t(Page::Nodes) && view.graph.can_show_active
+             ? "Show active" : tabs[i], int(view.page) == int(i) || hovered(int(i)) ||
              (view.page == Page::Projection && i == size_t(Page::Tools)) ||
              (view.page == Page::TextureSets && i == size_t(view.texture_sets.return_to_materials ? Page::Nodes : Page::Tools)) ||
              (view.page == Page::Remesh && i == size_t(view.remesh.back)) ||
@@ -2368,7 +2369,7 @@ void SpatialPalette::draw(const EditorState &s, const Mat4 &vp) {
           ":" + std::to_string(graph.can_edit_polygons) + ":" + std::to_string(graph.can_retopologize) +
           ":" + std::to_string(graph.can_remesh) + ":" + std::to_string(graph.can_cut) +
           ":" + std::to_string(graph.can_sculpt) + ":" + std::to_string(graph.can_paint) +
-          ":" + std::to_string(graph.can_activate);
+          ":" + std::to_string(graph.can_activate) + ":" + std::to_string(graph.can_show_active);
       signature += std::to_string(view.node_actions.available) + std::to_string(view.node_actions.visible) +
           std::to_string(view.node_actions.locked);
       signature += ":node-card:" + std::to_string(graph.card_press ? graph.card_press->action : -1) +

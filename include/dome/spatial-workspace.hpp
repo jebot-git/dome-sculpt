@@ -132,6 +132,7 @@ struct NodeGraph {
   bool has_shape_nodes = false, has_joint_nodes = false, has_material_nodes = false;
   bool can_edit_uv = false, can_edit_polygons = false, can_retopologize = false, can_remesh = false;
   bool can_cut = false, can_sculpt = false, can_paint = false, can_activate = false;
+  bool can_show_active = false;
 };
 
 inline bool active_node_card(const NodeGraph &graph, uint64_t active) {

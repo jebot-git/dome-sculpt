@@ -1078,6 +1078,7 @@ private:
   void restore_spatial_tray_location_locked(spatial_workspace::View &);
   void restore_spatial_graph_location_locked(spatial_workspace::NodeGraph &, const spatial_workspace::TrayLocation &) const;
   void focus_spatial_graph_node_locked(spatial_workspace::NodeKey);
+  void reveal_spatial_active_node_locked();
   void reveal_spatial_selection_node_locked(spatial_workspace::NodeKey);
   bool owns_spatial_import_locked(const spatial_workspace::View &) const;
   bool process_spatial_workspace_locked(const SpatialFrame &);

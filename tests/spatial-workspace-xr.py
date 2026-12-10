@@ -634,7 +634,7 @@ assert 0 < counters['tracked_head'] <= counters['focused_frames'] <= physical_fr
 samples = {
     'nodes': (6, 13, 20, 31, 34, 38, 41, 45, 48, 55, 59, 65, 75),
     'node-drags': (6, 13, 19, 22, 30, 33, 39, 41, 51),
-    'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 55),
+    'node-navigation': (6, 13, 18, 20, 24, 31, 34, 36, 38, 47, 50, 51, 54, 59),
     'node-values': (6, 13, 18, 24, 30, 41, 45, 51, 57, 62, 67, 71, 81),
     'sculpt-tools': (6, 9, 11, 15, 19, 29, 36, 38, 45, 50, 55, 59, 64),
     'brush-sliders': (6, 9, 13, 17, 20, 24, 26, 32, 36, 38, 41, 45),
@@ -691,8 +691,10 @@ for eye in ('0', '1'):
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
             'The timeline card must show the destination object below its edit title')
     elif node_navigation:
-        frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 55)
+        frames_to_compare = (6, 13, 18, 20, 24, 36, 38, 47, 51, 59)
         images = state['workspace_images']
+        assert not images['51'][eye]['body_card_accent'] and images['54'][eye]['body_card_accent'], (
+            'Show active must put the card focus back on Body')
         assert images['26'][eye]['backing_pixels'] == before['backing_pixels'], 'Close must remove the mounted graph'
         assert images['24'][eye]['hash'] == images['31'][eye]['hash'], 'Reopen must restore the focused graph'
         x = [images[f][eye]['panel_center_x'] for f in ('34', '36', '47', '50')]

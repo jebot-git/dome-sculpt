@@ -4078,6 +4078,12 @@ void node_navigation(const std::filesystem::path &directory) {
  select(nested); click(graph_control(ShowChildren));
  check(graph().children_of == nested.id && graph().nodes.size() == 2 && graph().nodes.front().key == nested,
        "The controller can follow a child group into its own branch");
+ check(graph().can_show_active, "A different group exposes Show active");
+ click(tab(size_t(Page::Nodes)));
+ check(graph().children_of == parent.id && graph().selected == body && card(body).parent == parent.id &&
+       !graph().can_show_active && doc.copy_scene().encode() == original.encode() && !doc.frame().state->can_undo,
+       "Show active reveals the unchanged editing mesh in its group without recording an edit");
+ select(nested); click(graph_control(ShowChildren));
  click(graph_control(ShowChildren));
  check(!graph().children_of && graph().selected == nested && graph().page == 1,
        "All nodes restores the selected card on its full graph page");
@@ -4142,6 +4148,37 @@ void node_navigation(const std::filesystem::path &directory) {
  std::filesystem::create_directories(directory);
  doc.save_async(project).get();
  check(Scene::load(project).encode() == with_child.encode(), "The edited hierarchy round-trips through ordered Save and Open");
+
+ auto boundary = node_scene();
+ while (boundary.groups().size() < graph_page_size - 1)
+   boundary.add_group("Folder " + std::to_string(boundary.groups().size() + 1));
+ const std::array pair{boundary.objects()[1].id, body.id};
+ const auto before_group = boundary.encode();
+ doc.replace(std::move(boundary));
+ doc.select_objects(pair, ObjectSelection::Replace);
+ input.send(); input.send();
+ input.f.hands[0].tracked.squeeze = 1; input.send();
+ input.f.hands[0].joystick = true; input.send();
+ input.f.hands[0].joystick = false; input.f.hands[0].tracked.squeeze = 0; input.send();
+ click(tab(size_t(Page::Nodes)));
+ check(graph().page == 0 && graph().selected == body, "The editing mesh starts at the end of the first graph page");
+ click(graph_control(AddGroup));
+ const auto after_group = doc.copy_scene().encode();
+ check(graph().can_show_active && doc.frame().state->active_object == body.id,
+       "A new group can move the same editing mesh onto another page");
+ click(tab(size_t(Page::Nodes)));
+ const std::vector<uint64_t> membership(pair.begin(), pair.end());
+ check(graph().selected == body && graph().page == 1 && card(body).key == body &&
+       doc.frame().state->selected_objects == membership && doc.copy_scene().encode() == after_group,
+       "Show active finds the editing mesh on the next page and keeps both selected meshes");
+ click(tab(size_t(Page::History))); click(history_node(0)); click(tab(size_t(Page::Nodes)));
+ check(graph().selected == body && graph().page == 0 && card(body).key == body &&
+       doc.copy_scene().encode() == before_group && doc.frame().state->selected_objects == membership,
+       "History Undo shows the same editing mesh on its restored earlier page");
+ click(tab(size_t(Page::History))); click(history_node(2)); click(tab(size_t(Page::Nodes)));
+ check(graph().selected == body && graph().page == 1 && card(body).key == body &&
+       doc.copy_scene().encode() == after_group && doc.frame().state->selected_objects == membership,
+       "History Redo follows the restored later page without changing selection");
 }
 
 void tray_location() {

@@ -995,8 +995,10 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 37: return {{.88f, .945f}};   // Next page of groups
     case 40: case 44: case 45: return {{.155f, .4135f}}; // Delivery group
     case 41: return {{.50f, .4135f}};  // Release over a different group
-    case 50: return {{.308f, .22f}};   // Functions
-    case 54: return {{.26f, .55f}};    // Save
+    case 50: return {{.855f, .7175f}}; // Inspect the new parent
+    case 53: return {{.887f, .22f}};   // Show active
+    case 58: return {{.308f, .22f}};   // Functions
+    case 62: return {{.26f, .55f}};    // Save
     default: return {};
     }
   }
@@ -1732,7 +1734,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 37 || frame == 69
       : node_navigation_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 20 || frame == 24 || frame == 26 ||
-        frame == 31 || frame == 34 || frame == 36 || frame == 38 || frame == 47 || frame == 50 || frame == 55
+        frame == 31 || frame == 34 || frame == 36 || frame == 38 || frame == 47 || frame == 50 ||
+        frame == 51 || frame == 54 || frame == 59
       : node_values_fixture()
       ? frame == 6 || frame == 13 || frame == 18 || frame == 24 || frame == 30 || frame == 41 ||
         frame == 45 || frame == 51 || frame == 57 || frame == 62 || frame == 67 || frame == 71 || frame == 81
@@ -1926,6 +1929,21 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
             ++pixels;
           }
       if (pixels) image["panel_center_x"] = double(columns) / pixels;
+    }
+    if (node_navigation_fixture() && (frame == 51 || frame == 54)) {
+      // Body is the third card on the destination page. Sample away from its text.
+      const auto perspective = .69f * std::tan(.6f);
+      const float eye = s->eye ? -.032f : .032f;
+      const int x = int(s->width * .5f * (1 + (.15f + eye + (.75f - .5f) * .402f) / perspective));
+      const int y = int(s->height * .5f * (1 + (-.08f + (.5f - .382f) * .402f) / perspective));
+      unsigned accent = 0;
+      for (int row = y - 5; row <= y + 5; ++row)
+        for (int col = x - 5; col <= x + 5; ++col) {
+          const auto at = (size_t(row) * s->width + col) * 4;
+          if (displayed(bytes[at]) < 150 && displayed(bytes[at + 1]) > 130 && displayed(bytes[at + 2]) > 220)
+            ++accent;
+        }
+      image["body_card_accent"] = accent > 60;
     }
     if ((node_remesh_fixture() && (frame == 62 || frame == 82)) ||
         (shape_nodes_fixture() && (frame == 24 || frame == 47)) ||

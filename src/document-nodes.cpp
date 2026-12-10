@@ -286,6 +286,15 @@ void Document::focus_spatial_graph_node_locked(NodeKey key) {
   graph.notice.clear();
 }
 
+void Document::reveal_spatial_active_node_locked() {
+  auto &graph = state_.workspace->graph;
+  const auto group = scene_.active().group;
+  if (graph.children_of && graph.children_of != group)
+    graph.children_of = group ? std::optional{group} : std::nullopt;
+  finish_spatial_node_operation_locked(false);
+  graph.notice.clear();
+}
+
 bool Document::can_activate_spatial_object_locked(const SculptObject &object) const {
   return object.id != scene_.active().id && object.visible && !object.locked &&
       !(state_.isolate_held && state_.held_object && state_.held_object != object.id);
@@ -489,6 +498,10 @@ void Document::update_spatial_nodes_locked() {
   }
   if (graph.can_activate && std::ranges::find(graph.nodes, pick, &Node::key) == graph.nodes.end())
     graph.can_activate = false;
+  const NodeKey active{scene_.active().id, false};
+  graph.can_show_active = view.draft.kind == Draft::None && !graph.selecting && !graph.link && !graph.drag &&
+      !graph.move && !graph.values && !graph.card_press &&
+      (pick != active || std::ranges::find(graph.nodes, active, &Node::key) == graph.nodes.end());
   if (graph.selecting && !graph.link) {
     std::array<uint64_t, 256> sorted_ids;
     const auto end = std::ranges::copy(state_.selected_objects, sorted_ids.begin()).out;
@@ -614,13 +627,11 @@ void Document::focus_spatial_history_result_locked(uint64_t previous) {
   auto &graph = view->graph;
   if (view->page == Page::History && view->draft.kind == Draft::None) {
     view->history.page = history_follow_current;
-    const bool outside_branch = graph.selected == NodeKey{active.id, false} &&
-        graph.children_of && graph.children_of != active.group;
-    if (active.id != previous || outside_branch || (graph.selected && !exists(scene_, *graph.selected))) {
-      if (graph.children_of && graph.children_of != active.group)
-        graph.children_of = active.group ? std::optional{active.group} : std::nullopt;
-      finish_spatial_node_operation_locked(false);
-    }
+    const bool active_off_page = graph.selected == NodeKey{active.id, false} &&
+        ((graph.children_of && graph.children_of != active.group) ||
+         graph.page != object_node_page(scene_, active, graph.children_of));
+    if (active.id != previous || active_off_page || (graph.selected && !exists(scene_, *graph.selected)))
+      reveal_spatial_active_node_locked();
     return;
   }
   if (!node_document_page(view->page)) return;
@@ -633,9 +644,8 @@ void Document::focus_spatial_history_result_locked(uint64_t previous) {
     if (view->object_nodes.object != previous || active.id == previous) return;
     view->object_nodes = {};
   }
-  if (graph.children_of && graph.children_of != active.group)
-    graph.children_of = active.group ? std::optional{active.group} : std::nullopt;
-  finish_spatial_node_operation_locked(true);
+  view->page = Page::Nodes;
+  reveal_spatial_active_node_locked();
 }
 
 void Document::finish_spatial_remesh_locked(const std::shared_ptr<AssetWork> &work, uint64_t previous) {

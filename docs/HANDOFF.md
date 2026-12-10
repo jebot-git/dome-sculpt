@@ -67,6 +67,11 @@ branch, and native multi-selection keeps its other members. The active mesh
 exposes its eligible editing tools on that card. A release away, tracking loss, or a
 change in the active object or selection cancels a held activation.
 [Mounted node activation evidence](validation/spatial-node-activation-20261210.json)
+While inspecting another card or page, the Nodes tab reads **Show active**.
+Choose it to reveal the current editing object's card. From a focused
+branch it opens the object's own group, and from the full graph it opens
+the corresponding page. This preserves the active object and selection.
+[Show active and History paging evidence](validation/spatial-show-active-20261210.json)
 From Nodes or an object's Layers, Materials, Shape keys, or Rig joints, open
 **Selection** to reveal the inspected row on its hierarchy page. Only the
 row's ancestors expand, using the same expansion state as the floating
@@ -189,8 +194,9 @@ scene, sculpt and paint edits. Releasing off the card, tracking loss, or a scene
 change cancels the pending choice. **Show current** returns to the page
 with the active card. **Save current** writes the live project through the
 ordered file worker even while browsing a branch. Press and release on Save
-to confirm. When Undo, Redo or a branch restore changes the active object,
-returning to Nodes focuses its card and keeps the restored selection.
+to confirm. When Undo, Redo or a branch restore changes the active object
+or moves its focused card to another page, returning to Nodes reveals the
+restored card and keeps its selection.
 [History review evidence](validation/spatial-history-review-20261209.json) · [History destination evidence](validation/spatial-history-targets-20261210.json)
 
 Editing from an earlier state clears the

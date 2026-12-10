@@ -53,10 +53,11 @@ save and return to its card.
 Select multiple objects by row and by pointing past Selection. With
 **Select objects** off in Nodes, inspect an inactive node and release over
 **Make active**. Check the **Active** label and the remaining selection,
-then move or reparent the object. Inspect a node in a collapsed branch, switch to
-Selection, and check its revealed row without changing the selection. On a
-disposable copy, press the Delete
-confirmation and release away, then repeat with release over the confirmation.
+then move or reparent the object. Browse a different branch and use
+**Show active** to return to the editing card. Inspect a node in a collapsed
+branch, switch to Selection, and check its revealed row without changing the
+selection. On a disposable copy, press the Delete confirmation and release
+away, then repeat with release over the confirmation.
 Verify that only the second gesture starts Delete and that Undo restores the
 object and its selection.
 Inspect the active and saved History states, then undo and redo. Use

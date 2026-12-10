@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-10",
+  "baseline": "bd2adffd5e473398da6842fb6885e6e12b202406",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "86fcf2ac3993682bd0a2b6ca52bc220e45c7fa760f0cd5afe7d6d4a183732534",
+  "synthetic_runtime_sha256": "4f05c758b8e275ee911f4a87e3d72b75aa5e4ea5fa5797fb178b42d0fa368990",
+  "arc_a770_release": {
+    "selected_ctest_passed": 62,
+    "hardware_rendered_synthetic_openxr_cases": 30
+  },
+  "native_uhd_770": {
+    "spatial-node-navigation_checks_passed": 32,
+    "spatial-history-selection_checks_passed": 23,
+    "coverage": "Show active reveals the editing mesh in its own group when inspecting a different child branch. Adding a group moves the same active card across a page boundary. Show active, History Undo and History Redo land on the corresponding page while preserving both members of the native selection and the exact restored scene."
+  },
+  "scoped_host_sanitizers": {
+    "tools": ["ASan", "UBSan", "LSan"],
+    "device": "Intel UHD Graphics 770",
+    "spatial-node-navigation_checks_passed": 32,
+    "spatial-history-selection_checks_passed": 23,
+    "instrumented_sources": ["src/document.cpp", "src/document-nodes.cpp", "src/document-workspace.cpp", "tests/object-selection.cpp"],
+    "executable_sha256": "58dd8f8b0b67ab2164717ced07a672cc7eabcb7a99bd1d1d02fafb6996039b6d",
+    "leak_suppression": "Limited to the Intel Level Zero adapter."
+  },
+  "history_selection_openxr": {
+    "test": "spatial-history-selection-openxr",
+    "renderers": ["Intel Arc A770", "Intel UHD Graphics 770"],
+    "coverage": "Restoring archived selection, navigating back to Nodes, and writing the live scene.",
+    "byte_identical_saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+  },
+  "openxr": {
+    "test": "spatial-node-navigation-openxr",
+    "runtime": "Synthetic tracked controllers and hardware stereo through the OpenXR loader",
+    "uhd_770": {
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122
+    },
+    "arc_a770": {
+      "frames": 72,
+      "stereo_submissions": 61,
+      "balanced_image_cycles": 122
+    },
+    "coverage": "After reparenting Body and transferring the mounted tray, the controller inspects the new parent and chooses Show active. Both eye images then show Body focused on its graph page. The reparented archive matches the previous project byte for byte.",
+    "saved_sha256": "0341a77906bd2645ae7db2c6fb76bf5517924d0d8813151b88de0d7cb326c8ac",
+    "saved_archive_comparison": "Byte-identical on Arc A770 and UHD 770 and equal to the archive saved by the baseline replay.",
+    "baseline_countercheck": "The previous application saved the same archive with the paired fixture, but neither eye showed Body focused after the attempted Show active."
+  },
+  "remaining_validation": "Physical tracking, controller reach, readability and pacing on both hands."
+}

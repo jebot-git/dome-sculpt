@@ -40,6 +40,10 @@ Mounted Nodes marks the active editing object separately from the inspected
 card. **Make active** accepts on release and keeps the graph page, branch,
 and other native selection members.
 [Mounted node activation evidence](validation/spatial-node-activation-20261210.json)
+**Show active** reveals the editing card across graph pages or branches.
+History Undo and Redo follow the focused active card even when the object
+keeps its identity and an edit moves the card onto another page.
+[Show active and History paging evidence](validation/spatial-show-active-20261210.json)
 Mounted Tools retains the chosen mask brush across Fill, Clear and Invert.
 It can cancel the detached job or save its accepted result in queue order,
 and History records the specific mask operation.

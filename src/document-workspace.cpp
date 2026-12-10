@@ -3086,6 +3086,8 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
           action == joints_tab_hit ? Page::Joints : Page::Layers;
     }
   } else if (action >= 0 && action < int(tabs.size())) {
+    if (view->page == Page::Nodes && Page(action) == Page::Nodes && view->graph.can_show_active)
+      reveal_spatial_active_node_locked();
     if (view->page == Page::Selection && Page(action) == Page::Nodes) {
       const auto target = std::exchange(view->selection_tray.node_target, std::nullopt);
       if (target && target->source == spatial_workspace_source_locked()) focus_spatial_graph_node_locked(target->key);
