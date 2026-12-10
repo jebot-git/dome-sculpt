@@ -194,7 +194,6 @@ struct ObjectNodeRename {
   Page page;
   uint64_t object, node;
   uint32_t field;
-  size_t pointer;
   bool paint;
   detail::SpatialText text;
 };
@@ -749,6 +748,8 @@ struct NodeActionsLocation {
   std::vector<uint64_t> selection;
   std::array<uint64_t, 4> source;
   std::weak_ptr<const AssetWork> work;
+  std::optional<detail::SpatialText> rename;
+  std::string rename_error;
 };
 
 struct SculptCreation {
@@ -823,6 +824,7 @@ struct View {
   ExpressionTray expressions;
   CreatorTray creator;
   NodeActions node_actions;
+  std::optional<size_t> name_use_pointer;
   SculptCreation sculpt_creation;
   std::array<ToolControl, 12> tool_controls;
   size_t tool_count = 0;
@@ -885,6 +887,8 @@ struct TrayLocation {
     std::optional<uint32_t> inspected_material, joint_scope;
     bool paint;
     std::optional<ObjectNodeInspection> inspection;
+    std::optional<ObjectNodeRename> rename;
+    std::string rename_error;
   } object_graph;
   std::optional<ObjectNodeWork> object_work;
   std::optional<TextureSetLocation> texture_sets;
@@ -997,13 +1001,16 @@ inline bool workspace_document_controls(const View &view) {
   return node_document_page(view.page) || (view.page == Page::Projection && view.projection.paint) ||
       (view.page == Page::History && view.draft.kind == Draft::None);
 }
+inline const detail::SpatialText *workspace_name_keyboard(const View &view) {
+  if (view.page == Page::NodeActions && view.node_actions.rename) return &*view.node_actions.rename;
+  if (object_nodes_page(view.page) && view.object_nodes.rename) return &view.object_nodes.rename->text;
+  return nullptr;
+}
 inline const detail::SpatialText *workspace_keyboard(const View &view) {
   if (view.page == Page::Files && !view.files.importing && view.files.save_as &&
       view.files.save_as->destination.empty())
     return &view.files.save_as->name;
-  if (view.page == Page::NodeActions && view.node_actions.rename) return &*view.node_actions.rename;
-  if (object_nodes_page(view.page) && view.object_nodes.rename) return &view.object_nodes.rename->text;
-  return nullptr;
+  return workspace_name_keyboard(view);
 }
 inline bool tab_enabled(const View &view, Page page) {
   if (view.contact_paint_pointer || view.tools_busy || view.weight_paint.pointer || view.weight_paint.finishing)

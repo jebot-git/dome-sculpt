@@ -33,6 +33,13 @@ When it finishes while closed, the next mount opens the restored copy in
 Nodes as an unsaved project.
 [Recovery handoff evidence](validation/spatial-recovery-handoff-20261210.json)
 
+Mounted **Rename** keeps the draft, caret and Unicode entry when the
+tray closes or its holder loses tracking. The pointing hand can also
+lose tracking without discarding the draft. **Use** commits on release
+over the key. **Back** and Escape discard the draft. A change to the
+source object or field invalidates its name draft.
+[Name handoff evidence](validation/spatial-name-handoff-20261210.json)
+
 **Set values** retains the transform mode, typed values and selected axis
 when the Nodes tray closes or loses its holder's grip tracking. A held
 Apply preview rolls back before the draft can remount. A fresh confirmation

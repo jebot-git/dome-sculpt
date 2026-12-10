@@ -999,7 +999,6 @@ void Document::spatial_node_manage_locked(int action, size_t pointer, bool relea
     switch (kind) {
       case NodeAction::Rename:
         actions.rename.emplace().open(actions.name);
-        actions.pointer = pointer;
         return;
       case NodeAction::Ungroup: {
         const auto work = std::make_shared<AssetWork>();

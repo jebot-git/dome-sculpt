@@ -1,0 +1,114 @@
+{
+  "date": "2026-12-10",
+  "baseline": "cfa0cd6f0b8480256e64b6971ec7c91d96d66b4a",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "8e0ccf65bc10bdfdc51a9ef8b32e0443768ea7b1a326ade12696823f365b956d",
+  "synthetic_runtime_sha256": "f78fa9b9ac0e968de57312daaa950e27b486bb3646657085be585d8944204ceb",
+  "native_helper_sha256": "d0f98536a2a61d6adf8cd2fb3d474466f246cffe13a97f41b768d4da96782231",
+  "arc_a770_gpu_release": {
+    "passed": 181,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 65,
+    "excluded_software_renderer_fixture": "spatial-gpu-render",
+    "priority_path_examples": [
+      "spatial-node-names",
+      "spatial-node-names-openxr",
+      "spatial-node-actions",
+      "spatial-node-actions-openxr",
+      "spatial-node-values-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-history-selection-openxr",
+      "palette-unicode",
+      "spatial-files-tray-openxr",
+      "spatial-recovery-tray-openxr"
+    ]
+  },
+  "native_arc_a770": {
+    "passes_by_fixture": {
+      "node-names": 21,
+      "node-actions": 33
+    },
+    "consecutive_passing_repetitions_per_fixture": 10,
+    "scope": "Preserve the exact material, paint layer or inactive object and provisional text across Close, holder loss and pointing-hand loss. Retain the caret and intermediate Unicode digits. Cancel a held Use by tracking loss or off-target release. Back and Escape cancel the draft, and changing the field while closed invalidates it. Apply keeps exact paint, shape and layer data, with native Undo, Redo and Save."
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "node-names": 21,
+      "node-actions": 33,
+      "node-values": 38,
+      "history-selection": 42
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/spatial-text.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp",
+      "src/document.cpp"
+    ],
+    "executable_sha256": "4ca8e440f8ce7851ecde1f1b01af834ce645b1c12bbae95a0bf736634b744307",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_name_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 82,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            186.72670715761947,
+            -135.6519861099348,
+            186.72836330669816
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            120.37530702125858,
+            -204.39951721242653,
+            120.37255732221116
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "interrupted_before_use_sha256": "7ed51f7d5f9d7a5ad40b5bf407c51b0e8f32f5b6f2e24a83a9b38152ba18ba96",
+      "saved_sha256": "5e08707f360fdef88a42c0d5f680224c16b40099b2fdc69d49228a67cf63656f",
+      "reopened_sha256": "5e08707f360fdef88a42c0d5f680224c16b40099b2fdc69d49228a67cf63656f"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 82,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            186.72670715761947,
+            -135.6519861099348,
+            186.72836330669816
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        },
+        "1": {
+          "tray_center_offsets": [
+            120.37530702125858,
+            -204.39951721242653,
+            120.37255732221116
+          ],
+          "closed_tray_pixels_during_grip_loss": 0
+        }
+      },
+      "interrupted_before_use_sha256": "7ed51f7d5f9d7a5ad40b5bf407c51b0e8f32f5b6f2e24a83a9b38152ba18ba96",
+      "saved_sha256": "5e08707f360fdef88a42c0d5f680224c16b40099b2fdc69d49228a67cf63656f",
+      "reopened_sha256": "5e08707f360fdef88a42c0d5f680224c16b40099b2fdc69d49228a67cf63656f"
+    },
+    "scope": "Hold Use on a typed material name, interrupt the tray holder and remount on the opposite hand. Early shutdown verifies that the accepted archive is still identical to the original. Transfer back and confirm with a new release, rename the same field\u2019s paint layer and Save. Both chosen labels change while the rest of the archive remains exact. Cold Open preserves the final archive."
+  },
+  "physical_headset": "Pending"
+}

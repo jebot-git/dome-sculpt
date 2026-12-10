@@ -68,10 +68,10 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 114 if node_navigation or history_selection or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or node_names else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
-    or node_ungroup or node_names or node_batch_actions or project_save_as or readonly_nodes
+    or node_ungroup or node_batch_actions or project_save_as or readonly_nodes
 ) else 54
 output.mkdir(parents=True, exist_ok=True)
 report = output / 'runtime.json'
@@ -148,7 +148,7 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
     frame_limit = 0 if (retopo_tools or remesh_tray or cut_tray or detail_tray or material_membership or
                         material_grid or shape_weight or node_actions or node_ungroup or files_import_handoff or sculpt_tools or paint_layer_handoff or uv_handoff or uv_remount or bake_tray or
                         skin_tray or skin_cleanup or rig_fit_tray) else frames
-    cancel_frame = 40 if rig_fit_tray else 37 if creator_tray or files_import_handoff else 30 if add_sculpt else 34 if skin_cleanup else 27 if node_ungroup else 23 if selection_inspect else None
+    cancel_frame = 40 if rig_fit_tray or node_names else 37 if creator_tray or files_import_handoff else 30 if add_sculpt else 34 if skin_cleanup else 27 if node_ungroup else 23 if selection_inspect else None
     if cancel_frame:
         cancelled = output / 'cancelled.dsculpt'
         with (output / 'cancelled.log').open('w') as stream:
@@ -410,6 +410,15 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
         a['name'] = 'xr'
         a['painted']['payload']['layers'][1]['name'] = 'ink'
         assert after == before, 'Only the chosen material field label and its painted layer name may change'
+        reopened = output / 'reopened.dsculpt'
+        reopened_report = output / 'reopen-runtime.json'
+        with (output / 'reopen.log').open('w') as stream:
+            subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                           env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                           stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+        reopened_state = json.loads(reopened_report.read_text())
+        assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+        assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open preserves the renamed fields'
     elif add_sculpt:
         saved = json.loads(subprocess.check_output([str(helper), '--inspect', str(destination)], env=env))
         before, after = (document.get('payload', document) for document in (source, saved))
@@ -960,7 +969,7 @@ samples = {
     'add-sculpt': (6, 13, 20, 25, 30, 41, 55, 59, 64, 67, 71),
     'node-actions': (6, 13, 18, 22, 25, 30, 34, 37, 45, 53, 57, 69, 74, 81),
     'node-ungroup': (6, 13, 18, 22, 25, 30, 41, 44, 47, 52, 55),
-    'node-names': (6, 13, 18, 22, 30, 36, 39, 43, 54, 61, 66),
+    'node-names': (6, 13, 18, 22, 30, 39, 44, 51, 55, 71, 79, 86),
     'node-selection': (6, 13, 18, 22, 25, 32, 38, 46, 51, 55, 60, 66, 69, 75),
     'selection-drawer': (6, 11, 13, 18, 22, 25, 29, 32, 34, 38, 40, 44, 47, 51, 54, 57, 60, 62, 66, 69),
     'selection-inspect': (6, 13, 18, 23, 29, 33, 39, 46),
@@ -1149,6 +1158,12 @@ for eye in ('0', '1'):
         white = [sum(min(pixel) > 180 for pixel in panel_pixels(frame, eye, *edge)) for frame in (34, 37)]
         assert white[1] > white[0] + 10, ('The held Import button must outline in each eye', eye, white)
         assert images['67'][eye]['hash'] != images['71'][eye]['hash'], ('History visits both import endpoints', eye)
+    elif node_names:
+        frames_to_compare = (6, 13, 18, 22, 30, 51, 55, 71, 79, 86)
+        images = state['workspace_images']
+        assert state['name_tray_holder_lost'] and images['34'][eye]['backing_pixels'] == 0
+        assert images['30'][eye]['tray_center_offset'] > 65 and images['39'][eye]['tray_center_offset'] < -65
+        assert images['44'][eye]['tray_center_offset'] > 65
     elif node_actions:
         frames_to_compare = [frame for frame in samples if frame != 57]
         images = state['workspace_images']

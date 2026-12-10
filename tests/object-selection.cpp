@@ -2856,18 +2856,23 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
  check(doc.wait_mesh(), "A project with partitioned paint, plain paint, sculpt, and shapes opens");
  Controller input(doc);
  const auto view = [&] { return doc.frame().state->workspace.value(); };
+ size_t pointing = 1;
+ const auto mount = [&](size_t owner) { input.mount(owner); pointing = 1 - owner; };
  const auto click = [&](Tile tile) {
-   const auto panel = view().panel;
-   const auto u = tile.x + tile.width / 2, v = tile.y + tile.height / 2;
-   input.f.hands[1].tracked.aim = {ob::transform(panel, {(u-.5f)*.6f, (.5f-v)*.6f, .32f}),
-                                 panel.orientation, 1};
-   input.click(1);
+   input.aim_tray(pointing, tile);
+   input.click(pointing);
  };
- const auto key = [&](int index) {
+ const auto key_tile = [&](int index) {
    using namespace detail;
-   click({spatial_text_left + (index % spatial_text_columns) * spatial_text_cell_w,
+   return Tile{spatial_text_left + (index % spatial_text_columns) * spatial_text_cell_w,
           spatial_text_top + (index / spatial_text_columns) * spatial_text_cell_h,
-          spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap});
+          spatial_text_cell_w - spatial_text_gap, spatial_text_cell_h - spatial_text_gap};
+ };
+ const auto key = [&](int index) { click(key_tile(index)); };
+ const auto press_use = [&] {
+   input.aim_tray(pointing, key_tile(detail::spatial_text_use_key));
+   input.f.hands[pointing].tracked.trigger = 1;
+   input.send();
  };
  const auto ready = [&] {
    if (!doc.wait_asset() || !doc.wait_mesh() || !doc.frame().state->error.empty())
@@ -2893,10 +2898,7 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
    member = before.at(entries).at(index).at("name");
    return after == before;
  };
- auto &driver = input.f.hands[0];
- driver.tracked.squeeze = 1; input.send();
- driver.joystick = true; input.send();
- driver.joystick = false; driver.tracked.squeeze = 0; input.send();
+ mount(0);
  click(tab(size_t(Page::Nodes))); click(materials_tab);
  check(view().object_nodes.active == 7 && view().object_nodes.rename_name == "Field 7",
        "Rename targets the exact active field on its second page");
@@ -2904,7 +2906,26 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
  key(46); key(10); key(48);
  check(doc.copy_scene().encode() == original.encode() && view().page == Page::Materials,
        "Closing the keyboard discards the material name draft and returns to the same field");
- rename(10);
+ click(object_node_rename_tile); key(46); key(10);
+ press_use();
+ check(view().name_use_pointer == pointing && doc.copy_scene().encode() == original.encode(),
+       "Holding Use leaves the material name and authored scene unchanged");
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == original.encode(),
+       "Losing the tray holder while Use is held preserves the scene");
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ mount(1);
+ input.f.hands[0].tracked.valid = true; input.send();
+ check(view().owner == 1 && view().page == Page::Materials && view().object_nodes.page == 1 &&
+       view().object_nodes.active == 7 && view().object_nodes.rename &&
+       view().object_nodes.rename->text.display() == "q|" && !view().name_use_pointer,
+       "The other controller remounts the same field, name and caret after grip loss");
+ press_use();
+ input.aim_tray(pointing, key_tile(48));
+ input.f.hands[pointing].tracked.trigger = 0; input.send();
+ check(view().object_nodes.rename && !view().name_use_pointer && doc.copy_scene().encode() == original.encode(),
+       "Releasing over Back cancels the held Use without discarding the name draft");
+ key(49); ready();
  auto after = doc.copy_scene();
  auto expected = original.encode();
  auto &field = expected["objects"][0]["texture_sets"]["additional"][6];
@@ -2915,21 +2936,29 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
 
  click(material_layers_tile);
  click(object_node_rename_tile);
- key(46); key(47); key(5); key(6); key(1); key(7); key(49); key(49); ready();
+ key(46); key(47); key(5); key(6);
+ click(close_tab);
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == expected,
+       "Close parks a partial Unicode sequence without editing its painted layer");
+ mount(0);
+ check(view().object_nodes.rename && view().object_nodes.rename->text.display() == "U+67|" &&
+       view().object_nodes.field == 7, "Remount preserves Unicode entry on the same painted field");
+ key(1); key(7); key(49); key(49); ready();
  const auto edited_layer = doc.copy_scene();
  field["painted"]["payload"]["layers"][1]["name"] = "木";
  check(edited_layer.encode() == expected &&
        view().previous_edit == Edit::RenameLayer && view().object_nodes.field == 7,
        "Renaming a field's painted layer preserves every other raster and stage");
- click(object_node_rename_tile); key(46); key(11);
+ click(object_node_rename_tile); key(46); key(11); click(close_tab);
  TextureSetEdit select_base;
  select_base.action = TextureSetAction::Select;
  doc.edit_texture_set(std::move(select_base));
  ready();
+ mount(0);
  expected["objects"][0]["texture_sets"]["active"] = 0;
  check(!view().object_nodes.rename && view().object_nodes.field == 0 &&
        doc.copy_scene().encode() == expected,
-       "A field selection change discards the open layer name draft");
+       "A field selection change while closed invalidates the parked layer name draft");
 
  object_page(plain, materials_tab);
  const auto plain_start = doc.copy_scene();
@@ -2959,6 +2988,11 @@ void spatial_object_node_names(const std::filesystem::path &directory) {
  key(46); key(40); key(27); key(40); key(40); key(12); key(15); key(41); key(0); key(49);
  check(view().object_nodes.rename && view().object_nodes.edit_error == "Choose a unique shape key name",
        "A duplicate shape name stays in the keyboard with its draft intact");
+ doc.cancel_spatial_menu();
+ mount(0);
+ check(view().page == Page::Shapes && view().object_nodes.active == 7 && !view().object_nodes.rename &&
+       doc.copy_scene().encode() == shape_start.encode(), "Escape discards the draft and keeps the selected key");
+ click(object_node_rename_tile);
  key(46); key(14); key(49); ready();
  const auto renamed = doc.copy_scene();
  const auto &shape = *renamed.active().deformation;
@@ -3053,16 +3087,28 @@ void spatial_node_actions(const std::filesystem::path &directory) {
  key(46); key(49);
  check(view().node_actions.rename && view().node_actions.error == "Enter a name",
        "An empty object name stays in the editor");
- key(47); key(5); key(6); key(1); key(7); key(49); key(49);
+ key(47); key(5); key(6);
+ click(close_tab);
+ check(!doc.frame().state->workspace && doc.copy_scene().object(painted).name == "Painted panel",
+       "Closing Manage node parks its Unicode name draft without publishing a rename");
+ mount(1);
+ check(view().owner == 1 && view().page == Page::NodeActions && view().node_actions.target == NodeKey{painted, false} &&
+       view().node_actions.rename && view().node_actions.rename->display() == "U+67|",
+       "Manage node remounts the same inactive object and unfinished Unicode name");
+ key(1); key(7); key(49); key(49);
  check(doc.copy_scene().object(painted).name == "木" && doc.copy_scene().active().id == reference &&
        view().previous_edit == Edit::RenameNode,
        "The shared Unicode keyboard renames the exact inactive object as one edit");
  action(NodeAction::Rename);
  key(46); key(10);
- input.f.hands[1].tracked.valid = false; input.send();
- input.f.hands[1].tracked.valid = true; input.send();
+ input.f.hands[0].tracked.valid = false; input.send();
+ check(view().node_actions.rename && view().node_actions.rename->display() == "q|" &&
+       doc.copy_scene().object(painted).name == "木", "Losing only the pointing hand keeps the mounted name draft");
+ input.f.hands[0].tracked.valid = true; input.send();
+ key(48);
  check(!view().node_actions.rename && doc.copy_scene().object(painted).name == "木",
-       "Losing the controller that opened the keyboard discards its draft");
+       "Back cancels the retained name without another History entry");
+ mount(0);
  action(NodeAction::Delete);
  check(view().node_actions.review == NodeAction::Delete && doc.copy_scene().objects().size() == 2,
        "Choosing Delete opens confirmation without touching the scene");

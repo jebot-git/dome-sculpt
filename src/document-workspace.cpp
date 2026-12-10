@@ -1303,7 +1303,7 @@ void Document::delete_spatial_layer_locked(const spatial_workspace::ObjectNodePr
   }
 }
 
-void Document::spatial_object_node_name_locked(int action, size_t pointer) {
+void Document::spatial_object_node_name_locked(int action) {
   using namespace spatial_workspace;
   auto &view = *state_.workspace;
   auto &nodes = view.object_nodes;
@@ -1312,7 +1312,7 @@ void Document::spatial_object_node_name_locked(int action, size_t pointer) {
   if (action == object_node_rename) {
     nodes.edit_error.clear();
     nodes.rename.emplace(ObjectNodeRename{source, view.page, nodes.object, nodes.active,
-                                           nodes.field, pointer, nodes.paint, {}});
+                                           nodes.field, nodes.paint, {}});
     nodes.rename->text.open(nodes.rename_name);
     return;
   }
@@ -2247,7 +2247,7 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     .node_values = std::nullopt, .node_link = std::nullopt,
     .children_of = graph.link ? graph.link->children_of : graph.children_of,
     .object_graph = {nodes.object, nodes.active, nodes.page, nodes.field, nodes.joints.inspected,
-                     nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection},
+                     nodes.inspected_material, nodes.joints.scope, nodes.paint, nodes.inspection, {}, {}},
     .object_work = std::nullopt, .texture_sets = std::nullopt, .projection = std::nullopt, .tools = std::nullopt,
     .contact_paint_epoch = std::nullopt,
     .graph_page = graph.link ? graph.link->page : graph.page,
@@ -2271,6 +2271,10 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
     location.node_link = NodeLinkLocation{*graph.link, graph.page};
   if (object_nodes_page(page) && nodes.object == location.active_object && nodes.edit_busy)
     location.object_work = nodes.edit;
+  if (object_nodes_page(page) && nodes.rename && nodes.rename->source == spatial_workspace_source_locked()) {
+    location.object_graph.rename = nodes.rename;
+    location.object_graph.rename_error = nodes.edit_error;
+  }
   const bool released_paint = view.contact_paint_pointer && spatial_contact_paint_work_locked();
   if (released_paint) location.contact_paint_epoch = native_stroke_->epoch;
   if (view.page == Page::Tools) {
@@ -2357,7 +2361,8 @@ spatial_workspace::TrayLocation Document::capture_spatial_tray_location_locked(c
   }
   if (view.page == Page::NodeActions && view.node_actions.source == spatial_workspace_source_locked()) {
     const auto &actions = view.node_actions;
-    location.node_actions = NodeActionsLocation{actions.target, actions.selection, actions.source, actions.work};
+    location.node_actions = NodeActionsLocation{actions.target, actions.selection, actions.source, actions.work,
+        actions.rename, actions.rename ? actions.error : std::string{}};
   }
   if (file_tray) {
     const auto &files = view.files;
@@ -2592,6 +2597,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
     view.node_actions.selection = std::move(actions->selection);
     view.node_actions.source = actions->source;
     view.node_actions.work = std::move(actions->work);
+    view.node_actions.rename = std::move(actions->rename);
+    view.node_actions.error = std::move(actions->rename_error);
   }
   if (auto &files = location->files; files && !import_view_ && files->source == spatial_workspace_source_locked() &&
       (files->browser ? files->browser->request == import_request_.load()
@@ -2644,7 +2651,7 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       else view.page = Page::Nodes;
       return;
     }
-    const auto &saved = location->object_graph;
+    auto &saved = location->object_graph;
     auto &nodes = view.object_nodes;
     nodes.object = saved.object;
     // A different scene can reuse layer, field, or joint indices. Rebuild
@@ -2658,6 +2665,10 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       nodes.inspection = saved.inspection;
       nodes.joints.inspected = saved.inspected_joint;
       nodes.joints.scope = saved.joint_scope;
+      if (saved.rename && saved.rename->page == view.page && saved.rename->source == spatial_workspace_source_locked()) {
+        nodes.rename = std::move(saved.rename);
+        nodes.edit_error = std::move(saved.rename_error);
+      }
       if (location->object_work && location->object_work->source == spatial_workspace_source_locked())
         nodes.edit = *location->object_work;
     }
@@ -3493,9 +3504,28 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
         end_cut_locked(true);
     }
   }
-  else if (view->page == Page::NodeActions && (view->node_actions.rename || view->node_actions.review) &&
+  else if (const auto *name = workspace_name_keyboard(*view)) {
+    constexpr int use_hit = workspace_key_first + detail::spatial_text_use_key;
+    const auto key = [&](int hit, size_t pointer) {
+      if (view->page == Page::NodeActions) spatial_node_manage_locked(hit, pointer);
+      else spatial_object_node_name_locked(hit);
+    };
+    if (view->name_use_pointer) {
+      const auto pointer = *view->name_use_pointer;
+      const auto &hand = frame.hands[pointer];
+      if (!tracked_aim(pointer) || hand.joystick || !std::isfinite(hand.tracked.trigger))
+        view->name_use_pointer.reset();
+      else if (hand.tracked.trigger <= .25f) {
+        view->name_use_pointer.reset();
+        if (view->hover[pointer] == use_hit) key(use_hit, pointer);
+      }
+    } else if (action >= workspace_key_first) {
+      if (action == use_hit && !name->entering_scalar) view->name_use_pointer = pointer_owner;
+      else key(action, pointer_owner);
+    }
+  }
+  else if (view->page == Page::NodeActions && view->node_actions.review &&
       !tracked_controller(frame.hands[view->node_actions.pointer])) {
-    view->node_actions.rename.reset();
     view->node_actions.review.reset();
     view->node_actions.confirm_pointer.reset();
     view->node_actions.error.clear();
@@ -3510,13 +3540,6 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
       if (view->hover[pointer] == node_actions_confirm_hit)
         spatial_node_manage_locked(node_actions_confirm_hit, pointer, true);
     }
-  }
-  else if (object_nodes_page(view->page) && view->object_nodes.rename) {
-    auto &nodes = view->object_nodes;
-    if (!tracked_controller(frame.hands[nodes.rename->pointer])) {
-      nodes.rename.reset();
-      nodes.edit_error.clear();
-    } else if (action >= workspace_key_first) spatial_object_node_name_locked(action, pointer_owner);
   }
   else if (view->page == Page::Files && view->files.save_as && !view->files.saving_project &&
            (view->files.save_as->destination.empty() ||
@@ -4881,7 +4904,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
             {spatial_workspace_source_locked(), nodes.object, nodes.active, nodes.field,
              nodes.paint, pointer_owner, action, view->page}, nodes.rename_name};
       } else if (action == object_node_rename) {
-        spatial_object_node_name_locked(action, pointer_owner);
+        spatial_object_node_name_locked(action);
       } else if (action == shape_expressions_hit && nodes.can_open_expressions) {
         open_spatial_expressions_locked();
       } else if (view->page == Page::Shapes && action == first_slot && nodes.controls[0].enabled) {

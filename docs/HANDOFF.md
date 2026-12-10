@@ -25,6 +25,19 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+Mounted **Rename** retains its target, draft, caret and partial Unicode
+entry across Close and controller tracking loss. **Use** commits only
+on release over the key. **Back** and Escape discard the draft, and
+changing the source invalidates it. The 21 node-name checks and 33
+Manage node checks passed ten consecutive Release runs and under scoped
+host sanitizers alongside 80 numeric node and History selection checks.
+The Arc A770 oneAPI Release passed all 181 selected tests, including
+65 hardware-rendered synthetic OpenXR cases. Both Intel GPUs drew the
+remounted keyboard in stereo, kept the interrupted archive exact and
+saved and cold reopened the same renamed project. Physical headset
+acceptance remains pending.
+[Name handoff evidence](validation/spatial-name-handoff-20261210.json)
+
 **Recovery** keeps the catalog page, selected checkpoint and Files return
 path across controller handoffs. A refreshed catalog invalidates the
 previous row. Remount clears the unconfirmed review, and a confirmed

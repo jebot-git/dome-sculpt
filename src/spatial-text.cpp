@@ -10,7 +10,7 @@
 
 namespace dome::detail {
 namespace {
-enum Key { Layout = 40, Space, Erase, Newline, Left, Right, Clear, Unicode, Back, Use };
+enum Key { Layout = 40, Space, Erase, Newline, Left, Right, Clear, Unicode, Back, Use = spatial_text_use_key };
 constexpr std::array<std::string_view, 3> layouts{
     "1234567890qwertyuiopasdfghjkl.zxcvbnm/-_",
     "!@#$%^&*()QWERTYUIOPASDFGHJKL:ZXCVBNM?+=",

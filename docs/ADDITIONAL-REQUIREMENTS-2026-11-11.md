@@ -347,6 +347,12 @@ and reopen the transform. Escape discards the entered values.
 Close the tray, undo or redo the same edit, then reopen Nodes on either hand.
 Verify that Undo during a held transform or closing the tray leaves the
 scene as it was before the gesture.
+Rename a material field on a later page. Hold **Use** and interrupt the
+tray holder's tracking. Remount and verify the same field, draft and
+caret. Press **Use** and release away from it, then confirm with a new
+press and release. Repeat with a partial Unicode sequence in a layer
+name and an inactive object under **Manage node**. Test **Back** and
+Escape, then undo and redo an accepted rename and reopen the saved project.
 
 This changes the order of the XR milestones. The underlying material,
 painting, geometry, history and other functionality from the original goal

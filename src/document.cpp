@@ -1221,7 +1221,11 @@ void Document::publish_locked(bool force, bool checkpoint, bool preserve_selecti
       update_spatial_recovery_locked();
       update_spatial_avatar_locked();
       update_spatial_creator_locked();
-      if (state_.workspace) update_spatial_node_actions_locked();
+      if (state_.workspace) {
+        update_spatial_node_actions_locked();
+        if (!spatial_workspace::workspace_name_keyboard(*state_.workspace))
+          state_.workspace->name_use_pointer.reset();
+      }
     }
   }
   state_.can_preview=command_enabled_locked(SpatialCommand::PreviewPbr);
@@ -2289,6 +2293,8 @@ void Document::cancel_spatial_menu() {
   cancel_mounted_topology_gesture_locked();
   if (state_.workspace) {
     state_.workspace->graph.values.reset();
+    state_.workspace->object_nodes.rename.reset();
+    state_.workspace->node_actions.rename.reset();
     cancel_spatial_node_link_locked();
     if (!park_spatial_uv_work_locked()) dismiss_spatial_workspace_locked();
   } else if (!park_spatial_avatar_apply_locked()) close_spatial_workspace_locked();
