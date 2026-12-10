@@ -719,7 +719,8 @@ void Document::focus_spatial_history_result_locked(const Scene &before, bool bra
     if (!location || location->draft.kind != Draft::None || location->generation != state_.generation) return;
     const bool follow_active = branch_restore || location->active_object != active.id;
     if (follow_active && object_nodes_page(location->page)) location->page = Page::Nodes;
-    if (follow_active) location->history_return_graph.reset();
+    if (follow_active && location->history_return_graph && object_nodes_page(location->history_return_graph->page))
+      location->history_return_graph.reset();
     restore_history_graph(before, scene_, location->node, location->children_of, location->graph_page, follow_active);
     location->active_object = active.id;
     return;
@@ -757,7 +758,9 @@ void Document::focus_spatial_history_result_locked(const Scene &before, bool bra
   const bool timeline = view->page == Page::History;
   const bool selection = view->page == Page::Selection;
   if (timeline) view->history.page = history_follow_current;
-  if (branch_restore || active_changed) view->history.return_graph.reset();
+  if ((branch_restore || active_changed) && view->history.return_graph &&
+      object_nodes_page(view->history.return_graph->page))
+    view->history.return_graph.reset();
   if (selection) {
     view->selection_tray.node_target.reset();
     reveal_spatial_selection_node_locked({active.id, false});

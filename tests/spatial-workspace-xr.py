@@ -68,7 +68,7 @@ selection_inspect = mode == 'selection-inspect'
 readonly_nodes = mode == 'readonly-nodes'
 node_batch_actions = mode == 'node-batch-actions'
 topology_tools = polygon_tools or retopo_tools
-frames = 114 if node_navigation or history_selection or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or node_names else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
+frames = 170 if history_selection else 114 if node_navigation or files_tray else 104 if recovery_tray else 129 if shape_nodes or paint_tools else 84 if layer_detail or node_actions or node_selection or creator_tray or add_sculpt or files_import_handoff else 260 if project_tray else 132 if joint_nodes else 120 if layer_nodes or expression_tray else 96 if detail_tray or node_names else 84 if nodes or node_values or layer_opacity or retopo_tools or remesh_tray or cut_tray or avatar_tray or history_branches or selection_drawer or shape_weight else 72 if (
     polygon_tools or uv_tools or sculpt_tools or paint_layer_handoff or
     material_nodes or material_membership or bake_tray or skin_tray or skin_cleanup or rig_fit_tray or creator_tray
     or node_ungroup or node_batch_actions or project_save_as or readonly_nodes or selection_inspect
@@ -356,6 +356,16 @@ with tempfile.TemporaryDirectory(prefix='dome-workspace-') as home:
                 key: value for key, value in expected.items() if key != 'translation'}
             x, y, z = original_obj['translation']
             assert all(abs(a - b) < 1e-5 for a, b in zip(copy['translation'], (x + .6, y, z), strict=True))
+        if history_selection:
+            reopened = output / 'reopened.dsculpt'
+            reopened_report = output / 'reopen-runtime.json'
+            with (output / 'reopen.log').open('w') as stream:
+                subprocess.run([str(app), '--xr', '--open', str(destination), '--frames', '6', '--save', str(reopened)],
+                               env={**env, 'DOME_XR_FIXTURE_REPORT': str(reopened_report)},
+                               stdout=stream, stderr=subprocess.STDOUT, timeout=60, check=True)
+            reopened_state = json.loads(reopened_report.read_text())
+            assert hardware_renderer(reopened_state) and reopened_state['stereo_submissions'] >= 4
+            assert reopened.read_bytes() == destination.read_bytes(), 'XR cold Open preserves the accepted History state'
     elif selection_inspect:
         assert destination.read_bytes() == original, 'Inspect and reveal must preserve the authored project exactly'
         reopened = output / 'reopened.dsculpt'
@@ -950,7 +960,8 @@ samples = {
     'uv-remount': (6, 9, 13, 18, 20, 41, 44, 47, 51, 54),
     'texture-set-tray': (6, 9, 13, 18, 20, 31, 36, 41, 46),
     'history-branches': (6, 13, 18, 20, 23, 34, 38, 40, 43, 48, 57, 60, 65),
-    'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101, 106),
+    'history-selection': (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101, 106,
+                          111, 114, 123, 128, 132, 135, 143, 148, 151, 159),
     'layer-nodes': (6, 13, 18, 20, 24, 29, 37, 41, 51, 55, 75, 81, 90, 107),
     'layer-opacity': (6, 13, 18, 24, 29, 38, 46, 58, 65, 73),
     'shape-nodes': (6, 13, 18, 20, 24, 29, 32, 41, 48, 51, 57, 64, 66, 69, 74, 92, 97, 108, 117),
@@ -1015,7 +1026,7 @@ for eye in ('0', '1'):
         assert state['workspace_images']['23'][eye]['history_target_pixels'] > 30, (
             'The timeline card must show the destination object below its edit title')
     elif history_selection:
-        frames_to_compare = [f for f in samples if f != 106]
+        frames_to_compare = (6, 13, 22, 25, 48, 65, 67, 73, 80, 86, 96, 101)
         images = state['workspace_images']
         assert images['48'][eye]['history_selection_pixels'] > 30, (
             'The live Undo card must show the restored batch selection beside its object')
@@ -1023,6 +1034,21 @@ for eye in ('0', '1'):
                                     for f in ('96', '101', '106'))
         assert revealed > 18 and returned > 18 and away < 4, (
             'Selection and Show active must reveal the restored editing row after paging', eye, revealed, away, returned)
+        assert state['history_tray_holder_lost'] and images['118'][eye]['backing_pixels'] == 0
+        offsets = [images[str(f)][eye]['tray_center_offset'] for f in (114, 123, 128)]
+        assert offsets[0] > 65 and offsets[1] < -65 and offsets[2] > 65, (eye, offsets)
+        back_label = [.37, .286, .63, .321]
+        before_back, remounted_back = (list(panel_pixels(f, eye, *back_label)) for f in (114, 128))
+        assert before_back == remounted_back and sum(min(rgb) > 160 for rgb in before_back) > 20, (
+            'The Back to Selection label must survive the handoff', eye)
+        assert all(images[f][eye]['active_selection_marker_pixels'] < 4 for f in ('111', '132'))
+        assert abs(images['111'][eye]['backing_pixels'] - images['132'][eye]['backing_pixels']) < 256, (
+            'Back returns to the browsed Selection page after handoff', eye)
+        assert images['143'][eye]['hash'] != images['148'][eye]['hash'], ('Undo and Redo must display distinct states', eye)
+        cards = [.05, .37, .66, .62]
+        before_nodes, returned_nodes = (list(panel_pixels(f, eye, *cards)) for f in (135, 151))
+        assert before_nodes == returned_nodes and sum(min(rgb) > 160 for rgb in before_nodes) > 100, (
+            'Back restores the cards of the accepted Nodes graph', eye)
     elif node_navigation:
         frames_to_compare = (6, 13, 18, 20, 24, 39, 47, 51, 59)
         images = state['workspace_images']

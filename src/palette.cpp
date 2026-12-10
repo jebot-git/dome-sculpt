@@ -1071,8 +1071,9 @@ void SpatialPalette::raster(const EditorState &s) {
       const auto &history = view.history;
       const bool ready = (!s.retopology || !s.retopology->busy) &&
           (!history.draft_history || history.draft_ready);
+      const bool choosing_state = history.press && history.press->hit != history_return_hit;
       const auto focused_card = [&]() -> const HistoryCard * {
-        if (history.press) return &history.press->card;
+        if (choosing_state) return &history.press->card;
         if (history.fork && hovered(history_restore_fork_hit)) return &*history.fork;
         for (size_t i = 0; i < history.count; ++i)
           if (hovered(first_slot + int(history_first_card + i))) return &history.cards[i];
@@ -1126,14 +1127,17 @@ void SpatialPalette::raster(const EditorState &s) {
         tile(history_branches_tab, history.show_branches && !history.open_branch ? "Timeline" : "Branches",
              hovered(history_branches_hit));
       if (const auto &target = history.return_graph) {
-        const auto label = target->page == Page::Layers ? "Back to layers" :
+        const auto label = target->page == Page::Nodes ? "Back to Nodes" :
+            target->page == Page::Selection ? "Back to Selection" :
+            target->page == Page::Layers ? "Back to layers" :
             target->page == Page::Materials ? "Back to materials" :
             target->page == Page::Shapes ? "Back to shape keys" : "Back to rig joints";
-        tile(history_return_tile, label, hovered(history_return_hit));
+        tile(history_return_tile, label, hovered(history_return_hit) ||
+             (history.press && history.press->hit == history_return_hit));
       }
       if (!draft && history.open_branch) {
         text(320*unit_, 236*unit_, heading("Branch ending at state " + std::to_string(history.open_branch)), fg);
-        text(320*unit_, 282*unit_, history.press ? "Release on the state to restore" :
+        text(320*unit_, 282*unit_, choosing_state ? "Release on the state to restore" :
              "Restore a state as a new edit", fg);
         const auto marked = [&](int index) {
           return hovered(index) || (history.press && history.press->hit == index);
@@ -1153,8 +1157,8 @@ void SpatialPalette::raster(const EditorState &s) {
         return;
       }
       if (!draft && history.show_branches) {
-        auto detail = history.press ? heading("Release on the branch to restore") : std::string("Restore a branch as a new edit");
-        if (!history.press) {
+        auto detail = choosing_state ? heading("Release on the branch to restore") : std::string("Restore a branch as a new edit");
+        if (!choosing_state) {
           for (size_t i = 0; i < history.branch_count; ++i) {
             if (!hovered(history_branch_first + int(i)) && !hovered(history_browse_first + int(i))) continue;
             const auto &branch = history.branches[i];
@@ -1162,7 +1166,8 @@ void SpatialPalette::raster(const EditorState &s) {
             break;
           }
         }
-        text(320*unit_, 201*unit_, detail, fg);
+        if (history.return_graph) text(395*unit_, 101*unit_, detail, fg, 455*unit_);
+        else text(320*unit_, 201*unit_, detail, fg);
         for (size_t i = 0; i < history.branch_count; ++i) {
           const auto &branch = history.branches[i];
           auto box = history_branch_tile(i);
@@ -1192,7 +1197,7 @@ void SpatialPalette::raster(const EditorState &s) {
         text(525*unit_, 407*unit_, edit_label(view.next_edit), fg, 185*unit_);
       }
       if (!draft || history.draft_history) {
-        if (history.press) text(320*unit_, 407*unit_, "Release on card", fg, 185*unit_);
+        if (choosing_state) text(320*unit_, 407*unit_, "Release on card", fg, 185*unit_);
         if (history.count > 1 || history.pages > 1) {
           for (size_t i = 0; i < history.count; ++i) {
             const auto &card = history.cards[i];

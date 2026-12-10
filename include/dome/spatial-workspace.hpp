@@ -280,6 +280,7 @@ struct HistoryBranchCard {
 struct HistoryGraphReturn {
   Page page;
   uint64_t active_object;
+  std::array<uint64_t, 4> source;
 };
 struct HistoryTimeline {
   std::array<HistoryCard, history_page_size> cards{};

@@ -1,0 +1,136 @@
+{
+  "date": "2026-12-10",
+  "baseline": "a2795245a0be174e4b0cd7c57612602f9a50a1ba",
+  "dome_d_reference": "acc2b70ae61dedec2a23727f67c60c0303d0f76f",
+  "build": "oneAPI Release with DomeD FLTK 1.4.5 and bitmap runtime",
+  "application_sha256": "b2f1a547345a5fc48b46af56ceacdaa19a996eaf35139e3145c856b284c3d2f2",
+  "synthetic_runtime_sha256": "c39beeab229366785c4c1be4b42b28be2487fe71b381186086965759a8dab1de",
+  "native_helper_sha256": "a6e4d8f090f6acd32f5ae77fe24aa23bda5549a420c026d2b0be9f29eaf29425",
+  "arc_a770_gpu_release": {
+    "passed": 28,
+    "failed": 0,
+    "skipped": 0,
+    "hardware_rendered_synthetic_openxr": 16,
+    "test_filter": "^spatial-(workspace|history|history-selection|history-branches|readonly-nodes|joint-nodes|joint-pose-apply|node-navigation|selection-drawer|selection-inspect|sculpt-tools|paint-tools|tray-location|node-selection|node-batch-actions|node-values|project-tray|recovery-tray)(-openxr)?$",
+    "priority_path_examples": [
+      "spatial-history-selection",
+      "spatial-history-selection-openxr",
+      "spatial-history-branches-openxr",
+      "spatial-node-navigation-openxr",
+      "spatial-readonly-nodes-openxr",
+      "spatial-joint-nodes-openxr",
+      "spatial-joint-pose-apply-openxr",
+      "spatial-selection-inspect-openxr"
+    ]
+  },
+  "native_arc_a770": {
+    "history_selection_checks": 53,
+    "consecutive_passing_repetitions": 10
+  },
+  "scoped_host_sanitizers": {
+    "passes_by_fixture": {
+      "history-selection": 53,
+      "history": 72,
+      "node-navigation": 44,
+      "joint-nodes": 92
+    },
+    "tools": [
+      "ASan",
+      "UBSan",
+      "LSan"
+    ],
+    "instrumented_sources": [
+      "tests/object-selection.cpp",
+      "src/document-workspace.cpp",
+      "src/document-nodes.cpp"
+    ],
+    "executable_sha256": "259326f913ccee46bf51e071f1d31d632770655e7a70ee6509e8229737fa84b1",
+    "lsan_suppression": "leak:libur_adapter_level_zero.so"
+  },
+  "synthetic_history_handoff_replays": {
+    "arc_a770": {
+      "renderer": "Mesa Intel(R) Arc(tm) A770 Graphics (DG2)",
+      "stereo_submissions": 145,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            198.0069555059998,
+            -126.75349876722777,
+            198.0540368384734
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "off_page_marker_pixels_before_and_after": [
+            0,
+            0
+          ],
+          "history_undo_hash": 12123690675812767477,
+          "history_redo_hash": 13918099743395343560,
+          "matched_back_label_sha256": "8bbb7167201d7bfe77eb7bba30693259329528d93384f13a2a47a3e842636e52",
+          "matched_node_cards_sha256": "5d03d12ee0bb600ff6a78874a97d6a0a25acd095a99ff7204b5a6058716981e4"
+        },
+        "1": {
+          "tray_center_offsets": [
+            129.23945411631084,
+            -194.51677507399464,
+            129.28800298062592
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "off_page_marker_pixels_before_and_after": [
+            0,
+            0
+          ],
+          "history_undo_hash": 10126063873292915820,
+          "history_redo_hash": 17452289994062673205,
+          "matched_back_label_sha256": "ede9bdc33f9b76096f4223237d72677529af8cd17844bd99db3a465144d2c8cf",
+          "matched_node_cards_sha256": "f249ae75dfc7ceaabc9f139eb5b2efbdae2e81216748d31194ee1b92cc30c5a0"
+        }
+      },
+      "saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381",
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "uhd_770": {
+      "renderer": "Mesa Intel(R) UHD Graphics 770 (ADL-S GT1)",
+      "stereo_submissions": 145,
+      "reopen_stereo_submissions": 6,
+      "eyes": {
+        "0": {
+          "tray_center_offsets": [
+            198.0069555059998,
+            -126.75349876722777,
+            198.0540368384734
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "off_page_marker_pixels_before_and_after": [
+            0,
+            0
+          ],
+          "history_undo_hash": 12123690675812767477,
+          "history_redo_hash": 13918099743395343560,
+          "matched_back_label_sha256": "8bbb7167201d7bfe77eb7bba30693259329528d93384f13a2a47a3e842636e52",
+          "matched_node_cards_sha256": "5d03d12ee0bb600ff6a78874a97d6a0a25acd095a99ff7204b5a6058716981e4"
+        },
+        "1": {
+          "tray_center_offsets": [
+            129.23945411631084,
+            -194.51677507399464,
+            129.28800298062592
+          ],
+          "closed_tray_pixels_during_grip_loss": 0,
+          "off_page_marker_pixels_before_and_after": [
+            0,
+            0
+          ],
+          "history_undo_hash": 10126063873292915820,
+          "history_redo_hash": 17452289994062673205,
+          "matched_back_label_sha256": "ede9bdc33f9b76096f4223237d72677529af8cd17844bd99db3a465144d2c8cf",
+          "matched_node_cards_sha256": "f249ae75dfc7ceaabc9f139eb5b2efbdae2e81216748d31194ee1b92cc30c5a0"
+        }
+      },
+      "saved_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381",
+      "reopened_sha256": "2dde2921c3db1dd988f9ec0791918d73431322bb4ca68d417abde1066943d381"
+    },
+    "scope": "Restore a selected pair from a branch, lock both copies, browse Selection and enter History. Lose grip tracking with Back held, remount on the other hand and return to the original Selection page on a fresh Back. Switch to Nodes and visit History to undo and redo the batch lock. Return to Nodes, save from History, and cold reopen the accepted result byte for byte."
+  },
+  "physical_headset": "Pending"
+}

@@ -54,6 +54,12 @@ then confirm either starter on release. If work is pending, remount and
 choose **Save when ready**. Close again and remount after publication.
 Check that Nodes reveals the new sculpt inside the group. Undo and redo
 the creation from History, then reopen the saved project.
+From a browsed Selection page, open **History** and hold **Back to Selection**.
+Interrupt the holder's grip tracking before releasing. Remount on the other
+hand, try releasing away from the button, then use a fresh press and release
+over Back. Check the original page and selected objects. Open **Nodes** and
+visit History again. Undo and redo an edit, use **Back to Nodes**, and check
+the active card. Save the accepted state and cold reopen the project.
 On a test project, open **Manage node** and review **Delete**. Close during
 the confirmation press, remount on the other hand and verify the same
 node and cleared confirmation. Start Delete again, then remount during

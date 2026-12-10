@@ -25,6 +25,18 @@ History are the immediate implementation milestone.
    tracking, reach and text readability on both hands, then run the editing
    workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**History** returns to the browsed Selection page or the originating Nodes
+graph. An accepted restore can update the active target. A handoff keeps the
+return route and clears the held Back action. On both Intel GPUs, the synthetic
+replay lost tracking during Back, remounted the tray, recovered the Selection
+page, undid and redid a node edit, returned to Nodes and cold reopened the
+saved project byte for byte. All 53 native History selection checks passed
+ten consecutive times. Scoped host sanitizers passed 261 checks across
+History, Nodes navigation and joint editing. The Arc A770 oneAPI Release
+passed all 28 focused tests, including 16 hardware-rendered synthetic OpenXR
+cases. Physical headset acceptance remains pending.
+[History return evidence](validation/spatial-history-return-20261210.json)
+
 **Selection** keeps its browse page, revealed row and destination for
 **Nodes** across Close and controller handoffs. A held Inspect or
 selection press requires a fresh gesture. **Show active** sets Nodes to

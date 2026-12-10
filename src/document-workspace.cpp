@@ -788,7 +788,7 @@ void Document::update_spatial_history_locked() {
     }
     return;
   }
-  if (const auto &target = timeline.return_graph) {
+  if (const auto &target = timeline.return_graph; target && object_nodes_page(target->page)) {
     const auto object = std::ranges::find(scene_.objects(), view.object_nodes.object, &SculptObject::id);
     if (target->active_object != scene_.active().id || object == scene_.objects().end() ||
         !has_object_graph(*object, target->page)) timeline.return_graph.reset();
@@ -2646,7 +2646,8 @@ void Document::restore_spatial_tray_location_locked(spatial_workspace::View &vie
       view.projection.paint = saved->paint;
   }
   if (location->page == Page::History) view.history.return_graph = location->history_return_graph;
-  if (object_nodes_page(view.page) || view.history.return_graph ||
+  if (object_nodes_page(view.page) ||
+      (view.history.return_graph && object_nodes_page(view.history.return_graph->page)) ||
       (view.page == Page::Bake && view.bake.back == Page::Materials) ||
       (view.page == Page::Skin && view.skin.back == Page::Joints) ||
       (view.page == Page::RigFit && view.fit.back == Page::Joints) ||
@@ -4072,14 +4073,25 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     const auto pressed = *view->history.press;
     const auto &pointer = frame.hands[pressed.pointer];
     auto &timeline = view->history;
-    if (!tracked_controller(pointer) || !pointer.tracked.aimValid ||
+    if (!tracked_aim(pressed.pointer) || pointer.joystick || !std::isfinite(pointer.tracked.trigger) ||
         pressed.source != spatial_workspace_source_locked() ||
         (pressed.draft_history && (!timeline.draft_ready || timeline.draft_history != pressed.draft_history)))
       timeline.press.reset();
     else if (pointer.tracked.trigger <= .25f) {
       timeline.press.reset();
       if (view->hover[pressed.pointer] == pressed.hit) {
-        if (pressed.branch_tip) {
+        if (pressed.hit == history_return_hit) {
+          if (timeline.return_graph) {
+            const auto target = *std::exchange(timeline.return_graph, std::nullopt);
+            view->page = target.page;
+            if (target.page == Page::Selection && target.source != spatial_workspace_source_locked()) {
+              view->selection_tray.node_target.reset();
+              reveal_spatial_selection_node_locked({scene_.active().id, false});
+            } else if (target.page == Page::Nodes && target.active_object != scene_.active().id) {
+              reveal_spatial_active_node_locked();
+            }
+          }
+        } else if (pressed.branch_tip) {
           const auto branch_index = size_t(pressed.hit - history_branch_first);
           const auto card_index = size_t(pressed.hit - first_slot) - history_first_card;
           const bool same_tip = !timeline.open_branch && branch_index < timeline.branch_count &&
@@ -4261,8 +4273,10 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     }
   } else if (action >= 0 && action < int(tabs.size())) {
     if (Page(action) == Page::History && view->page != Page::History) {
-      view->history.return_graph = object_nodes_page(view->page)
-          ? std::optional{HistoryGraphReturn{view->page, scene_.active().id}} : std::nullopt;
+      const auto page = view->page;
+      view->history.return_graph = view->draft.kind == Draft::None &&
+          (page == Page::Nodes || page == Page::Selection || object_nodes_page(page))
+          ? std::optional{HistoryGraphReturn{page, scene_.active().id, spatial_workspace_source_locked()}} : std::nullopt;
     }
     if (view->page == Page::Nodes && Page(action) == Page::Nodes && view->graph.can_show_active)
       reveal_spatial_active_node_locked();
@@ -4782,8 +4796,7 @@ bool Document::process_spatial_workspace_locked(const SpatialFrame &frame) {
     case Page::History: {
       auto &timeline = view->history;
       if (action == history_return_hit && timeline.return_graph) {
-        view->page = timeline.return_graph->page;
-        timeline.return_graph.reset();
+        timeline.press = HistoryPress{spatial_workspace_source_locked(), {}, pointer_owner, action};
       } else if (action == history_branches_hit) {
         if (timeline.open_branch) timeline.open_branch = 0;
         else timeline.show_branches = !timeline.show_branches;

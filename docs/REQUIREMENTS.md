@@ -9,6 +9,14 @@ and tracking loss. The live test then checks stereo, controller tracking,
 reach, readability and task completion. Follow the
 [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
+**History** offers **Back to Selection** and **Back to Nodes** from their
+respective workspaces. Back retains the Selection page and marker while
+the source is unchanged. History changes update that marker to the current
+editing mesh. Back to Nodes follows a restored active object. Both actions
+require a press and release on the same button. The return route survives
+a controller handoff and the held action clears.
+[History return evidence](validation/spatial-history-return-20261210.json)
+
 **Projects** keeps the folder, browsed page and selected archive across
 Close or focused grip tracking loss. An unfinished review requires a fresh
 confirmation after remount. A confirmed Open keeps its Cancel control on

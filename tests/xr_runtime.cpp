@@ -372,6 +372,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (node_values_fixture() && step == 53) ||
       (node_names_fixture() && step == 37) ||
       (selection_inspect_fixture() && step == 40) ||
+      (history_selection_fixture() && step == 121) ||
       (project_tray_fixture() && step == 225) ||
       (recovery_tray_fixture() && step == 48) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && step == 48) ||
@@ -384,6 +385,7 @@ bool workspace_mount_at(unsigned step, bool right_hand) {
       (node_values_fixture() && step == 57) ||
       (node_names_fixture() && step == 42) ||
       (selection_inspect_fixture() && step == 46) ||
+      (history_selection_fixture() && step == 126) ||
       (project_tray_fixture() && step == 231) ||
       (recovery_tray_fixture() && step == 52) ||
       (files_tray_fixture() && step == 62) ||
@@ -417,6 +419,7 @@ bool workspace_right_pointer() {
       (node_values_fixture() && frame >= 53 && frame < 57) ||
       (node_names_fixture() && frame >= 37 && frame < 42) ||
       (selection_inspect_fixture() && frame >= 40 && frame < 46) ||
+      (history_selection_fixture() && frame >= 121 && frame < 126) ||
       (project_tray_fixture() && frame >= 225 && frame < 231) ||
       (recovery_tray_fixture() && frame >= 48 && frame < 52) ||
       (joint_nodes_fixture() && !joint_pose_apply_fixture() && frame >= 48 && frame < 60) ||
@@ -717,7 +720,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 22: return {{.82f, .928f}}; // Second page
     case 24: case 25: return {{.50f, .498f}}; // Inspect Key 8
     case 32: return {{.70f, .22f}}; // History
-    case 36: return {{.50f, .305f}}; // Back to shape keys
+    case 36: case 37: return {{.50f, .305f}}; // Back to shape keys
     case 43: return {{.707f, .075f}}; // Scene nodes
     case 45: return {{.707f, .075f}}; // Layers of the same reference
     case 48: case 49: return {{.18f, .498f}}; // Inspect the base paint layer
@@ -743,8 +746,17 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 68: case 69: return {{.18f, .694f}};          // Restore just the duplicate checkpoint
     case 78: return {{.26f, .55f}};                    // Lock the restored selection
     case 85: return {{.694f, .22f}};                   // History
-    case 88: case 89: return {{.135f, .075f}};         // Save the current document from History
     case 99: return {{.155f, .93f}};                  // Page away from the restored row
+    case 110: return {{.155f, .93f}};                 // Browse an earlier selection page
+    case 113: return {{.694f, .22f}};                 // History from Selection
+    case 116: case 117: return {{.50f, .305f}};        // Hold Back across tracking loss
+    case 130: case 131: return {{.50f, .305f}};        // Restore the browsed Selection page
+    case 134: return {{.887f, .22f}};                 // Nodes for the restored selection
+    case 137: case 153: return {{.694f, .22f}};        // History from Nodes
+    case 139: return {{.18f, .525f}};                 // Undo the batch lock
+    case 145: return {{.82f, .525f}};                 // Redo the batch lock
+    case 149: case 150: return {{.50f, .305f}};        // Back to the active graph
+    case 156: case 157: return {{.135f, .075f}};       // Save the accepted state from History
     default: return {};
     }
   }
@@ -1064,7 +1076,7 @@ std::optional<std::array<float, 2>> workspace_target() {
       case 112: return {{.70f, .22f}};           // History after the accepted turn
       case 115: case 116: return {{.18f, .525f}}; // Undo the Wrist pose
       case 119: case 120: return {{.82f, .525f}}; // Redo the turn
-      case 122: return {{.50f, .305f}};          // Return to Wrist in Joints
+      case 122: case 123: return {{.50f, .305f}}; // Return to Wrist in Joints
       default: break;
       }
     }
@@ -1083,7 +1095,7 @@ std::optional<std::array<float, 2>> workspace_target() {
     case 72: case 73: return {{.18f, .498f}}; // Focus Hand within the branch
     case 75: return {{.70f, .22f}};   // History from the Hand graph
     case 77: return {{.90f, .075f}};  // Close History
-    case 86: return {{.50f, .305f}};  // Back to rig joints after reopening
+    case 86: case 87: return {{.50f, .305f}}; // Back to rig joints after reopening
     case 92: return {{.12f, .34f}};   // Parent after returning from History
     case 98: return {{.18f, .753f}};  // Pose Wrist from Joints
     case 101: return {{415.f/640, 240.f/640}}; // Stage a rotation
@@ -2089,7 +2101,9 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         frame == 57 || frame == 60 || frame == 65
       : history_selection_fixture()
       ? frame == 6 || frame == 13 || frame == 22 || frame == 25 || frame == 48 ||
-        frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86 || frame == 96 || frame == 101 || frame == 106
+        frame == 65 || frame == 67 || frame == 73 || frame == 80 || frame == 86 || frame == 96 ||
+        frame == 101 || frame == 106 || frame == 111 || frame == 114 || frame == 118 || frame == 123 ||
+        frame == 128 || frame == 132 || frame == 135 || frame == 143 || frame == 148 || frame == 151 || frame == 159
       : selection_drawer_fixture()
       ? frame == 6 || frame == 11 || frame == 13 || frame == 18 || frame == 22 || frame == 25 ||
         frame == 29 || frame == 32 || frame == 34 || frame == 38 || frame == 40 || frame == 44 ||
@@ -2261,6 +2275,7 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (node_values_fixture() && (frame == 48 || frame == 55 || frame == 58)) ||
         (node_names_fixture() && (frame == 30 || frame == 39 || frame == 44)) ||
         (selection_inspect_fixture() && (frame == 33 || frame == 43 || frame == 48)) ||
+        (history_selection_fixture() && (frame == 114 || frame == 123 || frame == 128)) ||
         (project_tray_fixture() && (frame == 218 || frame == 227 || frame == 232)) ||
         (recovery_tray_fixture() && (frame == 36 || frame == 50 || frame == 54)) ||
         (files_tray_fixture() && (frame == 50 || frame == 58 || frame == 64)) ||
@@ -2330,7 +2345,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         }
       image[captures_live_selection ? "history_selection_pixels" : "history_target_pixels"] = foreground;
     }
-    if (history_selection_fixture() && (frame == 96 || frame == 101 || frame == 106)) {
+    if (history_selection_fixture() &&
+        (frame == 96 || frame == 101 || frame == 106 || frame == 111 || frame == 132)) {
       // The restored active copy is the last row of the second hierarchy page.
       const auto perspective = .69f * std::tan(.6f);
       const float eye = s->eye ? -.032f : .032f;
@@ -2466,7 +2482,8 @@ FN(ReleaseSwapchainImage, XrSwapchain p, const XrSwapchainImageReleaseInfo *) {
         (texture_set_tray_fixture() && (frame == 20 || frame == 31)) ||
         (history_branches_fixture() && (frame == 23 || frame == 40 || frame == 43)) ||
         (history_selection_fixture() && (frame == 48 || frame == 65 || frame == 67 || frame == 80 ||
-                                         frame == 96 || frame == 101 || frame == 106)) ||
+                                         frame == 96 || frame == 101 || frame == 106 || frame == 114 ||
+                                         frame == 128 || frame == 135 || frame == 151)) ||
         (selection_drawer_fixture() && (frame == 13 || frame == 29 || frame == 32 || frame == 47 || frame == 51)) ||
         (selection_inspect_fixture() && (frame == 18 || frame == 29 || frame == 33 || frame == 48 || frame == 53)) ||
         (readonly_nodes_fixture() && (frame == 29 || frame == 38 || frame == 47 || frame == 52 || frame == 64)) ||
@@ -2802,7 +2819,8 @@ FN(PollEvent, XrInstance, XrEventDataBuffer *out) {
   if (paint_tools_fixture()) focus_at = 125;
   if (shape_nodes_fixture()) focus_at = 125;
   if (joint_nodes_fixture()) focus_at = 129;
-  if (node_navigation_fixture() || history_selection_fixture()) focus_at = 109;
+  if (node_navigation_fixture()) focus_at = 109;
+  if (history_selection_fixture()) focus_at = 165;
   if (project_tray_fixture()) focus_at = 257;
   if (recovery_tray_fixture()) focus_at = 101;
   if (files_tray_fixture()) focus_at = 109;
@@ -3426,10 +3444,11 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (paint_tools_fixture() && (frame == 56 || frame == 60 || frame == 77 || frame == 107)) ||
         (brush_sliders_fixture() && (frame == 16 || frame == 25 || frame == 31)) ||
         (history_branches_fixture() && (frame == 26 || frame == 47 || frame == 59)) ||
-        (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69 || frame == 89)) ||
+        (history_selection_fixture() && (frame == 20 || frame == 51 || frame == 69 || frame == 131 ||
+                                         frame == 150 || frame == 157)) ||
         (selection_drawer_fixture() && (frame == 17 || frame == 27 || frame == 31 || frame == 49)) ||
         (selection_inspect_fixture() && (frame == 17 || frame == 21 || frame == 25 || frame == 51)) ||
-        (readonly_nodes_fixture() && (frame == 17 || frame == 25 || frame == 49 || frame == 68)) ||
+        (readonly_nodes_fixture() && (frame == 17 || frame == 25 || frame == 37 || frame == 49 || frame == 68)) ||
         (node_ungroup_fixture() && (frame == 28 || frame == 33)) ||
         (node_actions_fixture() && (frame == 33 || frame == 55 || frame == 59 || frame == 72 || frame == 79)) ||
         (node_names_fixture() && (frame == 47 || frame == 74)) ||
@@ -3438,8 +3457,8 @@ FN(GetActionStateFloat, XrSession, const XrActionStateGetInfo *p,
         (layer_nodes_fixture() && (frame == 34 || frame == 45 || frame == 66 || frame == 85 || frame == 93 || frame == 104)) ||
         (shape_nodes_fixture() && (frame == 23 || (frame >= 106 && frame <= 109) || (frame >= 115 && frame <= 118))) ||
         (shape_weight_fixture() && (frame == 23 || frame == 36 || frame == 49 || frame == 65 || frame == 69 || frame == 78)) ||
-        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 105 || frame == 125)) ||
-        (joint_pose_apply_fixture() && (frame == 109 || frame == 116 || frame == 120)) ||
+        (joint_nodes_fixture() && (frame == 23 || frame == 31 || frame == 73 || frame == 87 || frame == 105 || frame == 125)) ||
+        (joint_pose_apply_fixture() && (frame == 109 || frame == 116 || frame == 120 || frame == 123)) ||
         (material_nodes_fixture() && (frame == 23 || frame == 43 || frame == 56)) ||
         (bake_tray_fixture() && (frame == 23 || frame == 34 || frame == 41)) ||
         (material_grid_fixture() && (frame == 48 || frame == 55 || frame == 60 || frame == 64)) ||
@@ -3894,6 +3913,10 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
       p->locationFlags = 0;
       report["selection_tray_holder_lost"] = true;
     }
+    if (history_selection_fixture() && s->action && right(s->hand) && frame >= 117 && frame <= 119) {
+      p->locationFlags = 0;
+      report["history_tray_holder_lost"] = true;
+    }
     if (avatar_tray_fixture() && s->action && right(s->hand) && frame >= 34 && frame <= 36) {
       p->locationFlags = 0;
       report["avatar_apply_holder_lost"] = true;
@@ -3941,7 +3964,8 @@ FN(LocateSpace, XrSpace handle, XrSpace, XrTime, XrSpaceLocation *p) {
             material_grid_fixture() || material_membership_fixture() || projection_tray_fixture() ||
             expression_tray_fixture() || avatar_tray_fixture() || sculpt_tools_fixture() || paint_layer_handoff_fixture() ||
             joint_nodes_fixture() || shape_nodes_fixture() || mounted_projection_fixture() ||
-            project_tray_fixture() || recovery_tray_fixture() || node_names_fixture() || selection_inspect_fixture()) &&
+            project_tray_fixture() || recovery_tray_fixture() || node_names_fixture() || selection_inspect_fixture() ||
+            history_selection_fixture()) &&
            workspace_right_pointer()) ?
           XrVector3f{-.10f, 1.36f, -.53f}
           : XrVector3f{selection_drawer_fixture() ? -.55f : -.16f, 1.48f, -.83f};

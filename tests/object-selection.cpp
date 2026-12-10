@@ -6791,6 +6791,27 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  driver.joystick = true; input.send();
  driver.joystick = false; driver.tracked.squeeze = 0; input.send();
  click(tab(size_t(Page::Nodes)));
+ const auto origin_graph = view().graph;
+ const auto origin_scene = doc.copy_scene().encode();
+ click(tab(size_t(Page::History)));
+ check(view().history.return_graph && view().history.return_graph->page == Page::Nodes,
+       "History exposes its originating Nodes graph");
+ aim(history_return_tile); input.send();
+ input.f.hands[1].tracked.trigger = 1; input.send();
+ check(view().history.press && view().history.press->hit == history_return_hit,
+       "History Back waits for a release over the return tile");
+ driver.tracked.valid = false; input.send();
+ check(!doc.frame().state->workspace && doc.copy_scene().encode() == origin_scene,
+       "Grip loss closes History without applying the held Back action");
+ input.f.hands[1].tracked.trigger = 0; input.send();
+ input.mount(1);
+ check(view().owner == 1 && view().page == Page::History && view().history.return_graph && !view().history.press,
+       "History remounts on the other hand with its return route and no held press");
+ driver.tracked.valid = true; input.mount(0);
+ click(history_return_tile);
+ check(view().page == Page::Nodes && view().graph.selected == origin_graph.selected &&
+       view().graph.children_of == origin_graph.children_of && view().graph.page == origin_graph.page &&
+       doc.copy_scene().encode() == origin_scene, "A fresh Back gesture restores the original Nodes graph");
  click(graph_control(SelectObjects));
  const std::vector<uint64_t> pair{first, second};
  doc.select_objects(pair, ObjectSelection::Replace);
@@ -6847,6 +6868,11 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(doc.copy_scene().encode() == copied && selected() == copies &&
        doc.frame().state->active_object == copies.back() && info(doc, first).ghost &&
        view().previous_edit == Edit::RestoreBranch, "Restore recovers the checkpoint geometry, paint, selection and ghosting");
+ check(view().history.return_graph && view().history.return_graph->page == Page::Nodes,
+       "Restoring another active object retains the route to Nodes");
+ click(history_return_tile);
+ check(view().page == Page::Nodes && view().graph.selected == NodeKey{copies.back(), false},
+       "Back to Nodes follows the restored active copy");
  click(tab(size_t(Page::Selection)));
  check(view().selection_tray.page > 0 && reveals_active(copies.back(), true) && selected() == copies,
        "Selection opens at the restored editing row on a later page and retains both copies");
@@ -6857,11 +6883,26 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  const auto left_row = std::ranges::find_if(rows, [&](const auto &row) { return row.group && row.id == left_group; });
  check(left_row != rows.end(), "The earlier hierarchy page exposes the other selected copy's group");
  click(selection_disclosure_tile(size_t(left_row - rows.begin())));
+ const auto browsed = view().selection_tray;
+ auto &pointer = input.f.hands[1].tracked;
+ click(tab(size_t(Page::History)));
+ check(view().history.return_graph && view().history.return_graph->page == Page::Selection,
+       "History exposes its originating Selection page");
+ aim(history_return_tile); input.send();
+ pointer.trigger = 1; input.send();
+ aim(history_node(1)); pointer.trigger = 0; input.send();
+ check(view().page == Page::History && !view().history.press && doc.copy_scene().encode() == copied,
+       "Releasing away from Back keeps History and leaves the scene exact");
+ click(history_return_tile);
+ check(view().page == Page::Selection && view().selection_tray.page == browsed.page &&
+       view().selection_tray.revealed_node && browsed.revealed_node &&
+       view().selection_tray.revealed_node->key == browsed.revealed_node->key && selected() == copies &&
+       doc.frame().state->collapsed_groups == std::vector<uint64_t>{left_group},
+       "Back restores the browsed hierarchy, reveal marker, and selection");
  click(tab(size_t(Page::Selection)));
  check(reveals_active(copies.back(), true) && selected() == copies && doc.copy_scene().encode() == copied &&
        doc.frame().state->collapsed_groups == std::vector<uint64_t>{left_group},
        "Show active returns to the restored row and leaves the other selected copy's group collapsed");
- auto &pointer = input.f.hands[1].tracked;
  pointer.aimValid = false; input.send();
  driver.undo = true; input.send(); driver.undo = false; input.send();
  check(doc.copy_scene().encode() == divergent && selected() == divergent_selection && reveals_active(reserve, true) &&
@@ -6903,6 +6944,10 @@ void spatial_history_selection(const std::filesystem::path &directory) {
  check(displayed_history_card(doc, 1).selected_count == 0, "Redo previews the archived state's explicitly empty selection");
  click(history_node(2));
  check(doc.copy_scene().encode() == tip && selected().empty(), "An empty selection round-trips through Undo and Redo");
+ click(history_return_tile);
+ check(reveals_active(copies.back(), false) && selected().empty(),
+       "Back to Selection reveals the accepted History result without adding a selection");
+ click(tab(size_t(Page::History)));
  doc.save_async(project).get();
  check(Scene::load(project).encode() == tip, "Ordered Save and cold Open preserve the accepted authored scene");
  doc.select_objects(copies, ObjectSelection::Replace);
