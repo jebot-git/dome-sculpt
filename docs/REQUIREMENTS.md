@@ -1,11 +1,13 @@
 ## XR implementation priority
 
-As of 2026-12-09, controller-mounted tool, function and selection trays and
-spatial node editing and history navigation are the immediate implementation
-priorities. Integrate both and exercise them in native and synthetic OpenXR
-tests on a GPU Release candidate before the next live headset test. The next
-live test starts with valid stereo and controller tracking, then exercises the
-mounted workflow in [the XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
+Controller-mounted Tools, Functions and Selection and spatial node editing
+and History are the immediate implementation milestone. Before live headset
+testing, exercise the integrated Selection → Nodes → History → Save and
+reopen workflow in native controller and hardware-rendered synthetic OpenXR
+tests on the same GPU Release candidate. Include both hands, cancellation
+and tracking loss. The live test then checks stereo, controller tracking,
+reach, readability and task completion. Follow the
+[XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 The mounted Rig Joints workflow includes selecting an influence, painting
 with Tools open, cancelling incomplete work, saving the accepted weights
 and returning to the joint graph.

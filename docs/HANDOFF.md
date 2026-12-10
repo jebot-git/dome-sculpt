@@ -12,11 +12,18 @@ Update this current summary at milestones rather than prepending more history.
 
 ## Immediate milestone — controller trays and spatial nodes
 
-The immediate priority is the controller-mounted workflow from project setup
-through selection, spatial node editing, History and Save. Qualify this
-workflow on the GPU Release candidate before the next live headset test. The
-[XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md) cover both
-controllers, graph edits, cancellation and save/reopen.
+Controller-mounted Tools, Functions and Selection, spatial node editing, and
+History are the immediate implementation milestone.
+
+1. Finish the mounted editing handoffs. Prioritize direct access to frequent
+   actions and preserving the tray, node focus and editing target across hands,
+   panels and history changes.
+2. Qualify the integrated GPU Release build in native controller and
+   hardware-rendered synthetic OpenXR tests. Exercise Selection → Nodes →
+   History → Save and reopen, including cancellation and tracking loss.
+3. Use that qualified build for the next live headset test. Check stereo,
+   tracking, reach and text readability on both hands, then run the editing
+   workflow. Follow the [XR acceptance steps](ADDITIONAL-REQUIREMENTS-2026-11-11.md).
 
 The earlier oneAPI Release preflight passed 92 selected checks on Arc A770 across the
 initial run and the rerun after fixing the synthetic remesh timing. These
